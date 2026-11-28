@@ -1,0 +1,193 @@
+import { createSign, generateKeyPairSync } from 'crypto';
+import { ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { snsStringToSign, type SnsMessage } from '../../common/mail/sns-message';
+import { SesEventsService } from './ses-events.service';
+
+/**
+ * Mail plan slice 3: Amazon SES delivery events arrive through SNS at a public webhook. Only a
+ * signed message for our topic is acted on; it updates the sent document, counts per
+ * workspace, and pauses a workspace with too many bounces or spam complaints.
+ */
+const TOPIC = 'arn:aws:sns:ap-south-1:123456789012:ses-events';
+const COMPANY = '11111111-2222-4333-8444-555555555555';
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const certificate = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+let counter = 0;
+
+function sns(over: Partial<SnsMessage> = {}): SnsMessage {
+  const message = {
+    Type: 'Notification', MessageId: `sns-${++counter}`, TopicArn: TOPIC, Message: '{}', Timestamp: '2027-02-06T10:00:00.000Z',
+    SignatureVersion: '2', Signature: '', SigningCertURL: 'https://sns.ap-south-1.amazonaws.com/SimpleNotificationService-abc.pem', ...over,
+  } as SnsMessage;
+  message.Signature = createSign('RSA-SHA256').update(snsStringToSign(message), 'utf8').sign(privateKey, 'base64');
+  return message;
+}
+const event = (body: object, tagged = true) =>
+  sns({ Message: JSON.stringify({ mail: { messageId: 'ses-msg-0001', timestamp: '2027-02-06T10:00:00.000Z', destination: ['buyer@acme.test'], tags: tagged ? { company: [COMPANY] } : {} }, ...body }) });
+
+function setup(opts: { topic?: string; paused?: string | null; redis?: boolean } = {}) {
+  const prisma = {
+    documentEmailOutbox: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Ramraj Cotton' }) },
+  };
+  const workspaceMail = { addStats: jest.fn().mockResolvedValue(undefined), pauseIfUnhealthy: jest.fn().mockResolvedValue(opts.paused ?? null) };
+  const notifications = { dispatch: jest.fn().mockResolvedValue({ notificationId: 'n1' }) };
+  const moduleRef = { get: jest.fn().mockReturnValue(notifications) };
+  const seen = new Set<string>();
+  const redis = opts.redis === false ? null : { set: jest.fn(async (key: string) => (seen.has(key) ? null : (seen.add(key), 'OK'))) };
+  const config = { get: (key: string) => (key === 'SES_EVENTS_TOPIC_ARN' ? (opts.topic ?? TOPIC) : undefined) };
+  const svc = new SesEventsService(prisma as never, config as never, workspaceMail as never, moduleRef as never, redis as never);
+  svc.fetchCertificate = jest.fn(async () => certificate);
+  svc.confirmSubscription = jest.fn(async () => undefined);
+  return { svc, prisma, workspaceMail, notifications, redis };
+}
+
+const savedTopic = process.env.SES_EVENTS_TOPIC_ARN;
+beforeAll(() => { delete process.env.SES_EVENTS_TOPIC_ARN; });
+afterAll(() => { if (savedTopic === undefined) delete process.env.SES_EVENTS_TOPIC_ARN; else process.env.SES_EVENTS_TOPIC_ARN = savedTopic; });
+
+describe('who is believed', () => {
+  it('is off until a topic is configured', async () => {
+    await expect(setup({ topic: '' }).svc.handle(JSON.stringify(sns()))).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('refuses another topic before fetching anything', async () => {
+    const { svc, prisma } = setup();
+    await expect(svc.handle(JSON.stringify(sns({ TopicArn: 'arn:aws:sns:ap-south-1:999999999999:someone-elses' })))).rejects.toBeInstanceOf(ForbiddenException);
+    expect(svc.fetchCertificate).not.toHaveBeenCalled();
+    expect(prisma.documentEmailOutbox.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses a forged or altered message, and a body that is not an SNS message', async () => {
+    const { svc, prisma } = setup();
+    const forged = { ...event({ eventType: 'Bounce', bounce: { bounceType: 'Permanent' } }), Signature: 'AAAA' };
+    await expect(svc.handle(JSON.stringify(forged))).rejects.toBeInstanceOf(UnauthorizedException);
+    const altered = { ...event({ eventType: 'Delivery' }), Message: JSON.stringify({ eventType: 'Complaint', mail: { messageId: 'ses-msg-0001' } }) };
+    await expect(svc.handle(JSON.stringify(altered))).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(svc.handle('hello')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.documentEmailOutbox.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('confirms the subscription of our own topic, only through an Amazon link', async () => {
+    const { svc } = setup();
+    const link = 'https://sns.ap-south-1.amazonaws.com/?Action=ConfirmSubscription&Token=tok';
+    await expect(svc.handle(JSON.stringify(sns({ Type: 'SubscriptionConfirmation', SubscribeURL: link, Token: 'tok' })))).resolves.toEqual({ ok: true, handled: 'subscription-confirmed' });
+    expect(svc.confirmSubscription).toHaveBeenCalledWith(link);
+    const elsewhere = sns({ Type: 'SubscriptionConfirmation', SubscribeURL: 'https://evil.test/confirm', Token: 'tok' });
+    await expect(svc.handle(JSON.stringify(elsewhere))).rejects.toBeInstanceOf(ForbiddenException);
+    expect(svc.confirmSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it('acts on a redelivered message once', async () => {
+    const { svc, workspaceMail } = setup();
+    const message = JSON.stringify(event({ eventType: 'Send' }));
+    await expect(svc.handle(message)).resolves.toEqual({ ok: true, handled: 'send' });
+    await expect(svc.handle(message)).resolves.toEqual({ ok: true, handled: 'duplicate' });
+    expect(workspaceMail.addStats).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what an event does', () => {
+  it('marks the document delivered and counts it for the workspace', async () => {
+    const { svc, prisma, workspaceMail } = setup();
+    await expect(svc.handle(JSON.stringify(event({ eventType: 'Delivery', delivery: { recipients: ['buyer@acme.test'] } })))).resolves.toEqual({ ok: true, handled: 'delivery' });
+    expect(prisma.documentEmailOutbox.updateMany).toHaveBeenCalledWith({
+      where: { providerMessageId: 'ses-msg-0001', status: 'SENT' },
+      data: { status: 'DELIVERED', deliveredAt: expect.any(Date) },
+    });
+    expect(workspaceMail.addStats).toHaveBeenCalledWith(COMPANY, '2027-02-06', { delivered: 1 });
+  });
+
+  it('marks a bounce with the reason, counts an address that does not exist, and checks the pause rule', async () => {
+    const { svc, prisma, workspaceMail } = setup();
+    const bounce = { bounceType: 'Permanent', bounceSubType: 'General', bouncedRecipients: [{ emailAddress: 'gone@acme.test', diagnosticCode: 'smtp; 550 5.1.1 user unknown' }] };
+    await svc.handle(JSON.stringify(event({ eventType: 'Bounce', bounce })));
+    expect(prisma.documentEmailOutbox.updateMany).toHaveBeenCalledWith({
+      where: { providerMessageId: 'ses-msg-0001', status: { in: ['SENT', 'DELIVERED'] } },
+      data: { status: 'BOUNCED', lastError: 'Not delivered: smtp; 550 5.1.1 user unknown' },
+    });
+    expect(workspaceMail.addStats).toHaveBeenCalledWith(COMPANY, '2027-02-06', { bounced: 1 });
+    expect(workspaceMail.pauseIfUnhealthy).toHaveBeenCalledWith(COMPANY);
+  });
+
+  it('does not hold a full mailbox, or an address the provider already refuses, against the workspace', async () => {
+    for (const bounce of [
+      { bounceType: 'Transient', bounceSubType: 'MailboxFull', bouncedRecipients: [{ emailAddress: 'full@acme.test' }] },
+      { bounceType: 'Permanent', bounceSubType: 'OnAccountSuppressionList', bouncedRecipients: [{ emailAddress: 'gone@acme.test' }] },
+    ]) {
+      const { svc, prisma, workspaceMail } = setup();
+      await svc.handle(JSON.stringify(event({ eventType: 'Bounce', bounce })));
+      expect(prisma.documentEmailOutbox.updateMany.mock.calls[0][0].data).toMatchObject({ status: 'BOUNCED', lastError: `Not delivered: ${bounce.bounceSubType}` });
+      expect(workspaceMail.addStats).not.toHaveBeenCalled();
+      expect(workspaceMail.pauseIfUnhealthy).not.toHaveBeenCalled();
+    }
+  });
+
+  it('marks a spam complaint and counts it', async () => {
+    const { svc, prisma, workspaceMail } = setup();
+    await svc.handle(JSON.stringify(event({ notificationType: 'Complaint', complaint: { complainedRecipients: [{ emailAddress: 'buyer@acme.test' }] } })));
+    expect(prisma.documentEmailOutbox.updateMany.mock.calls[0][0].data).toEqual({ status: 'COMPLAINED', lastError: 'The recipient marked this email as spam.' });
+    expect(workspaceMail.addStats).toHaveBeenCalledWith(COMPANY, '2027-02-06', { complained: 1 });
+    expect(workspaceMail.pauseIfUnhealthy).toHaveBeenCalledWith(COMPANY);
+  });
+
+  it('counts every recipient of a sent message, on the Indian calendar day', async () => {
+    const { svc, workspaceMail } = setup();
+    const message = sns({ Message: JSON.stringify({ eventType: 'Send', mail: { messageId: 'ses-msg-0002', timestamp: '2027-02-06T19:00:00.000Z', destination: ['a@acme.test', 'b@acme.test', 'c@acme.test'], tags: { company: [COMPANY] } } }) });
+    await svc.handle(JSON.stringify(message));
+    expect(workspaceMail.addStats).toHaveBeenCalledWith(COMPANY, '2027-02-07', { sent: 3 });
+  });
+
+  it('updates the document but counts nothing for platform mail, or for a tag that is not a company', async () => {
+    const bounce = { bounceType: 'Permanent', bounceSubType: 'General', bouncedRecipients: [{ emailAddress: 'gone@acme.test' }] };
+    const platform = setup();
+    await platform.svc.handle(JSON.stringify(event({ eventType: 'Bounce', bounce }, false)));
+    expect(platform.prisma.documentEmailOutbox.updateMany).toHaveBeenCalled();
+    expect(platform.workspaceMail.addStats).not.toHaveBeenCalled();
+
+    const odd = setup();
+    await odd.svc.handle(JSON.stringify(sns({ Message: JSON.stringify({ eventType: 'Bounce', bounce, mail: { messageId: 'ses-msg-0003', tags: { company: ["x'; drop table"] } } }) })));
+    expect(odd.workspaceMail.addStats).not.toHaveBeenCalled();
+  });
+
+  it('marks a message the provider rejected as failed', async () => {
+    const { svc, prisma } = setup();
+    await svc.handle(JSON.stringify(event({ eventType: 'Reject', reject: { reason: 'Bad content' } })));
+    expect(prisma.documentEmailOutbox.updateMany.mock.calls[0][0].data).toEqual({ status: 'FAILED', lastError: 'Rejected by the mail provider: Bad content' });
+  });
+
+  it('ignores events it has no use for, and a message with no body it can read', async () => {
+    const { svc, prisma, workspaceMail } = setup();
+    await expect(svc.handle(JSON.stringify(event({ eventType: 'Open' })))).resolves.toEqual({ ok: true, handled: 'ignored' });
+    await expect(svc.handle(JSON.stringify(sns({ Message: 'Successfully validated SNS topic' })))).resolves.toEqual({ ok: true, handled: 'ignored' });
+    await expect(svc.handle(JSON.stringify(sns({ Message: JSON.stringify({ eventType: 'Delivery', mail: {} }) })))).resolves.toEqual({ ok: true, handled: 'ignored' });
+    expect(prisma.documentEmailOutbox.updateMany).not.toHaveBeenCalled();
+    expect(workspaceMail.addStats).not.toHaveBeenCalled();
+  });
+});
+
+describe('pausing a workspace', () => {
+  const bounce = { bounceType: 'Permanent', bounceSubType: 'General', bouncedRecipients: [{ emailAddress: 'gone@acme.test' }] };
+
+  it('tells the platform admin when a workspace is paused', async () => {
+    const { svc, notifications } = setup({ paused: 'too many emails went to addresses that do not exist (6 of 40 in the last 7 days)' });
+    await svc.handle(JSON.stringify(event({ eventType: 'Bounce', bounce })));
+    expect(notifications.dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      notificationKey: 'workspace_mail_paused', severity: 'HIGH', companyId: COMPANY, referenceId: COMPANY, emailImmediate: true,
+      title: 'Workspace mail paused: Ramraj Cotton', message: expect.stringContaining('6 of 40 in the last 7 days'),
+    }));
+  });
+
+  it('says nothing while the workspace stays healthy', async () => {
+    const { svc, notifications } = setup({ paused: null });
+    await svc.handle(JSON.stringify(event({ eventType: 'Bounce', bounce })));
+    expect(notifications.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('still records the event when the alert cannot be raised', async () => {
+    const { svc, notifications, prisma } = setup({ paused: 'too many recipients marked the emails as spam (2 of 30 in the last 7 days)' });
+    notifications.dispatch.mockRejectedValue(new Error('mail down'));
+    await expect(svc.handle(JSON.stringify(event({ eventType: 'Complaint', complaint: {} })))).resolves.toEqual({ ok: true, handled: 'complaint' });
+    expect(prisma.documentEmailOutbox.updateMany).toHaveBeenCalled();
+  });
+});

@@ -58,6 +58,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'QuotationPortalController.requestRevision': 'system',
   'ReturnsController.acknowledgeSupplierPublic': 'system',
   'ReturnsController.getSupplierPublic': 'system',
+  'SesEventsController.handle': 'system',
   'SupplierPortalController.requestLink': 'system',
   'SupplierPortalController.session': 'system',
   'SupplierPortalController.submitQuote': 'system',

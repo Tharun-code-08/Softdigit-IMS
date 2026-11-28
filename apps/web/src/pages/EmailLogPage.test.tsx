@@ -45,6 +45,28 @@ describe('Email log', () => {
     expect(api.post).toHaveBeenCalledWith('/settings/email-log/test');
   });
 
+  it('shows an email that bounced or was marked as spam, with the reason', async () => {
+    const row = { entityType: 'SALES_QUOTATION', entityId: 'q1', trigger: 'MANUAL', attempts: 1, nextRetryAt: null, sentAt: '2027-02-06T06:00:00Z', createdAt: '2027-02-06T06:00:00Z' };
+    vi.mocked(api.get).mockResolvedValue({
+      data: {
+        data: {
+          documents: [
+            { ...row, id: 'd2', documentNumber: 'SQ-00007', recipient: 'gone@x.in', status: 'BOUNCED', lastError: 'Not delivered: smtp; 550 5.1.1 user unknown' },
+            { ...row, id: 'd3', documentNumber: 'SQ-00008', recipient: 'buyer@x.in', status: 'COMPLAINED', lastError: 'The recipient marked this email as spam.' },
+          ],
+          notifications: [],
+          failedCount: 0,
+          limit: 100,
+        },
+      },
+    });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><EmailLogPage /></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('Not delivered: smtp; 550 5.1.1 user unknown')).toBeInTheDocument();
+    expect(screen.getAllByText('Not delivered').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Marked as spam').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('option', { name: 'Not delivered' })).toHaveValue('BOUNCED');
+  });
+
   it('names templates readably', () => {
     expect(templateLabel('invoice-created')).toBe('Invoice created');
     expect(templateLabel('email-test')).toBe('Test email');

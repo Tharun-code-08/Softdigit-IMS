@@ -35,6 +35,23 @@ export function workspaceMailDay(now = new Date()): string {
   return new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 }
 
+/**
+ * When a workspace's address is paused by itself: over the last `windowDays`, at least `min`
+ * permanent bounces (or spam complaints) AND at least `rate` of what it sent. The minimums
+ * keep one bad address in a handful of emails from pausing a small sender. The mail provider
+ * reviews the whole account at 5% bounces and 0.1% complaints, so one workspace is stopped
+ * before it can move those numbers for everyone.
+ */
+export const WORKSPACE_MAIL_PAUSE = {
+  windowDays: 7,
+  bounce: { min: 5, rate: 0.05 },
+  complaint: { min: 2, rate: 0.005 },
+} as const;
+
+export type WorkspaceMailCounts = { sent: number; delivered: number; bounced: number; complained: number };
+
+const dayToDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
+
 export type WorkspaceSenderLookup =
   | { sender: ResolvedWorkspaceAddressSender; blocked?: undefined }
   /** The workspace has an address switched on for sending, but may not send from it now. */
@@ -231,6 +248,103 @@ export class WorkspaceMailService {
         dailyCap,
       },
     };
+  }
+
+  /**
+   * Adds the provider's counts for one workspace and day. Called from the provider's webhook,
+   * with system access. A company that no longer exists is ignored.
+   */
+  async addStats(companyId: string, day: string, counts: Partial<WorkspaceMailCounts>): Promise<void> {
+    const add = { sent: counts.sent ?? 0, delivered: counts.delivered ?? 0, bounced: counts.bounced ?? 0, complained: counts.complained ?? 0 };
+    if (!add.sent && !add.delivered && !add.bounced && !add.complained) return;
+    const where = { companyId_day: { companyId, day: dayToDate(day) } };
+    const increment = { sent: { increment: add.sent }, delivered: { increment: add.delivered }, bounced: { increment: add.bounced }, complained: { increment: add.complained } };
+    try {
+      await this.prisma.workspaceMailStats.upsert({ where, create: { companyId, day: dayToDate(day), ...add }, update: increment });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
+      // Two events for a new day at once: the other one created the row.
+      if (error.code === 'P2002') await this.prisma.workspaceMailStats.update({ where, data: increment });
+      else if (error.code !== 'P2003') throw error;
+    }
+  }
+
+  /** The workspace's counts over the pause window (today and the days before it). */
+  async recentStats(companyId: string, now = new Date()): Promise<WorkspaceMailCounts> {
+    const since = dayToDate(workspaceMailDay(new Date(now.getTime() - (WORKSPACE_MAIL_PAUSE.windowDays - 1) * 86_400_000)));
+    const totals = await this.prisma.workspaceMailStats.aggregate({
+      where: { companyId, day: { gte: since } },
+      _sum: { sent: true, delivered: true, bounced: true, complained: true },
+    });
+    return { sent: totals._sum.sent ?? 0, delivered: totals._sum.delivered ?? 0, bounced: totals._sum.bounced ?? 0, complained: totals._sum.complained ?? 0 };
+  }
+
+  /**
+   * Pauses the workspace's address when its recent bounces or spam complaints pass
+   * WORKSPACE_MAIL_PAUSE. Returns the reason when this call paused it, otherwise null.
+   */
+  async pauseIfUnhealthy(companyId: string): Promise<string | null> {
+    const stats = await this.recentStats(companyId);
+    // "Sent" events may be switched off at the provider; what was delivered or bounced was sent.
+    const attempts = Math.max(stats.sent, stats.delivered + stats.bounced, 1);
+    const { bounce, complaint, windowDays } = WORKSPACE_MAIL_PAUSE;
+    let reason: string | null = null;
+    if (stats.bounced >= bounce.min && stats.bounced / attempts >= bounce.rate) {
+      reason = `too many emails went to addresses that do not exist (${stats.bounced} of ${attempts} in the last ${windowDays} days)`;
+    } else if (stats.complained >= complaint.min && stats.complained / attempts >= complaint.rate) {
+      reason = `too many recipients marked the emails as spam (${stats.complained} of ${attempts} in the last ${windowDays} days)`;
+    }
+    if (!reason) return null;
+    return (await this.suspend(companyId, reason)) ? reason : null;
+  }
+
+  /** Pauses sending from the workspace's address. False when there was no active address to pause. */
+  async suspend(companyId: string, reason: string): Promise<boolean> {
+    const result = await this.prisma.workspaceMailAddress.updateMany({
+      where: { companyId, status: WorkspaceMailStatus.ACTIVE },
+      data: { status: WorkspaceMailStatus.SUSPENDED, suspendedReason: reason.slice(0, 500) },
+    });
+    if (result.count > 0) this.logger.warn(`Workspace address of company ${companyId} paused: ${reason}`);
+    return result.count > 0;
+  }
+
+  /**
+   * Lets a paused address send again and starts its counts afresh: with the old counts kept,
+   * the very next bounce would pause it again.
+   */
+  async resume(companyId: string): Promise<boolean> {
+    const result = await this.prisma.workspaceMailAddress.updateMany({
+      where: { companyId, status: WorkspaceMailStatus.SUSPENDED },
+      data: { status: WorkspaceMailStatus.ACTIVE, suspendedReason: null },
+    });
+    if (result.count > 0) {
+      await this.prisma.workspaceMailStats.deleteMany({ where: { companyId } });
+      this.logger.log(`Workspace address of company ${companyId} resumed`);
+    }
+    return result.count > 0;
+  }
+
+  /** Platform admin: every live address with its workspace and recent counts. */
+  async listForPlatform() {
+    return TenantContext.runWithSystemAccess(async () => {
+      const domain = this.domain();
+      const rows = await this.prisma.workspaceMailAddress.findMany({
+        where: { status: { not: WorkspaceMailStatus.RELEASED }, companyId: { not: null } },
+        include: { company: { select: { companyName: true, companyCode: true, subscriptionPlan: true } } },
+        orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
+        take: 500,
+      });
+      return Promise.all(
+        rows.map(async (row) => ({
+          ...this.toDto(row, domain),
+          companyId: row.companyId,
+          companyName: row.company?.companyName ?? null,
+          companyCode: row.company?.companyCode ?? null,
+          plan: row.company?.subscriptionPlan ?? null,
+          last7Days: await this.recentStats(row.companyId!),
+        })),
+      );
+    });
   }
 
   private capKey(companyId: string): string {

@@ -19,7 +19,7 @@ export type DocumentEmail = {
   entityType: string;
   documentNumber: string;
   recipient: string;
-  status: 'PENDING_PDF' | 'PENDING_SEND' | 'SENT' | 'DELIVERED' | 'FAILED';
+  status: 'PENDING_PDF' | 'PENDING_SEND' | 'SENT' | 'DELIVERED' | 'FAILED' | 'BOUNCED' | 'COMPLAINED';
   trigger: string;
   attempts: number;
   lastError: string | null;
@@ -36,6 +36,8 @@ const STATUS_LABEL: Record<DocumentEmail['status'], string> = {
   SENT: 'Sent',
   DELIVERED: 'Delivered',
   FAILED: 'Failed',
+  BOUNCED: 'Not delivered',
+  COMPLAINED: 'Marked as spam',
 };
 const STATUS_VARIANT: Record<DocumentEmail['status'], 'success' | 'warning' | 'destructive' | 'outline'> = {
   PENDING_PDF: 'outline',
@@ -43,6 +45,8 @@ const STATUS_VARIANT: Record<DocumentEmail['status'], 'success' | 'warning' | 'd
   SENT: 'success',
   DELIVERED: 'success',
   FAILED: 'destructive',
+  BOUNCED: 'destructive',
+  COMPLAINED: 'warning',
 };
 
 const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';

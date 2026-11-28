@@ -53,6 +53,14 @@ export const envValidationSchema = Joi.object({
    * send from any address on the domain (Amazon SES with the domain verified; not a mailbox).
    */
   WORKSPACE_MAIL_DOMAIN: Joi.string().trim().lowercase().hostname().empty('').optional(),
+  /**
+   * Delivery tracking with Amazon SES. SES_CONFIGURATION_SET: the configuration set whose
+   * events (delivered, bounced, marked as spam) are published to an SNS topic; outgoing
+   * platform mail names it. SES_EVENTS_TOPIC_ARN: that topic; the webhook
+   * (/webhooks/ses/events) accepts messages from it alone. Unset: tracking is off.
+   */
+  SES_CONFIGURATION_SET: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{1,64}$/).empty('').optional(),
+  SES_EVENTS_TOPIC_ARN: Joi.string().trim().pattern(/^arn:aws[a-z-]*:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]{1,256}$/).empty('').optional(),
   /** Optional BCC copy (e.g. office@…) for outbound quotation emails. */
   MAIL_BCC: Joi.string().email().optional(),
   ADMIN_NOTIFICATION_EMAIL: Joi.string().email().optional(),

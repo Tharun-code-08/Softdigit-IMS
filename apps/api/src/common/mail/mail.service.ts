@@ -83,6 +83,8 @@ export type RfqInviteDeliverySummary = {
 
 export type EmailDeliveryResult = {
   messageId: string;
+  /** The mail provider's own id for the message (Amazon SES), which its delivery events carry. */
+  providerMessageId?: string;
   to: string;
   from: string;
   replyTo: string;
@@ -290,6 +292,8 @@ export class MailService implements OnModuleInit {
     envelopeFrom?: string;
     /** False keeps the platform's own BCC copy (MAIL_BCC) off this message. */
     platformBcc?: boolean;
+    /** Carried by the provider's delivery events (letters, digits, - and _ only), to say whose mail it was. */
+    tags?: Record<string, string>;
   }): Promise<EmailDeliveryResult> {
     const transport = args.transport ?? (await this.getTransporter());
     const from = args.fromEmail ?? this.getFromAddress();
@@ -309,6 +313,8 @@ export class MailService implements OnModuleInit {
       text: args.text,
       html: args.html,
       attachments: args.attachments,
+      // Only on the platform's own provider: a workspace's mail server is none of its business.
+      headers: args.transport ? undefined : this.providerHeaders(args.tags),
       // An explicit envelope must list every recipient: nodemailer uses it
       // verbatim for RCPT TO, so cc/bcc left out of it are never delivered.
       ...(useEnvelopeFrom
@@ -322,11 +328,27 @@ export class MailService implements OnModuleInit {
     }
 
     const messageId = info.messageId ?? '';
+    const providerMessageId = args.transport ? undefined : providerMessageIdOf((info as { response?: string }).response);
     this.logger.log(
-      `Email sent to=${args.to} from=${from} replyTo=${replyTo}${bcc ? ` bcc=${bcc}` : ''} messageId=${messageId}`,
+      `Email sent to=${args.to} from=${from} replyTo=${replyTo}${bcc ? ` bcc=${bcc}` : ''} messageId=${messageId}${providerMessageId ? ` providerMessageId=${providerMessageId}` : ''}`,
     );
 
-    return { messageId, to: args.to, from, replyTo, bcc };
+    return { messageId, providerMessageId, to: args.to, from, replyTo, bcc };
+  }
+
+  /**
+   * Headers that make Amazon SES report what happens to the message (SES_CONFIGURATION_SET
+   * names the configuration set whose events reach our webhook) and tag it with whose it is.
+   * Nothing when delivery tracking is not set up.
+   */
+  private providerHeaders(tags?: Record<string, string>): Record<string, string> | undefined {
+    const configurationSet = this.env('SES_CONFIGURATION_SET');
+    if (!configurationSet) return undefined;
+    const clean = Object.entries(tags ?? {}).filter(([name, value]) => TAG_PART.test(name) && TAG_PART.test(value));
+    return {
+      'X-SES-CONFIGURATION-SET': configurationSet,
+      ...(clean.length ? { 'X-SES-MESSAGE-TAGS': clean.map(([name, value]) => `${name}=${value}`).join(', ') } : {}),
+    };
   }
 
   async sendPlatformMail(args: {
@@ -346,6 +368,7 @@ export class MailService implements OnModuleInit {
       fromName: args.fromName ?? 'Softdigit Consulting',
       fromEmail: this.getFromAddress(),
       replyTo: args.replyTo ?? this.getReplyToAddress(),
+      tags: { kind: 'platform' },
     });
   }
 
@@ -443,6 +466,7 @@ export class MailService implements OnModuleInit {
         replyTo: sender.replyTo,
         // The platform's BCC copy is for its own mail, never a workspace's.
         platformBcc: false,
+        tags: { kind: 'workspace', company: sender.companyId },
       });
     } catch (err) {
       await this.emailSenders?.releaseWorkspaceMail(sender, recipients);
@@ -1011,6 +1035,18 @@ export class MailService implements OnModuleInit {
       html: supplierDeletionHtml(content),
     }).then(() => undefined);
   }
+}
+
+/** Amazon SES message tag names and values: letters, digits, dashes and underscores. */
+const TAG_PART = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * The provider's id from its acceptance line. Amazon SES answers "250 Ok <id>", and that id
+ * (not the Message-ID header we generate) is what its delivery events refer to.
+ */
+export function providerMessageIdOf(response: string | undefined): string | undefined {
+  const id = /^250\s+ok\s+([A-Za-z0-9-]{16,128})\s*$/i.exec(String(response ?? '').trim())?.[1];
+  return id || undefined;
 }
 
 function envelopeRecipients(...lists: Array<string | string[] | null | undefined>): string[] {

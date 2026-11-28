@@ -463,6 +463,7 @@ model Company {
   emailSenderDomains        EmailSenderDomain[]
   emailSenderIdentities     EmailSenderIdentity[]
   workspaceMailAddresses    WorkspaceMailAddress[]
+  workspaceMailStats        WorkspaceMailStats[]
   mediaAssets               MediaAsset[]
   companySettings           CompanySetting[]
   barcodeAuditLogs          BarcodeAuditLog[]
@@ -2693,6 +2694,10 @@ enum DocumentEmailStatus {
   SENT
   DELIVERED
   FAILED
+  /// The mail provider reported that the message was not delivered.
+  BOUNCED
+  /// The recipient marked the message as spam.
+  COMPLAINED
 }
 
 enum DocumentEmailTrigger {
@@ -2721,11 +2726,15 @@ model DocumentEmailOutbox {
   sentAt             DateTime?            @map("sent_at") @db.Timestamptz(6)
   sentById           String?              @map("sent_by_id") @db.Uuid
   messageId          String?              @map("message_id")
+  /// The mail provider's own id for the message: what its delivery events refer to.
+  providerMessageId  String?              @map("provider_message_id")
+  deliveredAt        DateTime?            @map("delivered_at") @db.Timestamptz(6)
   createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@index([entityType, entityId, createdAt(sort: Desc)])
   @@index([status, nextRetryAt])
+  @@index([providerMessageId])
   @@map("document_email_outbox")
 }
 
@@ -2825,6 +2834,24 @@ model WorkspaceMailAddress {
 
   @@index([companyId])
   @@map("workspace_mail_addresses")
+}
+
+/// What a workspace's address sent and what came of it, per Indian calendar day, counted from
+/// the mail provider's events. Decides when a workspace with bad delivery rates is paused.
+model WorkspaceMailStats {
+  companyId  String   @map("company_id") @db.Uuid
+  day        DateTime @db.Date
+  sent       Int      @default(0)
+  delivered  Int      @default(0)
+  /// Permanent bounces only (the address does not exist), not ones the provider suppressed.
+  bounced    Int      @default(0)
+  complained Int      @default(0)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, day])
+  @@map("workspace_mail_stats")
 }
 
 enum DocumentSeriesRestart {

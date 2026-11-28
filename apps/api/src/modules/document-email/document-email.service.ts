@@ -492,6 +492,7 @@ export class DocumentEmailService {
           status: DocumentEmailStatus.SENT,
           sentAt: new Date(),
           messageId: delivery.messageId,
+          providerMessageId: delivery.providerMessageId ?? null,
           lastError: null,
           nextRetryAt: null,
         },

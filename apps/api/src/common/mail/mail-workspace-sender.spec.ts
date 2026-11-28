@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import type { EmailSenderService } from '../../modules/email-senders/email-sender.service';
 import type { ResolvedWorkspaceAddressSender } from '../../modules/email-senders/email-sender.constants';
-import { MailService } from './mail.service';
+import { MailService, providerMessageIdOf } from './mail.service';
 
 jest.mock('nodemailer');
 
@@ -10,7 +10,7 @@ jest.mock('nodemailer');
  * Mail plan slice 2: workspace mail from the workspace's Softdigit address goes through the
  * platform's own provider, under the workspace's name, counted against its daily cap.
  */
-const ENV_KEYS = ['MAIL_TRANSPORT', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM', 'MAIL_REPLY_TO', 'MAIL_BCC'];
+const ENV_KEYS = ['MAIL_TRANSPORT', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM', 'MAIL_REPLY_TO', 'MAIL_BCC', 'SES_CONFIGURATION_SET'];
 const SES = { SMTP_HOST: 'email-smtp.ap-south-1.amazonaws.com', SMTP_USER: 'AKIAEXAMPLEKEY', SMTP_PASS: 'secret', MAIL_FROM: 'no-reply@softdigitconsulting.com', MAIL_REPLY_TO: 'office@softdigitconsulting.com', MAIL_BCC: 'office@softdigitconsulting.com' };
 const workspace: ResolvedWorkspaceAddressSender = {
   mode: 'workspace_address', senderId: 'addr-1', companyId: 'co-1', fromEmail: 'ramraj@mail.softdigitconsulting.com', fromName: 'Ramraj Cotton',
@@ -112,5 +112,49 @@ describe('workspace mail from a Softdigit address', () => {
     await service.sendTenantMail('co-1', message);
     expect(fake.reserveWorkspaceMail).not.toHaveBeenCalled();
     expect(sent().from).toContain('no-reply@softdigitconsulting.com');
+  });
+});
+
+describe('delivery tracking', () => {
+  const tracked = { ...SES, SES_CONFIGURATION_SET: 'softdigit-events' };
+  const headers = () => (transport.sendMail.mock.calls[0][0] as { headers?: Record<string, string> }).headers;
+
+  it('names the configuration set and tags workspace mail with its company', async () => {
+    const { service } = build(tracked);
+    await service.sendTenantMail('co-1', message);
+    expect(headers()).toEqual({ 'X-SES-CONFIGURATION-SET': 'softdigit-events', 'X-SES-MESSAGE-TAGS': 'kind=workspace, company=co-1' });
+  });
+
+  it('tags the platform\'s own mail as such', async () => {
+    const { service } = build(tracked);
+    await service.sendPlatformMail(message);
+    expect(headers()).toEqual({ 'X-SES-CONFIGURATION-SET': 'softdigit-events', 'X-SES-MESSAGE-TAGS': 'kind=platform' });
+  });
+
+  it('adds nothing when tracking is not set up', async () => {
+    const { service } = build(SES);
+    await service.sendTenantMail('co-1', message);
+    expect(headers()).toBeUndefined();
+  });
+
+  it('never sends the provider headers to a workspace\'s own mail server', async () => {
+    const { service } = build(tracked);
+    await service.sendMail({ ...message, transport: transport as never, fromEmail: 'sales@ramraj.test', tags: { company: 'co-1' } });
+    expect(headers()).toBeUndefined();
+  });
+
+  it('keeps the id Amazon gave the message, which its events refer to', async () => {
+    transport.sendMail.mockResolvedValue({ messageId: '<local@softdigit>', rejected: [], response: '250 Ok 0109018f3c2d1a4b-5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9-000000' });
+    const { service } = build(tracked);
+    const result = await service.sendTenantMail('co-1', message);
+    expect(result.providerMessageId).toBe('0109018f3c2d1a4b-5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9-000000');
+    expect(result.messageId).toBe('<local@softdigit>');
+  });
+
+  it('reads an id only from an acceptance line that has one', () => {
+    expect(providerMessageIdOf('250 Ok 0109018f3c2d1a4b-5e6f7a8b-000000')).toBe('0109018f3c2d1a4b-5e6f7a8b-000000');
+    expect(providerMessageIdOf('250 2.0.0 OK  1707200000 abc.123 - gsmtp')).toBeUndefined();
+    expect(providerMessageIdOf('250 Message received')).toBeUndefined();
+    expect(providerMessageIdOf(undefined)).toBeUndefined();
   });
 });
