@@ -103,18 +103,18 @@ describe('Receive stock: list buttons', () => {
   });
 });
 
-describe('Receive stock: full-screen editor', () => {
+describe('Receive stock: receipt editor', () => {
   beforeEach(() => { vi.clearAllMocks(); setReceipts([]); mocks.po = undefined; mocks.poList = []; });
 
-  it('fills the whole viewport with its own scrolling body', () => {
+  it('opens a new receipt in the page itself, not over it', () => {
     renderAt('/goods-receipts/new');
     const editor = screen.getByTestId('goods-receipt-editor');
-    expect(editor.className).toMatch(/\binset-0\b/);
-    expect(editor.className).toMatch(/\bw-full\b/);
-    expect(editor.className).toMatch(/h-\[100dvh\]/);
-    expect(editor.className).toMatch(/\bmax-w-none\b/);
-    expect(editor.className).not.toMatch(/sm:max-w-sm\b/);
-    expect(screen.getByTestId('goods-receipt-editor-body').className).toMatch(/overflow-y-auto/);
+    expect(editor.tagName).toBe('FORM');
+    expect(editor.closest('[role="dialog"]')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'New goods receipt' })).toBeInTheDocument();
+    // The page scrolls as a whole; the actions stay pinned to the bottom.
+    expect(screen.getByTestId('goods-receipt-editor-body').className).not.toMatch(/overflow-y-auto/);
+    expect(within(editor).getByRole('button', { name: 'Save & Post' }).closest('.sticky')).not.toBeNull();
   });
 
   it('keeps every header and line field', () => {
@@ -129,7 +129,7 @@ describe('Receive stock: full-screen editor', () => {
     expect(editor.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(editor.getByRole('button', { name: 'Save as Draft' })).toBeInTheDocument();
     expect(editor.getByRole('button', { name: 'Save & Post' })).toBeInTheDocument();
-    expect(editor.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
   });
 
   it('Cancel on an untouched form goes back to the receipt list', () => {
@@ -141,7 +141,7 @@ describe('Receive stock: full-screen editor', () => {
   it('asks before discarding typed changes', async () => {
     renderAt('/goods-receipts/new');
     fireEvent.change(screen.getByLabelText('Supplier Name *'), { target: { value: 'Acme Foods' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText('Discard changes?')).toBeInTheDocument();
     expect(screen.getByTestId('where')).toHaveTextContent(/^\/goods-receipts\/new$/);
   });

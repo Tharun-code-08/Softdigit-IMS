@@ -774,17 +774,417 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     else closeEditor();
   };
 
+  /** The receipt form: inline on the new-receipt page (inPage), or inside the draft edit sheet. */
+  const renderReceiptForm = (inPage: boolean) => (
+          <form
+            onSubmit={form.handleSubmit((values) => onSubmit(values, false))}
+            className={inPage ? 'rounded-[10px] border border-border bg-card' : 'flex min-h-0 flex-1 flex-col'}
+            data-testid={inPage ? 'goods-receipt-editor' : undefined}
+            noValidate
+          >
+            <div className={inPage ? 'px-4 py-5 sm:px-6' : 'min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8'} data-testid="goods-receipt-editor-body">
+            <div className="mx-auto w-full max-w-7xl space-y-6">
+            <p className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-300">
+              Draft receipts do not update warehouse stock. Use <strong>Save &amp; Post</strong> to
+              increase on-hand quantity at the receiving plant.
+            </p>
+            {/* Header fields */}
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {!shopLocked && (
+                <div className="space-y-2">
+                  <Label htmlFor="receivingPlant">Receiving plant *</Label>
+                  <Select
+                    value={grShopId}
+                    onValueChange={setReceivingPlantId}
+                  >
+                    <SelectTrigger id="receivingPlant">
+                      <SelectValue placeholder="Select plant" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {shops.map((shop) => (
+                        <SelectItem key={shop.id} value={shop.id}>
+                          {shop.shopNumber} — {shop.shopName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="purchaseOrderId">Purchase Order</Label>
+                <Controller
+                  control={form.control}
+                  name="purchaseOrderId"
+                  render={({ field }) => (
+                    <Select
+                      value={field.value || ''}
+                      onValueChange={(value) => {
+                        field.onChange(value);
+                        if (value === 'OUTSIDE') {
+                          form.setValue('receiptSource', 'OUTSIDE');
+                        } else {
+                          form.setValue('receiptSource', 'PURCHASE_ORDER');
+                        }
+                      }}
+                    >
+                      <SelectTrigger id="purchaseOrderId">
+                        <SelectValue placeholder="Select PO (Confirmed / Partially Received)" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="OUTSIDE">Others</SelectItem>
+                        {eligiblePoList.map((po) => (
+                          <SelectItem key={po.id} value={po.id}>
+                            {po.poNumber} - {po.supplier}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="supplierName">Supplier Name *</Label>
+                <Input
+                  id="supplierName"
+                  {...form.register('supplierName')}
+                  placeholder="Supplier name"
+                />
+                {form.formState.errors.supplierName && (
+                  <p className="text-xs text-destructive">
+                    {form.formState.errors.supplierName.message}
+                  </p>
+                )}
+              </div>
+              <div className="space-y-2 sm:col-span-1">
+                <Label htmlFor="grDate">GR Date *</Label>
+                <Input
+                  id="grDate"
+                  type="date"
+                  {...form.register('grDate')}
+                />
+                {form.formState.errors.grDate && (
+                  <p className="text-xs text-destructive">
+                    {form.formState.errors.grDate.message}
+                  </p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="receiptType">Receipt Type *</Label>
+                <Controller
+                  control={form.control}
+                  name="receiptType"
+                  render={({ field }) => (
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <SelectTrigger id="receiptType">
+                        <SelectValue placeholder="Select receipt type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="FULL">Full Receipt</SelectItem>
+                        <SelectItem value="PARTIAL">Partial Receipt</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </div>
+              {watchedReceiptSource === 'OUTSIDE' ? (
+                <div className="space-y-2 sm:col-span-1">
+                  <Label htmlFor="inwardShift">Inward Shift</Label>
+                  <Controller
+                    control={form.control}
+                    name="inwardShift"
+                    render={({ field }) => (
+                      <Select value={field.value || ''} onValueChange={field.onChange}>
+                        <SelectTrigger id="inwardShift">
+                          <SelectValue placeholder="Select inward shift" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="DAY_SHIFT">Day Shift</SelectItem>
+                          <SelectItem value="NIGHT_SHIFT">Night Shift</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
+                </div>
+              ) : null}
+              <div className="space-y-2">
+                <Label htmlFor="supplierRef">Supplier reference</Label>
+                <Input
+                  id="supplierRef"
+                  {...form.register('supplierRef')}
+                  placeholder="Invoice/PO reference"
+                />
+              </div>
+              <div className={cn('space-y-2', watchedReceiptSource === 'OUTSIDE' ? 'sm:col-span-2' : 'sm:col-span-3')}>
+                <Label htmlFor="remarks">Remarks</Label>
+                <Textarea
+                  id="remarks"
+                  {...form.register('remarks')}
+                  placeholder="Optional notes"
+                  rows={1}
+                />
+              </div>
+            </div>
+
+            <CustomFieldsSection form={customFieldForm} />
+
+            {/* Items table */}
+            <div className="space-y-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-base font-medium leading-none">Line Items *</p>
+                <BarcodeInput
+                  onScan={handleBarcodeScan}
+                  allowRepeatScans
+                  autoFocus={false}
+                  className="w-full sm:w-72"
+                  placeholder="Scan barcode to add item…"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => append({ ...emptyItem })}
+                  className="w-full sm:w-auto"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Row
+                </Button>
+              </div>
+
+              {form.formState.errors.items?.message && (
+                <p className="text-xs text-destructive">
+                  {form.formState.errors.items.message}
+                </p>
+              )}
+
+              <div className="overflow-x-auto rounded-lg border">
+                <Table className="min-w-[1080px]">
+                  <TableHeader>
+                    <TableRow className="bg-muted/50 hover:bg-muted/50">
+                      <TableHead className="font-semibold w-[240px]">Product</TableHead>
+                      <TableHead className="font-semibold text-right w-[110px]">Received quantity</TableHead>
+                      <TableHead className="font-semibold w-[80px]">UOM</TableHead>
+                      <TableHead className="font-semibold w-[140px]">Expiry date</TableHead>
+                      <TableHead className="font-semibold w-[160px]">Storage location</TableHead>
+                      <TableHead className="font-semibold w-[130px]">Batch number</TableHead>
+                      <TableHead className="font-semibold w-[130px]">Serial number</TableHead>
+                      <TableHead className="font-semibold text-right w-[120px]">Purchase rate</TableHead>
+                      <TableHead className="font-semibold text-right w-[110px]">Total value</TableHead>
+                      <TableHead className="w-[40px]">
+                        <span className="sr-only">Actions</span>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {fields.map((field, index) => (
+                      <TableRow key={field.id}>
+                        <TableCell className="p-1.5">
+                          <Controller
+                            control={form.control}
+                            name={`items.${index}.productId`}
+                            render={({ field: f }) => (
+                              <Select
+                                value={f.value}
+                                onValueChange={(v) => onProductSelect(index, v)}
+                              >
+                                <SelectTrigger
+                                  aria-label={`Product, line ${index + 1}`}
+                                  className={cn(
+                                    'h-8 min-w-[180px] text-xs',
+                                    form.formState.errors.items?.[index]?.productId &&
+                                      'border-destructive',
+                                  )}
+                                >
+                                  <SelectValue placeholder="Select product" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {productList.map((p) => (
+                                    <SelectItem key={p.id} value={p.id}>
+                                      <span className="font-mono text-[11px] mr-1.5">
+                                        {p.productCode}
+                                      </span>
+                                      {p.description}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            )}
+                          />
+                        </TableCell>
+                        <TableCell className="p-1.5">
+                          <Input
+                            type="number"
+                            min="1"
+                            inputMode="decimal"
+                            aria-label={`Received quantity, line ${index + 1}`}
+                            className={cn(
+                              'h-8 min-w-20 text-xs text-right tabular-nums',
+                              form.formState.errors.items?.[index]?.quantity &&
+                                'border-destructive',
+                            )}
+                            {...form.register(`items.${index}.quantity`)}
+                          />
+                        </TableCell>
+                        <TableCell className="p-1.5">
+                          <LineUnitSelect
+                            productId={watchedItems[index]?.productId ?? ''}
+                            uom={watchedItems[index]?.uom ?? ''}
+                            quantity={Number(watchedItems[index]?.quantity ?? 0)}
+                            rate={Number(watchedItems[index]?.purchaseRate ?? 0)}
+                            label={`Unit, line ${index + 1}`}
+                            onChange={(uom, rate) => {
+                              form.setValue(`items.${index}.uom`, uom, { shouldDirty: true });
+                              form.setValue(`items.${index}.purchaseRate`, rate, { shouldDirty: true });
+                            }}
+                          />
+                        </TableCell>
+                        <TableCell className="p-1.5">
+                          <Input
+                            type="date"
+                            aria-label={`Expiry date, line ${index + 1}`}
+                            className={cn(
+                              'h-8 min-w-[130px] text-xs',
+                              form.formState.errors.items?.[index]?.expiryDate && 'border-destructive',
+                            )}
+                            {...form.register(`items.${index}.expiryDate`)}
+                          />
+                        </TableCell>
+                        <TableCell className="p-1.5">
+                          <Controller
+                            control={form.control}
+                            name={`items.${index}.storageLocationId`}
+                            render={({ field: f }) => (
+                              <Select value={f.value} onValueChange={f.onChange}>
+                                <SelectTrigger
+                                  aria-label={`Storage location, line ${index + 1}`}
+                                  className={cn(
+                                    'h-8 min-w-[130px] text-xs',
+                                    form.formState.errors.items?.[index]?.storageLocationId &&
+                                      'border-destructive',
+                                  )}
+                                >
+                                  <SelectValue placeholder="Location" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {storageLocations
+                                    .filter((loc) => loc.isActive)
+                                    .map((loc) => (
+                                      <SelectItem key={loc.id} value={loc.id}>
+                                        {loc.name || loc.code}
+                                      </SelectItem>
+                                    ))}
+                                </SelectContent>
+                              </Select>
+                            )}
+                          />
+                        </TableCell>
+                        <TableCell className="p-1.5">
+                          <Input
+                            aria-label={`Batch number, line ${index + 1}`}
+                            className="h-8 min-w-24 text-xs"
+                            placeholder="Batch no."
+                            {...form.register(`items.${index}.batchNumber`)}
+                          />
+                        </TableCell>
+                        <TableCell className="p-1.5">
+                          {serialsOn && productMap.get(form.watch(`items.${index}.productId`))?.isSerialised ? (
+                            <div className="space-y-0.5">
+                              <Textarea
+                                aria-label={`Serial numbers, line ${index + 1}`}
+                                className="min-h-16 min-w-32 text-xs"
+                                placeholder="One per unit, a line each"
+                                {...form.register(`items.${index}.serialNumbers`)}
+                              />
+                              <p className="text-[11px] text-muted-foreground" data-testid={`serial-count-${index}`}>
+                                {splitSerials(form.watch(`items.${index}.serialNumbers`)).length} of {Number(form.watch(`items.${index}.quantity`)) || 0}
+                              </p>
+                            </div>
+                          ) : (
+                            <Input
+                              aria-label={`Serial number, line ${index + 1}`}
+                              className="h-8 min-w-24 text-xs"
+                              placeholder="Serial no."
+                              {...form.register(`items.${index}.serialNumber`)}
+                            />
+                          )}
+                        </TableCell>
+                        <TableCell className="p-1.5">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            aria-label={`Purchase rate, line ${index + 1}`}
+                            className={cn(
+                              'h-8 text-xs text-right',
+                              form.formState.errors.items?.[index]?.purchaseRate && 'border-destructive',
+                            )}
+                            {...form.register(`items.${index}.purchaseRate`)}
+                          />
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap p-1.5 text-right tabular-nums text-sm font-medium">
+                          {lineValues[index]?.toFixed(2) ?? '0.00'}
+                        </TableCell>
+                        <TableCell className="p-1.5">
+                          {fields.length > 1 && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              aria-label={`Remove line ${index + 1}`}
+                              onClick={() => remove(index)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+
+            </div>
+
+            </div>
+            </div>
+
+            {/* Actions stay visible at the bottom while the receipt scrolls. */}
+            <div className={inPage ? 'sticky bottom-0 z-10 rounded-b-[10px] border-t border-border bg-card/95 px-4 py-3 backdrop-blur sm:px-6' : 'border-t border-border bg-card px-4 py-3 sm:px-8'}>
+              <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 sm:flex-row sm:items-center">
+                <p className="text-sm text-muted-foreground sm:mr-auto">
+                  Total value <span className="ml-1 font-semibold tabular-nums text-foreground">{totalValue.toFixed(2)}</span>
+                </p>
+                <Button type="button" variant="outline" onClick={requestCloseEditor} disabled={isMutating}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="outline" disabled={isMutating}>
+                  {submitMode === 'draft' && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {editingGR ? 'Update Draft' : 'Save as Draft'}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isMutating}
+                  onClick={() => void form.handleSubmit((values) => onSubmit(values, true))()}
+                >
+                  {submitMode === 'post' && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Save &amp; Post
+                </Button>
+              </div>
+            </div>
+          </form>
+  );
+
   return (
     <AppLayout active="Goods Receipts">
-      <div className={cn('space-y-5', createOnly && 'create-page-shell p-4 sm:p-6')}>
+      <div className="space-y-5">
         {/* Page Header */}
         <PageHeader
           className="mb-0"
-          title={createOnly ? 'Create Goods Receipt' : 'Goods Receipts'}
-          description={createOnly ? 'Fill in details to create a new goods receipt' : 'Record incoming stock from suppliers'}
+          title={createOnly ? 'New goods receipt' : 'Goods Receipts'}
+          description={createOnly ? 'Record the items that arrived. Save as a draft, or save and post to add them to stock.' : 'Record incoming stock from suppliers'}
         >
           {createOnly ? (
-            <Button variant="outline" onClick={() => navigate('/goods-receipts')} className="w-full sm:w-auto">
+            <Button variant="outline" onClick={requestCloseEditor} disabled={isMutating} className="w-full sm:w-auto">
               Back
             </Button>
           ) : (
@@ -800,6 +1200,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
             </div>
           )}
         </PageHeader>
+
+        {createOnly && renderReceiptForm(true)}
 
         {!createOnly && (
           <>
@@ -1243,9 +1645,9 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
         </DialogContent>
       </Dialog>
 
-      {/* Receipt editor: a full-screen workspace for both new receipts (/goods-receipts/new) and draft edits. */}
+      {/* Draft edits open in a full-screen editor; a new receipt opens in the page itself (above). */}
       <Sheet
-        open={createOnly ? true : sheetOpen}
+        open={!createOnly && sheetOpen}
         onOpenChange={(open) => {
           if (!open) requestCloseEditor();
           else if (!createOnly) setSheetOpen(true);
@@ -1270,401 +1672,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
             </SheetHeader>
           </div>
 
-          <form
-            onSubmit={form.handleSubmit((values) => onSubmit(values, false))}
-            className="flex min-h-0 flex-1 flex-col"
-            noValidate
-          >
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8" data-testid="goods-receipt-editor-body">
-            <div className="mx-auto w-full max-w-7xl space-y-6">
-            <p className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-300">
-              Draft receipts do not update warehouse stock. Use <strong>Save &amp; Post</strong> to
-              increase on-hand quantity at the receiving plant.
-            </p>
-            {/* Header fields */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {!shopLocked && (
-                <div className="space-y-2">
-                  <Label htmlFor="receivingPlant">Receiving plant *</Label>
-                  <Select
-                    value={grShopId}
-                    onValueChange={setReceivingPlantId}
-                  >
-                    <SelectTrigger id="receivingPlant">
-                      <SelectValue placeholder="Select plant" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {shops.map((shop) => (
-                        <SelectItem key={shop.id} value={shop.id}>
-                          {shop.shopNumber} — {shop.shopName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-              <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="purchaseOrderId">Purchase Order</Label>
-                <Controller
-                  control={form.control}
-                  name="purchaseOrderId"
-                  render={({ field }) => (
-                    <Select
-                      value={field.value || ''}
-                      onValueChange={(value) => {
-                        field.onChange(value);
-                        if (value === 'OUTSIDE') {
-                          form.setValue('receiptSource', 'OUTSIDE');
-                        } else {
-                          form.setValue('receiptSource', 'PURCHASE_ORDER');
-                        }
-                      }}
-                    >
-                      <SelectTrigger id="purchaseOrderId">
-                        <SelectValue placeholder="Select PO (Confirmed / Partially Received)" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="OUTSIDE">Others</SelectItem>
-                        {eligiblePoList.map((po) => (
-                          <SelectItem key={po.id} value={po.id}>
-                            {po.poNumber} - {po.supplier}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="supplierName">Supplier Name *</Label>
-                <Input
-                  id="supplierName"
-                  {...form.register('supplierName')}
-                  placeholder="Supplier name"
-                />
-                {form.formState.errors.supplierName && (
-                  <p className="text-xs text-destructive">
-                    {form.formState.errors.supplierName.message}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-2 sm:col-span-1">
-                <Label htmlFor="grDate">GR Date *</Label>
-                <Input
-                  id="grDate"
-                  type="date"
-                  {...form.register('grDate')}
-                />
-                {form.formState.errors.grDate && (
-                  <p className="text-xs text-destructive">
-                    {form.formState.errors.grDate.message}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="receiptType">Receipt Type *</Label>
-                <Controller
-                  control={form.control}
-                  name="receiptType"
-                  render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <SelectTrigger id="receiptType">
-                        <SelectValue placeholder="Select receipt type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="FULL">Full Receipt</SelectItem>
-                        <SelectItem value="PARTIAL">Partial Receipt</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
-              </div>
-              {watchedReceiptSource === 'OUTSIDE' ? (
-                <div className="space-y-2 sm:col-span-1">
-                  <Label htmlFor="inwardShift">Inward Shift</Label>
-                  <Controller
-                    control={form.control}
-                    name="inwardShift"
-                    render={({ field }) => (
-                      <Select value={field.value || ''} onValueChange={field.onChange}>
-                        <SelectTrigger id="inwardShift">
-                          <SelectValue placeholder="Select inward shift" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="DAY_SHIFT">Day Shift</SelectItem>
-                          <SelectItem value="NIGHT_SHIFT">Night Shift</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    )}
-                  />
-                </div>
-              ) : null}
-              <div className="space-y-2">
-                <Label htmlFor="supplierRef">Supplier reference</Label>
-                <Input
-                  id="supplierRef"
-                  {...form.register('supplierRef')}
-                  placeholder="Invoice/PO reference"
-                />
-              </div>
-              <div className={cn('space-y-2', watchedReceiptSource === 'OUTSIDE' ? 'sm:col-span-2' : 'sm:col-span-3')}>
-                <Label htmlFor="remarks">Remarks</Label>
-                <Textarea
-                  id="remarks"
-                  {...form.register('remarks')}
-                  placeholder="Optional notes"
-                  rows={1}
-                />
-              </div>
-            </div>
-
-            <CustomFieldsSection form={customFieldForm} />
-
-            {/* Items table */}
-            <div className="space-y-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-base font-medium leading-none">Line Items *</p>
-                <BarcodeInput
-                  onScan={handleBarcodeScan}
-                  allowRepeatScans
-                  autoFocus={false}
-                  className="w-full sm:w-72"
-                  placeholder="Scan barcode to add item…"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => append({ ...emptyItem })}
-                  className="w-full sm:w-auto"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add Row
-                </Button>
-              </div>
-
-              {form.formState.errors.items?.message && (
-                <p className="text-xs text-destructive">
-                  {form.formState.errors.items.message}
-                </p>
-              )}
-
-              <div className="overflow-x-auto rounded-lg border">
-                <Table className="min-w-[1080px]">
-                  <TableHeader>
-                    <TableRow className="bg-muted/50 hover:bg-muted/50">
-                      <TableHead className="font-semibold w-[240px]">Product</TableHead>
-                      <TableHead className="font-semibold text-right w-[110px]">Received quantity</TableHead>
-                      <TableHead className="font-semibold w-[80px]">UOM</TableHead>
-                      <TableHead className="font-semibold w-[140px]">Expiry date</TableHead>
-                      <TableHead className="font-semibold w-[160px]">Storage location</TableHead>
-                      <TableHead className="font-semibold w-[130px]">Batch number</TableHead>
-                      <TableHead className="font-semibold w-[130px]">Serial number</TableHead>
-                      <TableHead className="font-semibold text-right w-[120px]">Purchase rate</TableHead>
-                      <TableHead className="font-semibold text-right w-[110px]">Total value</TableHead>
-                      <TableHead className="w-[40px]">
-                        <span className="sr-only">Actions</span>
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {fields.map((field, index) => (
-                      <TableRow key={field.id}>
-                        <TableCell className="p-1.5">
-                          <Controller
-                            control={form.control}
-                            name={`items.${index}.productId`}
-                            render={({ field: f }) => (
-                              <Select
-                                value={f.value}
-                                onValueChange={(v) => onProductSelect(index, v)}
-                              >
-                                <SelectTrigger
-                                  aria-label={`Product, line ${index + 1}`}
-                                  className={cn(
-                                    'h-8 min-w-[180px] text-xs',
-                                    form.formState.errors.items?.[index]?.productId &&
-                                      'border-destructive',
-                                  )}
-                                >
-                                  <SelectValue placeholder="Select product" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {productList.map((p) => (
-                                    <SelectItem key={p.id} value={p.id}>
-                                      <span className="font-mono text-[11px] mr-1.5">
-                                        {p.productCode}
-                                      </span>
-                                      {p.description}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            )}
-                          />
-                        </TableCell>
-                        <TableCell className="p-1.5">
-                          <Input
-                            type="number"
-                            min="1"
-                            inputMode="decimal"
-                            aria-label={`Received quantity, line ${index + 1}`}
-                            className={cn(
-                              'h-8 min-w-20 text-xs text-right tabular-nums',
-                              form.formState.errors.items?.[index]?.quantity &&
-                                'border-destructive',
-                            )}
-                            {...form.register(`items.${index}.quantity`)}
-                          />
-                        </TableCell>
-                        <TableCell className="p-1.5">
-                          <LineUnitSelect
-                            productId={watchedItems[index]?.productId ?? ''}
-                            uom={watchedItems[index]?.uom ?? ''}
-                            quantity={Number(watchedItems[index]?.quantity ?? 0)}
-                            rate={Number(watchedItems[index]?.purchaseRate ?? 0)}
-                            label={`Unit, line ${index + 1}`}
-                            onChange={(uom, rate) => {
-                              form.setValue(`items.${index}.uom`, uom, { shouldDirty: true });
-                              form.setValue(`items.${index}.purchaseRate`, rate, { shouldDirty: true });
-                            }}
-                          />
-                        </TableCell>
-                        <TableCell className="p-1.5">
-                          <Input
-                            type="date"
-                            aria-label={`Expiry date, line ${index + 1}`}
-                            className={cn(
-                              'h-8 min-w-[130px] text-xs',
-                              form.formState.errors.items?.[index]?.expiryDate && 'border-destructive',
-                            )}
-                            {...form.register(`items.${index}.expiryDate`)}
-                          />
-                        </TableCell>
-                        <TableCell className="p-1.5">
-                          <Controller
-                            control={form.control}
-                            name={`items.${index}.storageLocationId`}
-                            render={({ field: f }) => (
-                              <Select value={f.value} onValueChange={f.onChange}>
-                                <SelectTrigger
-                                  aria-label={`Storage location, line ${index + 1}`}
-                                  className={cn(
-                                    'h-8 min-w-[130px] text-xs',
-                                    form.formState.errors.items?.[index]?.storageLocationId &&
-                                      'border-destructive',
-                                  )}
-                                >
-                                  <SelectValue placeholder="Location" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {storageLocations
-                                    .filter((loc) => loc.isActive)
-                                    .map((loc) => (
-                                      <SelectItem key={loc.id} value={loc.id}>
-                                        {loc.name || loc.code}
-                                      </SelectItem>
-                                    ))}
-                                </SelectContent>
-                              </Select>
-                            )}
-                          />
-                        </TableCell>
-                        <TableCell className="p-1.5">
-                          <Input
-                            aria-label={`Batch number, line ${index + 1}`}
-                            className="h-8 min-w-24 text-xs"
-                            placeholder="Batch no."
-                            {...form.register(`items.${index}.batchNumber`)}
-                          />
-                        </TableCell>
-                        <TableCell className="p-1.5">
-                          {serialsOn && productMap.get(form.watch(`items.${index}.productId`))?.isSerialised ? (
-                            <div className="space-y-0.5">
-                              <Textarea
-                                aria-label={`Serial numbers, line ${index + 1}`}
-                                className="min-h-16 min-w-32 text-xs"
-                                placeholder="One per unit, a line each"
-                                {...form.register(`items.${index}.serialNumbers`)}
-                              />
-                              <p className="text-[11px] text-muted-foreground" data-testid={`serial-count-${index}`}>
-                                {splitSerials(form.watch(`items.${index}.serialNumbers`)).length} of {Number(form.watch(`items.${index}.quantity`)) || 0}
-                              </p>
-                            </div>
-                          ) : (
-                            <Input
-                              aria-label={`Serial number, line ${index + 1}`}
-                              className="h-8 min-w-24 text-xs"
-                              placeholder="Serial no."
-                              {...form.register(`items.${index}.serialNumber`)}
-                            />
-                          )}
-                        </TableCell>
-                        <TableCell className="p-1.5">
-                          <Input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            aria-label={`Purchase rate, line ${index + 1}`}
-                            className={cn(
-                              'h-8 text-xs text-right',
-                              form.formState.errors.items?.[index]?.purchaseRate && 'border-destructive',
-                            )}
-                            {...form.register(`items.${index}.purchaseRate`)}
-                          />
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap p-1.5 text-right tabular-nums text-sm font-medium">
-                          {lineValues[index]?.toFixed(2) ?? '0.00'}
-                        </TableCell>
-                        <TableCell className="p-1.5">
-                          {fields.length > 1 && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                              aria-label={`Remove line ${index + 1}`}
-                              onClick={() => remove(index)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-
-            </div>
-
-            </div>
-            </div>
-
-            {/* Actions stay visible at the bottom of the workspace while the body scrolls. */}
-            <div className="border-t border-border bg-card px-4 py-3 sm:px-8">
-              <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 sm:flex-row sm:items-center">
-                <p className="text-sm text-muted-foreground sm:mr-auto">
-                  Total value <span className="ml-1 font-semibold tabular-nums text-foreground">{totalValue.toFixed(2)}</span>
-                </p>
-                <Button type="button" variant="outline" onClick={requestCloseEditor} disabled={isMutating}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="outline" disabled={isMutating}>
-                  {submitMode === 'draft' && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {editingGR ? 'Update Draft' : 'Save as Draft'}
-                </Button>
-                <Button
-                  type="button"
-                  disabled={isMutating}
-                  onClick={() => void form.handleSubmit((values) => onSubmit(values, true))()}
-                >
-                  {submitMode === 'post' && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Save &amp; Post
-                </Button>
-              </div>
-            </div>
-          </form>
+          {renderReceiptForm(false)}
         </SheetContent>
       </Sheet>
 
