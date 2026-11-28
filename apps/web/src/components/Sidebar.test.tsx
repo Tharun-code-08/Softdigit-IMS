@@ -250,3 +250,47 @@ describe('application launcher', () => {
     expect(within(screen.getByTestId('app-launcher')).getAllByRole('button').map((t) => t.querySelector('strong')?.textContent)).not.toContain('Admin');
   });
 });
+
+describe('auto-hide sidebar (desktop, not pinned)', () => {
+  const autoHide = (props: Partial<React.ComponentProps<typeof Sidebar>> = {}) => (
+    <Sidebar collapsed={false} onCollapsedChange={vi.fn()} autoHide shown={false} onPeek={vi.fn()} onPinnedChange={vi.fn()} {...props} />
+  );
+
+  it('stays hidden and out of the tab order until shown', () => {
+    const { container } = renderAt('/products', autoHide());
+    const aside = container.querySelector('aside')!;
+    expect(aside).toHaveAttribute('data-sidebar-mode', 'auto-hide');
+    expect(aside).toHaveAttribute('inert');
+    expect(aside.className).toContain('-translate-x-full');
+  });
+
+  it('asks to show on hover and to hide when the pointer leaves', () => {
+    const onPeek = vi.fn();
+    const { container } = renderAt('/products', autoHide({ onPeek, shown: true }));
+    const aside = container.querySelector('aside')!;
+    expect(aside).not.toHaveAttribute('inert');
+    fireEvent.mouseEnter(aside);
+    expect(onPeek).toHaveBeenLastCalledWith(true);
+    fireEvent.mouseLeave(aside);
+    expect(onPeek).toHaveBeenLastCalledWith(false);
+  });
+
+  it('shows full labels and a pin button that keeps it open', () => {
+    const onPinnedChange = vi.fn();
+    const { container } = renderAt('/products', autoHide({ onPinnedChange, shown: true, collapsed: true }));
+    // Even when the pinned sidebar was collapsed to icons, the hover sidebar shows labels.
+    expect(container.querySelector('.simple-nav-link strong')).not.toBeNull();
+    expect(container.querySelector('.simple-nav-link.icon-only')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep sidebar open' }));
+    expect(onPinnedChange).toHaveBeenCalledWith(true);
+    expect(screen.queryByRole('button', { name: 'Collapse sidebar' })).not.toBeInTheDocument();
+  });
+
+  it('offers to hide again once pinned', () => {
+    const onPinnedChange = vi.fn();
+    renderAt('/products', <Sidebar collapsed={false} onCollapsedChange={vi.fn()} onPinnedChange={onPinnedChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar until hovered' }));
+    expect(onPinnedChange).toHaveBeenCalledWith(false);
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+  });
+});

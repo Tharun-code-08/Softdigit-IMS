@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronsLeft, ChevronsRight, ChevronUp, Settings, HelpCircle } from '@/components/ui/icons';
+import { ChevronsLeft, ChevronsRight, ChevronUp, Settings, HelpCircle, Pin, PinOff } from '@/components/ui/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { resetClientSessionState } from '@/lib/reset-session-state';
@@ -16,6 +16,14 @@ import { activeSidebarItem, sidebarItems } from '@/lib/simple-navigation';
 type SidebarProps = {
   collapsed: boolean; onCollapsedChange: (collapsed: boolean) => void;
   isMobile?: boolean; mobileOpen?: boolean; onMobileOpenChange?: (open: boolean) => void;
+  /** Desktop, not pinned: the sidebar stays hidden and slides in over the page on hover. */
+  autoHide?: boolean;
+  /** With autoHide: whether it is showing right now. */
+  shown?: boolean;
+  /** With autoHide: the pointer or focus came in (true) or left (false). */
+  onPeek?: (open: boolean) => void;
+  /** Pin to keep it open beside the page; unpin to hide it until hovered. */
+  onPinnedChange?: (pinned: boolean) => void;
 };
 
 /**
@@ -24,7 +32,7 @@ type SidebarProps = {
  * open are left out. Every other page is one click away under More tools or the
  * header launcher.
  */
-export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobileOpen = false, onMobileOpenChange }: SidebarProps) {
+export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobileOpen = false, onMobileOpenChange, autoHide = false, shown = true, onPeek, onPinnedChange }: SidebarProps) {
   const nav = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -34,7 +42,8 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
   const [profileOpen, setProfileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
-  const expanded = !collapsed || isMobile;
+  const expanded = !collapsed || isMobile || autoHide;
+  const hidden = (isMobile && !mobileOpen) || (autoHide && !shown);
   const items = sidebarItems(user, meConfig);
   const activeItem = activeSidebarItem(location.pathname, location.search);
   const initials = (user?.name ?? 'User').split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase();
@@ -81,8 +90,19 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
 
   return <>
     {isMobile && mobileOpen && <button type="button" className="fixed inset-0 z-40 bg-slate-900/30 md:hidden" aria-label="Close navigation" onClick={() => onMobileOpenChange?.(false)} />}
-    <aside inert={isMobile && !mobileOpen ? true : undefined} aria-hidden={isMobile && !mobileOpen} className={cn('sidebar simple-sidebar no-print fixed inset-y-0 left-0 z-50 flex flex-col border-r border-border bg-card transition-[width,transform] duration-200',
-      isMobile ? ['w-[280px] max-w-[85vw] md:hidden', mobileOpen ? 'translate-x-0' : '-translate-x-full'] : collapsed ? 'w-[72px]' : 'w-[240px]')}>
+    <aside
+      inert={hidden ? true : undefined}
+      aria-hidden={hidden}
+      data-sidebar-mode={isMobile ? 'drawer' : autoHide ? 'auto-hide' : 'pinned'}
+      // Auto-hide: stay while the pointer or focus is inside, or the account menu is open.
+      onMouseEnter={autoHide ? () => onPeek?.(true) : undefined}
+      onMouseLeave={autoHide ? () => { if (!profileOpen) onPeek?.(false); } : undefined}
+      onFocus={autoHide ? () => onPeek?.(true) : undefined}
+      onBlur={autoHide ? (event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onPeek?.(false); } : undefined}
+      className={cn('sidebar simple-sidebar no-print fixed inset-y-0 left-0 z-50 flex flex-col border-r border-border bg-card transition-[width,transform] duration-200',
+      isMobile ? ['w-[280px] max-w-[85vw] md:hidden', mobileOpen ? 'translate-x-0' : '-translate-x-full']
+        : autoHide ? ['w-[240px]', shown ? 'translate-x-0 shadow-2xl' : '-translate-x-full']
+          : collapsed ? 'w-[72px]' : 'w-[240px]')}>
       <div className="simple-sidebar-brand">
         {expanded ? (
           <BrandLogo size={30} iconOnly />
@@ -107,7 +127,20 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
           </button>
         )}
         {expanded && <span className="text-sm font-semibold">SoftdigitIMS</span>}
-        {expanded && <button type="button" className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => isMobile ? onMobileOpenChange?.(false) : onCollapsedChange(true)} aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}><ChevronsLeft size={16} aria-hidden="true" /></button>}
+        {autoHide ? (
+          <button type="button" className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => onPinnedChange?.(true)} aria-label="Keep sidebar open" title="Keep sidebar open">
+            <Pin size={16} aria-hidden="true" />
+          </button>
+        ) : (
+          <>
+            {!isMobile && expanded && onPinnedChange && (
+              <button type="button" className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => onPinnedChange(false)} aria-label="Hide sidebar until hovered" title="Hide sidebar until hovered">
+                <PinOff size={16} aria-hidden="true" />
+              </button>
+            )}
+            {expanded && <button type="button" className={cn('rounded p-1 text-muted-foreground hover:bg-accent', (isMobile || !onPinnedChange) && 'ml-auto')} onClick={() => isMobile ? onMobileOpenChange?.(false) : onCollapsedChange(true)} aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}><ChevronsLeft size={16} aria-hidden="true" /></button>}
+          </>
+        )}
       </div>
       <nav className="simple-main-nav" aria-label="Main navigation">
         {items.map(item => {
