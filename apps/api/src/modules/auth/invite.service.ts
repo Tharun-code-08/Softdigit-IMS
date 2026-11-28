@@ -81,7 +81,11 @@ export class InviteService {
     };
   }
 
-  async accept(dto: InviteAcceptDto, ctx: LoginContext) {
+  /**
+   * A new person accepts with a password. The website shows a captcha; the phone app cannot, and
+   * for it the emailed token (random, single use, expiring) is the proof (`captcha: false`).
+   */
+  async accept(dto: InviteAcceptDto, ctx: LoginContext, options: { captcha?: boolean } = {}) {
     const invite = await this.findValidInvite(dto.token);
     // Also covers invitations issued before this check existed, or before the
     // address was added to PLATFORM_ADMIN_EMAILS.
@@ -94,7 +98,7 @@ export class InviteService {
       throw new ConflictException('You already have an account. Sign in, then join this workspace.');
     }
 
-    await this.verifyTurnstile(dto.turnstileToken);
+    if (options.captcha !== false) await this.verifyTurnstile(dto.turnstileToken);
 
     // Several invites can be pending at once, so the plan limit is checked again here,
     // in the transaction that creates the user.

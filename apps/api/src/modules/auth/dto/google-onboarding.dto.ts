@@ -29,8 +29,13 @@ const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 /** Phone app "Continue with Google" (mobile A8): the phone starts the round trip. */
 export class MobileGoogleStartDto {
-  /** login: the sign-in screen (asks before creating an account); signup: the Create account screen. */
-  @IsIn(['login', 'signup']) purpose!: 'login' | 'signup';
+  /**
+   * login: the sign-in screen (asks before creating an account); signup: the Create account screen;
+   * invite: an invitation (mobile A9), whose email the Google account must use.
+   */
+  @IsIn(['login', 'signup', 'invite']) purpose!: 'login' | 'signup' | 'invite';
+  /** The invitation's token when purpose is invite. */
+  @IsOptional() @IsString() @Length(16, 256) inviteToken?: string;
   /** base64url SHA-256 of the secret the phone keeps (PKCE S256). */
   @IsString() @Length(43, 43) @Matches(BASE64URL) codeChallenge!: string;
   /** Where the browser tab returns the code: retailims://auth/google (Expo Go's address outside production). */

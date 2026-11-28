@@ -15,6 +15,8 @@ const OPEN_DURING_ONBOARDING = [
   "modules/auth/auth.controller.ts @Post('mfa/settings/enroll/verify')",
   // Joining a workspace by invitation, before having one of your own.
   "modules/auth/auth.controller.ts @Post('invite/join')",
+  // The same from the phone app (mobile roadmap A9).
+  "modules/auth/auth.controller.ts @Post('mobile/invite/join')",
   // Google-first onboarding: "about you" and the plan, before a workspace exists.
   "modules/welcome/welcome.controller.ts @Put('profile')",
   "modules/welcome/welcome.controller.ts @Get('plan')",

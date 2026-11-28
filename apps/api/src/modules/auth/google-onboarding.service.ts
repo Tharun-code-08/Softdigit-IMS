@@ -268,14 +268,16 @@ export class GoogleOnboardingService {
   async startApp(dto: MobileGoogleStartDto, deviceId: string) {
     const cfg = this.google.settings();
     if (!this.appReturnUrlAllowed(dto.returnUrl)) throw new BadRequestException('This app address is not allowed.');
-    const purpose = dto.purpose === 'signup' ? SignupPurpose.SIGNUP : SignupPurpose.LOGIN;
+    const purpose = dto.purpose === 'signup' ? SignupPurpose.SIGNUP : dto.purpose === 'invite' ? SignupPurpose.INVITE : SignupPurpose.LOGIN;
     if (purpose === SignupPurpose.SIGNUP && !this.signupsEnabled()) throw tagFlowError(new ForbiddenException('New signups are disabled.'), 'signup-disabled');
+    // An invitation (mobile A9): checked now, accepted after Google with the website's rules.
+    const inviteId = await this.inviteIdFor(purpose, dto.inviteToken);
     const begin = randomToken();
     const now = Date.now();
     const beginExpiresAt = new Date(now + APP_BEGIN_MS);
     // State, nonce and Google's PKCE secret are made when the tab opens the begin link.
     await this.prisma.signupIntent.create({ data: {
-      ...this.intentData(purpose, {}),
+      ...this.intentData(purpose, {}), inviteId,
       sessionHash: hashOAuthValue(randomToken()), stateHash: hashOAuthValue(randomToken()), nonceHash: hashOAuthValue(randomToken()),
       oauthExpiresAt: new Date(now + OAUTH_WINDOW_MS), expiresAt: new Date(now + APP_INTENT_MS),
       appDeviceId: deviceId, appCodeChallenge: dto.codeChallenge, appReturnUrl: dto.returnUrl,

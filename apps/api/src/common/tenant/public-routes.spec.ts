@@ -20,6 +20,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'AuthController.mobileGoogleExchange': 'system',
   'AuthController.mobileGoogleLink': 'system',
   'AuthController.mobileGoogleStart': 'system',
+  'AuthController.mobileInviteAccept': 'system',
   'AuthController.mobileLogin': 'system',
   'AuthController.mobileMfaLoginVerify': 'system',
   'AuthController.mobilePhoneEmailVerify': 'system',
