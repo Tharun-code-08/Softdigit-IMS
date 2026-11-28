@@ -13,6 +13,7 @@ import { extractMfaChallenge, type MfaChallenge, type MfaFactor } from '@/lib/mf
 import { deviceTokenHeaders, setDeviceToken } from '@/lib/auth/device-token';
 import { extractCodeSent, extractDeviceToken, extractEmailStep, type CodeSent, type EmailStep } from '@/lib/auth/phone-sign-in-rules';
 import { unwrapData } from '@/lib/envelope';
+import { extractGoogleStep, type GoogleStep } from '@/lib/auth/google-rules';
 
 export type { MfaChallenge } from '@/lib/mfa';
 
@@ -112,11 +113,51 @@ export async function completeMfaLogin(
   await storeSignedInSession(res.data);
 }
 
-/** Whether this server offers number sign-in (only while text messages are switched on). */
-export async function getSignInOptions(): Promise<{ phone: boolean; testMode: boolean }> {
+/** Which ways to sign in this server offers: number (while text messages are on) and Google (when set up). */
+export async function getSignInOptions(): Promise<{ phone: boolean; google: boolean; testMode: boolean }> {
   const res = await api.get('/auth/mobile/sign-in-options');
-  const data = unwrapData<{ phone?: boolean; testMode?: boolean }>(res.data);
-  return { phone: data?.phone === true, testMode: data?.testMode === true };
+  const data = unwrapData<{ phone?: boolean; google?: boolean; testMode?: boolean }>(res.data);
+  return { phone: data?.phone === true, google: data?.google === true, testMode: data?.testMode === true };
+}
+
+/**
+ * Continue with Google (mobile roadmap A8/P5). The browser tab part is in lib/auth/google-sign-in;
+ * these are the server calls. The final answer is a session, the two-step step, or a next step
+ * (connect with the password / create an account) carrying a ticket.
+ */
+export type GoogleResult = LoginResult | { status: 'step'; step: GoogleStep };
+
+export async function googleStart(purpose: 'login' | 'signup', codeChallenge: string, returnUrl: string): Promise<{ beginUrl: string }> {
+  const res = await api.post('/auth/mobile/google/start', { purpose, codeChallenge, returnUrl });
+  const data = unwrapData<{ beginUrl?: string }>(res.data);
+  if (!data?.beginUrl) throw new Error('Unexpected response');
+  return { beginUrl: data.beginUrl };
+}
+
+async function googleSignedIn(payload: unknown): Promise<GoogleResult> {
+  const challenge = extractMfaChallenge(payload);
+  if (challenge) return { status: 'mfa-required', challenge };
+  const step = extractGoogleStep(payload);
+  if (step) return { status: 'step', step };
+  await storeSignedInSession(payload);
+  return { status: 'signed-in' };
+}
+
+export async function googleExchange(code: string, verifier: string): Promise<GoogleResult> {
+  const res = await api.post('/auth/mobile/google/exchange', { code, verifier }, { headers: await deviceTokenHeaders() });
+  return googleSignedIn(res.data);
+}
+
+/** An account already uses this email: its password connects Google once and signs in. */
+export async function googleLink(ticket: string, password: string): Promise<GoogleResult> {
+  const res = await api.post('/auth/mobile/google/link', { ticket, password }, { headers: await deviceTokenHeaders() });
+  return googleSignedIn(res.data);
+}
+
+/** No account uses this Google account: create one (signed in at the survey step). */
+export async function googleConfirmSignup(ticket: string): Promise<GoogleResult> {
+  const res = await api.post('/auth/mobile/google/confirm-signup', { ticket }, { headers: await deviceTokenHeaders() });
+  return googleSignedIn(res.data);
 }
 
 /** Sends a sign-in code to the number (the server answers the same for every number). */

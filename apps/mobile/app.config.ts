@@ -75,6 +75,8 @@ const config: ExpoConfig = {
         color: '#2D2BB8',
       },
     ],
+    // Continue with Google opens in the phone's secure browser tab (mobile P5).
+    'expo-web-browser',
     ['./plugins/with-cleartext-traffic', { enabled: allowCleartext }],
   ],
   experiments: {
