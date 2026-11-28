@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { Prisma, RoleName, SubscriptionPlan, SubscriptionStatus, WorkspaceMailStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import type { ResolvedWorkspaceAddressSender } from './email-sender.constants';
-import { WorkspaceMailService, workspaceMailDay } from './workspace-mail.service';
+import { WORKSPACE_MAIL_PAUSE, WorkspaceMailService, workspaceMailDay } from './workspace-mail.service';
 
 /**
  * Mail plan slice 2: a paid workspace claims name@WORKSPACE_MAIL_DOMAIN once, sends its
@@ -210,5 +210,92 @@ describe('changing the address settings', () => {
     await svc.update(owner, { displayName: 'Ramraj', forwardToEmail: 'Sales@Ramraj.test', name: 'other' } as never);
     const data = prisma.workspaceMailAddress.update.mock.calls[0][0].data;
     expect(data).toEqual({ displayName: 'Ramraj', forwardToEmail: 'sales@ramraj.test', useForSending: undefined });
+  });
+});
+
+describe('delivery counts and the automatic pause', () => {
+  function statsSetup(totals: { sent?: number; delivered?: number; bounced?: number; complained?: number } = {}, paused = 1) {
+    const prisma = {
+      workspaceMailStats: {
+        upsert: jest.fn().mockResolvedValue({}),
+        update: jest.fn().mockResolvedValue({}),
+        aggregate: jest.fn().mockResolvedValue({ _sum: { sent: totals.sent ?? null, delivered: totals.delivered ?? null, bounced: totals.bounced ?? null, complained: totals.complained ?? null } }),
+        deleteMany: jest.fn().mockResolvedValue({ count: 3 }),
+      },
+      workspaceMailAddress: { updateMany: jest.fn().mockResolvedValue({ count: paused }) },
+    };
+    const svc = new WorkspaceMailService(prisma as never, { get: () => undefined } as never, { logTenant: jest.fn() } as never, null);
+    return { svc, prisma };
+  }
+  const known = (code: string) => new Prisma.PrismaClientKnownRequestError('x', { code, clientVersion: 'test' });
+
+  it('adds the day\'s counts for a workspace', async () => {
+    const { svc, prisma } = statsSetup();
+    await svc.addStats('co-1', '2027-02-06', { bounced: 2 });
+    const call = prisma.workspaceMailStats.upsert.mock.calls[0][0];
+    expect(call.where).toEqual({ companyId_day: { companyId: 'co-1', day: new Date('2027-02-06T00:00:00.000Z') } });
+    expect(call.create).toMatchObject({ companyId: 'co-1', sent: 0, delivered: 0, bounced: 2, complained: 0 });
+    expect(call.update).toEqual({ sent: { increment: 0 }, delivered: { increment: 0 }, bounced: { increment: 2 }, complained: { increment: 0 } });
+    await svc.addStats('co-1', '2027-02-06', {});
+    expect(prisma.workspaceMailStats.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('copes with two events creating the day at once, and with a company that is gone', async () => {
+    const racing = statsSetup();
+    racing.prisma.workspaceMailStats.upsert.mockRejectedValue(known('P2002'));
+    await racing.svc.addStats('co-1', '2027-02-06', { sent: 1 });
+    expect(racing.prisma.workspaceMailStats.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ sent: { increment: 1 } }) }));
+
+    const gone = statsSetup();
+    gone.prisma.workspaceMailStats.upsert.mockRejectedValue(known('P2003'));
+    await expect(gone.svc.addStats('co-x', '2027-02-06', { sent: 1 })).resolves.toBeUndefined();
+
+    const broken = statsSetup();
+    broken.prisma.workspaceMailStats.upsert.mockRejectedValue(new Error('database unavailable'));
+    await expect(broken.svc.addStats('co-1', '2027-02-06', { sent: 1 })).rejects.toThrow('database unavailable');
+  });
+
+  it('looks at the last 7 days', async () => {
+    const { svc, prisma } = statsSetup({ sent: 40, bounced: 1 });
+    await expect(svc.recentStats('co-1', new Date('2027-02-06T10:00:00Z'))).resolves.toEqual({ sent: 40, delivered: 0, bounced: 1, complained: 0 });
+    expect(prisma.workspaceMailStats.aggregate.mock.calls[0][0].where).toEqual({ companyId: 'co-1', day: { gte: new Date('2027-01-31T00:00:00.000Z') } });
+    expect(WORKSPACE_MAIL_PAUSE).toEqual({ windowDays: 7, bounce: { min: 5, rate: 0.05 }, complaint: { min: 2, rate: 0.005 } });
+  });
+
+  it('pauses for bounces only past both the minimum count and the rate', async () => {
+    // A few bad addresses in a small batch: not enough bounces.
+    await expect(statsSetup({ sent: 20, bounced: 4 }).svc.pauseIfUnhealthy('co-1')).resolves.toBeNull();
+    // Many bounces, but a tiny share of a large sender.
+    await expect(statsSetup({ sent: 400, bounced: 6 }).svc.pauseIfUnhealthy('co-1')).resolves.toBeNull();
+    const bad = statsSetup({ sent: 60, bounced: 6 });
+    await expect(bad.svc.pauseIfUnhealthy('co-1')).resolves.toBe('too many emails went to addresses that do not exist (6 of 60 in the last 7 days)');
+    expect(bad.prisma.workspaceMailAddress.updateMany).toHaveBeenCalledWith({
+      where: { companyId: 'co-1', status: 'ACTIVE' },
+      data: { status: 'SUSPENDED', suspendedReason: 'too many emails went to addresses that do not exist (6 of 60 in the last 7 days)' },
+    });
+  });
+
+  it('pauses for spam complaints at a much lower rate', async () => {
+    await expect(statsSetup({ sent: 100, complained: 1 }).svc.pauseIfUnhealthy('co-1')).resolves.toBeNull();
+    await expect(statsSetup({ sent: 1000, complained: 2 }).svc.pauseIfUnhealthy('co-1')).resolves.toBeNull();
+    await expect(statsSetup({ sent: 100, complained: 2 }).svc.pauseIfUnhealthy('co-1')).resolves.toMatch(/marked the emails as spam \(2 of 100/);
+  });
+
+  it('works from deliveries and bounces when "sent" events are not published', async () => {
+    await expect(statsSetup({ delivered: 15, bounced: 5 }).svc.pauseIfUnhealthy('co-1')).resolves.toMatch(/5 of 20/);
+  });
+
+  it('reports a pause once: an address already paused is left alone', async () => {
+    await expect(statsSetup({ sent: 60, bounced: 6 }, 0).svc.pauseIfUnhealthy('co-1')).resolves.toBeNull();
+  });
+
+  it('resuming starts the counts afresh, so the next bounce does not pause it again', async () => {
+    const { svc, prisma } = statsSetup({}, 1);
+    await expect(svc.resume('co-1')).resolves.toBe(true);
+    expect(prisma.workspaceMailAddress.updateMany).toHaveBeenCalledWith({ where: { companyId: 'co-1', status: 'SUSPENDED' }, data: { status: 'ACTIVE', suspendedReason: null } });
+    expect(prisma.workspaceMailStats.deleteMany).toHaveBeenCalledWith({ where: { companyId: 'co-1' } });
+    const none = statsSetup({}, 0);
+    await expect(none.svc.resume('co-1')).resolves.toBe(false);
+    expect(none.prisma.workspaceMailStats.deleteMany).not.toHaveBeenCalled();
   });
 });

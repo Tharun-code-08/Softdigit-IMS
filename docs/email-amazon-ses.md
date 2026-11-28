@@ -132,6 +132,52 @@ DNS and SES for the sub-domain:
 - For the workspace mail to build its own standing, separate from the main domain's, also create an SES identity for `mail.softdigitconsulting.com` with its own Easy DKIM records and MAIL FROM domain (`bounce.mail.softdigitconsulting.com`). Do this before many workspaces use it.
 - No MX record for `mail` yet: nothing is received there until the in-app inbox is built.
 
+## Delivery tracking
+
+With this set up, the email log shows what happened to each sent document: **Delivered**, **Not delivered** (with the mail server's reason) or **Marked as spam**. A workspace that sends from its Softdigit address is counted, and paused by itself when too many of its emails bounce.
+
+### Setup in AWS (region ap-south-1)
+
+1. **SNS** > Topics > Create topic: type Standard, name `softdigit-ses-events`. Copy its ARN.
+2. **SES** > Configuration sets > Create set: name `softdigit-events`.
+3. In that set > Event destinations > Add destination:
+   - Event types: Sends, Deliveries, Hard bounces, Complaints, Rejects
+   - Destination: Amazon SNS, the topic from step 1
+4. Put the two names in `apps/api/.env` and restart the API:
+
+   ```
+   SES_CONFIGURATION_SET=softdigit-events
+   SES_EVENTS_TOPIC_ARN=arn:aws:sns:ap-south-1:<account id>:softdigit-ses-events
+   ```
+
+5. **SNS** > the topic > Create subscription: protocol HTTPS, endpoint `https://api.softdigitconsulting.com/api/v1/webhooks/ses/events`. Leave "raw message delivery" off. The API confirms the subscription by itself (step 4 must be done first); the status turns to Confirmed within a minute.
+
+The webhook is a public URL. It acts only on messages for the topic in `SES_EVENTS_TOPIC_ARN` whose Amazon signature checks out, and each message once. With the settings unset it answers 404 and outgoing mail carries no tracking headers.
+
+### Checking it
+
+Send a test email to `bounce@simulator.amazonses.com` from the email log, then look at the log: the row turns to "Not delivered". `complaint@simulator.amazonses.com` gives "Marked as spam", `success@simulator.amazonses.com` gives "Delivered".
+
+### Automatic pause
+
+| Rule | Value |
+|---|---|
+| Window | The last 7 days |
+| Bounces | At least 5 emails to addresses that do not exist, and at least 5% of what the workspace sent |
+| Spam complaints | At least 2, and at least 0.5% of what the workspace sent |
+
+A full mailbox, or an address Amazon already refuses to mail (its suppression list), does not count. When a workspace is paused:
+
+- its address stops sending; mail goes from its own mail server if it has connected one, otherwise sending fails with the reason;
+- the owner sees "Paused" and the reason on the Softdigit address card;
+- the platform admins get a notification and an email.
+
+Resuming is a person's decision, through the platform API (signed in as a platform admin):
+
+- `GET /api/v1/platform/workspace-mail`: every address with its status and last 7 days of counts
+- `POST /api/v1/platform/workspace-mail/<company id>/resume`: lets it send again and resets its counts
+- `POST /api/v1/platform/workspace-mail/<company id>/pause` with `{ "reason": "..." }`: pauses one by hand
+
 ## Limits worth knowing
 
 - A message, with attachments, can be at most 40 MB.

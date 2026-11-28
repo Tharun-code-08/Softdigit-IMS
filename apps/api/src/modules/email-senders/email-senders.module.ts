@@ -8,11 +8,15 @@ import { EmailLogService } from './email-log.service';
 import { CacheModule } from '../../common/cache/cache.module';
 import { WorkspaceMailController } from './workspace-mail.controller';
 import { WorkspaceMailService } from './workspace-mail.service';
+import { PlatformAdminGuard } from '../platform/platform-admin.guard';
+import { PlatformWorkspaceMailController } from './platform-workspace-mail.controller';
+import { SesEventsController } from './ses-events.controller';
+import { SesEventsService } from './ses-events.service';
 
 @Module({
   imports: [PrismaModule, CacheModule, forwardRef(() => MailModule)],
-  controllers: [EmailSenderController, EmailLogController, WorkspaceMailController],
-  providers: [EmailSenderService, EmailLogService, WorkspaceMailService],
+  controllers: [EmailSenderController, EmailLogController, WorkspaceMailController, SesEventsController, PlatformWorkspaceMailController],
+  providers: [EmailSenderService, EmailLogService, WorkspaceMailService, SesEventsService, PlatformAdminGuard],
   exports: [EmailSenderService, WorkspaceMailService],
 })
 export class EmailSendersModule {}
