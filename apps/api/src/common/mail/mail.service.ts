@@ -288,11 +288,13 @@ export class MailService implements OnModuleInit {
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
     transport?: Transporter;
     envelopeFrom?: string;
+    /** False keeps the platform's own BCC copy (MAIL_BCC) off this message. */
+    platformBcc?: boolean;
   }): Promise<EmailDeliveryResult> {
     const transport = args.transport ?? (await this.getTransporter());
     const from = args.fromEmail ?? this.getFromAddress();
     const replyTo = args.replyTo ?? this.getReplyToAddress();
-    const bcc = this.getBccAddress();
+    const bcc = args.platformBcc === false ? undefined : this.getBccAddress();
     const authUser = args.envelopeFrom ?? this.smtpUser();
     const displayName = args.fromName ?? 'Softdigit Consulting';
 
@@ -390,20 +392,62 @@ export class MailService implements OnModuleInit {
     },
   ): Promise<EmailDeliveryResult> {
     if (this.useJsonTransport()) {
+      // The capture sink stands in for the workspace's own mail server. A Softdigit address
+      // is still honoured (sender, cap), so tests see what production would send.
+      const workspace = (await this.emailSenders?.resolveWorkspaceSender?.(companyId)) ?? null;
+      if (workspace) return this.sendWithSender(workspace, args);
       const transport = await this.getTransporter();
       return this.sendMail({ ...args, transport });
     }
     if (!this.emailSenders) {
       throw new Error(NO_VERIFIED_SENDER_MESSAGE);
     }
-    const sender = await this.emailSenders.resolveTenantSender(companyId);
-    return this.sendViaSmtp(sender.smtp, {
-      ...args,
-      senderId: sender.senderId,
-      fromName: args.fromName ?? sender.fromName,
-      fromEmail: sender.fromEmail,
-      replyTo: sender.replyTo,
-    });
+    return this.sendWithSender(await this.emailSenders.resolveTenantSender(companyId), args);
+  }
+
+  /**
+   * Sends workspace mail the way `sender` says: over the workspace's own mail server, or from
+   * its Softdigit address through the platform's mail provider. The second is counted against
+   * the workspace's daily cap (every recipient counts), and a failed send gives its count back.
+   */
+  async sendWithSender(
+    sender: ResolvedTenantSender,
+    args: {
+      to: string;
+      cc?: string | string[];
+      bcc?: string | string[];
+      subject: string;
+      text: string;
+      html: string;
+      fromName?: string;
+      attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    },
+  ): Promise<EmailDeliveryResult> {
+    if (sender.mode === 'tenant_smtp') {
+      return this.sendViaSmtp(sender.smtp, {
+        ...args,
+        senderId: sender.senderId,
+        fromName: args.fromName ?? sender.fromName,
+        fromEmail: sender.fromEmail,
+        replyTo: sender.replyTo,
+      });
+    }
+
+    const recipients = envelopeRecipients(args.to, args.cc, args.bcc).length;
+    await this.emailSenders?.reserveWorkspaceMail(sender, recipients);
+    try {
+      return await this.sendMail({
+        ...args,
+        fromName: args.fromName ?? sender.fromName,
+        fromEmail: sender.fromEmail,
+        replyTo: sender.replyTo,
+        // The platform's BCC copy is for its own mail, never a workspace's.
+        platformBcc: false,
+      });
+    } catch (err) {
+      await this.emailSenders?.releaseWorkspaceMail(sender, recipients);
+      throw err;
+    }
   }
 
   /**
@@ -443,13 +487,7 @@ export class MailService implements OnModuleInit {
       }
     }
     if (sender) {
-      return this.sendViaSmtp(sender.smtp, {
-        ...mail,
-        senderId: sender.senderId,
-        fromName: mail.fromName ?? sender.fromName,
-        fromEmail: sender.fromEmail,
-        replyTo: sender.replyTo,
-      });
+      return this.sendWithSender(sender, mail);
     }
 
     if (!this.isConfigured()) {

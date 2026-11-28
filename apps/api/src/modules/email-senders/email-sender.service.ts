@@ -7,11 +7,13 @@ import {
   Logger,
   NotFoundException,
   OnApplicationBootstrap,
+  Optional,
   forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EmailSenderStatus, EmailSenderType, RoleName } from '@prisma/client';
 import { MailService } from '../../common/mail/mail.service';
+import { DEFAULT_PLATFORM_FROM, isMailboxAddress } from '../../common/mail/platform-sender';
 import { assertPublicSmtpTarget } from '../../common/utils/public-host';
 import {
   senderVerificationOtpHtml,
@@ -32,9 +34,12 @@ import {
   parseEmailDomain,
   SENDER_OTP_EXPIRY_MINUTES,
   SENDER_OTP_MAX_ATTEMPTS,
+  type ResolvedSmtpSender,
   type ResolvedTenantSender,
+  type ResolvedWorkspaceAddressSender,
   type SenderSmtpConfig,
 } from './email-sender.constants';
+import { WorkspaceMailService } from './workspace-mail.service';
 import type {
   ConfigureSenderSmtpDto,
   CreateEmailSenderDto,
@@ -52,6 +57,8 @@ export class EmailSenderService implements OnApplicationBootstrap {
     @Inject(forwardRef(() => MailService))
     private readonly mail: MailService,
     private readonly config: ConfigService,
+    // Named explicitly: a `Service | null` parameter has no injectable type of its own.
+    @Optional() @Inject(WorkspaceMailService) private readonly workspaceMail: WorkspaceMailService | null = null,
   ) {}
 
   onApplicationBootstrap() {
@@ -105,14 +112,11 @@ export class EmailSenderService implements OnApplicationBootstrap {
     return createHash('sha256').update(code).digest('hex');
   }
 
+  /** The address platform mail comes from, as MailService picks it: never an access-key login. */
   private platformFromEmail(): string {
-    return (
-      this.config.get<string>('MAIL_FROM') ??
-      process.env.MAIL_FROM ??
-      this.config.get<string>('SMTP_USER') ??
-      process.env.SMTP_USER ??
-      'office@softdigitconsulting.com'
-    );
+    const read = (key: string) => String(this.config.get<string>(key) ?? process.env[key] ?? '').trim();
+    const login = read('SMTP_USER');
+    return read('MAIL_FROM') || (isMailboxAddress(login) ? login : '') || DEFAULT_PLATFORM_FROM;
   }
 
   private buildDkimRecord(companyCode: string, domain: string) {
@@ -701,7 +705,40 @@ export class EmailSenderService implements OnApplicationBootstrap {
     return { ok: true, testedAt: now, to: sender.email };
   }
 
+  /**
+   * How the workspace sends: from its Softdigit address when it has one switched on, otherwise
+   * from its own verified mail server. An address that may not send right now (paused, or the
+   * plan no longer includes it) falls back to the workspace's own server when one is ready.
+   */
   async resolveTenantSender(companyId: string): Promise<ResolvedTenantSender> {
+    const workspace = (await this.workspaceMail?.resolveSender(companyId)) ?? null;
+    if (workspace?.sender) return workspace.sender;
+    try {
+      return await this.resolveSmtpSender(companyId);
+    } catch (err) {
+      if (workspace?.blocked && err instanceof BadRequestException) throw new BadRequestException(workspace.blocked);
+      throw err;
+    }
+  }
+
+  /** The workspace's Softdigit address as a sender, or null when it does not send from one. Throws when it may not send now. */
+  async resolveWorkspaceSender(companyId: string): Promise<ResolvedWorkspaceAddressSender | null> {
+    const workspace = (await this.workspaceMail?.resolveSender(companyId)) ?? null;
+    if (!workspace) return null;
+    if (workspace.blocked) throw new BadRequestException(workspace.blocked);
+    return workspace.sender ?? null;
+  }
+
+  /** Counts a send against the workspace address's daily cap; refuses when it would pass it. */
+  async reserveWorkspaceMail(sender: ResolvedWorkspaceAddressSender, recipients: number): Promise<void> {
+    await this.workspaceMail?.reserve(sender, recipients);
+  }
+
+  async releaseWorkspaceMail(sender: ResolvedWorkspaceAddressSender, recipients: number): Promise<void> {
+    await this.workspaceMail?.release(sender, recipients);
+  }
+
+  private async resolveSmtpSender(companyId: string): Promise<ResolvedSmtpSender> {
     const sender = await this.prisma.emailSenderIdentity.findFirst({
       where: {
         companyId,

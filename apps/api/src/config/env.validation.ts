@@ -47,6 +47,12 @@ export const envValidationSchema = Joi.object({
    */
   MAIL_FROM: Joi.string().email().optional(),
   MAIL_REPLY_TO: Joi.string().email().optional(),
+  /**
+   * The mail domain workspace addresses live on (name@this-domain), sent through the SMTP
+   * settings above. Unset turns workspace addresses off. Set it only when that provider may
+   * send from any address on the domain (Amazon SES with the domain verified; not a mailbox).
+   */
+  WORKSPACE_MAIL_DOMAIN: Joi.string().trim().lowercase().hostname().empty('').optional(),
   /** Optional BCC copy (e.g. office@…) for outbound quotation emails. */
   MAIL_BCC: Joi.string().email().optional(),
   ADMIN_NOTIFICATION_EMAIL: Joi.string().email().optional(),

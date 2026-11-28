@@ -77,16 +77,15 @@ export class EmailLogService {
     const to = user.email?.trim();
     if (!to) throw new BadRequestException('Your account has no email address to send the test to.');
     const sender = await this.senders.resolveTenantSender(companyId);
-    await assertPublicSmtpTarget(sender.smtp.host, sender.smtp.port);
+    if (sender.mode === 'tenant_smtp') await assertPublicSmtpTarget(sender.smtp.host, sender.smtp.port);
     const sentAt = new Date();
     try {
-      await this.mail.sendViaSmtp(sender.smtp, {
+      await this.mail.sendWithSender(sender, {
         to,
         subject: 'SoftdigitIMS test email',
         text: `This test email was sent from ${sender.fromEmail} at ${sentAt.toISOString()}. Your company's email is working.`,
         html: `<p>This test email was sent from <strong>${sender.fromEmail}</strong> at ${sentAt.toISOString()}.</p><p>Your company's email is working.</p>`,
         fromName: sender.fromName,
-        fromEmail: sender.fromEmail,
       });
     } catch (err) {
       throw new BadRequestException(`The test email could not be sent: ${err instanceof Error ? err.message : 'mail server error'}`);

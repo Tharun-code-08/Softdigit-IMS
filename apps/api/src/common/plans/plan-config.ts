@@ -1,4 +1,4 @@
-import { BillingCycle, SubscriptionPlan } from '@prisma/client';
+import { BillingCycle, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 
 export type PlanId = 'trial' | 'pro' | 'plus';
 export type BillingInterval = 'monthly' | 'yearly';
@@ -142,7 +142,8 @@ export type PlanFeature =
   | 'enterprise_reports'
   | 'customization'
   | 'backup_automation'
-  | 'report_export';
+  | 'report_export'
+  | 'workspace_mail';
 
 /**
  * What each plan includes. supplier_portal and vendor_portal are one feature: the
@@ -183,6 +184,27 @@ export function planAllowsFeature(plan: SubscriptionPlan, feature: PlanFeature):
   return TRIAL_FEATURES.has(feature);
 }
 
+/**
+ * Whether the subscription currently gives access to what its plan includes: active, a trial
+ * that has not run out, and a paid period that has not ended more than the grace days ago
+ * (SUBSCRIPTION_GRACE_DAYS, default 3).
+ */
+export function isSubscriptionEntitled(
+  company: { subscriptionPlan: SubscriptionPlan; subscriptionStatus: SubscriptionStatus; trialEndsAt: Date | null; subscriptionEndsAt: Date | null },
+  now = Date.now(),
+): boolean {
+  const isTrial = company.subscriptionPlan === SubscriptionPlan.TRIAL;
+  const trialEnds = company.trialEndsAt?.getTime() ?? null;
+  const isTrialExpired = isTrial && (company.subscriptionStatus === SubscriptionStatus.EXPIRED || (trialEnds != null && trialEnds < now));
+  const graceDays = Number(process.env.SUBSCRIPTION_GRACE_DAYS ?? 3);
+  const graceMs = (Number.isFinite(graceDays) && graceDays >= 0 ? graceDays : 3) * 86400000;
+  return (
+    company.subscriptionStatus === SubscriptionStatus.ACTIVE &&
+    !isTrialExpired &&
+    (isTrial || !company.subscriptionEndsAt || company.subscriptionEndsAt.getTime() + graceMs >= now)
+  );
+}
+
 /** What a refusal of `feature` asks for: any paid plan, or Plus when Pro does not have it either. */
 export function planNeededFor(feature: PlanFeature): 'a paid plan' | 'the Plus plan' {
   return planAllowsFeature(SubscriptionPlan.PRO, feature) ? 'a paid plan' : 'the Plus plan';
@@ -213,4 +235,15 @@ export const CUSTOM_FIELDS_PER_MODULE: Readonly<Record<SubscriptionPlan, number>
   TRIAL: 5,
   PRO: 20,
   PLUS: 100,
+};
+
+/**
+ * workspace_mail: a workspace's own address on the platform's mail domain, starting at Pro
+ * (a trial connects its own mail server). Every workspace sends in the platform's name, so
+ * each has a daily cap on recipients; the day is the Indian calendar day.
+ */
+export const WORKSPACE_MAIL_DAILY_CAP: Readonly<Record<SubscriptionPlan, number>> = {
+  TRIAL: 0,
+  PRO: 200,
+  PLUS: 500,
 };

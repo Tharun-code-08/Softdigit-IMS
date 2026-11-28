@@ -9,9 +9,9 @@ import {
 
 /**
  * Real Email transport for customer dunning (Plan §2/§11 adapters). Sends from
- * the tenant's own verified primary sender over its configured SMTP (the same
- * path business documents already use), via {@link EmailSenderService}
- * .resolveTenantSender + {@link MailService}.sendViaSmtp.
+ * the tenant's sender (its Softdigit address, or its own verified primary sender over
+ * its configured SMTP: the same path business documents already use), via
+ * {@link EmailSenderService}.resolveTenantSender + {@link MailService}.sendWithSender.
  *
  * Only invoked when the tenant's `channel-routing` flag is on (the dispatch
  * pipeline gates it). Degrades to `sent:false` (→ ledger-only) — never throws —
@@ -46,15 +46,12 @@ export class EmailCustomerSender implements CustomerMessageSender {
 
     const { subject, text, html } = this.renderDunning(request);
     try {
-      const result = await this.mail.sendViaSmtp(sender.smtp, {
+      const result = await this.mail.sendWithSender(sender, {
         to: request.address,
         subject,
         text,
         html,
         fromName: sender.fromName,
-        fromEmail: sender.fromEmail,
-        replyTo: sender.replyTo,
-        senderId: sender.senderId,
       });
       return { sent: true, providerMessageId: result.messageId || null, detail: `email sent from ${sender.fromEmail}` };
     } catch (err) {

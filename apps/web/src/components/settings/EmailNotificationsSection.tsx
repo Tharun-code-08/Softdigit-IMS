@@ -28,6 +28,7 @@ import {
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { SenderEmailPreferencesPanel } from '@/components/settings/SenderEmailPreferencesPanel';
+import { WorkspaceMailCard } from '@/components/settings/WorkspaceMailCard';
 
 const COMPANY_SCOPE = '__company__';
 
@@ -357,6 +358,7 @@ export function EmailNotificationsSection() {
         </Card>
 
         <div className="space-y-4">
+          {view.kind === 'sender' ? <WorkspaceMailCard /> : null}
           {view.kind === 'sender' ? <SenderEmailPreferencesPanel /> : null}
 
           {view.kind === 'reminders' ? (

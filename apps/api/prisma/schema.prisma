@@ -462,6 +462,7 @@ model Company {
   documentSeriesConfigs     DocumentSeriesConfig[]
   emailSenderDomains        EmailSenderDomain[]
   emailSenderIdentities     EmailSenderIdentity[]
+  workspaceMailAddresses    WorkspaceMailAddress[]
   mediaAssets               MediaAsset[]
   companySettings           CompanySetting[]
   barcodeAuditLogs          BarcodeAuditLog[]
@@ -2790,6 +2791,40 @@ model EmailSenderVerification {
 
   @@index([senderId, expiresAt])
   @@map("email_sender_verifications")
+}
+
+enum WorkspaceMailStatus {
+  ACTIVE
+  /// Sending is paused (by the platform, or automatically for bad delivery rates).
+  SUSPENDED
+  /// Given up. The name is kept so nobody else can take it and receive its replies.
+  RELEASED
+}
+
+/// A workspace's address on the platform's mail domain (name@WORKSPACE_MAIL_DOMAIN), sent
+/// through the platform's mail provider. Names are unique across every workspace and are
+/// never reused: a released row keeps its name, and a deleted company leaves the row behind.
+model WorkspaceMailAddress {
+  id              String              @id @default(uuid()) @db.Uuid
+  /// The part before @, lowercase.
+  name            String              @unique
+  companyId       String?             @map("company_id") @db.Uuid
+  displayName     String              @map("display_name")
+  /// Where replies go until the in-app inbox receives them; later, where a copy is sent.
+  forwardToEmail  String              @map("forward_to_email")
+  status          WorkspaceMailStatus @default(ACTIVE)
+  /// On: workspace mail goes from this address. Off: from the workspace's own mail server.
+  useForSending   Boolean             @default(true) @map("use_for_sending")
+  suspendedReason String?             @map("suspended_reason")
+  claimedById     String?             @map("claimed_by_id") @db.Uuid
+  releasedAt      DateTime?           @map("released_at") @db.Timestamptz(6)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@map("workspace_mail_addresses")
 }
 
 enum DocumentSeriesRestart {

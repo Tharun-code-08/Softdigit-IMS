@@ -103,6 +103,35 @@ In the received mail (Gmail: ⋮ > Show original) check:
 
 SES test addresses that never hurt the account's standing: `success@simulator.amazonses.com`, `bounce@simulator.amazonses.com`, `complaint@simulator.amazonses.com`.
 
+## Workspace addresses
+
+A workspace on Pro or Plus can claim its own address, `name@mail.softdigitconsulting.com`, in Settings > Customization > Email Notifications > Sender Email. Its quotes, invoices, reminders and invitations then go from that address through the same SES account. There is no mail server for the customer to connect.
+
+Turn it on with one more setting, only after the SMTP settings above point at SES:
+
+```
+WORKSPACE_MAIL_DOMAIN=mail.softdigitconsulting.com
+```
+
+Unset, the feature is off and the card is hidden. A mailbox provider such as Zoho cannot do this: it only sends from its own mailbox.
+
+How it behaves:
+
+| Rule | Detail |
+|---|---|
+| Who | Pro and Plus. The owner picks the name once; a different name later is a support change in the database. |
+| Names | 3 to 30 lowercase letters or digits, dots or hyphens between words. Roles (`admin`, `support`, `billing`, `no-reply`), the platform's own name, banks, payment services, government bodies and well-known brands are refused. Names are unique across every workspace and never reused. |
+| Daily cap | 200 emails a day on Pro, 500 on Plus, counted per recipient, by the Indian calendar day. The count is kept in Redis. |
+| Replies | Go to the inbox the owner chose ("Replies go to"), until the in-app inbox receives mail for the address. |
+| Own mail server | Still available. The switch "Send workspace mail from this address" chooses between the two. |
+| Downgrade or pause | The address stops sending. If the workspace has its own mail server connected, mail goes from that instead. |
+
+DNS and SES for the sub-domain:
+
+- Sending works as soon as `softdigitconsulting.com` is verified in SES: a verified domain covers its sub-domains.
+- For the workspace mail to build its own standing, separate from the main domain's, also create an SES identity for `mail.softdigitconsulting.com` with its own Easy DKIM records and MAIL FROM domain (`bounce.mail.softdigitconsulting.com`). Do this before many workspaces use it.
+- No MX record for `mail` yet: nothing is received there until the in-app inbox is built.
+
 ## Limits worth knowing
 
 - A message, with attachments, can be at most 40 MB.
