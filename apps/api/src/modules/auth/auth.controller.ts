@@ -44,6 +44,7 @@ import { DeviceTrustService } from './device-trust.service';
 import { MobileSignupService } from './mobile-signup.service';
 import { MobileSignupCodeDto, MobileSignupPhoneStartDto, MobileSignupPhoneVerifyDto, MobileSignupStartDto } from './dto/mobile-signup.dto';
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
+import { MobileGoogleExchangeDto, MobileGoogleLinkDto, MobileGoogleStartDto, MobileGoogleTicketDto } from './dto/google-onboarding.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 
@@ -388,19 +389,76 @@ export class AuthController {
   }
 
   /** Number sign-in is for the phone app only (X-Client: mobile-app with a device id). */
-  private phoneAppCtx(req: Request) {
+  private phoneAppCtx(req: Request, message = 'Signing in with a mobile number works in the SoftdigitIMS phone app.') {
     const ctx = this.mobileCtx(req);
     if (ctx.client !== 'mobile-app' || !ctx.deviceId) {
-      throw new BadRequestException('Signing in with a mobile number works in the SoftdigitIMS phone app.');
+      throw new BadRequestException(message);
     }
     return ctx;
+  }
+
+  private googleAppCtx(req: Request) {
+    return this.phoneAppCtx(req, 'This Google sign-in works in the SoftdigitIMS phone app.');
+  }
+
+  /**
+   * A phone app Google sign-in reached the account: tokens (and a device token), or the
+   * authenticator step. A phone the account did not remember gets the new-sign-in email; no
+   * emailed code, because Google already proved the mailbox.
+   */
+  private async googleSignedIn(done: Awaited<ReturnType<GoogleOnboardingService['finishApp']>>, ctx: LoginContext, req: Request) {
+    await this.phoneSignIn.noticeIfNewPhone(done.userId, ctx, this.deviceToken(req as never), 'google');
+    if (done.result.mfaRequired) return done.result;
+    return this.signedIn(done.result, ctx, req as never);
   }
 
   @Public()
   @Get('mobile/sign-in-options')
   @ApiOperation({ summary: 'Phone app: which ways to sign in are available (number sign-in only while text messages are on)' })
   mobileSignInOptions() {
-    return this.phoneSignIn.options();
+    return { ...this.phoneSignIn.options(), google: this.googleOnboarding.available() };
+  }
+
+  @Public()
+  @SystemAccess('Starts a phone app Google sign-in before any account or tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mobile/google/start')
+  @ApiOperation({ summary: 'Phone app: start Continue with Google; returns the single-use link the secure browser tab opens (2 minutes)' })
+  async mobileGoogleStart(@Req() req: Request, @Body() dto: MobileGoogleStartDto) {
+    const ctx = this.googleAppCtx(req);
+    return this.googleOnboarding.startApp(dto, ctx.deviceId!);
+  }
+
+  @Public()
+  @SystemAccess('Finishes a phone app Google sign-in: finds the account by the Google identity before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mobile/google/exchange')
+  @ApiOperation({ summary: 'Phone app: exchange the one-time code from the browser tab (same phone, its secret, once); returns tokens, an authenticator challenge, or the connect / create-account step with a ticket' })
+  async mobileGoogleExchange(@Req() req: Request, @Body() dto: MobileGoogleExchangeDto) {
+    const ctx = this.googleAppCtx(req);
+    const exchanged = await this.googleOnboarding.exchangeApp(dto.code, dto.verifier, ctx.deviceId!);
+    if (exchanged.next !== 'finish') return exchanged;
+    return this.googleSignedIn(await this.googleOnboarding.finishApp(exchanged.ticket, ctx), ctx, req);
+  }
+
+  @Public()
+  @SystemAccess('Connects Google to an existing account with its password before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mobile/google/link')
+  @ApiOperation({ summary: 'Phone app: an account already uses this Google email; its password connects Google once and signs in (5 tries)' })
+  async mobileGoogleLink(@Req() req: Request, @Body() dto: MobileGoogleLinkDto) {
+    const ctx = this.googleAppCtx(req);
+    return this.googleSignedIn(await this.googleOnboarding.linkApp(dto.ticket, dto.password, ctx), ctx, req);
+  }
+
+  @Public()
+  @SystemAccess('Creates an account from a phone app Google sign-in before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Post('mobile/google/confirm-signup')
+  @ApiOperation({ summary: 'Phone app: no account uses this Google account and the person chose to create one; signs in at the survey step' })
+  async mobileGoogleConfirmSignup(@Req() req: Request, @Body() dto: MobileGoogleTicketDto) {
+    const ctx = this.googleAppCtx(req);
+    return this.googleSignedIn(await this.googleOnboarding.confirmSignupApp(dto.ticket, ctx), ctx, req);
   }
 
   @Public()

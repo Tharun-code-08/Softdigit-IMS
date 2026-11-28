@@ -160,13 +160,21 @@ export class PhoneSignInService {
     return { emailCodeRequired: true as const, ticket, emailMasked: maskEmail(user.email), expiresAt: expiresAt.toISOString(), testMode: Boolean(testCode) };
   }
 
+  /** A Google sign-in on a phone the account does not remember is reported to its email too (mobile A8). */
+  async noticeIfNewPhone(userId: string, ctx: LoginContext, deviceToken: string | null, via: 'phone' | 'google') {
+    if (await this.devices.isTrusted(userId, ctx.deviceId, deviceToken)) return;
+    const user = await TenantContext.runWithSystemAccess(() => this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, name: true, mfaEnabled: true } }));
+    if (user) await this.notifyNewPhone(user, ctx, via);
+  }
+
   /** Best effort: a failed notice never blocks the sign-in. */
-  private async notifyNewPhone(user: SignInUser, ctx: LoginContext) {
+  private async notifyNewPhone(user: SignInUser, ctx: LoginContext, via: 'phone' | 'google' = 'phone') {
     if (!this.mail.isConfigured()) return;
     const content = {
       userName: user.name,
       deviceName: ctx.deviceName || 'a phone',
       when: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }),
+      via,
     };
     await this.mail.sendPlatformMail({ to: user.email, subject: newPhoneSignInSubject(), text: newPhoneSignInText(content), html: newPhoneSignInHtml(content) })
       .catch(() => this.logger.warn('The new sign-in notice could not be sent.'));

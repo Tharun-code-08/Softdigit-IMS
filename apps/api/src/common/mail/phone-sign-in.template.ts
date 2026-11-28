@@ -37,7 +37,10 @@ export function newPhoneCodeHtml(c: NewPhoneCodeEmail): string {
 }
 
 /** Sent after a mobile number signs in on a phone the account did not remember. */
-export type NewPhoneSignInEmail = { userName: string; deviceName: string; when: string };
+export type NewPhoneSignInEmail = { userName: string; deviceName: string; when: string; via?: 'phone' | 'google' };
+
+/** How the person signed in: their number (A5) or their Google account (A8). */
+const usedBy = (c: NewPhoneSignInEmail) => (c.via === 'google' ? 'Your Google account' : 'Your mobile number');
 
 export function newPhoneSignInSubject(): string {
   return 'New sign-in to your SoftdigitIMS account';
@@ -47,7 +50,7 @@ export function newPhoneSignInText(c: NewPhoneSignInEmail): string {
   return [
     `Hello ${c.userName},`,
     '',
-    `Your mobile number was used to sign in to the SoftdigitIMS app on ${c.deviceName} (${c.when}).`,
+    `${usedBy(c)} was used to sign in to the SoftdigitIMS app on ${c.deviceName} (${c.when}).`,
     '',
     'If this was you, there is nothing to do.',
     'If not, change your password and sign that phone out in Settings › Sessions on the website.',
@@ -60,7 +63,7 @@ export function newPhoneSignInHtml(c: NewPhoneSignInEmail): string {
     subtitle: c.deviceName,
     bodyHtml: `
       <p style="margin:0 0 12px;">Hello ${escapeHtml(c.userName)},</p>
-      <p style="margin:0 0 12px;">Your mobile number was used to sign in to the SoftdigitIMS app on <strong>${escapeHtml(c.deviceName)}</strong> (${escapeHtml(c.when)}).</p>
+      <p style="margin:0 0 12px;">${usedBy(c)} was used to sign in to the SoftdigitIMS app on <strong>${escapeHtml(c.deviceName)}</strong> (${escapeHtml(c.when)}).</p>
       <p style="margin:0 0 12px;">If this was you, there is nothing to do.</p>
       <p style="margin:0;color:#64748b;">If not, change your password and sign that phone out in Settings › Sessions on the website.</p>`,
   });
