@@ -1,3 +1,4 @@
+import { isStepUpRequired } from '@/lib/auth/step-up-rules';
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 import Constants from 'expo-constants';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
@@ -168,6 +169,16 @@ api.interceptors.request.use(async (config) => {
   return config;
 });
 
+/**
+ * Step-up (mobile roadmap P10): a sensitive action the server answers with "confirm it's you" is
+ * confirmed once (fingerprint / face / PIN, or a code) and retried with the pass. The handler is
+ * set by lib/auth/step-up (kept out of this file to avoid an import cycle).
+ */
+let stepUpHandler: (() => Promise<string | null>) | null = null;
+export function setStepUpHandler(handler: () => Promise<string | null>): void {
+  stepUpHandler = handler;
+}
+
 /** Account-level refusals (no workspace, set-up pending, plan ended) handled app-wide. */
 async function applyAccessState(status: number | undefined, body: unknown): Promise<void> {
   const state = accessStateFromError(status, body);
@@ -197,8 +208,18 @@ api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const status = error.response?.status;
-    const original = error.config as InternalAxiosRequestConfig & { __isRetry?: boolean };
+    const original = error.config as InternalAxiosRequestConfig & { __isRetry?: boolean; __stepUpRetry?: boolean };
     await applyAccessState(status, error.response?.data).catch(() => undefined);
+
+    if (original && !original.__stepUpRetry && stepUpHandler && isStepUpRequired(status, error.response?.data)) {
+      original.__stepUpRetry = true;
+      const pass = await stepUpHandler().catch(() => null);
+      if (pass) {
+        original.headers = original.headers ?? {};
+        (original.headers as Record<string, string>)['X-Step-Up'] = pass;
+        return api.request(original);
+      }
+    }
 
     if (
       status === 401 &&

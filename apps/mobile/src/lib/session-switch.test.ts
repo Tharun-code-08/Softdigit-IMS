@@ -17,6 +17,7 @@ vi.mock('@/lib/auth/app-lock', () => ({ initAppLock: vi.fn() }));
 vi.mock('@/lib/auth/device-token', () => ({ deviceTokenHeaders: async () => ({}), setDeviceToken: vi.fn() }));
 vi.mock('@/lib/device-info', () => ({ unregisterCurrentDevice: vi.fn() }));
 vi.mock('@/lib/mfa', () => ({ extractMfaChallenge: () => null }));
+vi.mock('@/lib/auth/step-up', () => ({ clearStepUp: vi.fn(), registerStepUpKey: vi.fn() }));
 vi.mock('@/lib/auth/workspace-choice', () => ({ setPhoneWorkspace: h.remember, useWorkspaceChoice: { getState: () => ({ setPending: h.setPending }) } }));
 
 import { switchWorkspace } from './session';
