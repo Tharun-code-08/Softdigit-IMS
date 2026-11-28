@@ -1472,6 +1472,19 @@ model SignupIntent {
   inviteId           String?            @map("invite_id") @db.Uuid
   /// Acquisition data captured on the landing page (utm_*, referrer); never shown to the user.
   attribution        Json?
+  /// Phone app hand-off (mobile A8): set only on a round trip the phone app started; the web flow leaves these empty.
+  /// The phone that started it (X-Device-Id); the code is exchanged only from that phone.
+  appDeviceId        String?            @map("app_device_id")
+  /// S256 hash of the secret the phone keeps; the exchange must present the secret.
+  appCodeChallenge   String?            @map("app_code_challenge")
+  /// Where the browser tab sends the one-time code (allow-listed app address).
+  appReturnUrl       String?            @map("app_return_url")
+  /// Single-use link the browser tab opens to begin the Google round trip (2 minutes).
+  appBeginTokenHash  String?            @unique @map("app_begin_token_hash")
+  appBeginExpiresAt  DateTime?          @map("app_begin_expires_at") @db.Timestamptz(6)
+  /// One-time code handed back to the app after Google answered (120 seconds, used once).
+  appCodeHash        String?            @unique @map("app_code_hash")
+  appCodeExpiresAt   DateTime?          @map("app_code_expires_at") @db.Timestamptz(6)
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   user               User?              @relation(fields: [userId], references: [id])

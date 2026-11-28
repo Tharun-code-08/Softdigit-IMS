@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OnboardingStage, Prisma, RoleName, SignupIntentStatus, SignupPurpose, type SignupIntent } from '@prisma/client';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -12,12 +12,31 @@ import { InviteService } from './invite.service';
 import { GoogleIdentityService, hashOAuthValue, matchesOAuthHash, type VerifiedGoogleIdentity } from './google-identity.service';
 import { tagFlowError } from './google-flow-errors';
 import { sanitizeAttribution } from '../../common/onboarding/attribution';
-import { OneTapDto, SignupIntentDto } from './dto/google-onboarding.dto';
+import { MobileGoogleStartDto, OneTapDto, SignupIntentDto } from './dto/google-onboarding.dto';
 
 const randomToken = () => randomBytes(32).toString('base64url');
 const terminal = new Set<SignupIntentStatus>(['CANCELLED', 'EXPIRED', 'FAILED']);
 const OAUTH_WINDOW_MS = 10 * 60_000;
 const INTENT_WINDOW_MS = 60 * 60_000;
+
+/** Phone app hand-off (mobile A8). */
+const APP_BEGIN_MS = 2 * 60_000;
+const APP_CODE_MS = 120_000;
+const APP_INTENT_MS = 30 * 60_000;
+export const APP_RETURN_URL = 'retailims://auth/google';
+/** Expo Go's address for the same screen, e.g. exp://192.168.1.5:8081/--/auth/google (never in production). */
+const EXPO_GO_RETURN_URL = /^exp:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~-]+)*\/--\/auth\/google$/;
+const APP_EXPIRED = 'This Google sign-in has expired. Go back and tap Continue with Google again.';
+
+/** PKCE S256: base64url(SHA-256(verifier)) compared in constant time. */
+function matchesChallenge(verifier: string, challenge: string) {
+  const actual = Buffer.from(createHash('sha256').update(verifier).digest('base64url'));
+  const expected = Buffer.from(challenge);
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+/** What the phone app does after it exchanged the code. */
+export type AppGoogleNext = 'finish' | 'link' | 'signup-offer';
 
 /** What the browser does next after Google answered. */
 export type GoogleNext = 'finish' | 'link' | 'signup-offer' | 'linked';
@@ -226,6 +245,121 @@ export class GoogleOnboardingService {
       await tx.oAuthAccount.create({ data: { provider: 'google', providerSubject: identity.subject, verifiedEmail: identity.email, userId: user.id } });
       return user.id;
     });
+  }
+
+  // ── Phone app hand-off (mobile A8) ────────────────────────────────────────────────────────
+  // The phone starts the round trip (startApp), the secure browser tab opens a single-use begin
+  // link (beginApp → Google → the existing callback), the callback hands a one-time code back to
+  // the app (issueAppCode), and the phone exchanges it with its PKCE secret from the same phone
+  // (exchangeApp). After that the phone holds a ticket — the intent's session secret, which the
+  // browser never sees — for the password-link, sign-up and finish steps. Account rules are the
+  // web's (resolve()); the web flow never sets the app columns.
+
+  /** Whether Google sign-in is configured (the phone shows its button only then). */
+  available(): boolean {
+    try { this.google.settings(); return true; } catch { return false; }
+  }
+
+  appReturnUrlAllowed(url: string): boolean {
+    if (url === APP_RETURN_URL) return true;
+    return this.config.get<string>('NODE_ENV') !== 'production' && EXPO_GO_RETURN_URL.test(url);
+  }
+
+  async startApp(dto: MobileGoogleStartDto, deviceId: string) {
+    const cfg = this.google.settings();
+    if (!this.appReturnUrlAllowed(dto.returnUrl)) throw new BadRequestException('This app address is not allowed.');
+    const purpose = dto.purpose === 'signup' ? SignupPurpose.SIGNUP : SignupPurpose.LOGIN;
+    if (purpose === SignupPurpose.SIGNUP && !this.signupsEnabled()) throw tagFlowError(new ForbiddenException('New signups are disabled.'), 'signup-disabled');
+    const begin = randomToken();
+    const now = Date.now();
+    const beginExpiresAt = new Date(now + APP_BEGIN_MS);
+    // State, nonce and Google's PKCE secret are made when the tab opens the begin link.
+    await this.prisma.signupIntent.create({ data: {
+      ...this.intentData(purpose, {}),
+      sessionHash: hashOAuthValue(randomToken()), stateHash: hashOAuthValue(randomToken()), nonceHash: hashOAuthValue(randomToken()),
+      oauthExpiresAt: new Date(now + OAUTH_WINDOW_MS), expiresAt: new Date(now + APP_INTENT_MS),
+      appDeviceId: deviceId, appCodeChallenge: dto.codeChallenge, appReturnUrl: dto.returnUrl,
+      appBeginTokenHash: hashOAuthValue(begin), appBeginExpiresAt: beginExpiresAt,
+    } });
+    const beginUrl = `${new URL(cfg.redirectUri).origin}/api/v1/auth/onboarding/app/begin?token=${begin}`;
+    return { beginUrl, expiresAt: beginExpiresAt.toISOString() };
+  }
+
+  /** The browser tab opened the begin link: once, within 2 minutes. Returns the tab's session and Google's address. */
+  async beginApp(token: string | undefined) {
+    const expired = () => new BadRequestException('This sign-in link has expired. Go back to the app and try again.');
+    if (!token || token.length > 64) throw expired();
+    const intent = await this.prisma.signupIntent.findUnique({ where: { appBeginTokenHash: hashOAuthValue(token) } });
+    if (!intent || !intent.appBeginExpiresAt || intent.appBeginExpiresAt.getTime() <= Date.now() || intent.status !== 'OAUTH_PENDING') throw expired();
+    const session = randomToken(), state = randomToken(), nonce = randomToken(), verifier = randomToken();
+    const claimed = await this.prisma.signupIntent.updateMany({
+      where: { id: intent.id, appBeginTokenHash: hashOAuthValue(token), status: 'OAUTH_PENDING' },
+      data: { appBeginTokenHash: null, sessionHash: hashOAuthValue(session), stateHash: hashOAuthValue(state), nonceHash: hashOAuthValue(nonce), pkceVerifier: verifier, oauthExpiresAt: new Date(Date.now() + OAUTH_WINDOW_MS) },
+    });
+    if (!claimed.count) throw expired();
+    return { session, authorizationUrl: this.google.authorizationUrl(state, nonce, verifier) };
+  }
+
+  /**
+   * After the callback resolved a phone attempt: a one-time code for the app (120 s). The tab's
+   * session secret is replaced, so the browser cannot finish the sign-in itself.
+   */
+  async issueAppCode(intentId: string) {
+    const code = randomToken();
+    await this.prisma.signupIntent.update({ where: { id: intentId }, data: {
+      appCodeHash: hashOAuthValue(code), appCodeExpiresAt: new Date(Date.now() + APP_CODE_MS), sessionHash: hashOAuthValue(randomToken()),
+    } });
+    return code;
+  }
+
+  /** The phone presents the code and its secret, from the phone that started. Used once. */
+  async exchangeApp(code: string, verifier: string, deviceId: string) {
+    const intent = await this.prisma.signupIntent.findUnique({ where: { appCodeHash: hashOAuthValue(code) } });
+    if (!intent || !intent.appCodeExpiresAt || intent.appCodeExpiresAt.getTime() <= Date.now()
+      || intent.appDeviceId !== deviceId || !intent.appCodeChallenge || !matchesChallenge(verifier, intent.appCodeChallenge)) {
+      this.logger.warn(JSON.stringify({ event: 'GOOGLE_APP_EXCHANGE_REJECTED', intentId: intent?.id ?? null }));
+      throw new BadRequestException(APP_EXPIRED);
+    }
+    const ticket = randomToken();
+    const claimed = await this.prisma.signupIntent.updateMany({ where: { id: intent.id, appCodeHash: hashOAuthValue(code) }, data: { appCodeHash: null, sessionHash: hashOAuthValue(ticket) } });
+    if (!claimed.count) throw new BadRequestException(APP_EXPIRED);
+    const current = await this.intent(ticket);
+    let next: AppGoogleNext;
+    if (current.userId && current.status === 'ACCOUNT_CREATED') next = 'finish';
+    else if (current.verifiedEmail && await this.prisma.user.findUnique({ where: { email: current.verifiedEmail }, select: { id: true } })) next = 'link';
+    else next = 'signup-offer';
+    return {
+      ticket, next, signupAvailable: this.signupsEnabled(),
+      user: current.verifiedEmail ? { name: current.profileName, email: current.verifiedEmail, picture: current.profilePicture } : null,
+    };
+  }
+
+  /** A ticket is good only on the phone that started the attempt. */
+  private async appIntent(ticket: string, deviceId: string | null | undefined) {
+    const intent = await this.intent(ticket);
+    if (!intent.appDeviceId || intent.appDeviceId !== deviceId) throw new UnauthorizedException(APP_EXPIRED);
+    return intent;
+  }
+
+  /** Signs the resolved user in on the phone (tokens, or the authenticator step). */
+  async finishApp(ticket: string, ctx: LoginContext) {
+    const intent = await this.appIntent(ticket, ctx.deviceId);
+    const result = await this.finish(ticket, ctx);
+    return { userId: intent.userId!, result };
+  }
+
+  /** Same email, Google not connected: the password once connects Google, then signs in. */
+  async linkApp(ticket: string, password: string, ctx: LoginContext) {
+    await this.appIntent(ticket, ctx.deviceId);
+    await this.link(ticket, password, ctx);
+    return this.finishApp(ticket, ctx);
+  }
+
+  /** Sign-in found no account and the person chose to create one with this Google account. */
+  async confirmSignupApp(ticket: string, ctx: LoginContext) {
+    await this.appIntent(ticket, ctx.deviceId);
+    await this.confirmSignup(ticket);
+    return this.finishApp(ticket, ctx);
   }
 
   /** LOGIN found no account: the person chose "Create an account with this Google account". */

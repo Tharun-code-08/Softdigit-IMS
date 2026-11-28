@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 import { router, type Href } from 'expo-router';
 import { Button, Input, Muted, Screen, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
+import { GoogleButton } from '@/components/GoogleButton';
 import { getApiOrigin } from '@/api/client';
 import { getSignInOptions, loginWithCredentials, startPhoneSignIn } from '@/lib/session';
 import { signInErrorMessage, validateSignIn } from '@/lib/auth/sign-in-rules';
@@ -17,10 +18,13 @@ import { radius, spacing, typography } from '@/theme';
 /**
  * Sign in (mobile roadmap P3a/P3b): the mobile number on top (only while the server sends text
  * messages), then email and password. The server opens the workspace used last (switch in
- * Settings). "Continue with Google" (P5) goes between the two when it exists.
+ * Settings). "Continue with Google" (P5) goes between the two while the server has Google set up.
  */
 export default function SignInScreen() {
   const [phoneOn, setPhoneOn] = useState(false);
+  const [googleOn, setGoogleOn] = useState(false);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  const googleProblem = useSignInStore((s) => s.googleError);
   const [phone, setPhone] = useState('');
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -34,8 +38,23 @@ export default function SignInScreen() {
   useEffect(() => {
     void getEmailHint().then((hint) => setEmail((current) => current || hint));
     // Without an answer (offline, older server) the screen shows email and password only.
-    void getSignInOptions().then((o) => setPhoneOn(o.phone)).catch(() => setPhoneOn(false));
+    void getSignInOptions()
+      .then((o) => {
+        setPhoneOn(o.phone);
+        setGoogleOn(o.google);
+      })
+      .catch(() => {
+        setPhoneOn(false);
+        setGoogleOn(false);
+      });
   }, []);
+
+  // A Google sign-in that came back without signing in says why here.
+  useEffect(() => {
+    if (!googleProblem) return;
+    setGoogleError(googleProblem);
+    useSignInStore.getState().setGoogleError(null);
+  }, [googleProblem]);
 
   async function onSendCode() {
     const problem = phoneProblem(phone);
@@ -127,12 +146,31 @@ export default function SignInScreen() {
                   <Text style={styles.link}>New to SoftdigitIMS? Create an account</Text>
                 </Pressable>
               </View>
-              <View style={styles.divider} accessibilityRole="text">
-                <View style={styles.rule} />
-                <Text style={styles.or}>or use your email</Text>
-                <View style={styles.rule} />
-              </View>
             </>
+          ) : null}
+          {googleOn ? (
+            <>
+              {phoneOn ? (
+                <View style={styles.divider} accessibilityRole="text">
+                  <View style={styles.rule} />
+                  <Text style={styles.or}>or</Text>
+                  <View style={styles.rule} />
+                </View>
+              ) : null}
+              <GoogleButton purpose="login" onError={setGoogleError} />
+              {googleError ? (
+                <Text testID="sign-in-google-error" style={[styles.error, styles.googleError]} accessibilityRole="alert">
+                  {googleError}
+                </Text>
+              ) : null}
+            </>
+          ) : null}
+          {phoneOn || googleOn ? (
+            <View style={styles.divider} accessibilityRole="text">
+              <View style={styles.rule} />
+              <Text style={styles.or}>or use your email</Text>
+              <View style={styles.rule} />
+            </View>
           ) : null}
           <View style={styles.card}>
             <Input
@@ -194,6 +232,7 @@ const styles = StyleSheet.create({
   noticeText: { color: colors.text, fontSize: 14, textAlign: 'center' },
   card: { backgroundColor: colors.card, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: spacing.lg },
   error: { color: colors.dangerSolid, fontSize: 14, marginBottom: spacing.sm },
+  googleError: { marginTop: spacing.sm, marginBottom: 0, textAlign: 'center' },
   forgot: { alignSelf: 'center', marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
   link: { color: colors.primaryText, fontSize: 14, fontWeight: '600' },
   footer: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: spacing.lg },

@@ -11,6 +11,7 @@ import { GoogleOnboardingService } from './google-onboarding.service';
 import { flowErrorCode } from './google-flow-errors';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OneTapDto, OnboardingLinkDto, SignupIntentDto } from './dto/google-onboarding.dto';
+import { appReturnUrl, sendAppReturnPage } from './google-app-return.page';
 
 const COOKIE = 'google_onboarding';
 const NONCE_COOKIE = 'google_one_tap';
@@ -57,10 +58,29 @@ export class GoogleOnboardingController {
     return { authorizationUrl: result.authorizationUrl };
   }
 
+  /**
+   * Phone app sign-in (mobile A8): the phone's secure browser tab opens this single-use link
+   * (made by POST auth/mobile/google/start). It gives the tab its Google session and goes to Google.
+   */
+  @Get('app/begin')
+  async appBegin(@Query('token') token: string | undefined, @Res() res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    try {
+      const begun = await this.onboarding.beginApp(token);
+      res.cookie(COOKIE, begun.session, this.cookieOptions(10 * 60_000));
+      return res.redirect(begun.authorizationUrl);
+    } catch {
+      return sendAppReturnPage(res, 400, { title: 'This sign-in link has expired', message: 'Go back to the SoftdigitIMS app and tap Continue with Google again.', appUrl: null });
+    }
+  }
+
   @Get('google/callback')
   async callback(@Req() req: Request, @Query('state') state: string, @Query('code') code: string | undefined, @Query('error') error: string | undefined, @Res() res: Response) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    const started = await this.onboarding.intent(this.session(req)).catch(() => null);
+    if (started?.appReturnUrl) return this.appCallback(req, res, started, state, code, error);
     const appUrl = this.google.settings().appUrl;
     let destination = appUrl + '/signup/google/continue';
     try {
@@ -79,6 +99,23 @@ export class GoogleOnboardingController {
     } catch (failure) {
       const reason = error === 'access_denied' ? 'cancelled' : flowErrorCode(failure) ?? 'invalid-callback';
       return res.redirect(destination + (destination.includes('?') ? '&' : '?') + 'error=' + reason);
+    }
+  }
+
+  /**
+   * The end of a phone app Google round trip: the tab goes back to the app with a one-time code
+   * (or the reason it failed). The tab's own session ends here; the phone finishes the sign-in.
+   */
+  private async appCallback(req: Request, res: Response, started: { id: string; appReturnUrl: string | null }, state: string, code: string | undefined, error: string | undefined) {
+    const back = started.appReturnUrl!;
+    res.clearCookie(COOKIE, { ...this.cookieOptions(), maxAge: undefined });
+    try {
+      await this.onboarding.callback(this.session(req), state, code, error);
+      const appCode = await this.onboarding.issueAppCode(started.id);
+      return sendAppReturnPage(res, 200, { title: 'Signed in with Google', message: 'Going back to the SoftdigitIMS app…', appUrl: appReturnUrl(back, { code: appCode }) });
+    } catch (failure) {
+      const reason = error === 'access_denied' ? 'cancelled' : flowErrorCode(failure) ?? 'invalid-callback';
+      return sendAppReturnPage(res, 200, { title: reason === 'cancelled' ? 'Google sign-in cancelled' : 'Google sign-in did not finish', message: 'Go back to the SoftdigitIMS app to try again or sign in another way.', appUrl: appReturnUrl(back, { error: reason }) });
     }
   }
 

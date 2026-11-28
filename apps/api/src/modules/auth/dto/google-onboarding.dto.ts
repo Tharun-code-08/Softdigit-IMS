@@ -23,3 +23,27 @@ export class OnboardingMfaDto {
   @IsOptional() @Matches(/^\d{6}$/) code?: string;
   @IsOptional() @IsString() @Length(4, 64) backupCode?: string;
 }
+
+/** base64url without padding: PKCE secrets, hashes and one-time codes. */
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+
+/** Phone app "Continue with Google" (mobile A8): the phone starts the round trip. */
+export class MobileGoogleStartDto {
+  /** login: the sign-in screen (asks before creating an account); signup: the Create account screen. */
+  @IsIn(['login', 'signup']) purpose!: 'login' | 'signup';
+  /** base64url SHA-256 of the secret the phone keeps (PKCE S256). */
+  @IsString() @Length(43, 43) @Matches(BASE64URL) codeChallenge!: string;
+  /** Where the browser tab returns the code: retailims://auth/google (Expo Go's address outside production). */
+  @IsString() @Length(10, 300) returnUrl!: string;
+}
+export class MobileGoogleExchangeDto {
+  @IsString() @Length(43, 43) @Matches(BASE64URL) code!: string;
+  /** The secret whose hash was sent to start. */
+  @IsString() @Length(43, 128) @Matches(BASE64URL) verifier!: string;
+}
+export class MobileGoogleTicketDto {
+  @IsString() @Length(43, 43) @Matches(BASE64URL) ticket!: string;
+}
+export class MobileGoogleLinkDto extends MobileGoogleTicketDto {
+  @IsString() @Length(8, 128) password!: string;
+}
