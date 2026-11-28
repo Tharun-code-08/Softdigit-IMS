@@ -1,4 +1,4 @@
-import { inactiveMs, parseIdleMs, sessionPolicyFrom } from './session-policy';
+import { idleTimeoutHoursFor, UNLOCKED_PHONE_IDLE_HOURS, inactiveMs, parseIdleMs, sessionPolicyFrom } from './session-policy';
 
 describe('session policy', () => {
   it('defaults to a 12-hour idle timeout and no session limit', () => {
@@ -20,5 +20,16 @@ describe('session policy', () => {
     expect(parseIdleMs(-1)).toBeUndefined();
     expect(parseIdleMs('x')).toBeUndefined();
     expect(parseIdleMs(40 * 24 * 3600_000)).toBeUndefined();
+  });
+
+  it('a phone that cannot lock keeps an idle limit: the workspace one, else 12 hours; a locked phone has none', () => {
+    const off = { idleTimeoutHours: 0, maxSessionsPerUser: 0 };
+    const set = { idleTimeoutHours: 24, maxSessionsPerUser: 0 };
+    expect(idleTimeoutHoursFor(off, { phoneApp: false, appLockOff: false })).toBe(0);
+    expect(idleTimeoutHoursFor(set, { phoneApp: false, appLockOff: false })).toBe(24);
+    expect(idleTimeoutHoursFor(set, { phoneApp: true, appLockOff: false })).toBe(0);
+    expect(idleTimeoutHoursFor(off, { phoneApp: true, appLockOff: true })).toBe(UNLOCKED_PHONE_IDLE_HOURS);
+    expect(UNLOCKED_PHONE_IDLE_HOURS).toBe(12);
+    expect(idleTimeoutHoursFor(set, { phoneApp: true, appLockOff: true })).toBe(24);
   });
 });

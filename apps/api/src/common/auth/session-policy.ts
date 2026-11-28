@@ -14,6 +14,25 @@ export const MAX_SESSIONS_LIMIT = 20;
 
 export type SessionPolicy = { idleTimeoutHours: number; maxSessionsPerUser: number };
 
+/**
+ * A phone app that cannot lock itself (no screen lock, lock off: `X-App-Lock: off`) is signed out
+ * after this long without use when its workspace sets no idle limit (mobile roadmap P2: such a
+ * phone keeps an idle sign-out; restored after the workspace default became "off").
+ */
+export const UNLOCKED_PHONE_IDLE_HOURS = 12;
+
+/**
+ * The idle limit, in hours, for a session (0 = none):
+ * - website and desktop: the workspace's setting (off by default);
+ * - phone app with its lock on: none (the lock protects it instead);
+ * - phone app that cannot lock: the workspace's setting, or 12 hours when there is none.
+ */
+export function idleTimeoutHoursFor(policy: SessionPolicy, session: { phoneApp: boolean; appLockOff: boolean }): number {
+  if (!session.phoneApp) return policy.idleTimeoutHours;
+  if (!session.appLockOff) return 0;
+  return policy.idleTimeoutHours > 0 ? policy.idleTimeoutHours : UNLOCKED_PHONE_IDLE_HOURS;
+}
+
 function whole(raw: string | undefined, fallback: number, max: number): number {
   if (raw === undefined) return fallback;
   const n = Number(raw);
