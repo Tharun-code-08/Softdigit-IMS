@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router, type Href } from 'expo-router';
 import { Button, Input, Muted, Screen, Title, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
@@ -52,7 +52,9 @@ export default function GoogleLinkScreen() {
     <Screen style={{ justifyContent: 'center' }}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView keyboardShouldPersistTaps="handled">
-          <AppLogo height={48} />
+          <View style={styles.brand}>
+            <AppLogo height={48} />
+          </View>
           <Title style={styles.title}>Connect Google to your account</Title>
           <Muted style={styles.gap}>{`An account already uses ${email}. Enter its password once to connect Google. After that, Continue with Google signs you in.`}</Muted>
           <Input
@@ -94,6 +96,7 @@ export default function GoogleLinkScreen() {
 }
 
 const styles = StyleSheet.create({
+  brand: { alignItems: 'center' },
   title: { textAlign: 'center', marginTop: spacing.lg },
   gap: { textAlign: 'center', marginTop: spacing.sm, marginBottom: spacing.lg },
   error: { color: colors.dangerSolid, fontSize: 14, marginBottom: spacing.sm },

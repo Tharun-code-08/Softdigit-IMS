@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router, type Href } from 'expo-router';
 import { Button, Muted, Screen, Title, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
@@ -46,7 +46,9 @@ export default function GoogleSignupScreen() {
   return (
     <Screen style={{ justifyContent: 'center' }}>
       <ScrollView>
-        <AppLogo height={48} />
+        <View style={styles.brand}>
+          <AppLogo height={48} />
+        </View>
         <Title style={styles.title}>Create an account?</Title>
         <Muted style={styles.gap}>{`No account uses ${email}. Create one with this Google account?`}</Muted>
         {error ? (
@@ -71,6 +73,7 @@ export default function GoogleSignupScreen() {
 }
 
 const styles = StyleSheet.create({
+  brand: { alignItems: 'center' },
   title: { textAlign: 'center', marginTop: spacing.lg },
   gap: { textAlign: 'center', marginTop: spacing.sm, marginBottom: spacing.lg },
   error: { color: colors.dangerSolid, fontSize: 14, marginBottom: spacing.sm, textAlign: 'center' },
