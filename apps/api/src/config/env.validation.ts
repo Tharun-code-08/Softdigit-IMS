@@ -1,3 +1,4 @@
+import { mailFromProblem } from '../common/mail/platform-sender';
 import { readAwsSmsConfig } from '../common/otp/aws-sms-config';
 import * as Joi from 'joi';
 
@@ -30,13 +31,20 @@ export const envValidationSchema = Joi.object({
   // The mock GST portal provider issues test IRNs: offered outside production, and in production only when set.
   GSP_ALLOW_MOCK: Joi.boolean().truthy('true', '1', 'yes').falsy('false', '0', 'no').default(false),
 
-  // SMTP — required to email suppliers when an RFQ is sent.
+  // SMTP for the product's own mail (password reset, welcome, billing, alerts, invitations
+  // from workspaces without a sender). Amazon SES, Zoho or any SMTP provider.
   SMTP_HOST: Joi.string().optional(),
   SMTP_PORT: Joi.number().integer().min(1).max(65535).default(587),
   SMTP_SECURE: Joi.boolean().truthy('true', '1').falsy('false', '0').default(false),
   SMTP_USER: Joi.string().optional(),
   SMTP_PASS: Joi.string().optional(),
-  /** Defaults to SMTP_USER when unset (required for Zoho and most SMTP providers). */
+  /** `json` captures mail instead of sending it (tests and CI); unset or `smtp` sends. */
+  MAIL_TRANSPORT: Joi.string().trim().lowercase().valid('smtp', 'json').empty('').optional(),
+  /**
+   * The address mail is sent from. Unset: SMTP_USER when that is a mailbox (Zoho needs the
+   * two to match). Required in production when SMTP_USER is not an address (Amazon SES);
+   * see mailFromProblem.
+   */
   MAIL_FROM: Joi.string().email().optional(),
   MAIL_REPLY_TO: Joi.string().email().optional(),
   /** Optional BCC copy (e.g. office@…) for outbound quotation emails. */
@@ -156,7 +164,7 @@ export const envValidationSchema = Joi.object({
   BACKUP_ENCRYPTION_KEYS: Joi.string().trim().empty('').optional(),
   BACKUP_ENCRYPTION_ACTIVE_KEY: Joi.string().trim().empty('').optional(),
 }).custom((env: Record<string, unknown>) => {
-  const problem = secretProblem(env) ?? backupKeyProblem(env) ?? otpProviderProblem(env);
+  const problem = secretProblem(env) ?? backupKeyProblem(env) ?? otpProviderProblem(env) ?? mailFromProblem(env);
   if (problem) throw new Error(problem);
   return env;
 });

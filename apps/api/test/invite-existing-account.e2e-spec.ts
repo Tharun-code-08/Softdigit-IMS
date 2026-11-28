@@ -88,7 +88,8 @@ describe('Invitations for existing accounts (e2e)', () => {
   it('the owner of B can invite someone who works in A', async () => {
     if (!E2E_DB_ENABLED) return;
     // No SMTP in tests: the invitation email is captured instead of sent.
-    const sent = jest.spyOn(app.get(MailService), 'sendTenantMail').mockResolvedValue(undefined as never);
+    // B has no sender of its own: the invitation still goes out (from the platform address).
+    const sent = jest.spyOn(app.get(MailService), 'sendTenantMailOrPlatform').mockResolvedValue(undefined as never);
     const owner = await signIn(b.ownerEmail);
     const sales = await prisma.role.findFirstOrThrow({ where: { name: RoleName.SALES } });
     const res = await request(app.getHttpServer())
@@ -98,7 +99,7 @@ describe('Invitations for existing accounts (e2e)', () => {
       .set('X-CSRF-Token', owner.csrf)
       .send({ email: personEmail, roleId: sales.id, shopId: b.shopId });
     expect(res.status).toBe(201);
-    expect(sent).toHaveBeenCalledWith(b.companyId, expect.objectContaining({ to: personEmail }));
+    expect(sent).toHaveBeenCalledWith(b.companyId, expect.objectContaining({ to: personEmail, platformReplyTo: b.ownerEmail }));
   });
 
   it('the preview says an account exists', async () => {

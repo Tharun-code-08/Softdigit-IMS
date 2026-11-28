@@ -7,7 +7,8 @@ import type { Transporter } from 'nodemailer';
 import { EmailSenderService } from '../../modules/email-senders/email-sender.service';
 import { NO_VERIFIED_SENDER_MESSAGE } from '../../modules/email-senders/email-sender.constants';
 import { signSupplierPortalToken, supplierPortalTokenExpiry } from '../crypto/portal-token';
-import type { SenderSmtpConfig } from '../../modules/email-senders/email-sender.constants';
+import type { ResolvedTenantSender, SenderSmtpConfig } from '../../modules/email-senders/email-sender.constants';
+import { DEFAULT_PLATFORM_FROM, isMailboxAddress } from './platform-sender';
 import {
   buildPasswordResetUrl,
   buildSupplierDeleteConfirmUrl,
@@ -140,17 +141,22 @@ export class MailService implements OnModuleInit {
     return this.env('SMTP_USER');
   }
 
-  /** Use authenticated mailbox as From when MAIL_FROM is unset (Zoho requires matching address). */
+  /**
+   * MAIL_FROM when set. Otherwise the SMTP login when it is a mailbox (Zoho and most mailbox
+   * providers require the two to match). An API-style login such as an Amazon SES SMTP
+   * username is not an address, so it falls through to the no-reply default.
+   */
   private getFromAddress(): string {
     const explicit = this.env('MAIL_FROM');
     const authUser = this.smtpUser();
-    const from = explicit || authUser || 'office@softdigitconsulting.com';
-    if (explicit && authUser && explicit.toLowerCase() !== authUser.toLowerCase()) {
+    const mailbox = isMailboxAddress(authUser) ? authUser : undefined;
+    const host = this.smtpHost();
+    if (explicit && mailbox && host && this.isZohoHost(host) && explicit.toLowerCase() !== mailbox.toLowerCase()) {
       this.logger.warn(
-        `MAIL_FROM (${explicit}) differs from SMTP_USER (${authUser}). For Zoho, both must be the same mailbox.`,
+        `MAIL_FROM (${explicit}) differs from SMTP_USER (${mailbox}). For Zoho, both must be the same mailbox.`,
       );
     }
-    return from;
+    return explicit || mailbox || DEFAULT_PLATFORM_FROM;
   }
 
   private isZohoHost(host: string): boolean {
@@ -329,13 +335,15 @@ export class MailService implements OnModuleInit {
     text: string;
     html: string;
     fromName?: string;
+    /** Where replies go; MAIL_REPLY_TO (or the sender) when not given. */
+    replyTo?: string;
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
   }): Promise<EmailDeliveryResult> {
     return this.sendMail({
       ...args,
       fromName: args.fromName ?? 'Softdigit Consulting',
       fromEmail: this.getFromAddress(),
-      replyTo: this.getReplyToAddress(),
+      replyTo: args.replyTo ?? this.getReplyToAddress(),
     });
   }
 
@@ -395,6 +403,62 @@ export class MailService implements OnModuleInit {
       fromName: args.fromName ?? sender.fromName,
       fromEmail: sender.fromEmail,
       replyTo: sender.replyTo,
+    });
+  }
+
+  /**
+   * Workspace mail that must not wait for the workspace to connect its own sender (team
+   * invitations). Goes from the workspace's verified sender when it has one, otherwise from
+   * the platform's no-reply address under the workspace's name, with replies to
+   * `platformReplyTo`. A sender that is set up but fails to send still reports its error:
+   * falling back then would hide a broken mail server from its owner.
+   */
+  async sendTenantMailOrPlatform(
+    companyId: string,
+    args: {
+      to: string;
+      cc?: string | string[];
+      bcc?: string | string[];
+      subject: string;
+      text: string;
+      html: string;
+      fromName?: string;
+      /** Reply-To for the fallback only; the workspace's own sender keeps its own address. */
+      platformReplyTo?: string;
+      attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    },
+  ): Promise<EmailDeliveryResult> {
+    const { platformReplyTo, ...mail } = args;
+    if (this.useJsonTransport()) {
+      return this.sendTenantMail(companyId, mail);
+    }
+
+    let sender: ResolvedTenantSender | null = null;
+    if (this.emailSenders) {
+      try {
+        sender = await this.emailSenders.resolveTenantSender(companyId);
+      } catch (err) {
+        // "No sender yet" and "sender not finished" both mean: use the platform address.
+        if (!(err instanceof BadRequestException)) throw err;
+      }
+    }
+    if (sender) {
+      return this.sendViaSmtp(sender.smtp, {
+        ...mail,
+        senderId: sender.senderId,
+        fromName: mail.fromName ?? sender.fromName,
+        fromEmail: sender.fromEmail,
+        replyTo: sender.replyTo,
+      });
+    }
+
+    if (!this.isConfigured()) {
+      throw new Error(NO_VERIFIED_SENDER_MESSAGE);
+    }
+    return this.sendPlatformMail({
+      ...mail,
+      fromName: mail.fromName ? `${mail.fromName} via Softdigit` : undefined,
+      replyTo: isMailboxAddress(platformReplyTo) ? platformReplyTo : undefined,
     });
   }
 
