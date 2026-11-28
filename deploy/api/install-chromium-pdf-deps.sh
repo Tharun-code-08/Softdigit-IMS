@@ -32,15 +32,27 @@ PACKAGES=(
   libx11-xcb1
   libxshmfence1
   libasound2
-  libasound2t64
   fonts-liberation
   fonts-noto-color-emoji
 )
 
+# True when apt can install the package by that exact name. `apt-cache show` is not enough: it
+# also succeeds for virtual packages, and on Ubuntu 24.04 libasound2 is one with two providers,
+# so `apt-get install libasound2` stops with "has no installation candidate".
+has_candidate() {
+  local policy
+  policy="$(apt-cache policy "$1" 2>/dev/null || true)"
+  [[ "$policy" == *"Candidate: "* && "$policy" != *"Candidate: (none)"* ]]
+}
+
+# Ubuntu 24.04 renamed many libraries with a t64 suffix (64-bit time_t); the old names are only
+# virtual there. Use the name this release can install, and skip what it does not have at all.
 to_install=()
 for pkg in "${PACKAGES[@]}"; do
-  if apt-cache show "$pkg" &>/dev/null; then
+  if has_candidate "$pkg"; then
     to_install+=("$pkg")
+  elif has_candidate "${pkg}t64"; then
+    to_install+=("${pkg}t64")
   fi
 done
 
