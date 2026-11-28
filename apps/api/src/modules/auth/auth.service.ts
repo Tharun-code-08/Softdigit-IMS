@@ -22,6 +22,7 @@ import {
   type ClientCapability,
   type SessionClient,
 } from '../../common/auth/app-session';
+import { DEFAULT_REFRESH_EXPIRES, webSessionTtlMs } from '../../common/auth/session-cookie';
 import {
   IDLE_TIMEOUT_KEY,
   MAX_SESSIONS_KEY,
@@ -259,20 +260,14 @@ export class AuthService {
     return TenantContext.runWithSystemAccess(() => this.refreshFromToken(refreshToken, ctx));
   }
 
-  private refreshTtl() {
-    return this.config.get<string>('JWT_REFRESH_EXPIRES', '7d') as
-      | `${number}m`
-      | `${number}d`
-      | `${number}h`;
+  /** Browser/desktop session lifetime after the last refresh (JWT_REFRESH_EXPIRES, default 400 days). */
+  private refreshTtlMs(): number {
+    return webSessionTtlMs(this.config.get<string>('JWT_REFRESH_EXPIRES', DEFAULT_REFRESH_EXPIRES));
   }
 
-  private refreshTtlMs(): number {
-    const raw = this.config.get<string>('JWT_REFRESH_EXPIRES', '7d');
-    const match = /^(\d+)([mhd])$/.exec(raw.trim());
-    if (!match) return 7 * 24 * 60 * 60 * 1000;
-    const [, n, unit] = match;
-    const ms = unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : 86_400_000;
-    return Number(n) * ms;
+  /** The refresh token's own expiry, in whole seconds (matches the session row). */
+  private refreshTtl(): number {
+    return Math.floor(this.refreshTtlMs() / 1000);
   }
 
   private passwordVersion(passwordChangedAt?: Date | null): string | undefined {
@@ -587,10 +582,13 @@ export class AuthService {
     const now = new Date();
     // Phone app: each refresh moves the end date forward, never past the maximum age.
     const appExpiresAt = isApp ? appSessionExpiry(session.createdAt, now, this.appSessionLimits()) : null;
+    // Browser and desktop: each refresh moves the end date forward, so the session lasts
+    // until the person logs out (or stays away for the whole JWT_REFRESH_EXPIRES window).
+    const expiresAt = appExpiresAt ?? new Date(now.getTime() + this.refreshTtlMs());
     const rotated = await this.prisma.session.updateMany({
       where: { id: session.id, refreshHash: session.refreshHash, revokedAt: null },
       data: {
-        ...(appExpiresAt ? { expiresAt: appExpiresAt } : {}),
+        expiresAt,
         refreshHash: newRefreshHash,
         // The last real activity: now, less what the browser reports as idle.
         lastSeenAt: new Date(Date.now() - (ctx.idleMs ?? 0)),

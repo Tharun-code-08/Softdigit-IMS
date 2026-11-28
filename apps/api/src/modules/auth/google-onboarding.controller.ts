@@ -10,6 +10,7 @@ import { GoogleIdentityService, hashOAuthValue } from './google-identity.service
 import { GoogleOnboardingService } from './google-onboarding.service';
 import { flowErrorCode } from './google-flow-errors';
 import { PrismaService } from '../../prisma/prisma.service';
+import { DEFAULT_REFRESH_EXPIRES, sessionCookieMaxAgeMs } from '../../common/auth/session-cookie';
 import { OneTapDto, OnboardingLinkDto, SignupIntentDto } from './dto/google-onboarding.dto';
 import { appReturnUrl, sendAppReturnPage } from './google-app-return.page';
 
@@ -163,7 +164,7 @@ export class GoogleOnboardingController {
     if (result.mfaRequired) return result;
     const configured = this.config.get<string>('AUTH_COOKIE_SAME_SITE')?.toLowerCase();
     const sameSite = configured === 'none' || configured === 'strict' || configured === 'lax' ? configured : this.secure() ? 'none' : 'lax';
-    const options = { secure: sameSite === 'none' || this.secure(), sameSite, maxAge: 7 * 24 * 60 * 60_000 } as const;
+    const options = { secure: sameSite === 'none' || this.secure(), sameSite, maxAge: sessionCookieMaxAgeMs(this.config.get<string>('JWT_REFRESH_EXPIRES', DEFAULT_REFRESH_EXPIRES)) } as const;
     res.cookie(this.config.get('REFRESH_COOKIE_NAME', 'session_id'), result.refreshCookieValue, { ...options, httpOnly: true, path: '/api/v1/auth', signed: Boolean(this.config.get<string>('COOKIE_SECRET')?.trim()) });
     res.cookie(CSRF_COOKIE_NAME, randomUUID(), { ...options, path: '/' });
     return { accessToken: result.accessToken, user: result.user };

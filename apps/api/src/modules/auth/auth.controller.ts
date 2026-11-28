@@ -16,6 +16,7 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import type { RequestUser } from '../../common/types/request-user';
 import { avatarMulterOptions } from '../../common/upload/avatar-multer.options';
 import { AuthService } from './auth.service';
+import { DEFAULT_REFRESH_EXPIRES, sessionCookieMaxAgeMs } from '../../common/auth/session-cookie';
 import { InviteService } from './invite.service';
 import { GoogleOnboardingService } from './google-onboarding.service';
 import { MfaService } from './mfa.service';
@@ -100,7 +101,12 @@ export class AuthController {
     return this.isProd() ? 'none' : 'lax';
   }
 
-  private refreshCookieOptions(maxAgeMs: number = 7 * 24 * 60 * 60 * 1000) {
+  /** Refresh and CSRF cookies live as long as the session (sliding, default 400 days). */
+  private sessionCookieMaxAge() {
+    return sessionCookieMaxAgeMs(this.config.get<string>('JWT_REFRESH_EXPIRES', DEFAULT_REFRESH_EXPIRES));
+  }
+
+  private refreshCookieOptions(maxAgeMs: number = this.sessionCookieMaxAge()) {
     const sameSite = this.resolvedSameSite();
     const secure = sameSite === 'none' ? true : this.isProd();
     return {
@@ -136,7 +142,7 @@ export class AuthController {
    * Companion cookie for double-submit CSRF. Must NOT be httpOnly so the SPA
    * can read it and echo it back in the X-CSRF-Token header.
    */
-  private csrfCookieOptions(maxAgeMs: number = 7 * 24 * 60 * 60 * 1000) {
+  private csrfCookieOptions(maxAgeMs: number = this.sessionCookieMaxAge()) {
     const sameSite = this.resolvedSameSite();
     const secure = sameSite === 'none' ? true : this.isProd();
     return {
