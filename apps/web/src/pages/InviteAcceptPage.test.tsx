@@ -79,4 +79,23 @@ describe('Accept an invitation', () => {
     expect(screen.getByRole('link', { name: 'Sign in with email and password' })).toHaveAttribute('href', `/login?returnTo=${encodeURIComponent('/invite/accept?token=invite-token-123')}`);
     expect(screen.queryByRole('button', { name: 'Set a password instead' })).not.toBeInTheDocument();
   });
+
+  it('on an Android phone: offers to open the invitation in the app, addressed to that app only', async () => {
+    const agent = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile');
+    setup();
+    const link = await screen.findByRole('link', { name: 'Open in the app' });
+    const href = link.getAttribute('href') ?? '';
+    expect(href.startsWith('intent://invite?token=invite-token-123#Intent;scheme=retailims;package=com.softdigit.retailims;')).toBe(true);
+    expect(href).toContain('S.browser_fallback_url=');
+    expect(href.endsWith(';end')).toBe(true);
+    agent.mockRestore();
+  });
+
+  it('elsewhere: no app button', async () => {
+    const agent = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+    setup();
+    await screen.findByText('Google sign-in');
+    expect(screen.queryByRole('link', { name: 'Open in the app' })).not.toBeInTheDocument();
+    agent.mockRestore();
+  });
 });

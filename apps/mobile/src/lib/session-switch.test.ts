@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ post: vi.fn(), queue: [] as Array<{ owner: string; state: string }>, clearQueryCache: vi.fn(), saveSession: vi.fn() }));
+const h = vi.hoisted(() => ({ post: vi.fn(), queue: [] as Array<{ owner: string; state: string }>, clearQueryCache: vi.fn(), saveSession: vi.fn(), remember: vi.fn(), setPending: vi.fn() }));
 
 vi.mock('@/api/client', () => ({
   api: { post: h.post },
@@ -17,6 +17,7 @@ vi.mock('@/lib/auth/app-lock', () => ({ initAppLock: vi.fn() }));
 vi.mock('@/lib/auth/device-token', () => ({ deviceTokenHeaders: async () => ({}), setDeviceToken: vi.fn() }));
 vi.mock('@/lib/device-info', () => ({ unregisterCurrentDevice: vi.fn() }));
 vi.mock('@/lib/mfa', () => ({ extractMfaChallenge: () => null }));
+vi.mock('@/lib/auth/workspace-choice', () => ({ setPhoneWorkspace: h.remember, useWorkspaceChoice: { getState: () => ({ setPending: h.setPending }) } }));
 
 import { switchWorkspace } from './session';
 import { useAuthStore } from '@/store/authStore';
@@ -37,6 +38,9 @@ describe('Switching workspace on the phone', () => {
     expect(h.clearQueryCache).toHaveBeenCalled();
     expect(useAuthStore.getState()).toMatchObject({ accessToken: 'access-b', refreshToken: 'refresh-2', user: { companyId: 'B', role: 'SALES' } });
     expect(h.saveSession).toHaveBeenCalledWith('access-b', 'refresh-2', expect.stringContaining('"companyId":"B"'));
+    // A switch is not a fresh sign-in, and the next sign-in on this phone opens B (P7).
+    expect(h.setPending).toHaveBeenCalledWith(false);
+    expect(h.remember).toHaveBeenCalledWith('u1', 'B');
   });
 
   it('refuses while this person has documents not sent yet', async () => {

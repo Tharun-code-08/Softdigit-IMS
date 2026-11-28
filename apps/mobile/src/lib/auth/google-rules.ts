@@ -8,7 +8,7 @@
 export const GOOGLE_PENDING_MS = 10 * 60_000;
 
 /** What the phone remembers while the browser tab is open: the secret and why it started. */
-export type GooglePending = { verifier: string; purpose: 'login' | 'signup'; startedAt: number };
+export type GooglePending = { verifier: string; purpose: 'login' | 'signup' | 'invite'; startedAt: number };
 
 /** What the browser tab hands back: a one-time code, or why it did not finish. */
 export type GoogleReturn = { code: string } | { error: string } | null;
@@ -53,7 +53,7 @@ export function pendingStillValid(pending: GooglePending | null, nowMs: number):
       typeof pending.verifier === 'string' &&
       pending.verifier.length >= 43 &&
       BASE64URL.test(pending.verifier) &&
-      (pending.purpose === 'login' || pending.purpose === 'signup') &&
+      (pending.purpose === 'login' || pending.purpose === 'signup' || pending.purpose === 'invite') &&
       nowMs - pending.startedAt >= 0 &&
       nowMs - pending.startedAt <= GOOGLE_PENDING_MS,
   );
@@ -97,6 +97,8 @@ export function googleErrorMessage(reason: string): string {
       return 'New accounts cannot be created right now. Sign in with an existing account.';
     case 'account-unavailable':
       return 'This account is unavailable or temporarily locked.';
+    case 'invite-email':
+      return 'This invitation is for another email. Continue with the Google account for the invited email.';
     case 'subject-taken':
       return 'This Google account is already connected to another user.';
     case 'expired':

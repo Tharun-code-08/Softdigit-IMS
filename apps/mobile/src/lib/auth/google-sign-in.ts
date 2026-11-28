@@ -74,10 +74,10 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Opens Google in the secure browser tab. Returns 'returned' when the tab came back to the app
  * (the /auth/google screen finishes from there) or 'cancelled' when the person closed it.
  */
-export async function openGoogle(purpose: 'login' | 'signup'): Promise<'returned' | 'cancelled'> {
+export async function openGoogle(purpose: 'login' | 'signup' | 'invite', inviteToken?: string): Promise<'returned' | 'cancelled'> {
   const returnUrl = googleReturnUrl();
   const { verifier, challenge } = await makeSecret();
-  const { beginUrl } = await googleStart(purpose, challenge, returnUrl);
+  const { beginUrl } = await googleStart(purpose, challenge, returnUrl, inviteToken);
   await savePending({ verifier, purpose, startedAt: Date.now() });
   const openedAt = Date.now();
   const result = await WebBrowser.openAuthSessionAsync(beginUrl, returnUrl);

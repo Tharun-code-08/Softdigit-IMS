@@ -17,6 +17,7 @@ import { api, applyAccessToken } from '@/api/client';
 import { resetClientSessionState } from '@/lib/reset-session-state';
 import { dashboardHomePath } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
+import { androidAppLink, isAndroidPhone } from '@/lib/app-link';
 
 type InvitePreview = {
   /** The invited email already has an account: they join by signing in, not by creating one. */
@@ -154,6 +155,12 @@ export function InviteAcceptPage() {
                   <p>Email: {preview.email}</p>
                   {preview.inviterName && <p>Invited by: {preview.inviterName}</p>}
                 </div>
+                {/* Android phones: open this invitation in the phone app (only that app can receive it). */}
+                {isAndroidPhone() && (
+                  <Button asChild variant="outline" className="w-full">
+                    <a href={androidAppLink('invite', { token }, window.location.href)}>Open in the app</a>
+                  </Button>
+                )}
                 {signedIn && sameEmail && (
                   <div className="space-y-3">
                     <p className="text-sm">You are signed in as <strong>{signedIn.email}</strong>.</p>
