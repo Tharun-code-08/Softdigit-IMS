@@ -32,7 +32,7 @@ import { readNativeClient } from '../../common/auth/app-session';
 import type { LoginContext } from './auth.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { InviteTokenDto } from './dto/invite-token.dto';
-import { InviteAcceptDto } from './dto/invite-accept.dto';
+import { InviteAcceptDto, MobileInviteAcceptDto, MobileInviteJoinDto } from './dto/invite-accept.dto';
 import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
 import { PasswordResetLinkTokenDto } from './dto/password-reset-link-token.dto';
 import { CompletePasswordResetLinkDto } from './dto/complete-password-reset-link.dto';
@@ -685,6 +685,30 @@ export class AuthController {
     const result = await this.auth.switchWorkspace(token, user, dto.companyId, this.loginCtx(req));
     this.writeAuthCookies(res, result.refreshCookieValue);
     return { accessToken: result.accessToken, user: result.user };
+  }
+
+  @Public()
+  @SystemAccess('Accepts an invitation and creates the invited account before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mobile/invite/accept')
+  @ApiOperation({ summary: 'Phone app: a new person accepts an invitation with a password; joins that workspace and signs in (no captcha: the emailed token is the proof)' })
+  async mobileInviteAccept(@Req() req: Request, @Body() dto: MobileInviteAcceptDto) {
+    const ctx = this.phoneAppCtx(req, 'This invitation works in the SoftdigitIMS phone app.');
+    const result = await this.invite.accept({ token: dto.token, password: dto.password, name: dto.name }, ctx, { captcha: false });
+    return this.signedIn(result, ctx, req as never);
+  }
+
+  @ApiBearerAuth()
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  // Joining is also how someone who has not created their own workspace gets their first one.
+  @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN)
+  @Post('mobile/invite/join')
+  @ApiOperation({ summary: 'Phone app, signed in as the invited email: join that workspace and switch to it; new tokens returned' })
+  async mobileInviteJoin(@CurrentUser() user: RequestUser, @Body() dto: MobileInviteJoinDto, @Req() req: Request) {
+    const ctx = this.phoneAppCtx(req, 'This invitation works in the SoftdigitIMS phone app.');
+    const companyId = await this.invite.joinSignedIn(dto.token, user);
+    const result = await this.auth.switchWorkspace(dto.refreshToken, user, companyId, ctx);
+    return this.mobileAuthResponse(result, ctx);
   }
 
   @ApiBearerAuth()
