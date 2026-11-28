@@ -306,7 +306,8 @@ describe('receiving mail at workspace addresses', () => {
   it('sends replies to the address itself once receiving is set up, and to the owner\'s inbox until then', async () => {
     const on = await setup({ address: row(), env: inbound }).svc.resolveSender('co-1');
     expect(on?.sender?.replyTo).toBe(`ramraj@${DOMAIN}`);
-    for (const env of [{}, { SES_INBOUND_TOPIC_ARN: inbound.SES_INBOUND_TOPIC_ARN }, { MAIL_INBOUND_BUCKET: inbound.MAIL_INBOUND_BUCKET }]) {
+    const partial: Record<string, string>[] = [{}, { SES_INBOUND_TOPIC_ARN: inbound.SES_INBOUND_TOPIC_ARN }, { MAIL_INBOUND_BUCKET: inbound.MAIL_INBOUND_BUCKET }];
+    for (const env of partial) {
       const off = await setup({ address: row(), env }).svc.resolveSender('co-1');
       expect(off?.sender?.replyTo).toBe('owner@ramraj.test');
     }
