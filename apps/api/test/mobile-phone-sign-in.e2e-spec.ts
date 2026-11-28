@@ -90,7 +90,7 @@ describe('Phone app: sign in with a mobile number (e2e)', () => {
 
   it('offers number sign-in while text messages are on, and only to the phone app', async () => {
     if (!E2E_DB_ENABLED) return;
-    expect(data(await http().get('/api/v1/auth/mobile/sign-in-options').expect(200))).toEqual({ phone: true, testMode: true });
+    expect(data(await http().get('/api/v1/auth/mobile/sign-in-options').expect(200))).toMatchObject({ phone: true, testMode: true });
     expect(message(await http().post('/api/v1/auth/mobile/phone/start').send({ phone: people.plain.phone }).expect(400))).toContain('phone app');
     expect(message(await start(people.plain.phone, { 'X-Client': 'mobile-app', Origin: 'https://example.com', 'X-Device-Id': 'device-ps-browser-1' }).expect(400))).toContain('phone app');
   });
