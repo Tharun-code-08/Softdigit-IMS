@@ -28,6 +28,11 @@ export type RequestUser = {
    */
   routePermissions?: { all: readonly string[]; any: readonly string[] };
   permissions: string[];
+  /**
+   * Mobile roadmap A10: set when the access token belongs to a phone-app session (its device id).
+   * Routes marked @RequireStepUp() then need a fresh step-up pass from that phone.
+   */
+  appDeviceId?: string;
   /** Current onboarding stage (from the database on every request); DONE is normal access. */
   onboardingStage?: OnboardingStage;
   /** Present only while using an explicitly approved support diagnostic window. */

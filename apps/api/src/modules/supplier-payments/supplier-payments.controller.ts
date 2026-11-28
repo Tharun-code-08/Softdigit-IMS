@@ -1,3 +1,4 @@
+import { RequireStepUp } from '../../common/auth/step-up';
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -47,6 +48,7 @@ export class SupplierPaymentsController {
 
   @RequireAnyPermission('shop:write', 'billing:write')
   @TrialDocumentCap('payments')
+  @RequireStepUp()
   @Post()
   @ApiOperation({ summary: 'Record a payment against a supplier bill (idempotent)' })
   @ApiHeader({
@@ -76,6 +78,7 @@ export class SupplierPaymentsController {
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')
+  @RequireStepUp()
   @Post(':id/reverse')
   @ApiOperation({ summary: 'Reverse a supplier payment and restore bill balance' })
   @ApiResponse({ status: 409, description: 'Concurrent bill update; retry reversal.' })

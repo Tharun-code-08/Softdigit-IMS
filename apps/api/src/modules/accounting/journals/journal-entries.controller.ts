@@ -1,3 +1,4 @@
+import { RequireStepUp } from '../../../common/auth/step-up';
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
@@ -68,6 +69,7 @@ export class JournalEntriesController {
   }
 
   @RequirePermission('accounting:post')
+  @RequireStepUp()
   @Post(':id/cancel')
   @ApiOperation({ summary: 'Cancel a posted entry by posting its reversal dated today' })
   cancel(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: CancelJournalEntryDto) {

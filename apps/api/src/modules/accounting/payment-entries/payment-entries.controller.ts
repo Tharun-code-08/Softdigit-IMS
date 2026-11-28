@@ -1,3 +1,4 @@
+import { RequireStepUp } from '../../../common/auth/step-up';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
@@ -40,6 +41,7 @@ export class PaymentEntriesController {
 
   @RequirePermission('accounting:post')
   @TrialDocumentCap('payments')
+  @RequireStepUp()
   @Post()
   @ApiOperation({ summary: 'Record money received or paid (PE-<fiscal year>-NNNNN); posts now, or waits for approval at or above the threshold' })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreatePaymentEntryDto) {
@@ -66,6 +68,7 @@ export class PaymentEntriesController {
   }
 
   @RequirePermission('accounting:post')
+  @RequireStepUp()
   @Post(':id/cancel')
   @ApiOperation({ summary: 'Cancel an entry with nothing allocated by reversing its voucher' })
   cancel(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ReasonDto) {

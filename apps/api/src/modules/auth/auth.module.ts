@@ -15,6 +15,8 @@ import { GoogleOnboardingService } from './google-onboarding.service';
 import { GoogleOnboardingController } from './google-onboarding.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { OtpModule } from '@/common/otp/otp.module';
+import { StepUpController } from './step-up.controller';
+import { StepUpService } from './step-up.service';
 import { PhoneNumberController } from './phone-number.controller';
 import { PhoneNumberService } from './phone-number.service';
 import { PhoneSignInService } from './phone-sign-in.service';
@@ -23,8 +25,8 @@ import { MobileSignupService } from './mobile-signup.service';
 
 @Module({
   imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule],
-  controllers: [AuthController, GoogleOnboardingController, PhoneNumberController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService],
+  controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService],
   exports: [AuthService, InviteService, MfaService, PasswordResetService],
 })
 export class AuthModule {}

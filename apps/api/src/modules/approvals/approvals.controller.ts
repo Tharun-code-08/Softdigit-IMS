@@ -9,7 +9,11 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
+  Req,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ApprovalType } from '@prisma/client';
+import { assertStepUp } from '../../common/auth/step-up';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decorator';
@@ -39,7 +43,10 @@ import { isShopScopedRole } from '../../common/utils/shop-scope';
 export class ApprovalController {
   private readonly logger = new Logger(ApprovalController.name);
 
-  constructor(private readonly approvalService: ApprovalService) {}
+  constructor(private readonly approvalService: ApprovalService, private readonly config: ConfigService) {}
+
+  /** Money approvals from the phone app need a step-up pass (mobile A10); others do not. */
+  private static readonly STEP_UP_TYPES: readonly ApprovalType[] = [ApprovalType.JOURNAL_ENTRY, ApprovalType.PAYMENT_ENTRY];
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -119,8 +126,13 @@ export class ApprovalController {
     @Param('approvalId') approvalId: string,
     @Body() dto: ApproveApprovalDto,
     @CurrentUser() user: RequestUser,
+    @Req() req: { headers: Record<string, unknown> },
   ): Promise<ApprovalRequestResponseDto> {
     this.logger.debug(`Approving approval request ${approvalId}`);
+    if (user.appDeviceId) {
+      const approval = await this.approvalService.getApproval(approvalId, requireCompanyId(user), participantOf(user));
+      if (ApprovalController.STEP_UP_TYPES.includes(approval.approvalType)) assertStepUp(this.config, req.headers, user);
+    }
     return this.approvalService.approve(approvalId, user.id, requireCompanyId(user), dto);
   }
 
