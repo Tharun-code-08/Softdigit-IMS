@@ -5,9 +5,15 @@ import { BRAND } from '@/lib/brand';
 import { MARKETING_NAV } from '@/lib/marketing-content';
 import { MarketingCtaLink } from './MarketingCtaLink';
 import { cn } from '@/lib/cn';
+import { useLandingSession } from '@/hooks/use-landing-session';
 
 export function MarketingHeader() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const session = useLandingSession();
+  // Signed in: one way back into the app instead of the sign-in and trial links.
+  const accountCta = session.signedIn
+    ? { label: BRAND.dashboardCta, href: session.dashboardHref }
+    : { label: BRAND.loginTitle, href: '/login' };
 
   return (
     <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/90 backdrop-blur-md dark:border-border dark:bg-card/90">
@@ -42,13 +48,15 @@ export function MarketingHeader() {
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
-          <MarketingCtaLink
-            cta={{ label: 'Try now for Free', href: '/signup?plan=trial' }}
-            variant="secondary"
-            location="header"
-            className="hidden lg:inline-flex"
-          />
-          <MarketingCtaLink cta={{ label: BRAND.loginTitle, href: '/login' }} variant="primary" location="header" />
+          {!session.signedIn && (
+            <MarketingCtaLink
+              cta={{ label: 'Try now for Free', href: '/signup?plan=trial' }}
+              variant="secondary"
+              location="header"
+              className="hidden lg:inline-flex"
+            />
+          )}
+          <MarketingCtaLink cta={accountCta} variant="primary" location="header" />
         </div>
 
         <button
@@ -80,8 +88,8 @@ export function MarketingHeader() {
             </a>
           ))}
           <div className="mt-2 flex flex-col gap-2 border-t border-slate-100 pt-3 dark:border-border">
-            <MarketingCtaLink cta={{ label: 'Try now for Free', href: '/signup?plan=trial' }} variant="secondary" location="mobile_nav" />
-            <MarketingCtaLink cta={{ label: BRAND.loginTitle, href: '/login' }} variant="primary" location="mobile_nav" />
+            {!session.signedIn && <MarketingCtaLink cta={{ label: 'Try now for Free', href: '/signup?plan=trial' }} variant="secondary" location="mobile_nav" />}
+            <MarketingCtaLink cta={accountCta} variant="primary" location="mobile_nav" />
           </div>
         </nav>
       </div>

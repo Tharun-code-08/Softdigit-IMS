@@ -2,7 +2,8 @@ import { Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { onboardingPath } from '@/lib/onboarding-route';
-import { isOrgAdminUser, isPlatformAdminUser } from '@/lib/roles';
+import { dashboardHomePath, isOrgAdminUser, isPlatformAdminUser } from '@/lib/roles';
+import { isMarketingOnlyHost } from '@/lib/marketing-links';
 import { PageFallback } from '@/components/shared/page-fallback';
 import { lazyPage } from '@/lib/lazy-page';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
@@ -235,6 +236,19 @@ function RedirectKeepingQuery({ to }: { to: string }) {
 }
 
 /** `module`: the module the page needs; by default from the URL, `null` for a page that gates itself. */
+/**
+ * The app host's "/" (the landing page's "Go to Dashboard" opens it): a signed-in person
+ * goes to their home page, or the onboarding step they are on; anyone else to sign-in.
+ */
+function AppHome() {
+  const initialized = useAuthStore((s) => s.initialized);
+  const token = useAuthStore((s) => s.accessToken);
+  const user = useAuthStore((s) => s.user);
+  if (!initialized) return <PageFallback />;
+  if (!token || !user) return <Navigate to="/login" replace />;
+  return <Navigate to={onboardingPath(user.onboardingStage) ?? dashboardHomePath(user.role)} replace />;
+}
+
 function Protected({ children, module }: { children: React.ReactNode; module?: string | null }) {
   const { pathname } = useLocation();
   const initialized = useAuthStore((s) => s.initialized);
@@ -317,10 +331,7 @@ export function AppRoutes() {
   }, [location.pathname]);
 
   // Detect which domain is being accessed
-  const isMarketing = typeof window !== 'undefined' && (
-    window.location.hostname === 'softdigitconsulting.com' ||
-    window.location.hostname === 'www.softdigitconsulting.com'
-  );
+  const isMarketing = isMarketingOnlyHost();
 
   // MARKETING DOMAIN: Only show landing page
   if (isMarketing) {
@@ -345,7 +356,7 @@ export function AppRoutes() {
       <Suspense fallback={<PageFallbackRoute />}>
         <Routes>
           {/* Preview the existing public landing page during local development. */}
-          <Route path="/" element={import.meta.env.DEV ? <HomePage /> : <Navigate to="/login" replace />} />
+          <Route path="/" element={import.meta.env.DEV ? <HomePage /> : <AppHome />} />
           <Route path="/login"          element={<AuthRoute><LoginPage /></AuthRoute>} />
           <Route path="/session-expired" element={<AuthRoute><AuthStatusPage expired /></AuthRoute>} />
           <Route path="/access-denied" element={<AuthRoute><AuthStatusPage /></AuthRoute>} />

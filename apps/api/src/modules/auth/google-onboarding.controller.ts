@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
@@ -7,7 +7,8 @@ import { Public } from '../../common/decorators/public.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { CSRF_COOKIE_NAME, CsrfGuard } from '../../common/guards/csrf.guard';
 import { GoogleIdentityService, hashOAuthValue } from './google-identity.service';
-import { GoogleOnboardingService } from './google-onboarding.service';
+import { GoogleOnboardingService, HANDOFF_MS } from './google-onboarding.service';
+import { sharedCookieDomain } from './shared-cookie-domain';
 import { flowErrorCode } from './google-flow-errors';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DEFAULT_REFRESH_EXPIRES, sessionCookieMaxAgeMs } from '../../common/auth/session-cookie';
@@ -16,6 +17,8 @@ import { appReturnUrl, sendAppReturnPage } from './google-app-return.page';
 
 const COOKIE = 'google_onboarding';
 const NONCE_COOKIE = 'google_one_tap';
+/** A landing-page One Tap waiting for the app's domain (shared by both hosts, 2 minutes). */
+const HANDOFF_COOKIE = 'google_handoff';
 const PATH = '/api/v1/auth/onboarding';
 
 @Public()
@@ -126,10 +129,37 @@ export class GoogleOnboardingController {
     res.setHeader('Cache-Control', 'no-store');
     const nonce = req.cookies?.[NONCE_COOKIE] as string | undefined;
     res.clearCookie(NONCE_COOKIE, { ...this.cookieOptions(), maxAge: undefined });
+    if (dto.handoff && dto.purpose !== 'login' && !dto.loginOnly) throw new BadRequestException('Only sign-in can continue on the app.');
     const result = await this.onboarding.oneTap(nonce, dto);
+    if (dto.handoff) {
+      // The landing page is another host than the app, so a cookie for this host would not
+      // reach the app. Keep the sign-in for the app's domain to claim (POST /claim).
+      res.cookie(HANDOFF_COOKIE, result.session, this.handoffCookieOptions(req, HANDOFF_MS));
+      return { handoff: true };
+    }
     res.cookie(COOKIE, result.session, this.cookieOptions());
     if (result.next !== 'finish') return { next: result.next };
     return this.writeSession(res, await this.onboarding.finish(result.session, this.ctx(req)));
+  }
+
+  /** The app's domain picks up a sign-in that One Tap resolved on the landing page. */
+  @Post('claim') @UseGuards(CsrfGuard)
+  async claim(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    const code = req.cookies?.[HANDOFF_COOKIE] as string | undefined;
+    res.clearCookie(HANDOFF_COOKIE, { ...this.handoffCookieOptions(req), maxAge: undefined });
+    res.cookie(COOKIE, await this.onboarding.claimHandoff(code), this.cookieOptions());
+    return { ok: true };
+  }
+
+  /**
+   * The handoff cookie is set for the domain the landing page and the app share
+   * (softdigitconsulting.com for app.softdigitconsulting.com), so the app's host receives it.
+   * Host-only where there is no such domain (localhost: both pages are one host there).
+   */
+  private handoffCookieOptions(req: Request, maxAge?: number) {
+    const domain = sharedCookieDomain(this.config.get<string>('APP_BASE_URL'), req.hostname);
+    return { ...this.cookieOptions(maxAge), ...(domain ? { domain } : {}) };
   }
 
   @Get('session')

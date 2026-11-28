@@ -41,14 +41,14 @@ export function loadGoogleIdentity(): Promise<Gis> {
 }
 
 /**
- * Sets up One Tap and renders the button into `button`. `onCredential` receives the ID
+ * Sets up One Tap and renders the button into `button` (no button: One Tap only). `onCredential` receives the ID
  * token; the nonce came from the server and Google binds it into the token.
  * Returns a cleanup that dismisses One Tap.
  */
 export async function mountGoogleSignIn(args: {
   clientId: string;
   nonce: string;
-  button: HTMLElement;
+  button?: HTMLElement | null;
   context: 'signin' | 'signup';
   onCredential: (credential: string) => void;
   oneTap?: boolean;
@@ -65,11 +65,13 @@ export async function mountGoogleSignIn(args: {
     itp_support: true,
     callback: (response: CredentialResponse) => { if (response.credential) args.onCredential(response.credential); },
   });
-  gis.accounts.id.renderButton(args.button, {
-    type: 'standard', theme: 'outline', size: 'large', shape: 'rectangular', logo_alignment: 'left',
-    text: args.context === 'signup' ? 'signup_with' : 'continue_with',
-    width: Math.min(400, Math.max(240, args.button.clientWidth || 360)),
-  });
+  if (args.button) {
+    gis.accounts.id.renderButton(args.button, {
+      type: 'standard', theme: 'outline', size: 'large', shape: 'rectangular', logo_alignment: 'left',
+      text: args.context === 'signup' ? 'signup_with' : 'continue_with',
+      width: Math.min(400, Math.max(240, args.button.clientWidth || 360)),
+    });
+  }
   if (args.oneTap !== false) gis.accounts.id.prompt();
   return () => gis.accounts.id.cancel();
 }

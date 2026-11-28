@@ -173,6 +173,27 @@ describe('Google-first sign-in and sign-up', () => {
     });
   });
 
+  describe('landing page handoff claim', () => {
+    const fresh = { purpose: 'LOGIN', status: 'GOOGLE_AUTHENTICATED', createdAt: new Date() };
+    it('swaps the session for a fresh one, once', async () => {
+      const { service, prisma } = setup(fresh);
+      const session = await service.claimHandoff('browser');
+      expect(session).toEqual(expect.any(String));
+      expect(session).not.toBe('browser');
+      expect(prisma.signupIntent.updateMany).toHaveBeenCalledWith({ where: { id: 'i1', sessionHash: hashOAuthValue('browser') }, data: { sessionHash: hashOAuthValue(session) } });
+    });
+    it('refuses a second claim', async () => {
+      const { service, prisma } = setup(fresh); prisma.signupIntent.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.claimHandoff('browser')).rejects.toThrow('already used');
+    });
+    it('refuses after 2 minutes, for other purposes, without the cookie and for an ended sign-in', async () => {
+      await expect(setup({ ...fresh, createdAt: new Date(Date.now() - 121_000) }).service.claimHandoff('browser')).rejects.toThrow('expired');
+      await expect(setup({ ...fresh, purpose: 'SIGNUP' }).service.claimHandoff('browser')).rejects.toThrow('expired');
+      await expect(setup(fresh).service.claimHandoff(undefined)).rejects.toThrow('ended');
+      await expect(setup({ ...fresh, status: 'FAILED' }).service.claimHandoff('browser')).rejects.toThrow('Start again');
+    });
+  });
+
   describe('confirm sign-up after a LOGIN offer', () => {
     const offered = { status: 'GOOGLE_AUTHENTICATED', purpose: 'LOGIN', googleSubject: 'subject', verifiedEmail: 'owner@example.com', profileName: 'Asha Rao' };
     it('creates the owner once', async () => {

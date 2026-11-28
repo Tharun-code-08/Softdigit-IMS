@@ -16,6 +16,7 @@ import {
 import { useRazorpayCheckout } from '@/hooks/use-razorpay-checkout';
 import { trackEvent } from '@/lib/analytics';
 import { resolveAuthHref } from '@/lib/marketing-links';
+import { useLandingSession } from '@/hooks/use-landing-session';
 
 type PricingSectionProps = {
   variant?: 'landing' | 'upgrade';
@@ -44,6 +45,7 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
   const active = normalizePlan(currentPlan);
   const activeTier = active ? subscriptionPlanTier(active) : null;
   const isUpgrade = variant === 'upgrade';
+  const session = useLandingSession();
   const lightSurface = variant === 'landing' || isUpgrade;
 
   async function handlePlanClick(plan: PlanId) {
@@ -292,7 +294,7 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
           </div>
         </Reveal>}
 
-        {variant === 'landing' ? (
+        {variant === 'landing' && !session.signedIn ? (
           <p className="mt-10 text-center text-sm text-slate-500 dark:text-slate-400">
             Already have an account?{' '}
             {(() => {

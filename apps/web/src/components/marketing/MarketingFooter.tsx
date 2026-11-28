@@ -3,6 +3,7 @@ import { BRAND } from '@/lib/brand';
 import { MARKETING_FOOTER, type MarketingFooterLink } from '@/lib/marketing-content';
 import { resolveAuthHref } from '@/lib/marketing-links';
 import { useCookieConsentStore } from '@/store/cookieConsentStore';
+import { useLandingSession } from '@/hooks/use-landing-session';
 
 function FooterLink({ link }: { link: MarketingFooterLink }) {
   // On the marketing apex, auth paths (/login) live on the app subdomain.
@@ -28,8 +29,11 @@ function FooterLink({ link }: { link: MarketingFooterLink }) {
 export function MarketingFooter() {
   const openPreferences = useCookieConsentStore((state) => state.setPreferencesOpen);
   const { tagline, navColumns, privacyUrl, termsUrl, socialLinks } = MARKETING_FOOTER;
+  const session = useLandingSession();
 
-  const companyLinks = [...(navColumns.find((c) => c.heading === 'Company')?.links ?? [])];
+  const companyLinks = (navColumns.find((c) => c.heading === 'Company')?.links ?? []).map((link) =>
+    session.signedIn && link.href === '/login' ? { label: BRAND.dashboardCta, href: session.dashboardHref } : link,
+  );
   // The Company column may already list the legal pages: add each only once.
   const listed = (href: string) => companyLinks.some((link) => link.href === href);
   if (privacyUrl && !listed(privacyUrl)) companyLinks.push({ label: 'Privacy Policy', href: privacyUrl });

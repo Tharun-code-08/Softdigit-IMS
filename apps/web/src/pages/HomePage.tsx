@@ -9,6 +9,7 @@ import { MarketingFinalCta } from '@/components/marketing/MarketingFinalCta';
 import { MarketingFooter } from '@/components/marketing/MarketingFooter';
 import { MarketingHeader } from '@/components/marketing/MarketingHeader';
 import { MarketingHero } from '@/components/marketing/MarketingHero';
+import { LandingOneTap } from '@/components/marketing/LandingOneTap';
 import { MarketingStats } from '@/components/marketing/MarketingStats';
 import { MarketingWorkflow } from '@/components/marketing/MarketingWorkflow';
 import { MARKETING_FEATURE_BLOCKS } from '@/lib/marketing-content';
@@ -24,6 +25,7 @@ export function HomePage() {
       </a>
 
       <MarketingHeader />
+      <LandingOneTap />
 
       <main id="main" className="flex-1">
         <MarketingHero />
