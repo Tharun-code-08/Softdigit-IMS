@@ -464,6 +464,9 @@ model Company {
   emailSenderIdentities     EmailSenderIdentity[]
   workspaceMailAddresses    WorkspaceMailAddress[]
   workspaceMailStats        WorkspaceMailStats[]
+  mailThreads               MailThread[]
+  mailMessages              MailMessage[]
+  mailAttachments           MailAttachment[]
   mediaAssets               MediaAsset[]
   companySettings           CompanySetting[]
   barcodeAuditLogs          BarcodeAuditLog[]
@@ -2852,6 +2855,106 @@ model WorkspaceMailStats {
 
   @@id([companyId, day])
   @@map("workspace_mail_stats")
+}
+
+enum MailDirection {
+  INBOUND
+  OUTBOUND
+}
+
+/// A conversation by email between a workspace (at its Softdigit address) and one outside
+/// address. A reply to a sent document carries that document's reference.
+model MailThread {
+  id                String   @id @default(uuid()) @db.Uuid
+  companyId         String   @map("company_id") @db.Uuid
+  /// As first seen, without "Re:" and "Fwd:" prefixes.
+  subject           String
+  /// The subject lowercased and squeezed, for matching a later message to the conversation.
+  subjectKey        String   @map("subject_key")
+  counterpartyEmail String   @map("counterparty_email")
+  counterpartyName  String?  @map("counterparty_name")
+  /// The sent document email this conversation answers, when it answers one.
+  outboxId          String?  @map("outbox_id") @db.Uuid
+  entityType        String?  @map("entity_type")
+  entityId          String?  @map("entity_id") @db.Uuid
+  documentNumber    String?  @map("document_number")
+  messageCount      Int      @default(0) @map("message_count")
+  unreadCount       Int      @default(0) @map("unread_count")
+  lastMessageAt     DateTime @map("last_message_at") @db.Timestamptz(6)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  messages MailMessage[]
+
+  @@index([companyId, lastMessageAt(sort: Desc)])
+  @@index([companyId, counterpartyEmail, subjectKey])
+  @@index([companyId, entityType, entityId])
+  @@index([outboxId])
+  @@map("mail_threads")
+}
+
+model MailMessage {
+  id                 String        @id @default(uuid()) @db.Uuid
+  threadId           String        @map("thread_id") @db.Uuid
+  companyId          String        @map("company_id") @db.Uuid
+  direction          MailDirection
+  fromEmail          String        @map("from_email")
+  fromName           String?       @map("from_name")
+  toEmails           String[]      @default([]) @map("to_emails")
+  ccEmails           String[]      @default([]) @map("cc_emails")
+  subject            String        @default("")
+  textBody           String?       @map("text_body")
+  /// As received: never shown without being cleaned first.
+  htmlBody           String?       @map("html_body")
+  bodyTruncated      Boolean       @default(false) @map("body_truncated")
+  /// The message's own Message-ID header; a later reply refers to it.
+  messageIdHeader    String?       @map("message_id_header")
+  inReplyTo          String?       @map("in_reply_to")
+  /// The mail provider's id for the message; unique per workspace, so a redelivery stores nothing twice.
+  providerMessageId  String?       @map("provider_message_id")
+  /// Where the original message is kept (the inbound bucket).
+  rawObjectKey       String?       @map("raw_object_key")
+  /// The provider's checks on the sender: spf, dkim, dmarc, spam, virus.
+  authResults        Json?         @map("auth_results")
+  attachmentCount    Int           @default(0) @map("attachment_count")
+  /// Attachments not kept (too large, too many, or a kind that is never kept).
+  skippedAttachments Int           @default(0) @map("skipped_attachments")
+  /// An automatic message (out-of-office and the like), by its own headers.
+  autoSubmitted      Boolean       @default(false) @map("auto_submitted")
+  receivedAt         DateTime      @map("received_at") @db.Timestamptz(6)
+  readAt             DateTime?     @map("read_at") @db.Timestamptz(6)
+  /// When a copy went to the owner's own inbox.
+  forwardedAt        DateTime?     @map("forwarded_at") @db.Timestamptz(6)
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  thread      MailThread       @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attachments MailAttachment[]
+
+  @@unique([companyId, providerMessageId])
+  @@index([threadId, receivedAt])
+  @@index([companyId, messageIdHeader])
+  @@map("mail_messages")
+}
+
+model MailAttachment {
+  id          String   @id @default(uuid()) @db.Uuid
+  messageId   String   @map("message_id") @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  filename    String
+  contentType String   @map("content_type")
+  sizeBytes   Int      @map("size_bytes")
+  storageKey  String   @map("storage_key")
+  contentId   String?  @map("content_id")
+  inline      Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  message MailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@map("mail_attachments")
 }
 
 enum DocumentSeriesRestart {

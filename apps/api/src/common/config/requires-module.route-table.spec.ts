@@ -22,6 +22,7 @@ const EXEMPT: Record<string, string> = {
   BillingController: 'subscription billing must stay reachable',
   BillingWebhookController: 'payment provider webhook',
   SesEventsController: 'mail provider webhook (delivery events)',
+  MailInboundController: 'mail provider webhook (received mail)',
   PlatformWorkspaceMailController: 'platform admin (workspace mail addresses)',
   PlatformSubscriptionsController: 'platform admin',
   PlatformNotificationController: 'platform admin',

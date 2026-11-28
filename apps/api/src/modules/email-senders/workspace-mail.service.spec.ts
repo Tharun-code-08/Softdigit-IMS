@@ -299,3 +299,35 @@ describe('delivery counts and the automatic pause', () => {
     expect(none.prisma.workspaceMailStats.deleteMany).not.toHaveBeenCalled();
   });
 });
+
+describe('receiving mail at workspace addresses', () => {
+  const inbound = { SES_INBOUND_TOPIC_ARN: 'arn:aws:sns:ap-south-1:123456789012:ses-inbound', MAIL_INBOUND_BUCKET: 'softdigit-inbound-mail' };
+
+  it('sends replies to the address itself once receiving is set up, and to the owner\'s inbox until then', async () => {
+    const on = await setup({ address: row(), env: inbound }).svc.resolveSender('co-1');
+    expect(on?.sender?.replyTo).toBe(`ramraj@${DOMAIN}`);
+    for (const env of [{}, { SES_INBOUND_TOPIC_ARN: inbound.SES_INBOUND_TOPIC_ARN }, { MAIL_INBOUND_BUCKET: inbound.MAIL_INBOUND_BUCKET }]) {
+      const off = await setup({ address: row(), env }).svc.resolveSender('co-1');
+      expect(off?.sender?.replyTo).toBe('owner@ramraj.test');
+    }
+  });
+
+  it('finds the workspaces that own recipient addresses on the mail domain', async () => {
+    const { svc, prisma } = setup();
+    const findMany = jest.fn().mockResolvedValue([{ companyId: 'co-1', name: 'ramraj', displayName: 'Ramraj Cotton', forwardToEmail: 'owner@ramraj.test' }]);
+    (prisma.workspaceMailAddress as Record<string, unknown>).findMany = findMany;
+    const found = await svc.findByRecipients([` RamRaj@${DOMAIN.toUpperCase()} `, 'ceo@softdigitconsulting.com', `ramraj@${DOMAIN}`, `ghost@${DOMAIN}`, `x@evil-${DOMAIN}`]);
+    expect(found).toEqual([{ companyId: 'co-1', name: 'ramraj', email: `ramraj@${DOMAIN}`, displayName: 'Ramraj Cotton', forwardToEmail: 'owner@ramraj.test' }]);
+    // Only names on our own domain are looked up; a released address or one without a company is not a recipient.
+    expect(findMany.mock.calls[0][0].where).toEqual({ name: { in: ['ramraj', 'ghost'] }, status: { not: 'RELEASED' }, companyId: { not: null } });
+  });
+
+  it('looks nothing up when no recipient is on the mail domain, or the feature is off', async () => {
+    const { svc, prisma } = setup();
+    const findMany = jest.fn();
+    (prisma.workspaceMailAddress as Record<string, unknown>).findMany = findMany;
+    await expect(svc.findByRecipients(['ceo@softdigitconsulting.com', ''])).resolves.toEqual([]);
+    await expect(setup({ env: { WORKSPACE_MAIL_DOMAIN: '' } }).svc.findByRecipients([`ramraj@${DOMAIN}`])).resolves.toEqual([]);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+});

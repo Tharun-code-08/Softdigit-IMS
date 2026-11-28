@@ -12,11 +12,12 @@ import { PlatformAdminGuard } from '../platform/platform-admin.guard';
 import { PlatformWorkspaceMailController } from './platform-workspace-mail.controller';
 import { SesEventsController } from './ses-events.controller';
 import { SesEventsService } from './ses-events.service';
+import { SnsGateService } from './sns-gate.service';
 
 @Module({
   imports: [PrismaModule, CacheModule, forwardRef(() => MailModule)],
   controllers: [EmailSenderController, EmailLogController, WorkspaceMailController, SesEventsController, PlatformWorkspaceMailController],
-  providers: [EmailSenderService, EmailLogService, WorkspaceMailService, SesEventsService, PlatformAdminGuard],
-  exports: [EmailSenderService, WorkspaceMailService],
+  providers: [EmailSenderService, EmailLogService, WorkspaceMailService, SesEventsService, SnsGateService, PlatformAdminGuard],
+  exports: [EmailSenderService, WorkspaceMailService, SnsGateService],
 })
 export class EmailSendersModule {}

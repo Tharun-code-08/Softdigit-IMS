@@ -294,6 +294,8 @@ export class MailService implements OnModuleInit {
     platformBcc?: boolean;
     /** Carried by the provider's delivery events (letters, digits, - and _ only), to say whose mail it was. */
     tags?: Record<string, string>;
+    /** Extra message headers (for example Auto-Submitted on a forwarded copy). */
+    headers?: Record<string, string>;
   }): Promise<EmailDeliveryResult> {
     const transport = args.transport ?? (await this.getTransporter());
     const from = args.fromEmail ?? this.getFromAddress();
@@ -314,7 +316,7 @@ export class MailService implements OnModuleInit {
       html: args.html,
       attachments: args.attachments,
       // Only on the platform's own provider: a workspace's mail server is none of its business.
-      headers: args.transport ? undefined : this.providerHeaders(args.tags),
+      headers: mergeHeaders(args.headers, args.transport ? undefined : this.providerHeaders(args.tags)),
       // An explicit envelope must list every recipient: nodemailer uses it
       // verbatim for RCPT TO, so cc/bcc left out of it are never delivered.
       ...(useEnvelopeFrom
@@ -1035,6 +1037,12 @@ export class MailService implements OnModuleInit {
       html: supplierDeletionHtml(content),
     }).then(() => undefined);
   }
+}
+
+/** The caller's headers with the provider's on top; undefined when there are none. */
+function mergeHeaders(...sets: Array<Record<string, string> | undefined>): Record<string, string> | undefined {
+  const merged = Object.assign({}, ...sets.filter(Boolean)) as Record<string, string>;
+  return Object.keys(merged).length ? merged : undefined;
 }
 
 /** Amazon SES message tag names and values: letters, digits, dashes and underscores. */

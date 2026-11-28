@@ -2,6 +2,7 @@ import { createSign, generateKeyPairSync } from 'crypto';
 import { ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { snsStringToSign, type SnsMessage } from '../../common/mail/sns-message';
 import { SesEventsService } from './ses-events.service';
+import { SnsGateService } from './sns-gate.service';
 
 /**
  * Mail plan slice 3: Amazon SES delivery events arrive through SNS at a public webhook. Only a
@@ -36,10 +37,11 @@ function setup(opts: { topic?: string; paused?: string | null; redis?: boolean }
   const seen = new Set<string>();
   const redis = opts.redis === false ? null : { set: jest.fn(async (key: string) => (seen.has(key) ? null : (seen.add(key), 'OK'))) };
   const config = { get: (key: string) => (key === 'SES_EVENTS_TOPIC_ARN' ? (opts.topic ?? TOPIC) : undefined) };
-  const svc = new SesEventsService(prisma as never, config as never, workspaceMail as never, moduleRef as never, redis as never);
-  svc.fetchCertificate = jest.fn(async () => certificate);
-  svc.confirmSubscription = jest.fn(async () => undefined);
-  return { svc, prisma, workspaceMail, notifications, redis };
+  const gate = new SnsGateService(redis as never);
+  gate.fetchCertificate = jest.fn(async () => certificate);
+  gate.confirmSubscription = jest.fn(async () => undefined);
+  const svc = new SesEventsService(prisma as never, config as never, workspaceMail as never, moduleRef as never, gate);
+  return { svc, gate, prisma, workspaceMail, notifications, redis };
 }
 
 const savedTopic = process.env.SES_EVENTS_TOPIC_ARN;
@@ -52,9 +54,9 @@ describe('who is believed', () => {
   });
 
   it('refuses another topic before fetching anything', async () => {
-    const { svc, prisma } = setup();
+    const { svc, gate, prisma } = setup();
     await expect(svc.handle(JSON.stringify(sns({ TopicArn: 'arn:aws:sns:ap-south-1:999999999999:someone-elses' })))).rejects.toBeInstanceOf(ForbiddenException);
-    expect(svc.fetchCertificate).not.toHaveBeenCalled();
+    expect(gate.fetchCertificate).not.toHaveBeenCalled();
     expect(prisma.documentEmailOutbox.updateMany).not.toHaveBeenCalled();
   });
 
@@ -69,13 +71,13 @@ describe('who is believed', () => {
   });
 
   it('confirms the subscription of our own topic, only through an Amazon link', async () => {
-    const { svc } = setup();
+    const { svc, gate } = setup();
     const link = 'https://sns.ap-south-1.amazonaws.com/?Action=ConfirmSubscription&Token=tok';
     await expect(svc.handle(JSON.stringify(sns({ Type: 'SubscriptionConfirmation', SubscribeURL: link, Token: 'tok' })))).resolves.toEqual({ ok: true, handled: 'subscription-confirmed' });
-    expect(svc.confirmSubscription).toHaveBeenCalledWith(link);
+    expect(gate.confirmSubscription).toHaveBeenCalledWith(link);
     const elsewhere = sns({ Type: 'SubscriptionConfirmation', SubscribeURL: 'https://evil.test/confirm', Token: 'tok' });
     await expect(svc.handle(JSON.stringify(elsewhere))).rejects.toBeInstanceOf(ForbiddenException);
-    expect(svc.confirmSubscription).toHaveBeenCalledTimes(1);
+    expect(gate.confirmSubscription).toHaveBeenCalledTimes(1);
   });
 
   it('acts on a redelivered message once', async () => {

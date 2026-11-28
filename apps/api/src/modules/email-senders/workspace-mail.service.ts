@@ -81,6 +81,35 @@ export class WorkspaceMailService {
     return domain || null;
   }
 
+  /** Whether mail sent to workspace addresses is received (the inbound topic and bucket are configured). */
+  inboundEnabled(): boolean {
+    const read = (key: string) => String(this.config.get<string>(key) ?? process.env[key] ?? '').trim();
+    return Boolean(this.domain() && read('SES_INBOUND_TOPIC_ARN') && read('MAIL_INBOUND_BUCKET'));
+  }
+
+  /**
+   * The workspaces that own these recipient addresses: the ones on the mail domain whose name
+   * is a live address (a paused address still receives). Looks across every workspace, so it
+   * needs system access.
+   */
+  async findByRecipients(recipients: string[]) {
+    const domain = this.domain();
+    if (!domain) return [];
+    const names = [
+      ...new Set(
+        recipients
+          .map((recipient) => String(recipient ?? '').trim().toLowerCase())
+          .filter((recipient) => recipient.endsWith(`@${domain}`))
+          .map((recipient) => recipient.slice(0, -domain.length - 1)),
+      ),
+    ].filter(Boolean);
+    if (!names.length) return [];
+    const rows = await this.prisma.workspaceMailAddress.findMany({
+      where: { name: { in: names }, status: { not: WorkspaceMailStatus.RELEASED }, companyId: { not: null } },
+    });
+    return rows.map((row) => ({ companyId: row.companyId!, name: row.name, email: `${row.name}@${domain}`, displayName: row.displayName, forwardToEmail: row.forwardToEmail }));
+  }
+
   private platformMailConfigured(): boolean {
     const read = (key: string) => String(this.config.get<string>(key) ?? process.env[key] ?? '').trim();
     return read('MAIL_TRANSPORT') === 'json' || Boolean(read('SMTP_HOST'));
@@ -241,8 +270,9 @@ export class WorkspaceMailService {
         companyId,
         fromEmail: email,
         fromName: row.displayName,
-        // Replies reach a person until the in-app inbox receives mail for the address.
-        replyTo: row.forwardToEmail,
+        // With receiving set up, a reply comes to the address itself: it is kept as a
+        // conversation and a copy goes to the owner's inbox. Without it, straight to that inbox.
+        replyTo: this.inboundEnabled() ? email : row.forwardToEmail,
         senderEmail: email,
         displayName: row.displayName,
         dailyCap,

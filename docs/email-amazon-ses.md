@@ -130,7 +130,7 @@ DNS and SES for the sub-domain:
 
 - Sending works as soon as `softdigitconsulting.com` is verified in SES: a verified domain covers its sub-domains.
 - For the workspace mail to build its own standing, separate from the main domain's, also create an SES identity for `mail.softdigitconsulting.com` with its own Easy DKIM records and MAIL FROM domain (`bounce.mail.softdigitconsulting.com`). Do this before many workspaces use it.
-- No MX record for `mail` yet: nothing is received there until the in-app inbox is built.
+- The MX record for `mail` is part of "Receiving replies" below; without it nothing is received there.
 
 ## Delivery tracking
 
@@ -177,6 +177,69 @@ Resuming is a person's decision, through the platform API (signed in as a platfo
 - `GET /api/v1/platform/workspace-mail`: every address with its status and last 7 days of counts
 - `POST /api/v1/platform/workspace-mail/<company id>/resume`: lets it send again and resets its counts
 - `POST /api/v1/platform/workspace-mail/<company id>/pause` with `{ "reason": "..." }`: pauses one by hand
+
+## Receiving replies
+
+With this set up, a customer's reply to a quote or invoice comes to the workspace's own address instead of going straight to the owner's inbox. The app keeps it as a conversation linked to the document it answers, with its attachments, and sends the owner a copy at the inbox they chose ("Replies go to"). Answering that copy writes directly to the customer.
+
+Until it is set up, nothing changes: replies keep going to the owner's inbox and the app receives nothing.
+
+### Setup in AWS (region ap-south-1)
+
+Do the DNS step last. Until the MX record exists no mail arrives, so everything before it can be prepared and checked safely.
+
+1. **SES** > Identities: verify `mail.softdigitconsulting.com` as its own identity (Easy DKIM, MAIL FROM `bounce.mail.softdigitconsulting.com`) if that was not done for workspace addresses.
+2. **S3** > Create bucket `softdigit-inbound-mail` in ap-south-1, all public access blocked. Add a lifecycle rule that deletes objects after 30 days (the app keeps what it needs). Bucket policy, so SES may write to it:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Principal": { "Service": "ses.amazonaws.com" },
+       "Action": "s3:PutObject",
+       "Resource": "arn:aws:s3:::softdigit-inbound-mail/*",
+       "Condition": { "StringEquals": { "AWS:SourceAccount": "<account id>" } }
+     }]
+   }
+   ```
+
+3. **SNS** > Create topic `softdigit-ses-inbound` (Standard). Copy its ARN.
+4. **SES** > Email receiving > Create rule set, set it active, and add one rule:
+   - Recipient condition: `mail.softdigitconsulting.com`
+   - Spam and virus scanning: on
+   - Action: Deliver to S3 bucket `softdigit-inbound-mail`, object key prefix `inbound/`, SNS topic `softdigit-ses-inbound`
+5. **IAM** > a user that may only read that bucket (`s3:GetObject` on `arn:aws:s3:::softdigit-inbound-mail/*`), with an access key.
+6. Settings in `apps/api/.env`, then restart the API:
+
+   ```
+   SES_INBOUND_TOPIC_ARN=arn:aws:sns:ap-south-1:<account id>:softdigit-ses-inbound
+   MAIL_INBOUND_BUCKET=softdigit-inbound-mail
+   MAIL_INBOUND_REGION=ap-south-1
+   MAIL_INBOUND_ACCESS_KEY_ID=<read-only key id>
+   MAIL_INBOUND_SECRET_ACCESS_KEY=<read-only secret>
+   ```
+
+7. **SNS** > the topic > Create subscription: HTTPS, `https://api.softdigitconsulting.com/api/v1/webhooks/ses/inbound`, raw message delivery off. It confirms itself.
+8. **Cloudflare DNS**, last: `mail` MX `10 inbound-smtp.ap-south-1.amazonaws.com` (DNS only). Only the `mail` sub-domain; the main domain's MX stays with Zoho.
+
+From step 6 on, outgoing workspace mail carries the workspace address as its Reply-To, so do steps 6 to 8 together.
+
+### What is kept and what is not
+
+| Rule | Detail |
+|---|---|
+| Kept | Mail to a claimed address (a paused address still receives), from any sender, that passes Amazon's spam and virus checks |
+| Discarded | Spam, viruses, mail for a name nobody holds, mail forged in the name of a domain that asks for forgeries to be refused, messages over 30 MB |
+| Conversation | A reply joins the conversation of the document or message it answers; otherwise a recent one (30 days) with the same sender and subject; otherwise a new one |
+| Attachments | Up to 20 per message, 15 MB each, 25 MB together. Files that run when opened (`.exe`, `.js`, `.bat` and the like) are never kept. They count towards the workspace's storage. |
+| Daily limit | 300 received messages a day per workspace; more are discarded |
+| Owner's copy | Sent from the workspace address with the customer as Reply-To; attachments included up to 10 MB. Not sent for the owner's own mail to the address. |
+| Originals | Stay in the S3 bucket until its lifecycle rule deletes them |
+
+The webhook is a public URL with the same protection as the delivery events one: only signed messages for the topic in `SES_INBOUND_TOPIC_ARN`, each once, and only objects in `MAIL_INBOUND_BUCKET` are ever read.
+
+Reading conversations inside the app, and answering from it, comes with the inbox screen (the next slice). Until then the owner's copy is how a reply is seen.
 
 ## Limits worth knowing
 
