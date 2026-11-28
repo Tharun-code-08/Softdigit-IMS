@@ -1,3 +1,4 @@
+import { RequireStepUp } from '../../common/auth/step-up';
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { OnboardingStage } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
@@ -774,6 +775,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @RequireStepUp()
   @Post('mfa/settings/backup-codes/regenerate')
   @ApiOperation({ summary: 'Regenerate current user backup codes after TOTP confirmation' })
   async mfaSettingsRegenerateBackupCodes(
@@ -784,6 +786,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @RequireStepUp()
   @Post('mfa/settings/disable')
   @ApiOperation({ summary: 'Disable MFA for the current user after TOTP confirmation' })
   async mfaSettingsDisable(
@@ -809,6 +812,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @RequireStepUp()
   @Patch('password')
   @ApiOperation({ summary: 'Change current user password (revokes any active refresh tokens)' })
   async updatePassword(@CurrentUser() user: RequestUser, @Body() dto: UpdatePasswordDto) {
@@ -847,6 +851,7 @@ export class AuthController {
   @ApiBearerAuth()
   // NativeOrCsrfGuard: the phone app signs its other devices out with its bearer token.
   @UseGuards(NativeOrCsrfGuard)
+  @RequireStepUp()
   @Delete('sessions/:id')
   @ApiOperation({ summary: 'Revoke a specific refresh session (self or admin)' })
   async revokeSession(

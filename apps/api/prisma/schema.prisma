@@ -329,6 +329,10 @@ enum AuthChallengePurpose {
   LOGIN_MFA_VERIFY
   /// A number sign-in from a phone the account does not remember: a code sent to the account's email.
   PHONE_SIGN_IN_EMAIL
+  /// Step-up (mobile A10): a one-time challenge the phone signs with its device key (60 seconds).
+  STEP_UP
+  /// Step-up fallback: a code sent to the account's email.
+  STEP_UP_EMAIL
 }
 
 enum EmailSenderType {
@@ -1297,6 +1301,23 @@ model TrustedAppDevice {
   @@map("trusted_app_devices")
 }
 
+/// Step-up (mobile roadmap A10): the public half of a phone's signing key, one per person per phone.
+/// The private half stays in the phone's secure storage, readable only after fingerprint / face / PIN.
+model StepUpDevice {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  deviceId   String    @map("device_id") @db.VarChar(128)
+  /// Ed25519 public key, 32 bytes, base64url.
+  publicKey  String    @map("public_key")
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@map("step_up_devices")
+}
+
 model TrustedMfaDevice {
   id         String    @id @default(uuid()) @db.Uuid
   userId     String    @map("user_id") @db.Uuid
@@ -1367,6 +1388,7 @@ model User {
   backupCodes           UserBackupCode[]
   trustedMfaDevices     TrustedMfaDevice[]
   trustedAppDevices     TrustedAppDevice[]
+  stepUpDevices         StepUpDevice[]
 
   // Notifications & Approvals (Sprint 3)
   notifications            Notification[]

@@ -460,6 +460,13 @@ export class MfaService {
     };
   }
 
+  /** Step-up fallback (mobile A10): whether this is a current code from the account's authenticator. */
+  async verifyAuthenticatorCode(userId: string, code: string): Promise<boolean> {
+    const user = await this.findActiveUser(userId);
+    if (!user.mfaEnabled || !user.mfaSecretEncrypted) return false;
+    return this.isValidTotp(this.decryptSecret(user.mfaSecretEncrypted), code);
+  }
+
   async regenerateBackupCodes(userId: string, dto: MfaSettingsVerifyDto) {
     const user = await this.findActiveUser(userId);
     const secretEncrypted = user.mfaSecretEncrypted;

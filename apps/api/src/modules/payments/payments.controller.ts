@@ -1,3 +1,4 @@
+import { RequireStepUp } from '../../common/auth/step-up';
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -46,6 +47,7 @@ export class PaymentsController {
 
   @RequireAnyPermission('shop:write', 'billing:write')
   @TrialDocumentCap('payments')
+  @RequireStepUp()
   @Post()
   @ApiOperation({ summary: 'Record a payment against an invoice (idempotent)' })
   @ApiHeader({

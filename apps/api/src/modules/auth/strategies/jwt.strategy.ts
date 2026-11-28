@@ -8,7 +8,7 @@ import { resolveRequestUser } from '../../../common/auth/membership-resolver';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { accessibleShopIds } from '../../../common/utils/shop-scope';
 
-type JwtPayload = { sub: string; pwd?: string; cid?: string | null };
+type JwtPayload = { sub: string; pwd?: string; cid?: string | null; dev?: string };
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
@@ -54,6 +54,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     const cid = typeof payload.cid === 'string' ? payload.cid : null;
     const resolved = await resolveRequestUser(this.prisma, user, cid);
     if (!resolved) throw new UnauthorizedException();
+    // A phone-app session's token names its device: sensitive routes then need a step-up pass (A10).
+    if (typeof payload.dev === 'string' && payload.dev) resolved.appDeviceId = payload.dev;
     return resolved;
   }
 }

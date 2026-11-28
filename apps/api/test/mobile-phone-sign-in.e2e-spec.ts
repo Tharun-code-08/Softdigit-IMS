@@ -41,6 +41,12 @@ describe('Phone app: sign in with a mobile number (e2e)', () => {
   const sidOf = (refreshToken: string): string => JSON.parse(Buffer.from(refreshToken.split('.')[1], 'base64url').toString()).sid;
   const data = <T>(res: request.Response) => unwrap<T>(res.body) as T;
   const message = (res: request.Response) => JSON.stringify(res.body);
+  /** Sensitive routes need a step-up pass from a phone session (mobile A10): get one with the emailed test code. */
+  const stepUp = async (headers: Record<string, string>) => {
+    const sent = data<{ ticket: string }>(await http().post('/api/v1/me/step-up/email/start').set(headers).expect(201));
+    const pass = data<{ token: string }>(await http().post('/api/v1/me/step-up/code').set(headers).send({ code: '000000', ticket: sent.ticket }).expect(201));
+    return { ...headers, 'X-Step-Up': pass.token };
+  };
 
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
@@ -142,7 +148,7 @@ describe('Phone app: sign in with a mobile number (e2e)', () => {
     const helperSent = data<Started>(await start(people.plain.phone, helper).expect(201));
     const helperStep = data<EmailStep>(await verify(helperSent.ticket, '000000', helper).expect(201));
     const helperAuth = data<SignedIn>(await emailVerify(helperStep.ticket, '000000', helper).expect(201));
-    await http().delete(`/api/v1/auth/sessions/${sidOf(auth.refreshToken)}`).set({ ...helper, Authorization: `Bearer ${helperAuth.accessToken}` }).expect(200);
+    await http().delete(`/api/v1/auth/sessions/${sidOf(auth.refreshToken)}`).set(await stepUp({ ...helper, Authorization: `Bearer ${helperAuth.accessToken}` })).expect(200);
     expect(await prisma.trustedAppDevice.count({ where: { userId: people.plain.id, deviceId: device['X-Device-Id'], revokedAt: null } })).toBe(0);
     // The helper phone is still remembered.
     expect(await prisma.trustedAppDevice.count({ where: { userId: people.plain.id, deviceId: helper['X-Device-Id'], revokedAt: null } })).toBe(1);
@@ -161,7 +167,7 @@ describe('Phone app: sign in with a mobile number (e2e)', () => {
     const sent = data<Started>(await start(people.plain.phone, remembered).expect(201));
     expect(data<SignedIn>(await verify(sent.ticket, '000000', remembered).expect(201)).accessToken).toBeTruthy();
 
-    await http().patch('/api/v1/auth/password').set({ ...device, Authorization: `Bearer ${login.accessToken}` })
+    await http().patch('/api/v1/auth/password').set(await stepUp({ ...device, Authorization: `Bearer ${login.accessToken}` }))
       .send({ currentPassword: PASSWORD, newPassword: 'Ps-Changed-Pass-2026!' }).expect(200);
     expect(await prisma.trustedAppDevice.count({ where: { userId: people.plain.id, revokedAt: null } })).toBe(0);
     await prisma.user.update({ where: { id: people.plain.id }, data: { passwordHash: await bcrypt.hash(PASSWORD, 4) } });

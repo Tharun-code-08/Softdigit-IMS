@@ -103,3 +103,34 @@ export function signupCodeHtml(c: SignupCodeEmail): string {
       <p style="margin:0;color:#64748b;">If this was not you, ignore this email. No account is created without this code.</p>`,
   });
 }
+
+/** The code emailed to confirm a sensitive action in the phone app (mobile roadmap A10). */
+export type StepUpCodeEmail = { userName: string; code: string; deviceName: string; expiresMinutes: number };
+
+export function stepUpCodeSubject(): string {
+  return 'Your confirmation code - SoftdigitIMS';
+}
+
+export function stepUpCodeText(c: StepUpCodeEmail): string {
+  return [
+    `Hello ${c.userName},`,
+    '',
+    `Your code to confirm a change in the SoftdigitIMS app on ${c.deviceName} is ${c.code}.`,
+    `It works for ${c.expiresMinutes} minutes.`,
+    '',
+    'If you did not ask for it, someone may have your phone: sign it out in Settings › Sessions on the website and change your password.',
+  ].join('\n');
+}
+
+export function stepUpCodeHtml(c: StepUpCodeEmail): string {
+  return wrapBusinessEmailHtml({
+    title: 'Confirm it’s you',
+    subtitle: c.deviceName,
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Hello ${escapeHtml(c.userName)},</p>
+      <p style="margin:0 0 12px;">Your code to confirm a change in the SoftdigitIMS app on <strong>${escapeHtml(c.deviceName)}</strong> is:</p>
+      <p style="margin:0 0 12px;font-size:28px;font-weight:700;letter-spacing:6px;">${escapeHtml(c.code)}</p>
+      <p style="margin:0 0 12px;">It works for ${c.expiresMinutes} minutes.</p>
+      <p style="margin:0;color:#64748b;">If you did not ask for it, someone may have your phone: sign it out in Settings › Sessions on the website and change your password.</p>`,
+  });
+}

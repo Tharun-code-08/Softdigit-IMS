@@ -3,6 +3,7 @@ import { ExecutionContext, MiddlewareConsumer, Module, NestModule } from '@nestj
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR, Reflector } from '@nestjs/core';
 import { TenantRlsInterceptor } from './common/tenant/tenant-rls.interceptor';
+import { StepUpGuard } from './common/auth/step-up';
 import { ModuleEnabledGuard } from './common/config/module-enabled.guard';
 import { CustomFieldsInterceptor } from './common/config/custom-fields.interceptor';
 import { ModuleFieldsInterceptor } from './common/config/module-fields.interceptor';
@@ -292,6 +293,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     // Right after auth: a user who has not finished onboarding only reaches the routes for their stage.
     { provide: APP_GUARD, useClass: OnboardingAccessGuard },
+    // Phone-app sessions confirm sensitive actions with a step-up pass (mobile A10); others pass through.
+    { provide: APP_GUARD, useClass: StepUpGuard },
     { provide: APP_GUARD, useClass: TenantUsageGuard },
     { provide: APP_GUARD, useClass: SupportSessionGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },

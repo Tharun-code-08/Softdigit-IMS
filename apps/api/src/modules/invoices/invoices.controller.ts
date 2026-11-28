@@ -1,3 +1,4 @@
+import { RequireStepUp } from '../../common/auth/step-up';
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -60,6 +61,7 @@ export class InvoicesController {
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')
+  @RequireStepUp()
   @Post(':id/void')
   @ApiOperation({ summary: 'Void an unpaid, uncredited invoice (kept with status VOID)' })
   voidInvoice(

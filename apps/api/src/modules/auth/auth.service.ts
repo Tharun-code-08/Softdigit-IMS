@@ -49,7 +49,8 @@ import {
 
 type RefreshPayload = { sub: string; sid: string; refreshId: string };
 /** `cid` = the session's active company: the request resolves role and shop from that membership. */
-type AccessPayload = { sub: string; email: string; role: string; pwd?: string; cid?: string };
+/** `dev`: the phone app's device id, only on tokens of phone-app sessions (step-up, mobile A10). */
+type AccessPayload = { sub: string; email: string; role: string; pwd?: string; cid?: string; dev?: string };
 type SessionUserRecord = {
   id: string;
   name: string;
@@ -280,6 +281,8 @@ export class AuthService {
     roleName: string;
     passwordChangedAt?: Date | null;
     companyId?: string | null;
+    /** Phone-app sessions only (step-up, mobile A10). */
+    deviceId?: string | null;
   }) {
     const payload: AccessPayload = {
       sub: args.userId,
@@ -287,6 +290,7 @@ export class AuthService {
       role: args.roleName,
     };
     if (args.companyId) payload.cid = args.companyId;
+    if (args.deviceId) payload.dev = args.deviceId;
     const pwd = this.passwordVersion(args.passwordChangedAt);
     if (pwd) payload.pwd = pwd;
     return this.jwt.signAsync(payload);
@@ -614,6 +618,7 @@ export class AuthService {
       roleName: sessionUser.role,
       passwordChangedAt: user.passwordChangedAt,
       companyId: activeCompanyId,
+      deviceId: session.client === MOBILE_APP_CLIENT ? session.deviceId : null,
     });
     const newRefreshToken = await this.jwt.signAsync(
       { sub: user.id, sid: session.id, refreshId: newRefreshId } satisfies RefreshPayload,
@@ -649,6 +654,9 @@ export class AuthService {
         where: { id: sessionId, userId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      // Signing a phone out removes its step-up key (mobile A10); the next sign-in registers a new one.
+      const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { client: true, deviceId: true } });
+      if (session?.client === MOBILE_APP_CLIENT && session.deviceId) await this.forgetStepUpKeys(userId, session.deviceId);
       return;
     }
     // Fallback for callers without a session id (e.g. legacy tokens).
@@ -703,11 +711,19 @@ export class AuthService {
     return { ok: true };
   }
 
-  /** Forgets remembered phones (mobile roadmap A5): all of the person's, or one device. */
+  /**
+   * Forgets remembered phones (mobile roadmap A5): all of the person's, or one device. Their step-up
+   * keys (A10) go too, so a phone signed out from elsewhere cannot confirm sensitive actions.
+   */
   private async forgetPhones(userId: string, deviceId?: string) {
     await TenantContext.runWithSystemAccess(() =>
       this.prisma.trustedAppDevice.updateMany({ where: { userId, revokedAt: null, ...(deviceId ? { deviceId } : {}) }, data: { revokedAt: new Date() } }),
     );
+    await this.forgetStepUpKeys(userId, deviceId);
+  }
+
+  private async forgetStepUpKeys(userId: string, deviceId?: string) {
+    await TenantContext.runWithSystemAccess(() => this.prisma.stepUpDevice.deleteMany({ where: { userId, ...(deviceId ? { deviceId } : {}) } }));
   }
 
   /**
@@ -1024,6 +1040,7 @@ export class AuthService {
       roleName: sessionUser.role,
       passwordChangedAt: user.passwordChangedAt,
       companyId,
+      deviceId: ctx.client === MOBILE_APP_CLIENT ? ctx.deviceId : null,
     });
 
     // Create session and log LOGIN in same transaction

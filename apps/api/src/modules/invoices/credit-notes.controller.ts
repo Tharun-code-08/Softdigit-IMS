@@ -1,3 +1,4 @@
+import { RequireStepUp } from '../../common/auth/step-up';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -42,6 +43,7 @@ export class CreditNotesController {
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')
+  @RequireStepUp()
   @Post(':id/void')
   @ApiOperation({ summary: 'Void a credit note made without a return that has not been applied' })
   void(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: VoidCreditNoteDto) {

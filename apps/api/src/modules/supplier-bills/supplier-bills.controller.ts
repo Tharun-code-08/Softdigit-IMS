@@ -1,3 +1,4 @@
+import { RequireStepUp } from '../../common/auth/step-up';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -67,6 +68,7 @@ export class SupplierBillsController {
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')
+  @RequireStepUp()
   @Post(':id/void')
   @ApiOperation({ summary: 'Void an unpaid issued supplier bill' })
   @ApiResponse({ status: 400, description: 'Bill has payments or is not in ISSUED status.' })
