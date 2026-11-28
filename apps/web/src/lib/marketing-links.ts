@@ -11,6 +11,16 @@ const APP_ORIGIN = import.meta.env.VITE_APP_URL?.trim() || 'https://app.softdigi
 /** Hosts that serve the marketing-only landing page (must hop to the app origin). */
 const MARKETING_ONLY_HOSTS = ['softdigitconsulting.com', 'www.softdigitconsulting.com'];
 
+/** True on the marketing-only apex, where only the landing and legal pages exist. */
+export function isMarketingOnlyHost(hostname: string | undefined = typeof window === 'undefined' ? undefined : window.location.hostname): boolean {
+  return Boolean(hostname && MARKETING_ONLY_HOSTS.includes(hostname));
+}
+
+/** The app's own origin (sign-in, dashboard), without a trailing slash. */
+export function appOrigin(): string {
+  return APP_ORIGIN.replace(/\/$/, '');
+}
+
 /** App routes that do NOT exist on the marketing-only apex. */
 const APP_AUTH_PATHS = ['/login', '/signup', '/forgot-password', '/reset-password'];
 
@@ -27,8 +37,8 @@ export function resolveAuthHref(href: string): string {
   if (typeof window === 'undefined') return href;
   if (!href.startsWith('/') || href.startsWith('//')) return href;
   if (!isAppAuthPath(href)) return href;
-  if (MARKETING_ONLY_HOSTS.includes(window.location.hostname)) {
-    return `${APP_ORIGIN}${href}`;
+  if (isMarketingOnlyHost()) {
+    return `${appOrigin()}${href}`;
   }
   return href;
 }

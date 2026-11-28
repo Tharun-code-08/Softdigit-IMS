@@ -34,6 +34,13 @@ async function fill(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('Password'), 'test-password-123');
 }
 describe('enterprise login integration', () => {
+  it('someone already signed in goes straight to the app instead of the sign-in form', async () => {
+    useAuthStore.setState({ accessToken: 'token', initialized: true, user: { id:'owner', email:'owner@example.test', name:'Owner', role:'OWNER', shopId:null, permissions:[], onboardingStage:'DONE' } as never });
+    setup();
+    expect(await screen.findByText('Workspace ready')).toBeInTheDocument();
+    useAuthStore.setState({ accessToken: null });
+  });
+
   it('puts Google first and keeps email and password one click away', async () => {
     const user = setup();
     expect(screen.getByText('Google sign-in')).toBeInTheDocument();

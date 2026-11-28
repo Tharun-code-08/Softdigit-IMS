@@ -60,6 +60,24 @@ export async function signInWithCredential(credential: string, args: GoogleStart
   return toSignInResult(response.data);
 }
 
+/**
+ * Landing page One Tap: the landing page is another host than the app, so the API keeps the
+ * resolved sign-in in a cookie both hosts receive and the app's continuation page claims it.
+ */
+export async function signInForAppHandoff(credential: string): Promise<void> {
+  resetGoogleConfig(); // the nonce is single use
+  await api.post('/auth/onboarding/one-tap', { credential, purpose: 'login', handoff: true, attribution: readAttribution() });
+}
+
+/** Where the landing page sends the browser after One Tap (the app's continuation page). */
+export const GOOGLE_HANDOFF_PATH = '/signup/google/continue?handoff=1';
+
+/** The app's continuation page picks up the landing page's sign-in. */
+export async function claimGoogleHandoff(): Promise<void> {
+  await getGoogleConfigOnce(); // the app host's CSRF cookie
+  await api.post('/auth/onboarding/claim');
+}
+
 /** Opens the session for a resolved Google identity (after redirect, link or confirm). */
 export async function finishGoogleSignIn(): Promise<GoogleSignInResult> {
   return toSignInResult((await api.post('/auth/onboarding/finish')).data);

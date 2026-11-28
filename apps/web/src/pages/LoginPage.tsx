@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -117,6 +117,20 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
     const from = (location.state as { from?: string } | null)?.from ?? new URLSearchParams(location.search).get('returnTo');
     return signInDestination(from, dashboardHomePath(role as never));
   }
+
+  // Already signed in when the page opened (a bookmark, or "Go to Dashboard" on the landing
+  // page): go to the app instead of asking again. Decided once, when the startup check ends,
+  // so a sign-in made on this page keeps its own navigation.
+  const initialized = useAuthStore((s) => s.initialized);
+  const arrivedSignedIn = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!initialized || arrivedSignedIn.current !== null) return;
+    const { accessToken, user } = useAuthStore.getState();
+    arrivedSignedIn.current = Boolean(accessToken && user);
+    const handedMfa = (location.state as { mfaChallenge?: MfaChallenge } | null)?.mfaChallenge;
+    if (arrivedSignedIn.current && !handedMfa) nav(onboardingPath(user?.onboardingStage) ?? destination(user?.role), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialized]);
 
   async function finalizeSignIn(payload: unknown) {
     setIsOpening(true);

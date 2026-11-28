@@ -14,6 +14,11 @@ export class SignupIntentDto {
 export class OneTapDto extends SignupIntentDto {
   /** The Google Identity Services credential (an ID token). */
   @IsString() @Length(20, 8192) credential!: string;
+  /**
+   * The landing page's One Tap (another origin than the app): hand the resolved sign-in to the
+   * app's domain instead of continuing here. Sign-in purpose only.
+   */
+  @IsOptional() @IsBoolean() handoff?: boolean;
 }
 export class OnboardingLinkDto {
   @IsString() @Length(8, 128) password!: string;

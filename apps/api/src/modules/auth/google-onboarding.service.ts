@@ -22,6 +22,8 @@ const INTENT_WINDOW_MS = 60 * 60_000;
 /** Phone app hand-off (mobile A8). */
 const APP_BEGIN_MS = 2 * 60_000;
 const APP_CODE_MS = 120_000;
+/** How long a landing-page One Tap waits for the app's domain to claim it. */
+export const HANDOFF_MS = 120_000;
 const APP_INTENT_MS = 30 * 60_000;
 export const APP_RETURN_URL = 'retailims://auth/google';
 /** Expo Go's address for the same screen, e.g. exp://192.168.1.5:8081/--/auth/google (never in production). */
@@ -187,6 +189,23 @@ export class GoogleOnboardingService {
       await this.fail(intent.id, error);
     }
     return { session, next: next! };
+  }
+
+  /**
+   * The app's domain claims a sign-in that One Tap resolved on the landing page. The code is
+   * the intent's session secret, which only the browser that ran One Tap holds (in an
+   * httpOnly cookie shared by the two hosts), so a link cannot sign someone else in. Within
+   * 2 minutes, once: the session is replaced by a fresh one for the app's own cookie.
+   */
+  async claimHandoff(code: string | undefined) {
+    const intent = await this.intent(code);
+    if (intent.purpose !== SignupPurpose.LOGIN || intent.createdAt.getTime() + HANDOFF_MS <= Date.now()) {
+      throw new UnauthorizedException('Your Google sign-in expired. Start again.');
+    }
+    const session = randomToken();
+    const claimed = await this.prisma.signupIntent.updateMany({ where: { id: intent.id, sessionHash: intent.sessionHash }, data: { sessionHash: hashOAuthValue(session) } });
+    if (!claimed.count) throw new ConflictException('This Google sign-in was already used. Start again.');
+    return session;
   }
 
   private async fail(intentId: string, error: unknown): Promise<never> {

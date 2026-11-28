@@ -5,12 +5,12 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GoogleOnboardingPage, callbackFailureMessage } from './GoogleOnboardingPage';
 import { api } from '@/api/client';
-import { confirmGoogleSignup, finishGoogleSignIn, startGoogleOnboarding } from '@/lib/google-onboarding';
+import { claimGoogleHandoff, confirmGoogleSignup, finishGoogleSignIn, startGoogleOnboarding } from '@/lib/google-onboarding';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
 
 vi.mock('@/api/client', () => ({ api: { get: vi.fn(), post: vi.fn() } }));
-vi.mock('@/lib/google-onboarding', () => ({ startGoogleOnboarding: vi.fn(), finishGoogleSignIn: vi.fn(), confirmGoogleSignup: vi.fn() }));
+vi.mock('@/lib/google-onboarding', () => ({ startGoogleOnboarding: vi.fn(), finishGoogleSignIn: vi.fn(), confirmGoogleSignup: vi.fn(), claimGoogleHandoff: vi.fn() }));
 vi.mock('@/lib/session', () => ({ initializeSessionFromAuthResponse: vi.fn() }));
 afterEach(cleanup);
 beforeEach(() => {
@@ -49,6 +49,23 @@ describe('Google continuation page', () => {
     setup();
     // The first navigation in this file also loads the router chunk: allow for a busy machine.
     expect(await screen.findByText('at /welcome/about', {}, { timeout: 5000 })).toBeInTheDocument();
+  });
+
+  it('takes over a landing page One Tap first, then continues as usual', async () => {
+    const order: string[] = [];
+    vi.mocked(claimGoogleHandoff).mockImplementation(async () => { order.push('claim'); });
+    vi.mocked(api.get).mockImplementation(async () => { order.push('snapshot'); return snapshot('signup-offer'); });
+    setup('/signup/google/continue?handoff=1');
+    expect(await screen.findByText('No account yet', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(order).toEqual(['claim', 'snapshot']);
+    expect(confirmGoogleSignup).not.toHaveBeenCalled();
+  });
+
+  it('a normal continuation (redirect flow) claims nothing', async () => {
+    vi.mocked(api.get).mockResolvedValue(snapshot('signup-offer'));
+    setup();
+    expect(await screen.findByText('No account yet', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(claimGoogleHandoff).not.toHaveBeenCalled();
   });
 
   it('an account with 2FA on is handed to the authenticator step on the sign-in page', async () => {

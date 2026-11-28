@@ -3,6 +3,8 @@ export type BrowserCookieOptions = {
   path?: string;
   sameSite?: 'Lax' | 'Strict' | 'None';
   secure?: boolean;
+  /** Share the cookie with sibling hosts (e.g. `example.com` for app.example.com and example.com). */
+  domain?: string;
 };
 
 function defaultSecureFlag() {
@@ -24,6 +26,7 @@ export function writeBrowserCookie(name: string, value: string, options: Browser
   if (typeof document === 'undefined') return;
   const parts = [`${encodeURIComponent(name)}=${encodeURIComponent(value)}`];
   parts.push(`Path=${options.path ?? '/'}`);
+  if (options.domain) parts.push(`Domain=${options.domain}`);
   if (typeof options.maxAgeSeconds === 'number') {
     parts.push(`Max-Age=${Math.max(0, Math.floor(options.maxAgeSeconds))}`);
   }
@@ -34,9 +37,10 @@ export function writeBrowserCookie(name: string, value: string, options: Browser
   document.cookie = parts.join('; ');
 }
 
-export function deleteBrowserCookie(name: string, path = '/') {
+export function deleteBrowserCookie(name: string, path = '/', domain?: string) {
   writeBrowserCookie(name, '', {
     path,
+    domain,
     maxAgeSeconds: 0,
   });
 }

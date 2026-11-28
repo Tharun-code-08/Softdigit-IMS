@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ShieldCheck } from '@/components/ui/icons';
 import { api } from '@/api/client';
-import { confirmGoogleSignup, finishGoogleSignIn, startGoogleOnboarding, type GoogleNext, type GoogleSignInResult } from '@/lib/google-onboarding';
+import { claimGoogleHandoff, confirmGoogleSignup, finishGoogleSignIn, startGoogleOnboarding, type GoogleNext, type GoogleSignInResult } from '@/lib/google-onboarding';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
 import { onboardingPath } from '@/lib/onboarding-route';
@@ -78,6 +78,11 @@ export function GoogleOnboardingPage() {
     const failure = params.get('error');
     if (failure) { setError(callbackFailureMessage(failure)); return; }
     void action('Signing you in…', async () => {
+      // One Tap on the landing page: take over the sign-in it started on the other host.
+      if (params.get('handoff')) {
+        navigate(location.pathname, { replace: true });
+        await claimGoogleHandoff();
+      }
       const state = unwrap<Snapshot>(await api.get('/auth/onboarding/session'));
       setSnapshot(state);
       if (state.next === 'finish') await handle(await finishGoogleSignIn());

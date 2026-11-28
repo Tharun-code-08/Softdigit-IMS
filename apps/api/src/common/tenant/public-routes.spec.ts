@@ -43,6 +43,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'GoogleOnboardingController.appBegin': 'system',
   'GoogleOnboardingController.callback': 'system',
   'GoogleOnboardingController.cancel': 'system',
+  'GoogleOnboardingController.claim': 'system',
   'GoogleOnboardingController.configuration': 'system',
   'GoogleOnboardingController.confirmSignup': 'system',
   'GoogleOnboardingController.finish': 'system',

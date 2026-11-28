@@ -13,6 +13,8 @@ import { DocumentTitleManager } from './components/DocumentTitleManager';
 import { CookieConsentManager } from './components/cookies/CookieConsentManager';
 import { bootstrapSession } from './lib/bootstrap-session';
 import { installDesktopShell, isDesktopApp } from './platform/desktop';
+import { isMarketingOnlyHost } from './lib/marketing-links';
+import { watchSignedInHint } from './lib/signed-in-hint';
 import { armChunkReloadRecovery } from './lib/chunk-reload';
 import { useAuthStore } from './store/authStore';
 import { initThemeFromStorage } from './store/themeStore';
@@ -54,6 +56,9 @@ async function init() {
   // routes behind the startup check until the rotating refresh cookie settles.
   // Otherwise navigation can interrupt a refresh after its old cookie was used.
   useAuthStore.getState().setInitialized(false);
+  // Tell the landing page (another origin) whether this browser is signed in. Only the app
+  // hosts know; the landing host has no session of its own and must not clear the hint.
+  if (!isDesktopApp() && !isMarketingOnlyHost()) watchSignedInHint(useAuthStore);
 
   function mountApp() {
     // How the visitor arrived (utm_*, referrer), for a sign-up that may follow.

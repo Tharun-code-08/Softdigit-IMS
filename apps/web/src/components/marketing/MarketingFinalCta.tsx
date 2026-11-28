@@ -2,9 +2,13 @@ import { MARKETING_FINAL_CTA } from '@/lib/marketing-content';
 import { Reveal } from '@/components/motion';
 import { MarketingCtaLink } from './MarketingCtaLink';
 import { MarketingImagePlaceholder } from './MarketingImagePlaceholder';
+import { BRAND } from '@/lib/brand';
+import { useLandingSession } from '@/hooks/use-landing-session';
 
 export function MarketingFinalCta() {
   const [primaryImage, secondaryImage] = MARKETING_FINAL_CTA.images;
+  const session = useLandingSession();
+  const secondaryCta = session.signedIn ? { label: BRAND.dashboardCta, href: session.dashboardHref } : MARKETING_FINAL_CTA.secondaryCta;
 
   return (
     <section className="relative overflow-hidden bg-linear-to-br from-slate-600 via-slate-700 to-slate-800 py-16 sm:py-20" aria-labelledby="final-cta-heading">
@@ -34,7 +38,7 @@ export function MarketingFinalCta() {
               className="border-0 bg-white text-slate-900 hover:bg-slate-100 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
             />
             <MarketingCtaLink
-              cta={MARKETING_FINAL_CTA.secondaryCta}
+              cta={secondaryCta}
               variant="secondary"
               location="final_cta"
               className="border-white/30 bg-white/10 text-white hover:bg-white/20 dark:border-white/30 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
