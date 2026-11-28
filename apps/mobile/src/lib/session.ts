@@ -15,6 +15,7 @@ import { extractCodeSent, extractDeviceToken, extractEmailStep, type CodeSent, t
 import { unwrapData } from '@/lib/envelope';
 import { extractGoogleStep, type GoogleStep } from '@/lib/auth/google-rules';
 import { setPhoneWorkspace, useWorkspaceChoice } from '@/lib/auth/workspace-choice';
+import { clearStepUp, registerStepUpKey } from '@/lib/auth/step-up';
 
 export type { MfaChallenge } from '@/lib/mfa';
 
@@ -94,6 +95,8 @@ async function storeSignedInSession(payload: unknown, options: { fresh?: boolean
   if (deviceToken) await setDeviceToken(deviceToken);
   applyAccessToken(auth.accessToken);
   await saveSession(auth.accessToken, auth.refreshToken, JSON.stringify(auth.user));
+  // Right after a full sign-in this phone may register its step-up key without a code (P10).
+  if (options.fresh !== false) void registerStepUpKey(auth.user.id);
   // Device + push registration runs from useNotificationSetup once the
   // authenticated app shell mounts (it needs a push token).
 }
@@ -307,6 +310,8 @@ export async function logoutSession(): Promise<void> {
   } catch {
     // ignore revoke errors
   }
+  // The server forgets this phone's step-up key on sign-out; the phone forgets it too.
+  await clearStepUp(useAuthStore.getState().user?.id);
   applyAccessToken(null);
   // Cached company data and notifications belong to the user signing out.
   await clearLocalSession();
