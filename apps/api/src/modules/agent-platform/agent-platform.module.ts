@@ -16,6 +16,7 @@ import { StockTransfersModule } from '../stock-transfers/stock-transfers.module'
 import { SuppliersModule } from '../suppliers/suppliers.module';
 import { AiOrchestratorService } from './ai/ai-orchestrator.service';
 import type { AiProvider } from './ai/provider/ai-provider.interface';
+import { selectAiProvider } from './ai/provider/ai-provider.factory';
 import { AI_PROVIDER } from './ai/provider/ai-provider.token';
 import { DeepSeekProvider } from './ai/provider/deepseek.provider';
 import { AnthropicProvider } from './ai/provider/anthropic.provider';
@@ -119,20 +120,9 @@ import { SummarizationService } from './ai/summarization.service';
     {
       provide: AI_PROVIDER,
       inject: [ConfigService, DeepSeekProvider, AnthropicProvider],
-      useFactory: (config: ConfigService, deepseek: DeepSeekProvider, anthropic: AnthropicProvider): AiProvider => {
-        const provider = config.get<string>('AI_PROVIDER') ?? 'deepseek';
-        if (provider === 'anthropic') return anthropic;
-        // All OpenAI-compatible providers share the same client implementation.
-        // Adding a new compatible provider = add to env.validation.ts whitelist
-        // + add an entry here pointing to its client. No application code changes.
-        const openAiCompatible: Record<string, AiProvider> = {
-          deepseek,
-          fireworks: deepseek,
-          openai: deepseek,
-        };
-        if (provider in openAiCompatible) return openAiCompatible[provider];
-        throw new Error(`AI_PROVIDER "${provider}" has no registered implementation`);
-      },
+      // AI_PROVIDER picks the main provider, AI_FALLBACK_PROVIDER an optional backup: see selectAiProvider.
+      useFactory: (config: ConfigService, deepseek: DeepSeekProvider, anthropic: AnthropicProvider): AiProvider =>
+        selectAiProvider(config, deepseek, anthropic),
     },
     AiSettingsService,
     UsageLimitService,

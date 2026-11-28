@@ -240,7 +240,7 @@ export class AiOrchestratorService {
       await this.recordUsage({
         companyId: link.companyId,
         conversationId: conversation.id,
-        model: resolved.models.reasoning,
+        model: result.model ?? resolved.models.reasoning,
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
         toolDurationMs,
@@ -329,7 +329,7 @@ Today's date: ${businessToday()}.`,
       await this.recordUsage({
         companyId,
         conversationId: null,
-        model: resolved.models.reasoning,
+        model: result.model ?? resolved.models.reasoning,
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
         toolDurationMs,
