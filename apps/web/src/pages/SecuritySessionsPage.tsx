@@ -142,7 +142,7 @@ export function SecuritySessionsPage() {
             <div className="space-y-1">
               <Label htmlFor="idle-hours">Sign out after this many hours without activity</Label>
               <Input id="idle-hours" type="number" min={0} max={720} value={idleHours} onChange={(e) => setIdleHours(e.target.value)} />
-              <p className="text-xs text-muted-foreground">0 turns it off. Background refreshes do not count as activity.</p>
+              <p className="text-xs text-muted-foreground">0 (the default) keeps people signed in until they log out. Background refreshes do not count as activity.</p>
             </div>
             <div className="space-y-1">
               <Label htmlFor="max-sessions">Devices one person may use at once</Label>

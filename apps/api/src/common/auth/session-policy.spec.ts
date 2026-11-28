@@ -2,11 +2,11 @@ import { inactiveMs, parseIdleMs, sessionPolicyFrom } from './session-policy';
 
 describe('session policy', () => {
   it('defaults to a 12-hour idle timeout and no session limit', () => {
-    expect(sessionPolicyFrom([])).toEqual({ idleTimeoutHours: 12, maxSessionsPerUser: 0 });
+    expect(sessionPolicyFrom([])).toEqual({ idleTimeoutHours: 0, maxSessionsPerUser: 0 });
   });
   it('reads stored values and ignores invalid ones', () => {
     expect(sessionPolicyFrom([{ key: 'security.idleTimeoutHours', value: '0' }, { key: 'security.maxSessionsPerUser', value: '3' }])).toEqual({ idleTimeoutHours: 0, maxSessionsPerUser: 3 });
-    expect(sessionPolicyFrom([{ key: 'security.idleTimeoutHours', value: 'abc' }, { key: 'security.maxSessionsPerUser', value: '99' }])).toEqual({ idleTimeoutHours: 12, maxSessionsPerUser: 0 });
+    expect(sessionPolicyFrom([{ key: 'security.idleTimeoutHours', value: 'abc' }, { key: 'security.maxSessionsPerUser', value: '99' }])).toEqual({ idleTimeoutHours: 0, maxSessionsPerUser: 0 });
   });
   it('counts inactivity from the later of the last refresh and what the browser reports', () => {
     const now = Date.parse('2026-11-17T12:00:00Z');

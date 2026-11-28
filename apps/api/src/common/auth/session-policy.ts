@@ -1,13 +1,14 @@
 /**
  * Per-company session rules (B1.2), kept as company settings:
  * - idle timeout: a refresh is refused once the user has done nothing for this
- *   many hours (0 turns it off). Default 12.
+ *   many hours (0 turns it off). Default 0: people stay signed in until they log out,
+ *   unless a company admin sets a limit.
  * - session limit: how many devices one person may be signed in on at once; the
  *   oldest are signed out when a new one starts (0 = no limit). Default 0.
  */
 export const IDLE_TIMEOUT_KEY = 'security.idleTimeoutHours';
 export const MAX_SESSIONS_KEY = 'security.maxSessionsPerUser';
-export const DEFAULT_IDLE_TIMEOUT_HOURS = 12;
+export const DEFAULT_IDLE_TIMEOUT_HOURS = 0;
 export const MAX_IDLE_TIMEOUT_HOURS = 720;
 export const MAX_SESSIONS_LIMIT = 20;
 
