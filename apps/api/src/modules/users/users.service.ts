@@ -438,7 +438,9 @@ export class UsersService {
       if (!companyId) {
         throw new BadRequestException('Invitation is not linked to a company');
       }
-      await this.mail.sendTenantMail(companyId, {
+      // A new workspace can invite before it connects a sender: the invitation then goes from
+      // the platform's no-reply address, and a reply reaches the person who invited.
+      await this.mail.sendTenantMailOrPlatform(companyId, {
         to: email,
         subject: prepared.subject,
         text: prepared.text,
@@ -446,6 +448,7 @@ export class UsersService {
         cc: prepared.cc,
         bcc: prepared.bcc,
         fromName: companyName,
+        platformReplyTo: inviter?.email,
       });
     } catch (err) {
       throw new ServiceUnavailableException(

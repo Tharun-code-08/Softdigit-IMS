@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma, MembershipStatus, RoleName } from '@prisma/client';
 import { mergeTemplateContent, type TemplateContext } from '../../common/mail/email-template.renderer';
 import { MailService } from '../../common/mail/mail.service';
+import { DEFAULT_PLATFORM_FROM } from '../../common/mail/platform-sender';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -170,7 +171,7 @@ export class EmailNotificationsService {
     const bcc = this.config.get<string>('MAIL_BCC') ?? process.env.MAIL_BCC ?? '';
     return {
       configured: this.mail.isConfigured(),
-      from: from || 'office@softdigitconsulting.com',
+      from: from || DEFAULT_PLATFORM_FROM,
       replyTo,
       bcc,
       domainAuthenticated: null as boolean | null,
