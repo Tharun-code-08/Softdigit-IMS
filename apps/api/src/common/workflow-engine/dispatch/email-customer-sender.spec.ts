@@ -13,6 +13,7 @@ const request = (over: Partial<CustomerSendRequest> = {}): CustomerSendRequest =
 });
 
 const resolvedSender = {
+  mode: 'tenant_smtp',
   senderId: 's1',
   fromEmail: 'billing@tenant.test',
   fromName: 'Tenant Billing',
@@ -20,9 +21,9 @@ const resolvedSender = {
   smtp: { host: 'smtp.tenant.test', port: 587, secure: false, user: 'u', password: 'p' },
 };
 
-function makeSender(opts: { resolve?: jest.Mock; sendViaSmtp?: jest.Mock } = {}) {
+function makeSender(opts: { resolve?: jest.Mock; sendWithSender?: jest.Mock } = {}) {
   const senders = { resolveTenantSender: opts.resolve ?? jest.fn().mockResolvedValue(resolvedSender) };
-  const mail = { sendViaSmtp: opts.sendViaSmtp ?? jest.fn().mockResolvedValue({ messageId: '<abc@tenant>' }) };
+  const mail = { sendWithSender: opts.sendWithSender ?? jest.fn().mockResolvedValue({ messageId: '<abc@tenant>' }) };
   return { sender: new EmailCustomerSender(senders as never, mail as never), senders, mail };
 }
 
@@ -31,7 +32,7 @@ describe('EmailCustomerSender', () => {
     const { sender, mail } = makeSender();
     const res = await sender.send(request({ channel: 'WHATSAPP' }));
     expect(res.sent).toBe(false);
-    expect(mail.sendViaSmtp).not.toHaveBeenCalled();
+    expect(mail.sendWithSender).not.toHaveBeenCalled();
   });
 
   it('does not send when the customer has no email address', async () => {
@@ -47,25 +48,25 @@ describe('EmailCustomerSender', () => {
     const res = await sender.send(request());
     expect(res.sent).toBe(false);
     expect(res.detail).toMatch(/Configure and verify/);
-    expect(mail.sendViaSmtp).not.toHaveBeenCalled();
+    expect(mail.sendWithSender).not.toHaveBeenCalled();
   });
 
-  it('sends via the tenant SMTP sender and returns the message id', async () => {
-    const sendViaSmtp = jest.fn().mockResolvedValue({ messageId: '<xyz@tenant>' });
-    const { sender } = makeSender({ sendViaSmtp });
+  it("sends from the tenant's sender and returns the message id", async () => {
+    const sendWithSender = jest.fn().mockResolvedValue({ messageId: '<xyz@tenant>' });
+    const { sender } = makeSender({ sendWithSender });
     const res = await sender.send(request({ tone: 'final' }));
     expect(res.sent).toBe(true);
     expect(res.providerMessageId).toBe('<xyz@tenant>');
-    const arg = sendViaSmtp.mock.calls[0][1];
+    const [from, arg] = sendWithSender.mock.calls[0];
     expect(arg.to).toBe('buyer@acme.test');
-    expect(arg.fromEmail).toBe('billing@tenant.test');
+    expect(from.fromEmail).toBe('billing@tenant.test');
     expect(arg.subject).toMatch(/INV-7/);
     expect(arg.subject).toMatch(/Final payment notice/);
   });
 
   it('degrades to not-sent (never throws) on an SMTP error', async () => {
-    const sendViaSmtp = jest.fn().mockRejectedValue(new Error('535 auth failed'));
-    const { sender } = makeSender({ sendViaSmtp });
+    const sendWithSender = jest.fn().mockRejectedValue(new Error('535 auth failed'));
+    const { sender } = makeSender({ sendWithSender });
     const res = await sender.send(request());
     expect(res.sent).toBe(false);
     expect(res.detail).toMatch(/email send failed/);

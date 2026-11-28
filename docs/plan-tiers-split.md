@@ -16,6 +16,7 @@ Prices stay as they are: Trial free for 7 days, Pro ₹399/month (₹349 yearly)
 | Integration connections | 0 | 1 | 3 | Config (`maxIntegrations`) |
 | Bank accounts | 1 | No cap | No cap | trial cap (section 7) |
 | Custom fields per module | 5 | 20 | 100 | `CUSTOM_FIELDS_PER_MODULE`; fields over the cap after a downgrade stay |
+| Softdigit address (send quotes and invoices from `name@mail.softdigitconsulting.com`), emails a day | No | 200 **(set)** | 500 **(set)** | `workspace_mail` and `WORKSPACE_MAIL_DAILY_CAP`; after a downgrade the address stops sending and the workspace's own mail server is used |
 
 Plus is capped on everything; no plan is unlimited **(set)**.
 

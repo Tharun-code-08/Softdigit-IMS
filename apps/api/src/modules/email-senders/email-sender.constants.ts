@@ -48,16 +48,25 @@ export const ZOHO_SMTP_PRESET: Omit<SenderSmtpConfig, 'user' | 'password'> = {
   secure: false,
 };
 
-export type ResolvedTenantSender = {
+type ResolvedSenderBase = {
   senderId: string;
   fromEmail: string;
   fromName: string;
   replyTo: string;
-  mode: 'tenant_smtp';
   senderEmail: string;
   displayName: string;
-  smtp: SenderSmtpConfig;
 };
+
+/** The workspace's own mail server. */
+export type ResolvedSmtpSender = ResolvedSenderBase & { mode: 'tenant_smtp'; smtp: SenderSmtpConfig };
+
+/**
+ * The workspace's address on the platform's mail domain, sent through the platform's mail
+ * provider and counted against the workspace's daily cap (recipients a day).
+ */
+export type ResolvedWorkspaceAddressSender = ResolvedSenderBase & { mode: 'workspace_address'; companyId: string; dailyCap: number };
+
+export type ResolvedTenantSender = ResolvedSmtpSender | ResolvedWorkspaceAddressSender;
 
 export function parseEmailDomain(email: string): string {
   const at = email.lastIndexOf('@');

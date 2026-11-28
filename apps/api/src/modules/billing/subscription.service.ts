@@ -14,6 +14,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import {
   isDowngrade,
   planAllowsFeature,
+  isSubscriptionEntitled,
   planNeededFor,
   PLAN_LIMITS,
   subscriptionEndDate,
@@ -124,10 +125,7 @@ export class SubscriptionService {
 
     const limitsKey = company.subscriptionPlan === SubscriptionPlan.PLUS ? 'PLUS' : company.subscriptionPlan === SubscriptionPlan.PRO ? 'PRO' : 'TRIAL';
     const limits = PLAN_LIMITS[limitsKey];
-    const graceDays = Number(process.env.SUBSCRIPTION_GRACE_DAYS ?? 3);
-    const graceMs = (Number.isFinite(graceDays) && graceDays >= 0 ? graceDays : 3) * 86400000;
-    const entitled = company.subscriptionStatus === SubscriptionStatus.ACTIVE && !isTrialExpired &&
-      (isTrial || !company.subscriptionEndsAt || company.subscriptionEndsAt.getTime() + graceMs >= now);
+    const entitled = isSubscriptionEntitled(company, now);
     const allows = (feature: Parameters<typeof planAllowsFeature>[1]) => entitled && planAllowsFeature(company.subscriptionPlan, feature);
 
     return {

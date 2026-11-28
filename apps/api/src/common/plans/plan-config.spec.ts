@@ -1,11 +1,11 @@
-import { SubscriptionPlan } from '@prisma/client';
-import { CUSTOM_FIELDS_PER_MODULE, IMPORT_LIMITS, PLAN_LIMITS, TRIAL_DOCUMENT_CAPS, planAllowsFeature, planNeededFor, type PlanFeature } from './plan-config';
+import { SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { CUSTOM_FIELDS_PER_MODULE, IMPORT_LIMITS, PLAN_LIMITS, TRIAL_DOCUMENT_CAPS, WORKSPACE_MAIL_DAILY_CAP, isSubscriptionEntitled, planAllowsFeature, planNeededFor, type PlanFeature } from './plan-config';
 
 const ALL_FEATURES: PlanFeature[] = [
   'reports', 'purchase_orders', 'integrations', 'api', 'vendor_portal', 'audit_rbac', 'rfqs', 'contracts',
   'sales_orders', 'sales_quotations', 'invoices', 'payments', 'supplier_portal', 'backups', 'accounting',
   'pricing', 'customer_groups', 'serials', 'dispatch', 'eway_bills', 'pos', 'accounting_standard', 'accounting_advanced',
-  'enterprise_reports', 'customization', 'backup_automation', 'report_export',
+  'enterprise_reports', 'customization', 'backup_automation', 'report_export', 'workspace_mail',
 ];
 const allowed = (plan: SubscriptionPlan) => ALL_FEATURES.filter((feature) => planAllowsFeature(plan, feature)).sort();
 
@@ -29,7 +29,7 @@ describe('planAllowsFeature', () => {
     expect(allowed(SubscriptionPlan.TRIAL)).toEqual(
       ['accounting', 'invoices', 'payments', 'purchase_orders', 'reports', 'rfqs', 'sales_orders', 'sales_quotations'],
     );
-    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac', 'pos', 'eway_bills', 'pricing', 'customer_groups', 'serials', 'dispatch', 'accounting_standard', 'accounting_advanced', 'enterprise_reports', 'customization', 'backup_automation', 'report_export'] as const) {
+    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac', 'pos', 'eway_bills', 'pricing', 'customer_groups', 'serials', 'dispatch', 'accounting_standard', 'accounting_advanced', 'enterprise_reports', 'customization', 'backup_automation', 'report_export', 'workspace_mail'] as const) {
       expect(planAllowsFeature(SubscriptionPlan.TRIAL, feature)).toBe(false);
     }
   });
@@ -102,5 +102,37 @@ describe('TRIAL_DOCUMENT_CAPS', () => {
 describe('CUSTOM_FIELDS_PER_MODULE', () => {
   it('grows with the plan, up to the platform cap on Plus', () => {
     expect(CUSTOM_FIELDS_PER_MODULE).toEqual({ TRIAL: 5, PRO: 20, PLUS: 100 });
+  });
+});
+
+describe('workspace_mail', () => {
+  it('starts at Pro, with a daily cap of 200 on Pro and 500 on Plus', () => {
+    expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'workspace_mail')).toBe(false);
+    expect(planAllowsFeature(SubscriptionPlan.PRO, 'workspace_mail')).toBe(true);
+    expect(planAllowsFeature(SubscriptionPlan.PLUS, 'workspace_mail')).toBe(true);
+    expect(planNeededFor('workspace_mail')).toBe('a paid plan');
+    expect(WORKSPACE_MAIL_DAILY_CAP).toEqual({ TRIAL: 0, PRO: 200, PLUS: 500 });
+  });
+});
+
+describe('isSubscriptionEntitled', () => {
+  const now = Date.parse('2027-02-04T00:00:00Z');
+  const day = 86_400_000;
+  const paid = { subscriptionPlan: SubscriptionPlan.PRO, subscriptionStatus: SubscriptionStatus.ACTIVE, trialEndsAt: null, subscriptionEndsAt: new Date(now + 10 * day) };
+  const trial = { subscriptionPlan: SubscriptionPlan.TRIAL, subscriptionStatus: SubscriptionStatus.ACTIVE, trialEndsAt: new Date(now + day), subscriptionEndsAt: null };
+
+  it('holds for an active paid period and through the grace days after it ends', () => {
+    expect(isSubscriptionEntitled(paid, now)).toBe(true);
+    expect(isSubscriptionEntitled({ ...paid, subscriptionEndsAt: new Date(now - 2 * day) }, now)).toBe(true);
+    expect(isSubscriptionEntitled({ ...paid, subscriptionEndsAt: new Date(now - 4 * day) }, now)).toBe(false);
+    expect(isSubscriptionEntitled({ ...paid, subscriptionEndsAt: null }, now)).toBe(true);
+  });
+
+  it('ends with the trial, and with a suspended or expired subscription', () => {
+    expect(isSubscriptionEntitled(trial, now)).toBe(true);
+    expect(isSubscriptionEntitled({ ...trial, trialEndsAt: new Date(now - day) }, now)).toBe(false);
+    expect(isSubscriptionEntitled({ ...trial, subscriptionStatus: SubscriptionStatus.EXPIRED }, now)).toBe(false);
+    expect(isSubscriptionEntitled({ ...paid, subscriptionStatus: SubscriptionStatus.SUSPENDED }, now)).toBe(false);
+    expect(isSubscriptionEntitled({ ...paid, subscriptionStatus: SubscriptionStatus.EXPIRED }, now)).toBe(false);
   });
 });

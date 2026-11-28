@@ -1,4 +1,5 @@
 import { EmailSenderStatus, EmailSenderType } from '@prisma/client';
+import { encryptSecret, getSmtpCredentialsKey } from '../../common/crypto/secret-cipher';
 import { EmailSenderService } from './email-sender.service';
 import { isPublicEmailDomain, parseEmailDomain } from './email-sender.constants';
 
@@ -60,7 +61,7 @@ describe('EmailSenderService.resolveTenantSender', () => {
     expect(resolved.mode).toBe('tenant_smtp');
     expect(resolved.fromEmail).toBe('user@gmail.com');
     expect(resolved.replyTo).toBe('user@gmail.com');
-    expect(resolved.smtp.host).toBe('smtp.gmail.com');
+    expect(resolved.mode === 'tenant_smtp' && resolved.smtp.host).toBe('smtp.gmail.com');
   });
 });
 
@@ -94,5 +95,52 @@ describe('EmailSenderService.reencryptLegacySmtpPasswords', () => {
     const call = prisma.emailSenderIdentity.updateMany.mock.calls[0][0];
     expect(call.where).toEqual({ id: 'a', smtpPasswordEnc: legacy });
     expect(cipher.decryptSecret(call.data.smtpPasswordEnc, 'dedicated-key')).toBe('pw');
+  });
+});
+
+describe('EmailSenderService.resolveTenantSender with a Softdigit address', () => {
+  const workspaceSender = { mode: 'workspace_address', senderId: 'addr-1', companyId: 'company-1', fromEmail: 'ramraj@mail.softdigitconsulting.com', dailyCap: 200 };
+  const smtpRow = {
+    id: 's1', email: 'sales@ramraj.test', displayName: 'Ramraj', senderType: EmailSenderType.CUSTOM_DOMAIN, status: EmailSenderStatus.VERIFIED,
+    isPrimary: true, smtpHost: 'smtp.ramraj.test', smtpPort: 587, smtpSecure: false, smtpUser: 'sales@ramraj.test', smtpLastVerifiedAt: new Date(),
+  };
+  const build = (lookup: unknown, ownSender: unknown) => {
+    const prisma = { emailSenderIdentity: { findFirst: jest.fn().mockResolvedValue(ownSender) } } as any;
+    const workspaceMail = { resolveSender: jest.fn().mockResolvedValue(lookup), reserve: jest.fn(), release: jest.fn() } as any;
+    return { service: new EmailSenderService(prisma, {} as any, { get: () => undefined } as any, workspaceMail), prisma, workspaceMail };
+  };
+  const ownSender = () => {
+    process.env.SMTP_CREDENTIALS_KEY = 'test-key-for-unit-tests-only';
+    return { ...smtpRow, smtpPasswordEnc: encryptSecret('app-password', getSmtpCredentialsKey()) };
+  };
+
+  it('sends from the Softdigit address when one is switched on, without looking at the own mail server', async () => {
+    const { service, prisma } = build({ sender: workspaceSender }, ownSender());
+    await expect(service.resolveTenantSender('company-1')).resolves.toBe(workspaceSender);
+    expect(prisma.emailSenderIdentity.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('uses the own mail server when there is no Softdigit address', async () => {
+    const { service } = build(null, ownSender());
+    await expect(service.resolveTenantSender('company-1')).resolves.toMatchObject({ mode: 'tenant_smtp', fromEmail: 'sales@ramraj.test' });
+  });
+
+  it('falls back to the own mail server when the Softdigit address may not send', async () => {
+    const { service } = build({ blocked: 'Sending from your Softdigit address is paused.' }, ownSender());
+    await expect(service.resolveTenantSender('company-1')).resolves.toMatchObject({ mode: 'tenant_smtp' });
+  });
+
+  it('says why the Softdigit address cannot send when there is no own mail server either', async () => {
+    const { service } = build({ blocked: 'Sending from your Softdigit address is paused.' }, null);
+    await expect(service.resolveTenantSender('company-1')).rejects.toThrow('Sending from your Softdigit address is paused.');
+    await expect(service.resolveWorkspaceSender('company-1')).rejects.toThrow(/paused/);
+  });
+
+  it('passes the daily cap on to the workspace mail service', async () => {
+    const { service, workspaceMail } = build({ sender: workspaceSender }, null);
+    await service.reserveWorkspaceMail(workspaceSender as any, 3);
+    await service.releaseWorkspaceMail(workspaceSender as any, 3);
+    expect(workspaceMail.reserve).toHaveBeenCalledWith(workspaceSender, 3);
+    expect(workspaceMail.release).toHaveBeenCalledWith(workspaceSender, 3);
   });
 });

@@ -10,13 +10,13 @@ jest.mock('../../common/utils/public-host', () => ({ assertPublicSmtpTarget: jes
 const user = { id: 'u1', email: 'owner@acme.in', companyId: 'co-1' } as RequestUser;
 const smtp = { host: 'smtp.acme.in', port: 587, secure: false, user: 'x', password: 'y' };
 
-function setup(overrides: { sendViaSmtp?: jest.Mock; resolve?: jest.Mock } = {}) {
+function setup(overrides: { sendWithSender?: jest.Mock; resolve?: jest.Mock } = {}) {
   const prisma = {
     documentEmailOutbox: { findMany: jest.fn().mockResolvedValue([{ id: 'd1' }]), count: jest.fn().mockResolvedValue(2) },
     emailDeliveryLog: { findMany: jest.fn().mockResolvedValue([{ id: 'n1' }]), create: jest.fn() },
   };
-  const senders = { resolveTenantSender: overrides.resolve ?? jest.fn().mockResolvedValue({ fromEmail: 'billing@acme.in', fromName: 'Acme', smtp }) };
-  const mail = { sendViaSmtp: overrides.sendViaSmtp ?? jest.fn().mockResolvedValue(undefined) };
+  const senders = { resolveTenantSender: overrides.resolve ?? jest.fn().mockResolvedValue({ mode: 'tenant_smtp', fromEmail: 'billing@acme.in', fromName: 'Acme', smtp }) };
+  const mail = { sendWithSender: overrides.sendWithSender ?? jest.fn().mockResolvedValue(undefined) };
   return { svc: new EmailLogService(prisma as never, senders as never, mail as never), prisma, mail };
 }
 
@@ -34,12 +34,12 @@ describe('EmailLogService', () => {
     const { svc, prisma, mail } = setup();
     const result = await svc.sendTest(user);
     expect(result).toMatchObject({ ok: true, to: 'owner@acme.in', from: 'billing@acme.in' });
-    expect(mail.sendViaSmtp).toHaveBeenCalledWith(smtp, expect.objectContaining({ to: 'owner@acme.in', fromEmail: 'billing@acme.in' }));
+    expect(mail.sendWithSender).toHaveBeenCalledWith(expect.objectContaining({ fromEmail: 'billing@acme.in', smtp }), expect.objectContaining({ to: 'owner@acme.in' }));
     expect(prisma.emailDeliveryLog.create.mock.calls[0][0].data).toMatchObject({ companyId: 'co-1', templateId: 'email-test', recipient: 'owner@acme.in' });
   });
 
   it('explains a failure and logs nothing', async () => {
-    const { svc, prisma } = setup({ sendViaSmtp: jest.fn().mockRejectedValue(new Error('535 auth failed')) });
+    const { svc, prisma } = setup({ sendWithSender: jest.fn().mockRejectedValue(new Error('535 auth failed')) });
     await expect(svc.sendTest(user)).rejects.toThrow('535 auth failed');
     expect(prisma.emailDeliveryLog.create).not.toHaveBeenCalled();
   });

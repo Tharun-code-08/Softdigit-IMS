@@ -198,7 +198,7 @@ export function SenderEmailPreferencesPanel() {
   const resendVerification = async (sender: EmailSenderRow) => {
     try {
       await sendVerification.mutateAsync(sender.id);
-      toast.success('Verification email sent from office@softdigitconsulting.com');
+      toast.success(`Verification email sent from ${data.platform.from}`);
       setOtpSender(sender);
       setOtpCode('');
       setOtpOpen(true);
