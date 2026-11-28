@@ -12,7 +12,7 @@ import { spacing } from '@/theme';
  * `purpose` login asks before creating an account; signup (the Create account screen) creates
  * one straight away. Problems are handed to `onError` in plain words.
  */
-export function GoogleButton({ purpose, onError }: { purpose: 'login' | 'signup'; onError: (message: string | null) => void }) {
+export function GoogleButton({ purpose, inviteToken, onError }: { purpose: 'login' | 'signup' | 'invite'; inviteToken?: string; onError: (message: string | null) => void }) {
   const [busy, setBusy] = useState(false);
 
   async function onPress() {
@@ -20,7 +20,7 @@ export function GoogleButton({ purpose, onError }: { purpose: 'login' | 'signup'
     onError(null);
     setBusy(true);
     try {
-      const outcome = await openGoogle(purpose);
+      const outcome = await openGoogle(purpose, inviteToken);
       if (outcome === 'cancelled') onError(googleErrorMessage('cancelled'));
     } catch (err) {
       onError(getApiErrorMessage(err, 'Google sign-in could not start. Check your connection and try again.'));

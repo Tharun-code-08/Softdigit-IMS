@@ -20,7 +20,7 @@ type ErrorBody = {
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value : undefined);
 
-export const NO_WORKSPACE_MESSAGE = 'You are not part of any workspace now. Ask your administrator to invite you again.';
+export const NO_WORKSPACE_MESSAGE = 'You are not part of any workspace now. Ask your administrator to invite you again. Have an invitation? Open it from your email on this phone.';
 export const READ_ONLY_MESSAGE = 'Your plan has ended. You can still look at everything; renew on the website to add or change things.';
 
 /** The access state behind an HTTP error, or null when it is not an account-level refusal. */

@@ -14,6 +14,7 @@ import { deviceTokenHeaders, setDeviceToken } from '@/lib/auth/device-token';
 import { extractCodeSent, extractDeviceToken, extractEmailStep, type CodeSent, type EmailStep } from '@/lib/auth/phone-sign-in-rules';
 import { unwrapData } from '@/lib/envelope';
 import { extractGoogleStep, type GoogleStep } from '@/lib/auth/google-rules';
+import { setPhoneWorkspace, useWorkspaceChoice } from '@/lib/auth/workspace-choice';
 
 export type { MfaChallenge } from '@/lib/mfa';
 
@@ -75,9 +76,14 @@ async function runBootstrap(): Promise<void> {
 export type LoginResult = { status: 'signed-in' } | { status: 'mfa-required'; challenge: MfaChallenge };
 export type PhoneSignInResult = LoginResult | { status: 'email-code'; step: EmailStep };
 
-async function storeSignedInSession(payload: unknown): Promise<void> {
+/**
+ * `fresh`: a new sign-in (the phone then settles which workspace to open, P7); false when the
+ * session only moved to another workspace (switching, joining by invitation).
+ */
+async function storeSignedInSession(payload: unknown, options: { fresh?: boolean } = {}): Promise<void> {
   const auth = extractMobileAuthPayload(payload);
   if (!auth) throw new Error('Unexpected login response');
+  useWorkspaceChoice.getState().setPending(options.fresh !== false);
   // The person just proved who they are: unlock before the session appears, so the lock
   // screen never flashes up (and asks for a fingerprint) on a fresh sign-in.
   useLockStore.getState().unlock();
@@ -127,8 +133,8 @@ export async function getSignInOptions(): Promise<{ phone: boolean; google: bool
  */
 export type GoogleResult = LoginResult | { status: 'step'; step: GoogleStep };
 
-export async function googleStart(purpose: 'login' | 'signup', codeChallenge: string, returnUrl: string): Promise<{ beginUrl: string }> {
-  const res = await api.post('/auth/mobile/google/start', { purpose, codeChallenge, returnUrl });
+export async function googleStart(purpose: 'login' | 'signup' | 'invite', codeChallenge: string, returnUrl: string, inviteToken?: string): Promise<{ beginUrl: string }> {
+  const res = await api.post('/auth/mobile/google/start', { purpose, codeChallenge, returnUrl, ...(inviteToken ? { inviteToken } : {}) });
   const data = unwrapData<{ beginUrl?: string }>(res.data);
   if (!data?.beginUrl) throw new Error('Unexpected response');
   return { beginUrl: data.beginUrl };
@@ -248,7 +254,45 @@ export async function switchWorkspace(companyId: string): Promise<void> {
   }
   const res = await api.post('/auth/mobile/workspaces/switch', { companyId, refreshToken });
   await clearQueryCache();
+  await storeSignedInSession(res.data, { fresh: false });
+  // The next sign-in on this phone opens this one (P7).
+  await setPhoneWorkspace(user.id, companyId);
+}
+
+/**
+ * Invitations in the phone app (mobile roadmap A9/P8). The preview is the website's; a new
+ * person accepts with a password (or Google); a signed-in person with the invited email joins.
+ */
+export type InvitePreview = {
+  accountExists: boolean;
+  email: string;
+  name: string | null;
+  roleName: string;
+  shopName: string | null;
+  companyName: string | null;
+  inviterName: string | null;
+  expiresAt: string;
+};
+
+export async function getInvitePreview(token: string): Promise<InvitePreview> {
+  const res = await api.get('/auth/invite', { params: { token } });
+  const data = unwrapData<InvitePreview>(res.data);
+  if (!data?.email) throw new Error('Unexpected response');
+  return data;
+}
+
+export async function acceptInvite(token: string, name: string, password: string): Promise<void> {
+  const res = await api.post('/auth/mobile/invite/accept', { token, name, password }, { headers: await deviceTokenHeaders() });
   await storeSignedInSession(res.data);
+}
+
+export async function joinInvite(token: string): Promise<void> {
+  const { user, refreshToken } = useAuthStore.getState();
+  if (!user || !refreshToken) throw new Error('Sign in again to join.');
+  const res = await api.post('/auth/mobile/invite/join', { token, refreshToken });
+  await clearQueryCache();
+  await storeSignedInSession(res.data, { fresh: false });
+  await setPhoneWorkspace(user.id, useAuthStore.getState().user?.companyId);
 }
 
 export async function logoutSession(): Promise<void> {
