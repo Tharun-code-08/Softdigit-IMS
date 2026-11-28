@@ -61,6 +61,17 @@ export const envValidationSchema = Joi.object({
    */
   SES_CONFIGURATION_SET: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{1,64}$/).empty('').optional(),
   SES_EVENTS_TOPIC_ARN: Joi.string().trim().pattern(/^arn:aws[a-z-]*:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]{1,256}$/).empty('').optional(),
+  /**
+   * Receiving mail at workspace addresses. Amazon SES saves each message to MAIL_INBOUND_BUCKET
+   * and announces it on SES_INBOUND_TOPIC_ARN; the webhook (/webhooks/ses/inbound) accepts
+   * messages from that topic alone. The key pair may only read that bucket. Unset: nothing is
+   * received and replies keep going to the owner's own inbox.
+   */
+  SES_INBOUND_TOPIC_ARN: Joi.string().trim().pattern(/^arn:aws[a-z-]*:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]{1,256}$/).empty('').optional(),
+  MAIL_INBOUND_BUCKET: Joi.string().trim().pattern(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/).empty('').optional(),
+  MAIL_INBOUND_REGION: Joi.string().trim().pattern(/^[a-z]{2}-[a-z]+-\d$/).empty('').optional(),
+  MAIL_INBOUND_ACCESS_KEY_ID: Joi.string().trim().empty('').optional(),
+  MAIL_INBOUND_SECRET_ACCESS_KEY: Joi.string().trim().empty('').optional(),
   /** Optional BCC copy (e.g. office@…) for outbound quotation emails. */
   MAIL_BCC: Joi.string().email().optional(),
   ADMIN_NOTIFICATION_EMAIL: Joi.string().email().optional(),

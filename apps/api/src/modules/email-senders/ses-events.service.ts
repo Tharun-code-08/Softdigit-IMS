@@ -1,20 +1,11 @@
-import { ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { DocumentEmailStatus, PlatformNotificationCategory, PlatformNotificationSeverity } from '@prisma/client';
-import type Redis from 'ioredis';
-import { REDIS_CLIENT } from '../../common/cache/redis.provider';
-import {
-  fetchSnsCertificate,
-  isSnsUrl,
-  parseSnsMessage,
-  verifySnsSignature,
-  type FetchCertificate,
-  type SnsMessage,
-} from '../../common/mail/sns-message';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformNotificationService } from '../platform-notifications/platform-notification.service';
+import { SnsGateService } from './sns-gate.service';
 import { WorkspaceMailService, workspaceMailDay } from './workspace-mail.service';
 
 /** The parts of an Amazon SES event this service reads. */
@@ -31,8 +22,6 @@ type SesEvent = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The provider did not try the address because it bounced or complained before: no new evidence about the sender. */
 const SUPPRESSED = new Set(['OnAccountSuppressionList', 'OnTenantSuppressionList', 'Suppressed']);
-const DEDUPE_SECONDS = 7 * 86_400;
-
 export type SesEventOutcome = { ok: true; handled: string };
 
 /**
@@ -47,20 +36,13 @@ export type SesEventOutcome = { ok: true; handled: string };
 @Injectable()
 export class SesEventsService {
   private readonly logger = new Logger(SesEventsService.name);
-  /** Replaced in tests; in production the certificate comes from Amazon over https. */
-  fetchCertificate: FetchCertificate = fetchSnsCertificate;
-  /** Replaced in tests; confirms a topic subscription by visiting Amazon's link. */
-  confirmSubscription: (url: string) => Promise<void> = async (url) => {
-    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) throw new Error(`subscription confirmation failed: ${response.status}`);
-  };
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly workspaceMail: WorkspaceMailService,
     private readonly moduleRef: ModuleRef,
-    @Optional() @Inject(REDIS_CLIENT) private readonly redis: Redis | null = null,
+    private readonly gate: SnsGateService,
   ) {}
 
   private topicArn(): string | null {
@@ -72,42 +54,17 @@ export class SesEventsService {
   async handle(raw: unknown): Promise<SesEventOutcome> {
     const topicArn = this.topicArn();
     if (!topicArn) throw new NotFoundException();
-    const message = parseSnsMessage(raw);
-    if (!message) throw new UnauthorizedException('Not an SNS message');
-    // The topic is checked before anything is fetched, so a stranger cannot make us do work.
-    if (message.TopicArn !== topicArn) throw new ForbiddenException('Unexpected topic');
-    if (!(await verifySnsSignature(message, this.fetchCertificate))) throw new UnauthorizedException('Invalid signature');
-
-    if (message.Type === 'SubscriptionConfirmation') {
-      if (!isSnsUrl(message.SubscribeURL)) throw new ForbiddenException('Unexpected confirmation link');
-      await this.confirmSubscription(message.SubscribeURL!);
-      this.logger.log(`Subscribed to ${topicArn}`);
-      return { ok: true, handled: 'subscription-confirmed' };
-    }
-    if (message.Type === 'UnsubscribeConfirmation') {
-      this.logger.warn(`Unsubscribed from ${topicArn}: delivery events will stop arriving`);
-      return { ok: true, handled: 'unsubscribed' };
-    }
-    if (!(await this.firstDelivery(message))) return { ok: true, handled: 'duplicate' };
+    const receipt = await this.gate.receive(raw, topicArn);
+    if (receipt.kind !== 'notification') return { ok: true, handled: receipt.kind };
 
     let event: SesEvent;
     try {
-      event = JSON.parse(message.Message) as SesEvent;
+      event = JSON.parse(receipt.message.Message) as SesEvent;
     } catch {
       return { ok: true, handled: 'ignored' };
     }
     const handled = await TenantContext.runWithSystemAccess(() => this.apply(event));
     return { ok: true, handled };
-  }
-
-  /** SNS delivers at least once: a message id is acted on once. Without Redis every delivery is processed. */
-  private async firstDelivery(message: SnsMessage): Promise<boolean> {
-    if (!this.redis) return true;
-    try {
-      return (await this.redis.set(`ses-event:${message.MessageId}`, '1', 'EX', DEDUPE_SECONDS, 'NX')) === 'OK';
-    } catch {
-      return true;
-    }
   }
 
   private async apply(event: SesEvent): Promise<string> {

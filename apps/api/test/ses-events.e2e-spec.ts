@@ -5,7 +5,7 @@ import type Redis from 'ioredis';
 import request = require('supertest');
 import { REDIS_CLIENT } from '../src/common/cache/redis.provider';
 import { snsStringToSign, type SnsMessage } from '../src/common/mail/sns-message';
-import { SesEventsService } from '../src/modules/email-senders/ses-events.service';
+import { SnsGateService } from '../src/modules/email-senders/sns-gate.service';
 import { WORKSPACE_MAIL_PAUSE, WorkspaceMailService } from '../src/modules/email-senders/workspace-mail.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -59,7 +59,7 @@ describe('Amazon SES delivery events (e2e)', () => {
     prisma = app.get(PrismaService);
     redis = app.get(REDIS_CLIENT);
     // Stand in for Amazon's certificate with the test key.
-    app.get(SesEventsService).fetchCertificate = async () => publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    app.get(SnsGateService).fetchCertificate = async () => publicKey.export({ type: 'spki', format: 'pem' }).toString();
     const tag = randomUUID().slice(0, 8).toUpperCase();
     const company = await prisma.company.create({
       data: { companyCode: `SE-${tag}`, companyName: `Events ${tag}`, subscriptionPlan: SubscriptionPlan.PLUS, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.YEARLY, subscriptionEndsAt: new Date(Date.now() + 30 * 864e5) },
@@ -73,7 +73,7 @@ describe('Amazon SES delivery events (e2e)', () => {
     delete process.env.SES_EVENTS_TOPIC_ARN;
     delete process.env.WORKSPACE_MAIL_DOMAIN;
     if (!app) return;
-    if (messageIds.length) await redis.del(...messageIds.map((id) => `ses-event:${id}`));
+    if (messageIds.length) await redis.del(...messageIds.map((id) => `sns-message:${id}`));
     await prisma.documentEmailOutbox.deleteMany({ where: { companyId: { in: created } } });
     await prisma.workspaceMailStats.deleteMany({ where: { companyId: { in: created } } });
     await prisma.workspaceMailAddress.deleteMany({ where: { companyId: { in: created } } });
