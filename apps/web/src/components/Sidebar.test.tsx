@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { MeConfig } from '@/api/me-config';
 import { MODULE_BY_SEGMENT_VALUES } from '@/lib/module-routes';
 import { useLauncherStore } from '@/lib/apps/launcher-store';
+import { useWalkthroughStore } from '@/lib/walkthrough';
 import { Sidebar } from './Sidebar';
 import { ApplicationLauncher } from './ApplicationLauncher';
 import { ModuleNavigation } from './ModuleNavigation';
@@ -123,13 +124,24 @@ describe('simple sidebar', () => {
     expect(navLabels()).toEqual(['Selling', 'People', 'More tools']);
   });
 
-  it('shows each entry as an icon with its name under it in the mini sidebar', () => {
+  it('shows the everyday entries as an icon with its name under it in the mini sidebar', () => {
     const { container } = renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
     expect(container.querySelector('aside')).toHaveAttribute('data-sidebar-mode', 'mini');
-    expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']);
-    expect(container.querySelectorAll('.simple-nav-link.mini .simple-mini-label')).toHaveLength(8);
+    // People, Reports and More tools only show once the sidebar is opened.
+    expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling']);
+    expect(container.querySelectorAll('.simple-nav-link.mini .simple-mini-label')).toHaveLength(5);
     expect(activeLabel()).toBe('Products');
     expect(screen.getByRole('link', { name: 'Help' })).toHaveClass('mini');
+  });
+
+  it('shows every entry in the mini sidebar while the tour runs', () => {
+    useWalkthroughStore.setState({ open: true });
+    try {
+      renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
+      expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']);
+    } finally {
+      useWalkthroughStore.setState({ open: false });
+    }
   });
 
   it('shows icon and name side by side in the full sidebar', () => {

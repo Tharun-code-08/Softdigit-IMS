@@ -12,6 +12,10 @@ import { preloadRoute } from '@/lib/route-preload';
 import { trackNavOpen } from '@/lib/nav-analytics';
 import { useMeConfig } from '@/hooks/use-me-config';
 import { activeSidebarItem, sidebarItems } from '@/lib/simple-navigation';
+import { useWalkthroughStore } from '@/lib/walkthrough';
+
+/** Entries left out of the mini sidebar. */
+const MINI_HIDDEN = new Set(['people', 'reports', 'more']);
 
 type SidebarProps = {
   /** Desktop: true shows the mini sidebar (icon with a short name under it), false the full one. */
@@ -41,7 +45,10 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
   const profileRef = useRef<HTMLDivElement>(null);
   const mini = collapsed && !isMobile;
   const hidden = isMobile && !mobileOpen;
-  const items = sidebarItems(user, meConfig);
+  // The mini sidebar keeps the everyday entries; People, Reports and More tools show when it is
+  // opened, and while the tour runs, since it points at each of them.
+  const tourOpen = useWalkthroughStore(s => s.open);
+  const items = sidebarItems(user, meConfig).filter(item => !mini || tourOpen || !MINI_HIDDEN.has(item.id));
   const activeItem = activeSidebarItem(location.pathname, location.search);
   const initials = (user?.name ?? 'User').split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase();
 
