@@ -1,0 +1,107 @@
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, type Href } from 'expo-router';
+import Constants from 'expo-constants';
+import { AppBar } from './AppBar';
+import { ListGroup } from './ListGroup';
+import { Button, IconCircle, ListRow, Screen } from './ui';
+import { confirmAlert } from './ConfirmSheet';
+import { switchApp, useLinkFilter, useOtherApps } from '@/hooks/use-apps';
+import { phoneApp, type PhoneAppId } from '@/lib/apps/manifest';
+import { useAuthStore } from '@/store/authStore';
+import { logoutSession } from '@/lib/session';
+import { humanizeCode } from '@/lib/format';
+import { colors, spacing, typography } from '@/theme';
+
+/**
+ * A More tab (mobile 2.1): account, the other app this person can open (approved choice 2), then
+ * every other area of this app grouped by purpose, from the phone's page list.
+ */
+export function AppMore({ app }: { app: PhoneAppId }) {
+  const user = useAuthStore((s) => s.user);
+  const visible = useLinkFilter();
+  const others = useOtherApps(app);
+  // Inventory's Transactions have their own tab; Accounting shows every section here.
+  const sections = phoneApp(app).sections.filter((s) => !(app === 'inventory' && s.id === 'transactions'));
+  const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase();
+
+  function signOut() {
+    confirmAlert('Sign out', 'Leave this session? Anything not yet sent stays saved on this device.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign out',
+        style: 'destructive',
+        onPress: () => {
+          void logoutSession().then(() => router.replace('/(auth)/sign-in' as Href));
+        },
+      },
+    ]);
+  }
+
+  return (
+    <Screen style={styles.screen}>
+      <AppBar title="More" app={app} />
+      <ScrollView contentContainerStyle={styles.content}>
+        <ListGroup>
+          <ListRow
+            left={
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{initial}</Text>
+              </View>
+            }
+            title={user?.name ?? 'Account'}
+            subtitle={[user?.role ? humanizeCode(user.role) : null, user?.shop?.shopName].filter(Boolean).join(' · ')}
+            onPress={() => router.push('/settings' as Href)}
+          />
+        </ListGroup>
+
+        {others.length > 0 ? (
+          <ListGroup title="Apps">
+            {others.map((id) => (
+              <ListRow
+                key={id}
+                left={<IconCircle name={phoneApp(id).icon} tone="primary" size={36} />}
+                title={`Open ${phoneApp(id).title}`}
+                onPress={() => switchApp(id)}
+              />
+            ))}
+          </ListGroup>
+        ) : null}
+
+        {sections.map((section) => {
+          const links = section.links.filter(visible);
+          if (links.length === 0) return null;
+          return (
+            <ListGroup key={section.id} title={section.title}>
+              {links.map((link) => (
+                <ListRow
+                  key={link.id}
+                  left={<IconCircle name={link.icon} tone="default" size={36} />}
+                  title={link.label}
+                  onPress={() => router.push(link.route)}
+                />
+              ))}
+            </ListGroup>
+          );
+        })}
+
+        <Button label="Sign out" variant="secondary" icon="log-out-outline" onPress={signOut} />
+        <Text style={styles.version}>{`Version ${Constants.expoConfig?.version ?? '0.0.1'}`}</Text>
+      </ScrollView>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { padding: 0 },
+  content: { padding: spacing.base, paddingBottom: spacing['2xl'] },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { color: colors.onPrimary, fontSize: typography.size.lg, fontWeight: '700' },
+  version: { textAlign: 'center', color: colors.muted, fontSize: typography.size.xs, marginTop: spacing.base },
+});

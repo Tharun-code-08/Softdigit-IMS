@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/store/authStore';
 import { useUnreadCount } from '@/hooks/use-notifications';
 import { IconButton } from '@/components/ui';
+import { AppSwitcher } from '@/components/AppSwitcher';
+import type { PhoneAppId } from '@/lib/apps/manifest';
 import { colors, spacing, typography } from '@/theme';
 
 /**
@@ -16,8 +18,11 @@ export function AppBar({
   title,
   subtitle,
   actions,
+  app = 'inventory',
 }: {
   title: string;
+  /** The app this screen belongs to: shown above the title as the app switcher (mobile 2.1). */
+  app?: PhoneAppId;
   /** Second line under the title: text, or a control such as a warehouse picker. */
   subtitle?: ReactNode;
   /** Extra actions before the bell, e.g. an icon button. */
@@ -31,6 +36,7 @@ export function AppBar({
   return (
     <View style={[styles.bar, { paddingTop: insets.top + spacing.sm }]}>
       <View style={styles.titleWrap}>
+        <AppSwitcher current={app} />
         <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
           {title}
         </Text>

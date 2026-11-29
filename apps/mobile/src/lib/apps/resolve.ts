@@ -1,0 +1,56 @@
+import { PHONE_APPS, type PhoneAppId, type PhoneLink } from './manifest';
+
+/** What the resolver needs from `/me/config` (absent until it has loaded once). */
+export type AppsConfig = {
+  modules?: Record<string, { usable: boolean } | undefined>;
+  apps?: Array<{ id: string; usable: boolean }>;
+} | null | undefined;
+
+export type LinkContext = {
+  config: AppsConfig;
+  can: (permission: string) => boolean;
+  features: Record<string, boolean>;
+};
+
+/**
+ * Whether a link shows (mobile 2.1): its module is usable (a module the server reports as not
+ * usable hides it; before the config has loaded the API still guards every page), its feature is
+ * on and the person holds its permission.
+ */
+export function linkVisible(link: PhoneLink, ctx: LinkContext): boolean {
+  const mod = link.module ? ctx.config?.modules?.[link.module] : undefined;
+  if (mod && !mod.usable) return false;
+  if (link.feature && !ctx.features[link.feature]) return false;
+  if (link.permission && !ctx.can(link.permission)) return false;
+  return true;
+}
+
+/**
+ * The phone apps this person can open, in order. The server decides (`/me/config` apps[]); before
+ * the config has loaded, Inventory only (the app every earlier version opened).
+ */
+export function usableApps(config: AppsConfig): PhoneAppId[] {
+  if (!config?.apps) return ['inventory'];
+  const usable = new Set(config.apps.filter((a) => a.usable).map((a) => a.id));
+  const apps = PHONE_APPS.map((a) => a.id).filter((id) => usable.has(id));
+  return apps.length ? apps : ['inventory'];
+}
+
+/**
+ * Approved choice 1: the app last used on this phone, when the person can still open it; the first
+ * time, Inventory when they can open it, else the first app they can.
+ */
+export function startApp(remembered: string | null | undefined, usable: PhoneAppId[]): PhoneAppId {
+  if (remembered && (usable as string[]).includes(remembered)) return remembered as PhoneAppId;
+  return usable.includes('inventory') ? 'inventory' : (usable[0] ?? 'inventory');
+}
+
+/** An app shell opened for someone who can't use it sends them to one they can. */
+export function redirectFrom(app: PhoneAppId, usable: PhoneAppId[]): PhoneAppId | null {
+  return usable.includes(app) ? null : startApp(null, usable);
+}
+
+/** The switcher shows only when there is somewhere to switch to. */
+export function otherApps(current: PhoneAppId, usable: PhoneAppId[]): PhoneAppId[] {
+  return usable.filter((a) => a !== current);
+}

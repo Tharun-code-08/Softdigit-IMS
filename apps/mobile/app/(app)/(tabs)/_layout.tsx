@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet } from 'react-native';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
+import { useAppShell } from '@/hooks/use-apps';
 import { colors } from '@/theme';
 
 /**
@@ -14,6 +15,8 @@ import { colors } from '@/theme';
 export default function TabsLayout() {
   const user = useAuthStore((s) => s.user);
   const showProducts = hasPermission(user, 'product:read');
+  // Mobile 2.1: remembered as this person's app; someone with Accounting only is sent there.
+  useAppShell('inventory');
 
   return (
     <Tabs
