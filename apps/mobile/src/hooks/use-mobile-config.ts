@@ -9,6 +9,8 @@ export type MobileConfig = {
   modules: Record<string, { usable: boolean; label: string; blockedBy?: string | null; requiredPlan?: string | null; config: Record<string, unknown> }>;
   /** The apps (Inventory, Accounting, …) this person can open; the phone shows Inventory and Accounting (2.1). */
   apps?: Array<{ id: string; title: string; usable: boolean }>;
+  /** The workspace's display settings; `currency` is its accounting currency. */
+  regional?: { currency?: string | null };
 };
 export const routeModule = (path: string): string | undefined => {
   const segment = path.split('/').filter((value) => value && !value.startsWith('('))[0];
