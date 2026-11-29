@@ -174,6 +174,8 @@ export class PasswordResetService {
     await TenantContext.runWithSystemAccess(() =>
       this.prisma.trustedAppDevice.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: passwordChangedAt } }),
     );
+    // Their step-up keys too (mobile A11): after a reset, each phone confirms with a code first.
+    await TenantContext.runWithSystemAccess(() => this.prisma.stepUpDevice.deleteMany({ where: { userId } }));
   }
 
   async requestReset(dto: RequestPasswordResetDto, ctx: LoginContext = {}) {

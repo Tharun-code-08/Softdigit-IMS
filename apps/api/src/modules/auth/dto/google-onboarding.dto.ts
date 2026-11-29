@@ -46,6 +46,10 @@ export class MobileGoogleStartDto {
   /** Where the browser tab returns the code: retailims://auth/google (Expo Go's address outside production). */
   @IsString() @Length(10, 300) returnUrl!: string;
 }
+/** Connect Google to the signed-in account from the phone app (mobile A11). */
+export class MobileGoogleLinkStartDto {
+  @IsString() @Length(10, 300) returnUrl!: string;
+}
 export class MobileGoogleExchangeDto {
   @IsString() @Length(43, 43) @Matches(BASE64URL) code!: string;
   /** The secret whose hash was sent to start. */

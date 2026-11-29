@@ -729,6 +729,25 @@ export class AuthService {
   }
 
   /**
+   * "Sign out everywhere else" from the phone app (mobile A11): every other session of the person,
+   * their other remembered phones and step-up keys, trusted two-step devices, and the other devices'
+   * notification registrations. This phone stays signed in.
+   */
+  async signOutEverywhereElse(userId: string, keepSessionId: string, keepDeviceId: string) {
+    const now = new Date();
+    const keep = await this.prisma.session.findFirst({ where: { id: keepSessionId, userId, revokedAt: null }, select: { id: true } });
+    if (!keep) throw new UnauthorizedException('Sign in again on this phone, then try again.');
+    const sessions = await this.prisma.session.updateMany({ where: { userId, revokedAt: null, id: { not: keepSessionId } }, data: { revokedAt: now } });
+    await TenantContext.runWithSystemAccess(async () => {
+      await this.prisma.trustedAppDevice.updateMany({ where: { userId, revokedAt: null, deviceId: { not: keepDeviceId } }, data: { revokedAt: now } });
+      await this.prisma.stepUpDevice.deleteMany({ where: { userId, deviceId: { not: keepDeviceId } } });
+      await this.prisma.trustedMfaDevice.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+      await this.prisma.deviceRegistration.deleteMany({ where: { userId, deviceId: { not: keepDeviceId } } });
+    });
+    return { signedOut: sessions.count };
+  }
+
+  /**
    * Revokes a member's sessions in the admin's own company: those working in it. Their
    * sessions in other companies they belong to are not this admin's to end.
    */

@@ -134,3 +134,40 @@ export function stepUpCodeHtml(c: StepUpCodeEmail): string {
       <p style="margin:0;color:#64748b;">If you did not ask for it, someone may have your phone: sign it out in Settings › Sessions on the website and change your password.</p>`,
   });
 }
+
+/** The account's mobile number changed, was removed, or moved to another account (mobile roadmap A11). */
+export type PhoneChangeEmail = { userName: string; kind: 'changed' | 'removed' | 'moved-away'; phoneMasked: string; deviceName: string; when: string };
+
+const phoneChangeLine = (c: PhoneChangeEmail) =>
+  c.kind === 'changed'
+    ? `Your mobile number was changed to ${c.phoneMasked} in the SoftdigitIMS app on ${c.deviceName} (${c.when}).`
+    : c.kind === 'removed'
+      ? `Your mobile number ${c.phoneMasked} was removed from your account in the SoftdigitIMS app on ${c.deviceName} (${c.when}). It can no longer be used to sign in.`
+      : `Your mobile number ${c.phoneMasked} was added to another SoftdigitIMS account, which proved it has the number (${c.when}). It is no longer on your account and cannot be used to sign in to it.`;
+
+export function phoneChangeSubject(c: PhoneChangeEmail): string {
+  return c.kind === 'moved-away' ? 'Your mobile number moved to another account - SoftdigitIMS' : 'Your mobile number changed - SoftdigitIMS';
+}
+
+export function phoneChangeText(c: PhoneChangeEmail): string {
+  return [
+    `Hello ${c.userName},`,
+    '',
+    phoneChangeLine(c),
+    '',
+    c.kind === 'moved-away' ? 'If this number is still yours, sign in with Google or your email and add it again.' : 'If this was you, there is nothing to do.',
+    'If not, change your password and sign out the other devices in Settings › Sessions on the website.',
+  ].join('\n');
+}
+
+export function phoneChangeHtml(c: PhoneChangeEmail): string {
+  return wrapBusinessEmailHtml({
+    title: c.kind === 'moved-away' ? 'Your number moved to another account' : 'Your mobile number changed',
+    subtitle: c.phoneMasked,
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Hello ${escapeHtml(c.userName)},</p>
+      <p style="margin:0 0 12px;">${escapeHtml(phoneChangeLine(c))}</p>
+      <p style="margin:0 0 12px;">${c.kind === 'moved-away' ? 'If this number is still yours, sign in with Google or your email and add it again.' : 'If this was you, there is nothing to do.'}</p>
+      <p style="margin:0;color:#64748b;">If not, change your password and sign out the other devices in Settings › Sessions on the website.</p>`,
+  });
+}

@@ -23,6 +23,7 @@ function makeService() {
     authChallenge: { updateMany: jest.fn() },
     trustedMfaDevice: { updateMany: jest.fn() },
     trustedAppDevice: { updateMany: jest.fn() },
+    stepUpDevice: { deleteMany: jest.fn() },
   } as any;
 
   const prisma = {
