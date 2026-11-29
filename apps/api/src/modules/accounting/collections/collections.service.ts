@@ -3,7 +3,7 @@ import { AuditAction, InvoiceStatus, Prisma } from '@prisma/client';
 import { MailService } from '../../../common/mail/mail.service';
 import { escapeHtml } from '../../../common/mail/escape-html';
 import { renderHtmlToPdfBuffer } from '../../../common/pdf/html-to-pdf.service';
-import { buildStatementPdfViewModel, renderStatementHtml, statementPdfFilename, type StatementForPdf } from '../../../common/pdf/builders/statement.builder';
+import { buildStatementPdfViewModel, buildSupplierStatementPdfViewModel, renderStatementHtml, statementPdfFilename, type StatementForPdf } from '../../../common/pdf/builders/statement.builder';
 import type { RequestUser } from '../../../common/types/request-user';
 import { invoiceOpenBalance } from '../../../common/utils/invoice-balance';
 import { assertShopScope } from '../../../common/utils/shop-scope';
@@ -39,6 +39,32 @@ export class CollectionsService {
     const period = await this.period(companyId, from, to);
     const { pdf } = await this.renderStatement(user, customerId, period);
     return pdf;
+  }
+
+  /**
+   * One supplier's statement PDF for a period (default: this month to date), mobile roadmap A13:
+   * every bill, payment, return and TDS deduction with a running balance of what is owed to them.
+   * Same template as a customer's; the supplier's statement data comes from the statements service.
+   */
+  async supplierStatementPdf(user: RequestUser, companyId: string, supplierId: string, from?: string, to?: string) {
+    const period = await this.period(companyId, from, to);
+    const supplier = await this.prisma.supplier.findFirst({
+      where: { id: supplierId, companyId },
+      select: { id: true, supplierCode: true, supplierName: true, contactPerson: true, street: true, city: true, state: true, postalCode: true, country: true, phone: true, email: true, taxId: true, vatNumber: true },
+    });
+    if (!supplier) throw new NotFoundException('Supplier not found');
+    const shopId = user.shopId;
+    if (!shopId) throw new BadRequestException('Choose a shop to print a supplier statement');
+    const raw = await this.statements.supplier(user, supplierId, { shopId, from: iso(period.from), to: iso(period.to) });
+    const statement: StatementForPdf = {
+      party: { customerName: supplier.supplierName, customerCode: supplier.supplierCode },
+      period,
+      openingBalance: Number(raw.openingBalance),
+      closingBalance: Number(raw.closingBalance),
+      entries: raw.entries.map((e) => ({ date: e.date, type: e.type, reference: e.reference, description: e.description, debit: e.debit, credit: e.credit, balance: e.balance })),
+    };
+    const viewModel = await buildSupplierStatementPdfViewModel(this.prisma, shopId, statement, supplier);
+    return { buffer: await renderHtmlToPdfBuffer(renderStatementHtml(viewModel)), filename: statementPdfFilename(supplier.supplierCode, period.to) };
   }
 
   /**
