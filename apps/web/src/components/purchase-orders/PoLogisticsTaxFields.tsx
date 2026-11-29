@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { FormSection, FormGrid } from '@/components/shared';
+import { FormSection, FormRows } from '@/components/shared';
 import { FOB_OPTIONS, SHIP_VIA_OPTIONS, SHIPPING_TERMS_OPTIONS } from '@/lib/po-form-options';
 
 const trigger = '';
@@ -23,8 +23,8 @@ export function PoLogisticsTaxFields({ form }: Props) {
       title="Shipping (PDF)"
       hint="Optional carrier and freight terms. Delivery address on the PDF is always the selected plant address above."
     >
-      <FormGrid cols={3}>
-        <div className="space-y-1">
+      <FormRows>
+        <div className="fr-md">
           <Label htmlFor="po-ship-via">Ship via</Label>
           <Controller
             control={form.control}
@@ -46,7 +46,7 @@ export function PoLogisticsTaxFields({ form }: Props) {
           />
         </div>
 
-        <div className="space-y-1">
+        <div className="fr-md">
           <Label htmlFor="po-fob">F.O.B.</Label>
           <Controller
             control={form.control}
@@ -68,7 +68,7 @@ export function PoLogisticsTaxFields({ form }: Props) {
           />
         </div>
 
-        <div className="space-y-1 sm:col-span-2 lg:col-span-1">
+        <div className="fr-md">
           <Label htmlFor="po-shipping-terms">Shipping terms</Label>
           <Controller
             control={form.control}
@@ -89,7 +89,7 @@ export function PoLogisticsTaxFields({ form }: Props) {
             )}
           />
         </div>
-      </FormGrid>
+      </FormRows>
     </FormSection>
   );
 }

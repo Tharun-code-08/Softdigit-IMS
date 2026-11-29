@@ -132,7 +132,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { AppLayout } from '@/components/AppLayout';
-import { CreatePageLayout, PageHeader, SearchInput, LoadingSkeleton, EmptyState, AnimatedTableBody } from '@/components/shared';
+import { CreatePageLayout, PageHeader, SearchInput, LoadingSkeleton, EmptyState, AnimatedTableBody, FormRows } from '@/components/shared';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useSuccessPulse } from '@/hooks/use-success-pulse';
 import { showActionSuccess } from '@/lib/action-feedback';
@@ -1598,8 +1598,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   {/* 1. Product Information */}
   <section className="space-y-4 rounded-xl border border-border bg-card p-4">
     <h3 className="text-sm font-semibold text-foreground">Product Information</h3>
-    <div className="grid gap-4 sm:grid-cols-2">
-      <div className="space-y-2">
+    <FormRows>
+      <div className="fr-lg">
         <Label htmlFor="description">Product Name *</Label>
         <Input
           id="description"
@@ -1612,7 +1612,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
-      <div className="space-y-2">
+      <div className="fr-md">
         <Label htmlFor="category">Category *</Label>
         <Controller
           control={form.control}
@@ -1653,12 +1653,12 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
-      <div className="space-y-2">
+      <div className="fr-md">
         <Label htmlFor="productCode">SKU</Label>
         {editingProduct ? (
           <Input id="productCode" {...form.register('productCode')} disabled />
         ) : (
-          <div className="grid grid-cols-[80px_1fr] gap-2 sm:grid-cols-[110px_1fr]">
+          <div className="grid grid-cols-[80px_1fr] gap-2">
             <Input value={currentPrefix} disabled aria-label="SKU prefix (from category)" />
             <Input
               id="productCode"
@@ -1680,6 +1680,32 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
+      <div className="fr-sm">
+        <Label htmlFor="uom">Unit of Measure *</Label>
+        <Controller
+          control={form.control}
+          name="uom"
+          render={({ field }) => (
+            <Select value={normalizeUom(field.value)} onValueChange={field.onChange}>
+              <SelectTrigger id="uom" aria-label="Unit of Measure">
+                <SelectValue placeholder="Select unit" />
+              </SelectTrigger>
+              <SelectContent>
+                {uomOptionsFor(field.value).map((u) => (
+                  <SelectItem key={u.value} value={u.value}>
+                    {u.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
+        {form.formState.errors.uom && (
+          <p className="text-xs text-destructive">
+            {form.formState.errors.uom.message}
+          </p>
+        )}
+      </div>
       {editingProduct ? (
         <ProductImageUpload
           productId={editingProduct.id}
@@ -1690,7 +1716,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         />
       ) : null}
       {!productFields.isHidden('hsnCode') && (
-        <div className="space-y-2">
+        <div className="fr-sm">
           <Label htmlFor="hsnCode">{fieldLabel('HSN Code', productFields.isRequired('hsnCode'))}</Label>
           <Input
             id="hsnCode"
@@ -1704,6 +1730,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
               {form.formState.errors.hsnCode.message}
             </p>
           )}
+          {/* Lookups and suggestions need more room than the code itself. */}
+          <div className="space-y-2 md:w-[440px]">
           {gstHsnQuery.isFetching && hsnLookupDebounced.length >= 3 ? (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -1764,62 +1792,41 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             </a>{' '}
             before invoicing.
           </p>
+          </div>
         </div>
       )}
-      {!productFields.isHidden('materialGroup') && (
-        <div className="space-y-2">
-          <Label htmlFor="materialGroup">{fieldLabel('Material Group', productFields.isRequired('materialGroup'))}</Label>
-          <Input
-            id="materialGroup"
-            {...form.register('materialGroup')}
-            placeholder="e.g. Stainless Steel"
-          />
-        </div>
-      )}
-      {!productFields.isHidden('brand') && (
-        <div className="space-y-2">
-          <Label htmlFor="brand">{fieldLabel('Brand', productFields.isRequired('brand'))}</Label>
-          <Input
-            id="brand"
-            {...form.register('brand')}
-            placeholder="e.g. Bosch"
-          />
-        </div>
-      )}
-      <div className="space-y-2">
-        <Label htmlFor="uom">Unit of Measure *</Label>
-        <Controller
-          control={form.control}
-          name="uom"
-          render={({ field }) => (
-            <Select value={normalizeUom(field.value)} onValueChange={field.onChange}>
-              <SelectTrigger id="uom" aria-label="Unit of Measure">
-                <SelectValue placeholder="Select unit" />
-              </SelectTrigger>
-              <SelectContent>
-                {uomOptionsFor(field.value).map((u) => (
-                  <SelectItem key={u.value} value={u.value}>
-                    {u.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        />
-        {form.formState.errors.uom && (
-          <p className="text-xs text-destructive">
-            {form.formState.errors.uom.message}
-          </p>
+      {(!productFields.isHidden('materialGroup') || !productFields.isHidden('brand')) && (
+      <div className="fr-pair">
+        {!productFields.isHidden('materialGroup') && (
+          <div className="fr-md">
+            <Label htmlFor="materialGroup">{fieldLabel('Material Group', productFields.isRequired('materialGroup'))}</Label>
+            <Input
+              id="materialGroup"
+              {...form.register('materialGroup')}
+              placeholder="e.g. Stainless Steel"
+            />
+          </div>
+        )}
+        {!productFields.isHidden('brand') && (
+          <div className="fr-md">
+            <Label htmlFor="brand">{fieldLabel('Brand', productFields.isRequired('brand'))}</Label>
+            <Input
+              id="brand"
+              {...form.register('brand')}
+              placeholder="e.g. Bosch"
+            />
+          </div>
         )}
       </div>
-    </div>
+      )}
+    </FormRows>
   </section>
 
   {/* 2. Pricing */}
   <section className="space-y-4 rounded-xl border border-border bg-card p-4">
     <h3 className="text-sm font-semibold text-foreground">Pricing</h3>
-    <div className="grid gap-4 sm:grid-cols-2">
-      <div className="space-y-2">
+    <FormRows>
+      <div className="fr-sm">
         <Label htmlFor="sellingPrice">Selling Price *</Label>
         <MoneyInput
           id="sellingPrice"
@@ -1831,20 +1838,22 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
-      <div className="space-y-2">
+      <div className="fr-sm">
         <Label htmlFor="mrp">MRP</Label>
         <MoneyInput
           id="mrp"
           placeholder="Printed on the pack, if any"
           {...form.register('mrp')}
         />
+        <div className="md:w-[440px]">
         {form.formState.errors.mrp ? (
           <p className="text-xs text-destructive">{form.formState.errors.mrp.message}</p>
         ) : (
           <MrpHint mrp={form.watch('mrp')} sellingPrice={form.watch('sellingPrice')} />
         )}
+        </div>
       </div>
-      <div className="space-y-2">
+      <div className="fr-sm">
         <Label htmlFor="purchasePrice">Cost Price *</Label>
         <MoneyInput
           id="purchasePrice"
@@ -1856,7 +1865,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
-      <div className="space-y-2">
+      <div className="fr-md">
         <Label htmlFor="taxPreference">Tax Preference *</Label>
         <Controller
           control={form.control}
@@ -1882,7 +1891,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
-      <div className="space-y-2">
+      <div className="fr-xs">
         <Label htmlFor="gstRate">Default GST %</Label>
         <Input
           id="gstRate"
@@ -1895,6 +1904,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         {form.formState.errors.gstRate && (
           <p className="text-xs text-destructive">{form.formState.errors.gstRate.message}</p>
         )}
+        <div className="space-y-1 md:w-[440px]">
         {gstSuggestion ? (
           <p className="text-xs text-muted-foreground" data-testid="gst-suggestion-hint">
             {gstSuggestionHint(gstSuggestion)}
@@ -1915,16 +1925,17 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         <p className="text-xs text-muted-foreground">
           Combined rate (e.g. 18 for 18%). Auto-fills sales order line tax when this product is selected.
         </p>
+        </div>
       </div>
-    </div>
+    </FormRows>
   </section>
 
   {/* 3. Technical Details */}
   <section className="space-y-4 rounded-xl border border-border bg-card p-4">
     <h3 className="text-sm font-semibold text-foreground">Technical Details</h3>
-    <div className="grid gap-4 sm:grid-cols-2">
+    <FormRows>
       {!productFields.isHidden('drawingReference') && (
-        <div className="space-y-2">
+        <div className="fr-md">
           <Label htmlFor="drawingReference">{fieldLabel('Drawing Reference', productFields.isRequired('drawingReference'))}</Label>
           <Input
             id="drawingReference"
@@ -1933,50 +1944,50 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           />
         </div>
       )}
-      <div className="flex items-center justify-between rounded-lg border p-3">
-        <div>
-          <Label htmlFor="isActive" className="cursor-pointer">
-            Active Status
-          </Label>
+      <div className="fr-lg">
+        <Label htmlFor="isActive" className="cursor-pointer">
+          Active Status
+        </Label>
+        <div className="flex items-center gap-3">
+          <Controller
+            control={form.control}
+            name="isActive"
+            render={({ field }) => (
+              <Switch
+                id="isActive"
+                checked={field.value}
+                onCheckedChange={field.onChange}
+              />
+            )}
+          />
           <p className="text-xs text-muted-foreground">
             Inactive products won't appear in transactions
           </p>
         </div>
-        <Controller
-          control={form.control}
-          name="isActive"
-          render={({ field }) => (
-            <Switch
-              id="isActive"
-              checked={field.value}
-              onCheckedChange={field.onChange}
-            />
-          )}
-        />
       </div>
       {serialsOn ? (
-        <div className="space-y-3 rounded-lg border p-3" data-testid="product-serial-fields">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <Label htmlFor="isSerialised" className="cursor-pointer">
-                Serialised
-              </Label>
+        <>
+          <div className="fr-lg" data-testid="product-serial-fields">
+            <Label htmlFor="isSerialised" className="cursor-pointer">
+              Serialised
+            </Label>
+            <div className="flex items-center gap-3">
+              <Controller
+                control={form.control}
+                name="isSerialised"
+                render={({ field }) => <Switch id="isSerialised" checked={Boolean(field.value)} onCheckedChange={field.onChange} />}
+              />
               <p className="text-xs text-muted-foreground">Each unit has its own serial number, entered when it is received</p>
             </div>
-            <Controller
-              control={form.control}
-              name="isSerialised"
-              render={({ field }) => <Switch id="isSerialised" checked={Boolean(field.value)} onCheckedChange={field.onChange} />}
-            />
           </div>
-          <div className="space-y-1">
+          <div className="fr-xs">
             <Label htmlFor="warrantyMonths">Warranty (months)</Label>
-            <Input id="warrantyMonths" inputMode="numeric" className="w-32" placeholder="None" {...form.register('warrantyMonths')} />
+            <Input id="warrantyMonths" inputMode="numeric" placeholder="None" {...form.register('warrantyMonths')} />
             {form.formState.errors.warrantyMonths ? <p className="text-xs text-destructive">{form.formState.errors.warrantyMonths.message}</p> : null}
           </div>
-        </div>
+        </>
       ) : null}
-    </div>
+    </FormRows>
   </section>
 
   {/* 4. Plant & Storage Location Assignment */}

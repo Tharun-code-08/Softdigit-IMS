@@ -30,7 +30,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { StatusBadge } from '@/components/StatusBadge';
-import { PageHeader, SearchInput, ConfirmDialog, DataTablePagination, LoadingSkeleton, EmptyState, AnimatedTableBody, P2PFlowTimeline, CreatePageLayout, FormSection, FormGrid, type P2PStep } from '@/components/shared';
+import { PageHeader, SearchInput, ConfirmDialog, DataTablePagination, LoadingSkeleton, EmptyState, AnimatedTableBody, P2PFlowTimeline, CreatePageLayout, FormSection, FormRows, type P2PStep } from '@/components/shared';
 import { DocumentEmailHistoryPanel } from '@/components/shared/DocumentEmailHistoryPanel';
 import { useDocumentEmailHistory } from '@/hooks/use-document-email-history';
 
@@ -1399,10 +1399,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       className={cn(createOnly ? 'space-y-5' : 'mt-6 space-y-5')}
     >
       <FormSection title="Order Details & Delivery">
-        <FormGrid cols={4}>
+        <FormRows>
       {!editingPO && (
         <>
-            <div className="space-y-1">
+            <div className="fr-sm">
               <Label htmlFor="po-type">PO Type</Label>
               <Select value={sourceType} onValueChange={(v: 'DIRECT' | 'RFQ' | 'CONTRACT') => setSourceType(v)}>
                 <SelectTrigger id="po-type" className={PO_SELECT_TRIGGER}><SelectValue /></SelectTrigger>
@@ -1414,7 +1414,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               </Select>
             </div>
             {sourceType === 'RFQ' && (
-              <div className="space-y-1 sm:col-span-2">
+              <div className="fr-lg">
                 <Label htmlFor="po-source-rfq">RFQ</Label>
                 <Select
                   value={sourceRfqId || undefined}
@@ -1476,7 +1476,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               </div>
             )}
             {sourceType === 'CONTRACT' && (
-              <div className="space-y-1 sm:col-span-2">
+              <div className="fr-lg">
                 <Label htmlFor="po-source-contract">Contract</Label>
                 <Select
                   value={sourceContractId}
@@ -1514,7 +1514,49 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             )}
         </>
       )}
-          <div className="space-y-1">
+          <div className="fr-lg">
+            <Label htmlFor="supplier">Supplier *</Label>
+            <Controller
+              control={form.control}
+              name="supplier"
+              render={({ field }) => (
+                <Select
+                  value={field.value}
+                  onValueChange={(v) => {
+                    if (v === CREATE_SUPPLIER_OPTION) {
+                      setSupplierDialogOpen(true);
+                      return;
+                    }
+                    field.onChange(v);
+                  }}
+                >
+                  <SelectTrigger
+                    id="supplier"
+                    className={cn(
+                      PO_SELECT_TRIGGER,
+                      form.formState.errors.supplier && 'border-destructive',
+                    )}
+                  >
+                    <SelectValue placeholder="Select supplier" />
+                  </SelectTrigger>
+                  <SelectContent className={PO_SELECT_CONTENT}>
+                    <SelectItem value={CREATE_SUPPLIER_OPTION} className="font-medium text-primary">
+                      + Create new supplier
+                    </SelectItem>
+                    {suppliers.map((s) => (
+                      <SelectItem key={s.id} value={s.supplierName}>
+                        {s.supplierName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+            {form.formState.errors.supplier && (
+              <p className="text-xs text-destructive">{form.formState.errors.supplier.message}</p>
+            )}
+          </div>
+          <div className="fr-md">
             <Label htmlFor="po-delivery-plant">Delivery Plant *</Label>
             <Controller
               control={form.control}
@@ -1562,114 +1604,90 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               <p className="text-xs text-muted-foreground">Locked to your assigned plant.</p>
             )}
           </div>
+          <div className="fr-xl">
+            <Label htmlFor="po-delivery-address">Delivery address</Label>
+            <Input
+              id="po-delivery-address"
+              aria-describedby="po-delivery-address-hint"
+              readOnly
+              className="cursor-default bg-muted/80"
+              {...form.register('deliveryAddress')}
+            />
+            <p id="po-delivery-address-hint" className="text-xs text-muted-foreground">
+              From selected plant
+              {(() => { const n = shops.find((s) => s.id === resolvedDeliveryPlantId)?.shopName; return n ? `: ${n}` : ''; })()}
+            </p>
+          </div>
           {/* Storage location is chosen on the goods receipt: a PO has no
               storage-location field, so selecting one here was discarded. */}
-          <div className="space-y-1">
-            <Label htmlFor="supplier">Supplier *</Label>
-            <Controller
-              control={form.control}
-              name="supplier"
-              render={({ field }) => (
-                <Select
-                  value={field.value}
-                  onValueChange={(v) => {
-                    if (v === CREATE_SUPPLIER_OPTION) {
-                      setSupplierDialogOpen(true);
-                      return;
-                    }
-                    field.onChange(v);
-                  }}
-                >
-                  <SelectTrigger
-                    id="supplier"
-                    className={cn(
-                      PO_SELECT_TRIGGER,
-                      form.formState.errors.supplier && 'border-destructive',
-                    )}
-                  >
-                    <SelectValue placeholder="Select supplier" />
-                  </SelectTrigger>
-                  <SelectContent className={PO_SELECT_CONTENT}>
-                    <SelectItem value={CREATE_SUPPLIER_OPTION} className="font-medium text-primary">
-                      + Create new supplier
-                    </SelectItem>
-                    {suppliers.map((s) => (
-                      <SelectItem key={s.id} value={s.supplierName}>
-                        {s.supplierName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+          <div className="fr-pair">
+            <div className="fr-sm">
+              <Label htmlFor="poDate">PO Date</Label>
+              <Input
+                id="poDate"
+                type="date"
+                max={todayDateString()}
+                title="Date the order is issued (today or earlier)"
+                {...form.register('poDate')}
+              />
+              {form.formState.errors.poDate && (
+                <p className="text-xs text-destructive">{form.formState.errors.poDate.message}</p>
               )}
-            />
-            {form.formState.errors.supplier && (
-              <p className="text-xs text-destructive">{form.formState.errors.supplier.message}</p>
-            )}
+            </div>
+            <div className="fr-sm">
+              <Label htmlFor="po-payment-terms">Payment Terms</Label>
+              <Controller
+                control={form.control}
+                name="paymentTerms"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger id="po-payment-terms" className={PO_SELECT_TRIGGER}>
+                      <SelectValue placeholder="Payment terms" />
+                    </SelectTrigger>
+                    <SelectContent className={PO_SELECT_CONTENT}>
+                      <SelectItem value="Immediate">Immediate</SelectItem>
+                      <SelectItem value="Net 15">Net 15</SelectItem>
+                      <SelectItem value="Net 30">Net 30</SelectItem>
+                      <SelectItem value="Net 45">Net 45</SelectItem>
+                      <SelectItem value="Net 60">Net 60</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </div>
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="poDate">PO Date</Label>
-            <Input
-              id="poDate"
-              type="date"
-              max={todayDateString()}
-              title="Date the order is issued (today or earlier)"
-              {...form.register('poDate')}
-            />
-            {form.formState.errors.poDate && (
-              <p className="text-xs text-destructive">{form.formState.errors.poDate.message}</p>
-            )}
+          <div className="fr-pair">
+            <div className="fr-md">
+              <Label htmlFor="po-requisitioner">Requested By</Label>
+              <Input
+                id="po-requisitioner"
+                placeholder="Name"
+                {...form.register('requisitioner')}
+              />
+            </div>
+            <div className="fr-md">
+              <Label htmlFor="po-department">Department</Label>
+              <Controller
+                control={form.control}
+                name="department"
+                render={({ field }) => (
+                  <Select value={field.value || undefined} onValueChange={field.onChange}>
+                    <SelectTrigger id="po-department" className={PO_SELECT_TRIGGER}>
+                      <SelectValue placeholder="Department" />
+                    </SelectTrigger>
+                    <SelectContent className={PO_SELECT_CONTENT}>
+                      {DEPARTMENT_OPTIONS.map((o) => (
+                        <SelectItem key={o.value} value={o.value}>
+                          {o.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </div>
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="po-payment-terms">Payment Terms</Label>
-            <Controller
-              control={form.control}
-              name="paymentTerms"
-              render={({ field }) => (
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger id="po-payment-terms" className={PO_SELECT_TRIGGER}>
-                    <SelectValue placeholder="Payment terms" />
-                  </SelectTrigger>
-                  <SelectContent className={PO_SELECT_CONTENT}>
-                    <SelectItem value="Immediate">Immediate</SelectItem>
-                    <SelectItem value="Net 15">Net 15</SelectItem>
-                    <SelectItem value="Net 30">Net 30</SelectItem>
-                    <SelectItem value="Net 45">Net 45</SelectItem>
-                    <SelectItem value="Net 60">Net 60</SelectItem>
-                  </SelectContent>
-                </Select>
-              )}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="po-requisitioner">Requested By</Label>
-            <Input
-              id="po-requisitioner"
-              placeholder="Name"
-              {...form.register('requisitioner')}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="po-department">Department</Label>
-            <Controller
-              control={form.control}
-              name="department"
-              render={({ field }) => (
-                <Select value={field.value || undefined} onValueChange={field.onChange}>
-                  <SelectTrigger id="po-department" className={PO_SELECT_TRIGGER}>
-                    <SelectValue placeholder="Department" />
-                  </SelectTrigger>
-                  <SelectContent className={PO_SELECT_CONTENT}>
-                    {DEPARTMENT_OPTIONS.map((o) => (
-                      <SelectItem key={o.value} value={o.value}>
-                        {o.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            />
-          </div>
-          <div className="space-y-1">
+          <div className="fr-sm">
             <Label htmlFor="po-priority">Priority</Label>
             <Controller
               control={form.control}
@@ -1688,7 +1706,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               )}
             />
           </div>
-          <div className="space-y-1 sm:col-span-2 lg:col-span-2">
+          <div className="fr-xl">
             <p className="text-xs font-medium leading-none">PO numbering</p>
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm">
@@ -1712,21 +1730,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             </div>
             <p className="text-xs text-muted-foreground">Leave unchecked to auto-generate.</p>
           </div>
-          <div className="space-y-1 sm:col-span-2 lg:col-span-2">
-            <Label htmlFor="po-delivery-address">Delivery address</Label>
-            <p id="po-delivery-address-hint" className="text-xs text-muted-foreground">
-              From selected plant
-              {(() => { const n = shops.find((s) => s.id === resolvedDeliveryPlantId)?.shopName; return n ? `: ${n}` : ''; })()}
-            </p>
-            <Input
-              id="po-delivery-address"
-              aria-describedby="po-delivery-address-hint"
-              readOnly
-              className="cursor-default bg-muted/80"
-              {...form.register('deliveryAddress')}
-            />
-          </div>
-        </FormGrid>
+        </FormRows>
       </FormSection>
 
       <Dialog open={supplierDialogOpen} onOpenChange={setSupplierDialogOpen}>
@@ -1806,6 +1810,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             id="remarks"
             aria-label="Remarks"
             rows={2}
+            className="max-w-[640px]"
             required={poFields.isRequired('remarks')}
             placeholder={poFields.isRequired('remarks') ? 'Required by your organisation' : 'Optional notes…'}
             {...form.register('remarks')}

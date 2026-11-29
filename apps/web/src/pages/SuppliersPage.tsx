@@ -294,11 +294,14 @@ function SupplierFormFields({
   setForm,
   companies,
   codeHint,
+  rows = false,
 }: {
   form: SupplierFormState;
   setForm: Dispatch<SetStateAction<SupplierFormState>>;
   companies: Array<{ id: string; companyName: string }>;
   codeHint?: string;
+  /** Zoho-style rows (label on the left, sized fields) for the full-page form; the edit sheet keeps its grid. */
+  rows?: boolean;
 }) {
   const postalLookup = usePostalCodeLookup(form.postalCode);
   // The form renders in the create page and the edit sheet, so ids are unique per instance.
@@ -316,8 +319,26 @@ function SupplierFormFields({
     <>
       <div className="space-y-3">
         <h3 className="text-sm font-semibold">Company information</h3>
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2">
+        <div className={rows ? 'form-rows' : 'grid gap-4 md:grid-cols-2'}>
+          <div className={rows ? 'fr-lg' : 'space-y-2'}>
+            <Label htmlFor={fid('name')}>Supplier name *</Label>
+            <Input
+              id={fid('name')}
+              required
+              value={form.supplierName}
+              onChange={(e) => setForm((p) => ({ ...p, supplierName: e.target.value }))}
+            />
+          </div>
+          <div className={rows ? 'fr-sm' : 'space-y-2'}>
+            <Label htmlFor={fid('code')}>Supplier code</Label>
+            <Input
+              id={fid('code')}
+              value={form.supplierCode}
+              onChange={(e) => setForm((p) => ({ ...p, supplierCode: e.target.value }))}
+              placeholder={codeHint ?? 'Auto-generated if empty'}
+            />
+          </div>
+          <div className={rows ? 'fr-md' : 'space-y-2'}>
             <Label htmlFor={fid('company')}>Company</Label>
             <Select
               value={form.companyId || '__none__'}
@@ -336,25 +357,57 @@ function SupplierFormFields({
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor={fid('name')}>Supplier name *</Label>
-            <Input
-              id={fid('name')}
-              required
-              value={form.supplierName}
-              onChange={(e) => setForm((p) => ({ ...p, supplierName: e.target.value }))}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={fid('code')}>Supplier code</Label>
-            <Input
-              id={fid('code')}
-              value={form.supplierCode}
-              onChange={(e) => setForm((p) => ({ ...p, supplierCode: e.target.value }))}
-              placeholder={codeHint ?? 'Auto-generated if empty'}
-            />
-          </div>
-          <div className="space-y-2">
+            <div className={rows ? 'fr-pair' : 'contents'}>
+            <div className={rows ? 'fr-md' : 'space-y-2'}>
+              <Label htmlFor={fid('gstin')}>GSTIN</Label>
+              <Input id={fid('gstin')} value={form.taxId} onChange={(e) => setForm((p) => ({ ...p, taxId: e.target.value }))} />
+              <GstinCheck
+                gstin={form.taxId}
+                onUse={(d) =>
+                  setForm((p) => ({
+                    ...p,
+                    supplierName: p.supplierName.trim() ? p.supplierName : d.tradeName ?? d.legalName,
+                    vatNumber: p.vatNumber.trim() ? p.vatNumber : d.gstin.slice(2, 12),
+                    street: d.address ?? p.street,
+                    city: d.city ?? p.city,
+                    state: gstStateNameOf(d.stateCode) ?? p.state,
+                    postalCode: d.pincode ?? p.postalCode,
+                  }))
+                }
+              />
+            </div>
+            <div className={rows ? 'fr-sm' : 'space-y-2'}>
+              <Label htmlFor={fid('pan')}>PAN</Label>
+              <Input
+                id={fid('pan')}
+                value={form.vatNumber}
+                onChange={(e) => setForm((p) => ({ ...p, vatNumber: e.target.value }))}
+              />
+            </div>
+            </div>
+            {tdsSections.length ? (
+              <div className={rows ? 'fr-md' : 'space-y-2'}>
+                <Label htmlFor="supplier-tds-section">TDS section</Label>
+                <Select
+                  value={form.tdsSectionId || '__none__'}
+                  onValueChange={(v) => setForm((p) => ({ ...p, tdsSectionId: v === '__none__' ? '' : v }))}
+                >
+                  <SelectTrigger id="supplier-tds-section">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">None: no TDS on their bills</SelectItem>
+                    {tdsSections.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.code} {s.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">TDS is worked out on each of their bills (rates and thresholds in Accounting, TDS).</p>
+              </div>
+            ) : null}
+          <div className={rows ? 'fr-sm' : 'space-y-2'}>
             <Label htmlFor={fid('rating')}>Rating</Label>
             <Select
               value={String(form.rating)}
@@ -372,55 +425,7 @@ function SupplierFormFields({
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor={fid('gstin')}>GSTIN</Label>
-            <Input id={fid('gstin')} value={form.taxId} onChange={(e) => setForm((p) => ({ ...p, taxId: e.target.value }))} />
-            <GstinCheck
-              gstin={form.taxId}
-              onUse={(d) =>
-                setForm((p) => ({
-                  ...p,
-                  supplierName: p.supplierName.trim() ? p.supplierName : d.tradeName ?? d.legalName,
-                  vatNumber: p.vatNumber.trim() ? p.vatNumber : d.gstin.slice(2, 12),
-                  street: d.address ?? p.street,
-                  city: d.city ?? p.city,
-                  state: gstStateNameOf(d.stateCode) ?? p.state,
-                  postalCode: d.pincode ?? p.postalCode,
-                }))
-              }
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={fid('pan')}>PAN</Label>
-            <Input
-              id={fid('pan')}
-              value={form.vatNumber}
-              onChange={(e) => setForm((p) => ({ ...p, vatNumber: e.target.value }))}
-            />
-          </div>
-          {tdsSections.length ? (
-            <div className="space-y-2">
-              <Label htmlFor="supplier-tds-section">TDS section</Label>
-              <Select
-                value={form.tdsSectionId || '__none__'}
-                onValueChange={(v) => setForm((p) => ({ ...p, tdsSectionId: v === '__none__' ? '' : v }))}
-              >
-                <SelectTrigger id="supplier-tds-section">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">None: no TDS on their bills</SelectItem>
-                  {tdsSections.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.code} {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">TDS is worked out on each of their bills (rates and thresholds in Accounting, TDS).</p>
-            </div>
-          ) : null}
-          <div className="space-y-2 md:col-span-2">
+          <div className={rows ? 'fr-lg' : 'space-y-2 md:col-span-2'}>
             <Label htmlFor={fid('categories')}>Supply categories (comma separated)</Label>
             <Input
               id={fid('categories')}
@@ -433,8 +438,8 @@ function SupplierFormFields({
 
       <div className="space-y-3 border-t pt-4">
         <h3 className="text-sm font-semibold">Contact details</h3>
-        <div className="grid gap-4 md:grid-cols-3">
-          <div className="space-y-2">
+        <div className={rows ? 'form-rows' : 'grid gap-4 md:grid-cols-3'}>
+          <div className={rows ? 'fr-md' : 'space-y-2'}>
             <Label htmlFor={fid('contact')}>Contact person *</Label>
             <Input
               id={fid('contact')}
@@ -443,70 +448,76 @@ function SupplierFormFields({
               onChange={(e) => setForm((p) => ({ ...p, contactPerson: e.target.value }))}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor={fid('email')}>Email *</Label>
-            <Input
-              id={fid('email')}
-              required
-              type="email"
-              value={form.email}
-              onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={fid('phone')}>Phone *</Label>
-            <Input id={fid('phone')} required type="tel" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} />
-          </div>
+            <div className={rows ? 'fr-pair' : 'contents'}>
+            <div className={rows ? 'fr-md' : 'space-y-2'}>
+              <Label htmlFor={fid('email')}>Email *</Label>
+              <Input
+                id={fid('email')}
+                required
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+              />
+            </div>
+            <div className={rows ? 'fr-sm' : 'space-y-2'}>
+              <Label htmlFor={fid('phone')}>Phone *</Label>
+              <Input id={fid('phone')} required type="tel" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} />
+            </div>
+            </div>
         </div>
       </div>
 
       <div className="space-y-3 border-t pt-4">
         <h3 className="text-sm font-semibold">Address</h3>
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2 md:col-span-2">
+        <div className={rows ? 'form-rows' : 'grid gap-4 md:grid-cols-2'}>
+          <div className={rows ? 'fr-xl' : 'space-y-2 md:col-span-2'}>
             <Label htmlFor={fid('street')}>Street address</Label>
             <Input id={fid('street')} value={form.street} onChange={(e) => setForm((p) => ({ ...p, street: e.target.value }))} />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor={fid('city')}>City</Label>
-            <Input id={fid('city')} value={form.city} onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="supplier-state">State / province</Label>
-            <GstStateInput id="supplier-state" value={form.state} taxId={form.taxId} onChange={(state) => setForm((p) => ({ ...p, state }))} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={fid('postal')}>ZIP / postal code</Label>
-            <Input
-              id={fid('postal')}
-              value={form.postalCode}
-              inputMode="numeric"
-              maxLength={6}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, postalCode: normalizePostalCodeInput(e.target.value) }))
-              }
-            />
-            <p className="text-xs text-muted-foreground">
-              {postalLookup.isFetching
-                ? 'Fetching city from postal code...'
-                : postalLookup.data
-                  ? `Auto-filled ${postalLookup.data.city}, ${postalLookup.data.state}.`
-                  : postalLookup.errorMessage
-                    ? postalLookup.errorMessage
-                    : 'Enter a 6-digit postal code to auto-fill city and state.'}
-            </p>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={fid('country')}>Country</Label>
-            <Input id={fid('country')} value={form.country} onChange={(e) => setForm((p) => ({ ...p, country: e.target.value }))} />
-          </div>
+            <div className={rows ? 'fr-pair' : 'contents'}>
+            <div className={rows ? 'fr-sm' : 'space-y-2'}>
+              <Label htmlFor={fid('postal')}>ZIP / postal code</Label>
+              <Input
+                id={fid('postal')}
+                value={form.postalCode}
+                inputMode="numeric"
+                maxLength={6}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, postalCode: normalizePostalCodeInput(e.target.value) }))
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                {postalLookup.isFetching
+                  ? 'Fetching city from postal code...'
+                  : postalLookup.data
+                    ? `Auto-filled ${postalLookup.data.city}, ${postalLookup.data.state}.`
+                    : postalLookup.errorMessage
+                      ? postalLookup.errorMessage
+                      : 'Enter a 6-digit postal code to auto-fill city and state.'}
+              </p>
+            </div>
+            <div className={rows ? 'fr-md' : 'space-y-2'}>
+              <Label htmlFor={fid('city')}>City</Label>
+              <Input id={fid('city')} value={form.city} onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))} />
+            </div>
+            </div>
+            <div className={rows ? 'fr-pair' : 'contents'}>
+            <div className={rows ? 'fr-md' : 'space-y-2'}>
+              <Label htmlFor="supplier-state">State / province</Label>
+              <GstStateInput id="supplier-state" value={form.state} taxId={form.taxId} onChange={(state) => setForm((p) => ({ ...p, state }))} />
+            </div>
+            <div className={rows ? 'fr-sm' : 'space-y-2'}>
+              <Label htmlFor={fid('country')}>Country</Label>
+              <Input id={fid('country')} value={form.country} onChange={(e) => setForm((p) => ({ ...p, country: e.target.value }))} />
+            </div>
+            </div>
         </div>
       </div>
 
       <div className="space-y-3 border-t pt-4">
         <h3 className="text-sm font-semibold">Payment & banking</h3>
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2">
+        <div className={rows ? 'form-rows' : 'grid gap-4 md:grid-cols-2'}>
+          <div className={rows ? 'fr-md' : 'space-y-2'}>
             <Label htmlFor={fid('terms')}>Payment terms</Label>
             <Input
               id={fid('terms')}
@@ -514,27 +525,29 @@ function SupplierFormFields({
               onChange={(e) => setForm((p) => ({ ...p, paymentTerms: e.target.value }))}
             />
           </div>
-          <div className="space-y-2">
+          <div className={rows ? 'fr-md' : 'space-y-2'}>
             <Label htmlFor={fid('bank')}>Bank name</Label>
             <Input id={fid('bank')} value={form.bankName} onChange={(e) => setForm((p) => ({ ...p, bankName: e.target.value }))} />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor={fid('account')}>Account number</Label>
-            <Input
-              id={fid('account')}
-              value={form.accountNumber}
-              onChange={(e) => setForm((p) => ({ ...p, accountNumber: e.target.value }))}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={fid('routing')}>Routing / SWIFT</Label>
-            <Input
-              id={fid('routing')}
-              value={form.routingNumber}
-              onChange={(e) => setForm((p) => ({ ...p, routingNumber: e.target.value }))}
-            />
-          </div>
-          <div className="space-y-2">
+            <div className={rows ? 'fr-pair' : 'contents'}>
+            <div className={rows ? 'fr-md' : 'space-y-2'}>
+              <Label htmlFor={fid('account')}>Account number</Label>
+              <Input
+                id={fid('account')}
+                value={form.accountNumber}
+                onChange={(e) => setForm((p) => ({ ...p, accountNumber: e.target.value }))}
+              />
+            </div>
+            <div className={rows ? 'fr-sm' : 'space-y-2'}>
+              <Label htmlFor={fid('routing')}>Routing / SWIFT</Label>
+              <Input
+                id={fid('routing')}
+                value={form.routingNumber}
+                onChange={(e) => setForm((p) => ({ ...p, routingNumber: e.target.value }))}
+              />
+            </div>
+            </div>
+          <div className={rows ? 'fr-md' : 'space-y-2'}>
             <Label htmlFor={fid('iban')}>IBAN</Label>
             <Input id={fid('iban')} value={form.iban} onChange={(e) => setForm((p) => ({ ...p, iban: e.target.value }))} />
           </div>
@@ -608,6 +621,7 @@ function SuppliersCreateView() {
             setForm={setCreateForm}
             companies={companies}
             codeHint="Leave blank to auto-generate (e.g. SUP-0001)"
+            rows
           />
           <CustomFieldsSection form={customFieldForm} />
           <Button

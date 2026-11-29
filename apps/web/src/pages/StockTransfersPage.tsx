@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { formatRegionalDate } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
+import { FormRows } from '@/components/shared/form-section';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -212,88 +213,95 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
               <CardTitle>Transfer details</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="transfer-from-plant">From plant</Label>
-                  <Select value={fromShopId} onValueChange={setFromShopId}>
-                    <SelectTrigger id="transfer-from-plant">
-                      <SelectValue placeholder="Select plant" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {shops.map((shop) => (
-                        <SelectItem key={shop.id} value={shop.id}>
-                          {shop.shopName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="transfer-to-plant">To plant</Label>
-                  <Select value={toShopId} onValueChange={setToShopId}>
-                    <SelectTrigger id="transfer-to-plant">
-                      <SelectValue placeholder="Select plant" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {shops.map((shop) => (
-                        <SelectItem key={shop.id} value={shop.id}>
-                          {shop.shopName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex items-end md:col-span-2">
-                  <Button type="button" variant="outline" onClick={swapShops}>
-                    <ArrowLeftRight className="mr-2 h-4 w-4" />
-                    Swap from / to
-                  </Button>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="transfer-from-storage">From storage (optional)</Label>
-                  <Select
-                    value={fromStorageLocationId || '__none__'}
-                    onValueChange={(v) =>
-                      setFromStorageLocationId(v === '__none__' ? '' : v)
-                    }
-                  >
-                    <SelectTrigger id="transfer-from-storage">
-                      <SelectValue placeholder="Any / default" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">Default</SelectItem>
-                      {fromLocations
-                        .filter((loc) => loc.isActive)
-                        .map((loc) => (
-                          <SelectItem key={loc.id} value={loc.id}>
-                            {loc.name || loc.code}
+              <FormRows>
+                <div className="fr-pair">
+                  <div className="fr-md">
+                    <Label htmlFor="transfer-from-plant">From plant</Label>
+                    <Select value={fromShopId} onValueChange={setFromShopId}>
+                      <SelectTrigger id="transfer-from-plant">
+                        <SelectValue placeholder="Select plant" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {shops.map((shop) => (
+                          <SelectItem key={shop.id} value={shop.id}>
+                            {shop.shopName}
                           </SelectItem>
                         ))}
-                    </SelectContent>
-                  </Select>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="fr-md">
+                    <Label htmlFor="transfer-from-storage">From storage (optional)</Label>
+                    <Select
+                      value={fromStorageLocationId || '__none__'}
+                      onValueChange={(v) =>
+                        setFromStorageLocationId(v === '__none__' ? '' : v)
+                      }
+                    >
+                      <SelectTrigger id="transfer-from-storage">
+                        <SelectValue placeholder="Any / default" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">Default</SelectItem>
+                        {fromLocations
+                          .filter((loc) => loc.isActive)
+                          .map((loc) => (
+                            <SelectItem key={loc.id} value={loc.id}>
+                              {loc.name || loc.code}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="transfer-to-storage">To storage (optional)</Label>
-                  <Select
-                    value={toStorageLocationId || '__none__'}
-                    onValueChange={(v) => setToStorageLocationId(v === '__none__' ? '' : v)}
-                  >
-                    <SelectTrigger id="transfer-to-storage">
-                      <SelectValue placeholder="Any / default" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">Default</SelectItem>
-                      {toLocations
-                        .filter((loc) => loc.isActive)
-                        .map((loc) => (
-                          <SelectItem key={loc.id} value={loc.id}>
-                            {loc.name || loc.code}
+                <div className="fr-md">
+                  <span aria-hidden="true" />
+                  <div>
+                    <Button type="button" variant="outline" onClick={swapShops}>
+                      <ArrowLeftRight className="mr-2 h-4 w-4" />
+                      Swap from / to
+                    </Button>
+                  </div>
+                </div>
+                <div className="fr-pair">
+                  <div className="fr-md">
+                    <Label htmlFor="transfer-to-plant">To plant</Label>
+                    <Select value={toShopId} onValueChange={setToShopId}>
+                      <SelectTrigger id="transfer-to-plant">
+                        <SelectValue placeholder="Select plant" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {shops.map((shop) => (
+                          <SelectItem key={shop.id} value={shop.id}>
+                            {shop.shopName}
                           </SelectItem>
                         ))}
-                    </SelectContent>
-                  </Select>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="fr-md">
+                    <Label htmlFor="transfer-to-storage">To storage (optional)</Label>
+                    <Select
+                      value={toStorageLocationId || '__none__'}
+                      onValueChange={(v) => setToStorageLocationId(v === '__none__' ? '' : v)}
+                    >
+                      <SelectTrigger id="transfer-to-storage">
+                        <SelectValue placeholder="Any / default" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">Default</SelectItem>
+                        {toLocations
+                          .filter((loc) => loc.isActive)
+                          .map((loc) => (
+                            <SelectItem key={loc.id} value={loc.id}>
+                              {loc.name || loc.code}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
-                <div className="space-y-2">
+                <div className="fr-sm">
                   <Label htmlFor="transfer-date">Transfer date</Label>
                   <Input
                     id="transfer-date"
@@ -303,11 +311,11 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                     onChange={(e) => setTransferDate(e.target.value)}
                   />
                 </div>
-                <div className="space-y-2">
+                <div className="fr-xl">
                   <Label htmlFor="transfer-notes">Notes</Label>
                   <Input id="transfer-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
                 </div>
-              </div>
+              </FormRows>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">

@@ -70,7 +70,7 @@ import { cn } from '@/lib/cn';
 import { resolvePreferredOrgId, syncPreferredOrgId } from '@/lib/cookie-consent';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { CreatePageLayout } from '@/components/shared';
+import { CreatePageLayout, FormRows } from '@/components/shared';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 
@@ -639,9 +639,33 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
 
   const quoteCreateForm = (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <FormRows>
+        <div className="fr-lg">
+          <Label htmlFor="quote-customer" className="text-xs">Customer *</Label>
+          <Select
+            value={form.customerId}
+            onValueChange={(v) => setForm((p) => ({ ...p, customerId: v }))}
+          >
+            <SelectTrigger id="quote-customer" className="h-9">
+              <SelectValue placeholder="Select customer" />
+            </SelectTrigger>
+            <SelectContent>
+              {customers.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.customerName}
+                  {c.email ? ` (${c.email})` : ' — no email'}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {selectedCustomer && !selectedCustomer.email?.trim() && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              This customer has no email — add one under Customers before using Send.
+            </p>
+          )}
+        </div>
         {!user?.shopId && (
-          <div className="space-y-1 sm:col-span-2">
+          <div className="fr-md">
             <Label htmlFor="quote-plant" className="text-xs">Plant</Label>
             <Select
               value={form.shopId || resolvedShopId}
@@ -663,26 +687,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
             </Select>
           </div>
         )}
-        <div className="space-y-1 sm:col-span-2">
-          <Label htmlFor="quote-customer" className="text-xs">Customer *</Label>
-          <Select
-            value={form.customerId}
-            onValueChange={(v) => setForm((p) => ({ ...p, customerId: v }))}
-          >
-            <SelectTrigger id="quote-customer" className="h-9">
-              <SelectValue placeholder="Select customer" />
-            </SelectTrigger>
-            <SelectContent>
-              {customers.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.customerName}
-                  {c.email ? ` (${c.email})` : ' — no email'}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1">
+        <div className="fr-sm">
           <Label htmlFor="quote-valid-until" className="text-xs">Valid until</Label>
           <Input
             id="quote-valid-until"
@@ -692,13 +697,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
             onChange={(e) => setForm((p) => ({ ...p, validUntil: e.target.value }))}
           />
         </div>
-      </div>
-
-      {selectedCustomer && !selectedCustomer.email?.trim() && (
-        <p className="text-xs text-amber-700 dark:text-amber-300">
-          This customer has no email — add one under Customers before using Send.
-        </p>
-      )}
+      </FormRows>
 
       <div className="space-y-2 border-t pt-4">
         <div className="flex items-center justify-between">

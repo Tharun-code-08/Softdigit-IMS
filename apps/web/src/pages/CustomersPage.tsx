@@ -188,6 +188,8 @@ type CustomerFormFieldsProps = {
   fieldErrors?: Record<string, string>;
   /** A new customer (blank group and territory take the company default). */
   creating?: boolean;
+  /** Zoho-style rows (label on the left, sized fields) for the full-page form; the narrow edit sheet stacks. */
+  rows?: boolean;
 };
 
 function CustomerFormFields({
@@ -200,6 +202,7 @@ function CustomerFormFields({
   functionalCookiesEnabled,
   fieldErrors = {},
   creating = false,
+  rows = false,
 }: CustomerFormFieldsProps) {
   const postalLookup = usePostalCodeLookup(form.postalCode);
 
@@ -209,9 +212,20 @@ function CustomerFormFields({
   }, [postalLookup.data, setForm]);
 
   return (
-    <div className="space-y-4">
+    <div className={rows ? 'form-rows' : 'space-y-4'}>
+      <div className={rows ? 'fr-lg' : 'space-y-2'}>
+        <Label htmlFor="customer-name">Name *</Label>
+        <Input
+          id="customer-name"
+          required
+          value={form.customerName}
+          onChange={(e) => setForm((p) => ({ ...p, customerName: e.target.value }))}
+          aria-invalid={Boolean(fieldErrors.customerName)}
+          className={cn(fieldErrors.customerName && 'motion-field-error')}
+        />
+      </div>
       {showPlantSelect && !shopLocked && shops.length > 0 ? (
-        <div className="space-y-2">
+        <div className={rows ? 'fr-md' : 'space-y-2'}>
           <Label htmlFor="customer-plant">Plant *</Label>
           <Select
             value={form.shopId || resolvedShopId}
@@ -233,39 +247,8 @@ function CustomerFormFields({
           </Select>
         </div>
       ) : null}
-      <div className="space-y-2">
-        <Label htmlFor="customer-name">Name *</Label>
-        <Input
-          id="customer-name"
-          required
-          value={form.customerName}
-          onChange={(e) => setForm((p) => ({ ...p, customerName: e.target.value }))}
-          aria-invalid={Boolean(fieldErrors.customerName)}
-          className={cn(fieldErrors.customerName && 'motion-field-error')}
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="customer-email">Email</Label>
-        <Input
-          id="customer-email"
-          type="email"
-          value={form.email}
-          onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-          aria-invalid={Boolean(fieldErrors.email)}
-          className={cn(fieldErrors.email && 'motion-field-error')}
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="customer-phone">Phone</Label>
-        <Input
-          id="customer-phone"
-          type="tel"
-          value={form.phone}
-          onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
-        />
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        <div className="space-y-2">
+      <div className={rows ? 'fr-pair' : 'grid gap-3 md:grid-cols-2'}>
+        <div className={rows ? 'fr-md' : 'space-y-2'}>
           <Label htmlFor="customer-gstin">GSTIN</Label>
           <Input
             id="customer-gstin"
@@ -288,7 +271,7 @@ function CustomerFormFields({
             }
           />
         </div>
-        <div className="space-y-2">
+        <div className={rows ? 'fr-sm' : 'space-y-2'}>
           <Label htmlFor="customer-pan">PAN</Label>
           <Input
             id="customer-pan"
@@ -298,7 +281,29 @@ function CustomerFormFields({
           />
         </div>
       </div>
-      <div className="space-y-2">
+      <div className={rows ? 'fr-pair' : 'space-y-4'}>
+        <div className={rows ? 'fr-md' : 'space-y-2'}>
+          <Label htmlFor="customer-email">Email</Label>
+          <Input
+            id="customer-email"
+            type="email"
+            value={form.email}
+            onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+            aria-invalid={Boolean(fieldErrors.email)}
+            className={cn(fieldErrors.email && 'motion-field-error')}
+          />
+        </div>
+        <div className={rows ? 'fr-sm' : 'space-y-2'}>
+          <Label htmlFor="customer-phone">Phone</Label>
+          <Input
+            id="customer-phone"
+            type="tel"
+            value={form.phone}
+            onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+          />
+        </div>
+      </div>
+      <div className={rows ? 'fr-xl' : 'space-y-2'}>
         <Label htmlFor="customer-street">Street / address line</Label>
         <Input
           id="customer-street"
@@ -307,8 +312,8 @@ function CustomerFormFields({
           placeholder="Building, street, locality"
         />
       </div>
-      <div className="grid gap-3 md:grid-cols-3">
-        <div className="space-y-2">
+      <div className={rows ? 'fr-pair' : 'grid gap-3 md:grid-cols-3'}>
+        <div className={rows ? 'fr-sm' : 'space-y-2'}>
           <Label htmlFor="customer-postal-code">ZIP / postal code</Label>
           <Input
             id="customer-postal-code"
@@ -330,7 +335,7 @@ function CustomerFormFields({
                   : 'Enter a 6-digit postal code to auto-fill city and state.'}
           </p>
         </div>
-        <div className="space-y-2">
+        <div className={rows ? 'fr-md' : 'space-y-2'}>
           <Label htmlFor="customer-city">City</Label>
           <Input
             id="customer-city"
@@ -338,12 +343,12 @@ function CustomerFormFields({
             onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
           />
         </div>
-        <div className="space-y-2">
+        <div className={rows ? 'fr-md' : 'space-y-2'}>
           <Label htmlFor="customer-state">State</Label>
           <GstStateInput id="customer-state" value={form.state} taxId={form.taxId} onChange={(state) => setForm((p) => ({ ...p, state }))} />
         </div>
       </div>
-      <CustomerGroupingFields value={form} creating={creating} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))} />
+      <CustomerGroupingFields value={form} creating={creating} rows={rows} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))} />
     </div>
   );
 }
@@ -468,6 +473,7 @@ function CustomersCreateView() {
             functionalCookiesEnabled={functionalCookiesEnabled}
             fieldErrors={fieldErrors}
             creating
+            rows
           />
           <CustomFieldsSection form={customFieldForm} />
           <Button

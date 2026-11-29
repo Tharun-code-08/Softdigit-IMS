@@ -1,3 +1,4 @@
+import { cn } from '@/lib/cn';
 import { formatPlaceOfSupply, PLACE_OF_SUPPLY_STATES } from '@/lib/gst-states';
 import { supplyTypeLabel, type GstSupplyType } from '@/lib/gst-supply-type';
 
@@ -11,6 +12,7 @@ export function PlaceOfSupplySelect({
   supplyType,
   onChange,
   id = 'place-of-supply',
+  className,
 }: {
   /** The place of supply in effect (a GST state code), chosen or automatic. */
   value: string | null;
@@ -20,9 +22,11 @@ export function PlaceOfSupplySelect({
   /** A state code, or '' to follow the customer again. */
   onChange: (code: string) => void;
   id?: string;
+  /** Extra classes on the wrapper, e.g. a form-rows size such as fr-md. */
+  className?: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="place-of-supply">
+    <div className={cn('flex flex-wrap items-center gap-2 text-sm', className)} data-testid="place-of-supply">
       <label htmlFor={id} className="font-medium text-foreground">
         Place of supply
       </label>

@@ -11,7 +11,11 @@ export type CustomerGrouping = { customerGroupId: string; territoryId: string; s
  * B2.2b: a customer's group, territory and sales person (module crm-groups). On a new customer a
  * blank group or territory takes the company's default; on an edit, blank clears it.
  */
-export function CustomerGroupingFields({ value, onChange, creating }: { value: CustomerGrouping; onChange: (patch: Partial<CustomerGrouping>) => void; creating: boolean }) {
+export function CustomerGroupingFields({ value, onChange, creating, rows = false }: {
+  value: CustomerGrouping; onChange: (patch: Partial<CustomerGrouping>) => void; creating: boolean;
+  /** Inside a Zoho-style form-rows form: the three choices share one line, label beside each. */
+  rows?: boolean;
+}) {
   const usable = useModuleUsable()('crm-groups');
   const groups = useCrmNodes('customer-groups');
   const territories = useCrmNodes('territories');
@@ -26,9 +30,9 @@ export function CustomerGroupingFields({ value, onChange, creating }: { value: C
     { key: 'salesPersonId', label: 'Sales person', id: 'customer-sales-person', nodes: people.data, blankLabel: 'None' },
   ];
   return (
-    <div className="grid gap-4 sm:grid-cols-3" data-testid="customer-grouping">
+    <div className={rows ? 'fr-pair' : 'grid gap-4 sm:grid-cols-3'} data-testid="customer-grouping">
       {fields.map((f) => (
-        <div key={f.key} className="space-y-2">
+        <div key={f.key} className={rows ? 'fr-sm' : 'space-y-2'}>
           <Label htmlFor={f.id}>{f.label}</Label>
           <select id={f.id} className={selectClass} value={value[f.key]} onChange={(e) => onChange({ [f.key]: e.target.value })}>
             <option value="">{f.blankLabel}</option>
