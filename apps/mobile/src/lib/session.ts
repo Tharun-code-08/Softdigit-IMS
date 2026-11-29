@@ -16,6 +16,7 @@ import { unwrapData } from '@/lib/envelope';
 import { extractGoogleStep, type GoogleStep } from '@/lib/auth/google-rules';
 import { setPhoneWorkspace, useWorkspaceChoice } from '@/lib/auth/workspace-choice';
 import { clearStepUp, registerStepUpKey } from '@/lib/auth/step-up';
+import { needsSetup } from '@/lib/auth/start-route';
 
 export type { MfaChallenge } from '@/lib/mfa';
 
@@ -95,8 +96,10 @@ async function storeSignedInSession(payload: unknown, options: { fresh?: boolean
   if (deviceToken) await setDeviceToken(deviceToken);
   applyAccessToken(auth.accessToken);
   await saveSession(auth.accessToken, auth.refreshToken, JSON.stringify(auth.user));
-  // Right after a full sign-in this phone may register its step-up key without a code (P10).
-  if (options.fresh !== false) void registerStepUpKey(auth.user.id);
+  // Right after a full sign-in this phone may register its step-up key without a code (P10). Not
+  // while a set-up step is pending: the server only allows set-up then; the two-step set-up
+  // screen registers it once that is done (P12).
+  if (options.fresh !== false && !needsSetup(auth.user)) void registerStepUpKey(auth.user.id);
   // Device + push registration runs from useNotificationSetup once the
   // authenticated app shell mounts (it needs a push token).
 }
@@ -263,11 +266,11 @@ export async function removePhone(): Promise<void> {
   await api.delete('/me/phone');
 }
 
-export type AccountSecurity = { mfaEnabled: boolean; mfaRecommended: boolean; googleConnected: boolean; googleEmail: string | null; phone: string | null };
+export type AccountSecurity = { mfaEnabled: boolean; mfaRecommended: boolean; mfaRequired: boolean; googleConnected: boolean; googleEmail: string | null; phone: string | null };
 export async function getAccountSecurity(): Promise<AccountSecurity> {
   const res = await api.get('/auth/account-security');
   const d = unwrapData<Partial<AccountSecurity>>(res.data);
-  return { mfaEnabled: d?.mfaEnabled === true, mfaRecommended: d?.mfaRecommended === true, googleConnected: d?.googleConnected === true, googleEmail: d?.googleEmail ?? null, phone: d?.phone ?? null };
+  return { mfaEnabled: d?.mfaEnabled === true, mfaRecommended: d?.mfaRecommended === true, mfaRequired: d?.mfaRequired === true, googleConnected: d?.googleConnected === true, googleEmail: d?.googleEmail ?? null, phone: d?.phone ?? null };
 }
 
 export type SignInSession = { id: string; deviceName: string | null; client: string | null; userAgent: string | null; ip: string | null; createdAt: string; lastSeenAt: string };
@@ -298,6 +301,32 @@ export async function changePassword(currentPassword: string, newPassword: strin
   useAccessStore.getState().setSignedOutReason('Your password was changed. Sign in with the new password.');
   applyAccessToken(null);
   await clearLocalSession();
+}
+
+/**
+ * Two-step set-up in the phone app (mobile roadmap P12). The server makes the authenticator key
+ * and checks the codes; "new backup codes" and "turn off" also need "Confirm it's you" (P10).
+ */
+export type TwoStepSetup = { challengeToken: string; otpAuthUrl: string; manualCode: string; qrCodeDataUrl: string | null };
+export async function startTwoStepSetup(): Promise<TwoStepSetup> {
+  const res = await api.post('/auth/mfa/settings/enroll/start');
+  const d = unwrapData<Partial<TwoStepSetup>>(res.data);
+  if (!d?.challengeToken || !d.manualCode || !d.otpAuthUrl) throw new Error('Unexpected response');
+  return { challengeToken: d.challengeToken, otpAuthUrl: d.otpAuthUrl, manualCode: d.manualCode, qrCodeDataUrl: d.qrCodeDataUrl ?? null };
+}
+
+export async function confirmTwoStepSetup(challengeToken: string, code: string): Promise<string[]> {
+  const res = await api.post('/auth/mfa/settings/enroll/verify', { token: challengeToken, code });
+  return unwrapData<{ backupCodes?: string[] }>(res.data)?.backupCodes ?? [];
+}
+
+export async function newBackupCodes(code: string): Promise<string[]> {
+  const res = await api.post('/auth/mfa/settings/backup-codes/regenerate', { code });
+  return unwrapData<{ backupCodes?: string[] }>(res.data)?.backupCodes ?? [];
+}
+
+export async function turnOffTwoStep(code: string): Promise<void> {
+  await api.post('/auth/mfa/settings/disable', { code });
 }
 
 export async function googleLinkStart(returnUrl: string): Promise<{ beginUrl: string }> {

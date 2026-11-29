@@ -6,8 +6,11 @@
  */
 export const CLIENT_NAME = 'mobile-app';
 
-/** What this build can handle. 'onboarding' is added once the set-up screens exist (P6/P12). */
-export const CLIENT_CAPABILITIES: readonly string[] = [];
+/**
+ * What this build can handle. 'onboarding': it shows the set-up screens (about you and plan, P6;
+ * two-step set-up, P12), so the server gives a set-up-limited session instead of refusing it.
+ */
+export const CLIENT_CAPABILITIES: readonly string[] = ['onboarding'];
 
 export type ClientIdentity = { deviceId: string; deviceName?: string | null; capabilities?: readonly string[] };
 

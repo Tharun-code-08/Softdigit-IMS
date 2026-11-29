@@ -9,6 +9,7 @@ import { getAccountSecurity, listSignInSessions, signOutEverywhereElse, signOutS
 import { currentSessionId } from '@/lib/device-info';
 import { lastUsed, orderSessions, sessionTitle } from '@/lib/account-security-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { canTurnOff } from '@/lib/two-step-rules';
 import { spacing } from '@/theme';
 
 /**
@@ -135,10 +136,19 @@ export default function SecurityScreen() {
             <Text style={styles.sessionTitle}>Two-step verification</Text>
             <View style={styles.row}>
               <Muted style={styles.flex}>
-                {security?.mfaEnabled ? 'On: sign-ins also ask for your authenticator code.' : security?.mfaRecommended ? 'Off. Recommended for your role: set it up on the website.' : 'Off. You can set it up on the website.'}
+                {security?.mfaEnabled ? 'On: sign-ins also ask for your authenticator code.' : security?.mfaRecommended ? 'Off. Recommended for your role.' : 'Off. Add an authenticator app for extra safety.'}
               </Muted>
               {security ? <Badge label={security.mfaEnabled ? 'On' : 'Off'} tone={security.mfaEnabled ? 'success' : 'default'} /> : null}
             </View>
+            {security && !security.mfaEnabled ? (
+              <Button label="Set up two-step" variant="secondary" onPress={() => router.push('/security-setup' as Href)} />
+            ) : null}
+            {security?.mfaEnabled ? (
+              <Button label="New backup codes" variant="ghost" onPress={() => router.push({ pathname: '/security-setup', params: { mode: 'backup' } } as never)} />
+            ) : null}
+            {canTurnOff(security) ? (
+              <Button label="Turn off two-step" variant="ghost" onPress={() => router.push({ pathname: '/security-setup', params: { mode: 'off' } } as never)} />
+            ) : null}
           </View>
         </Card>
 

@@ -15,10 +15,10 @@ describe('start route', () => {
   it('any pending stage → finish setting up', () => {
     expect(startRoute('t', { onboardingStage: 'PROFILE' })).toBe('/welcome/about');
     expect(startRoute('t', { onboardingStage: 'PLAN' })).toBe('/welcome/plan');
-    for (const stage of ['SECURITY', 'COMPANY']) {
-      expect(startRoute('t', { onboardingStage: stage })).toBe('/finish-setup');
-      expect(needsSetup({ onboardingStage: stage })).toBe(true);
-    }
+    // Two-step set-up is in the app (P12); anything else unknown still goes to "finish setting up".
+    expect(startRoute('t', { onboardingStage: 'SECURITY' })).toBe('/security-setup');
+    expect(startRoute('t', { onboardingStage: 'COMPANY' })).toBe('/finish-setup');
+    for (const stage of ['SECURITY', 'COMPANY']) expect(needsSetup({ onboardingStage: stage })).toBe(true);
   });
   it('plain words per stage', () => {
     expect(setupCopy('SECURITY').title).toMatch(/two-step/);
