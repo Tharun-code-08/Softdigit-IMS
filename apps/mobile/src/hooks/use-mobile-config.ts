@@ -14,7 +14,7 @@ export type MobileConfig = {
 };
 export const routeModule = (path: string): string | undefined => {
   const segment = path.split('/').filter((value) => value && !value.startsWith('('))[0];
-  return ({ 'sales-orders': 'sales', 'stock-count': 'warehouse', warehouses: 'warehouse', 'barcode-print': 'products', 'barcode-management': 'products' } as Record<string, string>)[segment] ?? (['products', 'suppliers', 'customers', 'invoices', 'purchase-orders', 'goods-receipts', 'goods-issues', 'reports', 'approvals'].includes(segment) ? segment : undefined);
+  return ({ 'sales-orders': 'sales', 'stock-count': 'warehouse', warehouses: 'warehouse', 'barcode-print': 'products', 'barcode-management': 'products', 'finance-reports': 'accounting' } as Record<string, string>)[segment] ?? (['products', 'suppliers', 'customers', 'invoices', 'purchase-orders', 'goods-receipts', 'goods-issues', 'reports', 'approvals'].includes(segment) ? segment : undefined);
 };
 export async function fetchMobileConfig(): Promise<MobileConfig> {
   return unwrapData<MobileConfig>((await api.get('/me/config')).data);
