@@ -5,7 +5,7 @@
  * (with the free trial) are in the app (P6); any other stage (two-step set-up until P12) opens
  * a "finish setting up" screen.
  */
-export type SetupRoute = '/welcome/about' | '/welcome/plan' | '/finish-setup';
+export type SetupRoute = '/welcome/about' | '/welcome/plan' | '/security-setup' | '/finish-setup';
 export type StartRoute = '/(auth)/sign-in' | '/(app)/(tabs)' | SetupRoute;
 
 export type StartUser = { onboardingStage?: string | null } | null | undefined;
@@ -20,6 +20,8 @@ export function needsSetup(user: StartUser): boolean {
 export function setupRoute(stage: string | null | undefined): SetupRoute {
   if (stage === 'PROFILE') return '/welcome/about';
   if (stage === 'PLAN') return '/welcome/plan';
+  // Two-step for roles that must use it: set up in the app (P12).
+  if (stage === 'SECURITY') return '/security-setup';
   return '/finish-setup';
 }
 

@@ -183,13 +183,20 @@ describe('account security prompts', () => {
     process.env.MFA_REQUIRED_ROLES = '';
     const { auth, role } = service('OWNER', false, { verifiedEmail: 'o@example.com' });
     await expect(auth.accountSecurity('u1', role))
-      .resolves.toEqual({ mfaEnabled: false, mfaRecommended: true, googleConnected: true, googleEmail: 'o@example.com', phone: '+91••••••3210' });
+      .resolves.toEqual({ mfaEnabled: false, mfaRecommended: true, mfaRequired: false, googleConnected: true, googleEmail: 'o@example.com', phone: '+91••••••3210' });
   });
 
   it('does not nag staff roles, and reports no Google account', async () => {
     const { auth, role } = service('SALES', false, null);
     await expect(auth.accountSecurity('u1', role))
-      .resolves.toEqual({ mfaEnabled: false, mfaRecommended: false, googleConnected: false, googleEmail: null, phone: null });
+      .resolves.toEqual({ mfaEnabled: false, mfaRecommended: false, mfaRequired: false, googleConnected: false, googleEmail: null, phone: null });
+  });
+
+  it('says when the role must keep two-step on (the phone then hides "Turn off")', async () => {
+    process.env.MFA_REQUIRED_ROLES = 'OWNER';
+    const { auth, role } = service('OWNER', true, null);
+    await expect(auth.accountSecurity('u1', role)).resolves.toMatchObject({ mfaEnabled: true, mfaRequired: true });
+    process.env.MFA_REQUIRED_ROLES = '';
   });
 });
 

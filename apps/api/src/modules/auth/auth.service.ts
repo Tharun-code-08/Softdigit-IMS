@@ -1023,6 +1023,8 @@ export class AuthService {
     return {
       mfaEnabled: user.mfaEnabled,
       mfaRecommended: mfaRecommendedFor(roleName as RoleName),
+      // The role must keep two-step on (MFA_REQUIRED_ROLES): the phone hides "Turn off" (P12).
+      mfaRequired: mfaRequiredFor(roleName as RoleName),
       googleConnected: Boolean(google),
       googleEmail: google?.verifiedEmail ?? null,
       phone: user.phoneE164 ? maskPhone(user.phoneE164) : null,
