@@ -46,7 +46,7 @@ import { DeviceTrustService } from './device-trust.service';
 import { MobileSignupService } from './mobile-signup.service';
 import { MobileSignupCodeDto, MobileSignupPhoneStartDto, MobileSignupPhoneVerifyDto, MobileSignupStartDto } from './dto/mobile-signup.dto';
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
-import { MobileGoogleExchangeDto, MobileGoogleLinkDto, MobileGoogleStartDto, MobileGoogleTicketDto } from './dto/google-onboarding.dto';
+import { MobileGoogleExchangeDto, MobileGoogleLinkDto, MobileGoogleLinkStartDto, MobileGoogleStartDto, MobileGoogleTicketDto } from './dto/google-onboarding.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 
@@ -726,6 +726,28 @@ export class AuthController {
     const ctx = this.mobileCtx(req);
     const result = await this.auth.switchWorkspace(dto.refreshToken, user, dto.companyId, ctx);
     return this.mobileAuthResponse(result, ctx);
+  }
+
+  @ApiBearerAuth()
+  @RequireStepUp()
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mobile/google/link/start')
+  @ApiOperation({ summary: 'Phone app: connect Google to the signed-in account (step-up); returns the begin link for the secure browser tab' })
+  mobileGoogleLinkStart(@CurrentUser() user: RequestUser, @Body() dto: MobileGoogleLinkStartDto) {
+    if (!user.appDeviceId) throw new BadRequestException('This works in the SoftdigitIMS phone app.');
+    return this.googleOnboarding.startAppLink(user.id, dto.returnUrl, user.appDeviceId);
+  }
+
+  @ApiBearerAuth()
+  @RequireStepUp()
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Post('mobile/sessions/sign-out-everywhere')
+  @ApiOperation({ summary: 'Phone app: sign out every other device (step-up); also forgets their remembered-phone and step-up keys, trusted two-step devices and notification registrations' })
+  async mobileSignOutEverywhere(@CurrentUser() user: RequestUser, @Body() dto: MobileLogoutDto) {
+    if (!user.appDeviceId) throw new BadRequestException('This works in the SoftdigitIMS phone app.');
+    const sessionId = await this.auth.getSessionIdFromRefreshToken(dto.refreshToken);
+    if (!sessionId) throw new BadRequestException('Sign in again on this phone, then try again.');
+    return this.auth.signOutEverywhereElse(user.id, sessionId, user.appDeviceId);
   }
 
   @ApiBearerAuth()

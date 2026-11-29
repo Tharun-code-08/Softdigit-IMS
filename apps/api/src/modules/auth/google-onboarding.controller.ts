@@ -114,7 +114,9 @@ export class GoogleOnboardingController {
     const back = started.appReturnUrl!;
     res.clearCookie(COOKIE, { ...this.cookieOptions(), maxAge: undefined });
     try {
-      await this.onboarding.callback(this.session(req), state, code, error);
+      const next = await this.onboarding.callback(this.session(req), state, code, error);
+      // Connecting Google to a signed-in phone account (A11): linked here, nothing to exchange.
+      if (next === 'linked') return sendAppReturnPage(res, 200, { title: 'Google connected', message: 'Going back to the SoftdigitIMS app…', appUrl: appReturnUrl(back, { linked: '1' }) });
       const appCode = await this.onboarding.issueAppCode(started.id);
       return sendAppReturnPage(res, 200, { title: 'Signed in with Google', message: 'Going back to the SoftdigitIMS app…', appUrl: appReturnUrl(back, { code: appCode }) });
     } catch (failure) {

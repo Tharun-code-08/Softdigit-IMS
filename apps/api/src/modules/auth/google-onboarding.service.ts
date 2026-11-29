@@ -306,6 +306,29 @@ export class GoogleOnboardingService {
     return { beginUrl, expiresAt: beginExpiresAt.toISOString() };
   }
 
+  /**
+   * Connect Google to the signed-in account from the phone app (mobile A11): the same hand-off,
+   * with the LINK purpose. The callback links the Google identity and sends the tab back with
+   * `?linked=1`; nothing is exchanged afterwards, because no sign-in is issued.
+   */
+  async startAppLink(userId: string, returnUrl: string, deviceId: string) {
+    const cfg = this.google.settings();
+    if (!this.appReturnUrlAllowed(returnUrl)) throw new BadRequestException('This app address is not allowed.');
+    const already = await TenantContext.runWithSystemAccess(() => this.prisma.oAuthAccount.findUnique({ where: { userId_provider: { userId, provider: 'google' } } }));
+    if (already) throw new ConflictException('A Google account is already connected.');
+    const begin = randomToken();
+    const now = Date.now();
+    const beginExpiresAt = new Date(now + APP_BEGIN_MS);
+    await TenantContext.runWithSystemAccess(() => this.prisma.signupIntent.create({ data: {
+      ...this.intentData(SignupPurpose.LINK, {}), userId,
+      sessionHash: hashOAuthValue(randomToken()), stateHash: hashOAuthValue(randomToken()), nonceHash: hashOAuthValue(randomToken()),
+      oauthExpiresAt: new Date(now + OAUTH_WINDOW_MS), expiresAt: new Date(now + OAUTH_WINDOW_MS),
+      appDeviceId: deviceId, appReturnUrl: returnUrl,
+      appBeginTokenHash: hashOAuthValue(begin), appBeginExpiresAt: beginExpiresAt,
+    } }));
+    return { beginUrl: `${new URL(cfg.redirectUri).origin}/api/v1/auth/onboarding/app/begin?token=${begin}`, expiresAt: beginExpiresAt.toISOString() };
+  }
+
   /** The browser tab opened the begin link: once, within 2 minutes. Returns the tab's session and Google's address. */
   async beginApp(token: string | undefined) {
     const expired = () => new BadRequestException('This sign-in link has expired. Go back to the app and try again.');
