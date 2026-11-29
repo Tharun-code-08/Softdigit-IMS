@@ -25,7 +25,7 @@ import { useSuccessPulse } from '@/hooks/use-success-pulse';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { CustomFieldFilters } from '@/components/shared/custom-field-filters';
 import { CustomFieldCells, CustomFieldHeads, CustomFieldsSection, CustomFieldValuesList } from '@/components/shared/custom-fields-section';
 import { useCustomFieldFilters, useCustomFieldForm } from '@/hooks/use-custom-fields';
@@ -611,11 +611,9 @@ function SuppliersCreateView() {
       description="Register a new supplier with contact and payment details"
       backTo="/suppliers"
     >
+      {/* The page title already says "Add Supplier", so the card has no title of its own. */}
       <Card className={cn(pulseClass)}>
-        <CardHeader>
-          <CardTitle>Supplier details</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-3 p-4">
           <SupplierFormFields
             form={createForm}
             setForm={setCreateForm}

@@ -65,9 +65,9 @@ export function FormGrid({
 }
 
 /**
- * Zoho-style field rows: label on the left, the field on the right at a width that suits it.
- * Give each field wrapper a size class (fr-xs, fr-sm, fr-md default, fr-lg, fr-xl) and wrap
- * two short fields in `<div className="fr-pair">` to put them on one line. See workspace.css.
+ * Compact form fields: label above, each field only as wide as its content (fr-xs, fr-sm,
+ * fr-md default, fr-lg, fr-xl on the wrapper), side by side and wrapping so a form fits on one
+ * screen. `<div className="fr-pair">` only groups fields in the markup. See workspace.css.
  */
 export function FormRows({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cn('form-rows', className)}>{children}</div>;

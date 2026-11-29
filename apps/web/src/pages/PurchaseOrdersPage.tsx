@@ -1604,7 +1604,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               <p className="text-xs text-muted-foreground">Locked to your assigned plant.</p>
             )}
           </div>
-          <div className="fr-xl">
+          <div className="fr-lg">
             <Label htmlFor="po-delivery-address">Delivery address</Label>
             <Input
               id="po-delivery-address"
@@ -1706,10 +1706,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               )}
             />
           </div>
-          <div className="fr-xl">
-            <p className="text-xs font-medium leading-none">PO numbering</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+          <div className="fr-lg">
+            <p className="text-xs font-medium leading-none">PO number</p>
+            <div className="flex items-center gap-2">
+              <label className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 text-sm" title="Leave unchecked to auto-generate the PO number">
                 <input
                   type="checkbox"
                   className="h-4 w-4 accent-primary"
@@ -1718,17 +1718,16 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                     form.setValue('useManualPoNumber', e.target.checked, { shouldDirty: true })
                   }
                 />
-                Enter PO number manually
+                Enter manually
               </label>
               <Input
                 aria-label="PO number"
-                className="sm:w-64"
+                className="min-w-0 flex-1"
                 placeholder="PO-0001"
                 disabled={!manualNumberEnabled}
                 {...form.register('poNumberManual')}
               />
             </div>
-            <p className="text-xs text-muted-foreground">Leave unchecked to auto-generate.</p>
           </div>
         </FormRows>
       </FormSection>
@@ -1802,21 +1801,23 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         </DialogContent>
       </Dialog>
 
+      <div className="grid items-start gap-x-8 gap-y-4 border-t border-border pt-4 xl:grid-cols-[minmax(0,auto)_minmax(0,1fr)]">
       <PoLogisticsTaxFields form={form} />
 
       {!poFields.isHidden('remarks') && (
-        <FormSection title={poFields.isRequired('remarks') ? 'Remarks *' : 'Remarks'}>
+        <FormSection title={poFields.isRequired('remarks') ? 'Remarks *' : 'Remarks'} className="border-t-0 pt-0">
           <Textarea
             id="remarks"
             aria-label="Remarks"
             rows={2}
-            className="max-w-[640px]"
+            className="max-w-[640px] min-h-[80px]"
             required={poFields.isRequired('remarks')}
             placeholder={poFields.isRequired('remarks') ? 'Required by your organisation' : 'Optional notes…'}
             {...form.register('remarks')}
           />
         </FormSection>
       )}
+      </div>
 
       <FormSection
         title="Line Items"
@@ -2106,32 +2107,21 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               })}
             </TableBody>
             <TableFooter className="hidden sm:table-footer-group">
+              {/* One line for the totals, so the form stays on one screen. */}
               <TableRow>
-                <TableCell colSpan={7} className="text-right text-xs text-muted-foreground">
-                  Subtotal (Excl. GST)
+                <TableCell colSpan={9} className="py-2 text-right">
+                  <span className="inline-flex flex-wrap items-baseline justify-end gap-x-6 gap-y-1">
+                    <span className="text-xs text-muted-foreground">
+                      Subtotal (Excl. GST) <span className="ml-1 text-sm tabular-nums text-foreground">{formatCurrency(lineTotals.subtotal)}</span>
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      GST / Tax <span className="ml-1 text-sm tabular-nums text-foreground">{formatCurrency(lineTotals.taxTotal)}</span>
+                    </span>
+                    <span className="font-semibold">
+                      Gross Amount <span className="ml-1 font-bold tabular-nums">{formatCurrency(lineTotals.grandTotal)}</span>
+                    </span>
+                  </span>
                 </TableCell>
-                <TableCell className="text-right text-sm tabular-nums">
-                  {formatCurrency(lineTotals.subtotal)}
-                </TableCell>
-                <TableCell />
-              </TableRow>
-              <TableRow>
-                <TableCell colSpan={7} className="text-right text-xs text-muted-foreground">
-                  GST / Tax
-                </TableCell>
-                <TableCell className="text-right text-sm tabular-nums">
-                  {formatCurrency(lineTotals.taxTotal)}
-                </TableCell>
-                <TableCell />
-              </TableRow>
-              <TableRow>
-                <TableCell colSpan={7} className="text-right font-semibold">
-                  Gross Amount
-                </TableCell>
-                <TableCell className="text-right font-bold tabular-nums">
-                  {formatCurrency(lineTotals.grandTotal)}
-                </TableCell>
-                <TableCell />
               </TableRow>
             </TableFooter>
           </Table>

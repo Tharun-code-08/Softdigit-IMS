@@ -424,7 +424,8 @@ export function AppLayout({ children, active }: AppLayoutProps) {
             <AccountSecurityBanner />
             <PageTransition routeKey={location.pathname}>{children}</PageTransition>
           </div>
-          <AppFooter />
+          {/* Create pages leave out the footer so the whole form fits on one screen. */}
+          {!location.pathname.endsWith('/new') && <AppFooter />}
         </main>
       </div>
 

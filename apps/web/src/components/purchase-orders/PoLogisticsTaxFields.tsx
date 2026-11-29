@@ -21,10 +21,10 @@ export function PoLogisticsTaxFields({ form }: Props) {
   return (
     <FormSection
       title="Shipping (PDF)"
-      hint="Optional carrier and freight terms. Delivery address on the PDF is always the selected plant address above."
+      hint="Optional carrier and freight terms. The PDF ships to the plant address above."
     >
       <FormRows>
-        <div className="fr-md">
+        <div className="fr-sm">
           <Label htmlFor="po-ship-via">Ship via</Label>
           <Controller
             control={form.control}
@@ -46,7 +46,7 @@ export function PoLogisticsTaxFields({ form }: Props) {
           />
         </div>
 
-        <div className="fr-md">
+        <div className="fr-sm">
           <Label htmlFor="po-fob">F.O.B.</Label>
           <Controller
             control={form.control}

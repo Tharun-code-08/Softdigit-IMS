@@ -746,19 +746,6 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         </FormRows>
       </section>
 
-      {!fields.isHidden('remarks') && (
-        <SalesOrderFulfillmentSection
-          deliveryAddress={form.deliveryAddress}
-          notes={form.notes}
-          useMasterAddress={useMasterAddress}
-          customer={activeCustomer}
-          inputClassName="h-9"
-          onDeliveryAddressChange={handleDeliveryAddressChange}
-          onNotesChange={(notes) => setForm((p) => ({ ...p, notes }))}
-          onUseMasterAddressChange={setUseMasterAddress}
-        />
-      )}
-
       <SalesOrderLineItemsEditor
         pricesIncludeTax={pricesIncludeTax}
         items={form.items}
@@ -771,16 +758,32 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         pricing={form.customerId ? { customerId: form.customerId, shopId: resolvedShopId || undefined } : undefined}
       />
 
-      <SalesOrderGstSummary
-        lines={lineGstComputed}
-        supplyType={gstSupplyType}
-        formatAmount={formatAmount}
-      />
+      {/* Like Zoho: delivery address and notes on the left, the totals on the right. */}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
+        {!fields.isHidden('remarks') && (
+          <SalesOrderFulfillmentSection
+            deliveryAddress={form.deliveryAddress}
+            notes={form.notes}
+            useMasterAddress={useMasterAddress}
+            customer={activeCustomer}
+            inputClassName="h-9"
+            onDeliveryAddressChange={handleDeliveryAddressChange}
+            onNotesChange={(notes) => setForm((p) => ({ ...p, notes }))}
+            onUseMasterAddressChange={setUseMasterAddress}
+          />
+        )}
+        <div className="lg:col-start-2">
+          <SalesOrderGstSummary
+            lines={lineGstComputed}
+            supplyType={gstSupplyType}
+            formatAmount={formatAmount}
+          />
+        </div>
+      </div>
 
-      <div className="flex flex-col gap-2 pt-1">
-<CustomFieldsSection form={customFieldForm} />
+      <CustomFieldsSection form={customFieldForm} />
+      <div className="sticky bottom-0 z-10 flex justify-end border-t border-border bg-card/95 py-3 backdrop-blur">
         <Button
-          className="w-full sm:w-auto sm:self-start"
           disabled={createOrder.isPending || updateOrder.isPending}
           onClick={onSave}
         >

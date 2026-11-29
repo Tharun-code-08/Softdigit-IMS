@@ -213,10 +213,13 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const createForm = (
     <Card>
-      <CardHeader>
-        <CardTitle>Invoice Details</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-5">
+      {/* The create page already says "Create Invoice" above the card. */}
+      {!createOnly && (
+        <CardHeader className="p-4 pb-2">
+          <CardTitle>Invoice Details</CardTitle>
+        </CardHeader>
+      )}
+      <CardContent className={createOnly ? "space-y-3 p-4" : "space-y-3 p-4 pt-0"}>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Document">
           {(['INVOICE', 'DEBIT_NOTE'] as const).map((kind) => (
             <Button
@@ -346,7 +349,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
                   />
                 </FormRows>
               ) : null}
-              <h3 className="pt-2 text-sm font-medium leading-none">Lines</h3>
+              <h3 className="text-sm font-medium leading-none">Lines</h3>
               <InvoiceLinesEditor
                 lines={form.lines}
                 onChange={(next) => setForm((p) => ({ ...p, lines: typeof next === 'function' ? next(p.lines) : next }))}
@@ -385,10 +388,10 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
           </div>
           </FormRows>
         )}
-        <div>
-          <div className="mb-3 w-full text-left">
-            <CustomFieldsSection form={customFieldForm} />
-          </div>
+        <div className="w-full text-left">
+          <CustomFieldsSection form={customFieldForm} />
+        </div>
+        <div className="sticky bottom-0 z-10 flex justify-end border-t border-border bg-card/95 py-3 backdrop-blur">
           <Button onClick={onCreate} disabled={createInvoice.isPending}>
             {createInvoice.isPending ? 'Creating…' : debitNote ? 'Create Debit Note' : 'Create Invoice'}
           </Button>

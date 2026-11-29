@@ -28,10 +28,10 @@ export function SalesOrderFulfillmentSection({
   const hasMasterAddress = masterPreview.trim().length > 0;
 
   return (
-    <section className="space-y-4 rounded-xl border border-border p-4">
+    <section className="space-y-3 rounded-xl border border-border p-3">
       <h3 className="text-sm font-semibold text-foreground">Fulfillment Location</h3>
       <div className="form-rows">
-        <div className="fr-xl">
+        <div className="fr-lg">
           <Label htmlFor="so-delivery-address">Customer Delivery Address</Label>
           <textarea
             id="so-delivery-address"
@@ -67,7 +67,7 @@ export function SalesOrderFulfillmentSection({
             <p className="whitespace-pre-line text-xs text-muted-foreground">{masterPreview}</p>
           ) : null}
         </div>
-        <div className="fr-xl">
+        <div className="fr-lg">
           <Label htmlFor="so-notes">Notes</Label>
           <Input
             id="so-notes"
