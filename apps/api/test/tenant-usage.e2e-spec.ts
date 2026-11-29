@@ -303,8 +303,11 @@ describe('tenant usage PostgreSQL concurrency', () => {
     await db.tenantUsageEvent.updateMany({ where: { companyId: a.companyId }, data: { occurredAt: bucket } });
     await usage.aggregateBatch();
     const rules = new OperationalAlertsService(db, new ConfigService());
-    // Bounded scanner can have earlier fixture tenants; run through its cursor.
-    for (let index = 0; index < 20; index++) await rules.evaluate();
+    // The scanner reads 25 tenants per call and keeps a cursor; a long-used test database has
+    // thousands of fixture tenants, so run it until the cursor wraps (with a safety cap).
+    const scanner = rules as unknown as { cursor?: string };
+    let passes = 0;
+    do { await rules.evaluate(); passes++; } while (scanner.cursor && passes < 2000);
     const alert = await db.tenantUsageAlert.findFirstOrThrow({ where: { companyId: a.companyId, category: 'operational' } });
     expect(alert).toMatchObject({ resource: 'api_errors_percent', observed: 50n, threshold: 40, severity: 'CRITICAL' });
     expect(await db.tenantUsageAlert.count({ where: { companyId: a.companyId, category: 'operational' } })).toBe(1);
