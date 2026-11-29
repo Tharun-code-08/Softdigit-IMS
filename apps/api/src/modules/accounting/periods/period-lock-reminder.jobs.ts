@@ -1,5 +1,5 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AccountingBooksStatus, AccountingPeriodStatus, AlertType, NotificationModule, NotificationPriority } from '@prisma/client';
 import { Job, Queue } from 'bullmq';
@@ -9,6 +9,7 @@ import { removeStaleJobSchedulers } from '../../../common/queue/job-schedulers';
 import { runJobAsCompany } from '../../../common/tenant/job-tenant';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { PushService } from '../../notifications/push/push.service';
 import { memberOf, roleInCompany } from '../../../common/auth/company-members';
 
 export const PERIOD_LOCK_REMINDER_QUEUE = 'period-lock-reminder';
@@ -81,7 +82,11 @@ export class PeriodLockReminderScheduler implements OnApplicationBootstrap {
 export class PeriodLockReminderProcessor extends WorkerHost {
   private readonly logger = new Logger(PeriodLockReminderProcessor.name);
 
-  constructor(private readonly prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    /** Mobile A12: absent in hand-built unit tests. */
+    @Optional() private readonly push?: PushService,
+  ) {
     super();
   }
 
@@ -136,7 +141,8 @@ export class PeriodLockReminderProcessor extends WorkerHost {
     const { title, message } = reminderText(open);
     const fresh = recipients.filter((id) => !done.has(id));
     if (!fresh.length) return 0;
-    await this.prisma.notification.createMany({
+    const created = await this.prisma.notification.createManyAndReturn({
+      select: { id: true },
       data: fresh.map((userId) => ({
         userId,
         companyId,
@@ -152,6 +158,7 @@ export class PeriodLockReminderProcessor extends WorkerHost {
         expiresAt: new Date(today.getTime() + 30 * 24 * 3600_000),
       })),
     });
+    await this.push?.queueFor(created.map((n) => n.id));
     return fresh.length;
   }
 }

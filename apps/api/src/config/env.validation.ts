@@ -119,6 +119,10 @@ export const envValidationSchema = Joi.object({
   // Phone codes (trial verification). Only the local test provider exists today; with
   // no provider the trial is unavailable. The dummy provider is refused in production.
   OTP_PROVIDER: Joi.string().trim().lowercase().valid('dummy', 'aws-sms').empty('').optional(),
+  // Mobile A12: pushes to the phone app through Expo's push service. Unset = off.
+  PUSH_PROVIDER: Joi.string().trim().lowercase().valid('expo').empty('').optional(),
+  EXPO_ACCESS_TOKEN: Joi.string().trim().empty('').optional(),
+  EXPO_PUSH_URL: Joi.string().trim().uri({ scheme: ['http', 'https'] }).empty('').optional(),
   // AWS End User Messaging SMS (OTP_PROVIDER=aws-sms); checked together by otpProviderProblem.
   /** dlt (default: local India routes, DLT registered) or ildo (international routes, no DLT). */
   OTP_SMS_ROUTE: Joi.string().trim().lowercase().valid('dlt', 'ildo').empty('').optional(),
