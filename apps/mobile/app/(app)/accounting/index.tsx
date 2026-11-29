@@ -1,33 +1,144 @@
-import { ScrollView, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { router, type Href } from 'expo-router';
 import { AppBar } from '@/components/AppBar';
 import { ListGroup } from '@/components/ListGroup';
-import { IconCircle, ListRow, Screen } from '@/components/ui';
-import { useLinkFilter } from '@/hooks/use-apps';
-import { phoneApp } from '@/lib/apps/manifest';
-import { spacing } from '@/theme';
+import { ErrorState } from '@/components/ErrorState';
+import { Card, EmptyState, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
+import { useFinanceOverview } from '@/hooks/use-finance-overview';
+import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { countText, isEmpty, isNegative, lateText, overdueRoute, showBooksSetupNote, tileRoute, type Books, type OverdueItem, type Side } from '@/lib/accounting-home';
+import { formatDate, formatMoney } from '@/lib/format';
+import { useAuthStore } from '@/store/authStore';
+import { colors, spacing, typography } from '@/theme';
 
-/** Accounting home. */
+/**
+ * Accounting home (mobile roadmap 2.1, M2): what customers owe, what you owe, cash and bank, and
+ * this month's sales and profit, from the server's finance overview. Each card shows only what this
+ * person may see; a shop-scoped person's totals cover their shops only (the server decides).
+ */
 export default function AccountingHome() {
-  const visible = useLinkFilter();
-  const sections = phoneApp('accounting').sections.filter((s) => s.id !== 'workspace');
+  const query = useFinanceOverview();
+  const config = useMobileConfig();
+  const role = useAuthStore((s) => s.user?.role);
+  const currency = config.data?.regional?.currency ?? 'INR';
+  const money = (v: string | null | undefined) => formatMoney(v ?? 0, currency);
+  const o = query.data;
+  const setupNote = (books: Books | null) => showBooksSetupNote(books, !!config.data?.modules.accounting?.usable, role);
+
   return (
     <Screen style={styles.screen}>
-      <AppBar title="Accounting" app="accounting" />
-      <ScrollView contentContainerStyle={styles.content}>
-        {sections.map((section) => {
-          const links = section.links.filter(visible);
-          return links.length ? (
-            <ListGroup key={section.id} title={section.title}>
-              {links.map((link) => (
-                <ListRow key={link.id} left={<IconCircle name={link.icon} tone="default" size={40} />} title={link.label} subtitle={link.description} onPress={() => router.push(link.route)} />
-              ))}
-            </ListGroup>
-          ) : null;
-        })}
+      <AppBar title="Accounting" subtitle={o?.asOf ? `As of ${formatDate(o.asOf)}` : undefined} app="accounting" />
+      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
+        {query.isPending ? (
+          <View style={styles.loading}><ActivityIndicator color={colors.primary} /></View>
+        ) : query.isError || !o ? (
+          <ErrorState message="Could not load the accounting summary." onRetry={() => query.refetch()} />
+        ) : isEmpty(o) && !setupNote(null) ? (
+          <EmptyState icon="calculator-outline" message="Nothing to show here for your role yet." />
+        ) : (
+          <>
+            {o.receivables ? <SideCard title="To receive" icon="arrow-down-circle-outline" side={o.receivables} money={money} settledLabel="Collected this month" route={tileRoute('receive')} /> : null}
+            {o.payables ? <SideCard title="To pay" icon="arrow-up-circle-outline" side={o.payables} money={money} settledLabel="Paid this month" route={tileRoute('pay')} /> : null}
+
+            {o.books ? (
+              <>
+                <Card style={styles.card}>
+                  <Muted style={styles.cardTitle}>Cash and bank</Muted>
+                  <Text style={[styles.big, isNegative(o.books.cashAndBank) && styles.negative]}>{money(o.books.cashAndBank)}</Text>
+                </Card>
+                <Card style={styles.card}>
+                  <Muted style={styles.cardTitle}>This month</Muted>
+                  <Row label="Sales" value={money(o.books.incomeMonthToDate)} />
+                  <Row label="Expenses" value={money(o.books.expenseMonthToDate)} />
+                  <Row label={isNegative(o.books.profitMonthToDate) ? 'Loss' : 'Profit'} value={money(o.books.profitMonthToDate)} strong negative={isNegative(o.books.profitMonthToDate)} />
+                </Card>
+              </>
+            ) : setupNote(o.books) ? (
+              <Card style={styles.note}>
+                <Ionicons name="information-circle-outline" size={22} color={colors.info} />
+                <Text style={styles.noteText}>Set up your books on the website to see cash, bank and profit here.</Text>
+              </Card>
+            ) : null}
+
+            <OverdueList title="Most overdue customers" items={o.receivables?.mostOverdue ?? []} money={money} side="receive" />
+            <OverdueList title="Most overdue suppliers" items={o.payables?.mostOverdue ?? []} money={money} side="pay" />
+          </>
+        )}
       </ScrollView>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({ screen: { padding: 0 }, content: { padding: spacing.base } });
+function SideCard({ title, icon, side, money, settledLabel, route }: { title: string; icon: keyof typeof Ionicons.glyphMap; side: Side; money: (v: string | null) => string; settledLabel: string; route: string | null }) {
+  const body = (
+    <Card style={styles.card}>
+      <View style={styles.cardHead}>
+        <IconCircle name={icon} tone="primary" size={32} />
+        <Muted style={[styles.cardTitle, styles.flex]}>{title}</Muted>
+        {route ? <Ionicons name="chevron-forward" size={18} color={colors.muted} /> : null}
+      </View>
+      <Text style={styles.big}>{money(side.open)}</Text>
+      <Muted style={styles.small}>{countText(side.openCount, 'open bill')}</Muted>
+      <Row label={`Overdue · ${countText(side.overdueCount, 'bill')}`} value={money(side.overdue)} negative={side.overdueCount > 0} />
+      <Row label={`Due in 7 days · ${countText(side.dueIn7DaysCount, 'bill')}`} value={money(side.dueIn7Days)} />
+      {side.settledThisMonth !== null ? <Row label={settledLabel} value={money(side.settledThisMonth)} /> : null}
+    </Card>
+  );
+  return route ? (
+    <Pressable onPress={() => router.push(route as Href)} accessibilityRole="button" accessibilityLabel={`${title}: ${money(side.open)}. Open customer bills`}>
+      {body}
+    </Pressable>
+  ) : (
+    body
+  );
+}
+
+function OverdueList({ title, items, money, side }: { title: string; items: OverdueItem[]; money: (v: string) => string; side: 'receive' | 'pay' }) {
+  if (!items.length) return null;
+  return (
+    <ListGroup title={title}>
+      {items.map((item) => {
+        const route = overdueRoute(side, item);
+        return (
+          <ListRow
+            key={item.id}
+            title={item.partyName}
+            subtitle={`${item.number} · ${lateText(item.daysOverdue)}`}
+            right={<Text style={styles.rowAmount}>{money(item.open)}</Text>}
+            onPress={route ? () => router.push(route as Href) : undefined}
+          />
+        );
+      })}
+    </ListGroup>
+  );
+}
+
+function Row({ label, value, strong, negative }: { label: string; value: string; strong?: boolean; negative?: boolean }) {
+  return (
+    <View style={styles.row}>
+      <Muted style={styles.rowLabel}>{label}</Muted>
+      <Text style={[styles.rowValue, strong && styles.strong, negative && styles.negative]}>{value}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { padding: 0 },
+  content: { padding: spacing.base, gap: spacing.md, paddingBottom: spacing['2xl'] },
+  loading: { paddingVertical: spacing.xl, alignItems: 'center' },
+  flex: { flex: 1 },
+  card: { gap: spacing.xs },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.xs },
+  cardTitle: { fontSize: typography.size.sm, fontWeight: '600' },
+  big: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text },
+  small: { fontSize: typography.size.xs, marginBottom: spacing.xs },
+  row: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, minHeight: 24, alignItems: 'center' },
+  rowLabel: { fontSize: typography.size.sm, flexShrink: 1 },
+  rowValue: { fontSize: typography.size.base, color: colors.text },
+  strong: { fontWeight: '700' },
+  negative: { color: colors.danger },
+  rowAmount: { fontSize: typography.size.base, fontWeight: '600', color: colors.text },
+  note: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
+  noteText: { flex: 1, color: colors.text, fontSize: typography.size.sm },
+});
