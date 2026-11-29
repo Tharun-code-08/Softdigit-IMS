@@ -10,6 +10,7 @@ import { refreshStage } from '@/lib/welcome';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { AUTHENTICATOR_APPS, backupCodesText, canContinueFromCodes, groupedKey, isAuthenticatorLink, isSixDigits, twoStepMode } from '@/lib/two-step-rules';
 import { useAuthStore } from '@/store/authStore';
+import { registerStepUpKey } from '@/lib/auth/step-up';
 import { spacing } from '@/theme';
 
 /**
@@ -81,6 +82,8 @@ export default function SecuritySetupScreen() {
       } finally {
         setBusy(false);
       }
+      // Set-up done: now this phone may register its step-up key (one fingerprint prompt).
+      if (user) void registerStepUpKey(user.id);
       router.replace('/' as Href);
       return;
     }
