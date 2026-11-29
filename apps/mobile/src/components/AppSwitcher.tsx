@@ -1,0 +1,84 @@
+import { useState } from 'react';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { IconCircle } from '@/components/ui';
+import { switchApp, useUsableApps } from '@/hooks/use-apps';
+import { phoneApp, type PhoneAppId } from '@/lib/apps/manifest';
+import { colors, spacing, typography } from '@/theme';
+
+const DESCRIPTIONS: Record<PhoneAppId, string> = {
+  inventory: 'Products, stock, buying and selling',
+  accounting: 'What customers owe, what you owe, cash and profit',
+};
+
+/**
+ * The app name above a main screen's title (mobile 2.1, approved choice 2). Tapping it lists the
+ * apps this person can open. With only one app there is nothing to switch to: just the name.
+ */
+export function AppSwitcher({ current }: { current: PhoneAppId }) {
+  const usable = useUsableApps();
+  const [open, setOpen] = useState(false);
+  const insets = useSafeAreaInsets();
+  if (usable.length < 2) return null;
+
+  return (
+    <>
+      <Pressable
+        onPress={() => setOpen(true)}
+        hitSlop={8}
+        style={styles.chip}
+        accessibilityRole="button"
+        accessibilityLabel={`${phoneApp(current).title}. Switch app`}
+        testID="app-switcher"
+      >
+        <Text style={styles.chipText}>{phoneApp(current).title}</Text>
+        <Ionicons name="chevron-down" size={14} color={colors.primaryText} />
+      </Pressable>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityLabel="Close">
+          <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
+            <Text style={styles.title} accessibilityRole="header">Switch app</Text>
+            {usable.map((id) => {
+              const app = phoneApp(id);
+              const selected = id === current;
+              return (
+                <Pressable
+                  key={id}
+                  style={[styles.row, selected && styles.rowSelected]}
+                  onPress={() => {
+                    setOpen(false);
+                    if (!selected) switchApp(id);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={app.title}
+                >
+                  <IconCircle name={app.icon} tone={selected ? 'primary' : 'default'} size={40} />
+                  <View style={styles.rowText}>
+                    <Text style={styles.rowTitle}>{app.title}</Text>
+                    <Text style={styles.rowHint}>{DESCRIPTIONS[id]}</Text>
+                  </View>
+                  {selected ? <Ionicons name="checkmark" size={22} color={colors.primaryText} /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Modal>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', marginBottom: 2, minHeight: 24 },
+  chipText: { color: colors.primaryText, fontSize: typography.size.sm, fontWeight: '700' },
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay },
+  sheet: { backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: spacing.lg, gap: spacing.sm },
+  title: { fontSize: typography.size.lg, fontWeight: '700', color: colors.text, marginBottom: spacing.xs },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: 12, minHeight: 56 },
+  rowSelected: { backgroundColor: colors.primaryLight },
+  rowText: { flex: 1 },
+  rowTitle: { fontSize: typography.size.base, fontWeight: '600', color: colors.text },
+  rowHint: { fontSize: typography.size.sm, color: colors.muted },
+});

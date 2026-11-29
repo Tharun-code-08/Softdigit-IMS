@@ -1,0 +1,32 @@
+import { ScrollView, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
+import { AppBar } from '@/components/AppBar';
+import { ListGroup } from '@/components/ListGroup';
+import { EmptyState, IconCircle, ListRow, Screen } from '@/components/ui';
+import { useSectionLinks } from '@/hooks/use-apps';
+import { spacing } from '@/theme';
+
+/** Accounting › Parties: who owes you and whom you owe. */
+export default function PartiesTab() {
+  const customers = useSectionLinks('accounting', 'receivables').filter((l) => l.id === 'acc-customers');
+  const suppliers = useSectionLinks('accounting', 'payables');
+  const links = [...customers, ...suppliers];
+  return (
+    <Screen style={styles.screen}>
+      <AppBar title="Parties" subtitle="Customers and suppliers" app="accounting" />
+      <ScrollView contentContainerStyle={styles.content}>
+        {links.length ? (
+          <ListGroup>
+            {links.map((link) => (
+              <ListRow key={link.id} left={<IconCircle name={link.icon} tone="default" size={40} />} title={link.label} onPress={() => router.push(link.route)} />
+            ))}
+          </ListGroup>
+        ) : (
+          <EmptyState icon="people-outline" message="Your role can’t see customers or suppliers." />
+        )}
+      </ScrollView>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({ screen: { padding: 0 }, content: { padding: spacing.base } });

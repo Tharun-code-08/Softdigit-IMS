@@ -4,7 +4,12 @@ import { unwrapData } from '@/lib/envelope';
 import { useAuthStore } from '@/store/authStore';
 
 /** `blockedBy` / `requiredPlan` say why a module is not usable (plan, config, role, permission). */
-export type MobileConfig = { version: number; modules: Record<string, { usable: boolean; label: string; blockedBy?: string | null; requiredPlan?: string | null; config: Record<string, unknown> }> };
+export type MobileConfig = {
+  version: number;
+  modules: Record<string, { usable: boolean; label: string; blockedBy?: string | null; requiredPlan?: string | null; config: Record<string, unknown> }>;
+  /** The apps (Inventory, Accounting, …) this person can open; the phone shows Inventory and Accounting (2.1). */
+  apps?: Array<{ id: string; title: string; usable: boolean }>;
+};
 export const routeModule = (path: string): string | undefined => {
   const segment = path.split('/').filter((value) => value && !value.startsWith('('))[0];
   return ({ 'sales-orders': 'sales', 'stock-count': 'warehouse', warehouses: 'warehouse', 'barcode-print': 'products', 'barcode-management': 'products' } as Record<string, string>)[segment] ?? (['products', 'suppliers', 'customers', 'invoices', 'purchase-orders', 'goods-receipts', 'goods-issues', 'reports', 'approvals'].includes(segment) ? segment : undefined);

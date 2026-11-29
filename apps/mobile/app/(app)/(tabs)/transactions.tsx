@@ -5,7 +5,7 @@ import { AppBar } from '@/components/AppBar';
 import { ListGroup } from '@/components/ListGroup';
 import { Button, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
 import { StatusBadge } from '@/components/StatusBadge';
-import { TRANSACTION_ITEMS, useMenuFilter } from '@/lib/navigation-menu';
+import { useSectionLinks } from '@/hooks/use-apps';
 import { recentActivity } from '@/lib/activity';
 import { useDashboard } from '@/hooks/use-dashboard';
 import { useAuthStore } from '@/store/authStore';
@@ -15,8 +15,7 @@ import { spacing } from '@/theme';
 /** Transactions tab: every stock movement type, with a direct "New" where allowed, then recent activity. */
 export default function TransactionsScreen() {
   const user = useAuthStore((s) => s.user);
-  const visible = useMenuFilter();
-  const items = TRANSACTION_ITEMS.filter(visible);
+  const items = useSectionLinks('inventory', 'transactions');
   const dashboard = useDashboard();
   const activity = useMemo(() => recentActivity(dashboard.data, 6), [dashboard.data]);
 
@@ -30,7 +29,7 @@ export default function TransactionsScreen() {
         <ListGroup>
           {items.map((item) => (
             <ListRow
-              key={item.label}
+              key={item.id}
               left={<IconCircle name={item.icon} tone="default" size={40} />}
               title={item.label}
               subtitle={item.description}
