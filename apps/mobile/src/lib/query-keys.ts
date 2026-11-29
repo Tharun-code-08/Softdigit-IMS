@@ -34,6 +34,8 @@ export const notificationKeys = {
 export const approvalKeys = {
   all: ['approvals'] as const,
   pending: () => [...approvalKeys.all, 'pending'] as const,
+  detail: (id: string) => [...approvalKeys.all, 'detail', id] as const,
+  comments: (id: string) => [...approvalKeys.all, 'comments', id] as const,
 };
 
 export const poKeys = {

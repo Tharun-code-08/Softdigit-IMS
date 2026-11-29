@@ -72,6 +72,9 @@ export class ApprovalRequestResponseDto {
   @ApiProperty()
   requestedBy: string;
 
+  @ApiProperty({ required: false, description: 'Who asked: id and name' })
+  requester?: { id: string; name: string } | null;
+
   @ApiProperty()
   assignedTo: string;
 

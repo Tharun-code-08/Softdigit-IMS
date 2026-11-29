@@ -76,6 +76,11 @@ describe('Material requests (e2e)', () => {
     expect((await api.put(`/api/v1/material-requests/${draft.id}`).send({ items: [{ productId: ctx.productId, quantity: 1 }] })).status).toBe(400);
     expect((await api.post(`/api/v1/material-requests/${draft.id}/cancel`)).status).toBe(400);
 
+    // The approver's inbox and the approval itself name who asked (mobile P14).
+    const inbox = ok<{ data: Array<{ id: string; requester?: { id: string; name: string } }> }>(await manager.api.get('/api/v1/approvals').query({ status: 'PENDING' }));
+    expect(inbox.data.find((r) => r.id === pending.approvalId)?.requester).toEqual({ id: ctx.user.id, name: expect.any(String) });
+    expect(ok<{ requester?: { id: string } }>(await manager.api.get(`/api/v1/approvals/${pending.approvalId}`)).requester?.id).toBe(ctx.user.id);
+
     // Rejected in the inbox: back to the requester with the reason, who changes it and sends it again.
     ok(await manager.api.post(`/api/v1/approvals/${pending.approvalId}/reject`).send({ rejectionReason: 'Too many' }));
     const rejected = ok<Request>(await api.get(`/api/v1/material-requests/${draft.id}`));

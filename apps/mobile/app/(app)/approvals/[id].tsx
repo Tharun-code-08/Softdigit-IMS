@@ -1,0 +1,169 @@
+import { useState } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { Badge, Button, Card, EmptyState, Input, Muted, Screen, Subtitle } from '@/components/ui';
+import { RejectApprovalSheet } from '@/components/RejectApprovalSheet';
+import { confirmAlert } from '@/components/ConfirmSheet';
+import { showToast } from '@/components/Toast';
+import { useAddApprovalComment, useApproval, useApprovalComments, useApproveApproval } from '@/hooks/use-approvals';
+import { approvalLabel, approvalTitle, approveHint, commentProblem, documentRoute, isMoneyApproval, isOverdue, pendingFor } from '@/lib/approval-rules';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { formatCurrency, formatDate } from '@/lib/format';
+import { colors, spacing, typography } from '@/theme';
+
+/**
+ * One approval (mobile roadmap P14): what it is, who asked and when, the amount and description,
+ * the comment thread, and Approve / Reject. A journal or payment entry asks "Confirm it's you"
+ * when approved (the server requires it from the phone; the API client handles the prompt).
+ */
+export default function ApprovalScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const approval = useApproval(id);
+  const comments = useApprovalComments(id);
+  const approve = useApproveApproval();
+  const addComment = useAddApprovalComment(id ?? '');
+  const [comment, setComment] = useState('');
+  const [commentError, setCommentError] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState(false);
+
+  if (approval.isPending) {
+    return <Screen><View style={styles.loading}><ActivityIndicator color={colors.primary} /></View></Screen>;
+  }
+  if (approval.isError || !approval.data) {
+    return <Screen><EmptyState icon="alert-circle-outline" message={getApiErrorMessage(approval.error, 'Could not load this approval.')} /></Screen>;
+  }
+
+  const a = approval.data;
+  const pending = a.status === 'PENDING';
+  const money = isMoneyApproval(a.approvalType);
+  const route = documentRoute(a);
+  const hint = approveHint(a.approvalType);
+
+  function onApprove() {
+    const amount = a.amount != null ? ` for ${formatCurrency(Number(a.amount))}` : '';
+    confirmAlert('Approve', `Approve ${approvalTitle(a)}${amount}?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Approve',
+        onPress: async () => {
+          try {
+            await approve.mutateAsync(a.id);
+            showToast('Approved');
+            router.back();
+          } catch (err) {
+            Alert.alert('Not approved', getApiErrorMessage(err, 'Could not approve this request.'));
+          }
+        },
+      },
+    ]);
+  }
+
+  async function onComment() {
+    const problem = commentProblem(comment);
+    if (problem) return setCommentError(problem);
+    try {
+      await addComment.mutateAsync(comment.trim());
+      setComment('');
+    } catch (err) {
+      setCommentError(getApiErrorMessage(err, 'Comment not added. Try again.'));
+    }
+  }
+
+  return (
+    <Screen>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
+        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <View style={styles.badges}>
+            <Badge label={approvalLabel(a.approvalType)} tone="primary" />
+            {money ? <Badge label="Money" tone="warning" /> : null}
+            {!pending ? <Badge label={a.status === 'APPROVED' ? 'Approved' : 'Rejected'} tone={a.status === 'APPROVED' ? 'success' : 'danger'} /> : null}
+          </View>
+          <Text style={styles.title} accessibilityRole="header">{approvalTitle(a)}</Text>
+
+          <Card style={styles.card}>
+            {a.amount != null ? <Row label="Amount" value={formatCurrency(Number(a.amount))} strong /> : null}
+            {a.requester?.name ? <Row label="Asked by" value={a.requester.name} /> : null}
+            <Row label="Asked on" value={formatDate(a.createdAt)} />
+            {pending ? <Row label="Pending for" value={pendingFor(a.createdAt)} /> : null}
+            {a.requiredAt ? <Row label="Needed by" value={formatDate(a.requiredAt)} danger={pending && isOverdue(a)} /> : null}
+            {a.rejectionReason ? <Row label="Reason" value={a.rejectionReason} /> : null}
+          </Card>
+
+          {a.description ? (
+            <Card style={styles.card}>
+              <Subtitle>Description</Subtitle>
+              <Text style={styles.text}>{a.description}</Text>
+            </Card>
+          ) : null}
+
+          {route ? <Button label="Open the document" icon="document-text-outline" variant="secondary" onPress={() => router.push(route as Href)} /> : null}
+
+          <Card style={styles.card}>
+            <Subtitle>Comments</Subtitle>
+            {comments.isPending ? (
+              <ActivityIndicator color={colors.primary} />
+            ) : (comments.data ?? []).length === 0 ? (
+              <Muted>No comments yet.</Muted>
+            ) : (
+              (comments.data ?? []).map((c) => (
+                <View key={c.id} style={styles.comment}>
+                  <Text style={styles.commentWho}>{c.user?.name ?? 'Someone'} · {formatDate(c.createdAt)}</Text>
+                  <Text style={styles.text}>{c.comment}</Text>
+                </View>
+              ))
+            )}
+            <Input
+              placeholder="Add a comment"
+              value={comment}
+              onChangeText={(v) => { setComment(v); if (commentError) setCommentError(null); }}
+              multiline
+              accessibilityLabel="Add a comment"
+            />
+            {commentError ? <Text style={styles.error} accessibilityRole="alert">{commentError}</Text> : null}
+            <Button label="Add comment" variant="secondary" size="sm" loading={addComment.isPending} onPress={() => void onComment()} />
+          </Card>
+
+          {pending ? (
+            <>
+              {hint ? <Muted style={styles.hint}>{hint}</Muted> : null}
+              <View style={styles.actions}>
+                <View style={styles.flex}><Button label="Reject" variant="secondary" fullWidth onPress={() => setRejecting(true)} /></View>
+                <View style={styles.flex}><Button label="Approve" fullWidth loading={approve.isPending} onPress={onApprove} /></View>
+              </View>
+            </>
+          ) : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
+      <RejectApprovalSheet approval={rejecting ? a : null} onClose={() => setRejecting(false)} onRejected={() => router.back()} />
+    </Screen>
+  );
+}
+
+function Row({ label, value, strong, danger }: { label: string; value: string; strong?: boolean; danger?: boolean }) {
+  return (
+    <View style={styles.row}>
+      <Muted style={styles.rowLabel}>{label}</Muted>
+      <Text style={[styles.rowValue, strong && styles.strong, danger && styles.danger]}>{value}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  loading: { paddingVertical: spacing.xl, alignItems: 'center' },
+  body: { gap: spacing.md, paddingBottom: spacing.xl },
+  badges: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' },
+  title: { fontSize: typography.size.xl, fontWeight: '700', color: colors.text },
+  card: { gap: spacing.sm },
+  row: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
+  rowLabel: { fontSize: typography.size.sm },
+  rowValue: { color: colors.text, fontSize: typography.size.base, flexShrink: 1, textAlign: 'right' },
+  strong: { fontWeight: '700', fontSize: typography.size.lg },
+  danger: { color: colors.danger },
+  text: { color: colors.text, fontSize: typography.size.base, lineHeight: 20 },
+  comment: { gap: 2, paddingVertical: spacing.xs, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
+  commentWho: { color: colors.textSecondary, fontSize: typography.size.xs },
+  error: { color: colors.dangerSolid, fontSize: 14 },
+  hint: { textAlign: 'center' },
+  actions: { flexDirection: 'row', gap: spacing.sm },
+});

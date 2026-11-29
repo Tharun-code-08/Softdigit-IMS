@@ -43,7 +43,6 @@ export default function AppLayout() {
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
             <Stack.Screen name="(tabs)" options={{ title: 'Home' }} />
             {/* Single-file routes have no stack of their own, so they take this stack's header. */}
-            <Stack.Screen name="approvals" options={{ ...sectionRootOptions, title: 'Approvals', headerShown: true }} />
             <Stack.Screen name="notifications" options={{ ...sectionRootOptions, title: 'Notifications', headerShown: true }} />
             <Stack.Screen name="alerts" options={{ ...sectionRootOptions, title: 'Low stock alerts', headerShown: true }} />
             <Stack.Screen name="sync-status" options={{ ...sectionRootOptions, title: 'Sync status', headerShown: true }} />
