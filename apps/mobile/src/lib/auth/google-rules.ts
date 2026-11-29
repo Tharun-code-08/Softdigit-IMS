@@ -8,10 +8,11 @@
 export const GOOGLE_PENDING_MS = 10 * 60_000;
 
 /** What the phone remembers while the browser tab is open: the secret and why it started. */
-export type GooglePending = { verifier: string; purpose: 'login' | 'signup' | 'invite'; startedAt: number };
+export type GooglePending = { verifier: string; purpose: 'login' | 'signup' | 'invite' | 'link'; startedAt: number };
 
 /** What the browser tab hands back: a one-time code, or why it did not finish. */
-export type GoogleReturn = { code: string } | { error: string } | null;
+/** `linked`: Google was connected to the signed-in account (P11); nothing to exchange. */
+export type GoogleReturn = { code: string } | { error: string } | { linked: true } | null;
 
 /** The next step after the code was exchanged. */
 export type GoogleStep = {
@@ -33,14 +34,15 @@ export function parseGoogleReturn(url: string | null | undefined): GoogleReturn 
   if (!url) return null;
   const query = url.includes('?') ? url.slice(url.indexOf('?') + 1).split('#')[0] : '';
   const params = new URLSearchParams(query);
-  return googleReturnFromParams({ code: params.get('code'), error: params.get('error') });
+  return googleReturnFromParams({ code: params.get('code'), error: params.get('error'), linked: params.get('linked') });
 }
 
 /** The same, from route params (expo-router hands the query over as params). */
-export function googleReturnFromParams(params: { code?: string | string[] | null; error?: string | string[] | null }): GoogleReturn {
+export function googleReturnFromParams(params: { code?: string | string[] | null; error?: string | string[] | null; linked?: string | string[] | null }): GoogleReturn {
   const one = (v: string | string[] | null | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
   const code = one(params.code);
   const error = one(params.error);
+  if (one(params.linked) === '1') return { linked: true };
   if (code && code.length === 43 && BASE64URL.test(code)) return { code };
   if (error && /^[a-z-]{1,40}$/.test(error)) return { error };
   return null;
@@ -53,7 +55,7 @@ export function pendingStillValid(pending: GooglePending | null, nowMs: number):
       typeof pending.verifier === 'string' &&
       pending.verifier.length >= 43 &&
       BASE64URL.test(pending.verifier) &&
-      (pending.purpose === 'login' || pending.purpose === 'signup' || pending.purpose === 'invite') &&
+      (pending.purpose === 'login' || pending.purpose === 'signup' || pending.purpose === 'invite' || pending.purpose === 'link') &&
       nowMs - pending.startedAt >= 0 &&
       nowMs - pending.startedAt <= GOOGLE_PENDING_MS,
   );

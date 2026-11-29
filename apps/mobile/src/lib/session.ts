@@ -244,6 +244,70 @@ export async function verifyAddPhone(ticket: string, code: string): Promise<stri
 }
 
 /**
+ * Account security from the phone app (mobile roadmap A11/P11). The sensitive calls are confirmed
+ * by the request client's step-up retry (P10): fingerprint / face / PIN, or a code.
+ */
+export async function startChangePhone(phoneDigits: string): Promise<CodeSent> {
+  const res = await api.post('/me/phone/change/start', { phone: phoneDigits });
+  const sent = extractCodeSent(res.data);
+  if (!sent) throw new Error('Unexpected response');
+  return sent;
+}
+
+export async function verifyChangePhone(ticket: string, code: string): Promise<string> {
+  const res = await api.post('/me/phone/change/verify', { ticket, code });
+  return String(unwrapData<{ phone?: string }>(res.data)?.phone ?? '');
+}
+
+export async function removePhone(): Promise<void> {
+  await api.delete('/me/phone');
+}
+
+export type AccountSecurity = { mfaEnabled: boolean; mfaRecommended: boolean; googleConnected: boolean; googleEmail: string | null; phone: string | null };
+export async function getAccountSecurity(): Promise<AccountSecurity> {
+  const res = await api.get('/auth/account-security');
+  const d = unwrapData<Partial<AccountSecurity>>(res.data);
+  return { mfaEnabled: d?.mfaEnabled === true, mfaRecommended: d?.mfaRecommended === true, googleConnected: d?.googleConnected === true, googleEmail: d?.googleEmail ?? null, phone: d?.phone ?? null };
+}
+
+export type SignInSession = { id: string; deviceName: string | null; client: string | null; userAgent: string | null; ip: string | null; createdAt: string; lastSeenAt: string };
+export async function listSignInSessions(): Promise<SignInSession[]> {
+  const res = await api.get('/auth/sessions');
+  const d = unwrapData<{ sessions?: SignInSession[] }>(res.data);
+  return Array.isArray(d?.sessions) ? d.sessions : [];
+}
+
+export async function signOutSession(sessionId: string): Promise<void> {
+  await api.delete(`/auth/sessions/${sessionId}`);
+}
+
+export async function signOutEverywhereElse(): Promise<number> {
+  const { refreshToken } = useAuthStore.getState();
+  if (!refreshToken) throw new Error('Sign in again on this phone, then try again.');
+  const res = await api.post('/auth/mobile/sessions/sign-out-everywhere', { refreshToken });
+  return Number(unwrapData<{ signedOut?: number }>(res.data)?.signedOut ?? 0);
+}
+
+/**
+ * Change the password. The server then signs every device out, this phone too, so the person
+ * signs in again with the new password.
+ */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await api.patch('/auth/password', { currentPassword, newPassword });
+  await clearStepUp(useAuthStore.getState().user?.id);
+  useAccessStore.getState().setSignedOutReason('Your password was changed. Sign in with the new password.');
+  applyAccessToken(null);
+  await clearLocalSession();
+}
+
+export async function googleLinkStart(returnUrl: string): Promise<{ beginUrl: string }> {
+  const res = await api.post('/auth/mobile/google/link/start', { returnUrl });
+  const data = unwrapData<{ beginUrl?: string }>(res.data);
+  if (!data?.beginUrl) throw new Error('Unexpected response');
+  return { beginUrl: data.beginUrl };
+}
+
+/**
  * Moves this session to another workspace the person belongs to. Refused while the phone
  * still holds documents it has not sent: they belong to the current workspace. Cached
  * data of the old workspace is dropped; the caller sends the user back to the start.

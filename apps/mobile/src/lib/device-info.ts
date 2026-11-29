@@ -85,7 +85,7 @@ export async function revokeDevice(deviceId: string): Promise<void> {
 }
 
 /** Session id (`sid`) carried in this device's refresh token, or null. */
-function currentSessionId(): string | null {
+export function currentSessionId(): string | null {
   const token = useAuthStore.getState().refreshToken;
   const part = token?.split('.')[1];
   if (!part || typeof atob !== 'function') return null;

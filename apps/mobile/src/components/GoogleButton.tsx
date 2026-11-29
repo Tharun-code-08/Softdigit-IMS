@@ -12,7 +12,7 @@ import { spacing } from '@/theme';
  * `purpose` login asks before creating an account; signup (the Create account screen) creates
  * one straight away. Problems are handed to `onError` in plain words.
  */
-export function GoogleButton({ purpose, inviteToken, onError }: { purpose: 'login' | 'signup' | 'invite'; inviteToken?: string; onError: (message: string | null) => void }) {
+export function GoogleButton({ purpose, inviteToken, onError, label = 'Continue with Google' }: { purpose: 'login' | 'signup' | 'invite' | 'link'; inviteToken?: string; onError: (message: string | null) => void; label?: string }) {
   const [busy, setBusy] = useState(false);
 
   async function onPress() {
@@ -29,7 +29,7 @@ export function GoogleButton({ purpose, inviteToken, onError }: { purpose: 'logi
     }
   }
 
-  return <Button label="Continue with Google" variant="secondary" size="lg" icon="logo-google" onPress={() => void onPress()} loading={busy} />;
+  return <Button label={label} variant="secondary" size="lg" icon="logo-google" onPress={() => void onPress()} loading={busy} />;
 }
 
 /** Shown under Google buttons that may create an account. */

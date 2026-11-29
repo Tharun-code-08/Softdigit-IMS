@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Badge, Button, Card, IconCircle, Input, Muted, Screen, colors } from '@/components/ui';
 import { CodeInput } from '@/components/CodeInput';
-import { getPhoneStatus, startAddPhone, verifyAddPhone, type PhoneStatus } from '@/lib/session';
+import { getPhoneStatus, removePhone, startAddPhone, startChangePhone, verifyAddPhone, verifyChangePhone, type PhoneStatus } from '@/lib/session';
+import { confirmAlert } from '@/components/ConfirmSheet';
+import { showToast } from '@/components/Toast';
 import { codeIsSpent, codeProblem, phoneErrorMessage, phoneProblem, resendWait, tenDigits, type CodeSent } from '@/lib/auth/phone-sign-in-rules';
 import { extractApiError } from '@/lib/envelope';
 import { spacing } from '@/theme';
@@ -10,8 +12,9 @@ import { spacing } from '@/theme';
 const errorText = (err: unknown) => phoneErrorMessage((err as { response?: { status?: number } }).response?.status, extractApiError(err));
 
 /**
- * Settings › Mobile number (mobile roadmap A3/P3b): add your own number with a text-message
- * code, then sign in to this app with it. Changing a number comes later, with fresh proof.
+ * Settings › Mobile number (mobile roadmap A3/P3b, P11): add your own number with a text-message
+ * code, then sign in to this app with it. Changing or removing it asks "Confirm it's you" first;
+ * the account's email is told either way.
  */
 export default function PhoneNumberScreen() {
   const [status, setStatus] = useState<PhoneStatus | null>(null);
@@ -22,6 +25,8 @@ export default function PhoneNumberScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
+  /** Changing an existing number (P11) uses the same steps as adding one. */
+  const [changing, setChanging] = useState(false);
 
   useEffect(() => {
     void getPhoneStatus().then(setStatus).catch((err) => setLoadError(errorText(err)));
@@ -41,7 +46,7 @@ export default function PhoneNumberScreen() {
     setBusy(true);
     setError(null);
     try {
-      const result = await startAddPhone(digits);
+      const result = changing ? await startChangePhone(digits) : await startAddPhone(digits);
       setSent({ digits, code: result, at: Date.now() });
       setCode('');
     } catch (err) {
@@ -61,9 +66,11 @@ export default function PhoneNumberScreen() {
     setBusy(true);
     setError(null);
     try {
-      const masked = await verifyAddPhone(sent.code.ticket, value);
+      const masked = changing ? await verifyChangePhone(sent.code.ticket, value) : await verifyAddPhone(sent.code.ticket, value);
       setStatus((s) => ({ phone: masked, canAdd: false, testMode: s?.testMode ?? false }));
       setSent(null);
+      if (changing) showToast('Number changed');
+      setChanging(false);
     } catch (err) {
       const message = errorText(err);
       setError(message);
@@ -101,9 +108,38 @@ export default function PhoneNumberScreen() {
           {status.phone ? <Badge label="Verified" tone="success" /> : null}
         </Card>
 
-        {status.phone ? (
-          <Muted>Changing your number here comes in a later update.</Muted>
-        ) : !status.canAdd ? (
+        {status.phone && !changing ? (
+          <>
+            <Button label="Change number" variant="secondary" onPress={() => { setChanging(true); setPhone(''); setError(null); }} />
+            <Button
+              label="Remove number"
+              variant="ghost"
+              loading={busy}
+              onPress={() =>
+                confirmAlert('Remove your number?', 'It can no longer be used to sign in to your account. Your email is told.', [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Remove',
+                    style: 'destructive',
+                    onPress: async () => {
+                      setBusy(true);
+                      try {
+                        await removePhone();
+                        setStatus((st) => ({ phone: null, canAdd: true, testMode: st?.testMode ?? false }));
+                        showToast('Number removed');
+                      } catch (err) {
+                        setError(errorText(err));
+                      } finally {
+                        setBusy(false);
+                      }
+                    },
+                  },
+                ])
+              }
+            />
+            {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
+          </>
+        ) : !status.canAdd && !changing ? (
           <Muted>Adding a number is not available right now (text messages are switched off). Try again later.</Muted>
         ) : !sent ? (
           <>
@@ -123,7 +159,8 @@ export default function PhoneNumberScreen() {
             />
             {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
             <Button label="Send code" onPress={() => void send()} loading={busy} />
-            <Muted>India only for now. One account per number.</Muted>
+            <Muted>{changing ? 'Your new number gets a code. If another account has it, it moves to yours once you enter the code, and that account is told.' : 'India only for now. One account per number.'}</Muted>
+            {changing ? <Button label="Cancel" variant="ghost" onPress={() => { setChanging(false); setError(null); }} /> : null}
           </>
         ) : (
           <>
@@ -142,7 +179,7 @@ export default function PhoneNumberScreen() {
               autoFocus
             />
             {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
-            <Button label="Add number" onPress={() => void verify()} loading={busy} />
+            <Button label={changing ? 'Change number' : 'Add number'} onPress={() => void verify()} loading={busy} />
             <Button
               label={resendWait(sent.at, now) > 0 ? `Send a new code in ${resendWait(sent.at, now)} s` : 'Send a new code'}
               variant="ghost"
