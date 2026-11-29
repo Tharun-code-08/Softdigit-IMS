@@ -1,97 +1,126 @@
 import { useEffect } from 'react';
-import { useNotificationStore, type Notification } from '@/store/notificationStore';
-import type * as Notifications from 'expo-notifications';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { router, type Href } from 'expo-router';
+import { api } from '@/api/client';
+import { unwrapData } from '@/lib/envelope';
+import { notificationKeys } from '@/lib/query-keys';
 import { subscribeToNotifications, setupNotifications, registerPushToken } from '@/lib/notifications';
-import { handleNotificationDeepLink } from '@/lib/deep-linking';
+import { needsWorkspaceSwitch, pushTarget, toPreferences, type NotificationPage, type NotificationPreferences } from '@/lib/notification-rules';
+import { switchWorkspace } from '@/lib/session';
+import { useAuthStore } from '@/store/authStore';
+import { showToast } from '@/components/Toast';
 
+const PAGE = 20;
+
+/** The list answers `{ data: [...], total, ... }`, possibly inside the API's own envelope. */
+function toPage(payload: unknown): NotificationPage {
+  let value: unknown = payload;
+  for (let i = 0; i < 2 && value && typeof value === 'object' && !Array.isArray((value as { data?: unknown }).data); i += 1) value = unwrapData(value);
+  const page = (value ?? {}) as Partial<NotificationPage>;
+  return { data: Array.isArray(page.data) ? page.data : [], total: page.total ?? 0, unreadCount: page.unreadCount ?? 0, hasMore: !!page.hasMore, page: page.page ?? 1 };
+}
+
+/** The server's notifications for this workspace, newest first, 20 at a time. */
+export function useNotificationList(unreadOnly: boolean) {
+  return useInfiniteQuery({
+    queryKey: notificationKeys.list(unreadOnly),
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const res = await api.get('/notifications', { params: { page: pageParam, limit: PAGE, ...(unreadOnly ? { isRead: false } : {}) } });
+      return toPage(res.data);
+    },
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+  });
+}
+
+/** Unread count for the bell: refreshed when the app comes back to the front and every 60 s. */
+export function useUnreadCount() {
+  const user = useAuthStore((s) => s.user);
+  return useQuery({
+    queryKey: notificationKeys.unread(),
+    enabled: !!user,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const res = await api.get('/notifications/unread/count');
+      return Number(unwrapData<{ count?: number }>(res.data)?.count ?? 0);
+    },
+  });
+}
+
+function useRefreshNotifications() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: notificationKeys.all });
+}
+
+export function useMarkRead() {
+  const refresh = useRefreshNotifications();
+  return useMutation({ mutationFn: (id: string) => api.patch(`/notifications/${id}/read`), onSuccess: refresh });
+}
+
+export function useMarkAllRead() {
+  const refresh = useRefreshNotifications();
+  return useMutation({ mutationFn: () => api.patch('/notifications/read-all'), onSuccess: refresh });
+}
+
+export function useDeleteNotification() {
+  const refresh = useRefreshNotifications();
+  return useMutation({ mutationFn: (id: string) => api.delete(`/notifications/${id}`), onSuccess: refresh });
+}
+
+/** The person's notification settings, kept on the server (the website shows the same ones). */
+export function useNotificationPreferences() {
+  return useQuery({
+    queryKey: notificationKeys.preferences(),
+    queryFn: async () => toPreferences(unwrapData<Record<string, unknown>>((await api.get('/notifications/preferences/my')).data)),
+  });
+}
+
+export function useSaveNotificationPreferences() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (prefs: Partial<NotificationPreferences>) =>
+      toPreferences(unwrapData<Record<string, unknown>>((await api.put('/notifications/preferences/my', prefs)).data)),
+    onSuccess: (prefs) => qc.setQueryData(notificationKeys.preferences(), prefs),
+  });
+}
+
+/** Asks for permission and gives the server this phone's push token (sent only while signed in). */
 export function useNotificationSetup() {
   useEffect(() => {
-    const init = async () => {
+    void (async () => {
       await setupNotifications();
       await registerPushToken();
-    };
-    init();
+    })();
   }, []);
 }
 
+/**
+ * A push that arrives refreshes the inbox and the bell. A tapped push marks its notification read
+ * and opens its screen, switching workspace first when it came from another one.
+ */
 export function useNotificationListener() {
-  const addNotification = useNotificationStore((s) => s.addNotification);
-
+  const qc = useQueryClient();
   useEffect(() => {
-    const toStore = (notification: Notifications.Notification) => {
-      const data = (notification.request.content.data ?? {}) as Record<string, string | undefined>;
-      // The OS identifier is stable across the "received" and "tapped" events.
-      const id = notification.request.identifier || Math.random().toString(36).substring(7);
-      if (useNotificationStore.getState().notifications.some((n) => n.id === id)) return;
-      const type = data.type ?? 'ANNOUNCEMENT';
-      // expo-notifications returns `date` as epoch milliseconds.
-      const sentAt = typeof notification.date === 'number' ? notification.date : Date.now();
-
-      const notif: Notification = {
-        id,
-        type,
-        title: notification.request.content.title || '',
-        body: notification.request.content.body || '',
-        entityType: data.entityType,
-        entityId: data.entityId,
-        priority: getPriorityFromType(type),
-        isRead: false,
-        sentAt,
-        createdAt: Date.now(),
-      };
-
-      addNotification(notif);
-    };
-
-    const unsubscribe = subscribeToNotifications({
-      onReceive: toStore,
+    const refresh = () => void qc.invalidateQueries({ queryKey: notificationKeys.all });
+    return subscribeToNotifications({
+      onReceive: refresh,
       onOpen: (notification) => {
-        toStore(notification);
-        const data = (notification.request.content.data ?? {}) as Record<string, string>;
-        handleNotificationDeepLink(data);
+        void (async () => {
+          const target = pushTarget(notification.request.content.data as Record<string, unknown>);
+          const current = useAuthStore.getState().user?.companyId;
+          if (needsWorkspaceSwitch(target, current)) {
+            try {
+              await switchWorkspace(target.companyId!);
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : 'Could not switch workspace.');
+              return;
+            }
+          }
+          if (target.notificationId) await api.patch(`/notifications/${target.notificationId}/read`).catch(() => undefined);
+          refresh();
+          router.push((target.route ?? '/notifications') as Href);
+        })();
       },
     });
-
-    return unsubscribe;
-  }, [addNotification]);
-}
-
-export function useNotifications() {
-  const notifications = useNotificationStore((s) => s.notifications);
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
-  const markAsRead = useNotificationStore((s) => s.markAsRead);
-  const markAllAsRead = useNotificationStore((s) => s.markAllAsRead);
-  const deleteNotification = useNotificationStore((s) => s.deleteNotification);
-  const clearNotifications = useNotificationStore((s) => s.clearNotifications);
-  const filterNotifications = useNotificationStore((s) => s.filterNotifications);
-  const getUnreadNotifications = useNotificationStore((s) => s.getUnreadNotifications);
-
-  return {
-    notifications,
-    unreadCount,
-    markAsRead,
-    markAllAsRead,
-    deleteNotification,
-    clearNotifications,
-    filterNotifications,
-    getUnreadNotifications,
-  };
-}
-
-function getPriorityFromType(type: string): 'critical' | 'high' | 'normal' | 'low' {
-  if (type.includes('CRITICAL') || type === 'CRITICAL_STOCK') {
-    return 'critical';
-  }
-  if (type.includes('REJECTED') || type.includes('ESCALATED') || type === 'NEW_DEVICE_LOGIN') {
-    return 'high';
-  }
-  if (
-    type.includes('APPROVED') ||
-    type.includes('COMPLETED') ||
-    type.includes('RESPONSE') ||
-    type === 'LOW_STOCK'
-  ) {
-    return 'normal';
-  }
-  return 'low';
+  }, [qc]);
 }

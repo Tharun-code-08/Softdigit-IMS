@@ -1,242 +1,132 @@
-import { FilterChips } from '@/components/FilterChips';
-import { useState, useMemo } from 'react';
-import { FlatList, View, Pressable, StyleSheet } from 'react-native';
+import { useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Screen, Card, Muted, Subtitle, Badge, Button, EmptyState } from '@/components/ui';
-import { useNotifications } from '@/hooks/use-notifications';
-import { colors, spacing, typography } from '@/theme';
-import { formatDate } from '@/lib/format';
-import { logNotificationRead, logNotificationDeleted } from '@/lib/audit-logging';
+import { router, type Href } from 'expo-router';
+import { FilterChips } from '@/components/FilterChips';
+import { Badge, Button, Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
 import { confirmAlert } from '@/components/ConfirmSheet';
+import { showToast } from '@/components/Toast';
+import { useDeleteNotification, useMarkAllRead, useMarkRead, useNotificationList, useUnreadCount } from '@/hooks/use-notifications';
+import { countLabel, phoneRouteFor, priorityLabel, priorityTone, type ServerNotification } from '@/lib/notification-rules';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { formatDate } from '@/lib/format';
+import { colors, spacing, typography } from '@/theme';
 
-const PRIORITY_COLORS = {
-  critical: colors.danger,
-  high: colors.warning,
-  normal: colors.info,
-  low: colors.muted,
-};
-
-type FilterType = 'all' | 'unread' | 'critical' | 'high' | 'normal';
-
+/**
+ * Notifications (mobile roadmap P13): the server's list for this workspace, the same one the
+ * website's bell shows. Tap to open its screen (and mark it read), mark all read, delete.
+ */
 export default function NotificationsScreen() {
-  const {
-    notifications,
-    unreadCount,
-    markAsRead,
-    markAllAsRead,
-    deleteNotification,
-    filterNotifications,
-  } = useNotifications();
-  const [filter, setFilter] = useState<FilterType>('all');
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const list = useNotificationList(filter === 'unread');
+  const unread = useUnreadCount();
+  const markRead = useMarkRead();
+  const markAll = useMarkAllRead();
+  const remove = useDeleteNotification();
+  const items = useMemo(() => list.data?.pages.flatMap((p) => p.data) ?? [], [list.data]);
+  const unreadCount = unread.data ?? 0;
 
-  const filtered = useMemo(() => {
-    switch (filter) {
-      case 'unread':
-        return filterNotifications({ isRead: false });
-      case 'critical':
-        return filterNotifications({ priority: 'critical' });
-      case 'high':
-        return filterNotifications({ priority: 'high' });
-      case 'normal':
-        return filterNotifications({ priority: 'normal' });
-      default:
-        return notifications;
-    }
-  }, [filter, notifications, filterNotifications]);
-
-  async function onNotificationPress(id: string, isRead: boolean) {
-    if (!isRead) {
-      markAsRead(id);
-      await logNotificationRead(id);
-    }
+  function open(item: ServerNotification) {
+    if (!item.isRead) markRead.mutate(item.id);
+    const route = phoneRouteFor(item.deepLink);
+    if (route) router.push(route as Href);
   }
 
-  function onDeleteNotification(id: string) {
+  function onDelete(item: ServerNotification) {
     confirmAlert('Delete notification', 'Remove this notification?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
-        onPress: async () => {
-          deleteNotification(id);
-          await logNotificationDeleted(id);
-        },
+        onPress: () => remove.mutate(item.id, { onError: (err) => showToast(getApiErrorMessage(err, 'Could not delete it. Try again.')) }),
       },
     ]);
   }
 
   return (
     <Screen style={styles.screen}>
-      {/* Header with actions */}
-      <View style={styles.header}>
-        {unreadCount > 0 && (
-          <Badge label={String(unreadCount)} tone="danger" />
-        )}
-      </View>
-
-      {/* Filter tabs */}
       <FilterChips
         value={filter}
-        onChange={(v) => setFilter(v as FilterType)}
+        onChange={(v) => setFilter(v as 'all' | 'unread')}
         options={[
-          { value: 'all', label: notifications.length ? `All (${notifications.length})` : 'All' },
-          { value: 'unread', label: unreadCount ? `Unread (${unreadCount})` : 'Unread' },
-          { value: 'critical', label: 'Critical' },
+          { value: 'all', label: 'All' },
+          { value: 'unread', label: unreadCount ? `Unread (${countLabel(unreadCount)})` : 'Unread' },
         ]}
       />
-
-      {/* Mark all as read button */}
-      {unreadCount > 0 && (
+      {unreadCount > 0 ? (
         <Button
           label="Mark all as read"
           variant="secondary"
           size="sm"
-          onPress={markAllAsRead}
+          loading={markAll.isPending}
+          onPress={() => markAll.mutate(undefined, { onError: (err) => showToast(getApiErrorMessage(err, 'Could not mark them read. Try again.')) })}
         />
-      )}
+      ) : null}
 
-      {/* Notifications list */}
-      {notifications.length === 0 ? (
-        <EmptyState
-          message="No notifications yet"
-          icon="notifications-off-outline"
-        />
-      ) : filtered.length === 0 ? (
-        <EmptyState
-          message={`No ${filter} notifications`}
-          icon="notifications-outline"
-        />
+      {list.isPending ? (
+        <View style={styles.loading}><ActivityIndicator color={colors.primary} /></View>
+      ) : list.isError ? (
+        <EmptyState icon="cloud-offline-outline" message={getApiErrorMessage(list.error, 'Could not load notifications.')} />
+      ) : items.length === 0 ? (
+        <EmptyState icon="notifications-off-outline" message={filter === 'unread' ? 'Nothing unread' : 'No notifications yet'} />
       ) : (
         <FlatList
-          data={filtered}
+          data={items}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <Pressable onPress={() => onNotificationPress(item.id, item.isRead)}>
-              <Card style={!item.isRead ? styles.unreadCard : undefined}>
-                <View style={styles.notificationContent}>
-                  {/* Left accent bar */}
-                  <View
-                    style={[
-                      styles.priorityBar,
-                      { backgroundColor: PRIORITY_COLORS[item.priority] },
-                    ]}
-                  />
-
-                  {/* Main content */}
-                  <View style={styles.mainContent}>
-                    <View style={styles.titleRow}>
-                      <Subtitle style={styles.title}>{item.title}</Subtitle>
-                      {!item.isRead && (
-                        <View style={styles.unreadDot} />
-                      )}
+          refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />}
+          onEndReached={() => { if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage(); }}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={list.isFetchingNextPage ? <ActivityIndicator color={colors.primary} /> : null}
+          contentContainerStyle={styles.list}
+          renderItem={({ item }) => {
+            const label = priorityLabel(item.priority);
+            return (
+              <Pressable onPress={() => open(item)} accessibilityRole="button" accessibilityHint={item.isRead ? undefined : 'Unread'}>
+                <Card style={!item.isRead ? styles.unreadCard : undefined}>
+                  <View style={styles.row}>
+                    <View style={styles.main}>
+                      <View style={styles.titleRow}>
+                        <Subtitle style={styles.title}>{item.title}</Subtitle>
+                        {!item.isRead ? <View style={styles.unreadDot} /> : null}
+                      </View>
+                      <Muted style={styles.body}>{item.message}</Muted>
+                      <View style={styles.footer}>
+                        <Muted style={styles.date}>{formatDate(item.createdAt)}</Muted>
+                        {label ? <Badge label={label} tone={priorityTone(item.priority)} /> : null}
+                      </View>
                     </View>
-
-                    <Muted style={styles.body}>{item.body}</Muted>
-
-                    <View style={styles.footer}>
-                      <Muted style={styles.date}>
-                        {formatDate(item.createdAt)}
-                      </Muted>
-                      <Badge label={item.priority.toUpperCase()} />
-                    </View>
+                    <Pressable
+                      style={styles.deleteButton}
+                      onPress={() => onDelete(item)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete notification: ${item.title}`}
+                    >
+                      <Ionicons name="close" size={20} color={colors.muted} />
+                    </Pressable>
                   </View>
-
-                  {/* Delete button */}
-                  <Pressable
-                    style={styles.deleteButton}
-                    onPress={() => onDeleteNotification(item.id)}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete notification: ${item.title}`}
-                  >
-                    <Ionicons name="close" size={20} color={colors.muted} />
-                  </Pressable>
-                </View>
-              </Card>
-            </Pressable>
-          )}
+                </Card>
+              </Pressable>
+            );
+          }}
         />
       )}
     </Screen>
   );
 }
 
-
 const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.lg,
-  },
-  filters: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginBottom: spacing.lg,
-    flexWrap: 'wrap',
-  },
-  filterButton: {
-    // 44dp touch target around the smaller badge.
-    minHeight: 44,
-    minWidth: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterButtonActive: {
-    opacity: 1,
-  },
-  notificationContent: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    alignItems: 'flex-start',
-  },
-  priorityBar: {
-    width: 4,
-    height: '100%',
-    borderRadius: 2,
-    marginTop: spacing.xs,
-  },
-  mainContent: {
-    flex: 1,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.xs,
-  },
-  title: {
-    fontSize: typography.size.base,
-    flex: 1,
-  },
-  unreadDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.primary,
-    marginLeft: spacing.sm,
-  },
-  body: {
-    fontSize: typography.size.sm,
-    lineHeight: 18,
-    marginBottom: spacing.md,
-  },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  date: {
-    fontSize: typography.size.xs,
-  },
-  deleteButton: {
-    padding: spacing.sm,
-    marginRight: -spacing.sm,
-  },
-  unreadCard: {
-    backgroundColor: colors.primary + '08',
-    borderLeftColor: colors.primary,
-    borderLeftWidth: 2,
-  },
+  screen: { paddingBottom: 0, gap: spacing.md },
+  loading: { paddingVertical: spacing.xl, alignItems: 'center' },
+  list: { gap: spacing.sm, paddingBottom: spacing.xl },
+  row: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
+  main: { flex: 1 },
+  titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.xs },
+  title: { fontSize: typography.size.base, flex: 1 },
+  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary, marginLeft: spacing.sm },
+  body: { fontSize: typography.size.sm, lineHeight: 18, marginBottom: spacing.sm },
+  footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  date: { fontSize: typography.size.xs },
+  deleteButton: { padding: spacing.sm, marginRight: -spacing.sm },
+  unreadCard: { backgroundColor: colors.primary + '08', borderLeftColor: colors.primary, borderLeftWidth: 2 },
 });
