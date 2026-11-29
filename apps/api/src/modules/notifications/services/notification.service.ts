@@ -1,8 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CreateNotificationDto, NotificationFilterDto } from '../dto';
 import { Notification, NotificationStatus, RoleName } from '@prisma/client';
 import { memberOf } from '../../../common/auth/company-members';
+import { PushService } from '../push/push.service';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -10,7 +11,11 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 export class NotificationService {
   private readonly logger = new Logger(NotificationService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    /** Mobile A12: absent in hand-built unit tests. */
+    @Optional() private readonly push?: PushService,
+  ) {}
 
   /** Throws unless the user belongs to one of the company's shops. */
   async assertUserInCompany(userId: string, companyId: string): Promise<void> {
@@ -69,6 +74,8 @@ export class NotificationService {
         recipientId: dto.userId,
       });
     }
+
+    await this.push?.queueFor([notification.id]);
 
     return notification;
   }

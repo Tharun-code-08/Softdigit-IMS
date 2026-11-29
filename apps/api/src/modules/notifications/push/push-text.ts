@@ -1,0 +1,100 @@
+import { AlertType, NotificationModule, type NotificationPreference } from '@prisma/client';
+
+/**
+ * What a push shows on the phone's lock screen (mobile roadmap A12, approved choice 2): a fixed
+ * phrase for the kind of notification only. Never the notification's own title or message, which
+ * carry document numbers, amounts and names; the app shows those after it is opened.
+ */
+export type PushText = { title: string; body: string };
+
+const OPEN = 'Open SoftdigitIMS to see it.';
+
+const BY_TYPE: Partial<Record<AlertType, string>> = {
+  GOODS_RECEIPT_CREATED: 'Goods received',
+  GOODS_RECEIPT_APPROVED: 'A goods receipt was approved',
+  GOODS_RECEIPT_REJECTED: 'A goods receipt was rejected',
+  PURCHASE_ORDER_CREATED: 'New purchase order',
+  PURCHASE_ORDER_APPROVED: 'A purchase order was approved',
+  PURCHASE_ORDER_REJECTED: 'A purchase order was rejected',
+  RFQ_CREATED: 'New request for quotation',
+  RFQ_RESPONSE_RECEIVED: 'A supplier sent a quote',
+  RFQ_APPROVED: 'A request for quotation was approved',
+  RFQ_REJECTED: 'A request for quotation was rejected',
+  RFQ_DEADLINE: 'A quotation deadline is near',
+  SALES_QUOTATION_CREATED: 'New sales quotation',
+  SALES_QUOTATION_APPROVED: 'A sales quotation was approved',
+  SALES_QUOTATION_REJECTED: 'A sales quotation was rejected',
+  WAREHOUSE_TRANSFER_COMPLETED: 'A stock transfer is complete',
+  LOW_STOCK: 'Stock is running low',
+  CRITICAL_STOCK: 'Stock is critically low',
+  NEGATIVE_STOCK_PREVENTION: 'A stock movement was stopped',
+  INVENTORY_ADJUSTMENT_COMPLETED: 'A stock adjustment is complete',
+  WAREHOUSE_CAPACITY_ALERT: 'A warehouse is nearly full',
+  STOCK_EXPIRING: 'Stock is expiring soon',
+  STOCK_EXPIRED: 'Stock has expired',
+  NEW_DEVICE_LOGIN: 'New sign-in to your account',
+  PASSWORD_CHANGED: 'Your password was changed',
+  SESSION_REVOKED: 'A sign-in was ended',
+  BIOMETRIC_LOGIN_ENABLED: 'Fingerprint sign-in was turned on',
+  LOGIN_ATTEMPT_LOCKOUT: 'Failed sign-in attempts',
+  SYSTEM_MAINTENANCE: 'Planned maintenance',
+  TENANT_USAGE_ALERT: 'Your workspace is near a plan limit',
+  VERSION_UPDATE: 'An app update is available',
+  COMPANY_ANNOUNCEMENT: 'New announcement',
+  FEATURE_RELEASE: 'Something new in SoftdigitIMS',
+  CONTRACT_EXPIRY: 'A contract is ending soon',
+  PO_OVERDUE: 'A purchase order is overdue',
+  INVOICE_OVERDUE: 'An invoice is overdue',
+  PERIOD_LOCK_REMINDER: 'An accounting period is ready to close',
+};
+
+/**
+ * Approval notifications reuse the purchase-order types: created = waiting on you, approved and
+ * rejected = the answer to your request.
+ */
+const APPROVAL: Partial<Record<AlertType, string>> = {
+  PURCHASE_ORDER_CREATED: 'An approval is waiting for you',
+  PURCHASE_ORDER_APPROVED: 'Your request was approved',
+  PURCHASE_ORDER_REJECTED: 'Your request was rejected',
+};
+
+export function pushTextFor(n: { module: NotificationModule; type: AlertType }): PushText {
+  const title = (n.module === NotificationModule.APPROVAL ? APPROVAL[n.type] : undefined) ?? BY_TYPE[n.type] ?? 'New notification';
+  return { title, body: OPEN };
+}
+
+type PreferenceKey = keyof Pick<
+  NotificationPreference,
+  'grCreated' | 'grApproved' | 'grRejected' | 'poApprovalRequired' | 'poApproved' | 'poRejected' | 'lowStockAlert' | 'transferCompleted' | 'inventoryAdjustment' | 'loginAlert' | 'deviceAlert'
+>;
+
+const PREFERENCE: Partial<Record<AlertType, PreferenceKey>> = {
+  GOODS_RECEIPT_CREATED: 'grCreated',
+  GOODS_RECEIPT_APPROVED: 'grApproved',
+  GOODS_RECEIPT_REJECTED: 'grRejected',
+  PURCHASE_ORDER_CREATED: 'poApprovalRequired',
+  PURCHASE_ORDER_APPROVED: 'poApproved',
+  PURCHASE_ORDER_REJECTED: 'poRejected',
+  LOW_STOCK: 'lowStockAlert',
+  CRITICAL_STOCK: 'lowStockAlert',
+  WAREHOUSE_TRANSFER_COMPLETED: 'transferCompleted',
+  INVENTORY_ADJUSTMENT_COMPLETED: 'inventoryAdjustment',
+  NEW_DEVICE_LOGIN: 'deviceAlert',
+  LOGIN_ATTEMPT_LOCKOUT: 'loginAlert',
+};
+
+/**
+ * Whether the person's settings allow a push for this notification. "Push" off stops all of them.
+ * Approvals are always pushed (someone is waiting on the answer); other kinds follow their switch;
+ * kinds with no switch are pushed. No saved settings means the defaults (everything on).
+ */
+export function pushAllowed(
+  prefs: Pick<NotificationPreference, 'pushEnabled' | PreferenceKey> | null,
+  n: { module: NotificationModule; type: AlertType },
+): boolean {
+  if (!prefs) return true;
+  if (!prefs.pushEnabled) return false;
+  if (n.module === NotificationModule.APPROVAL) return true;
+  const key = PREFERENCE[n.type];
+  return key ? prefs[key] !== false : true;
+}

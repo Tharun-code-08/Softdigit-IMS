@@ -29,7 +29,7 @@ describe('PeriodLockReminderProcessor.remind', () => {
     const prisma = {
       accountingPeriod: { findMany: jest.fn().mockResolvedValue([p('nov', 'Nov 2026', '2026-11-30')]) },
       user: { findMany: jest.fn().mockResolvedValue([{ id: 'acc', role: { name: 'ACCOUNTANT' } }, { id: 'staff', role: { name: 'WAREHOUSE_STAFF' } }]) },
-      notification: { findMany: jest.fn().mockResolvedValue(already), createMany: jest.fn() },
+      notification: { findMany: jest.fn().mockResolvedValue(already), createManyAndReturn: jest.fn().mockResolvedValue([]) },
     };
     return { job: new PeriodLockReminderProcessor(prisma as never), prisma };
   }
@@ -37,7 +37,7 @@ describe('PeriodLockReminderProcessor.remind', () => {
   it('notifies only people who can close the books, linking to fiscal years', async () => {
     const { job, prisma } = setup();
     await expect(job.remind('co-1', today)).resolves.toBe(1);
-    const rows = prisma.notification.createMany.mock.calls[0][0].data;
+    const rows = prisma.notification.createManyAndReturn.mock.calls[0][0].data;
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ userId: 'acc', companyId: 'co-1', type: AlertType.PERIOD_LOCK_REMINDER, referenceId: 'nov', deepLink: '/accounting/fiscal-years' });
   });
@@ -45,6 +45,6 @@ describe('PeriodLockReminderProcessor.remind', () => {
   it('does not remind the same person twice for the same period', async () => {
     const { job, prisma } = setup([{ userId: 'acc' }]);
     await expect(job.remind('co-1', today)).resolves.toBe(0);
-    expect(prisma.notification.createMany).not.toHaveBeenCalled();
+    expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
   });
 });

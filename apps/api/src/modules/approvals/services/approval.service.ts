@@ -465,20 +465,23 @@ export class ApprovalService {
 
       // Send notification to escalated user
       try {
-        await this.prisma.notification.create({
-          data: {
+        // Through NotificationService so it is also pushed (mobile A12). An approval module
+        // "created" type: it is waiting on the person (it was "approved", which read wrongly).
+        await this.notificationService.create(
+          {
             userId: escalatedTo,
-            companyId: approval.companyId,
             title: `Escalated Approval: ${approval.documentNumber || approval.approvalType}`,
             message: `An approval has been escalated to you due to overdue status`,
-            type: AlertType.PURCHASE_ORDER_APPROVED,
+            type: AlertType.PURCHASE_ORDER_CREATED,
             priority: NotificationPriority.CRITICAL,
             module: NotificationModule.APPROVAL,
             referenceType: approval.approvalType,
             referenceId: approval.id,
             deepLink: `/approvals/${approval.id}`,
           },
-        });
+          null,
+          approval.companyId,
+        );
       } catch (error) {
         this.logger.error(`Failed to send escalation notification`, error);
       }
