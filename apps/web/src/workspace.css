@@ -106,6 +106,21 @@ body { background: hsl(var(--background)); }
 .simple-nav-link.active > svg { color:hsl(var(--primary)); }
 .simple-nav-link:focus-visible, .simple-footer-link:focus-visible, .simple-account-button:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:1px; }
 .simple-nav-link.icon-only { justify-content:center; padding-inline:8px; }
+/* YouTube-style sidebar: the menu button switches full (icon + name in a row) and mini (icon over a small name). */
+.workspace-shell .simple-sidebar > .simple-sidebar-brand { gap:12px; padding:0 16px; overflow:hidden; white-space:nowrap; }
+.workspace-shell .simple-sidebar.is-mini > .simple-sidebar-brand { justify-content:center; padding:0; }
+.simple-menu-button { display:flex; align-items:center; justify-content:center; width:40px; height:40px; flex-shrink:0; border-radius:999px; color:hsl(var(--foreground)); transition:background 160ms; }
+.simple-menu-button:hover { background:hsl(var(--accent)); }
+.simple-menu-button:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:1px; }
+.simple-nav-link > span, .simple-footer-link > span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.simple-sidebar.is-mini .simple-main-nav { padding:4px 4px 8px; }
+.simple-nav-link.mini, .simple-footer-link.mini { flex-direction:column; justify-content:center; gap:5px; padding:12px 2px 9px; border-radius:10px; text-align:center; }
+.simple-nav-link.mini { min-height:66px; }
+.simple-footer-link.mini { min-height:54px; gap:3px; padding:8px 2px 7px; }
+.simple-mini-label { display:block; max-width:100%; font-size:10px; line-height:14px; font-weight:400; letter-spacing:.01em; }
+.simple-nav-link.mini.active .simple-mini-label { font-weight:600; }
+.simple-sidebar.is-mini .simple-sidebar-footer { padding:6px 4px; }
+.simple-sidebar.is-mini .simple-sidebar-account { padding:8px 4px 12px; }
 /* Apps (S3): the app switcher, then the active app's sections and pages. */
 .app-switcher { display:flex; align-items:center; gap:10px; margin:0 12px 6px; padding:8px 10px; border:1px solid hsl(var(--border)); border-radius:10px; color:hsl(var(--foreground)); text-align:left; transition:background 160ms; }
 .app-switcher:hover { background:hsl(var(--accent)); }
@@ -192,4 +207,30 @@ body { background: hsl(var(--background)); }
   outline: none;
   border-color: hsl(var(--field-focus));
   box-shadow: 0 0 0 3px hsl(var(--field-focus) / 0.15);
+}
+
+/*
+ * Zoho-style form rows: each field is one row with its label on the left and the field to the
+ * right, sized for what goes in it (fr-xs codes and quantities, fr-sm dates and short choices,
+ * default for names and lists, fr-lg for longer names, fr-xl for addresses and notes), instead
+ * of stretching across the page. fr-pair puts two short fields on one line. Phones stack the
+ * label above the field.
+ */
+.form-rows { display:flex; flex-direction:column; gap:14px; }
+.form-rows > :not(.fr-pair), .form-rows > .fr-pair > * { --fr-w:320px; min-width:0; }
+.form-rows .fr-xs { --fr-w:150px; }
+.form-rows .fr-sm { --fr-w:210px; }
+.form-rows .fr-md { --fr-w:320px; }
+.form-rows .fr-lg { --fr-w:440px; }
+.form-rows .fr-xl { --fr-w:640px; }
+.form-rows .fr-pair { display:flex; flex-wrap:wrap; column-gap:40px; row-gap:14px; }
+.form-rows > :not(.fr-pair) > *, .form-rows > .fr-pair > * > * { margin-block:0; }
+.form-rows > :not(.fr-pair):not(.hidden), .form-rows > .fr-pair > :not(.hidden) { display:flex; flex-direction:column; gap:6px; max-width:100%; }
+@media (min-width: 640px) {
+  .form-rows > :not(.fr-pair):not(.hidden), .form-rows > .fr-pair > :not(.hidden) {
+    display:grid; grid-template-columns:var(--fr-label, 170px) minmax(0, var(--fr-w)); column-gap:16px; row-gap:4px; align-items:center;
+  }
+  .form-rows > :not(.fr-pair) > *, .form-rows > .fr-pair > * > * { grid-column:2; }
+  .form-rows > :not(.fr-pair) > :first-child, .form-rows > .fr-pair > * > :first-child { grid-column:1; grid-row:1; font-size:13px; font-weight:400; line-height:1.3; color:hsl(var(--foreground)); }
+  .form-rows > .fr-pair > :nth-child(2) { --fr-label:auto; }
 }
