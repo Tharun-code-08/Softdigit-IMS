@@ -3,6 +3,7 @@ import * as Sharing from 'expo-sharing';
 import { api, refreshSessionOnce } from '@/api/client';
 import { clientIdentityHeaders } from '@/lib/auth/client-identity';
 import { isAuthRefusal, needsFreshToken } from '@/lib/pdf-rules';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import { currentAppLockHeader } from '@/store/lockStore';
 
@@ -30,12 +31,29 @@ export async function downloadAndSharePdf(url: string, filename: string): Promis
   try {
     file = await attempt();
   } catch (err) {
-    if (!isAuthRefusal(err) || !(await refreshSessionOnce().catch(() => null))) throw err;
-    file = await attempt();
+    try {
+      if (!isAuthRefusal(err) || !(await refreshSessionOnce().catch(() => null))) throw err;
+      file = await attempt();
+    } catch (failed) {
+      throw await explain(url, failed);
+    }
   }
 
   if (!(await Sharing.isAvailableAsync())) {
     throw new Error('Sharing is not available on this device');
   }
   await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' });
+}
+
+/**
+ * A refused download says only its status code. Asking the API client for the same address gets
+ * the server's own words (a plan that doesn't include it, a missing permission) to show instead.
+ */
+async function explain(url: string, original: unknown): Promise<Error> {
+  try {
+    await api.get(url, { responseType: 'arraybuffer' });
+  } catch (err) {
+    return new Error(getApiErrorMessage(err, 'Could not download the PDF.'));
+  }
+  return original instanceof Error ? original : new Error('Could not download the PDF.');
 }

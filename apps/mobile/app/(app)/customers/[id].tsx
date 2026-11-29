@@ -8,7 +8,9 @@ import { DetailField } from '@/components/DetailField';
 import { ContactRow } from '@/components/ContactRow';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Badge, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { invoiceBalance, useCustomer, useFieldVisibility, useInvoicesInfinite } from '@/hooks/use-master-data';
+import { useCustomer, useFieldVisibility, useInvoicesInfinite } from '@/hooks/use-master-data';
+import { MoneyCard } from '@/components/MoneyCard';
+import { usePartyFinance } from '@/hooks/use-party-money';
 import { formatCurrency, formatDate } from '@/lib/format';
 
 export default function CustomerDetailScreen() {
@@ -19,9 +21,8 @@ export default function CustomerDetailScreen() {
   const shows = useFieldVisibility('customers');
   const customer = query.data;
   const invoices = useMemo(() => invoicesQuery.data?.pages.flatMap((p) => p.items) ?? [], [invoicesQuery.data]);
-  const outstanding = invoices
-    .filter((invoice) => invoice.status !== 'VOID' && invoice.status !== 'DRAFT')
-    .reduce((sum, invoice) => sum + invoiceBalance(invoice), 0);
+  // Mobile 2.2: what the customer owes comes from the server (MoneyCard), not from adding up invoices here.
+  const finance = usePartyFinance('CUSTOMER', id);
 
   const address = customer
     ? [customer.street, customer.city, customer.state, customer.postalCode, customer.country].filter(Boolean).join(', ')
@@ -42,6 +43,7 @@ export default function CustomerDetailScreen() {
                 onRefresh={() => {
                   void query.refetch();
                   void invoicesQuery.refetch();
+                  void finance.refetch();
                 }}
               />
             }
@@ -64,7 +66,9 @@ export default function CustomerDetailScreen() {
               {shows('pan') ? <DetailField label="PAN" value={customer.pan || '—'} /> : null}
             </Card>
 
-            <Subtitle>Invoices</Subtitle>
+            <MoneyCard partyType="CUSTOMER" partyId={id} partyName={customer.customerName} />
+
+            <Subtitle>Recent invoices</Subtitle>
             {invoicesQuery.isError ? (
               <ErrorState message="Could not load invoices." onRetry={() => invoicesQuery.refetch()} />
             ) : invoices.length === 0 ? (
@@ -73,9 +77,6 @@ export default function CustomerDetailScreen() {
               </Card>
             ) : (
               <>
-                <Card>
-                  <DetailField label="Outstanding" value={formatCurrency(outstanding)} />
-                </Card>
                 {invoices.slice(0, 10).map((invoice) => (
                   <Link key={invoice.id} href={`/invoices/${invoice.id}` as Href} asChild>
                     <ListRow

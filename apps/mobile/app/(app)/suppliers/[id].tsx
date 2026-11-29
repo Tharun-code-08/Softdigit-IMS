@@ -7,6 +7,8 @@ import { DetailField } from '@/components/DetailField';
 import { ContactRow } from '@/components/ContactRow';
 import { Badge, Card, Muted, Screen, Subtitle, Title } from '@/components/ui';
 import { useFieldVisibility, useSupplier } from '@/hooks/use-master-data';
+import { MoneyCard } from '@/components/MoneyCard';
+import { usePartyFinance } from '@/hooks/use-party-money';
 
 export default function SupplierDetailScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -14,6 +16,7 @@ export default function SupplierDetailScreen() {
   const query = useSupplier(id);
   const shows = useFieldVisibility('suppliers');
   const supplier = query.data;
+  const finance = usePartyFinance('SUPPLIER', id);
 
   const address = supplier
     ? [supplier.street, supplier.city, supplier.state, supplier.postalCode, supplier.country].filter(Boolean).join(', ')
@@ -28,7 +31,7 @@ export default function SupplierDetailScreen() {
           <ErrorState message="Could not load this supplier." onRetry={() => query.refetch()} />
         ) : (
           <ScrollView
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); void finance.refetch(); }} />}
           >
             <Title>{supplier.supplierName}</Title>
             <Muted style={{ marginBottom: 12 }}>{supplier.supplierCode}</Muted>
@@ -52,6 +55,8 @@ export default function SupplierDetailScreen() {
                 <DetailField label="Categories" value={supplier.categories.join(', ')} />
               ) : null}
             </Card>
+
+            <MoneyCard partyType="SUPPLIER" partyId={id} partyName={supplier.supplierName} />
           </ScrollView>
         )}
       </Screen>
