@@ -1,7 +1,6 @@
 import * as Device from 'expo-device';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
-import { logDeviceRegistered, logDeviceRevoked } from '@/lib/audit-logging';
 import { getDeviceId } from '@/lib/device-id';
 import { useAuthStore } from '@/store/authStore';
 
@@ -47,7 +46,6 @@ export async function registerDevice(pushToken: string): Promise<void> {
       pushToken,
       osVersion: info.osVersion,
     });
-    await logDeviceRegistered(info.deviceId, info.deviceName);
   } catch {
     // Non-critical (e.g. push unavailable on this build) — ignore silently.
   }
@@ -77,7 +75,6 @@ export async function getActiveDevices(): Promise<RegisteredDevice[]> {
 export async function revokeDevice(deviceId: string): Promise<void> {
   try {
     await api.delete(`/devices/${deviceId}`, { data: { deviceId } });
-    await logDeviceRevoked(deviceId);
   } catch (err) {
     console.error('Failed to revoke device:', err);
     throw err;

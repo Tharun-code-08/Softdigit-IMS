@@ -1,25 +1,41 @@
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { api } from '@/api/client';
+import { api, refreshSessionOnce } from '@/api/client';
+import { clientIdentityHeaders } from '@/lib/auth/client-identity';
+import { isAuthRefusal, needsFreshToken } from '@/lib/pdf-rules';
 import { useAuthStore } from '@/store/authStore';
+import { currentAppLockHeader } from '@/store/lockStore';
 
+/**
+ * Downloads a PDF and opens the share sheet. The file goes straight to disk, outside the API
+ * client, so this does the client's sign-in work itself (mobile P15): the phone's own headers, a
+ * refresh first when the access token has (nearly) run out, and one retry after a refresh when the
+ * server still refuses the sign-in.
+ */
 export async function downloadAndSharePdf(url: string, filename: string): Promise<void> {
-  const token = useAuthStore.getState().accessToken;
   const baseURL = api.defaults.baseURL ?? '';
   const fullUrl = url.startsWith('http') ? url : `${baseURL}${url}`;
-
   const destination = new File(Paths.cache, filename);
-  if (destination.exists) {
-    destination.delete();
-  }
 
-  const file = await File.downloadFileAsync(fullUrl, destination, {
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-  });
+  const attempt = async () => {
+    if (destination.exists) destination.delete();
+    const token = useAuthStore.getState().accessToken;
+    const headers: Record<string, string> = { ...(await clientIdentityHeaders()), 'X-App-Lock': currentAppLockHeader() };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return File.downloadFileAsync(fullUrl, destination, { headers });
+  };
+
+  if (needsFreshToken(useAuthStore.getState().accessToken)) await refreshSessionOnce().catch(() => null);
+  let file: Awaited<ReturnType<typeof attempt>>;
+  try {
+    file = await attempt();
+  } catch (err) {
+    if (!isAuthRefusal(err) || !(await refreshSessionOnce().catch(() => null))) throw err;
+    file = await attempt();
+  }
 
   if (!(await Sharing.isAvailableAsync())) {
     throw new Error('Sharing is not available on this device');
   }
-
   await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' });
 }

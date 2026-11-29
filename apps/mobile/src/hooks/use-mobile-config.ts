@@ -14,5 +14,7 @@ export async function fetchMobileConfig(): Promise<MobileConfig> {
 }
 export function useMobileConfig() {
   const user = useAuthStore((state) => state.user);
-  return useQuery({ queryKey: ['mobile-config', user?.id, user?.shopId], queryFn: fetchMobileConfig, enabled: !!user, staleTime: 0, refetchInterval: 5000, retry: false });
+  // Mobile P15: refreshed when the app comes back to the front (React Query's focus, wired to the
+  // app state in query-lifecycle) and every 60 s, instead of every 5 s.
+  return useQuery({ queryKey: ['mobile-config', user?.id, user?.shopId], queryFn: fetchMobileConfig, enabled: !!user, staleTime: 30_000, refetchInterval: 60_000, refetchOnWindowFocus: 'always', retry: false });
 }
