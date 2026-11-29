@@ -120,6 +120,8 @@ export const envValidationSchema = Joi.object({
   // no provider the trial is unavailable. The dummy provider is refused in production.
   OTP_PROVIDER: Joi.string().trim().lowercase().valid('dummy', 'aws-sms').empty('').optional(),
   // AWS End User Messaging SMS (OTP_PROVIDER=aws-sms); checked together by otpProviderProblem.
+  /** dlt (default: local India routes, DLT registered) or ildo (international routes, no DLT). */
+  OTP_SMS_ROUTE: Joi.string().trim().lowercase().valid('dlt', 'ildo').empty('').optional(),
   OTP_AWS_REGION: Joi.string().trim().empty('').optional(),
   OTP_AWS_ACCESS_KEY_ID: Joi.string().trim().empty('').optional(),
   OTP_AWS_SECRET_ACCESS_KEY: Joi.string().trim().empty('').optional(),

@@ -43,7 +43,7 @@ const NOT_SENT = 'We couldn’t send the code. Try again in a moment, or sign in
 /** Every setting the AWS provider reads, collected from ConfigService. */
 function awsSmsEnv(config: ConfigService): Record<string, unknown> {
   const names = [
-    AWS_SMS_ENV.region, AWS_SMS_ENV.accessKeyId, AWS_SMS_ENV.secretAccessKey, AWS_SMS_ENV.senderId, AWS_SMS_ENV.entityId, AWS_SMS_ENV.configurationSet,
+    AWS_SMS_ENV.route, AWS_SMS_ENV.region, AWS_SMS_ENV.accessKeyId, AWS_SMS_ENV.secretAccessKey, AWS_SMS_ENV.senderId, AWS_SMS_ENV.entityId, AWS_SMS_ENV.configurationSet,
     ...SMS_PURPOSES.flatMap((p) => [AWS_SMS_ENV.templateId(p), AWS_SMS_ENV.text(p)]),
   ];
   return Object.fromEntries(names.map((n) => [n, config.get<string>(n)]));

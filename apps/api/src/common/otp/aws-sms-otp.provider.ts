@@ -20,8 +20,10 @@ export class SmsSendError extends Error {
  * Text-message codes through AWS End User Messaging SMS (mobile roadmap A7). The code is made
  * here, sent once, and only a keyed hash is kept (HMAC with a key derived from the server's
  * JWT secret): a plain hash of a 6-digit code could be reversed instantly by anyone able to read
- * the table while the code is live. Every message names the DLT entity and the purpose's
- * template, and uses that template's registered text with only the code filled in.
+ * the table while the code is live. On the DLT route every message names the DLT entity and the
+ * purpose's template, and uses that template's registered text with only the code filled in.
+ * On the ILDO route the message names no sender, entity or template: AWS then sends it over
+ * international routes, from a shared short code.
  */
 export class AwsSmsOtpProvider implements OtpProvider {
   readonly name = 'aws-sms';
@@ -33,7 +35,10 @@ export class AwsSmsOtpProvider implements OtpProvider {
     hashSecret: string,
     private readonly client: SmsSender = new PinpointSMSVoiceV2Client({
       region: config.region,
-      credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+      // Without keys the AWS SDK signs with the server's own role (its default credentials).
+      ...(config.accessKeyId && config.secretAccessKey
+        ? { credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey } }
+        : {}),
     }),
   ) {
     if (!hashSecret) throw new Error('The text-message provider needs JWT_SECRET to protect stored codes.');
@@ -48,13 +53,17 @@ export class AwsSmsOtpProvider implements OtpProvider {
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     const template = this.config.templates[purpose as SmsPurpose];
     if (!template) throw new SmsSendError(`no template for ${purpose}`);
+    const { senderId, entityId } = this.config;
+    const dlt = this.config.route === 'dlt' && senderId && entityId && template.templateId
+      ? { OriginationIdentity: senderId, DestinationCountryParameters: { IN_ENTITY_ID: entityId, IN_TEMPLATE_ID: template.templateId } }
+      : null;
+    if (this.config.route === 'dlt' && !dlt) throw new SmsSendError(`the DLT values for ${purpose} are missing`);
     try {
       const result = await this.client.send(new SendTextMessageCommand({
         DestinationPhoneNumber: phoneE164,
-        OriginationIdentity: this.config.senderId,
         MessageBody: smsText(this.config, purpose as SmsPurpose, code),
         MessageType: 'TRANSACTIONAL',
-        DestinationCountryParameters: { IN_ENTITY_ID: this.config.entityId, IN_TEMPLATE_ID: template.templateId },
+        ...(dlt ?? {}),
         ...(this.config.configurationSet ? { ConfigurationSetName: this.config.configurationSet } : {}),
         ...(options.dryRun ? { DryRun: true } : {}),
       }));

@@ -132,3 +132,52 @@ describe('OtpService with the AWS provider (mobile A7)', () => {
     expect(db.phoneVerification.create).not.toHaveBeenCalled();
   });
 });
+
+describe('ILDO route: international, no DLT registration', () => {
+  const ildo: Record<string, string> = {
+    OTP_SMS_ROUTE: 'ILDO',
+    OTP_AWS_REGION: 'ap-south-1',
+    OTP_SMS_TEXT_SIGN_IN: full.OTP_SMS_TEXT_SIGN_IN,
+    OTP_SMS_TEXT_LINK: full.OTP_SMS_TEXT_LINK,
+    OTP_SMS_TEXT_SIGN_UP: full.OTP_SMS_TEXT_SIGN_UP,
+    OTP_SMS_TEXT_TRIAL: full.OTP_SMS_TEXT_TRIAL,
+  };
+
+  it('needs only the region and the four texts: no keys, sender ID, entity or template IDs', () => {
+    const { config: c, problems } = readAwsSmsConfig(ildo);
+    expect(problems).toEqual([]);
+    expect(c).toMatchObject({ route: 'ildo', region: 'ap-south-1', accessKeyId: null, secretAccessKey: null, senderId: null, entityId: null });
+    expect(c!.templates.SIGN_IN).toEqual({ templateId: null, text: full.OTP_SMS_TEXT_SIGN_IN });
+    expect(otpProviderProblem({ NODE_ENV: 'production', OTP_PROVIDER: 'aws-sms', ...ildo })).toBeNull();
+  });
+
+  it('still reports a missing text, a bad region and half a key pair', () => {
+    const { config: c, problems } = readAwsSmsConfig({ ...ildo, OTP_AWS_REGION: 'mumbai', OTP_SMS_TEXT_TRIAL: '', OTP_AWS_ACCESS_KEY_ID: 'AKIAEXAMPLEONLY' });
+    expect(c).toBeNull();
+    expect(problems.join('\n')).toEqual(expect.stringContaining('OTP_AWS_REGION must be an AWS Region name'));
+    expect(problems.join('\n')).toEqual(expect.stringContaining('OTP_SMS_TEXT_TRIAL is not set'));
+    expect(problems.join('\n')).toEqual(expect.stringContaining('must be set together'));
+  });
+
+  it('a mistyped route is refused and keeps the DLT checks', () => {
+    const problems = readAwsSmsConfig({ ...ildo, OTP_SMS_ROUTE: 'ild0' }).problems.join('\n');
+    expect(problems).toEqual(expect.stringContaining('OTP_SMS_ROUTE must be dlt'));
+    expect(problems).toEqual(expect.stringContaining('OTP_DLT_ENTITY_ID is not set'));
+  });
+
+  it('sends the text with no sender ID and no DLT parameters, as transactional', async () => {
+    const client = fakeClient();
+    await new AwsSmsOtpProvider(readAwsSmsConfig(ildo).config!, 'jwt-secret', client).send(PHONE, 'SIGN_IN');
+    const input = client.send.mock.calls[0][0].input;
+    expect(input).toMatchObject({ DestinationPhoneNumber: PHONE, MessageType: 'TRANSACTIONAL' });
+    expect(input.MessageBody).toMatch(/^Your SoftdigitIMS sign-in code is \d{6}\./);
+    expect(input.OriginationIdentity).toBeUndefined();
+    expect(input.DestinationCountryParameters).toBeUndefined();
+  });
+
+  it('on the DLT route the keys may also be left empty together, for a server that sends with its own AWS role', () => {
+    const { config: c, problems } = readAwsSmsConfig({ ...full, OTP_AWS_ACCESS_KEY_ID: '', OTP_AWS_SECRET_ACCESS_KEY: '' });
+    expect(problems).toEqual([]);
+    expect(c).toMatchObject({ route: 'dlt', accessKeyId: null, secretAccessKey: null, senderId: 'SFTDGT' });
+  });
+});
