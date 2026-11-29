@@ -2,36 +2,6 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { registerDevice } from '@/lib/device-info';
 
-export type NotificationType =
-  | 'GR_CREATED'
-  | 'GR_APPROVED'
-  | 'GR_REJECTED'
-  | 'PO_APPROVED'
-  | 'PO_REJECTED'
-  | 'RFQ_CREATED'
-  | 'RFQ_RESPONSE'
-  | 'QUOTATION_APPROVED'
-  | 'QUOTATION_REJECTED'
-  | 'LOW_STOCK'
-  | 'CRITICAL_STOCK'
-  | 'TRANSFER_COMPLETED'
-  | 'INVENTORY_ADJUSTED'
-  | 'NEW_DEVICE_LOGIN'
-  | 'PASSWORD_CHANGED'
-  | 'SESSION_REVOKED'
-  | 'MAINTENANCE'
-  | 'UPDATE'
-  | 'ANNOUNCEMENT';
-
-export type NotificationPayload = {
-  type: NotificationType;
-  title: string;
-  body: string;
-  entityType?: string;
-  entityId?: string;
-  data?: Record<string, string>;
-};
-
 export async function setupNotifications(): Promise<void> {
   // Handle notifications when app is in foreground
   Notifications.setNotificationHandler({
@@ -97,43 +67,35 @@ export async function registerPushToken(): Promise<void> {
   }
 }
 
-export async function sendLocalNotification(payload: NotificationPayload): Promise<void> {
-  try {
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: payload.title,
-        body: payload.body,
-        data: {
-          type: payload.type,
-          entityType: payload.entityType,
-          entityId: payload.entityId,
-          ...payload.data,
-        },
-        sound: true,
-        badge: 1,
-      },
-      trigger: null, // Send immediately
-    });
-  } catch (err) {
-    console.error('Failed to send local notification:', err);
-  }
-}
+const handledTaps = new Set<string>();
 
 /**
  * Foreground arrivals and taps are reported separately: a notification that
- * arrives in the foreground and is then tapped fires both listeners, so the
- * caller dedupes by `request.identifier` and only taps navigate.
+ * arrives in the foreground and is then tapped fires both listeners; only taps navigate.
  */
 export function subscribeToNotifications(handlers: {
   onReceive: (notification: Notifications.Notification) => void;
   onOpen: (notification: Notifications.Notification) => void;
 }): () => void {
+  // Each tap once: on a cold start Expo may report the same tap to both paths below.
+  const open = (notification: Notifications.Notification) => {
+    const id = notification.request.identifier;
+    if (id && handledTaps.has(id)) return;
+    if (id) handledTaps.add(id);
+    handlers.onOpen(notification);
+  };
   const responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
-    handlers.onOpen(response.notification);
+    open(response.notification);
   });
   const foregroundSubscription = Notifications.addNotificationReceivedListener((notification) => {
     handlers.onReceive(notification);
   });
+  // A push tapped while the app was closed: handled once, after sign-in has restored the session.
+  void Notifications.getLastNotificationResponseAsync()
+    .then((response) => {
+      if (response) open(response.notification);
+    })
+    .catch(() => undefined);
 
   return () => {
     responseSubscription.remove();

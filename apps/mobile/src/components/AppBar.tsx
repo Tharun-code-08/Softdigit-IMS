@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/store/authStore';
-import { useNotificationStore } from '@/store/notificationStore';
+import { useUnreadCount } from '@/hooks/use-notifications';
 import { IconButton } from '@/components/ui';
 import { colors, spacing, typography } from '@/theme';
 
@@ -25,7 +25,7 @@ export function AppBar({
 }) {
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
-  const unread = useNotificationStore((s) => s.unreadCount);
+  const unread = useUnreadCount().data ?? 0;
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase();
 
   return (
@@ -48,7 +48,7 @@ export function AppBar({
           icon="notifications-outline"
           variant="plain"
           accessibilityLabel="Notifications"
-          badge={unread > 0 ? unread : undefined}
+          badge={unread > 0 ? Math.min(unread, 99) : undefined}
           onPress={() => router.push('/notifications' as Href)}
         />
         <Pressable

@@ -1,161 +1,72 @@
-import { useState, useEffect } from 'react';
-import { ScrollView, View, StyleSheet, Switch, Alert } from 'react-native';
-import { Screen, Subtitle, Card, Muted, Button } from '@/components/ui';
-import { spacing } from '@/theme';
-import * as SecureStore from 'expo-secure-store';
+import { ActivityIndicator, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
 import { showToast } from '@/components/Toast';
-import { colors } from '@/theme';
+import { useNotificationPreferences, useSaveNotificationPreferences } from '@/hooks/use-notifications';
+import { PREFERENCE_GROUPS, type PreferenceKey } from '@/lib/notification-rules';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { colors, spacing } from '@/theme';
 
-type NotificationPreference = {
-  type: string;
-  label: string;
-  category: 'Goods Receipt' | 'Purchase Order' | 'Inventory' | 'Security' | 'System';
-  enabled: boolean;
-  frequency: 'real-time' | 'daily' | 'weekly' | 'off';
-};
-
-const DEFAULT_PREFERENCES: NotificationPreference[] = [
-  // GR
-  { type: 'GR_CREATED', label: 'GR Created', category: 'Goods Receipt', enabled: true, frequency: 'real-time' },
-  { type: 'GR_APPROVED', label: 'GR Approved', category: 'Goods Receipt', enabled: true, frequency: 'real-time' },
-  { type: 'GR_REJECTED', label: 'GR Rejected', category: 'Goods Receipt', enabled: true, frequency: 'real-time' },
-
-  // PO
-  { type: 'PO_APPROVED', label: 'PO Approved', category: 'Purchase Order', enabled: true, frequency: 'real-time' },
-  { type: 'PO_REJECTED', label: 'PO Rejected', category: 'Purchase Order', enabled: true, frequency: 'real-time' },
-
-  // Inventory
-  { type: 'LOW_STOCK', label: 'Low Stock', category: 'Inventory', enabled: true, frequency: 'real-time' },
-  { type: 'CRITICAL_STOCK', label: 'Critical Stock', category: 'Inventory', enabled: true, frequency: 'real-time' },
-  { type: 'TRANSFER_COMPLETED', label: 'Transfer Completed', category: 'Inventory', enabled: true, frequency: 'daily' },
-
-  // Security
-  { type: 'NEW_DEVICE_LOGIN', label: 'New Device Login', category: 'Security', enabled: true, frequency: 'real-time' },
-  { type: 'PASSWORD_CHANGED', label: 'Password Changed', category: 'Security', enabled: true, frequency: 'real-time' },
-  { type: 'SESSION_REVOKED', label: 'Session Revoked', category: 'Security', enabled: true, frequency: 'real-time' },
-
-  // System
-  { type: 'MAINTENANCE', label: 'Maintenance', category: 'System', enabled: true, frequency: 'real-time' },
-  { type: 'UPDATE', label: 'Updates', category: 'System', enabled: true, frequency: 'daily' },
-  { type: 'ANNOUNCEMENT', label: 'Announcements', category: 'System', enabled: true, frequency: 'weekly' },
-];
-
+/**
+ * Settings › Notifications (mobile roadmap P13): the person's settings on the server, the same ones
+ * the website shows. Each switch saves at once. Approvals always notify (someone is waiting).
+ */
 export default function NotificationPreferencesScreen() {
-  const [preferences, setPreferences] = useState<NotificationPreference[]>(DEFAULT_PREFERENCES);
+  const prefs = useNotificationPreferences();
+  const save = useSaveNotificationPreferences();
 
-  useEffect(() => {
-    loadPreferences();
-  }, []);
-
-  async function loadPreferences() {
-    try {
-      const saved = await SecureStore.getItemAsync('notification_preferences');
-      if (saved) {
-        setPreferences(JSON.parse(saved));
-      }
-    } catch (err) {
-      console.error('Failed to load preferences:', err);
-    }
+  function toggle(key: PreferenceKey, value: boolean) {
+    save.mutate({ [key]: value }, { onError: (err) => showToast(getApiErrorMessage(err, 'Not saved. Try again.')) });
   }
+  const value = (key: PreferenceKey) => (save.isPending && save.variables && key in save.variables ? !!save.variables[key] : !!prefs.data?.[key]);
 
-  async function savePreferences() {
-    try {
-      await SecureStore.setItemAsync('notification_preferences', JSON.stringify(preferences));
-      showToast('Notification preferences saved');
-    } catch {
-      Alert.alert('Not saved', 'Could not save your preferences. Try again.');
-    }
+  if (prefs.isPending) {
+    return <Screen><View style={styles.loading}><ActivityIndicator color={colors.primary} /></View></Screen>;
   }
-
-  function toggleNotification(type: string) {
-    setPreferences((prev) =>
-      prev.map((p) => (p.type === type ? { ...p, enabled: !p.enabled } : p))
-    );
+  if (prefs.isError) {
+    return <Screen><EmptyState icon="cloud-offline-outline" message={getApiErrorMessage(prefs.error, 'Could not load your settings.')} /></Screen>;
   }
-
-  function changeFrequency(type: string, frequency: 'real-time' | 'daily' | 'weekly' | 'off') {
-    setPreferences((prev) =>
-      prev.map((p) => (p.type === type ? { ...p, frequency, enabled: frequency !== 'off' } : p))
-    );
-  }
-
-  const categories = ['Goods Receipt', 'Purchase Order', 'Inventory', 'Security', 'System'] as const;
 
   return (
     <Screen>
-      <ScrollView>
-        <Muted style={{ marginBottom: spacing.lg }}>Choose how you want to receive notifications</Muted>
-
-        {categories.map((category) => (
-          <View key={category} style={styles.categorySection}>
-            <Subtitle>{category}</Subtitle>
-            {preferences
-              .filter((p) => p.category === category)
-              .map((pref) => (
-                <Card key={pref.type} style={styles.preferenceCard}>
-                  <View style={styles.preferenceHeader}>
-                    <View style={styles.preferenceLabel}>
-                      <Muted style={styles.preferenceName}>{pref.label}</Muted>
-                    </View>
-                    <Switch
-                      value={pref.enabled}
-                      onValueChange={() => toggleNotification(pref.type)}
-                    />
-                  </View>
-
-                  {pref.enabled && (
-                    <View style={styles.frequencyOptions}>
-                      {(['real-time', 'daily', 'weekly'] as const).map((freq) => (
-                        <Button
-                          key={freq}
-                          label={freq.charAt(0).toUpperCase() + freq.slice(1)}
-                          variant={pref.frequency === freq ? 'primary' : 'secondary'}
-                          size="sm"
-                          onPress={() => changeFrequency(pref.type, freq)}
-                        />
-                      ))}
-                    </View>
-                  )}
-                </Card>
+      <ScrollView contentContainerStyle={styles.body}>
+        <Card>
+          <Row label="Push notifications on this account" hint="Alerts on your phone’s lock screen. They never show amounts or names." value={value('pushEnabled')} onChange={(v) => toggle('pushEnabled', v)} />
+        </Card>
+        <Muted>Which notifications you get, in the app, on the website and as pushes. Approvals waiting for you always notify.</Muted>
+        {PREFERENCE_GROUPS.map((group) => (
+          <View key={group.title} style={styles.group}>
+            <Subtitle>{group.title}</Subtitle>
+            <Card style={styles.card}>
+              {group.items.map((item) => (
+                <Row key={item.key} label={item.label} value={value(item.key)} onChange={(v) => toggle(item.key, v)} />
               ))}
+            </Card>
           </View>
         ))}
-
-        <View style={styles.actions}>
-          <Button label="Save Preferences" onPress={savePreferences} />
-        </View>
       </ScrollView>
     </Screen>
   );
 }
 
+function Row({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <View style={styles.row}>
+      <View style={styles.rowText}>
+        <Text style={styles.label}>{label}</Text>
+        {hint ? <Muted style={styles.hint}>{hint}</Muted> : null}
+      </View>
+      <Switch value={value} onValueChange={onChange} accessibilityLabel={label} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  categorySection: {
-    marginBottom: spacing.lg,
-  },
-  preferenceCard: {
-    marginBottom: spacing.md,
-  },
-  preferenceHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.md,
-  },
-  preferenceLabel: {
-    flex: 1,
-  },
-  preferenceName: {
-    fontWeight: '600',
-  },
-  frequencyOptions: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    paddingTop: spacing.md,
-    borderTopColor: colors.border,
-    borderTopWidth: 1,
-  },
-  actions: {
-    marginTop: spacing.xl,
-  },
+  loading: { paddingVertical: spacing.xl, alignItems: 'center' },
+  body: { gap: spacing.md, paddingBottom: spacing.xl },
+  group: { gap: spacing.sm },
+  card: { gap: spacing.sm },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, minHeight: 44 },
+  rowText: { flex: 1 },
+  label: { color: colors.text, fontSize: 15 },
+  hint: { fontSize: 12 },
 });

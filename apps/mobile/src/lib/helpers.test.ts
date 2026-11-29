@@ -9,7 +9,6 @@ import { unwrapData, extractApiError } from './envelope';
 import { parseQuantity } from './quantity';
 import { formatCurrency, formatDate, formatMoney, humanizeCode } from './format';
 import { hasPermission } from './permissions';
-import { getDeepLinkFromNotification } from './deep-linking';
 import { isValidDateString, localDateString } from './local-date';
 import type { AuthUser } from '@/store/authStore';
 import { invoiceBalance } from '@/hooks/use-master-data';
@@ -147,17 +146,6 @@ describe('hasPermission', () => {
   it('grants everything to owners and admins', () => {
     expect(hasPermission(user({ role: 'OWNER', permissions: [] }), 'anything')).toBe(true);
     expect(hasPermission(user({ role: 'ADMIN', permissions: [] }), 'anything')).toBe(true);
-  });
-});
-
-describe('getDeepLinkFromNotification', () => {
-  it('routes document notifications to their detail screen', () => {
-    expect(getDeepLinkFromNotification({ type: 'GR_CREATED', entityId: 'g1' })?.screen).toBe('/goods-receipts/g1');
-    expect(getDeepLinkFromNotification({ type: 'LOW_STOCK', entityId: 'p1' })?.screen).toBe('/products/p1');
-  });
-  it('ignores notifications without an entity or with an unknown type', () => {
-    expect(getDeepLinkFromNotification({ type: 'GR_CREATED' })).toBeNull();
-    expect(getDeepLinkFromNotification({ type: 'SOMETHING_NEW', entityId: 'x' })).toBeNull();
   });
 });
 

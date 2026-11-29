@@ -24,6 +24,13 @@ export const alertKeys = {
   list: () => [...alertKeys.all, 'list'] as const,
 };
 
+export const notificationKeys = {
+  all: ['notifications'] as const,
+  list: (unreadOnly: boolean) => [...notificationKeys.all, 'list', { unreadOnly }] as const,
+  unread: () => [...notificationKeys.all, 'unread'] as const,
+  preferences: () => [...notificationKeys.all, 'preferences'] as const,
+};
+
 export const approvalKeys = {
   all: ['approvals'] as const,
   pending: () => [...approvalKeys.all, 'pending'] as const,

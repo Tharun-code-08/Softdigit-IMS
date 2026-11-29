@@ -1,11 +1,10 @@
 import { clearSession } from '@/lib/secure-storage';
 import { clearQueryCache } from '@/lib/query-client';
 import { useAuthStore } from '@/store/authStore';
-import { useNotificationStore } from '@/store/notificationStore';
 
 /**
  * Removes everything that belongs to the signed-in user from this device:
- * tokens, the in-memory session, notifications and cached company data.
+ * tokens, the in-memory session and cached company data (notifications included).
  * Every sign-out path (manual, rejected refresh at startup, rejected refresh
  * mid-session) must go through here so the next user never sees stale data.
  *
@@ -13,7 +12,6 @@ import { useNotificationStore } from '@/store/notificationStore';
  */
 export async function clearLocalSession(): Promise<void> {
   useAuthStore.getState().clear();
-  useNotificationStore.getState().clearNotifications();
   await clearQueryCache();
   await clearSession();
 }
