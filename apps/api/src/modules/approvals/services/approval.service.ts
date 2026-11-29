@@ -36,6 +36,8 @@ import { memberOf } from '../../../common/auth/company-members';
 
 /** Public-safe user fields for embedding in approval responses (never the full row). */
 const USER_SUMMARY_SELECT = { id: true, name: true, email: true } satisfies Prisma.UserSelect;
+/** Who asked, by name (mobile P14 shows it on the approval). */
+const REQUESTER_SELECT = { id: true, name: true } satisfies Prisma.UserSelect;
 
 @Injectable()
 export class ApprovalService {
@@ -187,7 +189,7 @@ export class ApprovalService {
         orderBy: { [filter.sortBy || 'createdAt']: sortOrder },
         skip,
         take: filter.limit,
-        include: { comments: true },
+        include: { comments: true, requester: { select: REQUESTER_SELECT } },
       }),
       this.prisma.approvalRequest.count({ where }),
       this.prisma.approvalRequest.count({
@@ -210,6 +212,7 @@ export class ApprovalService {
           include: { user: { select: USER_SUMMARY_SELECT } },
         },
         escalations: true,
+        requester: { select: REQUESTER_SELECT },
       },
     });
 

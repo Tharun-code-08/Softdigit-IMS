@@ -34,6 +34,7 @@ const DETAIL_SCREENS: Record<string, string> = {
   'damaged-stock': '/damaged-stock',
   warehouses: '/warehouses',
   products: '/products',
+  approvals: '/approvals',
 };
 
 /** Phone screens that open as a list (the server's path has no id, or the phone has no detail screen). */
@@ -61,7 +62,7 @@ export function phoneRouteFor(deepLink: string | null | undefined): string | nul
   if (parts.length !== 2 || !ID.test(parts[1])) return null;
   const [section, id] = parts;
   const base = DETAIL_SCREENS[section];
-  // No detail screen on the phone (approvals until P14): its list instead.
+  // No detail screen on the phone: its list instead.
   return base ? `${base}/${id}` : (LIST_SCREENS[section] ?? null);
 }
 

@@ -12,8 +12,9 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
     expect(phoneRouteFor(`/invoices/${ID}?tab=lines`)).toBe(`/invoices/${ID}`);
   });
 
-  it('opens a list when the phone has no detail screen', () => {
-    expect(phoneRouteFor(`/approvals/${ID}`)).toBe('/approvals');
+  it('opens an approval’s own page (P14)', () => {
+    expect(phoneRouteFor(`/approvals/${ID}`)).toBe(`/approvals/${ID}`);
+    expect(phoneRouteFor('/approvals')).toBe('/approvals');
   });
 
   it('stays on the inbox for paths the phone does not have, or that look wrong', () => {
