@@ -109,16 +109,10 @@ export default function SettingsScreen() {
             onPress={() => router.push('/settings/app-lock' as Href)}
           />
           <ListRow
-            left={<IconCircle name="call-outline" tone="default" size={36} />}
-            title="Mobile number"
-            subtitle="Sign in to this app with a code"
-            onPress={() => router.push('/settings/phone' as Href)}
-          />
-          <ListRow
-            left={<IconCircle name="phone-portrait-outline" tone="default" size={36} />}
-            title="Active devices"
-            subtitle="Phones signed in to your account"
-            onPress={() => router.push('/settings/devices' as Href)}
+            left={<IconCircle name="shield-checkmark-outline" tone="default" size={36} />}
+            title="Security"
+            subtitle="Where you’re signed in, number, Google, password"
+            onPress={() => router.push('/settings/security' as Href)}
           />
           {hasPermission(user, 'product:read') ? (
             <ListRow

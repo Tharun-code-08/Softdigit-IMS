@@ -11,20 +11,21 @@ import { googleReturnFromParams } from '@/lib/auth/google-rules';
  * a link with no sign-in in progress on this phone is ignored.
  */
 export default function GoogleReturnScreen() {
-  const params = useLocalSearchParams<{ code?: string; error?: string }>();
+  const params = useLocalSearchParams<{ code?: string; error?: string; linked?: string }>();
   const code = typeof params.code === 'string' ? params.code : undefined;
   const error = typeof params.error === 'string' ? params.error : undefined;
+  const linked = typeof params.linked === 'string' ? params.linked : undefined;
 
   useEffect(() => {
     claimGoogleReturn();
     let active = true;
-    void finishGoogleReturn(googleReturnFromParams({ code, error })).then((result) => {
+    void finishGoogleReturn(googleReturnFromParams({ code, error, linked })).then((result) => {
       if (active) goAfterGoogle(result);
     });
     return () => {
       active = false;
     };
-  }, [code, error]);
+  }, [code, error, linked]);
 
   return (
     <Screen style={styles.center}>
