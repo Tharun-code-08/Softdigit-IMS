@@ -37,6 +37,8 @@ export type GoodsReceipt = {
   updatedAt: string;
   shop?: { shopName: string };
   items: GoodsReceiptItem[];
+  /** Detail only: bills raised on this receipt (void ones left out), mobile 2.4. */
+  supplierBills?: { id: string; billNumber: string; billDate: string; status: string; totalValue: number }[];
 };
 
 export type GRFilters = {
@@ -73,6 +75,9 @@ function normalizeGR(raw: unknown): GoodsReceipt {
     updatedAt: String(r.updatedAt ?? ''),
     shop: r.shop as GoodsReceipt['shop'],
     items: Array.isArray(r.items) ? (r.items as GoodsReceiptItem[]) : [],
+    supplierBills: Array.isArray(r.supplierBills)
+      ? (r.supplierBills as Record<string, unknown>[]).map((b) => ({ id: String(b.id ?? ''), billNumber: String(b.billNumber ?? ''), billDate: String(b.billDate ?? ''), status: String(b.status ?? ''), totalValue: Number(b.totalValue ?? 0) }))
+      : undefined,
   };
 }
 

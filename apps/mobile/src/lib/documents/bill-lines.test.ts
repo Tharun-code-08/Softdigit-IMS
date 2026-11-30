@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { billItems, billToPay, newBillLine } from './bill-lines';
+import { billItems, billToPay, newBillLine, receiptBillLines } from './bill-lines';
 
 describe('expense bill lines', () => {
   const line = { ...newBillLine('l1'), description: 'Shop electricity', unitCost: '2,000', accountId: 'a1', accountLabel: '5100 Power' };
@@ -27,5 +27,12 @@ describe('what is still owed on a bill', () => {
   it('takes off payments, returns debited and TDS, never below zero', () => {
     expect(billToPay({ totalValue: 2360, paidValue: 1000, debitedValue: 118, tdsAmount: 40 })).toBe(1202);
     expect(billToPay({ totalValue: 100, paidValue: 100, debitedValue: 0, tdsAmount: 2 })).toBe(0);
+  });
+});
+
+describe('supplier prices on a bill from a goods receipt', () => {
+  it('sends only the prices typed; the rest stay at the receipt’s rate', () => {
+    expect(receiptBillLines({ a: '52.5', b: '', c: ' ' })).toEqual({ lines: [{ grItemId: 'a', unitCost: 52.5 }], problem: null });
+    expect(receiptBillLines({ a: 'x' }, { a: 'SKU-1' }).problem).toBe('SKU-1: enter the supplier’s price as a number.');
   });
 });
