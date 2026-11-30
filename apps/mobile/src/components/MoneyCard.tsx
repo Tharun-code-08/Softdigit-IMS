@@ -3,6 +3,7 @@ import { router, type Href } from 'expo-router';
 import { Button, Card, ListRow, Muted, Subtitle } from '@/components/ui';
 import { DetailField } from '@/components/DetailField';
 import { useAccountingAccess, useMoney, usePartyFinance } from '@/hooks/use-party-money';
+import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-payment';
 import { countText } from '@/lib/accounting-home';
 import { creditState, documentRoute, kindLabel, lateness, type PartyType } from '@/lib/party-money';
 import { formatDate } from '@/lib/format';
@@ -17,6 +18,8 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
   const query = usePartyFinance(partyType, partyId);
   const money = useMoney();
   const access = useAccountingAccess();
+  // Mobile 2.3: receive a customer's payment from each open invoice (suppliers: O2).
+  const canPay = useCanRecordPayment('customer') && partyType === 'CUSTOMER';
   const f = query.data;
 
   const statementButton = access.statements ? (
@@ -80,7 +83,14 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
                 key={doc.id}
                 title={`${doc.number} · ${kindLabel(doc.kind)}`}
                 subtitle={late ?? (doc.dueDate ? `Due ${formatDate(doc.dueDate)}` : formatDate(doc.documentDate))}
-                right={<Text style={[styles.amount, doc.daysOverdue > 0 && styles.danger]}>{money(doc.open)}</Text>}
+                right={
+                  <View style={styles.docRight}>
+                    <Text style={[styles.amount, doc.daysOverdue > 0 && styles.danger]}>{money(doc.open)}</Text>
+                    {canPay && Number(doc.open) > 0 ? (
+                      <Button label="Receive" size="sm" variant="ghost" fullWidth={false} accessibilityLabel={`Receive payment for ${doc.number}`} onPress={() => router.push(recordPaymentRoute('customer', doc, partyName) as never)} />
+                    ) : null}
+                  </View>
+                }
                 onPress={route ? () => router.push(route as Href) : undefined}
               />
             );
@@ -110,5 +120,6 @@ const styles = StyleSheet.create({
   rowLabel: { fontSize: typography.size.sm, flexShrink: 1 },
   rowValue: { fontSize: typography.size.base, color: colors.text },
   amount: { fontSize: typography.size.base, fontWeight: '600', color: colors.text },
+  docRight: { alignItems: 'flex-end' },
   danger: { color: colors.danger },
 });
