@@ -17,7 +17,7 @@ export function OfflineBanner() {
       accessibilityLabel="You are offline. Showing saved data. New receipts and issues will be sent when you reconnect."
     >
       <Ionicons name="cloud-offline-outline" size={16} color="#fff" />
-      <Text style={styles.text}>Offline — showing saved data. New receipts and issues are queued.</Text>
+      <Text style={styles.text}>Offline — showing saved data. New goods receipts and issues are queued; payments need a connection.</Text>
     </View>
   );
 }
