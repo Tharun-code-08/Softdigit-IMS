@@ -85,6 +85,17 @@ export class CollectionsController {
     res.send(pdf.buffer);
   }
 
+  /** Mobile roadmap A13: a supplier's statement as a PDF, guarded like the customer one. */
+  @RequirePermission('accounting:read')
+  @Throttle({ global: { ttl: 60_000, limit: 20 } })
+  @Get('statements/suppliers/:supplierId/pdf')
+  @ApiOperation({ summary: "A supplier's statement of account as a PDF" })
+  async supplierStatementPdf(@CurrentUser() user: RequestUser, @Param('supplierId', new ParseUUIDPipe()) supplierId: string, @Query() query: StatementPeriodDto, @Res() res: Response) {
+    const pdf = await this.collections.supplierStatementPdf(user, requireCompanyId(user), supplierId, query.from, query.to);
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${pdf.filename}"`, 'Content-Length': pdf.buffer.length });
+    res.send(pdf.buffer);
+  }
+
   @RequirePermission('accounting:read')
   @Get('statement-runs')
   @ApiOperation({ summary: 'Statement runs, newest first' })

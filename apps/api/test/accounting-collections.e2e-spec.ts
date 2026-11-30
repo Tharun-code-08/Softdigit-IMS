@@ -41,7 +41,7 @@ describe('Statement runs and payment requests (e2e)', () => {
     const ctx = await seedWorkflowMasterData(app);
     const api = authed(app, ctx.token);
     const today = todayDateString();
-    await activateBooks(app, ctx);
+    const { accounts } = await activateBooks(app, ctx);
     const setEmail = (email: string | null) => TenantContext.runWithSystemAccess(() => prisma.customer.update({ where: { id: ctx.customerId }, data: { email } }));
     await setEmail('accounts@customer.test');
     const invoice = ok<{ id: string; invoiceNumber: string }>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, totalValue: 1000, invoiceDate: today }));
@@ -50,6 +50,15 @@ describe('Statement runs and payment requests (e2e)', () => {
     const pdf = await api.get(`/api/v1/accounting/statements/${ctx.customerId}/pdf`);
     expect(pdf.status).toBe(200);
     expect(pdf.headers['content-type']).toMatch(/pdf/);
+
+    // A supplier's statement as a PDF too (mobile roadmap A13), after a bill from them.
+    ok(await api.post('/api/v1/supplier-bills').send({ supplierId: ctx.supplierId, shopId: ctx.shopId, billDate: today, supplierInvoiceNumber: `SUP-${Date.now()}`, items: [{ description: 'Packing boxes', accountId: accounts.office_rent, quantity: 1, unitCost: 500, gstRate: 0 }] }));
+    const supplierPdf = await api.get(`/api/v1/accounting/statements/suppliers/${ctx.supplierId}/pdf`);
+    expect(supplierPdf.status).toBe(200);
+    expect(supplierPdf.headers['content-type']).toMatch(/pdf/);
+    expect(supplierPdf.headers['content-disposition']).toContain(`${today}.pdf`);
+    expect(Number(supplierPdf.headers['content-length'])).toBeGreaterThan(1000);
+    expect((await api.get('/api/v1/accounting/statements/suppliers/00000000-0000-4000-8000-000000000000/pdf')).status).toBe(404);
 
     // A run emails the customer their statement.
     const run = ok<Run>(await api.post('/api/v1/accounting/statement-runs').send({ shopId: ctx.shopId }));
