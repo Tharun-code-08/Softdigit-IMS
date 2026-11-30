@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { MeConfig } from '@/api/me-config';
 import { MODULE_BY_SEGMENT_VALUES } from '@/lib/module-routes';
 import { useLauncherStore } from '@/lib/apps/launcher-store';
+import { useWalkthroughStore } from '@/lib/walkthrough';
 import { Sidebar } from './Sidebar';
 import { ApplicationLauncher } from './ApplicationLauncher';
 import { ModuleNavigation } from './ModuleNavigation';
@@ -123,26 +124,64 @@ describe('simple sidebar', () => {
     expect(navLabels()).toEqual(['Selling', 'People', 'More tools']);
   });
 
-  it('shows one labelled icon per entry when collapsed', () => {
-    renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
-    expect(within(mainNav()).getAllByRole('link').map((b) => b.getAttribute('aria-label'))).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']);
+  it('shows the everyday entries as an icon with its name under it in the mini sidebar', () => {
+    const { container } = renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
+    expect(container.querySelector('aside')).toHaveAttribute('data-sidebar-mode', 'mini');
+    // People, Reports and More tools only show once the sidebar is opened.
+    expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling']);
+    expect(container.querySelectorAll('.simple-nav-link.mini .simple-mini-label')).toHaveLength(5);
+    expect(activeLabel()).toBe('Products');
+    expect(screen.getByRole('link', { name: 'Help' })).toHaveClass('mini');
   });
 
-  it('collapses from the « button and expands again from the logo', () => {
+  it('shows every entry in the mini sidebar while the tour runs', () => {
+    useWalkthroughStore.setState({ open: true });
+    try {
+      renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
+      expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']);
+    } finally {
+      useWalkthroughStore.setState({ open: false });
+    }
+  });
+
+  it('shows icon and name side by side in the full sidebar', () => {
+    const { container } = renderAt('/products');
+    expect(container.querySelector('aside')).toHaveAttribute('data-sidebar-mode', 'full');
+    expect(container.querySelector('.simple-nav-link.mini')).toBeNull();
+    expect(container.querySelectorAll('.simple-nav-link strong')).toHaveLength(8);
+  });
+
+  it('switches between full and mini from the menu button, like YouTube', () => {
     const onCollapsedChange = vi.fn();
     const { unmount } = renderAt('/products', <Sidebar collapsed={false} onCollapsedChange={onCollapsedChange} />);
-    expect(screen.queryByRole('button', { name: 'Expand sidebar' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    const collapse = screen.getByRole('button', { name: 'Collapse sidebar' });
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(collapse);
     expect(onCollapsedChange).toHaveBeenLastCalledWith(true);
     unmount();
 
     renderAt('/products', <Sidebar collapsed onCollapsedChange={onCollapsedChange} />);
-    expect(screen.queryByRole('button', { name: 'Collapse sidebar' })).not.toBeInTheDocument();
-    // The logo flips to » on hover or focus; clicking it expands the sidebar.
     const expand = screen.getByRole('button', { name: 'Expand sidebar' });
-    expect(expand).toHaveAttribute('title', 'Expand sidebar');
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(expand);
     expect(onCollapsedChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('never hides on desktop: no pin, no hover rail', () => {
+    const { container } = renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
+    const aside = container.querySelector('aside')!;
+    expect(aside).not.toHaveAttribute('inert');
+    expect(aside.className).not.toContain('-translate-x-full');
+    expect(screen.queryByRole('button', { name: /Keep sidebar open|Hide sidebar/ })).not.toBeInTheDocument();
+  });
+
+  it('uses the full sidebar in the phone drawer, closed from its menu button', () => {
+    const onMobileOpenChange = vi.fn();
+    const { container } = renderAt('/products', <Sidebar collapsed isMobile mobileOpen onMobileOpenChange={onMobileOpenChange} onCollapsedChange={vi.fn()} />);
+    expect(container.querySelector('aside')).toHaveAttribute('data-sidebar-mode', 'drawer');
+    expect(container.querySelector('.simple-nav-link.mini')).toBeNull();
+    fireEvent.click(screen.getByTestId('sidebar-menu-button'));
+    expect(onMobileOpenChange).toHaveBeenCalledWith(false);
   });
 });
 
@@ -248,49 +287,5 @@ describe('application launcher', () => {
     renderAt('/sales', <ApplicationLauncher />);
     fireEvent.click(screen.getByRole('button', { name: 'Open application launcher' }));
     expect(within(screen.getByTestId('app-launcher')).getAllByRole('button').map((t) => t.querySelector('strong')?.textContent)).not.toContain('Admin');
-  });
-});
-
-describe('auto-hide sidebar (desktop, not pinned)', () => {
-  const autoHide = (props: Partial<React.ComponentProps<typeof Sidebar>> = {}) => (
-    <Sidebar collapsed={false} onCollapsedChange={vi.fn()} autoHide shown={false} onPeek={vi.fn()} onPinnedChange={vi.fn()} {...props} />
-  );
-
-  it('stays hidden and out of the tab order until shown', () => {
-    const { container } = renderAt('/products', autoHide());
-    const aside = container.querySelector('aside')!;
-    expect(aside).toHaveAttribute('data-sidebar-mode', 'auto-hide');
-    expect(aside).toHaveAttribute('inert');
-    expect(aside.className).toContain('-translate-x-full');
-  });
-
-  it('asks to show on hover and to hide when the pointer leaves', () => {
-    const onPeek = vi.fn();
-    const { container } = renderAt('/products', autoHide({ onPeek, shown: true }));
-    const aside = container.querySelector('aside')!;
-    expect(aside).not.toHaveAttribute('inert');
-    fireEvent.mouseEnter(aside);
-    expect(onPeek).toHaveBeenLastCalledWith(true);
-    fireEvent.mouseLeave(aside);
-    expect(onPeek).toHaveBeenLastCalledWith(false);
-  });
-
-  it('shows full labels and a pin button that keeps it open', () => {
-    const onPinnedChange = vi.fn();
-    const { container } = renderAt('/products', autoHide({ onPinnedChange, shown: true, collapsed: true }));
-    // Even when the pinned sidebar was collapsed to icons, the hover sidebar shows labels.
-    expect(container.querySelector('.simple-nav-link strong')).not.toBeNull();
-    expect(container.querySelector('.simple-nav-link.icon-only')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep sidebar open' }));
-    expect(onPinnedChange).toHaveBeenCalledWith(true);
-    expect(screen.queryByRole('button', { name: 'Collapse sidebar' })).not.toBeInTheDocument();
-  });
-
-  it('offers to hide again once pinned', () => {
-    const onPinnedChange = vi.fn();
-    renderAt('/products', <Sidebar collapsed={false} onCollapsedChange={vi.fn()} onPinnedChange={onPinnedChange} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar until hovered' }));
-    expect(onPinnedChange).toHaveBeenCalledWith(false);
-    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
   });
 });

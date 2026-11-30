@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronsLeft, ChevronsRight, ChevronUp, Settings, HelpCircle, Pin, PinOff } from '@/components/ui/icons';
+import { ChevronUp, Settings, HelpCircle, Menu } from '@/components/ui/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { resetClientSessionState } from '@/lib/reset-session-state';
@@ -12,18 +12,15 @@ import { preloadRoute } from '@/lib/route-preload';
 import { trackNavOpen } from '@/lib/nav-analytics';
 import { useMeConfig } from '@/hooks/use-me-config';
 import { activeSidebarItem, sidebarItems } from '@/lib/simple-navigation';
+import { useWalkthroughStore } from '@/lib/walkthrough';
+
+/** Entries left out of the mini sidebar. */
+const MINI_HIDDEN = new Set(['people', 'reports', 'more']);
 
 type SidebarProps = {
+  /** Desktop: true shows the mini sidebar (icon with a short name under it), false the full one. */
   collapsed: boolean; onCollapsedChange: (collapsed: boolean) => void;
   isMobile?: boolean; mobileOpen?: boolean; onMobileOpenChange?: (open: boolean) => void;
-  /** Desktop, not pinned: the sidebar stays hidden and slides in over the page on hover. */
-  autoHide?: boolean;
-  /** With autoHide: whether it is showing right now. */
-  shown?: boolean;
-  /** With autoHide: the pointer or focus came in (true) or left (false). */
-  onPeek?: (open: boolean) => void;
-  /** Pin to keep it open beside the page; unpin to hide it until hovered. */
-  onPinnedChange?: (pinned: boolean) => void;
 };
 
 /**
@@ -31,8 +28,12 @@ type SidebarProps = {
  * and More tools, then Help, Settings and the account menu. Entries the user may not
  * open are left out. Every other page is one click away under More tools or the
  * header launcher.
+ *
+ * Like YouTube on desktop: the menu button at the top switches between the full sidebar
+ * (icon and name side by side) and the mini one (icon with its name in small type under
+ * it). It never hides. Phones get the full sidebar as a slide-in drawer.
  */
-export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobileOpen = false, onMobileOpenChange, autoHide = false, shown = true, onPeek, onPinnedChange }: SidebarProps) {
+export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobileOpen = false, onMobileOpenChange }: SidebarProps) {
   const nav = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -42,9 +43,12 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
   const [profileOpen, setProfileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
-  const expanded = !collapsed || isMobile || autoHide;
-  const hidden = (isMobile && !mobileOpen) || (autoHide && !shown);
-  const items = sidebarItems(user, meConfig);
+  const mini = collapsed && !isMobile;
+  const hidden = isMobile && !mobileOpen;
+  // The mini sidebar keeps the everyday entries; People, Reports and More tools show when it is
+  // opened, and while the tour runs, since it points at each of them.
+  const tourOpen = useWalkthroughStore(s => s.open);
+  const items = sidebarItems(user, meConfig).filter(item => !mini || tourOpen || !MINI_HIDDEN.has(item.id));
   const activeItem = activeSidebarItem(location.pathname, location.search);
   const initials = (user?.name ?? 'User').split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase();
 
@@ -93,54 +97,24 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
     <aside
       inert={hidden ? true : undefined}
       aria-hidden={hidden}
-      data-sidebar-mode={isMobile ? 'drawer' : autoHide ? 'auto-hide' : 'pinned'}
-      // Auto-hide: stay while the pointer or focus is inside, or the account menu is open.
-      onMouseEnter={autoHide ? () => onPeek?.(true) : undefined}
-      onMouseLeave={autoHide ? () => { if (!profileOpen) onPeek?.(false); } : undefined}
-      onFocus={autoHide ? () => onPeek?.(true) : undefined}
-      onBlur={autoHide ? (event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onPeek?.(false); } : undefined}
-      className={cn('sidebar simple-sidebar no-print fixed inset-y-0 left-0 z-50 flex flex-col border-r border-border bg-card transition-[width,transform] duration-200',
-      isMobile ? ['w-[280px] max-w-[85vw] md:hidden', mobileOpen ? 'translate-x-0' : '-translate-x-full']
-        : autoHide ? ['w-[240px]', shown ? 'translate-x-0 shadow-2xl' : '-translate-x-full']
-          : collapsed ? 'w-[72px]' : 'w-[240px]')}>
+      data-sidebar-mode={isMobile ? 'drawer' : mini ? 'mini' : 'full'}
+      className={cn('sidebar simple-sidebar no-print fixed inset-y-0 left-0 z-50 flex flex-col border-r border-border bg-card transition-[width,transform] duration-200 ease-out',
+        mini && 'is-mini',
+        isMobile ? ['w-[280px] max-w-[85vw] md:hidden', mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full']
+          : mini ? 'w-[72px]' : 'w-[240px]')}>
       <div className="simple-sidebar-brand">
-        {expanded ? (
-          <BrandLogo size={30} iconOnly />
-        ) : (
-          // Collapsed: the logo is the way back. Hover or focus flips it over to show », and a click expands.
-          <button
-            type="button"
-            onClick={() => onCollapsedChange(false)}
-            aria-label="Expand sidebar"
-            title="Expand sidebar"
-            className="group/expand relative h-[34px] w-[34px] shrink-0 rounded-lg [perspective:600px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
-            data-testid="sidebar-expand"
-          >
-            <span className="absolute inset-0 transition-transform duration-500 ease-out [transform-style:preserve-3d] group-hover/expand:[transform:rotateY(180deg)] group-focus-visible/expand:[transform:rotateY(180deg)]">
-              <span className="absolute inset-0 flex items-center justify-center [backface-visibility:hidden]">
-                <BrandLogo size={30} iconOnly />
-              </span>
-              <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-accent text-primary [backface-visibility:hidden] [transform:rotateY(180deg)]">
-                <ChevronsRight size={18} aria-hidden="true" />
-              </span>
-            </span>
-          </button>
-        )}
-        {expanded && <span className="text-sm font-semibold">SoftdigitIMS</span>}
-        {autoHide ? (
-          <button type="button" className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => onPinnedChange?.(true)} aria-label="Keep sidebar open" title="Keep sidebar open">
-            <Pin size={16} aria-hidden="true" />
-          </button>
-        ) : (
-          <>
-            {!isMobile && expanded && onPinnedChange && (
-              <button type="button" className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => onPinnedChange(false)} aria-label="Hide sidebar until hovered" title="Hide sidebar until hovered">
-                <PinOff size={16} aria-hidden="true" />
-              </button>
-            )}
-            {expanded && <button type="button" className={cn('rounded p-1 text-muted-foreground hover:bg-accent', (isMobile || !onPinnedChange) && 'ml-auto')} onClick={() => isMobile ? onMobileOpenChange?.(false) : onCollapsedChange(true)} aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}><ChevronsLeft size={16} aria-hidden="true" /></button>}
-          </>
-        )}
+        <button
+          type="button"
+          className="simple-menu-button"
+          onClick={() => isMobile ? onMobileOpenChange?.(false) : onCollapsedChange(!collapsed)}
+          aria-label={isMobile ? 'Close navigation' : mini ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={isMobile ? mobileOpen : !mini}
+          title={isMobile ? 'Close navigation' : mini ? 'Expand sidebar' : 'Collapse sidebar'}
+          data-testid="sidebar-menu-button"
+        >
+          <Menu size={20} aria-hidden="true" />
+        </button>
+        {!mini && <><BrandLogo size={28} iconOnly /><span className="truncate text-sm font-semibold">SoftdigitIMS</span></>}
       </div>
       <nav className="simple-main-nav" aria-label="Main navigation">
         {items.map(item => {
@@ -148,21 +122,21 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
           const Icon = item.icon;
           return <Link key={item.id} to={item.path} onClick={linkClick(item.path)}
             onMouseEnter={() => preloadRoute(item.path.split('?')[0])} onFocus={() => preloadRoute(item.path.split('?')[0])}
-            className={cn('simple-nav-link', active && 'active', !expanded && 'icon-only')} data-nav-id={item.id}
-            aria-label={expanded ? undefined : item.label} aria-current={active ? 'page' : undefined} title={expanded ? undefined : item.label}>
-            <Icon size={20} aria-hidden="true" />
-            {expanded && <span><strong>{item.label}</strong></span>}
+            className={cn('simple-nav-link', active && 'active', mini && 'mini')} data-nav-id={item.id}
+            aria-current={active ? 'page' : undefined} title={mini ? item.label : undefined}>
+            <Icon size={mini ? 22 : 20} aria-hidden="true" />
+            {mini ? <span className="simple-mini-label">{item.label}</span> : <span><strong>{item.label}</strong></span>}
           </Link>;
         })}
       </nav>
       <div className="simple-sidebar-footer">
-        <Link to="/help" className={cn('simple-footer-link', onHelp && 'active')} onClick={linkClick('/help')} title="Help" aria-label={expanded ? undefined : 'Help'} aria-current={onHelp ? 'page' : undefined}><HelpCircle size={18} aria-hidden="true" />{expanded && <span>Help</span>}</Link>
-        <Link to="/settings" className={cn('simple-footer-link', onSettings && 'active')} onClick={linkClick('/settings')} title="Settings" aria-label={expanded ? undefined : 'Settings'} aria-current={onSettings ? 'page' : undefined}><Settings size={18} aria-hidden="true" />{expanded && <span>Settings</span>}</Link>
+        <Link to="/help" className={cn('simple-footer-link', onHelp && 'active', mini && 'mini')} onClick={linkClick('/help')} title={mini ? 'Help' : undefined} aria-current={onHelp ? 'page' : undefined}><HelpCircle size={18} aria-hidden="true" /><span className={mini ? 'simple-mini-label' : undefined}>Help</span></Link>
+        <Link to="/settings" className={cn('simple-footer-link', onSettings && 'active', mini && 'mini')} onClick={linkClick('/settings')} title={mini ? 'Settings' : undefined} aria-current={onSettings ? 'page' : undefined}><Settings size={18} aria-hidden="true" /><span className={mini ? 'simple-mini-label' : undefined}>Settings</span></Link>
       </div>
       <div className="simple-sidebar-account relative" ref={profileRef}>
-        <button type="button" className="simple-account-button" aria-label="Open account menu" aria-expanded={profileOpen} disabled={signingOut} onClick={() => setProfileOpen(open => !open)}>
+        <button type="button" className={cn('simple-account-button', mini && 'justify-center')} aria-label="Open account menu" aria-expanded={profileOpen} disabled={signingOut} title={mini ? user?.name ?? 'My account' : undefined} onClick={() => setProfileOpen(open => !open)}>
           {user?.avatarUrl ? <img className="h-8 w-8 rounded-full object-cover" src={user.avatarUrl} alt="" /> : <span className="simple-initials">{initials}</span>}
-          {expanded && <><span className="min-w-0 flex-1 truncate text-left text-sm">{signingOut ? 'Signing out…' : user?.name ?? 'My account'}</span><ChevronUp size={15} aria-hidden="true" /></>}
+          {!mini && <><span className="min-w-0 flex-1 truncate text-left text-sm">{signingOut ? 'Signing out…' : user?.name ?? 'My account'}</span><ChevronUp size={15} aria-hidden="true" /></>}
         </button>
         {profileOpen && <div className="absolute bottom-full left-2 z-50 mb-2 w-64 max-w-[85vw] rounded-xl border border-border bg-popover py-1 shadow-lg"><ProfileMenuLinks variant="sidebar" onNavigate={open} onLogout={logout} onClose={() => { setProfileOpen(false); onMobileOpenChange?.(false); }} /></div>}
       </div>

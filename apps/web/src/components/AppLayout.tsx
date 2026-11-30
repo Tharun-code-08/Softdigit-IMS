@@ -10,7 +10,6 @@ import { ModuleNavigation } from '@/components/ModuleNavigation';
 import { Breadcrumbs } from '@/components/navigation/Breadcrumbs';
 import { useBreadcrumbs } from '@/hooks/use-breadcrumbs';
 import { CommandSpotlight } from '@/components/CommandSpotlight';
-import { useWalkthroughStore } from '@/lib/walkthrough';
 import { AiAssistant } from '@/components/assistant/AiAssistant';
 import { FeatureWalkthrough } from '@/components/walkthrough/FeatureWalkthrough';
 import { useQueryClient } from '@tanstack/react-query';
@@ -50,23 +49,26 @@ function prefersCompactSidebar() {
     : false;
 }
 
-/** The user's last explicit expand/collapse, kept across page mounts until the breakpoint changes. */
-let sidebarChoice: boolean | null = null;
-
 /**
- * On desktop the sidebar is hidden until the pointer reaches the left edge (or the header
- * menu button is used), unless the user pins it open. The choice is kept on this device.
+ * The user's last menu-button choice (true = mini sidebar), kept on this device like
+ * YouTube does. With no choice yet, tablets start mini and wider screens full.
  */
-const SIDEBAR_PINNED_KEY = 'softdigit:sidebar:pinned';
-function readSidebarPinned(): boolean {
+const SIDEBAR_MINI_KEY = 'softdigit:sidebar:mini';
+function readSidebarChoice(): boolean | null {
   try {
-    return localStorage.getItem(SIDEBAR_PINNED_KEY) === '1';
+    const stored = localStorage.getItem(SIDEBAR_MINI_KEY);
+    return stored === '1' ? true : stored === '0' ? false : null;
   } catch {
-    return false;
+    return null;
   }
 }
-/** How long the sidebar waits after the pointer leaves before hiding, so a slip doesn't close it. */
-const SIDEBAR_HIDE_DELAY_MS = 300;
+function saveSidebarChoice(mini: boolean) {
+  try {
+    localStorage.setItem(SIDEBAR_MINI_KEY, mini ? '1' : '0');
+  } catch {
+    // Storage blocked: the choice lasts until the page reloads.
+  }
+}
 
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(() =>
@@ -99,50 +101,13 @@ export function AppLayout({ children, active }: AppLayoutProps) {
   // Loads /me/config so navigation follows the company's module config.
   useMeConfigSync();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
-    typeof window !== 'undefined' ? sidebarChoice ?? prefersCompactSidebar() : true,
+    typeof window !== 'undefined' ? readSidebarChoice() ?? prefersCompactSidebar() : true,
   );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [sidebarPinned, setSidebarPinned] = useState(readSidebarPinned);
-  const [sidebarPeek, setSidebarPeek] = useState(false);
-  const peekTimer = useRef<number | undefined>(undefined);
-  // The tour points at sidebar entries, so the sidebar stays out while it runs.
-  const tourOpen = useWalkthroughStore((s) => s.open);
-  const autoHideSidebar = !isMobile && !sidebarPinned;
-  const sidebarShown = !autoHideSidebar || sidebarPeek || tourOpen;
-  const peekSidebar = useCallback((open: boolean) => {
-    window.clearTimeout(peekTimer.current);
-    if (open) setSidebarPeek(true);
-    else peekTimer.current = window.setTimeout(() => setSidebarPeek(false), SIDEBAR_HIDE_DELAY_MS);
+  const changeSidebarCollapsed = useCallback((mini: boolean) => {
+    saveSidebarChoice(mini);
+    setSidebarCollapsed(mini);
   }, []);
-  const setPinned = useCallback((pinned: boolean) => {
-    try {
-      localStorage.setItem(SIDEBAR_PINNED_KEY, pinned ? '1' : '0');
-    } catch {
-      // Storage blocked: the choice lasts until the page reloads.
-    }
-    window.clearTimeout(peekTimer.current);
-    setSidebarPeek(false);
-    setSidebarPinned(pinned);
-    if (pinned) {
-      sidebarChoice = false;
-      setSidebarCollapsed(false);
-    }
-  }, []);
-
-  useEffect(() => () => window.clearTimeout(peekTimer.current), []);
-
-  // An open auto-hide sidebar closes with Escape or a click outside it.
-  useEffect(() => {
-    if (!autoHideSidebar || !sidebarPeek) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setSidebarPeek(false); };
-    const onDown = (event: MouseEvent) => {
-      const target = event.target as Element | null;
-      if (!target?.closest('.simple-sidebar, [data-sidebar-toggle]')) setSidebarPeek(false);
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('mousedown', onDown);
-    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown); };
-  }, [autoHideSidebar, sidebarPeek]);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -213,14 +178,14 @@ export function AppLayout({ children, active }: AppLayoutProps) {
   useEffect(() => {
     if (!isMobile) {
       setMobileSidebarOpen(false);
-      setSidebarCollapsed(sidebarChoice ?? prefersCompactSidebar());
+      setSidebarCollapsed(readSidebarChoice() ?? prefersCompactSidebar());
     }
   }, [isMobile]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
     const mql = window.matchMedia(COMPACT_SIDEBAR_QUERY);
-    const onChange = (event: MediaQueryListEvent) => { sidebarChoice = null; setSidebarCollapsed(event.matches); };
+    const onChange = (event: MediaQueryListEvent) => { if (readSidebarChoice() === null) setSidebarCollapsed(event.matches); };
     mql.addEventListener?.('change', onChange);
     return () => mql.removeEventListener?.('change', onChange);
   }, []);
@@ -256,41 +221,26 @@ export function AppLayout({ children, active }: AppLayoutProps) {
       {showLogoutSplash && <div className="fixed inset-0 z-100 flex items-center justify-center bg-background" role="status"><div className="flex items-center gap-3 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Signing you out…</div></div>}
       <Sidebar
         collapsed={sidebarCollapsed}
-        onCollapsedChange={(collapsed) => { sidebarChoice = collapsed; setSidebarCollapsed(collapsed); }}
+        onCollapsedChange={changeSidebarCollapsed}
         isMobile={isMobile}
         mobileOpen={mobileSidebarOpen}
         onMobileOpenChange={setMobileSidebarOpen}
-        autoHide={autoHideSidebar}
-        shown={sidebarShown}
-        onPeek={peekSidebar}
-        onPinnedChange={setPinned}
       />
-      {/* Hidden sidebar: reaching the left edge brings it out. */}
-      {autoHideSidebar && !sidebarShown && (
-        <div
-          aria-hidden="true"
-          data-testid="sidebar-edge"
-          className="no-print fixed inset-y-0 left-0 z-40 w-3 border-l-2 border-primary/15 transition-colors hover:border-primary/40"
-          onMouseEnter={() => peekSidebar(true)}
-        />
-      )}
 
       <div
         className={cn(
-          'flex min-h-screen min-w-0 flex-1 flex-col transition-[margin] duration-300 ease-in-out',
-          !isMobile && !autoHideSidebar && (sidebarCollapsed ? 'md:ml-[72px]' : 'md:ml-[240px]'),
+          'flex min-h-screen min-w-0 flex-1 flex-col transition-[margin] duration-200 ease-out',
+          !isMobile && (sidebarCollapsed ? 'md:ml-[72px]' : 'md:ml-[240px]'),
         )}
       >
         <header className="workspace-topbar sticky top-0 z-30 border-b border-border bg-card">
           <div className="flex h-16 items-center gap-2 px-4 sm:gap-3 sm:px-6">
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              {/* Phones: opens the drawer. Desktop with the sidebar hidden: shows it, for
-                  keyboard and touch users who can't hover the edge. */}
-              {(isMobile || autoHideSidebar) && (
+              {/* Phones: opens the drawer. On desktop the menu button sits at the top of the sidebar. */}
+              {isMobile && (
                 <button
                   type="button"
-                  data-sidebar-toggle
-                  onClick={() => (isMobile ? setMobileSidebarOpen(true) : peekSidebar(!sidebarPeek))}
+                  onClick={() => setMobileSidebarOpen(true)}
                   className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground dark:text-muted-foreground dark:hover:bg-slate-800 dark:hover:text-slate-100"
                   aria-label="Open navigation"
                 >
@@ -474,7 +424,8 @@ export function AppLayout({ children, active }: AppLayoutProps) {
             <AccountSecurityBanner />
             <PageTransition routeKey={location.pathname}>{children}</PageTransition>
           </div>
-          <AppFooter />
+          {/* Create pages leave out the footer so the whole form fits on one screen. */}
+          {!location.pathname.endsWith('/new') && <AppFooter />}
         </main>
       </div>
 

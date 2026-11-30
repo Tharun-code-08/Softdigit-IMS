@@ -106,6 +106,21 @@ body { background: hsl(var(--background)); }
 .simple-nav-link.active > svg { color:hsl(var(--primary)); }
 .simple-nav-link:focus-visible, .simple-footer-link:focus-visible, .simple-account-button:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:1px; }
 .simple-nav-link.icon-only { justify-content:center; padding-inline:8px; }
+/* YouTube-style sidebar: the menu button switches full (icon + name in a row) and mini (icon over a small name). */
+.workspace-shell .simple-sidebar > .simple-sidebar-brand { gap:12px; padding:0 16px; overflow:hidden; white-space:nowrap; }
+.workspace-shell .simple-sidebar.is-mini > .simple-sidebar-brand { justify-content:center; padding:0; }
+.simple-menu-button { display:flex; align-items:center; justify-content:center; width:40px; height:40px; flex-shrink:0; border-radius:999px; color:hsl(var(--foreground)); transition:background 160ms; }
+.simple-menu-button:hover { background:hsl(var(--accent)); }
+.simple-menu-button:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:1px; }
+.simple-nav-link > span, .simple-footer-link > span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.simple-sidebar.is-mini .simple-main-nav { padding:4px 4px 8px; }
+.simple-nav-link.mini, .simple-footer-link.mini { flex-direction:column; justify-content:center; gap:5px; padding:12px 2px 9px; border-radius:10px; text-align:center; }
+.simple-nav-link.mini { min-height:66px; }
+.simple-footer-link.mini { min-height:54px; gap:3px; padding:8px 2px 7px; }
+.simple-mini-label { display:block; max-width:100%; font-size:10px; line-height:14px; font-weight:400; letter-spacing:.01em; }
+.simple-nav-link.mini.active .simple-mini-label { font-weight:600; }
+.simple-sidebar.is-mini .simple-sidebar-footer { padding:6px 4px; }
+.simple-sidebar.is-mini .simple-sidebar-account { padding:8px 4px 12px; }
 /* Apps (S3): the app switcher, then the active app's sections and pages. */
 .app-switcher { display:flex; align-items:center; gap:10px; margin:0 12px 6px; padding:8px 10px; border:1px solid hsl(var(--border)); border-radius:10px; color:hsl(var(--foreground)); text-align:left; transition:background 160ms; }
 .app-switcher:hover { background:hsl(var(--accent)); }
@@ -192,4 +207,29 @@ body { background: hsl(var(--background)); }
   outline: none;
   border-color: hsl(var(--field-focus));
   box-shadow: 0 0 0 3px hsl(var(--field-focus) / 0.15);
+}
+
+/*
+ * Compact form fields: each field is only as wide as what goes in it (fr-xs codes, quantities
+ * and percentages, fr-sm dates, prices and short choices, default for lists and plants, fr-lg
+ * names, fr-xl addresses and notes), with its label above, and fields sit side by side and wrap,
+ * so a whole form fits on one screen instead of stretching each field across the page. fr-pair
+ * only groups fields in the markup. Phones give each field the full width.
+ */
+.form-rows { display:flex; flex-wrap:wrap; align-items:flex-start; column-gap:12px; row-gap:10px; }
+.form-rows .fr-pair { display:contents; }
+.form-rows > :not(.fr-pair), .form-rows > .fr-pair > * { --fr-w:230px; width:var(--fr-w); max-width:100%; min-width:0; }
+.form-rows .fr-xs { --fr-w:110px; }
+.form-rows .fr-sm { --fr-w:150px; }
+.form-rows .fr-md { --fr-w:230px; }
+.form-rows .fr-lg { --fr-w:320px; }
+.form-rows .fr-xl { --fr-w:480px; }
+.form-rows > :not(.fr-pair):not(.hidden), .form-rows > .fr-pair > :not(.hidden) { display:flex; flex-direction:column; gap:4px; }
+.form-rows > :not(.fr-pair) > *, .form-rows > .fr-pair > * > * { margin-block:0; }
+.form-rows > :not(.fr-pair) > :first-child, .form-rows > .fr-pair > * > :first-child { font-size:12.5px; font-weight:500; line-height:1.3; color:hsl(var(--foreground)); }
+.form-rows :where(input:not([type="checkbox"], [type="radio"], [type="file"]), button[role="combobox"]) { height:36px; min-height:36px; padding-top:0; padding-bottom:0; }
+.form-rows :where(textarea) { min-height:36px; }
+.form-rows p.text-muted-foreground { font-size:11px; line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+@media (max-width: 639px) {
+  .form-rows > :not(.fr-pair), .form-rows > .fr-pair > * { width:100%; }
 }

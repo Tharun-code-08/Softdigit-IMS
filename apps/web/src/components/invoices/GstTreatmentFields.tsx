@@ -44,8 +44,8 @@ export function GstTreatmentFields({ value, onChange }: { value: GstTreatment; o
   const chosen = INVOICE_TYPES.find((t) => t.value === value.invoiceType) ?? INVOICE_TYPES[0];
   const set = (patch: Partial<GstTreatment>) => onChange({ ...value, ...patch });
   return (
-    <div className="space-y-3 rounded-md border border-border p-3" data-testid="gst-treatment">
-      <div className="space-y-1">
+    <div className="space-y-3" data-testid="gst-treatment">
+      <div className="w-[320px] max-w-full space-y-1">
         <Label htmlFor="invoice-gst-treatment">GST treatment</Label>
         <select id="invoice-gst-treatment" className={selectClass} value={value.invoiceType} onChange={(e) => set({ invoiceType: e.target.value as GstInvoiceType })}>
           {INVOICE_TYPES.map((t) => (

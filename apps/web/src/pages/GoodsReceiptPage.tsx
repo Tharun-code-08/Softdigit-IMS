@@ -100,6 +100,7 @@ import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { useShops } from '@/hooks/use-shops';
 import { isShopOnlyUser } from '@/lib/shop-scope';
 import { BarcodeInput, BarcodeNotFoundDialog, P2PFlowTimeline, PageHeader, type P2PStep } from '@/components/shared';
+import { FormRows } from '@/components/shared/form-section';
 import { lookupBarcode, type BarcodeProduct } from '@/hooks/use-barcodes';
 import { playScanError, playScanSuccess } from '@/lib/scan-feedback';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
@@ -789,28 +790,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
               increase on-hand quantity at the receiving plant.
             </p>
             {/* Header fields */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {!shopLocked && (
-                <div className="space-y-2">
-                  <Label htmlFor="receivingPlant">Receiving plant *</Label>
-                  <Select
-                    value={grShopId}
-                    onValueChange={setReceivingPlantId}
-                  >
-                    <SelectTrigger id="receivingPlant">
-                      <SelectValue placeholder="Select plant" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {shops.map((shop) => (
-                        <SelectItem key={shop.id} value={shop.id}>
-                          {shop.shopNumber} — {shop.shopName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-              <div className="space-y-2 sm:col-span-2">
+            <FormRows>
+              <div className="fr-lg">
                 <Label htmlFor="purchaseOrderId">Purchase Order</Label>
                 <Controller
                   control={form.control}
@@ -842,7 +823,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                   )}
                 />
               </div>
-              <div className="space-y-2">
+              <div className="fr-lg">
                 <Label htmlFor="supplierName">Supplier Name *</Label>
                 <Input
                   id="supplierName"
@@ -855,58 +836,27 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                   </p>
                 )}
               </div>
-              <div className="space-y-2 sm:col-span-1">
-                <Label htmlFor="grDate">GR Date *</Label>
-                <Input
-                  id="grDate"
-                  type="date"
-                  {...form.register('grDate')}
-                />
-                {form.formState.errors.grDate && (
-                  <p className="text-xs text-destructive">
-                    {form.formState.errors.grDate.message}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="receiptType">Receipt Type *</Label>
-                <Controller
-                  control={form.control}
-                  name="receiptType"
-                  render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <SelectTrigger id="receiptType">
-                        <SelectValue placeholder="Select receipt type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="FULL">Full Receipt</SelectItem>
-                        <SelectItem value="PARTIAL">Partial Receipt</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
-              </div>
-              {watchedReceiptSource === 'OUTSIDE' ? (
-                <div className="space-y-2 sm:col-span-1">
-                  <Label htmlFor="inwardShift">Inward Shift</Label>
-                  <Controller
-                    control={form.control}
-                    name="inwardShift"
-                    render={({ field }) => (
-                      <Select value={field.value || ''} onValueChange={field.onChange}>
-                        <SelectTrigger id="inwardShift">
-                          <SelectValue placeholder="Select inward shift" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="DAY_SHIFT">Day Shift</SelectItem>
-                          <SelectItem value="NIGHT_SHIFT">Night Shift</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    )}
-                  />
+              {!shopLocked && (
+                <div className="fr-md">
+                  <Label htmlFor="receivingPlant">Receiving plant *</Label>
+                  <Select
+                    value={grShopId}
+                    onValueChange={setReceivingPlantId}
+                  >
+                    <SelectTrigger id="receivingPlant">
+                      <SelectValue placeholder="Select plant" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {shops.map((shop) => (
+                        <SelectItem key={shop.id} value={shop.id}>
+                          {shop.shopNumber} — {shop.shopName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-              ) : null}
-              <div className="space-y-2">
+              )}
+              <div className="fr-md">
                 <Label htmlFor="supplierRef">Supplier reference</Label>
                 <Input
                   id="supplierRef"
@@ -914,16 +864,69 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                   placeholder="Invoice/PO reference"
                 />
               </div>
-              <div className={cn('space-y-2', watchedReceiptSource === 'OUTSIDE' ? 'sm:col-span-2' : 'sm:col-span-3')}>
+              <div className="fr-pair">
+                <div className="fr-sm">
+                  <Label htmlFor="grDate">GR Date *</Label>
+                  <Input
+                    id="grDate"
+                    type="date"
+                    {...form.register('grDate')}
+                  />
+                  {form.formState.errors.grDate && (
+                    <p className="text-xs text-destructive">
+                      {form.formState.errors.grDate.message}
+                    </p>
+                  )}
+                </div>
+                <div className="fr-sm">
+                  <Label htmlFor="receiptType">Receipt Type *</Label>
+                  <Controller
+                    control={form.control}
+                    name="receiptType"
+                    render={({ field }) => (
+                      <Select value={field.value} onValueChange={field.onChange}>
+                        <SelectTrigger id="receiptType">
+                          <SelectValue placeholder="Select receipt type" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="FULL">Full Receipt</SelectItem>
+                          <SelectItem value="PARTIAL">Partial Receipt</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
+                </div>
+                {watchedReceiptSource === 'OUTSIDE' ? (
+                  <div className="fr-sm">
+                    <Label htmlFor="inwardShift">Inward Shift</Label>
+                    <Controller
+                      control={form.control}
+                      name="inwardShift"
+                      render={({ field }) => (
+                        <Select value={field.value || ''} onValueChange={field.onChange}>
+                          <SelectTrigger id="inwardShift">
+                            <SelectValue placeholder="Select inward shift" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="DAY_SHIFT">Day Shift</SelectItem>
+                            <SelectItem value="NIGHT_SHIFT">Night Shift</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      )}
+                    />
+                  </div>
+                ) : null}
+              </div>
+              <div className="fr-xl">
                 <Label htmlFor="remarks">Remarks</Label>
                 <Textarea
                   id="remarks"
                   {...form.register('remarks')}
                   placeholder="Optional notes"
-                  rows={1}
+                  rows={2}
                 />
               </div>
-            </div>
+            </FormRows>
 
             <CustomFieldsSection form={customFieldForm} />
 

@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { StatusBadge } from '@/components/StatusBadge';
 import { EinvoiceBadge } from '@/components/invoices/EinvoiceBadge';
-import { CreatePageLayout, DocumentReferenceSelect, PageHeader } from '@/components/shared';
+import { CreatePageLayout, DocumentReferenceSelect, FormRows, PageHeader } from '@/components/shared';
 import { DocumentRowActions } from '@/components/shared/DocumentRowActions';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -213,11 +213,14 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const createForm = (
     <Card>
-      <CardHeader>
-        <CardTitle>Invoice Details</CardTitle>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="flex flex-wrap gap-2 md:col-span-2" role="group" aria-label="Document">
+      {/* The create page already says "Create Invoice" above the card. */}
+      {!createOnly && (
+        <CardHeader className="p-4 pb-2">
+          <CardTitle>Invoice Details</CardTitle>
+        </CardHeader>
+      )}
+      <CardContent className={createOnly ? "space-y-3 p-4" : "space-y-3 p-4 pt-0"}>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Document">
           {(['INVOICE', 'DEBIT_NOTE'] as const).map((kind) => (
             <Button
               key={kind}
@@ -231,61 +234,95 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             </Button>
           ))}
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="invoice-customer">Customer</Label>
-          <DocumentReferenceSelect
-            id="invoice-customer"
-            items={customers}
-            value={form.customerId}
-            onValueChange={(customerId) =>
-              setForm((p) => {
-                // An export's country follows the customer's, when it reads as one.
-                const country = countryCodeFor(customers.find((c) => c.id === customerId)?.country);
-                return { ...p, customerId, placeOfSupply: '', treatment: { ...p.treatment, exportCountry: p.treatment.exportCountry || country } };
-              })
-            }
-            getValue={(customer) => customer.id}
-            getLabel={(customer) => formatCustomerOption(customer)}
-            placeholder="Select customer"
-          />
-        </div>
-        {debitNote ? (
-          <div className="space-y-2">
-            <Label htmlFor="debit-note-invoice">Against invoice</Label>
-            <select
-              id="debit-note-invoice"
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-              value={form.againstInvoiceId}
-              onChange={(e) => setForm((p) => ({ ...p, againstInvoiceId: e.target.value }))}
-            >
-              <option value="">{form.customerId ? 'Choose the invoice…' : 'Choose the customer first'}</option>
-              {chargeable.map((inv) => (
-                <option key={inv.id} value={inv.id}>
-                  {inv.invoiceNumber} · {Number(inv.totalValue ?? 0).toFixed(2)}
-                </option>
-              ))}
-            </select>
+        <FormRows>
+          <div className="fr-lg">
+            <Label htmlFor="invoice-customer">Customer</Label>
+            <DocumentReferenceSelect
+              id="invoice-customer"
+              items={customers}
+              value={form.customerId}
+              onValueChange={(customerId) =>
+                setForm((p) => {
+                  // An export's country follows the customer's, when it reads as one.
+                  const country = countryCodeFor(customers.find((c) => c.id === customerId)?.country);
+                  return { ...p, customerId, placeOfSupply: '', treatment: { ...p.treatment, exportCountry: p.treatment.exportCountry || country } };
+                })
+              }
+              getValue={(customer) => customer.id}
+              getLabel={(customer) => formatCustomerOption(customer)}
+              placeholder="Select customer"
+            />
           </div>
-        ) : (
+          {debitNote ? (
+            <div className="fr-lg">
+              <Label htmlFor="debit-note-invoice">Against invoice</Label>
+              <select
+                id="debit-note-invoice"
+                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                value={form.againstInvoiceId}
+                onChange={(e) => setForm((p) => ({ ...p, againstInvoiceId: e.target.value }))}
+              >
+                <option value="">{form.customerId ? 'Choose the invoice…' : 'Choose the customer first'}</option>
+                {chargeable.map((inv) => (
+                  <option key={inv.id} value={inv.id}>
+                    {inv.invoiceNumber} · {Number(inv.totalValue ?? 0).toFixed(2)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+          <div className="fr-lg">
+            <Label htmlFor="invoice-sales-order">Sales order (optional)</Label>
+            <DocumentReferenceSelect
+              id="invoice-sales-order"
+              items={salesOrders}
+              value={form.salesOrderId}
+              onValueChange={(salesOrderId) => {
+                // Picking an order fills in its customer; its lines and total come with it.
+                const so = salesOrders.find((o) => o.id === salesOrderId);
+                setForm((p) => ({ ...p, salesOrderId, customerId: so?.customerId ?? p.customerId }));
+              }}
+              getValue={(order) => order.id}
+              getLabel={(order) => formatSalesOrderOption(order)}
+              placeholder="Select sales order"
+              noneLabel="No sales order"
+            />
+          </div>
+          )}
+          <div className="fr-pair">
+            {!fields.isHidden('dueDate') && (
+              <div className="fr-sm">
+                <Label htmlFor="invoice-due-date">{fieldLabel('Due Date', fields.isRequired('dueDate'))}</Label>
+                <Input
+                  id="invoice-due-date"
+                  type="date"
+                  required={fields.isRequired('dueDate')}
+                  value={form.dueDate}
+                  onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))}
+                />
+              </div>
+            )}
+            {terms.length ? (
+              <div className="fr-md">
+                <Label htmlFor="invoice-terms">Payment terms</Label>
+                <select
+                  id="invoice-terms"
+                  className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                  value={form.paymentTermsTemplateId}
+                  onChange={(e) => setForm((p) => ({ ...p, paymentTermsTemplateId: e.target.value }))}
+                >
+                  <option value="">The customer&apos;s usual terms</option>
+                  {terms.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+          </div>
+        </FormRows>
         <div className="space-y-2">
-          <Label htmlFor="invoice-sales-order">Sales order (optional)</Label>
-          <DocumentReferenceSelect
-            id="invoice-sales-order"
-            items={salesOrders}
-            value={form.salesOrderId}
-            onValueChange={(salesOrderId) => {
-              // Picking an order fills in its customer; its lines and total come with it.
-              const so = salesOrders.find((o) => o.id === salesOrderId);
-              setForm((p) => ({ ...p, salesOrderId, customerId: so?.customerId ?? p.customerId }));
-            }}
-            getValue={(order) => order.id}
-            getLabel={(order) => formatSalesOrderOption(order)}
-            placeholder="Select sales order"
-            noneLabel="No sales order"
-          />
-        </div>
-        )}
-        <div className="space-y-2 md:col-span-2">
           {linkedOrder && !debitNote ? (
             <>
             <h3 className="text-sm font-medium leading-none">Lines</h3>
@@ -301,15 +338,18 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
               ) : null}
               {ownLines ? <GstTreatmentFields value={form.treatment} onChange={(treatment) => setForm((p) => ({ ...p, treatment }))} /> : null}
               {ownLines && form.customerId && !isExport(form.treatment.invoiceType) && !isSez(form.treatment.invoiceType) ? (
-                <PlaceOfSupplySelect
-                  id="invoice-place-of-supply"
-                  value={placeOfSupply}
-                  automatic={!form.placeOfSupply}
-                  supplyType={supplyTypeForPlace(invoiceShop, placeOfSupply)}
-                  onChange={(code) => setForm((p) => ({ ...p, placeOfSupply: code }))}
-                />
+                <FormRows>
+                  <PlaceOfSupplySelect
+                    id="invoice-place-of-supply"
+                    className="fr-md"
+                    value={placeOfSupply}
+                    automatic={!form.placeOfSupply}
+                    supplyType={supplyTypeForPlace(invoiceShop, placeOfSupply)}
+                    onChange={(code) => setForm((p) => ({ ...p, placeOfSupply: code }))}
+                  />
+                </FormRows>
               ) : null}
-              <h3 className="pt-2 text-sm font-medium leading-none">Lines</h3>
+              <h3 className="text-sm font-medium leading-none">Lines</h3>
               <InvoiceLinesEditor
                 lines={form.lines}
                 onChange={(next) => setForm((p) => ({ ...p, lines: typeof next === 'function' ? next(p.lines) : next }))}
@@ -322,38 +362,8 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             </>
           )}
         </div>
-        {!fields.isHidden('dueDate') && (
-          <div className="space-y-2">
-            <Label htmlFor="invoice-due-date">{fieldLabel('Due Date', fields.isRequired('dueDate'))}</Label>
-            <Input
-              id="invoice-due-date"
-              type="date"
-              required={fields.isRequired('dueDate')}
-              value={form.dueDate}
-              onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))}
-            />
-          </div>
-        )}
-        {terms.length ? (
-          <div className="space-y-2">
-            <Label htmlFor="invoice-terms">Payment terms</Label>
-            <select
-              id="invoice-terms"
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-              value={form.paymentTermsTemplateId}
-              onChange={(e) => setForm((p) => ({ ...p, paymentTermsTemplateId: e.target.value }))}
-            >
-              <option value="">The customer&apos;s usual terms</option>
-              {terms.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : null}
         {creditProblem ? (
-          <div role="alert" className="space-y-2 rounded-md border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-900 md:col-span-2 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <div role="alert" className="space-y-2 rounded-md border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
             <p>{creditProblem}</p>
             {canOverrideCredit ? (
               <label className="flex items-center gap-2">
@@ -366,7 +376,8 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
           </div>
         ) : null}
         {!fields.isHidden('remarks') && (
-          <div className="space-y-2 md:col-span-2">
+          <FormRows>
+          <div className="fr-xl">
             <Label htmlFor="invoice-remarks">{fieldLabel('Remarks', fields.isRequired('remarks'))}</Label>
             <Input
               id="invoice-remarks"
@@ -375,11 +386,12 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
               onChange={(e) => setForm((p) => ({ ...p, remarks: e.target.value }))}
             />
           </div>
+          </FormRows>
         )}
-        <div className="md:col-span-2">
-          <div className="mb-3 w-full text-left">
-            <CustomFieldsSection form={customFieldForm} />
-          </div>
+        <div className="w-full text-left">
+          <CustomFieldsSection form={customFieldForm} />
+        </div>
+        <div className="sticky bottom-0 z-10 flex justify-end border-t border-border bg-card/95 py-3 backdrop-blur">
           <Button onClick={onCreate} disabled={createInvoice.isPending}>
             {createInvoice.isPending ? 'Creating…' : debitNote ? 'Create Debit Note' : 'Create Invoice'}
           </Button>

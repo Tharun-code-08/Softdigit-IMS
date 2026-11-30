@@ -65,6 +65,15 @@ export function FormGrid({
 }
 
 /**
+ * Compact form fields: label above, each field only as wide as its content (fr-xs, fr-sm,
+ * fr-md default, fr-lg, fr-xl on the wrapper), side by side and wrapping so a form fits on one
+ * screen. `<div className="fr-pair">` only groups fields in the markup. See workspace.css.
+ */
+export function FormRows({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cn('form-rows', className)}>{children}</div>;
+}
+
+/**
  * Label-above-input wrapper with a fixed 10px error/hint slot to prevent
  * layout shift when validation messages appear.
  */

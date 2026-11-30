@@ -6,6 +6,7 @@ import { ArrowLeft, Ban, CheckCircle2, Loader2, Save } from '@/components/ui/ico
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
+import { FormRows } from '@/components/shared/form-section';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CustomFieldsSection } from '@/components/shared/custom-fields-section';
@@ -344,8 +345,9 @@ export function GoodsIssueCreatePage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Issue Details</CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
+          <CardContent>
+            <FormRows>
+            <div className="fr-md">
               <Label htmlFor="gi-issue-type">Issue Type</Label>
               <Select value={issueType} onValueChange={(v) => setIssueType(v as IssueType)}>
                 <SelectTrigger id="gi-issue-type">
@@ -362,7 +364,7 @@ export function GoodsIssueCreatePage() {
             </div>
 
             {issueType === 'Others' ? (
-              <div className="space-y-2 sm:col-span-2">
+              <div className="fr-lg">
                 <Label htmlFor="gi-other-reason">Other Reason *</Label>
                 <Input
                   id="gi-other-reason"
@@ -374,7 +376,7 @@ export function GoodsIssueCreatePage() {
             ) : null}
 
             {showSoTable ? (
-              <div className="space-y-2">
+              <div className="fr-lg">
                 <Label htmlFor="gi-sales-order">Sales Order</Label>
                 <Select value={salesOrderId} onValueChange={setSalesOrderId}>
                   <SelectTrigger id="gi-sales-order" aria-describedby="gi-sales-order-help">
@@ -391,11 +393,9 @@ export function GoodsIssueCreatePage() {
                 </Select>
                 <p id="gi-sales-order-help" className="text-xs text-muted-foreground">Auto-fills items and plant from SO</p>
               </div>
-            ) : (
-              <div className="space-y-2 sm:col-span-1" />
-            )}
+            ) : null}
 
-            <div className="space-y-2">
+            <div className="fr-sm">
               <Label htmlFor="gi-date">Issue Date</Label>
               <Input
                 id="gi-date"
@@ -406,7 +406,7 @@ export function GoodsIssueCreatePage() {
               />
             </div>
 
-            <div className="space-y-2 sm:col-span-2">
+            <div className="fr-xl">
               <Label htmlFor="gi-notes">Notes</Label>
               <Textarea
                 id="gi-notes"
@@ -416,6 +416,7 @@ export function GoodsIssueCreatePage() {
                 placeholder="Optional notes for this issue"
               />
             </div>
+            </FormRows>
           </CardContent>
         </Card>
 
@@ -423,8 +424,9 @@ export function GoodsIssueCreatePage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Issue Location</CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
+          <CardContent className="space-y-4">
+            <FormRows>
+            <div className="fr-md">
               <Label htmlFor="gi-plant">Plant (Issue From) *</Label>
               <Select
                 value={shopId}
@@ -443,7 +445,7 @@ export function GoodsIssueCreatePage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
+            <div className="fr-md">
               <Label htmlFor="gi-storage-location">Storage Location</Label>
               <Select
                 value={storageLocationId}
@@ -465,9 +467,8 @@ export function GoodsIssueCreatePage() {
                 <p className="text-xs text-muted-foreground">Select a plant first</p>
               )}
             </div>
-            <div className="sm:col-span-2">
-              <CustomFieldsSection form={customFieldForm} />
-            </div>
+            </FormRows>
+            <CustomFieldsSection form={customFieldForm} />
           </CardContent>
         </Card>
 

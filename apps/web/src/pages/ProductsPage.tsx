@@ -132,7 +132,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { AppLayout } from '@/components/AppLayout';
-import { CreatePageLayout, PageHeader, SearchInput, LoadingSkeleton, EmptyState, AnimatedTableBody } from '@/components/shared';
+import { CreatePageLayout, PageHeader, SearchInput, LoadingSkeleton, EmptyState, AnimatedTableBody, FormRows } from '@/components/shared';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useSuccessPulse } from '@/hooks/use-success-pulse';
 import { showActionSuccess } from '@/lib/action-feedback';
@@ -507,8 +507,8 @@ function PlantAssignmentRow({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        <div className="space-y-1">
+      <div className="form-rows">
+        <div className="fr-md">
           <Label htmlFor={`plant-${index}-shop`} className="text-xs">Plant *</Label>
           <Controller
             control={control}
@@ -533,7 +533,7 @@ function PlantAssignmentRow({
           )}
         </div>
 
-        <div className="space-y-1">
+        <div className="fr-sm">
           <Label htmlFor={`plant-${index}-location`} className="text-xs">Storage Location</Label>
           <Controller
             control={control}
@@ -569,7 +569,7 @@ function PlantAssignmentRow({
           />
         </div>
 
-        <div className="space-y-1">
+        <div className="fr-xs">
           <Label htmlFor={`plant-${index}-opening`} className="text-xs">Opening Stock</Label>
           <Controller
             control={control}
@@ -592,7 +592,7 @@ function PlantAssignmentRow({
           )}
         </div>
 
-        <div className="space-y-1">
+        <div className="fr-sm">
           <Label htmlFor={`plant-${index}-batch`} className="text-xs">Batch No.</Label>
           <Controller
             control={control}
@@ -612,7 +612,7 @@ function PlantAssignmentRow({
           )}
         </div>
 
-        <div className="space-y-1">
+        <div className="fr-sm">
           <Label htmlFor={`plant-${index}-expiry`} className="text-xs">Expiry Date</Label>
           <Controller
             control={control}
@@ -632,7 +632,7 @@ function PlantAssignmentRow({
           )}
         </div>
 
-        <div className="space-y-1">
+        <div className="fr-xs">
           <Label htmlFor={`plant-${index}-min`} className="text-xs">Min Stock</Label>
           <Controller
             control={control}
@@ -651,7 +651,7 @@ function PlantAssignmentRow({
           )}
         </div>
 
-        <div className="space-y-1">
+        <div className="fr-xs">
           <Label htmlFor={`plant-${index}-max`} className="text-xs">Max Stock</Label>
           <Controller
             control={control}
@@ -673,7 +673,7 @@ function PlantAssignmentRow({
           )}
         </div>
 
-        <div className="space-y-1">
+        <div className="fr-xs">
           <Label htmlFor={`plant-${index}-reorder`} className="text-xs">Reorder Qty</Label>
           <Controller
             control={control}
@@ -1594,12 +1594,12 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   function renderProductForm(onCancel: () => void) {
     return (
-<form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className="mt-6 space-y-6" noValidate>
+<form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className={cn('space-y-3', !createOnly && 'mt-3')} noValidate>
   {/* 1. Product Information */}
-  <section className="space-y-4 rounded-xl border border-border bg-card p-4">
+  <section className="space-y-3 rounded-xl border border-border bg-card p-3">
     <h3 className="text-sm font-semibold text-foreground">Product Information</h3>
-    <div className="grid gap-4 sm:grid-cols-2">
-      <div className="space-y-2">
+    <FormRows>
+      <div className="fr-lg">
         <Label htmlFor="description">Product Name *</Label>
         <Input
           id="description"
@@ -1612,7 +1612,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
-      <div className="space-y-2">
+      <div className="fr-md">
         <Label htmlFor="category">Category *</Label>
         <Controller
           control={form.control}
@@ -1653,12 +1653,12 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
-      <div className="space-y-2">
+      <div className="fr-lg">
         <Label htmlFor="productCode">SKU</Label>
         {editingProduct ? (
           <Input id="productCode" {...form.register('productCode')} disabled />
         ) : (
-          <div className="grid grid-cols-[80px_1fr] gap-2 sm:grid-cols-[110px_1fr]">
+          <div className="grid grid-cols-[80px_1fr] gap-2">
             <Input value={currentPrefix} disabled aria-label="SKU prefix (from category)" />
             <Input
               id="productCode"
@@ -1680,6 +1680,32 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
+      <div className="fr-sm">
+        <Label htmlFor="uom">Unit of Measure *</Label>
+        <Controller
+          control={form.control}
+          name="uom"
+          render={({ field }) => (
+            <Select value={normalizeUom(field.value)} onValueChange={field.onChange}>
+              <SelectTrigger id="uom" aria-label="Unit of Measure">
+                <SelectValue placeholder="Select unit" />
+              </SelectTrigger>
+              <SelectContent>
+                {uomOptionsFor(field.value).map((u) => (
+                  <SelectItem key={u.value} value={u.value}>
+                    {u.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
+        {form.formState.errors.uom && (
+          <p className="text-xs text-destructive">
+            {form.formState.errors.uom.message}
+          </p>
+        )}
+      </div>
       {editingProduct ? (
         <ProductImageUpload
           productId={editingProduct.id}
@@ -1690,7 +1716,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         />
       ) : null}
       {!productFields.isHidden('hsnCode') && (
-        <div className="space-y-2">
+        <div className="fr-sm relative">
           <Label htmlFor="hsnCode">{fieldLabel('HSN Code', productFields.isRequired('hsnCode'))}</Label>
           <Input
             id="hsnCode"
@@ -1704,6 +1730,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
               {form.formState.errors.hsnCode.message}
             </p>
           )}
+          {/* Lookups and suggestions need more room than the code: they open under the field, over the page. */}
+          <div className="absolute right-0 top-full z-20 mt-1 w-[440px] max-w-[80vw] space-y-2 empty:hidden [&:has(>*)]:rounded-md [&:has(>*)]:bg-card [&:has(>*)]:p-2 [&:has(>*)]:shadow-lg">
           {gstHsnQuery.isFetching && hsnLookupDebounced.length >= 3 ? (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -1752,8 +1780,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
               </Button>
             </div>
           ) : null}
+          </div>
           <p className="text-[11px] text-muted-foreground">
-            GST portal results are indicative — verify on the{' '}
+            Verify on the{' '}
             <a
               href="https://services.gst.gov.in/services/searchhsn"
               target="_blank"
@@ -1766,60 +1795,15 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         </div>
       )}
-      {!productFields.isHidden('materialGroup') && (
-        <div className="space-y-2">
-          <Label htmlFor="materialGroup">{fieldLabel('Material Group', productFields.isRequired('materialGroup'))}</Label>
-          <Input
-            id="materialGroup"
-            {...form.register('materialGroup')}
-            placeholder="e.g. Stainless Steel"
-          />
-        </div>
-      )}
-      {!productFields.isHidden('brand') && (
-        <div className="space-y-2">
-          <Label htmlFor="brand">{fieldLabel('Brand', productFields.isRequired('brand'))}</Label>
-          <Input
-            id="brand"
-            {...form.register('brand')}
-            placeholder="e.g. Bosch"
-          />
-        </div>
-      )}
-      <div className="space-y-2">
-        <Label htmlFor="uom">Unit of Measure *</Label>
-        <Controller
-          control={form.control}
-          name="uom"
-          render={({ field }) => (
-            <Select value={normalizeUom(field.value)} onValueChange={field.onChange}>
-              <SelectTrigger id="uom" aria-label="Unit of Measure">
-                <SelectValue placeholder="Select unit" />
-              </SelectTrigger>
-              <SelectContent>
-                {uomOptionsFor(field.value).map((u) => (
-                  <SelectItem key={u.value} value={u.value}>
-                    {u.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        />
-        {form.formState.errors.uom && (
-          <p className="text-xs text-destructive">
-            {form.formState.errors.uom.message}
-          </p>
-        )}
-      </div>
-    </div>
+    </FormRows>
   </section>
 
+  <div className="grid items-start gap-3 xl:grid-cols-[3fr_2fr]">
   {/* 2. Pricing */}
-  <section className="space-y-4 rounded-xl border border-border bg-card p-4">
+  <section className="space-y-3 rounded-xl border border-border bg-card p-3">
     <h3 className="text-sm font-semibold text-foreground">Pricing</h3>
-    <div className="grid gap-4 sm:grid-cols-2">
-      <div className="space-y-2">
+    <FormRows>
+      <div className="fr-sm">
         <Label htmlFor="sellingPrice">Selling Price *</Label>
         <MoneyInput
           id="sellingPrice"
@@ -1831,20 +1815,22 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
-      <div className="space-y-2">
+      <div className="fr-sm">
         <Label htmlFor="mrp">MRP</Label>
         <MoneyInput
           id="mrp"
           placeholder="Printed on the pack, if any"
           {...form.register('mrp')}
         />
+        <div className="md:w-[300px]">
         {form.formState.errors.mrp ? (
           <p className="text-xs text-destructive">{form.formState.errors.mrp.message}</p>
         ) : (
           <MrpHint mrp={form.watch('mrp')} sellingPrice={form.watch('sellingPrice')} />
         )}
+        </div>
       </div>
-      <div className="space-y-2">
+      <div className="fr-sm">
         <Label htmlFor="purchasePrice">Cost Price *</Label>
         <MoneyInput
           id="purchasePrice"
@@ -1856,7 +1842,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
-      <div className="space-y-2">
+      <div className="fr-sm">
         <Label htmlFor="taxPreference">Tax Preference *</Label>
         <Controller
           control={form.control}
@@ -1882,7 +1868,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
-      <div className="space-y-2">
+      <div className="fr-xs">
         <Label htmlFor="gstRate">Default GST %</Label>
         <Input
           id="gstRate"
@@ -1895,6 +1881,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         {form.formState.errors.gstRate && (
           <p className="text-xs text-destructive">{form.formState.errors.gstRate.message}</p>
         )}
+        <div className="space-y-1 md:w-[260px] md:self-end">
         {gstSuggestion ? (
           <p className="text-xs text-muted-foreground" data-testid="gst-suggestion-hint">
             {gstSuggestionHint(gstSuggestion)}
@@ -1915,16 +1902,29 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         <p className="text-xs text-muted-foreground">
           Combined rate (e.g. 18 for 18%). Auto-fills sales order line tax when this product is selected.
         </p>
+        </div>
       </div>
-    </div>
+    </FormRows>
   </section>
 
   {/* 3. Technical Details */}
-  <section className="space-y-4 rounded-xl border border-border bg-card p-4">
-    <h3 className="text-sm font-semibold text-foreground">Technical Details</h3>
-    <div className="grid gap-4 sm:grid-cols-2">
+  <section className="space-y-3 rounded-xl border border-border bg-card p-3">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold text-foreground">Technical Details</h3>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() => specsArray.append({ label: '', value: '' })}
+        title="Optional {label, value} attributes, e.g. Material, Finish"
+      >
+        <Plus className="h-3.5 w-3.5" />
+        Add Spec
+      </Button>
+    </div>
+    <FormRows>
       {!productFields.isHidden('drawingReference') && (
-        <div className="space-y-2">
+        <div className="fr-md">
           <Label htmlFor="drawingReference">{fieldLabel('Drawing Reference', productFields.isRequired('drawingReference'))}</Label>
           <Input
             id="drawingReference"
@@ -1933,54 +1933,110 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           />
         </div>
       )}
-      <div className="flex items-center justify-between rounded-lg border p-3">
-        <div>
-          <Label htmlFor="isActive" className="cursor-pointer">
-            Active Status
-          </Label>
+      {(!productFields.isHidden('materialGroup') || !productFields.isHidden('brand')) && (
+      <div className="fr-pair">
+        {!productFields.isHidden('materialGroup') && (
+          <div className="fr-md">
+            <Label htmlFor="materialGroup">{fieldLabel('Material Group', productFields.isRequired('materialGroup'))}</Label>
+            <Input
+              id="materialGroup"
+              {...form.register('materialGroup')}
+              placeholder="e.g. Stainless Steel"
+            />
+          </div>
+        )}
+        {!productFields.isHidden('brand') && (
+          <div className="fr-md">
+            <Label htmlFor="brand">{fieldLabel('Brand', productFields.isRequired('brand'))}</Label>
+            <Input
+              id="brand"
+              {...form.register('brand')}
+              placeholder="e.g. Bosch"
+            />
+          </div>
+        )}
+      </div>
+      )}
+      <div className="fr-md">
+        <Label htmlFor="isActive" className="cursor-pointer">
+          Active Status
+        </Label>
+        <div className="flex items-center gap-3">
+          <Controller
+            control={form.control}
+            name="isActive"
+            render={({ field }) => (
+              <Switch
+                id="isActive"
+                checked={field.value}
+                onCheckedChange={field.onChange}
+              />
+            )}
+          />
           <p className="text-xs text-muted-foreground">
             Inactive products won't appear in transactions
           </p>
         </div>
-        <Controller
-          control={form.control}
-          name="isActive"
-          render={({ field }) => (
-            <Switch
-              id="isActive"
-              checked={field.value}
-              onCheckedChange={field.onChange}
-            />
-          )}
-        />
       </div>
       {serialsOn ? (
-        <div className="space-y-3 rounded-lg border p-3" data-testid="product-serial-fields">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <Label htmlFor="isSerialised" className="cursor-pointer">
-                Serialised
-              </Label>
+        <>
+          <div className="fr-lg" data-testid="product-serial-fields">
+            <Label htmlFor="isSerialised" className="cursor-pointer">
+              Serialised
+            </Label>
+            <div className="flex items-center gap-3">
+              <Controller
+                control={form.control}
+                name="isSerialised"
+                render={({ field }) => <Switch id="isSerialised" checked={Boolean(field.value)} onCheckedChange={field.onChange} />}
+              />
               <p className="text-xs text-muted-foreground">Each unit has its own serial number, entered when it is received</p>
             </div>
-            <Controller
-              control={form.control}
-              name="isSerialised"
-              render={({ field }) => <Switch id="isSerialised" checked={Boolean(field.value)} onCheckedChange={field.onChange} />}
-            />
           </div>
-          <div className="space-y-1">
+          <div className="fr-xs">
             <Label htmlFor="warrantyMonths">Warranty (months)</Label>
-            <Input id="warrantyMonths" inputMode="numeric" className="w-32" placeholder="None" {...form.register('warrantyMonths')} />
+            <Input id="warrantyMonths" inputMode="numeric" placeholder="None" {...form.register('warrantyMonths')} />
             {form.formState.errors.warrantyMonths ? <p className="text-xs text-destructive">{form.formState.errors.warrantyMonths.message}</p> : null}
           </div>
-        </div>
+        </>
       ) : null}
-    </div>
+    </FormRows>
+    {specsArray.fields.length > 0 && (
+      <div className="space-y-2">
+        {specsArray.fields.map((field, index) => (
+          <div
+            key={field.id}
+            className="grid gap-2 rounded-lg border border-border bg-muted/50 p-3 sm:grid-cols-[1fr_2fr_auto]"
+          >
+            <Input
+              aria-label={`Specification ${index + 1} label`}
+              placeholder="Label (e.g. Material)"
+              {...form.register(`specifications.${index}.label`)}
+            />
+            <Input
+              aria-label={`Specification ${index + 1} value`}
+              placeholder="Value (e.g. Stainless Steel)"
+              {...form.register(`specifications.${index}.value`)}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="text-destructive hover:text-destructive"
+              onClick={() => specsArray.remove(index)}
+              aria-label={`Remove specification ${index + 1}`}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </div>
+        ))}
+      </div>
+    )}
   </section>
+  </div>
 
   {/* 4. Plant & Storage Location Assignment */}
-  <section className="space-y-4 rounded-xl border border-border bg-card p-4">
+  <section className="space-y-3 rounded-xl border border-border bg-card p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-sm font-semibold text-foreground">
         Plant & Storage Location Assignment
@@ -1997,13 +2053,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
       </Button>
     </div>
     <p className="text-xs text-muted-foreground">
-      Select the plant this product belongs to (required). The product only
-      shows on the Products list for shops it is assigned to. Add storage
-      location and thresholds. Toggle{' '}
-      <span className="font-medium text-foreground">Active</span> to
-      deactivate an assignment (kept in history but blocked from new
-      transactions). Use the trash icon to delete it permanently —
-      assignments with prior transactions are deactivated automatically.
+      Pick the plant this product belongs to (required); it only shows for shops it is assigned to.
+      Turn off <span className="font-medium text-foreground">Active</span> to keep an assignment in
+      history but block new transactions; the trash icon deletes one with no transactions.
     </p>
     <div className="space-y-3">
       {plantsArray.fields.map((field, index) => (
@@ -2040,69 +2092,17 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     )}
   </section>
 
-  {/* 5. Specifications */}
-  <section className="space-y-4 rounded-xl border border-border bg-card p-4">
-    <div className="flex items-center justify-between">
-      <h3 className="text-sm font-semibold text-foreground">Specifications</h3>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={() => specsArray.append({ label: '', value: '' })}
-      >
-        <Plus className="h-3.5 w-3.5" />
-        Add Spec
-      </Button>
-    </div>
-    {specsArray.fields.length === 0 ? (
-      <p className="text-xs text-muted-foreground">
-        Optional. Use this to capture {`{label, value}`} attributes (e.g. Material, Finish).
-      </p>
-    ) : (
-      <div className="space-y-2">
-        {specsArray.fields.map((field, index) => (
-          <div
-            key={field.id}
-            className="grid gap-2 rounded-lg border border-border bg-muted/50 p-3 sm:grid-cols-[1fr_2fr_auto]"
-          >
-            <Input
-              aria-label={`Specification ${index + 1} label`}
-              placeholder="Label (e.g. Material)"
-              {...form.register(`specifications.${index}.label`)}
-            />
-            <Input
-              aria-label={`Specification ${index + 1} value`}
-              placeholder="Value (e.g. Stainless Steel)"
-              {...form.register(`specifications.${index}.value`)}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="text-destructive hover:text-destructive"
-              onClick={() => specsArray.remove(index)}
-              aria-label={`Remove specification ${index + 1}`}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </div>
-        ))}
-      </div>
-    )}
-  </section>
-
   <CustomFieldsSection form={customFieldForm} />
 
-  <div className="flex flex-col gap-3 pt-2 sm:flex-row">
+  <div className="sticky bottom-0 z-10 -mx-1 flex justify-end gap-2 border-t border-border bg-card/95 px-1 py-3 backdrop-blur">
     <Button
       type="button"
       variant="outline"
-      className="flex-1"
       onClick={onCancel}
     >
       Cancel
     </Button>
-    <Button type="submit" className="flex-1" disabled={isMutating}>
+    <Button type="submit" disabled={isMutating}>
       {isMutating && <Loader2 className="h-4 w-4 animate-spin" />}
       {editingProduct ? 'Update Product' : 'Create Product'}
     </Button>

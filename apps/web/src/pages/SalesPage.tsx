@@ -13,7 +13,7 @@ import {
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
-import { EmptyState, LoadingSkeleton, SearchInput, CreatePageLayout } from '@/components/shared';
+import { EmptyState, LoadingSkeleton, SearchInput, CreatePageLayout, FormRows } from '@/components/shared';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -671,8 +671,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
     <div className="space-y-6">
       <section className="space-y-4 rounded-xl border border-border p-4">
         <h3 className="text-sm font-semibold text-foreground">Order Details</h3>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
+        <FormRows>
+          <div className="fr-lg">
             <Label htmlFor="so-customer">Customer *</Label>
             <CustomerSearchSelect
               id="so-customer"
@@ -683,7 +683,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
               placeholder="Search or type a new customer name…"
             />
           </div>
-          <div className="space-y-2">
+          <PlaceOfSupplySelect id="so-place-of-supply-quick" className="fr-md" value={placeOfSupply} automatic={!form.placeOfSupply} supplyType={gstSupplyType} onChange={handlePlaceOfSupplyChange} />
+          <div className="fr-md">
             <Label htmlFor="so-quotation">Sales Quotation Ref</Label>
             <Select
               value={form.quotationId || 'none'}
@@ -708,56 +709,41 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
               </SelectContent>
             </Select>
           </div>
-          {!fields.isHidden('expectedDate') && (
-            <div className="space-y-2">
-              <Label htmlFor="so-delivery-date">{fieldLabel('Delivery Date', fields.isRequired('expectedDate'))}</Label>
-              <Input
-                id="so-delivery-date"
-                required={fields.isRequired('expectedDate')}
-                type="date"
-                className="h-9"
-                value={form.expectedDate}
-                onChange={(e) => setForm((p) => ({ ...p, expectedDate: e.target.value }))}
-              />
-            </div>
-          )}
-          {!fields.isHidden('remarks') && (
-            <div className="space-y-2">
-              <Label htmlFor="so-payment-terms">Payment Terms</Label>
-              <Select
-                value={form.paymentTerms}
-                onValueChange={(v) => setForm((p) => ({ ...p, paymentTerms: v }))}
-              >
-                <SelectTrigger id="so-payment-terms" className="h-9">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Net 30">Net 30</SelectItem>
-                  <SelectItem value="Net 15">Net 15</SelectItem>
-                  <SelectItem value="Due on receipt">Due on receipt</SelectItem>
-                  <SelectItem value="COD">COD</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {!fields.isHidden('remarks') && (
-        <SalesOrderFulfillmentSection
-          deliveryAddress={form.deliveryAddress}
-          notes={form.notes}
-          useMasterAddress={useMasterAddress}
-          customer={activeCustomer}
-          inputClassName="h-9"
-          onDeliveryAddressChange={handleDeliveryAddressChange}
-          onNotesChange={(notes) => setForm((p) => ({ ...p, notes }))}
-          onUseMasterAddressChange={setUseMasterAddress}
-        />
-      )}
-
-      <section className="rounded-xl border border-border p-4">
-        <PlaceOfSupplySelect id="so-place-of-supply-quick" value={placeOfSupply} automatic={!form.placeOfSupply} supplyType={gstSupplyType} onChange={handlePlaceOfSupplyChange} />
+          <div className="fr-pair">
+            {!fields.isHidden('expectedDate') && (
+              <div className="fr-sm">
+                <Label htmlFor="so-delivery-date">{fieldLabel('Delivery Date', fields.isRequired('expectedDate'))}</Label>
+                <Input
+                  id="so-delivery-date"
+                  required={fields.isRequired('expectedDate')}
+                  type="date"
+                  className="h-9"
+                  value={form.expectedDate}
+                  onChange={(e) => setForm((p) => ({ ...p, expectedDate: e.target.value }))}
+                />
+              </div>
+            )}
+            {!fields.isHidden('remarks') && (
+              <div className="fr-sm">
+                <Label htmlFor="so-payment-terms">Payment Terms</Label>
+                <Select
+                  value={form.paymentTerms}
+                  onValueChange={(v) => setForm((p) => ({ ...p, paymentTerms: v }))}
+                >
+                  <SelectTrigger id="so-payment-terms" className="h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Net 30">Net 30</SelectItem>
+                    <SelectItem value="Net 15">Net 15</SelectItem>
+                    <SelectItem value="Due on receipt">Due on receipt</SelectItem>
+                    <SelectItem value="COD">COD</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+        </FormRows>
       </section>
 
       <SalesOrderLineItemsEditor
@@ -772,16 +758,32 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         pricing={form.customerId ? { customerId: form.customerId, shopId: resolvedShopId || undefined } : undefined}
       />
 
-      <SalesOrderGstSummary
-        lines={lineGstComputed}
-        supplyType={gstSupplyType}
-        formatAmount={formatAmount}
-      />
+      {/* Like Zoho: delivery address and notes on the left, the totals on the right. */}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
+        {!fields.isHidden('remarks') && (
+          <SalesOrderFulfillmentSection
+            deliveryAddress={form.deliveryAddress}
+            notes={form.notes}
+            useMasterAddress={useMasterAddress}
+            customer={activeCustomer}
+            inputClassName="h-9"
+            onDeliveryAddressChange={handleDeliveryAddressChange}
+            onNotesChange={(notes) => setForm((p) => ({ ...p, notes }))}
+            onUseMasterAddressChange={setUseMasterAddress}
+          />
+        )}
+        <div className="lg:col-start-2">
+          <SalesOrderGstSummary
+            lines={lineGstComputed}
+            supplyType={gstSupplyType}
+            formatAmount={formatAmount}
+          />
+        </div>
+      </div>
 
-      <div className="flex flex-col gap-2 pt-1">
-<CustomFieldsSection form={customFieldForm} />
+      <CustomFieldsSection form={customFieldForm} />
+      <div className="sticky bottom-0 z-10 flex justify-end border-t border-border bg-card/95 py-3 backdrop-blur">
         <Button
-          className="w-full sm:w-auto sm:self-start"
           disabled={createOrder.isPending || updateOrder.isPending}
           onClick={onSave}
         >
