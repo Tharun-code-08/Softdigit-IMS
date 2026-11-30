@@ -7,10 +7,13 @@ import { useDebounce } from '@/hooks/use-debounce';
 /** One line as a preview or a saved document returns it (money as the server's decimal strings). */
 export type ServerLine = {
   lineNo: number;
-  description: string;
+  /** Bill lines from a goods receipt may have none (their product's is shown). */
+  description: string | null;
   quantity: string | number;
   uom?: string;
   unitPrice?: string | number;
+  /** Supplier bills price their lines as a cost. */
+  unitCost?: string | number;
   discountAmount?: string | number;
   gstRate?: string | number;
   taxableValue: string | number;

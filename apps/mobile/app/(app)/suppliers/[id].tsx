@@ -1,19 +1,26 @@
 import { RefreshControl, ScrollView } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { DetailField } from '@/components/DetailField';
 import { ContactRow } from '@/components/ContactRow';
-import { Badge, Card, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { Badge, Button, Card, Muted, Screen, Subtitle, Title } from '@/components/ui';
 import { useFieldVisibility, useSupplier } from '@/hooks/use-master-data';
 import { MoneyCard } from '@/components/MoneyCard';
+import { useSectionLinks } from '@/hooks/use-apps';
+import { canMakeBills } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { usePartyFinance } from '@/hooks/use-party-money';
 
 export default function SupplierDetailScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
   const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
   const query = useSupplier(id);
+  // Mobile 2.4: a bill from this supplier, where the person may record bills.
+  const billsOn = useSectionLinks('accounting', 'payables').some((l) => l.id === 'supplier-bills');
+  const user = useAuthStore((s) => s.user);
+  const canBill = billsOn && canMakeBills(user);
   const shows = useFieldVisibility('suppliers');
   const supplier = query.data;
   const finance = usePartyFinance('SUPPLIER', id);
@@ -57,6 +64,7 @@ export default function SupplierDetailScreen() {
             </Card>
 
             <MoneyCard partyType="SUPPLIER" partyId={id} partyName={supplier.supplierName} />
+            {canBill ? <Button label="New bill" icon="add" variant="secondary" onPress={() => router.push(`/supplier-bills/new?supplierId=${id}` as Href)} /> : null}
           </ScrollView>
         )}
       </Screen>

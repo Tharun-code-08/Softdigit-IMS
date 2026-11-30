@@ -41,12 +41,14 @@ export function isNegative(amount: string | null | undefined): boolean {
  * Where a tile goes. Approved choice 3: "To pay" shows its totals but opens nothing until supplier
  * bills are on the phone (2.4). "To receive" and its overdue rows open the customer bills.
  */
+/** "To receive" opens customer bills; "To pay", supplier bills (mobile 2.4). */
 export function tileRoute(tile: 'receive' | 'pay'): string | null {
-  return tile === 'receive' ? '/accounting/bills' : null;
+  return tile === 'receive' ? '/accounting/bills' : '/accounting/bills?side=supplier';
 }
 
 export function overdueRoute(side: 'receive' | 'pay', item: Pick<OverdueItem, 'id'>): string | null {
-  return side === 'receive' && /^[A-Za-z0-9-]{1,64}$/.test(item.id) ? `/invoices/${item.id}` : null;
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(item.id)) return null;
+  return side === 'receive' ? `/invoices/${item.id}` : `/supplier-bills/${item.id}`;
 }
 
 /**

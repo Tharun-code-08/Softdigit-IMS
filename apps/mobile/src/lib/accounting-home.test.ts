@@ -23,12 +23,13 @@ describe('Accounting home on the phone (mobile 2.1, M2)', () => {
     expect(isNegative('0.00')).toBe(false);
   });
 
-  it('“To receive” opens customer bills; “To pay” opens nothing until supplier bills arrive', () => {
+  it('“To receive” opens customer bills; “To pay”, supplier bills', () => {
     expect(tileRoute('receive')).toBe('/accounting/bills');
-    expect(tileRoute('pay')).toBeNull();
+    expect(tileRoute('pay')).toBe('/accounting/bills?side=supplier');
     expect(overdueRoute('receive', { id: ID })).toBe(`/invoices/${ID}`);
-    expect(overdueRoute('pay', { id: ID })).toBeNull();
+    expect(overdueRoute('pay', { id: ID })).toBe(`/supplier-bills/${ID}`);
     expect(overdueRoute('receive', { id: '../x' })).toBeNull();
+    expect(overdueRoute('pay', { id: '../x' })).toBeNull();
   });
 
   it('asks owners and admins to set up the books, and no one else', () => {

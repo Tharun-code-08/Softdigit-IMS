@@ -34,13 +34,13 @@ export function ServerTotalsCard({
   return (
     <Card style={stale ? styles.stale : undefined}>
       {lines.map((line) => (
-        <View key={line.lineNo} style={styles.line} accessible accessibilityLabel={`${line.description}: ${money(line.lineValue)}`}>
+        <View key={line.lineNo} style={styles.line} accessible accessibilityLabel={`${line.description ?? `Line ${line.lineNo}`}: ${money(line.lineValue)}`}>
           <View style={styles.lineText}>
             <Text style={styles.description} numberOfLines={2}>
-              {line.description}
+              {line.description ?? `Line ${line.lineNo}`}
             </Text>
             <Muted>
-              {`${n(line.quantity)} ${line.uom ?? ''} × ${money(line.unitPrice)}${n(line.discountAmount) > 0 ? ` − ${money(line.discountAmount)}` : ''} · GST ${n(line.gstRate)}%`}
+              {`${n(line.quantity)} ${line.uom ?? ''} × ${money(line.unitPrice ?? line.unitCost)}${n(line.discountAmount) > 0 ? ` − ${money(line.discountAmount)}` : ''} · GST ${n(line.gstRate)}%`}
             </Muted>
           </View>
           <Text style={styles.amount}>{money(line.lineValue)}</Text>

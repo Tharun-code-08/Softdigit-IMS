@@ -1,28 +1,77 @@
-import { StyleSheet } from 'react-native';
-import { router, type Href } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { AppBar } from '@/components/AppBar';
 import { InvoiceList } from '@/components/InvoiceList';
+import { ChoiceChips } from '@/components/ShopChips';
+import { SupplierBillList } from '@/components/SupplierBillList';
 import { EmptyState, IconButton, Screen } from '@/components/ui';
 import { useSectionLinks } from '@/hooks/use-apps';
 import { canMakeBills } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { spacing } from '@/theme';
 
-/** Accounting › Bills: customer bills (invoices) and what is still owed. */
+type Side = 'customer' | 'supplier';
+
+/**
+ * Accounting › Bills: customer bills (invoices) and, with supplier bills on, the bills suppliers sent (mobile 2.4),
+ * switched with the chips at the top. "To pay" on the home opens the supplier side.
+ */
 export default function BillsTab() {
-  const allowed = useSectionLinks('accounting', 'receivables').some((l) => l.id === 'invoices');
+  const params = useLocalSearchParams<{ side?: string }>();
+  const customerOn = useSectionLinks('accounting', 'receivables').some((l) => l.id === 'invoices');
+  const supplierOn = useSectionLinks('accounting', 'payables').some((l) => l.id === 'supplier-bills');
   const user = useAuthStore((s) => s.user);
+  const [chosen, setChosen] = useState<Side>(params.side === 'supplier' ? 'supplier' : 'customer');
+  // Opened again with a side (the tab stays mounted): follow it.
+  useEffect(() => {
+    if (params.side === 'supplier' || params.side === 'customer') setChosen(params.side);
+  }, [params.side]);
+  // The side asked for when it is available, else the one that is.
+  const side: Side = chosen === 'supplier' ? (supplierOn ? 'supplier' : 'customer') : customerOn ? 'customer' : 'supplier';
+  const allowed = side === 'customer' ? customerOn : supplierOn;
   const canCreate = allowed && canMakeBills(user);
+
   return (
     <Screen style={styles.screen}>
       <AppBar
         title="Bills"
-        subtitle="Customer bills and what is still owed"
+        subtitle={side === 'customer' ? 'Customer bills and what is still owed' : 'Supplier bills and what you still owe'}
         app="accounting"
-        actions={canCreate ? <IconButton icon="add" accessibilityLabel="New invoice" onPress={() => router.push('/invoices/new' as Href)} /> : null}
+        actions={
+          canCreate ? (
+            <IconButton
+              icon="add"
+              accessibilityLabel={side === 'customer' ? 'New invoice' : 'New supplier bill'}
+              onPress={() => router.push((side === 'customer' ? '/invoices/new' : '/supplier-bills/new') as Href)}
+            />
+          ) : null
+        }
       />
-      {allowed ? <InvoiceList inTab /> : <EmptyState icon="lock-closed-outline" message="Customer bills aren’t available to your role in this workspace." />}
+      {customerOn && supplierOn ? (
+        <View style={styles.sides}>
+          <ChoiceChips
+            options={[
+              { value: 'customer', label: 'Customer bills' },
+              { value: 'supplier', label: 'Supplier bills' },
+            ]}
+            value={side}
+            onChange={setChosen}
+          />
+        </View>
+      ) : null}
+      {!allowed ? (
+        <EmptyState icon="lock-closed-outline" message="Bills aren’t available to your role in this workspace." />
+      ) : side === 'customer' ? (
+        <InvoiceList inTab />
+      ) : (
+        <SupplierBillList />
+      )}
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({ screen: { padding: 0 } });
+const styles = StyleSheet.create({
+  screen: { padding: 0 },
+  sides: { paddingHorizontal: spacing.base, paddingTop: spacing.sm },
+});
