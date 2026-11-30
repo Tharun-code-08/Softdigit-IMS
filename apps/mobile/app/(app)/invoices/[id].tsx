@@ -1,12 +1,14 @@
 import { RefreshControl, ScrollView } from 'react-native';
-import { Link, useLocalSearchParams, type Href } from 'expo-router';
+import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { DetailField } from '@/components/DetailField';
 import { StatusBadge } from '@/components/StatusBadge';
-import { Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
 import { invoiceBalance, useInvoice } from '@/hooks/use-master-data';
+import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-payment';
+import { isPayable } from '@/lib/payment-form';
 import { formatDate, formatMoney } from '@/lib/format';
 
 export default function InvoiceDetailScreen() {
@@ -15,6 +17,7 @@ export default function InvoiceDetailScreen() {
   const query = useInvoice(id);
   const invoice = query.data;
   const money = (value: number | undefined) => formatMoney(value ?? 0, invoice?.currency);
+  const canReceive = useCanRecordPayment('customer');
   const overdue =
     !!invoice?.dueDate &&
     invoice.status !== 'PAID' &&
@@ -67,6 +70,14 @@ export default function InvoiceDetailScreen() {
                   <ListRow title={invoice.salesOrder?.soNumber ?? 'View sales order'} subtitle="Open the order this invoice bills" />
                 </Link>
               </>
+            ) : null}
+
+            {canReceive && isPayable(invoice.status, invoiceBalance(invoice)) ? (
+              <Button
+                label="Receive payment"
+                icon="cash-outline"
+                onPress={() => router.push(recordPaymentRoute('customer', { id: invoice.id, number: invoice.invoiceNumber, open: invoiceBalance(invoice).toFixed(2) }, invoice.customer?.customerName) as never)}
+              />
             ) : null}
 
             <Subtitle>Payments</Subtitle>

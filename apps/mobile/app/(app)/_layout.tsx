@@ -45,6 +45,7 @@ export default function AppLayout() {
             {/* Single-file routes have no stack of their own, so they take this stack's header. */}
             <Stack.Screen name="notifications" options={{ ...sectionRootOptions, title: 'Notifications', headerShown: true }} />
             <Stack.Screen name="statement" options={{ title: 'Statement', headerShown: true, headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }} />
+            <Stack.Screen name="record-payment" options={{ title: 'Receive payment', headerShown: true, headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }} />
             <Stack.Screen name="alerts" options={{ ...sectionRootOptions, title: 'Low stock alerts', headerShown: true }} />
             <Stack.Screen name="sync-status" options={{ ...sectionRootOptions, title: 'Sync status', headerShown: true }} />
           </Stack>
