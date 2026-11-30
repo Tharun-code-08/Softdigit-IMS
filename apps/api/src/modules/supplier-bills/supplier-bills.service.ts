@@ -14,15 +14,17 @@ import { assertCompanyId } from '../../common/utils/assert-company-id';
 import {
   assertShopScope,
   assertSupplierInTenant,
+  requireCompanyId,
   shopListWhere,
 } from '../../common/utils/shop-scope';
 import { assertNonNegativeMoney, roundMoney } from '../../common/utils/money';
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { shopToday } from '../../common/utils/tenant-today';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto, CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
-import { assertNoGstOnImportedGoods, billIsImport, billLineCost, billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, foreignBillVoucherLines, supplierInvoiceKey } from './supplier-bill-lines';
+import { assertNoGstOnImportedGoods, billIsImport, billLineAccounts, billLineCost, billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, foreignBillVoucherLines, supplierInvoiceKey } from './supplier-bill-lines';
 import { DeferredService } from '../accounting/deferred/deferred.service';
 import { BudgetControlService } from '../accounting/budgets/budget-control.service';
 import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
@@ -116,6 +118,34 @@ export class SupplierBillsService {
     throw error;
   }
 
+  /**
+   * The bill an earlier request with this idempotency key made (refused if the key came with a different request),
+   * else null.
+   */
+  private async priorBill(tx: Prisma.TransactionClient, user: RequestUser, key: string | undefined, scope: string, fingerprint: string) {
+    const prior = await getIdempotentResult<{ billId: string; fingerprint?: string }>(tx, key, scope);
+    assertIdempotentPayload(prior, fingerprint);
+    if (!prior?.billId) return null;
+    const bill = await tx.supplierBillHeader.findUnique({
+      where: { id: prior.billId },
+      include: { supplier: true, purchaseOrder: true, goodsReceipt: true, items: { include: { product: true }, orderBy: { lineNo: 'asc' } } },
+    });
+    if (bill) assertShopScope(user, bill.shopId);
+    return bill;
+  }
+
+  /**
+   * The accounts a bill's lines can be charged to, for those who make bills without the chart of accounts
+   * (accounting:read). booksActive: every line must then name one.
+   */
+  async lineAccounts(user: RequestUser) {
+    const companyId = requireCompanyId(user);
+    return this.prisma.$transaction(async (tx) => {
+      const books = await tx.accountingSettings.findUnique({ where: { companyId }, select: { status: true } });
+      return { booksActive: books?.status === 'ACTIVE', accounts: await billLineAccounts(tx, companyId) };
+    });
+  }
+
   async list(user: RequestUser, query: SupplierBillListQuery = {}) {
     const take = clampTake(query.take);
     if (query.shop_id) assertShopScope(user, query.shop_id);
@@ -155,6 +185,8 @@ export class SupplierBillsService {
         status: true,
         totalValue: true,
         paidValue: true,
+        // Supplier returns set against it (what is still owed = total − paid − debited − TDS).
+        debitedValue: true,
         // Amounts are in the bill's currency; a payment on a foreign-currency bill asks for its rate (6.1c).
         currency: true,
         fxRateUsed: true,
@@ -370,7 +402,19 @@ export class SupplierBillsService {
     goodsReceiptId: string,
     dto: CreateBillFromGoodsReceiptDto = {},
   ) {
+    const key = dto.idempotencyKey?.trim() || undefined;
+    const scope = `supplier-bill:from-gr:company:${requireCompanyId(user)}`;
+    const { idempotencyKey: _key, ...payload } = dto;
+    const fingerprint = idempotencyFingerprint({ goodsReceiptId, ...payload });
+    let replayed = false;
     const bill = await this.prisma.$transaction(async (tx) => {
+      // A retry with the same key (the first answer lost on the way) returns the bill it made, not "already billed".
+      await lockIdempotencyKey(tx, key, scope);
+      const prior = await this.priorBill(tx, user, key, scope, fingerprint);
+      if (prior) {
+        replayed = true;
+        return prior;
+      }
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'gr-bill:' + goodsReceiptId}::text))`;
 
       const draft = await this.receiptBill(tx, user, goodsReceiptId, dto);
@@ -505,10 +549,12 @@ export class SupplierBillsService {
         tx,
       );
 
+      await setIdempotentResult(tx, key, { billId: bill.id, fingerprint }, user.id, scope);
       return bill;
     }).catch((error: unknown) => this.duplicateInvoice(error, dto));
 
-    await this.autoSendSupplierBillEmail(user, bill).catch(() => undefined);
+    // A replay already emailed the supplier the first time.
+    if (!replayed) await this.autoSendSupplierBillEmail(user, bill).catch(() => undefined);
     return bill;
   }
 
@@ -519,57 +565,109 @@ export class SupplierBillsService {
    * Blocked credit is charged to the line's account; under reverse charge the
    * tax goes to Input RCM / Output RCM and the supplier is owed the value before GST.
    */
+  /**
+   * A bill without a goods receipt as it would be created, without saving it: its lines with GST, totals, TDS and
+   * what the supplier is owed, worked out by the same code as create.
+   */
+  async preview(user: RequestUser, dto: CreateStandaloneSupplierBillDto) {
+    return this.prisma.$transaction(async (tx) => {
+      const draft = await this.standaloneDraft(tx, user, dto);
+      const { totals, tds } = draft;
+      const taxTotal = roundMoney(totals.totalCgst.add(totals.totalSgst).add(totals.totalIgst).add(totals.totalCess));
+      const blocked = blockedInputTax(draft.rows);
+      return {
+        shopId: draft.shopId,
+        supplier: { id: draft.supplier.id, supplierName: draft.supplier.supplierName, taxId: draft.supplier.taxId },
+        supplyType: draft.supplyType,
+        reverseCharge: draft.reverseCharge,
+        isImport: draft.isImport,
+        currency: draft.fx.currency,
+        exchangeRate: draft.fx.rate,
+        baseCurrency: draft.fx.base,
+        pricesIncludeTax: draft.pricesIncludeTax,
+        lines: draft.rows,
+        totals,
+        taxTotal,
+        /** Input tax the lines cannot claim (blocked credit): a cost. */
+        blockedTax: roundMoney(blocked.CGST.add(blocked.SGST).add(blocked.IGST).add(blocked.CESS)),
+        /** Under reverse charge: the GST you pay the government (not the supplier). */
+        reverseChargeTax: draft.reverseCharge ? taxTotal : new Prisma.Decimal(0),
+        /** TDS the bill deducts, and what the supplier is then owed. */
+        tds: tds ? { sectionCode: tds.sectionCode, base: tds.base, advanceBase: tds.advanceBase, rate: tds.rate, amount: tds.amount, note: tds.note } : null,
+        payable: roundMoney(totals.totalValue.sub(tds?.amount ?? 0)),
+      };
+    });
+  }
+
+  /** The checks, lines, GST, tax template and TDS of a would-be bill without a goods receipt, shared by preview and create. */
+  private async standaloneDraft(tx: Prisma.TransactionClient, user: RequestUser, dto: CreateStandaloneSupplierBillDto) {
+    const shopId = dto.shopId ?? user.shopId;
+    if (!shopId) throw new BadRequestException('Choose the shop the bill is for');
+    assertShopScope(user, shopId);
+    const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
+    if (!shop?.companyId) throw new BadRequestException('Shop not linked to a company');
+    const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId }, select: { id: true, companyId: true, deletedAt: true, supplierName: true, taxId: true, country: true, vatNumber: true, tdsSectionId: true } });
+    if (!supplier || supplier.deletedAt) throw new NotFoundException('Supplier not found');
+    assertSupplierInTenant(user, supplier.companyId);
+    if (supplier.companyId !== shop.companyId) throw new BadRequestException('The supplier belongs to another company');
+
+    const books = await tx.accountingSettings.findUnique({ where: { companyId: shop.companyId }, select: { status: true } });
+    const reverseCharge = Boolean(dto.reverseCharge);
+    // Undated: today in the shop's own calendar, numbered by the moment itself.
+    const now = new Date();
+    const billDate = dto.billDate ? new Date(dto.billDate) : await shopToday(tx, shopId, now);
+    // In a foreign currency the lines are in it, at its rate to the base currency.
+    const fx = await this.billCurrency(tx, { shopId, companyId: shop.companyId, dto, billDate });
+    // An import (slice 9.4): from a supplier outside India. Its GST is IGST, and its goods carry none (paid at customs).
+    const isImport = billIsImport(dto.isImport, Boolean(fx.rate), supplier);
+    const { rows, totals, supplyType, pricesIncludeTax } = await buildBillLines(tx, {
+      shopId,
+      supplierId: dto.supplierId,
+      items: dto.items,
+      requireAccounts: books?.status === 'ACTIVE',
+      reverseCharge,
+      imported: isImport,
+      // MRP pricing: the company's basis (kept on the bill).
+      pricesIncludeTax: await companyPricesIncludeTax(tx, shop.companyId),
+    });
+    assertNoGstOnImportedGoods(rows, { isImport, reverseCharge });
+    // Lines for a service over a period (6.4b): their cost waits in Deferred Expense and is recognized month by
+    // month into the line's account. Only on a bill in the base currency, with the books active.
+    const deferredRows = rows.filter((r) => r.serviceStartDate && r.serviceEndDate);
+    if (deferredRows.length) {
+      if (fx.rate) throw new BadRequestException('An expense over a service period is deferred on bills in the base currency for now');
+      if (books?.status !== 'ACTIVE') throw new BadRequestException('A service period defers the expense in the books: activate them first');
+    }
+    // The purchase tax template the rules pick for it (as its GST was charged): its accounts take the input tax.
+    // Reverse-charge tax posts to the Input and Output RCM accounts instead, so no template applies.
+    const tax = reverseCharge
+      ? { templateId: null, accounts: {} }
+      : await documentTaxTemplate(tx, shopId, { kind: 'PURCHASE', partyGstin: supplier.taxId, supply: supplyType });
+    assertNonNegativeMoney(totals.totalValue, 'Supplier bill total');
+    const invoice = this.supplierInvoice(dto.supplierId, dto);
+    await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
+
+    // TDS under the section given (else the supplier's), on the bill's value before GST; none on an import, in rupees or not.
+    assertNoTdsOnImport(dto, isImport);
+    const tds = await billTds(tx, { companyId: shop.companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds || Boolean(fx.rate) || isImport, billDate, base: totals.taxableValue });
+    return { shopId, shop: { companyId: shop.companyId }, supplier, now, billDate, fx, isImport, reverseCharge, rows, totals, supplyType, pricesIncludeTax, deferredRows, tax, invoice, tds };
+  }
+
   async create(user: RequestUser, dto: CreateStandaloneSupplierBillDto) {
+    const key = dto.idempotencyKey?.trim() || undefined;
+    const scope = `supplier-bill:create:company:${requireCompanyId(user)}`;
+    const { idempotencyKey: _key, ...payload } = dto;
+    const fingerprint = idempotencyFingerprint(payload);
+    let replayed = false;
     const bill = await this.prisma.$transaction(async (tx) => {
-      const shopId = dto.shopId ?? user.shopId;
-      if (!shopId) throw new BadRequestException('Choose the shop the bill is for');
-      assertShopScope(user, shopId);
-      const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
-      if (!shop?.companyId) throw new BadRequestException('Shop not linked to a company');
-      const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId }, select: { id: true, companyId: true, deletedAt: true, taxId: true, country: true, vatNumber: true, tdsSectionId: true } });
-      if (!supplier || supplier.deletedAt) throw new NotFoundException('Supplier not found');
-      assertSupplierInTenant(user, supplier.companyId);
-      if (supplier.companyId !== shop.companyId) throw new BadRequestException('The supplier belongs to another company');
-
-      const books = await tx.accountingSettings.findUnique({ where: { companyId: shop.companyId }, select: { status: true } });
-      const reverseCharge = Boolean(dto.reverseCharge);
-      // Undated: today in the shop's own calendar, numbered by the moment itself.
-      const now = new Date();
-      const billDate = dto.billDate ? new Date(dto.billDate) : await shopToday(tx, shopId, now);
-      // In a foreign currency the lines are in it, at its rate to the base currency.
-      const fx = await this.billCurrency(tx, { shopId, companyId: shop.companyId, dto, billDate });
-      // An import (slice 9.4): from a supplier outside India. Its GST is IGST, and its goods carry none (paid at customs).
-      const isImport = billIsImport(dto.isImport, Boolean(fx.rate), supplier);
-      const { rows, totals, supplyType, pricesIncludeTax } = await buildBillLines(tx, {
-        shopId,
-        supplierId: dto.supplierId,
-        items: dto.items,
-        requireAccounts: books?.status === 'ACTIVE',
-        reverseCharge,
-        imported: isImport,
-        // MRP pricing: the company's basis (kept on the bill).
-        pricesIncludeTax: await companyPricesIncludeTax(tx, shop.companyId),
-      });
-      assertNoGstOnImportedGoods(rows, { isImport, reverseCharge });
-      // Lines for a service over a period (6.4b): their cost waits in Deferred Expense and is recognized month by
-      // month into the line's account. Only on a bill in the base currency, with the books active.
-      const deferredRows = rows.filter((r) => r.serviceStartDate && r.serviceEndDate);
-      if (deferredRows.length) {
-        if (fx.rate) throw new BadRequestException('An expense over a service period is deferred on bills in the base currency for now');
-        if (books?.status !== 'ACTIVE') throw new BadRequestException('A service period defers the expense in the books: activate them first');
+      // A retry with the same key (the first answer lost on the way) returns the bill it made.
+      await lockIdempotencyKey(tx, key, scope);
+      const prior = await this.priorBill(tx, user, key, scope, fingerprint);
+      if (prior) {
+        replayed = true;
+        return prior;
       }
-      // The purchase tax template the rules pick for it (as its GST was charged): its accounts take the input tax.
-      // Reverse-charge tax posts to the Input and Output RCM accounts instead, so no template applies.
-      const tax = reverseCharge
-        ? { templateId: null, accounts: {} }
-        : await documentTaxTemplate(tx, shopId, { kind: 'PURCHASE', partyGstin: supplier.taxId, supply: supplyType });
-      assertNonNegativeMoney(totals.totalValue, 'Supplier bill total');
-      const invoice = this.supplierInvoice(dto.supplierId, dto);
-      await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
-
-      // TDS under the section given (else the supplier's), on the bill's value before GST; none on an import, in rupees or not.
-      assertNoTdsOnImport(dto, isImport);
-      const tds = await billTds(tx, { companyId: shop.companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds || Boolean(fx.rate) || isImport, billDate, base: totals.taxableValue });
+      const { shopId, shop, now, billDate, fx, isImport, reverseCharge, rows, totals, pricesIncludeTax, deferredRows, tax, invoice, tds } = await this.standaloneDraft(tx, user, dto);
       const billNumber =
         dto.billNumber?.trim() || (await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'SBILL', date: dto.billDate ? billDate : now }));
       const created = await tx.supplierBillHeader.create({
@@ -654,10 +752,12 @@ export class SupplierBillsService {
         },
         tx,
       );
+      await setIdempotentResult(tx, key, { billId: created.id, fingerprint }, user.id, scope);
       return created;
     }).catch((error: unknown) => this.duplicateInvoice(error, dto));
 
-    await this.autoSendSupplierBillEmail(user, bill).catch(() => undefined);
+    // A replay already emailed the supplier the first time.
+    if (!replayed) await this.autoSendSupplierBillEmail(user, bill).catch(() => undefined);
     return bill;
   }
 

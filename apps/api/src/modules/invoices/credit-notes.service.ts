@@ -8,6 +8,9 @@ import { assertNoLiveDeferral } from '../accounting/deferred/deferred.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { renderHtmlToPdfBuffer } from '../../common/pdf/html-to-pdf.service';
 import type { RequestUser } from '../../common/types/request-user';
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
+import { invoiceOpenBalance } from '../../common/utils/invoice-balance';
+import { roundMoney } from '../../common/utils/money';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -74,57 +77,105 @@ export class CreditNotesService {
     return { ...note, einvoice };
   }
 
-  async create(user: RequestUser, dto: CreateCreditNoteDto) {
+  /**
+   * A credit note as it would be made, without saving it: its lines with GST and totals, worked out by the same code
+   * as create. Against an invoice, also how much of it settles that invoice and how much stays as credit.
+   */
+  async preview(user: RequestUser, dto: CreateCreditNoteDto) {
     return this.prisma.$transaction(async (tx) => {
-      const customer = await tx.customer.findUnique({ where: { id: dto.customerId }, select: { shopId: true, taxId: true } });
-      if (!customer) throw new NotFoundException('Customer not found');
-      let shopId = dto.shopId ?? customer.shopId;
-      let invoiceTemplateId: string | null = null;
-      let invoicePlace: string | null = null;
-      // Credited as the invoice was taxed: an export or SEZ supply in IGST, one under a letter of undertaking with none (9.3).
-      let invoiceType: GstInvoiceType = GstInvoiceType.REGULAR;
-      let pricesIncludeTax: boolean | undefined;
+      const draft = await this.draft(tx, user, dto);
+      let appliesToInvoice: Prisma.Decimal | null = null;
       if (dto.invoiceId) {
-        const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true, taxTemplateId: true, placeOfSupply: true, currency: true, fxRateUsed: true, invoiceType: true, pricesIncludeTax: true } });
-        if (invoice) await assertBaseCurrencyInvoice(tx, invoice, 'A credit note');
-        if (invoice) await assertNoLiveDeferral(tx, { id: dto.invoiceId, invoiceNumber: invoice.invoiceNumber }, 'A credit note');
-        if (!invoice || invoice.customerId !== dto.customerId) throw new BadRequestException("The invoice must be this customer's");
-        if (invoice.status === InvoiceStatus.VOID) throw new BadRequestException(`Invoice ${invoice.invoiceNumber} is void`);
-        if (dto.shopId && dto.shopId !== invoice.shopId) throw new BadRequestException("The credit note is in the invoice's shop");
-        shopId = invoice.shopId;
-        invoiceTemplateId = invoice.taxTemplateId;
-        invoicePlace = invoice.placeOfSupply;
-        invoiceType = invoice.invoiceType;
-        pricesIncludeTax = invoice.pricesIncludeTax;
+        const invoice = await tx.invoiceHeader.findUniqueOrThrow({ where: { id: dto.invoiceId }, select: { totalValue: true, paidValue: true, creditedValue: true } });
+        appliesToInvoice = Prisma.Decimal.max(0, Prisma.Decimal.min(draft.totals.totalValue, invoiceOpenBalance(invoice)));
       }
-      if (!shopId) throw new BadRequestException('Choose the shop');
-      assertShopScope(user, shopId);
-      // Credit notes follow the invoice's rates; free lines come from pricing rules on sales (B2.1c).
-      if (dto.items.some((item) => item.isFree)) throw new BadRequestException('A credit note has no free lines');
-      // B3.1c-2: credit notes are in each product's stock unit (as the invoice's lines are kept).
-      const { entries } = await toStockLines(tx, companyOf(user), dto.items);
-      const inAnotherUnit = entries.findIndex(Boolean);
-      if (inAnotherUnit >= 0) throw new BadRequestException(`Line ${inAnotherUnit + 1}: credit it in the product's stock unit`);
+      return {
+        shopId: draft.shopId,
+        supplyType: draft.supplyType,
+        placeOfSupply: draft.placeOfSupply,
+        pricesIncludeTax: draft.pricesIncludeTax,
+        lines: draft.rows,
+        totals: { ...draft.totals, taxableValue: roundSum(draft.rows.map((r) => r.taxableValue)) },
+        /** Against an invoice: what settles it now, and what stays as credit for another invoice. */
+        appliesToInvoice,
+        leftAsCredit: appliesToInvoice ? roundMoney(draft.totals.totalValue.sub(appliesToInvoice)) : null,
+      };
+    });
+  }
 
-      // Against an invoice, credited where the invoice was supplied (an invoice from before places of supply were
-      // kept was taxed by GSTINs alone: the over-the-counter rule); without one, where the customer is.
-      const { rows, supplyType, placeOfSupply } = await buildInvoiceLines(tx, {
-        shopId,
-        customerId: dto.customerId,
-        items: dto.items,
-        placeOfSupply: invoicePlace,
-        overTheCounter: Boolean(dto.invoiceId) && !invoicePlace,
-        invoiceType,
-        // Credited on the invoice's own pricing basis; without one, the company's.
-        pricesIncludeTax: pricesIncludeTax ?? (await companyPricesIncludeTax(tx, user.companyId)),
-      });
-      // Against an invoice, the tax is reversed on the invoice's own tax accounts (its template, else the defaults);
-      // without one, on the template the rules pick.
-      const tax = dto.invoiceId
-        ? { templateId: invoiceTemplateId, accounts: await templateAccounts(tx, invoiceTemplateId) }
-        : await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
-      const totals = totalsOf(rows);
-      if (totals.totalValue.lte(0)) throw new BadRequestException('A credit note credits more than nothing');
+  /** The checks, lines, GST and tax template of a would-be credit note, shared by preview and create. */
+  private async draft(tx: Prisma.TransactionClient, user: RequestUser, dto: CreateCreditNoteDto) {
+    const customer = await tx.customer.findUnique({ where: { id: dto.customerId }, select: { shopId: true, taxId: true } });
+    if (!customer) throw new NotFoundException('Customer not found');
+    let shopId = dto.shopId ?? customer.shopId;
+    let invoiceTemplateId: string | null = null;
+    let invoicePlace: string | null = null;
+    // Credited as the invoice was taxed: an export or SEZ supply in IGST, one under a letter of undertaking with none (9.3).
+    let invoiceType: GstInvoiceType = GstInvoiceType.REGULAR;
+    let pricesIncludeTax: boolean | undefined;
+    if (dto.invoiceId) {
+      const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true, taxTemplateId: true, placeOfSupply: true, currency: true, fxRateUsed: true, invoiceType: true, pricesIncludeTax: true } });
+      if (invoice) await assertBaseCurrencyInvoice(tx, invoice, 'A credit note');
+      if (invoice) await assertNoLiveDeferral(tx, { id: dto.invoiceId, invoiceNumber: invoice.invoiceNumber }, 'A credit note');
+      if (!invoice || invoice.customerId !== dto.customerId) throw new BadRequestException("The invoice must be this customer's");
+      if (invoice.status === InvoiceStatus.VOID) throw new BadRequestException(`Invoice ${invoice.invoiceNumber} is void`);
+      if (dto.shopId && dto.shopId !== invoice.shopId) throw new BadRequestException("The credit note is in the invoice's shop");
+      shopId = invoice.shopId;
+      invoiceTemplateId = invoice.taxTemplateId;
+      invoicePlace = invoice.placeOfSupply;
+      invoiceType = invoice.invoiceType;
+      pricesIncludeTax = invoice.pricesIncludeTax;
+    }
+    if (!shopId) throw new BadRequestException('Choose the shop');
+    assertShopScope(user, shopId);
+    // Credit notes follow the invoice's rates; free lines come from pricing rules on sales (B2.1c).
+    if (dto.items.some((item) => item.isFree)) throw new BadRequestException('A credit note has no free lines');
+    // B3.1c-2: credit notes are in each product's stock unit (as the invoice's lines are kept).
+    const { entries } = await toStockLines(tx, companyOf(user), dto.items);
+    const inAnotherUnit = entries.findIndex(Boolean);
+    if (inAnotherUnit >= 0) throw new BadRequestException(`Line ${inAnotherUnit + 1}: credit it in the product's stock unit`);
+
+    // Against an invoice, credited where the invoice was supplied (an invoice from before places of supply were
+    // kept was taxed by GSTINs alone: the over-the-counter rule); without one, where the customer is.
+    const effectivePricesIncludeTax = pricesIncludeTax ?? (await companyPricesIncludeTax(tx, user.companyId));
+    const { rows, supplyType, placeOfSupply } = await buildInvoiceLines(tx, {
+      shopId,
+      customerId: dto.customerId,
+      items: dto.items,
+      placeOfSupply: invoicePlace,
+      overTheCounter: Boolean(dto.invoiceId) && !invoicePlace,
+      invoiceType,
+      // Credited on the invoice's own pricing basis; without one, the company's.
+      pricesIncludeTax: effectivePricesIncludeTax,
+    });
+    // Against an invoice, the tax is reversed on the invoice's own tax accounts (its template, else the defaults);
+    // without one, on the template the rules pick.
+    const tax = dto.invoiceId
+      ? { templateId: invoiceTemplateId, accounts: await templateAccounts(tx, invoiceTemplateId) }
+      : await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
+    const totals = totalsOf(rows);
+    if (totals.totalValue.lte(0)) throw new BadRequestException('A credit note credits more than nothing');
+    return { shopId, rows, totals, supplyType, placeOfSupply, tax, pricesIncludeTax: effectivePricesIncludeTax };
+  }
+
+  async create(user: RequestUser, dto: CreateCreditNoteDto) {
+    const key = dto.idempotencyKey?.trim() || undefined;
+    const scope = `credit-note:create:company:${companyOf(user)}`;
+    const { idempotencyKey: _key, ...payload } = dto;
+    const fingerprint = idempotencyFingerprint(payload);
+    return this.prisma.$transaction(async (tx) => {
+      // A retry with the same key (the first answer lost on the way) returns the credit note it made.
+      await lockIdempotencyKey(tx, key, scope);
+      const prior = await getIdempotentResult<{ creditNoteId: string; fingerprint?: string }>(tx, key, scope);
+      assertIdempotentPayload(prior, fingerprint);
+      if (prior?.creditNoteId) {
+        const existing = await tx.creditNote.findUnique({ where: { id: prior.creditNoteId }, include: detail });
+        if (existing) {
+          assertShopScope(user, existing.shopId);
+          return existing;
+        }
+      }
+      const { shopId, rows, totals, tax } = await this.draft(tx, user, dto);
       // Undated: today in the shop's own calendar, numbered by the moment itself.
       const now = new Date();
       const creditDate = dto.creditDate ? new Date(dto.creditDate) : await shopToday(tx, shopId, now);
@@ -190,6 +241,7 @@ export class CreditNotesService {
         { action: AuditAction.CREATE, entityType: 'CREDIT_NOTE', entityId: note.id, newValues: { creditNumber: note.creditNumber, amount: note.amount.toFixed(2), invoiceId: note.invoiceId, reason: note.reason } },
         tx,
       );
+      await setIdempotentResult(tx, key, { creditNoteId: note.id, fingerprint }, user.id, scope);
       return tx.creditNote.findUniqueOrThrow({ where: { id: note.id }, include: detail });
     });
   }

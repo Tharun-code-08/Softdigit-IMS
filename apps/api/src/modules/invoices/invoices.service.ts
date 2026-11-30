@@ -17,7 +17,7 @@ import { rateFor } from '../accounting/fx/rate-for';
 import { documentRate, linesInBase } from '../accounting/posting/document-fx';
 import { shopToday } from '../../common/utils/tenant-today';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
-import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
+import { lockIdempotencyKey, tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateInvoiceDto, type ExportDetailsDto } from './dto/create-invoice.dto';
@@ -174,14 +174,50 @@ export class InvoicesService {
   }
 
   /**
-   * `internal` is for other services, never the HTTP body: skip the credit limit (a late fee on debt already
-   * owed), and run more work in the same transaction once the invoice is posted (it rolls back with it).
+   * An invoice of its own lines as it would be created, without saving it: the lines with the server's prices, GST
+   * and totals, worked out by the same code as create, and whether it would go over the customer's credit limit.
    */
-  async create(
-    user: RequestUser,
-    dto: CreateInvoiceDto,
-    internal?: { skipCreditLimit?: boolean; afterCreate?: (tx: Prisma.TransactionClient, invoice: { id: string; invoiceNumber: string; totalValue: Prisma.Decimal }) => Promise<void> },
-  ) {
+  async preview(user: RequestUser, dto: CreateInvoiceDto) {
+    if (!dto.items?.length || dto.salesOrderId || dto.deliveryNoteId) {
+      throw new BadRequestException("A preview works out an invoice's own lines: send them in items (not a sales order or delivery note)");
+    }
+    const prepared = await this.prepareCreate(user, dto);
+    const { shopId, invoiceDate, debitNote } = prepared;
+    return this.prisma.$transaction(async (tx) => {
+      const pricesIncludeTax = await companyPricesIncludeTax(tx, user.companyId);
+      const { rows, totals, supplyType, placeOfSupply } = await this.sentLines(tx, prepared, pricesIncludeTax);
+      const base = await baseCurrencyForShop(tx, shopId);
+      const currency = normalizeCurrencyCode(dto.currency) ?? base;
+      let fxRateUsed: Prisma.Decimal | null = null;
+      if (currency !== base) {
+        if (debitNote) throw new BadRequestException(`Debit notes are in the base currency (${base})`);
+        fxRateUsed = await this.invoiceRate(tx, { shopId, currency, invoiceDate, given: dto.exchangeRate, order: null });
+      }
+      // Told before saving, not refused: create refuses it (unless an approver overrides).
+      let creditLimitWarning: string | null = null;
+      try {
+        await this.terms.assertWithinCreditLimit(tx, { shopId, customerId: dto.customerId, amount: toBase(totals.totalValue, fxRateUsed ?? 1), override: dto.overrideCreditLimit, user });
+      } catch (error) {
+        if (!(error instanceof ConflictException)) throw error;
+        creditLimitWarning = error.message;
+      }
+      return {
+        shopId,
+        invoiceDate,
+        currency,
+        exchangeRate: fxRateUsed,
+        pricesIncludeTax,
+        supplyType,
+        placeOfSupply,
+        lines: rows,
+        totals: { ...totals, taxableValue: roundMoney(rows.reduce((sum, r) => sum.add(r.taxableValue), new Prisma.Decimal(0))) },
+        creditLimitWarning,
+      };
+    });
+  }
+
+  /** The checks before an invoice is saved and the lines as sent (in stock units, with suggested prices), shared by create and preview. */
+  private async prepareCreate(user: RequestUser, dto: CreateInvoiceDto) {
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId) throw new BadRequestException('shopId is required');
     assertShopScope(user, shopId);
@@ -287,6 +323,39 @@ export class InvoicesService {
       ? await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId, date: invoiceDate }, sent.items)
       : undefined;
 
+    return { shopId, customer, deliveryNote, givenPlace, overTheCounter, invoiceType, debitNote, clientTotal, now, invoiceDate, exportFields, givenSalesPerson, sent, pricing, dto };
+  }
+
+  /** The lines sent, priced and taxed by the server (create and preview). */
+  private async sentLines(tx: Prisma.TransactionClient, prepared: Awaited<ReturnType<InvoicesService['prepareCreate']>>, pricesIncludeTax: boolean) {
+    const { sent } = prepared;
+    if (!sent) throw new BadRequestException('No invoice lines were sent');
+    const built = await buildInvoiceLines(tx, {
+      shopId: prepared.shopId,
+      customerId: prepared.dto.customerId,
+      items: sent.items,
+      placeOfSupply: prepared.givenPlace,
+      overTheCounter: prepared.overTheCounter,
+      invoiceType: prepared.invoiceType,
+      pricing: prepared.pricing,
+      pricesIncludeTax,
+    });
+    return { ...built, rows: withEntries(built.rows, sent.entries) };
+  }
+
+  /**
+   * `internal` is for other services, never the HTTP body: skip the credit limit (a late fee on debt already
+   * owed), and run more work in the same transaction once the invoice is posted (it rolls back with it).
+   */
+  async create(
+    user: RequestUser,
+    dto: CreateInvoiceDto,
+    internal?: { skipCreditLimit?: boolean; afterCreate?: (tx: Prisma.TransactionClient, invoice: { id: string; invoiceNumber: string; totalValue: Prisma.Decimal }) => Promise<void> },
+  ) {
+    const prepared = await this.prepareCreate(user, dto);
+    const { shopId, customer, deliveryNote, givenPlace, overTheCounter, invoiceType, debitNote, clientTotal, now, invoiceDate, exportFields, givenSalesPerson, sent } = prepared;
+    dto = prepared.dto;
+
     const idempotencyScope = user.companyId
       ? `company:${user.companyId}`
       : user.shopId
@@ -297,6 +366,8 @@ export class InvoicesService {
       : undefined;
 
     const { invoice, replayed, emailHeld } = await this.prisma.$transaction(async (tx) => {
+      // A retry sent while the first request is still running waits for it, then replays its invoice.
+      await lockIdempotencyKey(tx, idempotencyCacheKey, idempotencyScope);
       const existing = await tryGetIdempotentResult<{ invoiceId: string }>(
         tx,
         idempotencyCacheKey,
@@ -322,19 +393,7 @@ export class InvoicesService {
       let placeOfSupply: string | null = null;
       // MRP pricing: the company's basis for lines sent; an invoiced order keeps its own (below).
       let pricesIncludeTax = await companyPricesIncludeTax(tx, user.companyId);
-      if (sent) {
-        ({ rows, totals, supplyType, placeOfSupply } = await buildInvoiceLines(tx, {
-          shopId,
-          customerId: dto.customerId,
-          items: sent.items,
-          placeOfSupply: givenPlace,
-          overTheCounter,
-          invoiceType,
-          pricing,
-          pricesIncludeTax,
-        }));
-        rows = withEntries(rows, sent.entries);
-      }
+      if (sent) ({ rows, totals, supplyType, placeOfSupply } = await this.sentLines(tx, prepared, pricesIncludeTax));
       if (dto.salesOrderId) {
         // Lock the order row so two concurrent invoice requests for the same
         // order run one after the other; the second then sees the first.

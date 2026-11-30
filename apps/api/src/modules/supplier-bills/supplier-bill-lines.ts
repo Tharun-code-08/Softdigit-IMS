@@ -193,6 +193,17 @@ const NOT_FOR_BILL_LINES = new Set<GlAccountType>([
   GlAccountType.TEMPORARY,
 ]);
 
+/** The accounts a line of a bill without a goods receipt can be charged to: expense or asset, postable, not a control account. */
+export async function billLineAccounts(tx: Prisma.TransactionClient, companyId: string) {
+  const accounts = await tx.glAccount.findMany({
+    where: { companyId, isGroup: false, isActive: true, isFrozen: false, rootType: { in: [GlRootType.EXPENSE, GlRootType.ASSET] } },
+    select: { id: true, code: true, name: true, rootType: true, accountType: true },
+  });
+  return accounts
+    .filter((a) => !(a.accountType && NOT_FOR_BILL_LINES.has(a.accountType)))
+    .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+}
+
 /**
  * The lines of a bill without a goods receipt. Each line's GST rate comes from billLineTax. The GST is
  * split into CGST + SGST or IGST by the shop's and supplier's GSTIN states, and the amounts are worked

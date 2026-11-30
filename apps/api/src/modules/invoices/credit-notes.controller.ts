@@ -1,5 +1,5 @@
 import { RequireStepUp } from '../../common/auth/step-up';
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
@@ -35,11 +35,18 @@ export class CreditNotesController {
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')
+  @Post('preview')
+  @ApiOperation({ summary: 'Work out a credit note without saving it: its lines with GST, totals and how much settles its invoice' })
+  preview(@CurrentUser() user: RequestUser, @Body() dto: CreateCreditNoteDto) {
+    return this.creditNotes.preview(user, dto);
+  }
+
+  @RequireAnyPermission('shop:write', 'billing:write')
   @TrialDocumentCap('invoices')
   @Post()
-  @ApiOperation({ summary: 'Make a credit note without a return (price adjustment, discount), with lines and GST' })
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateCreditNoteDto) {
-    return this.creditNotes.create(user, dto);
+  @ApiOperation({ summary: 'Make a credit note without a return (price adjustment, discount), with lines and GST (idempotent with a key)' })
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateCreditNoteDto, @Headers('x-idempotency-key') idempotencyKey?: string) {
+    return this.creditNotes.create(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')
