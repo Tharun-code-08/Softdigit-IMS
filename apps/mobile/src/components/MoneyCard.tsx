@@ -18,8 +18,9 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
   const query = usePartyFinance(partyType, partyId);
   const money = useMoney();
   const access = useAccountingAccess();
-  // Mobile 2.3: receive a customer's payment from each open invoice (suppliers: O2).
-  const canPay = useCanRecordPayment('customer') && partyType === 'CUSTOMER';
+  // Mobile 2.3: receive a customer's payment from each open invoice, or pay each open supplier bill.
+  const side = partyType === 'CUSTOMER' ? 'customer' : 'supplier';
+  const canPay = useCanRecordPayment(side);
   const f = query.data;
 
   const statementButton = access.statements ? (
@@ -87,7 +88,14 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
                   <View style={styles.docRight}>
                     <Text style={[styles.amount, doc.daysOverdue > 0 && styles.danger]}>{money(doc.open)}</Text>
                     {canPay && Number(doc.open) > 0 ? (
-                      <Button label="Receive" size="sm" variant="ghost" fullWidth={false} accessibilityLabel={`Receive payment for ${doc.number}`} onPress={() => router.push(recordPaymentRoute('customer', doc, partyName) as never)} />
+                      <Button
+                        label={side === 'customer' ? 'Receive' : 'Pay'}
+                        size="sm"
+                        variant="ghost"
+                        fullWidth={false}
+                        accessibilityLabel={`${side === 'customer' ? 'Receive payment for' : 'Pay'} ${doc.number}`}
+                        onPress={() => router.push(recordPaymentRoute(side, doc, partyName) as never)}
+                      />
                     ) : null}
                   </View>
                 }
