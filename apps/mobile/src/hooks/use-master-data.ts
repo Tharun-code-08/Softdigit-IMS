@@ -62,6 +62,9 @@ export type Invoice = {
   customer?: { id: string; customerCode?: string; customerName: string } | null;
   salesOrder?: { id: string; soNumber?: string } | null;
   payments?: Array<{ id: string; amount: number; paymentDate?: string; method?: string | null; reference?: string | null }>;
+  /** Detail only (mobile 2.4): the lines as saved, and credit notes against the invoice. */
+  items?: Array<{ lineNo: number; productId: string | null; description: string; quantity: number; uom: string; unitPrice: number; gstRate: number; lineValue: number }>;
+  creditNotes?: Array<{ id: string; creditNumber: string; creditDate: string; amount: number; status: string }>;
 };
 
 type CursorMeta = { nextCursor?: string | null; hasMore?: boolean };
@@ -156,6 +159,27 @@ function toInvoice(r: Record<string, unknown>): Invoice {
     salesOrderId: (r.salesOrderId as string) ?? null,
     customer: (r.customer as Invoice['customer']) ?? null,
     salesOrder: (r.salesOrder as Invoice['salesOrder']) ?? null,
+    items: Array.isArray(r.items)
+      ? (r.items as Record<string, unknown>[]).map((i) => ({
+          lineNo: num(i.lineNo),
+          productId: (i.productId as string) ?? null,
+          description: String(i.description ?? ''),
+          quantity: num(i.quantity),
+          uom: String(i.uom ?? ''),
+          unitPrice: num(i.unitPrice),
+          gstRate: num(i.gstRate),
+          lineValue: num(i.lineValue),
+        }))
+      : undefined,
+    creditNotes: Array.isArray(r.creditNotes)
+      ? (r.creditNotes as Record<string, unknown>[]).map((c) => ({
+          id: String(c.id ?? ''),
+          creditNumber: String(c.creditNumber ?? ''),
+          creditDate: String(c.creditDate ?? ''),
+          amount: num(c.amount),
+          status: String(c.status ?? ''),
+        }))
+      : undefined,
     payments: Array.isArray(r.payments)
       ? (r.payments as Record<string, unknown>[]).map((p) => ({
           id: String(p.id ?? ''),

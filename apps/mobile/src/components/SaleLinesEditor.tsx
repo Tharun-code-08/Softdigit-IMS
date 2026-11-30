@@ -17,6 +17,7 @@ export function SaleLinesEditor({
   editable = true,
   newKey,
   title = 'Lines',
+  products = true,
 }: {
   lines: SaleLineDraft[];
   onChange: (lines: SaleLineDraft[]) => void;
@@ -25,6 +26,8 @@ export function SaleLinesEditor({
   /** A fresh key for a line without a product. */
   newKey: () => string;
   title?: string;
+  /** Offer the product search (a credit note starts from its invoice's lines instead). */
+  products?: boolean;
 }) {
   const update = (key: string, patch: Partial<SaleLineDraft>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -72,7 +75,9 @@ export function SaleLinesEditor({
             </View>
           </View>
           {line.productId ? (
-            <Muted>GST as set for this product.</Muted>
+            <Muted>{line.fromInvoice ? `GST ${line.gstRate}% as on the invoice.` : 'GST as set for this product.'}</Muted>
+          ) : line.fromInvoice ? (
+            <Muted>{`GST ${line.gstRate}% as on the invoice.`}</Muted>
           ) : (
             <>
               <Muted>GST rate</Muted>
@@ -88,8 +93,12 @@ export function SaleLinesEditor({
       ))}
       {editable ? (
         <>
-          <Subtitle>Add a product</Subtitle>
-          <ProductPicker shopId={shopId} onPick={(product) => onChange(addProductLine(lines, product))} />
+          {products ? (
+            <>
+              <Subtitle>Add a product</Subtitle>
+              <ProductPicker shopId={shopId} onPick={(product) => onChange(addProductLine(lines, product))} />
+            </>
+          ) : null}
           <Button label="Add a line without a product" variant="secondary" icon="add" onPress={() => onChange([...lines, freeLine(newKey())])} />
         </>
       ) : null}

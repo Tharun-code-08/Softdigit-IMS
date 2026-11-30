@@ -63,7 +63,7 @@ export function ServerTotalsCard({
       <Muted style={styles.note}>
         {[
           'Worked out by the server.',
-          pricesIncludeTax ? 'Prices include GST.' : 'GST is added to the prices.',
+          pricesIncludeTax === undefined ? null : pricesIncludeTax ? 'Prices include GST.' : 'GST is added to the prices.',
           placeOfSupply ? `Place of supply: state ${placeOfSupply}.` : null,
           stale ? 'Updating…' : null,
         ]

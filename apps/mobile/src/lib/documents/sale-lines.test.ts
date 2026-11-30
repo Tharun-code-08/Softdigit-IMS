@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addProductLine, freeLine, saleItems, type SaleLineDraft } from './sale-lines';
+import { addProductLine, freeLine, lineFromInvoice, saleItems, type SaleLineDraft } from './sale-lines';
 import { newDocumentKey, saveOutcome } from './save-outcome';
 
 const product = { id: 'p1', productCode: 'SKU-1', description: 'Widget', uom: 'PCS' };
@@ -33,6 +33,16 @@ describe('sale lines', () => {
     expect(saleItems([{ ...lines[0], quantity: '1.2345' }]).problem).toMatch(/at most 3 decimals/);
     expect(saleItems([{ ...lines[0], unitPrice: '12a' }]).problem).toMatch(/price as a number/);
     expect(saleItems([{ ...lines[0], discount: '-5' }]).problem).toMatch(/discount as a number/);
+  });
+});
+
+describe('credit note lines from an invoice', () => {
+  it('credits at the invoice line’s quantity, price and GST rate', () => {
+    const product = lineFromInvoice({ lineNo: 1, productId: 'p1', description: 'Widget', quantity: '2.000', uom: 'PCS', unitPrice: '150.00', gstRate: '12.00' });
+    expect(product).toMatchObject({ key: 'inv-1', fromInvoice: true, label: 'Widget' });
+    expect(saleItems([product]).items).toEqual([{ productId: 'p1', uom: 'PCS', quantity: 2, unitPrice: 150, gstRate: 12 }]);
+    const service = lineFromInvoice({ lineNo: 2, productId: null, description: 'Installation', quantity: 1, uom: 'NOS', unitPrice: 500, gstRate: 18 });
+    expect(saleItems([service]).items).toEqual([{ description: 'Installation', quantity: 1, unitPrice: 500, gstRate: 18 }]);
   });
 });
 
