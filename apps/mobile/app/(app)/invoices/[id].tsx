@@ -9,6 +9,7 @@ import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/compone
 import { invoiceBalance, useInvoice } from '@/hooks/use-master-data';
 import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-payment';
 import { isPayable } from '@/lib/payment-form';
+import { InvoiceChase } from '@/components/InvoiceChase';
 import { formatDate, formatMoney } from '@/lib/format';
 
 export default function InvoiceDetailScreen() {
@@ -79,6 +80,7 @@ export default function InvoiceDetailScreen() {
                 onPress={() => router.push(recordPaymentRoute('customer', { id: invoice.id, number: invoice.invoiceNumber, open: invoiceBalance(invoice).toFixed(2) }, invoice.customer?.customerName) as never)}
               />
             ) : null}
+            <InvoiceChase invoice={invoice} balance={invoiceBalance(invoice)} />
 
             <Subtitle>Payments</Subtitle>
             {invoice.payments && invoice.payments.length > 0 ? (
