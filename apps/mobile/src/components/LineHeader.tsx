@@ -10,7 +10,8 @@ export function LineHeader({
 }: {
   title: string;
   detail?: string | null;
-  onRemove: () => void;
+  /** Left out: no remove button (the line cannot be changed now). */
+  onRemove?: () => void;
 }) {
   return (
     <View style={styles.row}>
@@ -18,15 +19,17 @@ export function LineHeader({
         <Text style={styles.title}>{title}</Text>
         {detail ? <Text style={styles.detail}>{detail}</Text> : null}
       </View>
-      <Pressable
-        onPress={onRemove}
-        hitSlop={8}
-        style={({ pressed }) => [styles.remove, pressed && styles.removePressed]}
-        accessibilityRole="button"
-        accessibilityLabel={`Remove ${title}`}
-      >
-        <Ionicons name="trash-outline" size={20} color={colors.danger} />
-      </Pressable>
+      {onRemove ? (
+        <Pressable
+          onPress={onRemove}
+          hitSlop={8}
+          style={({ pressed }) => [styles.remove, pressed && styles.removePressed]}
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${title}`}
+        >
+          <Ionicons name="trash-outline" size={20} color={colors.danger} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

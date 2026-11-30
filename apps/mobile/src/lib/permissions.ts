@@ -5,3 +5,8 @@ export function hasPermission(user: AuthUser | null | undefined, permission: str
   if (user.role === 'ADMIN' || user.role === 'OWNER') return true;
   return user.permissions.includes(permission);
 }
+
+/** Whether the person may make invoices, credit notes and supplier bills (the server's shop:write or billing:write). */
+export function canMakeBills(user: AuthUser | null | undefined) {
+  return hasPermission(user, 'shop:write') || hasPermission(user, 'billing:write');
+}

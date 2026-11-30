@@ -1,0 +1,48 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { unwrapData } from '@/lib/envelope';
+import { useIsOnline } from '@/lib/network';
+import { useDebounce } from '@/hooks/use-debounce';
+
+/** One line as a preview or a saved document returns it (money as the server's decimal strings). */
+export type ServerLine = {
+  lineNo: number;
+  description: string;
+  quantity: string | number;
+  uom?: string;
+  unitPrice?: string | number;
+  discountAmount?: string | number;
+  gstRate?: string | number;
+  taxableValue: string | number;
+  cgstAmount: string | number;
+  sgstAmount: string | number;
+  igstAmount: string | number;
+  cessAmount: string | number;
+  lineValue: string | number;
+};
+
+export type ServerTotals = {
+  totalValue: string | number;
+  taxableValue: string | number;
+  totalCgst: string | number;
+  totalSgst: string | number;
+  totalIgst: string | number;
+  totalCess: string | number;
+};
+
+/**
+ * The server's working-out of a document before it is saved (mobile 2.4): asked again a moment after the form
+ * stops changing, while online. `payload` null means the form is not complete enough to ask.
+ */
+export function useDocumentPreview<T>(path: string, payload: object | null) {
+  const online = useIsOnline();
+  const body = useDebounce(payload ? JSON.stringify(payload) : null, 600);
+  return useQuery({
+    queryKey: ['document-preview', path, body],
+    queryFn: async () => unwrapData<T>((await api.post(path, JSON.parse(body as string))).data),
+    enabled: online && body !== null,
+    placeholderData: keepPreviousData,
+    retry: false,
+    staleTime: 30_000,
+  });
+}
