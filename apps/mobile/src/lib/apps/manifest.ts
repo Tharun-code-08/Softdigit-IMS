@@ -118,6 +118,15 @@ export const PHONE_APPS: PhoneApp[] = [
         title: 'Money out',
         links: [{ id: 'acc-suppliers', webId: 'acc-suppliers', label: 'Suppliers', icon: 'business-outline', route: r('/suppliers'), module: 'suppliers', permission: 'supplier:read', feature: 'mobileSuppliers' }],
       },
+      {
+        id: 'acc-reports',
+        title: 'Reports',
+        links: [
+          { id: 'aging', webId: 'aging', label: 'Ageing', description: 'Who owes what, by how late', icon: 'time-outline', route: r('/finance-reports/aging'), module: 'accounting', permission: 'accounting:report' },
+          { id: 'profit-and-loss', webId: 'profit-and-loss', label: 'Profit and loss', description: 'Income, expenses and profit for a period', icon: 'trending-up-outline', route: r('/finance-reports/profit-and-loss'), module: 'accounting', permission: 'accounting:report' },
+          { id: 'balance-sheet', webId: 'balance-sheet', label: 'Balance sheet', description: 'Assets, liabilities and equity', icon: 'scale-outline', route: r('/finance-reports/balance-sheet'), module: 'accounting', permission: 'accounting:report' },
+        ],
+      },
       WORKSPACE,
     ],
   },
