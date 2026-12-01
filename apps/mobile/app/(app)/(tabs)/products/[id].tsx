@@ -113,7 +113,7 @@ export default function ProductDetailScreen() {
               </Card>
               {product.plants && product.plants.length > 0 ? (
                 <Card>
-                  <Subtitle>Plant thresholds</Subtitle>
+                  <Subtitle>Low-stock levels by shop</Subtitle>
                   {product.plants.map((p, i) => (
                     <Muted key={i}>
                       {shopNames.get(p.shopId) ?? `Shop ${p.shopId.slice(0, 8)}…`} · min {p.minStockLevel}

@@ -14,6 +14,7 @@ export default function ProductsLayout() {
       {/* The list draws the shared AppBar. */}
       <Stack.Screen name="index" options={{ headerShown: false, title: 'Products' }} />
       <Stack.Screen name="[id]" options={{ title: 'Product' }} />
+      <Stack.Screen name="new" options={{ title: 'New product' }} />
     </Stack>
   );
 }

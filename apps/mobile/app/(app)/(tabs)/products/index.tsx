@@ -17,6 +17,7 @@ import { ProductImage } from '@/components/ProductImage';
 import { showToast } from '@/components/Toast';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
+import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { Badge, EmptyState, IconButton, Screen, type Tone } from '@/components/ui';
 import { colors, radius, spacing, typography } from '@/theme';
@@ -31,6 +32,7 @@ const STATUS: Record<'in' | 'low' | 'out', { label: string; tone: Tone }> = {
 
 export default function ProductsScreen() {
   const user = useAuthStore((s) => s.user);
+  const canAdd = hasPermission(user, 'product:write');
   const shopId = defaultShopId(user);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
@@ -99,7 +101,11 @@ export default function ProductsScreen() {
   return (
     <PermissionGate permission="product:read">
       <Screen style={styles.screen}>
-        <AppBar title="Products" subtitle={total != null ? `${total} product${total === 1 ? '' : 's'}` : ' '} />
+        <AppBar
+          title="Products"
+          subtitle={total != null ? `${total} product${total === 1 ? '' : 's'}` : ' '}
+          actions={canAdd ? <IconButton icon="add" accessibilityLabel="New product" onPress={() => router.push('/products/new' as Href)} /> : null}
+        />
         <FlatList
           style={styles.list}
           contentContainerStyle={styles.listContent}
@@ -126,7 +132,7 @@ export default function ProductsScreen() {
             ) : query.isError ? (
               <ErrorState message={getApiErrorMessage(query.error, 'Could not load products.')} onRetry={() => query.refetch()} />
             ) : (
-              <EmptyState icon="cube-outline" title="No products found" message={search || category || stock ? 'Try another search or filter.' : 'Add products on the website (Inventory › Products); they appear here at once.'} />
+              <EmptyState icon="cube-outline" title="No products found" message={search || category || stock ? 'Try another search or filter.' : canAdd ? 'Add your first product with the + button.' : 'Products added by your team appear here.'} />
             )
           }
           renderItem={({ item, index }) => <ProductRow product={item} shopId={shopId} first={index === 0} />}
