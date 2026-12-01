@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -105,3 +105,6 @@ export class CompletePosSaleDto {
   @IsString()
   idempotencyKey?: string;
 }
+
+/** A sale to work out before taking payment (mobile 3.1, A15): the sale without its payments. */
+export class PreviewPosSaleDto extends OmitType(CompletePosSaleDto, ['payments', 'idempotencyKey'] as const) {}

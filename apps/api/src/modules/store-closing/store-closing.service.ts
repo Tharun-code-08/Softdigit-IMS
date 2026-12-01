@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { PosShiftStatus, StoreClosingStatus } from '@prisma/client';
+import { PosShiftStatus, Prisma, StoreClosingStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
+import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -21,9 +22,10 @@ export class StoreClosingService {
   ) {}
 
   async create(user: RequestUser, dto: CreateClosingDto) {
-    const shopId = user.shopId;
+    // The shop given (mobile 3.1: owners and admins work across shops), else the person's own.
+    const shopId = dto.shopId ?? user.shopId;
     if (!shopId || !user.companyId) throw new BadRequestException('A company-linked shop is required');
-    assertShopScope(user, shopId);
+    await verifyShopInTenant(this.prisma, user, shopId);
     const closingDate = day(dto.closingDate);
     const existing = await this.prisma.storeClosingSession.findUnique({ where: { shopId_closingDate: { shopId, closingDate } } });
     if (existing) return existing;
@@ -44,7 +46,22 @@ export class StoreClosingService {
           orderBy: { openedAt: 'asc' },
         })
       : [];
-    return sessions.map((session) => ({ ...session, shifts: shifts.filter((shift) => shift.businessDate.getTime() === session.closingDate.getTime()) }));
+    // A day not yet submitted shows what the drawer should hold so far (mobile 3.1): worked out as submit does.
+    const live = await Promise.all(
+      sessions.map((session) => (session.status === StoreClosingStatus.DRAFT || session.status === StoreClosingStatus.REJECTED ? this.expectedFor(session) : null)),
+    );
+    return sessions.map((session, index) => ({ ...session, ...(live[index] ?? {}), shifts: shifts.filter((shift) => shift.businessDate.getTime() === session.closingDate.getTime()) }));
+  }
+
+  /** The day's takings by method, its cash sales and the cash the drawer should hold (opening cash, cash in and out). */
+  private async expectedFor(session: { companyId: string; shopId: string; closingDate: Date; openingCash: Prisma.Decimal; cashRefunds: Prisma.Decimal; cashExpenses: Prisma.Decimal; cashDeposits: Prisma.Decimal; cashWithdrawals: Prisma.Decimal }) {
+    const from = session.closingDate; const to = nextDay(from);
+    // Money taken that day: receipts, and payment entries received at this shop. Cash is CASH and, once the books
+    // are active, the cash-type modes of payment (B4c).
+    const takings = await shopTakings(this.prisma, session.companyId, session.shopId, from, to);
+    const cashSales = takings.cash;
+    const expectedCash = roundMoney(asMoney(session.openingCash).add(cashSales).sub(session.cashRefunds).sub(session.cashExpenses).add(session.cashDeposits).sub(session.cashWithdrawals));
+    return { paymentTotals: takings.byMethod, cashSales, expectedCash };
   }
 
   async submit(user: RequestUser, id: string, dto: SubmitClosingDto) {
@@ -53,13 +70,7 @@ export class StoreClosingService {
     // B4b: the day is counted once its till shifts are closed (an older shift left open counts too).
     const openShifts = await this.prisma.posShift.findMany({ where: { shopId: session.shopId, status: PosShiftStatus.OPEN, businessDate: { lte: session.closingDate } }, select: { posProfile: { select: { name: true } } } });
     if (openShifts.length) throw new BadRequestException(`Close the open till shifts first: ${openShifts.map((shift) => shift.posProfile?.name ?? 'the shop till').join(', ')}`);
-    const from = session.closingDate; const to = nextDay(from);
-    // Money taken that day: receipts, and payment entries received at this shop. Cash is CASH and, once the books
-    // are active, the cash-type modes of payment (B4c).
-    const takings = await shopTakings(this.prisma, session.companyId, session.shopId, from, to);
-    const totals = takings.byMethod;
-    const cashSales = takings.cash;
-    const expectedCash = roundMoney(asMoney(session.openingCash).add(cashSales).sub(session.cashRefunds).sub(session.cashExpenses).add(session.cashDeposits).sub(session.cashWithdrawals));
+    const { paymentTotals: totals, cashSales, expectedCash } = await this.expectedFor(session);
     const actualCash = roundMoney(asMoney(dto.actualCash)); const variance = roundMoney(actualCash.sub(expectedCash));
     if (!variance.eq(0) && !dto.varianceReason?.trim()) throw new BadRequestException('A discrepancy reason is required when cash variance exists');
     return this.prisma.$transaction(async (tx) => tx.storeClosingSession.update({ where: { id }, data: { status: StoreClosingStatus.PENDING_APPROVAL, submittedById: user.id, paymentTotals: totals, cashSales, expectedCash, actualCash, variance, varianceReason: dto.varianceReason?.trim() || null } }));

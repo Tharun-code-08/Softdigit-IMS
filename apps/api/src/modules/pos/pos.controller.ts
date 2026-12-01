@@ -5,7 +5,7 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import type { RequestUser } from '../../common/types/request-user';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
-import { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
+import { CompletePosSaleDto, PreviewPosSaleDto } from './dto/complete-pos-sale.dto';
 import { PosService } from './pos.service';
 
 @ApiTags('pos')
@@ -16,6 +16,13 @@ import { PosService } from './pos.service';
 @Controller('pos')
 export class PosController {
   constructor(private readonly pos: PosService) {}
+
+  @Post('sales/preview')
+  @RequirePermission('shop:write')
+  @ApiOperation({ summary: 'Work out a sale without saving it: lines at the till’s prices with GST, the total to collect, stock shortfalls' })
+  previewSale(@CurrentUser() user: RequestUser, @Body() dto: PreviewPosSaleDto) {
+    return this.pos.previewSale(user, dto);
+  }
 
   @Post('sales')
   @RequirePermission('shop:write')

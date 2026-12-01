@@ -32,6 +32,12 @@ import { invoiceLines, receiptLines } from '../accounting/posting/sales-lines';
 import { SubscriptionService } from '../billing/subscription.service';
 import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
 
+/** What a sale is made of, without its payments (a preview needs no payments). */
+type PosSaleInput = Omit<CompletePosSaleDto, 'payments' | 'idempotencyKey'>;
+
+/** The walk-in customer a preview assumes before the shop's first sale makes it (no GSTIN: sold over the counter). */
+const WALK_IN_STAND_IN = (shopId: string) => ({ id: 'walk-in', shopId, customerName: 'Walk-in customer', isActive: true, taxId: null, state: null, salesPersonId: null });
+
 @Injectable()
 export class PosService {
   constructor(
@@ -52,23 +58,75 @@ export class PosService {
     @Optional() private readonly outbox?: OutboxService,
   ) {}
 
-  async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
+  /**
+   * A sale as it would be completed, without saving it (mobile 3.1, A15): the lines at the till's prices with GST,
+   * the total the payments must come to, and any product short of stock. Worked out by the same code as the sale.
+   */
+  async previewSale(user: RequestUser, dto: PosSaleInput) {
+    const prepared = await this.prepareSale(user, dto);
+    return this.prisma.$transaction(async (tx) => {
+      const shift = await this.shifts.openShiftFor(tx, prepared.shopId, prepared.profile?.id);
+      const priced = await this.priceSale(tx, user, dto, prepared, { preview: true });
+      // B3.7b: with the serials module on, a serialised product is sold with its serial numbers.
+      const serialsOn = Boolean(this.serials && priced.shop.companyId && (await this.serials.enabled(priced.shop.companyId, prepared.shopId)));
+      const shortfalls = [] as { productId: string; productCode: string; needed: string; available: string }[];
+      for (const [productId, need] of this.demandOf(priced.lines)) {
+        const balance = await this.stock.resolveBalance(tx, prepared.shopId, productId);
+        if (balance.lt(need.qty)) shortfalls.push({ productId, productCode: need.productCode, needed: need.qty.toString(), available: balance.toString() });
+      }
+      return {
+        shopId: prepared.shopId,
+        posProfileId: prepared.profile?.id ?? null,
+        /** The till needs an open shift and has none: the sale would be refused. */
+        shiftRequired: Boolean(prepared.profile?.requiresShift && !shift),
+        customer: { id: priced.customer.id, customerName: priced.customer.customerName },
+        currency: priced.currency,
+        pricesIncludeTax: priced.pricesIncludeTax,
+        supplyType: priced.supplyType,
+        placeOfSupply: priced.placeOfSupply,
+        lines: priced.lines.map((line, index) => ({
+          lineNo: index + 1,
+          productId: line.product.id,
+          productCode: line.product.productCode,
+          description: line.product.description,
+          uom: line.product.uom,
+          quantity: line.computed.quantity,
+          unitPrice: line.computed.unitPrice,
+          discountAmount: line.computed.discountAmount,
+          gstRate: line.computed.taxRate,
+          taxableValue: line.computed.taxable,
+          cgstAmount: line.computed.cgstAmount,
+          sgstAmount: line.computed.sgstAmount,
+          igstAmount: line.computed.igstAmount,
+          cessAmount: line.computed.cessAmount,
+          lineValue: line.computed.lineValue,
+          /** Sold only with its serial numbers. */
+          needsSerials: serialsOn && line.product.isSerialised,
+        })),
+        totals: {
+          totalValue: priced.total,
+          taxableValue: roundMoney(priced.total.sub(priced.totalTax)),
+          totalCgst: priced.totalCgst,
+          totalSgst: priced.totalSgst,
+          totalIgst: priced.totalIgst,
+          totalCess: priced.totalCess,
+          discountAmount: priced.totalDiscount,
+        },
+        /** Products the shop has fewer of than the sale needs: the sale would be refused. */
+        shortfalls,
+      };
+    });
+  }
+
+  /** The shop, till and lines of a sale before its transaction (shared by preview and completeSale). */
+  private async prepareSale(user: RequestUser, dto: PosSaleInput) {
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId) throw new BadRequestException('shopId is required');
     assertShopScope(user, shopId);
     await this.subscriptions.assertFeatureForShop(shopId, 'invoices');
-
-    const idemScope = user.companyId ? `company:${user.companyId}` : `shop:${shopId}`;
-    const idemKey = dto.idempotencyKey?.trim() ? `pos:sale:${dto.idempotencyKey.trim()}` : undefined;
     // B4a: the till's profile: its payment methods, default customer and price list.
     const profile = await this.profiles.forSale(user, dto.posProfileId, shopId);
-    if (profile?.paymentMethods.length) {
-      const allowed = new Set(profile.paymentMethods.map((m) => m.trim().toUpperCase()));
-      const refused = dto.payments.find((p) => !allowed.has(p.method.trim().toUpperCase()));
-      if (refused) throw new BadRequestException(`This till takes ${profile.paymentMethods.join(', ')}, not ${refused.method}`);
-    }
     const customerId = dto.customerId ?? profile?.defaultCustomerId ?? undefined;
-
     // B3.1c-3: a line sold in another unit of its product (a box) works in the stock unit (12 pieces).
     const units = await toStockLines(this.prisma, requireCompanyId(user), dto.lines.map((line) => ({ productId: line.productId, quantity: line.quantity, uom: line.uom, isFree: line.isFree })));
     // B2.1c: with the pricing module on, a sale charges the suggested price (POS never takes a price from the till).
@@ -78,6 +136,102 @@ export class PosService {
       { shopId, customerId: customerId ?? null, date: null, priceListId: profile?.priceListId ?? null },
       units.items,
     );
+    return { shopId, profile, customerId, units, pricing };
+  }
+
+  /** What each product on the sale needs from stock, summing lines that repeat a product. */
+  private demandOf(lines: { product: { id: string; productCode: string }; computed: { quantity: Prisma.Decimal } }[]) {
+    const demand = new Map<string, { productCode: string; qty: Prisma.Decimal }>();
+    for (const line of lines) {
+      const prior = demand.get(line.product.id);
+      demand.set(line.product.id, { productCode: line.product.productCode, qty: (prior?.qty ?? new Prisma.Decimal(0)).add(line.computed.quantity) });
+    }
+    return demand;
+  }
+
+  /**
+   * A sale's customer, lines at the till's prices with GST and totals (shared by preview and completeSale). A preview
+   * writes nothing.
+   */
+  private async priceSale(
+    tx: Prisma.TransactionClient,
+    user: RequestUser,
+    dto: PosSaleInput,
+    prepared: Awaited<ReturnType<PosService['prepareSale']>>,
+    opts: { preview: boolean },
+  ) {
+    const { shopId, customerId, units, pricing } = prepared;
+    const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { id: true, companyId: true, taxId: true, costingMethod: true, gstRegistration: { select: { stateCode: true } } } });
+    if (!shop) throw new NotFoundException('Shop not found');
+    // The sale, its invoice and receipts are in the tenant's base currency.
+    const currency = await baseCurrencyFor(tx, shop.companyId);
+    // A sale for no one is the shop's walk-in customer: made on the first sale, only looked up by a preview.
+    const customer = customerId
+      ? await tx.customer.findUnique({ where: { id: customerId } })
+      : opts.preview
+        ? ((await tx.customer.findUnique({ where: { shopId_customerCode: { shopId, customerCode: 'WALK-IN' } } })) ?? WALK_IN_STAND_IN(shopId))
+        : await tx.customer.upsert({
+            where: { shopId_customerCode: { shopId, customerCode: 'WALK-IN' } },
+            update: { isActive: true },
+            create: { shopId, customerCode: 'WALK-IN', customerName: 'Walk-in customer', isActive: true, createdById: user.id },
+          });
+    if (!customer || customer.shopId !== shopId || !customer.isActive) throw new BadRequestException('Customer must belong to the selected shop');
+
+    const productIds = [...new Set(dto.lines.map((line) => line.productId))];
+    const products = await tx.product.findMany({ where: { id: { in: productIds }, isActive: true }, select: { id: true, productCode: true, description: true, uom: true, sellingPrice: true, gstRate: true, hsnCode: true, companyId: true, isSerialised: true } });
+    const productMap = new Map(products.map((product) => [product.id, product]));
+    if (products.length !== productIds.length) throw new BadRequestException('One or more products are unavailable');
+    if (products.some((product) => product.companyId && product.companyId !== shop.companyId)) throw new BadRequestException('Product belongs to a different organisation');
+
+    // Sold over the counter: supplied at the shop, unless the buyer is registered elsewhere (their GSTIN state).
+    const shopState = shopGstStateCode(shop);
+    const placeOfSupply = placeOfSupplyFor({ customer, shopState, overTheCounter: true });
+    const supplyType = supplyTypeFor(shopState, placeOfSupply);
+    // Each product's GST: its HSN code's rate and cess (GST setup), else its own rate.
+    const hsnRates = await loadHsnRates(tx, shop.companyId);
+    // MRP pricing (the company's basis): the till total is the shelf price × quantity.
+    const pricesIncludeTax = await companyPricesIncludeTax(tx, shop.companyId);
+    const lines = dto.lines.map((input, index) => {
+      const product = productMap.get(input.productId)!;
+      const at = `Line ${index + 1} (${product.productCode})`;
+      const { unitPrice: priced, ...columns } = pricing[index] ?? { unitPrice: null, ...NO_PRICING };
+      const tax = itemTaxFor(hsnRates, { hsnCode: product.hsnCode, productRate: product.gstRate });
+      const gst = forLine(at, () => productGstRateToLinePercents(Number(tax.gstRate), supplyType));
+      const computed = forLine(at, () =>
+        computeSalesOrderLineTotals({
+          quantity: units.items[index].quantity,
+          unitPrice: priced ?? Number(product.sellingPrice),
+          discountAmount: input.discountAmount ?? 0,
+          cgstRate: gst.cgstPercent,
+          sgstRate: gst.sgstPercent,
+          igstRate: gst.igstPercent,
+          cessRate: Number(tax.cessRate),
+          cessPerUnit: Number(tax.cessPerUnit),
+          pricesIncludeTax,
+        }, supplyType),
+      );
+      return { product, input, computed, columns, entry: units.entries[index] };
+    });
+    const total = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.lineValue), new Prisma.Decimal(0)));
+    const totalDiscount = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.discountAmount), new Prisma.Decimal(0)));
+    const totalTax = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.taxAmount), new Prisma.Decimal(0)));
+    const totalCgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.cgstAmount), new Prisma.Decimal(0)));
+    const totalSgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.sgstAmount), new Prisma.Decimal(0)));
+    const totalIgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.igstAmount), new Prisma.Decimal(0)));
+    const totalCess = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.cessAmount), new Prisma.Decimal(0)));
+    return { shop, currency, customer, lines, total, totalDiscount, totalTax, totalCgst, totalSgst, totalIgst, totalCess, placeOfSupply, supplyType, pricesIncludeTax };
+  }
+
+  async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
+    const prepared = await this.prepareSale(user, dto);
+    const { shopId, profile } = prepared;
+    const idemScope = user.companyId ? `company:${user.companyId}` : `shop:${shopId}`;
+    const idemKey = dto.idempotencyKey?.trim() ? `pos:sale:${dto.idempotencyKey.trim()}` : undefined;
+    if (profile?.paymentMethods.length) {
+      const allowed = new Set(profile.paymentMethods.map((m) => m.trim().toUpperCase()));
+      const refused = dto.payments.find((p) => !allowed.has(p.method.trim().toUpperCase()));
+      if (refused) throw new BadRequestException(`This till takes ${profile.paymentMethods.join(', ')}, not ${refused.method}`);
+    }
 
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
       const cached = await getIdempotentResult<{ invoiceId: string }>(tx, idemKey, idemScope);
@@ -92,71 +246,12 @@ export class PosService {
       const shift = await this.shifts.openShiftFor(tx, shopId, profile?.id);
       if (profile?.requiresShift && !shift) throw new BadRequestException(`Open a shift on the till “${profile.name}” before selling`);
 
-      const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { id: true, companyId: true, taxId: true, costingMethod: true, gstRegistration: { select: { stateCode: true } } } });
-      if (!shop) throw new NotFoundException('Shop not found');
-      // The sale, its invoice and receipts are in the tenant's base currency.
-      const currency = await baseCurrencyFor(tx, shop.companyId);
-      const customer = customerId
-        ? await tx.customer.findUnique({ where: { id: customerId } })
-        : await tx.customer.upsert({
-            where: { shopId_customerCode: { shopId, customerCode: 'WALK-IN' } },
-            update: { isActive: true },
-            create: { shopId, customerCode: 'WALK-IN', customerName: 'Walk-in customer', isActive: true, createdById: user.id },
-          });
-      if (!customer || customer.shopId !== shopId || !customer.isActive) throw new BadRequestException('Customer must belong to the selected shop');
-
-      const productIds = [...new Set(dto.lines.map((line) => line.productId))];
-      const products = await tx.product.findMany({ where: { id: { in: productIds }, isActive: true }, select: { id: true, productCode: true, description: true, uom: true, sellingPrice: true, gstRate: true, hsnCode: true, companyId: true } });
-      const productMap = new Map(products.map((product) => [product.id, product]));
-      if (products.length !== productIds.length) throw new BadRequestException('One or more products are unavailable');
-      if (products.some((product) => product.companyId && product.companyId !== shop.companyId)) throw new BadRequestException('Product belongs to a different organisation');
-
-      // Sold over the counter: supplied at the shop, unless the buyer is registered elsewhere (their GSTIN state).
-      const shopState = shopGstStateCode(shop);
-      const placeOfSupply = placeOfSupplyFor({ customer, shopState, overTheCounter: true });
-      const supplyType = supplyTypeFor(shopState, placeOfSupply);
-      // Each product's GST: its HSN code's rate and cess (GST setup), else its own rate.
-      const hsnRates = await loadHsnRates(tx, shop.companyId);
-      // MRP pricing (the company's basis): the till total is the shelf price × quantity.
-      const pricesIncludeTax = await companyPricesIncludeTax(tx, shop.companyId);
-      const lines = dto.lines.map((input, index) => {
-        const product = productMap.get(input.productId)!;
-        const at = `Line ${index + 1} (${product.productCode})`;
-        const { unitPrice: priced, ...columns } = pricing[index] ?? { unitPrice: null, ...NO_PRICING };
-        const tax = itemTaxFor(hsnRates, { hsnCode: product.hsnCode, productRate: product.gstRate });
-        const gst = forLine(at, () => productGstRateToLinePercents(Number(tax.gstRate), supplyType));
-        const computed = forLine(at, () =>
-          computeSalesOrderLineTotals({
-            quantity: units.items[index].quantity,
-            unitPrice: priced ?? Number(product.sellingPrice),
-            discountAmount: input.discountAmount ?? 0,
-            cgstRate: gst.cgstPercent,
-            sgstRate: gst.sgstPercent,
-            igstRate: gst.igstPercent,
-            cessRate: Number(tax.cessRate),
-            cessPerUnit: Number(tax.cessPerUnit),
-            pricesIncludeTax,
-          }, supplyType),
-        );
-        return { product, input, computed, columns, entry: units.entries[index] };
-      });
-      const total = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.lineValue), new Prisma.Decimal(0)));
-      const totalDiscount = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.discountAmount), new Prisma.Decimal(0)));
-      const totalTax = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.taxAmount), new Prisma.Decimal(0)));
-      const totalCgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.cgstAmount), new Prisma.Decimal(0)));
-      const totalSgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.sgstAmount), new Prisma.Decimal(0)));
-      const totalIgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.igstAmount), new Prisma.Decimal(0)));
-      const totalCess = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.cessAmount), new Prisma.Decimal(0)));
+      const { shop, currency, customer, lines, total, totalDiscount, totalTax, totalCgst, totalSgst, totalIgst, totalCess, placeOfSupply, supplyType, pricesIncludeTax } = await this.priceSale(tx, user, dto, prepared, { preview: false });
       const paid = roundMoney(dto.payments.reduce((sum, payment) => sum.add(asMoney(payment.amount)), new Prisma.Decimal(0)));
       if (!paid.eq(total)) throw new BadRequestException(`Payment total must equal invoice total (${total.toString()})`);
 
       // Check stock per product, summing lines that repeat a product.
-      const demand = new Map<string, { productCode: string; qty: Prisma.Decimal }>();
-      for (const line of lines) {
-        const prior = demand.get(line.product.id);
-        demand.set(line.product.id, { productCode: line.product.productCode, qty: (prior?.qty ?? new Prisma.Decimal(0)).add(line.computed.quantity) });
-      }
-      for (const [productId, need] of demand) {
+      for (const [productId, need] of this.demandOf(lines)) {
         const balance = await this.stock.resolveBalance(tx, shopId, productId);
         if (balance.lt(need.qty)) throw new BadRequestException(`Insufficient stock for ${need.productCode}`);
       }
