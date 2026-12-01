@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type ElementType } from 'react';
 import { CompaniesListView } from './CompaniesPage';
 import { PlantsListView } from './PlantsPage';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -1642,27 +1642,63 @@ export function SettingsPage() {
     return 'profile';
   }, [backupEnabled, canIntegrate, isAdmin, searchParams, user?.permissions]);
 
+  const canOrganisation = isAdmin || Boolean(user?.permissions?.includes('company:read'));
+  const canLocations = isAdmin || Boolean(user?.permissions?.includes('shop:read'));
+  // The menu on the left, grouped like Zoho's settings. Groups with nothing the user may open are left out.
+  const groups: Array<{ title: string; items: Array<{ value: string; label: string; icon: ElementType; show: boolean }> }> = [
+    {
+      title: 'Your account',
+      items: [
+        { value: 'profile', label: 'Profile', icon: UserIcon, show: true },
+        { value: 'shop', label: 'My Location', icon: Store, show: true },
+        { value: 'cookies', label: 'Cookie Preferences', icon: Cookie, show: true },
+      ],
+    },
+    {
+      title: 'Organisation',
+      items: [
+        { value: 'organisation', label: 'Organisation', icon: Building2, show: canOrganisation },
+        { value: 'locations', label: 'Locations', icon: MapPin, show: canLocations },
+        { value: 'branding', label: 'Branding', icon: Paintbrush, show: isAdmin },
+        { value: 'categories', label: 'Categories', icon: ClipboardList, show: isAdmin },
+      ],
+    },
+    {
+      title: 'Users & access',
+      items: [
+        { value: 'users', label: 'Users', icon: UsersIcon, show: isAdmin },
+        { value: 'roles', label: 'Roles & Permissions', icon: Shield, show: isAdmin },
+      ],
+    },
+    {
+      title: 'Workspace',
+      items: [
+        { value: 'customization', label: 'Customization', icon: SlidersHorizontal, show: isAdmin },
+        { value: 'integrations', label: 'Integrations', icon: Link2, show: canIntegrate },
+        { value: 'whatsapp', label: 'WhatsApp AI', icon: MessageCircle, show: true },
+        { value: 'backups', label: 'Backups', icon: DatabaseBackup, show: isAdmin && backupEnabled },
+      ],
+    },
+  ];
+  const moreLinks = isAdmin
+    ? [
+        { to: '/settings/usage', label: 'Usage and quotas' },
+        { to: '/settings/dashboard-builder', label: 'Dashboard builder' },
+        { to: '/settings/document-templates', label: 'Document templates' },
+      ]
+    : [];
+
   return (
     <AppLayout active="Settings">
-      <div className="space-y-5">
-        <Card>
-          <CardContent className="pt-6">
-            <PageHeader
-              title="Settings"
-              description="Your profile, organisation, locations and workspace preferences."
-            />
-            {isAdmin && (
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                <Link className="inline-flex min-h-6 items-center underline underline-offset-4" to="/settings/usage">Organisation usage and quotas</Link>
-                <Link className="inline-flex min-h-6 items-center underline underline-offset-4" to="/settings/dashboard-builder">Dashboard builder</Link>
-                <Link className="inline-flex min-h-6 items-center underline underline-offset-4" to="/settings/document-templates">Document templates</Link>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+      <div className="space-y-4">
+        <PageHeader
+          title="Settings"
+          description="Your profile, organisation, locations and workspace preferences."
+        />
 
         <Tabs
           value={activeTab}
+          orientation="vertical"
           onValueChange={(tab) => {
             const next = new URLSearchParams(searchParams);
             next.set('tab', tab);
@@ -1671,97 +1707,76 @@ export function SettingsPage() {
             }
             setSearchParams(next, { replace: true });
           }}
-          className="space-y-4"
+          className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[230px_minmax(0,1fr)]"
         >
-          <TabsList className="h-auto w-full justify-start gap-1.5 flex-wrap rounded-2xl border border-border bg-card p-2">
-            {(isAdmin || user?.permissions?.includes('company:read')) && <TabsTrigger value="organisation" className="gap-1.5"><Building2 className="h-3.5 w-3.5" />Organisation</TabsTrigger>}
-            {(isAdmin || user?.permissions?.includes('shop:read')) && <TabsTrigger value="locations" className="gap-1.5"><MapPin className="h-3.5 w-3.5" />Locations</TabsTrigger>}
-            <TabsTrigger value="profile" className="gap-1.5">
-              <UserIcon className="h-3.5 w-3.5" />
-              Profile
-            </TabsTrigger>
-            <TabsTrigger value="shop" className="gap-1.5">
-              <Store className="h-3.5 w-3.5" />
-              My Location
-            </TabsTrigger>
-            <TabsTrigger value="cookies" className="gap-1.5">
-              <Cookie className="h-3.5 w-3.5" />
-              Cookie Preferences
-            </TabsTrigger>
-            {isAdmin && backupEnabled && (
-              <TabsTrigger value="backups" className="gap-1.5">
-                <DatabaseBackup className="h-3.5 w-3.5" />
-                Backups
-              </TabsTrigger>
+          <nav aria-label="Settings sections" className="min-w-0 rounded-xl border border-border bg-card p-2 lg:sticky lg:top-20">
+            <TabsList className="flex h-auto w-full flex-row flex-nowrap items-stretch gap-1 overflow-x-auto rounded-none bg-transparent p-0 lg:flex-col lg:overflow-visible" data-testid="settings-menu">
+              {groups.map((group) => {
+                const items = group.items.filter((item) => item.show);
+                if (items.length === 0) return null;
+                return (
+                  <div key={group.title} role="presentation" className="contents lg:block lg:pb-2 lg:last:pb-0">
+                    <p role="presentation" className="hidden px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground lg:block">{group.title}</p>
+                    {items.map(({ value, label, icon: Icon }) => (
+                      <TabsTrigger
+                        key={value}
+                        value={value}
+                        className="w-auto shrink-0 justify-start gap-2 rounded-md px-3 py-2 lg:w-full data-[state=active]:bg-accent data-[state=active]:text-primary"
+                      >
+                        <Icon className="h-4 w-4" />
+                        {label}
+                      </TabsTrigger>
+                    ))}
+                  </div>
+                );
+              })}
+            </TabsList>
+            {moreLinks.length > 0 && (
+              <div className="mt-2 hidden border-t border-border pt-2 lg:block">
+                <p className="px-3 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">More settings</p>
+                {moreLinks.map((link) => (
+                  <Link key={link.to} to={link.to} className="flex min-h-9 items-center rounded-md px-3 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+                    {link.label}
+                  </Link>
+                ))}
+              </div>
             )}
-            <TabsTrigger value="whatsapp" className="gap-1.5">
-              <MessageCircle className="h-3.5 w-3.5" />
-              WhatsApp AI
-            </TabsTrigger>
-            {canIntegrate && (
-              <TabsTrigger value="integrations" className="gap-1.5">
-                <Link2 className="h-3.5 w-3.5" />
-                Integrations
-              </TabsTrigger>
+            {moreLinks.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-1 pt-2 text-sm lg:hidden">
+                {moreLinks.map((link) => (
+                  <Link key={link.to} to={link.to} className="inline-flex min-h-6 items-center underline underline-offset-4">{link.label}</Link>
+                ))}
+              </div>
             )}
-            {isAdmin && (
-              <TabsTrigger value="users" className="gap-1.5">
-                <UsersIcon className="h-3.5 w-3.5" />
-                Users
-              </TabsTrigger>
-            )}
-            {isAdmin && (
-              <TabsTrigger value="categories" className="gap-1.5">
-                <ClipboardList className="h-3.5 w-3.5" />
-                Categories
-              </TabsTrigger>
-            )}
-            {isAdmin && (
-              <TabsTrigger value="branding" className="gap-1.5">
-                <Paintbrush className="h-3.5 w-3.5" />
-                Branding
-              </TabsTrigger>
-            )}
-            {isAdmin && (
-              <TabsTrigger value="roles" className="gap-1.5">
-                <Shield className="h-3.5 w-3.5" />
-                Roles & Permissions
-              </TabsTrigger>
-            )}
-            {isAdmin && (
-              <TabsTrigger value="customization" className="gap-1.5">
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                Customization
-              </TabsTrigger>
-            )}
-          </TabsList>
+          </nav>
 
-          <TabsContent value="profile">
+          <div className="min-w-0">
+          <TabsContent value="profile" className="mt-0">
             <ProfileTab />
           </TabsContent>
-          {(isAdmin || user?.permissions?.includes('company:read')) && <TabsContent value="organisation"><AccountingSettingsCard /><CompaniesListView /></TabsContent>}
-          {(isAdmin || user?.permissions?.includes('shop:read')) && <TabsContent value="locations"><PlantsListView /></TabsContent>}
+          {canOrganisation && <TabsContent value="organisation" className="mt-0 space-y-4"><AccountingSettingsCard /><CompaniesListView /></TabsContent>}
+          {canLocations && <TabsContent value="locations" className="mt-0"><PlantsListView /></TabsContent>}
 
-          <TabsContent value="shop">
+          <TabsContent value="shop" className="mt-0">
             <ShopDetailsTab />
           </TabsContent>
 
-          <TabsContent value="cookies">
+          <TabsContent value="cookies" className="mt-0">
             <CookiePreferencesTab />
           </TabsContent>
 
           {isAdmin && backupEnabled && (
-            <TabsContent value="backups">
+            <TabsContent value="backups" className="mt-0">
               <SettingsBackupTab />
             </TabsContent>
           )}
 
-          <TabsContent value="whatsapp">
+          <TabsContent value="whatsapp" className="mt-0">
             <SettingsWhatsAppTab />
           </TabsContent>
 
           {canIntegrate && (
-            <TabsContent value="integrations">
+            <TabsContent value="integrations" className="mt-0">
               <Suspense fallback={<Skeleton className="h-48 w-full" />}>
                 <SettingsIntegrationsTab />
               </Suspense>
@@ -1769,7 +1784,7 @@ export function SettingsPage() {
           )}
 
           {isAdmin && (
-            <TabsContent value="users">
+            <TabsContent value="users" className="mt-0">
               <Card>
                 <CardContent className="pt-6">
                   <UsersTab />
@@ -1779,28 +1794,29 @@ export function SettingsPage() {
           )}
 
           {isAdmin && (
-            <TabsContent value="categories">
+            <TabsContent value="categories" className="mt-0">
               <CategoriesTab />
             </TabsContent>
           )}
 
           {isAdmin && (
-            <TabsContent value="branding">
+            <TabsContent value="branding" className="mt-0">
               <BrandingTab />
             </TabsContent>
           )}
 
           {isAdmin && (
-            <TabsContent value="roles">
+            <TabsContent value="roles" className="mt-0">
               <SettingsRolesTab />
             </TabsContent>
           )}
 
           {isAdmin && (
-            <TabsContent value="customization">
+            <TabsContent value="customization" className="mt-0">
               <SettingsCustomizationTab />
             </TabsContent>
           )}
+          </div>
         </Tabs>
       </div>
     </AppLayout>
