@@ -20,8 +20,9 @@ export async function getWelcomePlan(): Promise<WelcomePlan> {
 }
 
 /** The free trial with the number proved at sign-up (no second code). */
-export async function startTrialWithVerifiedNumber(marketingOptIn: boolean): Promise<void> {
-  await api.post('/welcome/trial/verified-phone', { agreedToTerms: true, marketingOptIn });
+export async function startTrialWithVerifiedNumber(marketingOptIn: boolean, agreedNow = true): Promise<void> {
+  // Without agreedNow the server relies on the terms accepted at sign-up (it checks).
+  await api.post('/welcome/trial/verified-phone', { ...(agreedNow ? { agreedToTerms: true } : {}), marketingOptIn });
   await refreshStage();
 }
 

@@ -17,8 +17,9 @@ describe('plan step', () => {
   const plan = (trial: Record<string, unknown>) => parseWelcomePlan({ stage: 'PLAN', firstName: 'Asha', trial: { available: true, eligible: true, method: 'phone', phoneVerified: false, phoneMasked: null, ...trial } });
 
   it('reads the server snapshot, ignoring anything unexpected', () => {
-    expect(parseWelcomePlan(null)).toEqual({ stage: '', firstName: '', trial: { available: false, eligible: false, method: null, phoneVerified: false, phoneMasked: null } });
+    expect(parseWelcomePlan(null)).toEqual({ stage: '', firstName: '', termsAccepted: false, trial: { available: false, eligible: false, method: null, phoneVerified: false, phoneMasked: null } });
     expect(plan({ method: 'weird', phoneMasked: 5 }).trial).toMatchObject({ method: null, phoneMasked: null });
+    expect(parseWelcomePlan({ termsAccepted: true }).termsAccepted).toBe(true);
   });
 
   it('uses the number proved at sign-up first, then Google, else the website; a used trial is said plainly', () => {

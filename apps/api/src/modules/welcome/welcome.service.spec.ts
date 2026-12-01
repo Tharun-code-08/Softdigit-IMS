@@ -24,7 +24,7 @@ function setup(user = userRow(), otpAvailable = true) {
     company: { create: jest.fn().mockResolvedValue({ id: 'c1', companyName: "Asha's Workspace" }), update: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
     shop: { create: jest.fn().mockResolvedValue({ id: 's1' }), updateMany: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
     storageLocation: { create: jest.fn() },
-    userConsent: { create: jest.fn() },
+    userConsent: { create: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
     oAuthAccount: { findUnique: jest.fn().mockResolvedValue(null) },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
@@ -311,6 +311,16 @@ describe('Welcome: free trial with a number the account already verified (mobile
     await expect(service.verifiedPhoneTrial(actor, dto, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
     expect(prisma.trialClaim.create).toHaveBeenCalledWith({ data: { phoneE164: '+919876543210', userId: 'u1', companyId: 'c1' } });
     expect(otp.sendVerification).not.toHaveBeenCalled();
+  });
+
+  it('does not ask for the terms again when they were accepted at sign-up (same versions)', async () => {
+    const { service, prisma } = setup(userRow(verified));
+    prisma.user.findUnique.mockImplementation(async (args: { select?: unknown }) => (args.select ? verified : userRow(verified)));
+    await expect(service.verifiedPhoneTrial(actor, {}, ctx)).rejects.toThrow('Accept the terms and privacy policy');
+    expect(prisma.company.create).not.toHaveBeenCalled();
+    prisma.userConsent.findFirst.mockResolvedValue({ id: 'consent-1' });
+    await expect(service.snapshot(actor)).resolves.toMatchObject({ termsAccepted: true });
+    await expect(service.verifiedPhoneTrial(actor, {}, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
   });
 
   it('refuses an account with no verified number, and a number already used for a trial', async () => {
