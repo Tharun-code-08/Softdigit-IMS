@@ -48,9 +48,12 @@ describe('App switcher on the phone (mobile 2.1)', () => {
   });
 
   it('keeps customer bills in Accounting only, as on the website', () => {
-    const routes = (app: 'inventory' | 'accounting') => PHONE_APPS.find((a) => a.id === app)!.sections.flatMap((s) => s.links.map((l) => l.module));
-    expect(routes('inventory')).not.toContain('invoices');
-    expect(routes('accounting')).toContain('invoices');
+    // Customer bills and credit notes live in Accounting; the till (module invoices too) sells from Inventory, as on the website.
+    const ids = (app: 'inventory' | 'accounting') => PHONE_APPS.find((a) => a.id === app)!.sections.flatMap((s) => s.links.map((l) => l.id));
+    expect(ids('inventory')).not.toContain('invoices');
+    expect(ids('inventory')).not.toContain('credit-notes');
+    expect(ids('accounting')).toEqual(expect.arrayContaining(['invoices', 'credit-notes']));
+    expect(ids('inventory')).toContain('pos');
     expect(section('inventory', 'transactions')?.links.length).toBeGreaterThan(0);
   });
 
