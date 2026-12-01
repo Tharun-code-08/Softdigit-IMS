@@ -15,7 +15,7 @@ export type SalesOrderItem = {
   /** Delivered so far (posted delivery notes). */
   shippedQty?: number;
   uom?: string;
-  product?: { id: string; productCode: string; description: string };
+  product?: { id: string; productCode: string; description: string; isSerialised?: boolean };
 };
 
 export type SalesOrder = {

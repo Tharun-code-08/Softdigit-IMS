@@ -19,3 +19,11 @@ describe('delivery quantities', () => {
     expect(deliveryItems(lines, { a: '0' }).problem).toMatch(/Nothing to deliver/);
   });
 });
+
+describe('serial-numbered lines on a delivery', () => {
+  it('sends one serial per unit delivered', () => {
+    const phones = [{ id: 'p', label: 'Phone', ordered: 2, shipped: 0, serialised: true }];
+    expect(deliveryItems(phones, {}, { p: ['A'] }).problem).toBe('Phone: scan 2 serials (1 so far).');
+    expect(deliveryItems(phones, { p: '1' }, { p: ['A'] }).items).toEqual([{ salesOrderItemId: 'p', quantity: 1, serialNumbers: ['A'] }]);
+  });
+});

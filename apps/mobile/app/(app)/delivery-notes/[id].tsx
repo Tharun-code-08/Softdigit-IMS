@@ -18,7 +18,7 @@ import { useAuthStore } from '@/store/authStore';
 
 /**
  * A delivery note (mobile 3.2, R3): where to pick its goods, then Post (the goods leave stock), Cancel a draft, and
- * invoice it once delivered. Serial-numbered products are delivered on the website until 3.4 (owner's choice).
+ * invoice it once delivered. Serial-numbered lines carry the serials chosen when the note was made (mobile 3.4).
  */
 export default function DeliveryNoteScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -32,7 +32,6 @@ export default function DeliveryNoteScreen() {
   const modules = useMobileConfig().data?.modules;
   const usable = (key: string) => modules?.[key]?.usable !== false;
   const canWrite = hasPermission(user, 'shop:write');
-  const serialLine = usable('serials') ? note?.items?.find((i) => i.product.isSerialised) : undefined;
   const liveInvoices = (note?.invoices ?? []).filter((i) => i.status !== 'VOID');
   const canInvoice = note?.status === 'POSTED' && liveInvoices.length === 0 && usable('invoices') && canMakeBills(user);
 
@@ -103,13 +102,7 @@ export default function DeliveryNoteScreen() {
               </>
             ) : null}
 
-            {canWrite && note.status === 'DRAFT' ? (
-              serialLine ? (
-                <Muted>{`${serialLine.product.productCode} is delivered with its serial numbers: post this note on the website for now.`}</Muted>
-              ) : (
-                <Button label="Post (goods leave stock)" icon="checkmark" onPress={() => run('post')} loading={act.isPending} />
-              )
-            ) : null}
+            {canWrite && note.status === 'DRAFT' ? <Button label="Post (goods leave stock)" icon="checkmark" onPress={() => run('post')} loading={act.isPending} /> : null}
             {canWrite && note.status === 'DRAFT' ? <Button label="Cancel draft" variant="danger" onPress={() => run('cancel')} /> : null}
             {canInvoice ? <Button label="Invoice this delivery" icon="receipt-outline" variant="secondary" onPress={invoice} loading={invoiceFrom.isPending} /> : null}
 

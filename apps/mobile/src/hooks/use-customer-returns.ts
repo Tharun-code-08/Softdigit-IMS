@@ -96,7 +96,7 @@ export type CreateCustomerReturnPayload = {
   returnDate: string;
   reason?: string;
   remarks?: string;
-  items: Array<{ productId: string; quantity: number; unitPrice: number; uom: string; condition: ReturnCondition }>;
+  items: Array<{ productId: string; quantity: number; unitPrice: number; uom: string; condition: ReturnCondition; serialNumbers?: string[] }>;
 };
 
 export function useCreateCustomerReturn() {
