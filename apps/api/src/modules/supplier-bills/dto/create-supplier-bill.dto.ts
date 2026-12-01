@@ -96,6 +96,12 @@ export class CreateSupplierBillDto {
   @IsNumber({ maxDecimalPlaces: 8 })
   @Min(0.00000001)
   exchangeRate?: number;
+
+  @ApiPropertyOptional({ description: 'Client-supplied idempotency key (or the X-Idempotency-Key header): a repeat with the same key returns the bill it made' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  idempotencyKey?: string;
 }
 
 /** One goods-receipt line on its bill: the supplier's price where their invoice differs from the receipt, and the GST they charged. */

@@ -32,6 +32,13 @@ export class InvoicesController {
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')
+  @Post('preview')
+  @ApiOperation({ summary: "Work out an invoice of its own lines without saving it: the server's prices, GST, totals and any credit-limit warning" })
+  preview(@CurrentUser() user: RequestUser, @Body() dto: CreateInvoiceDto) {
+    return this.invoices.preview(user, dto);
+  }
+
+  @RequireAnyPermission('shop:write', 'billing:write')
   @ModuleFieldsWrite('create')
   @CustomFieldsWrite('create')
   @TrialDocumentCap('invoices')

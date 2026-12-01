@@ -80,3 +80,12 @@ export async function trySetIdempotentResult(
     // PO/payment create should succeed even if idempotency storage is missing or misconfigured.
   }
 }
+
+/**
+ * Holds the key for the rest of the transaction, so two requests with the same key (a retry sent while the first is
+ * still running) run one after the other: the second then finds the first's result instead of creating a twin.
+ */
+export async function lockIdempotencyKey(tx: Prisma.TransactionClient, key: string | undefined, scope?: string) {
+  if (!key) return;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`idempotency:${compose(scope, key)}`}, 0))`;
+}

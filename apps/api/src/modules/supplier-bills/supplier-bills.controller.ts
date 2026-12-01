@@ -1,5 +1,5 @@
 import { RequireStepUp } from '../../common/auth/step-up';
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -27,12 +27,27 @@ export class SupplierBillsController {
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')
+  @Get('accounts')
+  @ApiOperation({ summary: "The accounts a bill's lines can be charged to (expense and asset), and whether the books need one on every line" })
+  lineAccounts(@CurrentUser() user: RequestUser) {
+    return this.supplierBills.lineAccounts(user);
+  }
+
+  @RequireAnyPermission('shop:write', 'billing:write')
+  @Post('preview')
+  @ApiOperation({ summary: 'Work out a bill without a goods receipt without saving it: its lines with GST, totals, TDS and what the supplier is owed' })
+  @ApiResponse({ status: 409, description: "The supplier's invoice number is already recorded." })
+  preview(@CurrentUser() user: RequestUser, @Body() dto: CreateStandaloneSupplierBillDto) {
+    return this.supplierBills.preview(user, dto);
+  }
+
+  @RequireAnyPermission('shop:write', 'billing:write')
   @TrialDocumentCap('supplier_bills')
   @Post()
-  @ApiOperation({ summary: 'Create a supplier bill without a goods receipt (services, expenses, assets), with input GST' })
+  @ApiOperation({ summary: 'Create a supplier bill without a goods receipt (services, expenses, assets), with input GST (idempotent with a key)' })
   @ApiResponse({ status: 409, description: "The supplier's invoice number is already recorded." })
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateStandaloneSupplierBillDto) {
-    return this.supplierBills.create(user, dto);
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateStandaloneSupplierBillDto, @Headers('x-idempotency-key') idempotencyKey?: string) {
+    return this.supplierBills.create(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
   @RequirePermission('shop:read')
@@ -56,8 +71,9 @@ export class SupplierBillsController {
     @CurrentUser() user: RequestUser,
     @Param('grId', new ParseUUIDPipe()) grId: string,
     @Body() dto: CreateBillFromGoodsReceiptDto,
+    @Headers('x-idempotency-key') idempotencyKey?: string,
   ) {
-    return this.supplierBills.createFromGoodsReceipt(user, grId, dto);
+    return this.supplierBills.createFromGoodsReceipt(user, grId, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
   @RequirePermission('shop:read')
