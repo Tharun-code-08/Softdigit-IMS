@@ -9,7 +9,7 @@ import { ContactRow } from '@/components/ContactRow';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Badge, Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
 import { useSectionLinks } from '@/hooks/use-apps';
-import { canMakeBills } from '@/lib/permissions';
+import { canMakeBills, hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { useCustomer, useFieldVisibility, useInvoicesInfinite } from '@/hooks/use-master-data';
 import { MoneyCard } from '@/components/MoneyCard';
@@ -30,6 +30,8 @@ export default function CustomerDetailScreen() {
   const invoicesOn = useSectionLinks('accounting', 'receivables').some((l) => l.id === 'invoices');
   const user = useAuthStore((s) => s.user);
   const canInvoice = invoicesOn && canMakeBills(user);
+  // Mobile 3.2: changing the customer's details.
+  const canWriteCustomer = hasPermission(user, 'shop:write');
 
   const address = customer
     ? [customer.street, customer.city, customer.state, customer.postalCode, customer.country].filter(Boolean).join(', ')
@@ -77,6 +79,7 @@ export default function CustomerDetailScreen() {
             {canInvoice ? (
               <Button label="New invoice" icon="add" variant="secondary" onPress={() => router.push(`/invoices/new?customerId=${id}` as Href)} />
             ) : null}
+            {canWriteCustomer ? <Button label="Edit customer" icon="create-outline" variant="ghost" onPress={() => router.push(`/customers/edit?id=${id}` as Href)} /> : null}
 
             <Subtitle>Recent invoices</Subtitle>
             {invoicesQuery.isError ? (

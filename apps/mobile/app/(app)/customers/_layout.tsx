@@ -18,6 +18,7 @@ export default function CustomersLayout() {
     >
       <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Customers' }} />
       <Stack.Screen name="[id]" options={{ title: 'Customer' }} />
+      <Stack.Screen name="edit" options={{ title: 'Customer details' }} />
     </Stack>
   );
 }

@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link, type Href } from 'expo-router';
+import { Link, router, Stack, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { PermissionGate } from '@/components/PermissionGate';
 import { SearchBar } from '@/components/SearchBar';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { ListFooterLoader } from '@/components/ListFooterLoader';
-import { Badge, EmptyState, ListRow, Screen } from '@/components/ui';
+import { Badge, Button, EmptyState, ListRow, Screen } from '@/components/ui';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { useCustomersInfinite } from '@/hooks/use-master-data';
 import { colors } from '@/theme';
 
@@ -15,9 +17,14 @@ export default function CustomersScreen() {
   const [search, setSearch] = useState('');
   const query = useCustomersInfinite(search);
   const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const canCreate = hasPermission(useAuthStore((s) => s.user), 'shop:write');
 
   return (
     <PermissionGate permission="shop:read">
+      {/* Mobile 3.2: add a customer. */}
+      <Stack.Screen
+        options={{ headerRight: canCreate ? () => <Button label="New customer" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/customers/edit' as Href)} /> : undefined }}
+      />
       <Screen style={styles.screen}>
         <SearchBar placeholder="Search customer name or code…" onSearch={setSearch} />
         {query.isLoading ? (
