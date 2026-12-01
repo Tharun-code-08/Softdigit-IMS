@@ -7,6 +7,7 @@ export default function SupplierBillsLayout() {
     <Stack screenOptions={{ headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }}>
       <Stack.Screen name="[id]" options={{ title: 'Supplier bill' }} />
       <Stack.Screen name="new" options={{ title: 'New supplier bill' }} />
+      <Stack.Screen name="from-receipt" options={{ title: 'Bill a goods receipt' }} />
     </Stack>
   );
 }

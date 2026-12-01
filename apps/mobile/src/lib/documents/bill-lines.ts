@@ -51,3 +51,18 @@ export function billItems(lines: BillLineDraft[], requireAccounts: boolean): { i
 export function billToPay(bill: { totalValue: number; paidValue: number; debitedValue: number; tdsAmount: number }): number {
   return Math.max(0, Math.round((bill.totalValue - bill.paidValue - bill.debitedValue - bill.tdsAmount) * 100) / 100);
 }
+
+/**
+ * The supplier's own prices on a bill from a goods receipt: only the lines where one was typed (the rest stay at
+ * the receipt's rate), or the first problem.
+ */
+export function receiptBillLines(prices: Record<string, string>, labels: Record<string, string> = {}): { lines: { grItemId: string; unitCost: number }[]; problem: null } | { lines: null; problem: string } {
+  const lines: { grItemId: string; unitCost: number }[] = [];
+  for (const [grItemId, typed] of Object.entries(prices)) {
+    const cost = decimal(typed);
+    if (cost === null) continue;
+    if (!Number.isFinite(cost)) return { lines: null, problem: `${labels[grItemId] ?? 'A line'}: enter the supplier’s price as a number.` };
+    lines.push({ grItemId, unitCost: cost });
+  }
+  return { lines, problem: null };
+}

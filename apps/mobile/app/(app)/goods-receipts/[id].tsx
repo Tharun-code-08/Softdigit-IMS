@@ -1,5 +1,5 @@
 import { Alert, ScrollView, RefreshControl, View, StyleSheet } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DetailField } from '@/components/DetailField';
@@ -9,10 +9,11 @@ import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { useGoodsReceipt, usePostGoodsReceipt } from '@/hooks/use-goods-receipts';
 import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
+import { canMakeBills, hasPermission } from '@/lib/permissions';
+import { useSectionLinks } from '@/hooks/use-apps';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
-import { Button, Card, Muted, Screen, Title } from '@/components/ui';
+import { Button, Card, ListRow, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
 import { showToast } from '@/components/Toast';
 import { confirmAlert } from '@/components/ConfirmSheet';
@@ -24,6 +25,9 @@ export default function GoodsReceiptDetailScreen() {
   const postGr = usePostGoodsReceipt();
   const canPost = hasPermission(user, 'goods_receipt:create');
   const gr = query.data;
+  // Mobile 2.4: bill a posted receipt that has no bill yet (the server checks again).
+  const billsOn = useSectionLinks('accounting', 'payables').some((l) => l.id === 'supplier-bills');
+  const canBill = billsOn && canMakeBills(user) && gr?.status === 'POSTED' && (gr.supplierBills?.length ?? 0) === 0;
 
   function onPost() {
     if (!id) return;
@@ -84,7 +88,24 @@ export default function GoodsReceiptDetailScreen() {
                 </Card>
               ))}
 
+              {gr.supplierBills?.length ? (
+                <>
+                  <SectionHeader title="Supplier bills" count={gr.supplierBills.length} icon="document-text-outline" />
+                  {gr.supplierBills.map((bill) => (
+                    <Link key={bill.id} href={`/supplier-bills/${bill.id}` as Href} asChild>
+                      <ListRow title={`${bill.billNumber} · ${formatCurrency(bill.totalValue)}`} subtitle={`${formatDate(bill.billDate)} · ${humanizeCode(bill.status)}`} />
+                    </Link>
+                  ))}
+                </>
+              ) : null}
+
               <AuditInfo createdAt={gr.createdAt} updatedAt={gr.updatedAt} />
+
+              {canBill ? (
+                <View style={styles.actions}>
+                  <Button label="Make supplier bill" icon="document-text-outline" variant="secondary" onPress={() => router.push(`/supplier-bills/from-receipt?grId=${gr.id}` as Href)} />
+                </View>
+              ) : null}
 
               {gr.status === 'DRAFT' && canPost ? (
                 <View style={styles.actions}>
