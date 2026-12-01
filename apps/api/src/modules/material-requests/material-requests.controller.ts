@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -26,6 +26,13 @@ export class MaterialRequestsController {
     return this.service.list(user, query);
   }
 
+  /** Mobile 3.3: who a request can be sent to for approval (staff cannot read the people list). */
+  @RequirePermission('shop:write')
+  @Get('approvers')
+  approvers(@CurrentUser() user: RequestUser) {
+    return this.service.approvers(user);
+  }
+
   @RequirePermission('shop:read')
   @Get(':id')
   get(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
@@ -41,8 +48,8 @@ export class MaterialRequestsController {
 
   @RequirePermission('shop:write')
   @Post()
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateMaterialRequestDto) {
-    return this.service.create(user, dto);
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateMaterialRequestDto, @Headers('x-idempotency-key') idempotencyKey?: string) {
+    return this.service.create(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
   @RequirePermission('shop:write')

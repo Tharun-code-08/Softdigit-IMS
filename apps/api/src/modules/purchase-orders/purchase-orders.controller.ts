@@ -1,3 +1,4 @@
+import { RequireStepUp } from '../../common/auth/step-up';
 import { Body, Controller, Get, Headers, Param, Patch, Post, Query, Res, ServiceUnavailableException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -87,6 +88,7 @@ export class PurchaseOrdersController {
   }
 
   @RequirePermission('purchase_order:create')
+  @RequireStepUp()
   @Post(':id/confirm')
   confirm(@CurrentUser() user: RequestUser, @Param('id') id: string, @Headers('x-idempotency-key') idempotencyKey?: string) {
     return this.service.confirm(user, id, idempotencyKey);

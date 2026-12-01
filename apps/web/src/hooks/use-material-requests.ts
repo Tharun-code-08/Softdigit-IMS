@@ -70,6 +70,18 @@ function useRequestMutation<V>(fn: (vars: V) => Promise<unknown>) {
 
 export const useCreateMaterialRequest = () => useRequestMutation((input: MaterialRequestInput) => api.post('/material-requests', input));
 export const useUpdateMaterialRequest = () => useRequestMutation(({ id, input }: { id: string; input: MaterialRequestInput }) => api.put(`/material-requests/${id}`, input));
+/**
+ * Who a request can be sent to for approval: the company's other active members. Staff cannot read the people
+ * list (user:manage), so this asks the requests' own route.
+ */
+export function useMaterialRequestApprovers(enabled = true) {
+  return useQuery({
+    queryKey: ['material-requests', 'approvers'],
+    queryFn: async () => apiData<{ id: string; name: string }[]>(await api.get('/material-requests/approvers')),
+    enabled,
+  });
+}
+
 export const useSubmitMaterialRequest = () => useRequestMutation(({ id, approverId }: { id: string; approverId: string }) => api.post(`/material-requests/${id}/submit`, { approverId }));
 export type ReorderRun = { requests: { id: string; requestNumber: string; shopId: string; lines: number }[]; checked: number; skippedOpen: number };
 /** B3.3b: raises requests now for products at or below their reorder level (as the nightly run does). */

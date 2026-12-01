@@ -9,12 +9,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useProducts } from '@/hooks/use-products';
 import { useShops } from '@/hooks/use-shops';
-import { useUsers } from '@/hooks/use-users';
 import {
   MATERIAL_REQUEST_STATUS_LABEL,
   useCancelMaterialRequest,
   useCreateMaterialRequest,
   useMaterialRequest,
+  useMaterialRequestApprovers,
   useMaterialRequests,
   useReorderCheck,
   useSubmitMaterialRequest,
@@ -162,13 +162,14 @@ function RequestForm({ initial, onDone }: { initial?: MaterialRequest; onDone: (
 function RequestDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: boolean; onEdit: (r: MaterialRequest) => void; onClose: () => void }) {
   const user = useAuthStore((s) => s.user);
   const request = useMaterialRequest(id).data;
-  const users = useUsers(canEdit).data ?? [];
+  // The company's other active members (staff cannot read the people list).
+  const users = useMaterialRequestApprovers(canEdit).data ?? [];
   const submit = useSubmitMaterialRequest();
   const cancel = useCancelMaterialRequest();
   const [approverId, setApproverId] = useState('');
   if (!request) return <p className="text-sm text-muted-foreground">Loading the request…</p>;
   const editable = request.status === 'DRAFT' || request.status === 'REJECTED';
-  const approvers = users.filter((u) => u.id !== user?.id && u.id !== request.requestedById && u.isActive !== false);
+  const approvers = users.filter((u) => u.id !== user?.id && u.id !== request.requestedById);
   const approver = users.find((u) => u.id === request.approvalAssigneeId);
 
   return (
@@ -248,8 +249,8 @@ function RequestDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: 
                 <option value="">Choose who approves it</option>
                 {approvers.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {/* The email tells apart people with the same name. */}
-                    {u.email ? `${u.name} (${u.email})` : u.name}
+                    {/* Names only (staff see no one's email); a short suffix tells apart people with the same name. */}
+                    {approvers.filter((o) => o.name === u.name).length > 1 ? `${u.name} · ${u.id.slice(0, 4)}` : u.name}
                   </option>
                 ))}
               </select>

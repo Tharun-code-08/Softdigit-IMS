@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -51,8 +52,8 @@ export class SuppliersController {
   @CustomFieldsWrite('create')
   @Post()
   @ApiOperation({ summary: 'Create a supplier' })
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateSupplierDto) {
-    return this.suppliers.create(user, dto);
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateSupplierDto, @Headers('x-idempotency-key') idempotencyKey?: string) {
+    return this.suppliers.create(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
   @ApiBearerAuth()
