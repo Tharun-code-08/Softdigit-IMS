@@ -30,7 +30,9 @@ export default function CustomerDetailScreen() {
   const invoicesOn = useSectionLinks('accounting', 'receivables').some((l) => l.id === 'invoices');
   const user = useAuthStore((s) => s.user);
   const canInvoice = invoicesOn && canMakeBills(user);
-  // Mobile 3.2: changing the customer's details.
+  // Mobile 3.2: an order for this customer, and changing their details.
+  const ordersOn = useSectionLinks('inventory', 'sales').some((l) => l.id === 'sales-orders');
+  const canOrder = ordersOn && hasPermission(user, 'shop:write');
   const canWriteCustomer = hasPermission(user, 'shop:write');
 
   const address = customer
@@ -79,6 +81,7 @@ export default function CustomerDetailScreen() {
             {canInvoice ? (
               <Button label="New invoice" icon="add" variant="secondary" onPress={() => router.push(`/invoices/new?customerId=${id}` as Href)} />
             ) : null}
+            {canOrder ? <Button label="New sales order" icon="cart-outline" variant="secondary" onPress={() => router.push(`/sales-orders/new?customerId=${id}` as Href)} /> : null}
             {canWriteCustomer ? <Button label="Edit customer" icon="create-outline" variant="ghost" onPress={() => router.push(`/customers/edit?id=${id}` as Href)} /> : null}
 
             <Subtitle>Recent invoices</Subtitle>

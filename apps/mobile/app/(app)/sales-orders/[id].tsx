@@ -1,5 +1,5 @@
 import { Alert, ScrollView, RefreshControl, View, StyleSheet } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DetailField } from '@/components/DetailField';
@@ -10,12 +10,15 @@ import {
   useSalesOrder,
   useConfirmSalesOrder,
   useFulfillSalesOrder,
+  useEndSalesOrder,
 } from '@/hooks/use-sales-orders';
+import { invoiceFromKey, useInvoiceFrom } from '@/hooks/use-invoice-from';
+import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
+import { canMakeBills, hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate } from '@/lib/format';
-import { Button, Card, Muted, Screen, Title } from '@/components/ui';
+import { Button, Card, ListRow, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
 import { showToast } from '@/components/Toast';
 import { confirmAlert } from '@/components/ConfirmSheet';
@@ -28,6 +31,56 @@ export default function SalesOrderDetailScreen() {
   const fulfillSO = useFulfillSalesOrder();
   const canWrite = hasPermission(user, 'shop:write');
   const so = query.data;
+  // Mobile 3.2: end, deliver and invoice the order where the modules are on and the role may.
+  const modules = useMobileConfig().data?.modules;
+  const usable = (key: string) => modules?.[key]?.usable !== false;
+  const endSO = useEndSalesOrder();
+  const invoiceFrom = useInvoiceFrom();
+  const liveInvoices = (so?.invoices ?? []).filter((i) => i.status !== 'VOID');
+  const postedNotes = (so?.deliveryNotes ?? []).filter((n) => n.status === 'POSTED');
+  const canDeliver = canWrite && usable('dispatch') && so?.status === 'CONFIRMED';
+  const canInvoice =
+    canMakeBills(user) && usable('invoices') && !!so?.customerId && (so.status === 'CONFIRMED' || so.status === 'FULFILLED') && liveInvoices.length === 0 && postedNotes.length === 0;
+
+  function onEnd() {
+    if (!so) return;
+    const draft = so.status === 'DRAFT';
+    confirmAlert(draft ? 'Delete draft' : 'Cancel order', draft ? 'Delete this draft order?' : 'Cancel this confirmed order? Nothing has shipped or been invoiced on it.', [
+      { text: 'Keep it', style: 'cancel' },
+      {
+        text: draft ? 'Delete' : 'Cancel order',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await endSO.mutateAsync({ id: so.id, draft });
+            showToast(draft ? 'Draft deleted' : 'Order cancelled');
+            if (draft) router.back();
+          } catch (err) {
+            Alert.alert('Not done', getApiErrorMessage(err));
+          }
+        },
+      },
+    ]);
+  }
+
+  function onInvoice() {
+    if (!so?.customerId) return;
+    confirmAlert('Invoice this order', `Make the invoice for ${so.soNumber} (${formatCurrency(so.totalValue)})? Its lines, prices and GST are copied.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Make invoice',
+        onPress: async () => {
+          try {
+            const invoice = await invoiceFrom.mutateAsync({ key: invoiceFromKey('so', so.id, (so.invoices ?? []).length), shopId: so.shopId, customerId: so.customerId!, salesOrderId: so.id });
+            showToast(`Invoice ${invoice.invoiceNumber} made`);
+            router.push(`/invoices/${invoice.id}` as Href);
+          } catch (err) {
+            Alert.alert('No invoice made', getApiErrorMessage(err));
+          }
+        },
+      },
+    ]);
+  }
 
   function onConfirm() {
     if (!id) return;
@@ -116,11 +169,29 @@ export default function SalesOrderDetailScreen() {
                   {so.status === 'DRAFT' ? (
                     <Button label="Confirm" onPress={onConfirm} loading={confirmSO.isPending} />
                   ) : null}
-                  {so.status === 'CONFIRMED' ? (
+                  {so.status === 'CONFIRMED' && !usable('dispatch') ? (
                     <Button label="Fulfill (issue stock)" onPress={onFulfill} loading={fulfillSO.isPending} />
+                  ) : null}
+                  {canDeliver ? <Button label="Deliver" icon="cube-outline" onPress={() => router.push(`/delivery-notes/new?orderId=${so.id}` as Href)} /> : null}
+                  {canInvoice ? <Button label="Invoice this order" icon="receipt-outline" variant="secondary" onPress={onInvoice} loading={invoiceFrom.isPending} /> : null}
+                  {so.status === 'DRAFT' || so.status === 'CONFIRMED' ? (
+                    <Button label={so.status === 'DRAFT' ? 'Delete draft' : 'Cancel order'} variant="danger" onPress={onEnd} loading={endSO.isPending} />
                   ) : null}
                 </View>
               ) : null}
+
+              {so.deliveryNotes?.length ? <SectionHeader title="Deliveries" count={so.deliveryNotes.length} icon="cube-outline" /> : null}
+              {(so.deliveryNotes ?? []).map((note) => (
+                <Link key={note.id} href={`/delivery-notes/${note.id}` as Href} asChild>
+                  <ListRow title={note.dnNumber} subtitle={note.status.toLowerCase()} />
+                </Link>
+              ))}
+              {so.invoices?.length ? <SectionHeader title="Invoices" count={so.invoices.length} icon="receipt-outline" /> : null}
+              {(so.invoices ?? []).map((inv) => (
+                <Link key={inv.id} href={`/invoices/${inv.id}` as Href} asChild>
+                  <ListRow title={inv.invoiceNumber} subtitle={inv.status.toLowerCase()} />
+                </Link>
+              ))}
             </>
           )}
         </ScrollView>

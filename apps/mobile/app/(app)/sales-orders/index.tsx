@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link } from 'expo-router';
+import { Link, router, Stack, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { SearchBar } from '@/components/SearchBar';
 import { ListSkeleton } from '@/components/ListSkeleton';
@@ -10,7 +10,8 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { useSalesOrdersInfinite, type SOFilters, type SalesOrderStatus } from '@/hooks/use-sales-orders';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
-import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
+import { Button, EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
+import { hasPermission } from '@/lib/permissions';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { spacing } from '@/theme';
 import { FilterChips } from '@/components/FilterChips';
@@ -32,6 +33,7 @@ export default function SalesOrdersScreen() {
     [shopId, statusFilter],
   );
   const query = useSalesOrdersInfinite(filters);
+  const canCreate = hasPermission(user, 'shop:write');
 
   const items = useMemo(() => {
     const rows = query.data?.pages.flatMap((p) => p.items) ?? [];
@@ -46,6 +48,12 @@ export default function SalesOrdersScreen() {
 
   return (
     <PermissionGate permission="shop:read">
+      {/* Mobile 3.2: a labelled header button, as on the other lists. */}
+      <Stack.Screen
+        options={{
+          headerRight: canCreate ? () => <Button label="New order" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/sales-orders/new' as Href)} /> : undefined,
+        }}
+      />
       <Screen style={styles.screen}>
         <SearchBar placeholder="Search SO number or customer…" onSearch={setSearch} />
         <FilterChips options={[...STATUS_TABS]} value={statusFilter} onChange={(v) => setStatusFilter(v as typeof statusFilter)} />

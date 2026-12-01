@@ -14,6 +14,7 @@ export default function SalesOrdersLayout() {
     >
       <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Sales orders' }} />
       <Stack.Screen name="[id]" options={{ title: 'Sales order' }} />
+      <Stack.Screen name="new" options={{ title: 'New sales order' }} />
     </Stack>
   );
 }

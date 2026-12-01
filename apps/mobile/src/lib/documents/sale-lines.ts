@@ -20,6 +20,8 @@ export type SaleLineDraft = {
   gstRate: string;
   /** Copied from an invoice line: shown as such. */
   fromInvoice?: boolean;
+  /** The product's usual selling price, sent when no price is typed on a document that needs one (an order). */
+  defaultPrice?: string;
 };
 
 export type SaleItem = {
@@ -78,7 +80,7 @@ export function saleItems(lines: SaleLineDraft[]): { items: SaleItem[]; problem:
 }
 
 /** Adds a product, or one more of it when it is already on the document. */
-export function addProductLine(lines: SaleLineDraft[], product: { id: string; productCode: string; description: string; uom: string }): SaleLineDraft[] {
+export function addProductLine(lines: SaleLineDraft[], product: { id: string; productCode: string; description: string; uom: string; sellingPrice?: number | null }): SaleLineDraft[] {
   const existing = lines.find((l) => l.productId === product.id);
   if (existing) {
     return lines.map((l) => {
@@ -87,7 +89,20 @@ export function addProductLine(lines: SaleLineDraft[], product: { id: string; pr
       return { ...l, quantity: String(quantity !== null && Number.isFinite(quantity) ? quantity + 1 : 1) };
     });
   }
-  return [...lines, { key: product.id, productId: product.id, label: `${product.productCode} — ${product.description}`, uom: product.uom, quantity: '1', unitPrice: '', discount: '', gstRate: '' }];
+  return [
+    ...lines,
+    {
+      key: product.id,
+      productId: product.id,
+      label: `${product.productCode} — ${product.description}`,
+      uom: product.uom,
+      quantity: '1',
+      unitPrice: '',
+      discount: '',
+      gstRate: '',
+      ...(product.sellingPrice != null ? { defaultPrice: String(product.sellingPrice) } : {}),
+    },
+  ];
 }
 
 /** A line without a product (a service, a charge). */
@@ -110,4 +125,22 @@ export function lineFromInvoice(line: InvoiceLine): SaleLineDraft {
     gstRate: String(Number(line.gstRate)),
     fromInvoice: true,
   };
+}
+
+/**
+ * Lines of a sales order or quotation: products only, each with a price (typed, else the product's usual price; the
+ * server's pricing rules may still set it). GST is left to the server.
+ */
+export function orderItems(lines: SaleLineDraft[]): { items: { productId: string; quantity: number; unitPrice: number; uom?: string; discountAmount?: number }[]; problem: null } | { items: null; problem: string } {
+  const checked = saleItems(lines);
+  if (!checked.items) return checked;
+  const items = [];
+  for (const [index, item] of checked.items.entries()) {
+    const line = lines[index];
+    if (!item.productId) return { items: null, problem: `Line ${index + 1}: pick a product.` };
+    const price = item.unitPrice ?? (line.defaultPrice !== undefined ? Number(line.defaultPrice) : null);
+    if (price === null || !Number.isFinite(price)) return { items: null, problem: `${line.label}: enter the price.` };
+    items.push({ productId: item.productId, quantity: item.quantity, unitPrice: price, ...(item.uom ? { uom: item.uom } : {}), ...(item.discountAmount ? { discountAmount: item.discountAmount } : {}) });
+  }
+  return { items, problem: null };
 }
