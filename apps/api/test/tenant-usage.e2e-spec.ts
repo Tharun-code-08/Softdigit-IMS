@@ -40,6 +40,11 @@ describe('tenant usage PostgreSQL concurrency', () => {
     expect(await db.$queryRaw<Array<{ zone: string }>>(Prisma.sql`SELECT current_setting('TimeZone') AS zone`)).toEqual([{ zone: 'UTC' }]);
   });
   afterAll(async () => { await db?.onModuleDestroy(); });
+  // aggregateBatch takes the oldest 200 unprocessed events, and every HTTP request of the other suites in a full run
+  // records one, so a fixed number of calls may never reach this test's events. Run it until a call finds nothing.
+  const drainUsage = async () => {
+    while ((await usage.aggregateBatch()) > 0);
+  };
   it('rolls back API quota consumption and its event when admission recording fails', async () => {
     const a = await fixture();
     await db.companySetting.create({ data: { companyId: a.companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify({ api_requests: { limit: 2, period: 'month', mode: 'hard' } }) } });
@@ -143,11 +148,7 @@ describe('tenant usage PostgreSQL concurrency', () => {
     const event = { companyId: a.companyId, eventKey: 'dedup-probe', category: 'workflow', metric: 'probe', quantity: 2, dimensions: {} } as const;
     await TenantContext.run({ companyId: a.companyId, inRLSTx: false, systemAccess: false }, () => Promise.all([usage.record(event), usage.record(event)]));
     expect(await db.tenantUsageEvent.count({ where: { companyId: a.companyId, eventKey: event.eventKey } })).toBe(1);
-    for (let attempt = 0; attempt < 20; attempt++) {
-      await usage.aggregateBatch();
-      if ((await db.tenantUsageEvent.findFirstOrThrow({ where: { companyId: a.companyId, eventKey: event.eventKey } })).processedAt) break;
-    }
-    await usage.aggregateBatch();
+    await drainUsage();
     const aggregate = await db.tenantUsageAggregate.aggregate({ where: { companyId: a.companyId, metric: 'probe' }, _sum: { quantity: true } });
     expect(aggregate._sum.quantity).toBe(2n);
     const rollups = await db.tenantUsageRollup.findMany({ where: { companyId: a.companyId, metric: 'probe' } });
@@ -176,8 +177,9 @@ describe('tenant usage PostgreSQL concurrency', () => {
     await expect(db.$transaction(async (tx) => { await usage.record(event, tx); throw new Error('producer failed'); })).rejects.toThrow('producer failed');
     expect(await db.tenantUsageEvent.count({ where: { companyId: a.companyId } })).toBe(0);
     await Promise.all(Array.from({ length: 40 }, (_, i) => usage.record({ ...event, eventKey: `batch-${i}`, quantity: 2 })));
+    // Two workers at once share the work (SKIP LOCKED), then the rest is drained.
     await Promise.all([usage.aggregateBatch(), usage.aggregateBatch()]);
-    await usage.aggregateBatch();
+    await drainUsage();
     const total = await db.tenantUsageAggregate.aggregate({ where: { companyId: a.companyId, metric: event.metric }, _sum: { quantity: true, events: true } });
     expect(total._sum).toEqual({ quantity: 80n, events: 40 });
     expect(await db.tenantUsageEvent.count({ where: { companyId: a.companyId, processedAt: null } })).toBe(0);
@@ -209,7 +211,7 @@ describe('tenant usage PostgreSQL concurrency', () => {
   it('calculates response performance and correlation from tenant-only real aggregates', async () => {
     const a = await fixture(); const b = await fixture(); const correlationId = randomUUID();
     for (const [index, status, durationMs] of [[1, 200, 100], [2, 500, 500]]) await usage.record({ companyId: a.companyId, eventKey: `response-${index}`, category: 'api', metric: 'responses', durationMs, correlationId, dimensions: { endpoint: 'TestController.read', method: 'GET', status, latencyBucket: durationMs } });
-    await usage.aggregateBatch();
+    await drainUsage();
     const result = await usage.performance(a.user, 1);
     expect(result).toMatchObject({ observedResponses: '2', averageMs: 300, errorRate: 0.5, latency: { p50: 100, p95: 500, p99: 500 } });
     expect((await usage.performance(b.user, 1)).observedResponses).toBe('0');
@@ -301,7 +303,7 @@ describe('tenant usage PostgreSQL concurrency', () => {
       await usage.record({ companyId: a.companyId, eventKey: `operational-${i}`, category: 'api', metric: 'responses', dimensions: { status, latencyBucket: 100 }, durationMs: 70 });
     }
     await db.tenantUsageEvent.updateMany({ where: { companyId: a.companyId }, data: { occurredAt: bucket } });
-    await usage.aggregateBatch();
+    await drainUsage();
     const rules = new OperationalAlertsService(db, new ConfigService());
     // The scanner reads 25 tenants per call and keeps a cursor; a long-used test database has
     // thousands of fixture tenants, so run it until the cursor wraps (with a safety cap).

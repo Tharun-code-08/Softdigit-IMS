@@ -52,6 +52,12 @@ export class CreateMaterialRequestDto {
   @ValidateNested({ each: true })
   @Type(() => MaterialRequestLineDto)
   items!: MaterialRequestLineDto[];
+
+  @ApiPropertyOptional({ description: 'Client-supplied idempotency key (or the X-Idempotency-Key header): a repeat with the same key returns the request it made' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  idempotencyKey?: string;
 }
 
 /** A draft or rejected request's lines and details, replaced as a whole. */

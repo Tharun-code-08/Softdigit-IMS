@@ -37,6 +37,8 @@ vi.mock('@/hooks/use-material-requests', async (importOriginal) => ({
   useSubmitMaterialRequest: () => ({ mutate: submit, isPending: false }),
   useCancelMaterialRequest: () => ({ mutate: cancel, isPending: false }),
   useReorderCheck: () => ({ mutate: reorder, isPending: false }),
+  // The approvers route leaves the person asking out; 'me' is listed here to show the page filters it too.
+  useMaterialRequestApprovers: () => ({ data: [{ id: 'me', name: 'Me' }, { id: 'boss', name: 'Asha (manager)' }] }),
 }));
 vi.mock('@/hooks/use-products', () => ({
   useProducts: () => ({
@@ -45,7 +47,6 @@ vi.mock('@/hooks/use-products', () => ({
 }));
 vi.mock('@/components/material-requests/RequestOrdersPanel', () => ({ RequestOrdersPanel: () => null }));
 vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [{ id: 'shop-1', shopName: 'Main street' }] }) }));
-vi.mock('@/hooks/use-users', () => ({ useUsers: () => ({ data: [{ id: 'me', name: 'Me' }, { id: 'boss', name: 'Asha (manager)' }] }) }));
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'me', shopId: 'shop-1', companyId: 'c1' } }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));

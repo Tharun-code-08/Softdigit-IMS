@@ -8,6 +8,7 @@ import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { shopToday } from '../../common/utils/tenant-today';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { memberOf } from '../../common/auth/company-members';
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -133,6 +134,20 @@ export class MaterialRequestsService {
     return request;
   }
 
+  /**
+   * Who a request can be sent to for approval (mobile 3.3, A17): the company's other active members, as submit
+   * checks. Staff cannot read the people list (user:manage), so the request forms ask here.
+   */
+  async approvers(user: RequestUser) {
+    const companyId = requireCompanyId(user);
+    return this.prisma.user.findMany({
+      where: { ...memberOf(companyId), isActive: true, deletedAt: null, id: { not: user.id } },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+      take: 500,
+    });
+  }
+
   async create(user: RequestUser, dto: CreateMaterialRequestDto) {
     const companyId = requireCompanyId(user);
     const shopId = dto.shopId ?? user.shopId;
@@ -141,7 +156,22 @@ export class MaterialRequestsService {
     assertShopScope(user, shopId);
     const items = await this.lines(companyId, dto.items);
     const requestDate = await shopToday(this.prisma, shopId);
+    const key = dto.idempotencyKey?.trim() || undefined;
+    const scope = `material-request:create:company:${companyId}`;
+    const { idempotencyKey: _key, ...payload } = dto;
+    const fingerprint = idempotencyFingerprint(payload);
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      // A retry with the same key (mobile 3.3: the first answer lost on the way) returns the request it made.
+      await lockIdempotencyKey(tx, key, scope);
+      const prior = await getIdempotentResult<{ materialRequestId: string; fingerprint?: string }>(tx, key, scope);
+      assertIdempotentPayload(prior, fingerprint);
+      if (prior?.materialRequestId) {
+        const existing = await tx.materialRequest.findUnique({ where: { id: prior.materialRequestId }, include: DETAIL });
+        if (existing) {
+          assertShopScope(user, existing.shopId);
+          return existing;
+        }
+      }
       const requestNumber = await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'MR', date: new Date() });
       const created = await tx.materialRequest.create({
         data: {
@@ -158,6 +188,7 @@ export class MaterialRequestsService {
         include: DETAIL,
       });
       await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'MATERIAL_REQUEST', entityId: created.id, newValues: { requestNumber, shopId, purpose: created.purpose, lines: items.length } }, tx);
+      await setIdempotentResult(tx, key, { materialRequestId: created.id, fingerprint }, user.id, scope);
       return created;
     });
   }

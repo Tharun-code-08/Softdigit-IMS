@@ -1,3 +1,4 @@
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -95,6 +96,28 @@ export class SuppliersService {
     if (!companyId) {
       throw new BadRequestException('Organisation context is required to create a supplier');
     }
+    const key = dto.idempotencyKey?.trim() || undefined;
+    if (!key) return this.createSupplier(user, dto, companyId);
+    // Mobile 3.3: a retry with the same key (the first answer lost on the way) returns the supplier it made; names
+    // are not unique, so without this a retried add would make a twin.
+    const scope = `supplier:create:company:${companyId}`;
+    const { idempotencyKey: _key, ...payload } = dto;
+    const fingerprint = idempotencyFingerprint(payload);
+    return this.prisma.$transaction(async (tx) => {
+      await lockIdempotencyKey(tx, key, scope);
+      const prior = await getIdempotentResult<{ supplierId: string; fingerprint?: string }>(tx, key, scope);
+      assertIdempotentPayload(prior, fingerprint);
+      if (prior?.supplierId) {
+        const existing = await tx.supplier.findUnique({ where: { id: prior.supplierId }, include: { company: true } });
+        if (existing) return existing;
+      }
+      const created = await this.createSupplier(user, dto, companyId);
+      await setIdempotentResult(tx, key, { supplierId: created.id, fingerprint }, user.id, scope);
+      return created;
+    }, { timeout: 15_000 });
+  }
+
+  private async createSupplier(user: RequestUser, dto: CreateSupplierDto, companyId: string) {
     if (dto.companyId && dto.companyId !== companyId) {
       assertCompanyScope(user, dto.companyId);
     }
