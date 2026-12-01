@@ -16,8 +16,8 @@ export type CustomerForm = {
 
 export const EMPTY_CUSTOMER: CustomerForm = { customerName: '', phone: '', email: '', taxId: '', pan: '', street: '', city: '', state: '', postalCode: '' };
 
-const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
-const PAN = /^[A-Z]{5}\d{4}[A-Z]$/;
+export const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+export const PAN = /^[A-Z]{5}\d{4}[A-Z]$/;
 
 /** The body to send (empty fields left out on a new customer, cleared on an edit), or the first problem. */
 export function customerBody(form: CustomerForm, editing: boolean): { body: Record<string, string | null>; problem: null } | { body: null; problem: string } {
@@ -56,3 +56,6 @@ export function duplicateCustomerId(error: unknown): string | null {
   const id = body.error?.details?.recordId ?? body.details?.recordId;
   return code === 'DUPLICATE_RECORD' && typeof id === 'string' ? id : null;
 }
+
+/** The same for any record the server refuses as a duplicate (a supplier, too). */
+export const duplicateRecordId = duplicateCustomerId;

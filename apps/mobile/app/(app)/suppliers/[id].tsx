@@ -9,7 +9,7 @@ import { Badge, Button, Card, Muted, Screen, Subtitle, Title } from '@/component
 import { useFieldVisibility, useSupplier } from '@/hooks/use-master-data';
 import { MoneyCard } from '@/components/MoneyCard';
 import { useSectionLinks } from '@/hooks/use-apps';
-import { canMakeBills } from '@/lib/permissions';
+import { canMakeBills, hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { usePartyFinance } from '@/hooks/use-party-money';
 
@@ -21,6 +21,8 @@ export default function SupplierDetailScreen() {
   const billsOn = useSectionLinks('accounting', 'payables').some((l) => l.id === 'supplier-bills');
   const user = useAuthStore((s) => s.user);
   const canBill = billsOn && canMakeBills(user);
+  // Mobile 3.3: changing the supplier's details.
+  const canEditSupplier = hasPermission(user, 'supplier:write');
   const shows = useFieldVisibility('suppliers');
   const supplier = query.data;
   const finance = usePartyFinance('SUPPLIER', id);
@@ -65,6 +67,7 @@ export default function SupplierDetailScreen() {
 
             <MoneyCard partyType="SUPPLIER" partyId={id} partyName={supplier.supplierName} />
             {canBill ? <Button label="New bill" icon="add" variant="secondary" onPress={() => router.push(`/supplier-bills/new?supplierId=${id}` as Href)} /> : null}
+            {canEditSupplier ? <Button label="Edit supplier" icon="create-outline" variant="ghost" onPress={() => router.push(`/suppliers/edit?id=${id}` as Href)} /> : null}
           </ScrollView>
         )}
       </Screen>

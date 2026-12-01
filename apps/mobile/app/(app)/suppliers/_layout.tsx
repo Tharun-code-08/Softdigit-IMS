@@ -18,6 +18,7 @@ export default function SuppliersLayout() {
     >
       <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Suppliers' }} />
       <Stack.Screen name="[id]" options={{ title: 'Supplier' }} />
+      <Stack.Screen name="edit" options={{ title: 'Supplier details' }} />
     </Stack>
   );
 }

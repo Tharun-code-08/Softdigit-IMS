@@ -1,23 +1,30 @@
 import { useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link, type Href } from 'expo-router';
+import { Link, router, Stack, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { PermissionGate } from '@/components/PermissionGate';
 import { SearchBar } from '@/components/SearchBar';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { ListFooterLoader } from '@/components/ListFooterLoader';
-import { Badge, EmptyState, ListRow, Screen } from '@/components/ui';
+import { Badge, Button, EmptyState, ListRow, Screen } from '@/components/ui';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { useSuppliersInfinite } from '@/hooks/use-master-data';
 import { colors } from '@/theme';
 
 export default function SuppliersScreen() {
+  const canCreate = hasPermission(useAuthStore((st) => st.user), 'supplier:write');
   const [search, setSearch] = useState('');
   const query = useSuppliersInfinite(search);
   const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
 
   return (
     <PermissionGate permission="supplier:read">
+      {/* Mobile 3.3: add a supplier. */}
+      <Stack.Screen
+        options={{ headerRight: canCreate ? () => <Button label="New supplier" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/suppliers/edit' as Href)} /> : undefined }}
+      />
       <Screen style={styles.screen}>
         <SearchBar placeholder="Search supplier name or code…" onSearch={setSearch} />
         {query.isLoading ? (
