@@ -28,7 +28,8 @@ export class TrialGoogleDto {
 
 /** Free trial with the number the account already verified (phone app sign-up, Settings). */
 export class TrialVerifiedPhoneDto {
-  @Equals(true) agreedToTerms!: boolean;
+  /** Needed unless the person already accepted the current terms (at sign-up in the phone app). */
+  @IsOptional() @Equals(true) agreedToTerms?: boolean;
   @IsOptional() @IsBoolean() marketingOptIn?: boolean;
 }
 

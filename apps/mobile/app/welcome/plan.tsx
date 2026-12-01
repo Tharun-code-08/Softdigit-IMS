@@ -35,14 +35,16 @@ export default function PlanScreen() {
 
   async function startTrial() {
     if (!plan) return;
-    if (!agreed) {
+    // Accepted at sign-up already (same terms): no second checkbox on the number path.
+    const askTerms = !(plan.termsAccepted && trialPath(plan) === 'verified-number');
+    if (askTerms && !agreed) {
       setError('Accept the terms and privacy policy to start the trial.');
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      if (trialPath(plan) === 'verified-number') await startTrialWithVerifiedNumber(false);
+      if (trialPath(plan) === 'verified-number') await startTrialWithVerifiedNumber(false, askTerms);
       else await startTrialWithGoogle(false);
       done();
     } catch (err) {
@@ -105,6 +107,7 @@ export default function PlanScreen() {
                 </Muted>
               </View>
             </View>
+            {plan.termsAccepted && path === 'verified-number' ? null : (
             <Pressable style={styles.check} onPress={() => setAgreed(!agreed)} accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} testID="plan-terms">
               <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={24} color={agreed ? colors.primary : colors.muted} />
               <Text style={styles.checkText}>
@@ -113,6 +116,7 @@ export default function PlanScreen() {
                 <Text style={styles.link} onPress={() => void Linking.openURL(`${getWebOrigin()}/privacy`)}>Privacy Policy</Text>.
               </Text>
             </Pressable>
+            )}
             {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
             <Button label="Start free trial" size="lg" onPress={() => void startTrial()} loading={busy} />
           </Card>

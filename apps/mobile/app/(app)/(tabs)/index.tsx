@@ -183,13 +183,13 @@ export default function HomeScreen() {
             <ListRow
               left={<IconCircle name="cube-outline" tone="default" size={36} />}
               title="Add your products"
-              subtitle="Products are added on the website for now (Inventory › Products). They appear here at once."
-              onPress={() => void Linking.openURL(`${getWebOrigin()}/products/new`)}
+              subtitle="Name, price and GST, with the stock you have now. Or import many at once on the website."
+              onPress={() => (hasPermission(user, 'product:write') ? router.push('/products/new' as Href) : void Linking.openURL(`${getWebOrigin()}/products`))}
             />
             <ListRow
               left={<IconCircle name="enter-outline" tone="default" size={36} />}
-              title="Receive your opening stock"
-              subtitle="Then record what you have with a goods receipt."
+              title="Receive stock as it arrives"
+              subtitle="Record deliveries from suppliers with a goods receipt."
               onPress={() => router.push('/goods-receipts/new' as Href)}
             />
           </ListGroup>

@@ -148,70 +148,61 @@ export function CookieConsentManager() {
           aria-labelledby="cookie-notice-title"
           className="pointer-events-none fixed inset-x-0 bottom-3 z-50 px-3 sm:bottom-4 sm:px-6"
         >
-          <div className="pointer-events-auto mx-auto max-h-[calc(100dvh-1.5rem)] max-w-4xl overflow-y-auto rounded-3xl border border-white/10 bg-[#101010] text-white shadow-[0_28px_80px_rgba(2,6,23,0.45)] md:rounded-4xl">
-            <div className="grid gap-6 p-5 md:grid-cols-[minmax(0,1fr)_240px] md:p-8">
-              <div className="space-y-4 md:space-y-5">
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">
-                    Cookie notice
-                  </p>
-                  <h2 id="cookie-notice-title" className="max-w-xl text-lg font-semibold leading-tight text-white sm:text-2xl md:text-3xl">
-                    Before you dig in, a quick heads up.
-                  </h2>
-                  <p className="max-w-2xl text-sm leading-6 text-slate-300 md:leading-7">
-                    We use essential cookies to keep your session secure. You can separately opt in
-                    to functional cookies for convenience and analytics cookies for site usage
-                    measurement.
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
-                  <Button
-                    type="button"
-                    className="rounded-xl bg-white text-slate-950 hover:bg-slate-200"
-                    disabled={acceptingAll || acceptingNecessary}
-                    onClick={async () => {
-                      setAcceptingAll(true);
-                      try {
-                        await acceptAll();
-                      } finally {
-                        setAcceptingAll(false);
-                      }
-                    }}
-                  >
-                    {acceptingAll ? 'Saving...' : 'Accept all'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="rounded-xl border-slate-700 bg-transparent text-white hover:bg-slate-900"
-                    disabled={acceptingAll || acceptingNecessary}
-                    onClick={async () => {
-                      setAcceptingNecessary(true);
-                      try {
-                        await acceptNecessaryOnly();
-                      } finally {
-                        setAcceptingNecessary(false);
-                      }
-                    }}
-                  >
-                    {acceptingNecessary ? 'Saving...' : 'Necessary only'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="col-span-2 rounded-xl border-slate-700 bg-transparent text-white hover:bg-slate-900"
-                    disabled={acceptingAll || acceptingNecessary}
-                    onClick={() => setPreferencesOpen(true)}
-                  >
-                    Customise
-                  </Button>
-                </div>
+          {/* A compact bar: it must not cover the page under it (it hid the Sign in button on laptops). */}
+          <div className="pointer-events-auto mx-auto flex max-h-[calc(100dvh-1.5rem)] max-w-4xl flex-col gap-3 overflow-y-auto rounded-2xl border border-white/10 bg-[#101010] p-4 text-white shadow-[0_18px_50px_rgba(2,6,23,0.4)] md:flex-row md:items-center md:gap-6 md:px-6">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <ShieldCheck className="mt-0.5 hidden h-5 w-5 shrink-0 text-slate-300 sm:block" aria-hidden />
+              <div className="min-w-0 space-y-1">
+                <h2 id="cookie-notice-title" className="text-sm font-semibold text-white">
+                  Cookies on SoftdigitIMS
+                </h2>
+                <p className="text-xs leading-5 text-slate-300 sm:text-sm">
+                  We use essential cookies to keep your session secure. You can separately opt in to functional
+                  cookies for convenience and analytics cookies for site usage measurement.
+                </p>
               </div>
-              <div className="relative hidden min-h-[180px] border-l border-slate-700 md:flex md:items-center md:justify-center">
-                <div className="relative flex h-14 w-14 items-center justify-center rounded-full border border-white/15 bg-card/5">
-                  <ShieldCheck className="h-6 w-6 text-slate-200" />
-                </div>
-              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <Button
+                type="button"
+                className="rounded-xl bg-white text-slate-950 hover:bg-slate-200"
+                disabled={acceptingAll || acceptingNecessary}
+                onClick={async () => {
+                  setAcceptingAll(true);
+                  try {
+                    await acceptAll();
+                  } finally {
+                    setAcceptingAll(false);
+                  }
+                }}
+              >
+                {acceptingAll ? 'Saving...' : 'Accept all'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="rounded-xl border-slate-700 bg-transparent text-white hover:bg-slate-900"
+                disabled={acceptingAll || acceptingNecessary}
+                onClick={async () => {
+                  setAcceptingNecessary(true);
+                  try {
+                    await acceptNecessaryOnly();
+                  } finally {
+                    setAcceptingNecessary(false);
+                  }
+                }}
+              >
+                {acceptingNecessary ? 'Saving...' : 'Necessary only'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="rounded-xl border-slate-700 bg-transparent text-white hover:bg-slate-900"
+                disabled={acceptingAll || acceptingNecessary}
+                onClick={() => setPreferencesOpen(true)}
+              >
+                Customise
+              </Button>
             </div>
           </div>
         </div>

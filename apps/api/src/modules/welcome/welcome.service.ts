@@ -88,11 +88,12 @@ export class WelcomeService {
   async snapshot(actor: RequestUser) {
     return this.system(async () => {
       const user = await this.loadUser(actor.id);
-      const [claim, checkout, preselect, google] = await Promise.all([
+      const [claim, checkout, preselect, google, termsAccepted] = await Promise.all([
         this.prisma.trialClaim.findUnique({ where: { userId: user.id } }),
         this.openCheckout(user.id),
         this.prisma.signupIntent.findFirst({ where: { userId: user.id, purpose: SignupPurpose.SIGNUP, amountPaise: 0 }, orderBy: { createdAt: 'desc' }, select: { plan: true, billingCycle: true } }),
         this.googleAccount(user.id),
+        this.acceptedCurrentTerms(user.id),
       ]);
       const hadTrial = Boolean(claim || user.workspace?.company.trialStartsAt || user.workspace?.company.paidActivatedAt);
       const method = this.trialMethod(Boolean(google));
@@ -102,6 +103,8 @@ export class WelcomeService {
       return {
         stage: user.onboardingStage,
         firstName: user.name.split(/\s+/)[0] || user.name,
+        // Accepted at sign-up (same terms and privacy versions): the trial does not ask again.
+        termsAccepted,
         trial: {
           available: method !== null || phoneVerified, method, testMode: method === 'phone' && this.otp.isTestMode(), eligible: !hadTrial,
           phoneVerified, phoneMasked: phoneVerified ? maskPhone(user.phoneE164!) : null,
@@ -117,6 +120,22 @@ export class WelcomeService {
       where: { userId, purpose: SignupPurpose.SIGNUP, amountPaise: { gt: 0 }, status: { in: [...OPEN_CHECKOUT] }, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  /** Whether the person already accepted the current terms and privacy policy (at sign-up, say). */
+  private async acceptedCurrentTerms(userId: string): Promise<boolean> {
+    const consent = await this.prisma.userConsent.findFirst({
+      where: { userId, termsVersion: this.config.get<string>('TERMS_VERSION', '1.0'), privacyPolicyVersion: this.config.get<string>('PRIVACY_POLICY_VERSION', '1.0') },
+      select: { id: true },
+    });
+    return Boolean(consent);
+  }
+
+  /** The trial needs the terms accepted: now, or already (the same versions, at sign-up). */
+  private async assertTermsAccepted(userId: string, agreedNow: boolean | undefined) {
+    if (agreedNow === true) return;
+    if (await this.system(() => this.acceptedCurrentTerms(userId))) return;
+    throw new BadRequestException('Accept the terms and privacy policy to start the trial.');
   }
 
   private googleAccount(userId: string) {
@@ -181,6 +200,7 @@ export class WelcomeService {
       this.prisma.user.findUnique({ where: { id: actor.id }, select: { phoneE164: true, phoneVerifiedAt: true } }),
     ]));
     if (done) return { stage: OnboardingStage.DONE, companyId: done.companyId };
+    await this.assertTermsAccepted(actor.id, dto.agreedToTerms);
     if (!user?.phoneE164 || !user.phoneVerifiedAt) throw new BadRequestException('Verify your mobile number to start the free trial.');
     const used = await this.system(async () => this.prisma.trialClaim.findUnique({ where: { phoneE164: user.phoneE164! } }));
     if (used) throw new ConflictException('This phone number has already been used for a free trial.');

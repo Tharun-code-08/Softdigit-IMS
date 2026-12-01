@@ -39,6 +39,8 @@ export function emailProblem(email: string): string | null {
 export type WelcomePlan = {
   stage: string;
   firstName: string;
+  /** Accepted the current terms already (at sign-up): the trial does not ask again. */
+  termsAccepted: boolean;
   trial: { available: boolean; eligible: boolean; method: 'phone' | 'google' | null; phoneVerified: boolean; phoneMasked: string | null };
 };
 
@@ -49,6 +51,7 @@ export function parseWelcomePlan(raw: unknown): WelcomePlan {
   return {
     stage: String(d.stage ?? ''),
     firstName: String(d.firstName ?? ''),
+    termsAccepted: d.termsAccepted === true,
     trial: {
       available: t.available === true,
       eligible: t.eligible === true,

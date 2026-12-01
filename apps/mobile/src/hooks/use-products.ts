@@ -1,7 +1,8 @@
-import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { queryClient } from '@/lib/query-client';
+import { dashboardKeys } from '@/lib/query-keys';
 import { isNetworkError, savedProductList } from '@/lib/saved-products';
 
 export type Product = {
@@ -218,4 +219,27 @@ export function stockStatus(product: Product, shopId?: string): 'in' | 'low' | '
 export function resolveProductStock(product: Product, shopId?: string): number {
   if (shopId && product.stockByShop) return product.stockByShop[shopId] ?? 0;
   return product.totalStock ?? product.currentStock ?? 0;
+}
+
+/**
+ * Adds a product (mobile audit: products could only be added on the website). The product code is unique in
+ * the company, so a retry after a lost answer is refused as a duplicate code; the screen then opens the product
+ * that the first try made (`findByCode`).
+ */
+export function useCreateProduct() {
+  return useMutation({
+    mutationFn: async (body: import('@/lib/product-form').ProductBody) => unwrapData<{ id: string; productCode: string }>((await api.post('/products', body)).data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: productKeys.all });
+      void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
+    },
+  });
+}
+
+/** The product with exactly this code, if any. */
+export async function findByCode(code: string): Promise<{ id: string } | null> {
+  const res = await api.get('/products', { params: { search: code, limit: 10 } });
+  const payload = unwrapData<{ data?: { id: string; productCode: string }[] } | { id: string; productCode: string }[]>(res.data);
+  const rows = Array.isArray(payload) ? payload : (payload.data ?? []);
+  return rows.find((p) => p.productCode.toUpperCase() === code.toUpperCase()) ?? null;
 }
