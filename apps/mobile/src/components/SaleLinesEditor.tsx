@@ -18,6 +18,8 @@ export function SaleLinesEditor({
   newKey,
   title = 'Lines',
   products = true,
+  freeLines = true,
+  discounts = true,
 }: {
   lines: SaleLineDraft[];
   onChange: (lines: SaleLineDraft[]) => void;
@@ -28,6 +30,10 @@ export function SaleLinesEditor({
   title?: string;
   /** Offer the product search (a credit note starts from its invoice's lines instead). */
   products?: boolean;
+  /** Offer lines without a product (an order or quotation has products only). */
+  freeLines?: boolean;
+  /** Offer a discount per line (a quotation has none). */
+  discounts?: boolean;
 }) {
   const update = (key: string, patch: Partial<SaleLineDraft>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -57,11 +63,12 @@ export function SaleLinesEditor({
                 keyboardType="decimal-pad"
                 value={line.unitPrice}
                 editable={editable}
-                placeholder={line.productId ? 'Usual price' : ''}
+                placeholder={line.productId ? (line.defaultPrice ?? 'Usual price') : ''}
                 onChangeText={(unitPrice) => update(line.key, { unitPrice })}
                 accessibilityLabel={`Price for ${line.label || 'line'}`}
               />
             </View>
+            {discounts ? (
             <View style={styles.field}>
               <Input
                 label="Discount"
@@ -73,6 +80,7 @@ export function SaleLinesEditor({
                 accessibilityLabel={`Discount for ${line.label || 'line'}`}
               />
             </View>
+            ) : null}
           </View>
           {line.productId ? (
             <Muted>{line.fromInvoice ? `GST ${line.gstRate}% as on the invoice.` : 'GST as set for this product.'}</Muted>
@@ -99,7 +107,7 @@ export function SaleLinesEditor({
               <ProductPicker shopId={shopId} onPick={(product) => onChange(addProductLine(lines, product))} />
             </>
           ) : null}
-          <Button label="Add a line without a product" variant="secondary" icon="add" onPress={() => onChange([...lines, freeLine(newKey())])} />
+          {freeLines ? <Button label="Add a line without a product" variant="secondary" icon="add" onPress={() => onChange([...lines, freeLine(newKey())])} /> : null}
         </>
       ) : null}
     </View>
