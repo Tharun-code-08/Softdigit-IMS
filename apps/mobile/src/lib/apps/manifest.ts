@@ -117,7 +117,10 @@ export const PHONE_APPS: PhoneApp[] = [
       {
         id: 'payables',
         title: 'Money out',
-        links: [{ id: 'acc-suppliers', webId: 'acc-suppliers', label: 'Suppliers', icon: 'business-outline', route: r('/suppliers'), module: 'suppliers', permission: 'supplier:read', feature: 'mobileSuppliers' }],
+        links: [
+          { id: 'supplier-bills', webId: 'supplier-bills', label: 'Supplier bills', description: 'Bills and expenses, and what you still owe', icon: 'document-text-outline', route: r('/accounting/bills?side=supplier'), module: 'supplier-bills', permission: 'shop:read' },
+          { id: 'acc-suppliers', webId: 'acc-suppliers', label: 'Suppliers', icon: 'business-outline', route: r('/suppliers'), module: 'suppliers', permission: 'supplier:read', feature: 'mobileSuppliers' },
+        ],
       },
       {
         id: 'acc-reports',

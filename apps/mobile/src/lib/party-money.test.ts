@@ -20,7 +20,8 @@ describe('Customer and supplier money on the phone (mobile 2.2, N1)', () => {
 
   it('opens a customer’s invoice; supplier bills wait for 2.4', () => {
     expect(documentRoute('CUSTOMER', { id: ID })).toBe(`/invoices/${ID}`);
-    expect(documentRoute('SUPPLIER', { id: ID })).toBeNull();
+    expect(documentRoute('SUPPLIER', { id: ID })).toBe(`/supplier-bills/${ID}`);
+    expect(documentRoute('SUPPLIER', { id: '../x' })).toBeNull();
     expect(documentRoute('CUSTOMER', { id: '../x' })).toBeNull();
   });
 

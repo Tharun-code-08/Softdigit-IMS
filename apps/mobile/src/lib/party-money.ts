@@ -76,9 +76,10 @@ export function kindLabel(kind: string): string {
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 
-/** A customer's open document opens its invoice; suppliers' bills have no phone screen yet (2.4). */
+/** A customer's open document opens its invoice; a supplier's, its bill (mobile 2.4). */
 export function documentRoute(partyType: PartyType, doc: Pick<PartyDocument, 'id'>): string | null {
-  return partyType === 'CUSTOMER' && ID.test(doc.id) ? `/invoices/${doc.id}` : null;
+  if (!ID.test(doc.id)) return null;
+  return partyType === 'CUSTOMER' ? `/invoices/${doc.id}` : `/supplier-bills/${doc.id}`;
 }
 
 /** "12 days late", "due today", or "due 3 Dec" style text is left to the screen; this is lateness only. */

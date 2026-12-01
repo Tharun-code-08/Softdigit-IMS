@@ -71,7 +71,7 @@ type CursorMeta = { nextCursor?: string | null; hasMore?: boolean };
 type Page<T> = { items: T[]; nextCursor: string | undefined };
 
 /** One page of a cursor-paged list endpoint (`take` + `cursor`, `meta.nextCursor`). */
-async function fetchPage<T>(
+export async function fetchPage<T>(
   path: string,
   params: Record<string, string | number | undefined>,
   cursor: string | undefined,
