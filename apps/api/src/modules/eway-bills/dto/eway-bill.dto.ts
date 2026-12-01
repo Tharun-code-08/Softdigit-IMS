@@ -217,6 +217,9 @@ export class GenerateFromInvoiceDto {
   @Matches(/^[1-9]\d{5}$/, { message: 'The port PIN code is 6 digits' }) @IsOptional() portPincode?: string;
   @ApiPropertyOptional({ example: '33', description: "Exports: the port of export's GST state code" })
   @Matches(/^\d{2}$/, { message: 'The port state is a 2-digit GST state code' }) @IsOptional() portStateCode?: string;
+
+  @ApiPropertyOptional({ description: 'Client-supplied idempotency key (or the X-Idempotency-Key header): a repeat with the same key returns the e-way bill it made' })
+  @IsString() @IsOptional() @MaxLength(200) idempotencyKey?: string;
 }
 
 // ─── From Delivery Note (B3.5d) ──────────────────────────────────────────────
@@ -236,6 +239,9 @@ export class GenerateFromDeliveryNoteDto {
   @ApiPropertyOptional({ enum: EwayVehicleType, default: 'REGULAR' })
   @IsEnum(EwayVehicleType) @IsOptional() vehicleType?: EwayVehicleType;
   @ApiPropertyOptional() @IsInt() @Min(0) @IsOptional() distanceKm?: number;
+
+  @ApiPropertyOptional({ description: 'Client-supplied idempotency key (or the X-Idempotency-Key header): a repeat with the same key returns the e-way bill it made' })
+  @IsString() @IsOptional() @MaxLength(200) idempotencyKey?: string;
 }
 
 // ─── Record portal number ────────────────────────────────────────────────────

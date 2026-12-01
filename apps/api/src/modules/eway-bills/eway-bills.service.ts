@@ -1,3 +1,4 @@
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { toBase } from '../accounting/fx/exchange-rates';
 import { documentRate } from '../accounting/posting/document-fx';
@@ -8,7 +9,7 @@ import { isGstStateCode } from '../../common/utils/gst-states';
 import { DeliveryNoteStatus, EwayBillStatus, EwayDocumentType, EwaySubType, EwayTransactionType, EwayVehicleType, GstInvoiceType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { assertShopScope, isShopScopedRole, shopIdsForUser } from '../../common/utils/shop-scope';
+import { assertShopScope, isShopScopedRole, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import {
   CreateEwayBillDto,
   UpdateEwayBillDto,
@@ -178,7 +179,38 @@ export class EwayBillsService {
 
   // ─── Create from Invoice ────────────────────────────────────────────────────
 
-  async createFromInvoice(user: RequestUser, dto: GenerateFromInvoiceDto) {
+  /**
+   * Mobile 3.4: a draft made once per idempotency key. The key is locked for the transaction, so a retry sent while the
+   * first is still running waits and then returns the e-way bill it made; a key reused for another request is refused.
+   */
+  private async onceForKey(user: RequestUser, kind: string, dto: { idempotencyKey?: string }, make: () => Promise<{ id: string }>) {
+    const key = dto.idempotencyKey?.trim() || undefined;
+    if (!key) return make();
+    const scope = `eway-bill:${kind}:company:${requireCompanyId(user)}`;
+    const { idempotencyKey: _key, ...payload } = dto;
+    const fingerprint = idempotencyFingerprint(payload);
+    return this.prisma.$transaction(async (tx) => {
+      await lockIdempotencyKey(tx, key, scope);
+      const prior = await getIdempotentResult<{ ewayBillId: string; fingerprint?: string }>(tx, key, scope);
+      assertIdempotentPayload(prior, fingerprint);
+      if (prior?.ewayBillId) {
+        const existing = await tx.ewayBill.findUnique({ where: { id: prior.ewayBillId }, include: { items: true } });
+        if (existing) {
+          assertShopScope(user, existing.shopId);
+          return existing;
+        }
+      }
+      const created = await make();
+      await setIdempotentResult(tx, key, { ewayBillId: created.id, fingerprint }, user.id, scope);
+      return created;
+    }, { timeout: 15_000 });
+  }
+
+  async createFromInvoice(user: RequestUser, dto: GenerateFromInvoiceDto & { idempotencyKey?: string }) {
+    return this.onceForKey(user, 'createFromInvoice', dto, () => this.createFromInvoiceDraft(user, dto));
+  }
+
+  private async createFromInvoiceDraft(user: RequestUser, dto: GenerateFromInvoiceDto) {
     const invoice = await this.prisma.invoiceHeader.findFirst({
       where: {
         id: dto.invoiceId,
@@ -299,7 +331,11 @@ export class EwayBillsService {
    * B3.5d: a draft e-way bill for a delivery note's goods, as a delivery challan: its lines at the order's prices and
    * tax (in rupees), from the shop to the customer. One live e-way bill per note.
    */
-  async createFromDeliveryNote(user: RequestUser, dto: GenerateFromDeliveryNoteDto) {
+  async createFromDeliveryNote(user: RequestUser, dto: GenerateFromDeliveryNoteDto & { idempotencyKey?: string }) {
+    return this.onceForKey(user, 'createFromDeliveryNote', dto, () => this.createFromDeliveryNoteDraft(user, dto));
+  }
+
+  private async createFromDeliveryNoteDraft(user: RequestUser, dto: GenerateFromDeliveryNoteDto) {
     const note = await this.prisma.deliveryNote.findUnique({
       where: { id: dto.deliveryNoteId },
       include: {

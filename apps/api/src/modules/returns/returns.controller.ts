@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   Param,
   Patch,
   ParseUUIDPipe,
@@ -95,8 +96,9 @@ export class ReturnsController {
   createSupplier(
     @CurrentUser() user: RequestUser,
     @Body() dto: CreateSupplierReturnDto,
+    @Headers('x-idempotency-key') idempotencyKey?: string,
   ) {
-    return this.service.createSupplierReturn(user, dto);
+    return this.service.createSupplierReturn(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
   @Patch('supplier/:id')
