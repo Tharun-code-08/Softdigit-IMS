@@ -31,6 +31,13 @@ export class SalesOrdersController {
   }
 
   @RequirePermission('shop:write')
+  @Post('preview')
+  @ApiOperation({ summary: "Work out a sales order without saving it: the server's prices, GST and totals" })
+  preview(@CurrentUser() user: RequestUser, @Body() dto: CreateSalesOrderDto) {
+    return this.salesOrders.preview(user, dto);
+  }
+
+  @RequirePermission('shop:write')
   @ModuleFieldsWrite('create')
   @CustomFieldsWrite('create')
   @Post()

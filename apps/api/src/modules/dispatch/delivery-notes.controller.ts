@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -38,8 +38,8 @@ export class DeliveryNotesController {
 
   @RequirePermission('shop:write')
   @Post()
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateDeliveryNoteDto) {
-    return this.service.create(user, dto);
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateDeliveryNoteDto, @Headers('x-idempotency-key') idempotencyKey?: string) {
+    return this.service.create(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
   @RequirePermission('shop:write')

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -31,9 +31,15 @@ export class SalesQuotationsController {
   }
 
   @RequirePermission('shop:write')
+  @Post('preview')
+  preview(@CurrentUser() user: RequestUser, @Body() dto: CreateSalesQuotationDto) {
+    return this.salesQuotations.preview(user, dto);
+  }
+
+  @RequirePermission('shop:write')
   @Post()
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateSalesQuotationDto) {
-    return this.salesQuotations.create(user, dto);
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateSalesQuotationDto, @Headers('x-idempotency-key') idempotencyKey?: string) {
+    return this.salesQuotations.create(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
   @RequirePermission('shop:write')
