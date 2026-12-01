@@ -10,19 +10,6 @@ import {
   TrendingDown,
   Upload,
 } from '@/components/ui/icons';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 
 import { formatRegionalDate } from '@/lib/format-money';
 import { getRegionalFormat } from '@/lib/regional-format';
@@ -81,18 +68,6 @@ function formatAlertType(value: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-const CATEGORY_COLORS = [
-  '#3b82f6',
-  '#10b981',
-  '#f59e0b',
-  '#ef4444',
-  '#8b5cf6',
-  '#ec4899',
-  '#0ea5e9',
-  '#22c55e',
-  '#f97316',
-  '#a855f7',
-];
 
 const TEMPLATE_HEADERS = [
   'product_code',
@@ -437,19 +412,6 @@ export function WarehousePage() {
     [scopeFilteredRows],
   );
 
-  const topByStock = useMemo(() => {
-    // One bar per product: the same product held at several plants or locations is summed.
-    const byProduct = new Map<string, { name: string; stock: number }>();
-    for (const row of scopeFilteredRows) {
-      if (row.currentStock <= 0) continue;
-      const entry = byProduct.get(row.sku) ?? { name: row.productName, stock: 0 };
-      entry.stock += row.currentStock;
-      byProduct.set(row.sku, entry);
-    }
-    return [...byProduct.values()].sort((a, b) => b.stock - a.stock).slice(0, 8);
-  }, [scopeFilteredRows]);
-
-  const categoryData = dashboard?.categoryBreakdown ?? [];
 
   const onExport = () => {
     if (!checkExportAllowed()) return;
@@ -543,82 +505,6 @@ export function WarehousePage() {
                 label="Goods Issue"
                 onClick={() => navigate('/goods-issues')}
               />
-            </div>
-
-            <div className="grid gap-4 lg:grid-cols-2">
-              <Card className="surface-2">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-foreground">
-                    Stock by Category
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {categoryData.length === 0 ? (
-                    <p className="py-12 text-center text-sm text-muted-foreground">
-                      No category data yet.
-                    </p>
-                  ) : (
-                    <ResponsiveContainer width="100%" height={260}>
-                      <PieChart>
-                        <Pie
-                          data={categoryData}
-                          dataKey="count"
-                          nameKey="category"
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={60}
-                          outerRadius={95}
-                        >
-                          {categoryData.map((_, index) => (
-                            <Cell
-                              key={index}
-                              fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]}
-                            />
-                          ))}
-                        </Pie>
-                        <Tooltip />
-                        <Legend
-                          formatter={(value: string) => (
-                            <span className="text-xs text-foreground">{value}</span>
-                          )}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card className="surface-2">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-foreground">
-                    Stock Levels Overview
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {topByStock.length === 0 ? (
-                    <p className="py-12 text-center text-sm text-muted-foreground">
-                      No stock recorded yet.
-                    </p>
-                  ) : (
-                    <ResponsiveContainer width="100%" height={260}>
-                      <BarChart data={topByStock} layout="vertical" margin={{ left: 8 }}>
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis type="number" fontSize={11} />
-                        <YAxis
-                          type="category"
-                          dataKey="name"
-                          fontSize={11}
-                          width={136}
-                          interval={0}
-                          tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 13)}…` : v)}
-                        />
-                        <Tooltip />
-                        <Bar dataKey="stock" fill="#3b82f6" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  )}
-                </CardContent>
-              </Card>
             </div>
 
             {dashboard && dashboard.lowStockCount > 0 && (
