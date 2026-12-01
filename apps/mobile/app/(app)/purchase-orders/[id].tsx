@@ -108,10 +108,10 @@ export default function PurchaseOrderDetailScreen() {
 
               <Card>
                 <DetailField label="Supplier" value={po.supplier} />
-                <DetailField label="PO Date" value={formatDate(po.poDate)} />
+                <DetailField label="Order date" value={formatDate(po.poDate)} />
                 <DetailField label="Shop" value={po.shop?.shopName ?? po.shopId} />
                 <DetailField label="Currency" value={po.currency} />
-                <DetailField label="Total Value" value={formatMoney(po.totalValue, po.currency)} />
+                <DetailField label="Total value" value={formatMoney(po.totalValue, po.currency)} />
                 {po.remarks ? <DetailField label="Remarks" value={po.remarks} /> : null}
               </Card>
 
@@ -120,7 +120,7 @@ export default function PurchaseOrderDetailScreen() {
                 <Card key={item.id}>
                   <Muted>{item.product?.productCode ?? item.lineDescription ?? '—'}</Muted>
                   <Muted>{item.product?.description ?? ''}</Muted>
-                  <DetailField label="Qty" value={`${item.orderQty}`} />
+                  <DetailField label="Quantity" value={`${item.orderQty}`} />
                   <DetailField label="Rate" value={formatMoney(item.rate, po.currency)} />
                   <DetailField label="Value" value={formatMoney(item.lineValue, po.currency)} />
                 </Card>

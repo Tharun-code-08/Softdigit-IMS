@@ -95,6 +95,8 @@ describe('Phone till preview and store closing (e2e)', () => {
     expect(preview.shiftRequired).toBe(false);
     expect(preview.shortfalls).toEqual([]);
     expect(preview.lines[0].needsSerials).toBe(false);
+    // The rate as a percentage, as invoice previews give it (not the stored fraction, 0.18).
+    expect(Number((preview.lines[0] as { gstRate?: number }).gstRate)).toBe(18);
     // 2 × 100 − 10 = 190 before GST, 18% on it.
     expect(num(preview.totals.taxableValue)).toBe('190.00');
     expect(num(preview.totals.totalValue)).toBe('224.20');

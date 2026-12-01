@@ -14,6 +14,16 @@ const decimal = (value: string): number | null => {
 };
 const paise = (value: number) => Math.round(value * 100);
 
+/** A payment method as people say it: CASH → Cash, UPI stays UPI, BANK_TRANSFER → Bank transfer. */
+export function methodLabel(method: string): string {
+  const m = method.trim();
+  // Names a business typed ("HDFC Current") are kept as they are; only codes are reworded.
+  if (!/^[A-Z][A-Z0-9_]*$/.test(m)) return m;
+  if (['UPI', 'NEFT', 'RTGS', 'IMPS'].includes(m)) return m;
+  const words = m.replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** The methods a till takes: its own list, else the usual three. */
 export function tillMethods(profileMethods: string[] | null | undefined): string[] {
   const own = (profileMethods ?? []).map((m) => m.trim().toUpperCase()).filter(Boolean);

@@ -12,6 +12,7 @@ import { invoiceBalance, useInvoice } from '@/hooks/use-master-data';
 import { useCanMakeEwayBill } from '@/hooks/use-eway-bills';
 import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-payment';
 import { isPayable } from '@/lib/payment-form';
+import { methodLabel } from '@/lib/pos/till';
 import { InvoiceChase } from '@/components/InvoiceChase';
 import { formatDate, formatMoney } from '@/lib/format';
 import { colors, spacing, typography } from '@/theme';
@@ -132,7 +133,7 @@ export default function InvoiceDetailScreen() {
                 <Card key={payment.id}>
                   <DetailField label={formatDate(payment.paymentDate)} value={money(payment.amount)} />
                   {payment.method || payment.reference ? (
-                    <Muted>{[payment.method, payment.reference].filter(Boolean).join(' · ')}</Muted>
+                    <Muted>{[payment.method ? methodLabel(payment.method) : null, payment.reference].filter(Boolean).join(' · ')}</Muted>
                   ) : null}
                 </Card>
               ))

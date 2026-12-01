@@ -1,4 +1,5 @@
 import { ScrollView, StyleSheet, Text } from 'react-native';
+import { methodLabel } from '@/lib/pos/till';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { DetailField } from '@/components/DetailField';
@@ -29,7 +30,7 @@ export default function ReceiptScreen() {
             <Card>
               <DetailField label="Customer" value={invoice.customer?.customerName ?? '—'} />
               {(invoice.payments ?? []).map((p) => (
-                <DetailField key={p.id} label={p.method ?? 'Payment'} value={formatMoney(p.amount, invoice.currency)} />
+                <DetailField key={p.id} label={p.method ? methodLabel(p.method) : 'Payment'} value={formatMoney(p.amount, invoice.currency)} />
               ))}
             </Card>
             <InvoiceChase invoice={{ id: invoice.id, invoiceNumber: invoice.invoiceNumber, status: invoice.status }} balance={0} />

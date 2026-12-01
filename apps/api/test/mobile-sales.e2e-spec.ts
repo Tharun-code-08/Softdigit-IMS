@@ -55,6 +55,8 @@ describe('Phone sales orders, quotations and deliveries (e2e)', () => {
     expect(num(preview.totals.taxableValue)).toBe('190.00');
     expect(num(preview.totals.totalValue)).toBe('224.20');
     expect(preview.lines[0].description).toMatch(/E2E Widget/);
+    // The rate as a percentage, as invoice previews give it (not the stored fraction, 0.18).
+    expect(Number(preview.lines[0].gstRate)).toBe(18);
     expect(await asSystem(() => prisma.salesOrderHeader.count({ where: { customerId: ctx.customerId } }))).toBe(0);
 
     const key = uniqueCode('so');
@@ -67,6 +69,7 @@ describe('Phone sales orders, quotations and deliveries (e2e)', () => {
     // Rates the website sends are kept as sent.
     const sent = ok<OrderPreview>(await api.post('/api/v1/sales-orders/preview').send({ ...body, items: [{ ...body.items[0], cgstRate: 2.5, sgstRate: 2.5 }] }));
     expect(num(sent.totals.totalValue)).toBe('199.50');
+    expect(Number(sent.lines[0].gstRate)).toBe(5);
   });
 
   it('previews a quotation as saved and makes one per key', async () => {
