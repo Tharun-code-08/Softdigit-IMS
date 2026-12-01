@@ -12,7 +12,7 @@ import { useDocumentPreview } from '@/hooks/use-document-preview';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { useCreateInvoice, type InvoiceBody, type InvoicePreview } from '@/hooks/use-invoice-create';
 import { useCustomer } from '@/hooks/use-master-data';
-import { useShops } from '@/hooks/use-shops';
+import { useShops, useSoleShop } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { saleItems, type SaleLineDraft } from '@/lib/documents/sale-lines';
 import { newDocumentKey, saveOutcome } from '@/lib/documents/save-outcome';
@@ -49,6 +49,7 @@ export default function NewInvoiceScreen() {
   const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
   const [draft, setDraft] = useState<Draft>(() => freshDraft(defaultShopId(user)));
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  useSoleShop(shops, draft.shopId, (shopId) => set({ shopId }));
   const lineSeq = useRef(0);
   const create = useCreateInvoice();
 

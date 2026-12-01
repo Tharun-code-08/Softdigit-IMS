@@ -12,7 +12,7 @@ import { useFormDraft } from '@/hooks/use-form-draft';
 import { useCreateQuotation, type QuotationBody } from '@/hooks/use-quotations';
 import { DetailField } from '@/components/DetailField';
 import { useCustomer } from '@/hooks/use-master-data';
-import { useShops } from '@/hooks/use-shops';
+import { useShops, useSoleShop } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { orderItems, type SaleLineDraft } from '@/lib/documents/sale-lines';
 import { newDocumentKey, saveOutcome } from '@/lib/documents/save-outcome';
@@ -52,6 +52,7 @@ export default function NewQuotationScreen() {
   const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
   const [draft, setDraft] = useState<Draft>(() => freshDraft(defaultShopId(user)));
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  useSoleShop(shops, draft.shopId, (shopId) => set({ shopId }));
   const lineSeq = useRef(0);
   const create = useCreateQuotation();
 

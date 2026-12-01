@@ -6,7 +6,7 @@ import { showToast } from '@/components/Toast';
 import { Button, EmptyState, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
 import { useCustomer } from '@/hooks/use-master-data';
 import { useSaveCustomer } from '@/hooks/use-save-customer';
-import { useShops } from '@/hooks/use-shops';
+import { useShops, useSoleShop } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { customerBody, duplicateCustomerId, EMPTY_CUSTOMER, type CustomerForm } from '@/lib/customer-form';
 import { isOnline } from '@/lib/network';
@@ -24,6 +24,7 @@ export default function EditCustomerScreen() {
   const shopsQuery = useShops();
   const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
   const [shopId, setShopId] = useState(defaultShopId(user));
+  useSoleShop(shops, id ? 'editing' : shopId, setShopId);
   const [form, setForm] = useState<CustomerForm>(EMPTY_CUSTOMER);
   const [loaded, setLoaded] = useState(!id);
   const save = useSaveCustomer();

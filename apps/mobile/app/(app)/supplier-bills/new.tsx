@@ -12,7 +12,7 @@ import { Button, Card, EmptyState, Input, KeyboardAvoider, ListRow, Muted, Scree
 import { useDocumentPreview } from '@/hooks/use-document-preview';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { useSupplier } from '@/hooks/use-master-data';
-import { useShops } from '@/hooks/use-shops';
+import { useShops, useSoleShop } from '@/hooks/use-shops';
 import { useBillAccounts, useCreateExpenseBill, type BillPreview, type ExpenseBillBody } from '@/hooks/use-supplier-bills';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { billItems, newBillLine, type BillLineDraft } from '@/lib/documents/bill-lines';
@@ -66,6 +66,7 @@ export default function NewExpenseBillScreen() {
   const accountsQuery = useBillAccounts(canMakeBills(user));
   const [draft, setDraft] = useState<Draft>(() => freshDraft(defaultShopId(user)));
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  useSoleShop(shops, draft.shopId, (shopId) => set({ shopId }));
   const setLine = (key: string, patch: Partial<BillLineDraft>) => set({ lines: draft.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
   const [accountFor, setAccountFor] = useState<string | null>(null);
   const lineSeq = useRef(0);
