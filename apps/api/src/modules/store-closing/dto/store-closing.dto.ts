@@ -1,8 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsDateString, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateClosingDto {
+  @ApiPropertyOptional({ description: "The shop whose day to close; defaults to the user's own shop." })
+  @IsOptional()
+  @IsUUID()
+  shopId?: string;
+
   @ApiPropertyOptional({ description: 'Store day to close; defaults to today.' })
   @IsOptional()
   @IsDateString()

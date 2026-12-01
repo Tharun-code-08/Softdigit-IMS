@@ -105,6 +105,9 @@ describe('Phone app: step-up before sensitive actions (e2e)', () => {
       await http().post(`/api/v1/invoices/${randomUUID()}/void`).set(phone.auth()).send({}),
       await http().post(`/api/v1/supplier-bills/${randomUUID()}/void`).set(phone.auth()).send({}),
       await http().post(`/api/v1/accounting/journal-entries/${randomUUID()}/cancel`).set(phone.auth()).send({}),
+      // Mobile 3.1: approving and completing a store closing (completing posts the cash short or over).
+      await http().post(`/api/v1/store-closings/${randomUUID()}/approve`).set(phone.auth()).send({}),
+      await http().post(`/api/v1/store-closings/${randomUUID()}/complete`).set(phone.auth()).send({}),
     ]) {
       expect(res.status).toBe(403);
       expect(code(res)).toBe('STEP_UP_REQUIRED');
