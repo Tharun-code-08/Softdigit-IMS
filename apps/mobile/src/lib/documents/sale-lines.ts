@@ -80,7 +80,13 @@ export function saleItems(lines: SaleLineDraft[]): { items: SaleItem[]; problem:
 }
 
 /** Adds a product, or one more of it when it is already on the document. */
-export function addProductLine(lines: SaleLineDraft[], product: { id: string; productCode: string; description: string; uom: string; sellingPrice?: number | null }): SaleLineDraft[] {
+export function addProductLine(
+  lines: SaleLineDraft[],
+  product: { id: string; productCode: string; description: string; uom: string; sellingPrice?: number | null; purchasePrice?: number | null },
+  /** Which price fills an empty line: the selling price (sales), or the purchase price (a purchase order). */
+  priceKind: 'selling' | 'purchase' = 'selling',
+): SaleLineDraft[] {
+  const usual = priceKind === 'purchase' ? product.purchasePrice : product.sellingPrice;
   const existing = lines.find((l) => l.productId === product.id);
   if (existing) {
     return lines.map((l) => {
@@ -100,7 +106,7 @@ export function addProductLine(lines: SaleLineDraft[], product: { id: string; pr
       unitPrice: '',
       discount: '',
       gstRate: '',
-      ...(product.sellingPrice != null ? { defaultPrice: String(product.sellingPrice) } : {}),
+      ...(usual != null ? { defaultPrice: String(usual) } : {}),
     },
   ];
 }
@@ -143,4 +149,17 @@ export function orderItems(lines: SaleLineDraft[]): { items: { productId: string
     items.push({ productId: item.productId, quantity: item.quantity, unitPrice: price, ...(item.uom ? { uom: item.uom } : {}), ...(item.discountAmount ? { discountAmount: item.discountAmount } : {}) });
   }
   return { items, problem: null };
+}
+
+/**
+ * Lines of a purchase order (mobile 3.3, T1): products with a quantity and rate (typed, else the product's purchase
+ * price), as the server takes them; and the sum of quantity × rate to show before saving (a purchase order carries no
+ * GST; the saved order shows the server's total).
+ */
+export function purchaseItems(lines: SaleLineDraft[]): { items: { productId: string; orderQty: number; rate: number; uom?: string }[]; estimate: number; problem: null } | { items: null; estimate: null; problem: string } {
+  const checked = orderItems(lines);
+  if (!checked.items) return { items: null, estimate: null, problem: checked.problem };
+  const items = checked.items.map((i) => ({ productId: i.productId, orderQty: i.quantity, rate: i.unitPrice, ...(i.uom ? { uom: i.uom } : {}) }));
+  const estimate = Math.round(items.reduce((sum, i) => sum + i.orderQty * i.rate, 0) * 100) / 100;
+  return { items, estimate, problem: null };
 }

@@ -20,6 +20,7 @@ export function SaleLinesEditor({
   products = true,
   freeLines = true,
   discounts = true,
+  priceKind = 'selling',
 }: {
   lines: SaleLineDraft[];
   onChange: (lines: SaleLineDraft[]) => void;
@@ -34,6 +35,8 @@ export function SaleLinesEditor({
   freeLines?: boolean;
   /** Offer a discount per line (a quotation has none). */
   discounts?: boolean;
+  /** Which price fills a new product line: selling (sales) or purchase (a purchase order). */
+  priceKind?: 'selling' | 'purchase';
 }) {
   const update = (key: string, patch: Partial<SaleLineDraft>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -104,7 +107,7 @@ export function SaleLinesEditor({
           {products ? (
             <>
               <Subtitle>Add a product</Subtitle>
-              <ProductPicker shopId={shopId} onPick={(product) => onChange(addProductLine(lines, product))} />
+              <ProductPicker shopId={shopId} onPick={(product) => onChange(addProductLine(lines, product, priceKind))} />
             </>
           ) : null}
           {freeLines ? <Button label="Add a line without a product" variant="secondary" icon="add" onPress={() => onChange([...lines, freeLine(newKey())])} /> : null}

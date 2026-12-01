@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link } from 'expo-router';
+import { Link, router, Stack, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { SearchBar } from '@/components/SearchBar';
 import { ListSkeleton } from '@/components/ListSkeleton';
@@ -9,7 +9,8 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { usePurchaseOrdersInfinite, type POFilters } from '@/hooks/use-purchase-orders';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
-import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
+import { Button, EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
+import { hasPermission } from '@/lib/permissions';
 import { formatDate, formatMoney } from '@/lib/format';
 import { spacing } from '@/theme';
 import { FilterChips } from '@/components/FilterChips';
@@ -18,6 +19,7 @@ const STATUS_TABS = ['ALL', 'DRAFT', 'CONFIRMED', 'CANCELLED'] as const;
 
 export default function PurchaseOrdersScreen() {
   const user = useAuthStore((s) => s.user);
+  const canCreate = hasPermission(user, 'purchase_order:create');
   const shopId = defaultShopId(user);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -36,6 +38,10 @@ export default function PurchaseOrdersScreen() {
 
   return (
     <PermissionGate permission="purchase_order:read">
+      {/* Mobile 3.3: a new purchase order. */}
+      <Stack.Screen
+        options={{ headerRight: canCreate ? () => <Button label="New PO" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/purchase-orders/new' as Href)} /> : undefined }}
+      />
       <Screen style={styles.screen}>
         <SearchBar placeholder="Search PO number or supplier…" onSearch={setSearch} />
         <FilterChips options={[...STATUS_TABS]} value={statusFilter} onChange={(v) => setStatusFilter(v as typeof statusFilter)} />

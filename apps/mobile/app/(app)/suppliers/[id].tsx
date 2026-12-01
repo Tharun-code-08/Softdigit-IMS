@@ -23,6 +23,8 @@ export default function SupplierDetailScreen() {
   const canBill = billsOn && canMakeBills(user);
   // Mobile 3.3: changing the supplier's details.
   const canEditSupplier = hasPermission(user, 'supplier:write');
+  const ordersOn = useSectionLinks('inventory', 'procurement').some((l) => l.id === 'purchase-orders');
+  const canOrder = ordersOn && hasPermission(user, 'purchase_order:create');
   const shows = useFieldVisibility('suppliers');
   const supplier = query.data;
   const finance = usePartyFinance('SUPPLIER', id);
@@ -67,6 +69,7 @@ export default function SupplierDetailScreen() {
 
             <MoneyCard partyType="SUPPLIER" partyId={id} partyName={supplier.supplierName} />
             {canBill ? <Button label="New bill" icon="add" variant="secondary" onPress={() => router.push(`/supplier-bills/new?supplierId=${id}` as Href)} /> : null}
+            {canOrder ? <Button label="New purchase order" icon="document-text-outline" variant="secondary" onPress={() => router.push(`/purchase-orders/new?supplierId=${id}` as Href)} /> : null}
             {canEditSupplier ? <Button label="Edit supplier" icon="create-outline" variant="ghost" onPress={() => router.push(`/suppliers/edit?id=${id}` as Href)} /> : null}
           </ScrollView>
         )}

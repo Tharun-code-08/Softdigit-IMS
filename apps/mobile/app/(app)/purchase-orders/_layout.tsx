@@ -14,6 +14,7 @@ export default function PurchaseOrdersLayout() {
     >
       <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Purchase orders' }} />
       <Stack.Screen name="[id]" options={{ title: 'Purchase order' }} />
+      <Stack.Screen name="new" options={{ title: 'New purchase order' }} />
     </Stack>
   );
 }
