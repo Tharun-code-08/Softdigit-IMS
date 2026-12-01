@@ -102,7 +102,7 @@ export default function EwayBillScreen() {
                 {(bill.items ?? []).map((item) => (
                   <Card key={item.id}>
                     <Text style={styles.strong}>{item.productName}</Text>
-                    <Muted>{`${Number(item.quantity)} ${item.unit} · HSN ${item.hsnCode} · ${formatCurrency(item.total)}`}</Muted>
+                    <Muted>{[`${Number(item.quantity)} ${item.unit}`, item.hsnCode?.trim() ? `HSN ${item.hsnCode}` : 'No HSN code', formatCurrency(item.total)].join(' · ')}</Muted>
                   </Card>
                 ))}
 
