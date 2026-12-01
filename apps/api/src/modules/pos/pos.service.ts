@@ -1,4 +1,5 @@
 import { PosProfilesService } from './pos-profiles.service';
+import { SO_LINE_ORDER } from '../sales-orders/line-order';
 import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import { PosShiftsService } from './pos-shifts.service';
 import { enteredRate, toStockLines } from '../units/unit-conversion';
@@ -238,7 +239,7 @@ export class PosService {
       if (cached?.invoiceId) {
         const replay = await tx.invoiceHeader.findUnique({
           where: { id: cached.invoiceId },
-          include: { customer: true, salesOrder: { include: { items: { include: { product: true } } } }, payments: true },
+          include: { customer: true, salesOrder: { include: { items: { include: { product: true }, orderBy: SO_LINE_ORDER } } }, payments: true },
         });
         if (replay) return { invoice: replay, replayed: true };
       }
@@ -281,7 +282,7 @@ export class PosService {
       // discounted), and each must leave stock and be costed separately.
       const items = [] as Prisma.SalesOrderItemGetPayload<object>[];
       for (const line of lines) {
-        items.push(await tx.salesOrderItem.create({ data: { ...(line.entry ? { entryUom: line.entry.entryUom, entryFactor: line.entry.entryFactor, entryQuantity: line.entry.entryQuantity, entryRate: line.entry.entryRate ?? enteredRate(line.computed.taxable, line.computed.discountAmount, line.entry.entryQuantity) } : {}), soHeaderId: header.id, productId: line.product.id, quantity: line.computed.quantity, shippedQty: line.computed.quantity, uom: line.product.uom, unitPrice: line.computed.unitPrice, discountAmount: line.computed.discountAmount, cgstRate: line.computed.cgstRate, sgstRate: line.computed.sgstRate, igstRate: line.computed.igstRate, taxRate: line.computed.taxRate, taxAmount: line.computed.taxAmount, cessRate: line.computed.cessRate, cessPerUnit: line.computed.cessPerUnit, cessAmount: line.computed.cessAmount, lineValue: line.computed.lineValue, ...pricingColumns(line.columns), createdById: user.id } }));
+        items.push(await tx.salesOrderItem.create({ data: { lineNo: items.length + 1, ...(line.entry ? { entryUom: line.entry.entryUom, entryFactor: line.entry.entryFactor, entryQuantity: line.entry.entryQuantity, entryRate: line.entry.entryRate ?? enteredRate(line.computed.taxable, line.computed.discountAmount, line.entry.entryQuantity) } : {}), soHeaderId: header.id, productId: line.product.id, quantity: line.computed.quantity, shippedQty: line.computed.quantity, uom: line.product.uom, unitPrice: line.computed.unitPrice, discountAmount: line.computed.discountAmount, cgstRate: line.computed.cgstRate, sgstRate: line.computed.sgstRate, igstRate: line.computed.igstRate, taxRate: line.computed.taxRate, taxAmount: line.computed.taxAmount, cessRate: line.computed.cessRate, cessPerUnit: line.computed.cessPerUnit, cessAmount: line.computed.cessAmount, lineValue: line.computed.lineValue, ...pricingColumns(line.columns), createdById: user.id } }));
       }
       const order = { ...header, items };
 

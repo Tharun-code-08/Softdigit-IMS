@@ -27,6 +27,8 @@ const DETAIL = {
       product: { select: { id: true, productCode: true, description: true, uom: true, isSerialised: true } },
       salesOrderItem: { select: { id: true, quantity: true, shippedQty: true } },
     },
+    // In the order's own line order.
+    orderBy: [{ salesOrderItem: { lineNo: 'asc' } }, { id: 'asc' }],
   },
 } satisfies Prisma.DeliveryNoteInclude;
 

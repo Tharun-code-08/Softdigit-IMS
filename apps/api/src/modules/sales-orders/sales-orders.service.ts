@@ -25,6 +25,7 @@ import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
 import { exactUnitRate, toStockLines } from '../units/unit-conversion';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { AuditService } from '../audit/audit.service';
+import { SO_LINE_ORDER } from './line-order';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockReservationsService } from '../stock/stock-reservations.service';
 import { ModuleAccessService } from '../../common/config/module-access.service';
@@ -385,7 +386,7 @@ export class SalesOrdersService {
       if (existing?.soId) {
         const prior = await tx.salesOrderHeader.findUnique({
           where: { id: existing.soId },
-          include: { customer: true, items: { include: { product: true } } },
+          include: { customer: true, items: { include: { product: true }, orderBy: SO_LINE_ORDER } },
         });
         if (prior) return prior;
       }
@@ -427,6 +428,7 @@ export class SalesOrdersService {
           items: {
             create: lines.map((line, i) => ({
               ...(entries[i] ?? {}),
+              lineNo: i + 1,
               productId: line.productId,
               quantity: line.quantity,
               uom: line.uom,
@@ -450,7 +452,7 @@ export class SalesOrdersService {
             })),
           },
         },
-        include: { customer: true, items: { include: { product: true } } },
+        include: { customer: true, items: { include: { product: true }, orderBy: SO_LINE_ORDER } },
       });
 
       await this.audit.logTenant(
@@ -487,7 +489,7 @@ export class SalesOrdersService {
       include: {
         customer: true,
         shop: { select: { id: true, shopName: true, shopNumber: true } },
-        items: { include: { product: true } },
+        items: { include: { product: true }, orderBy: SO_LINE_ORDER },
         salesQuotation: { select: { id: true, quoteNumber: true } },
         // Apps plan S14: the order's invoices, for links from the order page.
         invoices: { select: { id: true, invoiceNumber: true, invoiceDate: true, status: true, kind: true, totalValue: true }, orderBy: { invoiceDate: 'asc' } },
@@ -588,6 +590,7 @@ export class SalesOrdersService {
           items: {
             create: lines.map((line, i) => ({
               ...(entries[i] ?? {}),
+              lineNo: i + 1,
               productId: line.productId,
               quantity: line.quantity,
               uom: line.uom,
@@ -614,7 +617,7 @@ export class SalesOrdersService {
         include: {
           customer: true,
           shop: { select: { id: true, shopName: true, shopNumber: true } },
-          items: { include: { product: true } },
+          items: { include: { product: true }, orderBy: SO_LINE_ORDER },
           salesQuotation: { select: { id: true, quoteNumber: true } },
         },
       });
@@ -704,7 +707,7 @@ export class SalesOrdersService {
         include: {
           customer: true,
           shop: { select: { shopName: true } },
-          items: { include: { product: true } },
+          items: { include: { product: true }, orderBy: SO_LINE_ORDER },
         },
       });
     });
@@ -955,7 +958,7 @@ export class SalesOrdersService {
 
       return tx.salesOrderHeader.findUniqueOrThrow({
         where: { id: soId },
-        include: { customer: true, items: { include: { product: true } } },
+        include: { customer: true, items: { include: { product: true }, orderBy: SO_LINE_ORDER } },
       });
     });
   }

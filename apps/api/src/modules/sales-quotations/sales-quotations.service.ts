@@ -534,6 +534,7 @@ export class SalesQuotationsService {
           createdById: user.id,
           items: {
             create: row.items.map((item, i) => ({
+              lineNo: i + 1,
               productId: item.productId,
               quantity: item.quantity,
               uom: item.uom,
