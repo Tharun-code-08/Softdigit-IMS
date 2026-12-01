@@ -29,6 +29,7 @@ import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst'
 import { invoiceOpenBalance, supplierBillOpenBalance } from '../../common/utils/invoice-balance';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
 import { shopToday } from '../../common/utils/tenant-today';
 import { assertBaseCurrencyInvoice } from '../accounting/posting/document-fx';
 import { assertNoLiveDeferral } from '../accounting/deferred/deferred.service';
@@ -870,8 +871,24 @@ export class ReturnsService {
     const givenDate = dto.returnDate ? new Date(dto.returnDate) : null;
     if (givenDate) assertNotFuture(givenDate);
     const now = new Date();
+    const key = dto.idempotencyKey?.trim() || undefined;
+    // Scoped per company; only asked for when a key is sent (requests without one behave as before).
+    const scope = key ? `supplier-return:create:company:${requireCompanyId(user)}` : '';
+    const { idempotencyKey: _key, ...payload } = dto;
+    const fingerprint = idempotencyFingerprint(payload);
 
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      // A retry with the same key (mobile 3.4: the first answer lost on the way) returns the return it made.
+      await lockIdempotencyKey(tx, key, scope);
+      const prior = await getIdempotentResult<{ supplierReturnId: string; fingerprint?: string }>(tx, key, scope);
+      assertIdempotentPayload(prior, fingerprint);
+      if (prior?.supplierReturnId) {
+        const existing = await tx.supplierReturn.findUnique({ where: { id: prior.supplierReturnId }, include: supplierReturnInclude });
+        if (existing) {
+          assertShopScope(user, existing.shopId);
+          return existing;
+        }
+      }
       const draft = await this.resolveSupplierDraftData(tx, user, dto);
       // Undated: today in the receipt's shop's own calendar, numbered by the moment itself.
       const returnDate = givenDate ?? (await shopToday(tx, draft.goodsReceipt.shopId, now));
@@ -917,6 +934,7 @@ export class ReturnsService {
         tx,
       );
 
+      await setIdempotentResult(tx, key, { supplierReturnId: created.id, fingerprint }, user.id, scope);
       return created;
     });
   }

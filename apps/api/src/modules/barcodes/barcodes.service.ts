@@ -19,6 +19,8 @@ const LOOKUP_PRODUCT_SELECT = {
   sellingPrice: true,
   gstRate: true,
   isActive: true,
+  // Mobile 3.4: a scanned serial-numbered product asks for its serials.
+  isSerialised: true,
   barcodes: {
     select: { id: true, barcode: true, barcodeType: true, isPrimary: true },
     orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],

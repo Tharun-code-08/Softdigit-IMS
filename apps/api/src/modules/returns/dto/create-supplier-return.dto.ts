@@ -63,4 +63,10 @@ export class CreateSupplierReturnDto {
   @ValidateNested({ each: true })
   @Type(() => CreateSupplierReturnItemDto)
   items!: CreateSupplierReturnItemDto[];
+
+  @ApiPropertyOptional({ description: 'Client-supplied idempotency key (or the X-Idempotency-Key header): a repeat with the same key returns the return it made' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  idempotencyKey?: string;
 }

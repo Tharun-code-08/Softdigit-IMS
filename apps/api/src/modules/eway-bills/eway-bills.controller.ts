@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, HttpCode, HttpStatus, Res, ParseUUIDPipe } from '@nestjs/common';
+import { RequireStepUp } from '../../common/auth/step-up';
+import { Controller, Get, Headers, Post, Patch, Body, Param, Query, UseGuards, HttpCode, HttpStatus, Res, ParseUUIDPipe } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -93,20 +94,20 @@ export class EwayBillsController {
   @RequireAnyPermission('shop:write', 'eway_bill:write')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'B3.5d: create a draft e-way bill (delivery challan) from a delivery note' })
-  async createFromDeliveryNote(@Body() dto: GenerateFromDeliveryNoteDto, @CurrentUser() user: RequestUser) {
+  async createFromDeliveryNote(@Body() dto: GenerateFromDeliveryNoteDto, @CurrentUser() user: RequestUser, @Headers('x-idempotency-key') idempotencyKey?: string) {
     // Delivery notes belong to the dispatch module.
     if (user.companyId) await this.modules.assertEnabled(user.companyId, user.shopId ?? null, 'dispatch');
-    return this.service.createFromDeliveryNote(user, dto);
+    return this.service.createFromDeliveryNote(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
   @Post('from-invoice')
   @RequireAnyPermission('shop:write', 'eway_bill:write')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a draft e-way bill prefilled from an invoice' })
-  async createFromInvoice(@Body() dto: GenerateFromInvoiceDto, @CurrentUser() user: RequestUser) {
+  async createFromInvoice(@Body() dto: GenerateFromInvoiceDto, @CurrentUser() user: RequestUser, @Headers('x-idempotency-key') idempotencyKey?: string) {
     // E-way bills stand on their own; making one from an invoice also needs invoices switched on.
     if (user.companyId) await this.modules.assertEnabled(user.companyId, user.shopId ?? null, 'invoices');
-    return this.service.createFromInvoice(user, dto);
+    return this.service.createFromInvoice(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
   @Patch(':id')
@@ -133,6 +134,7 @@ export class EwayBillsController {
   }
 
   @Post(':id/cancel')
+  @RequireStepUp()
   @RequireAnyPermission('shop:write', 'eway_bill:write')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancel an e-way bill' })
@@ -153,6 +155,7 @@ export class EwayBillsController {
   }
 
   @Post(':id/portal/cancel')
+  @RequireStepUp()
   @RequireAnyPermission('shop:write', 'eway_bill:write')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancel an e-way bill generated through the GST portal, there (within 24 hours)' })
