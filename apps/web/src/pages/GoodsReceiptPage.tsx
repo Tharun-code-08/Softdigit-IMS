@@ -24,6 +24,8 @@ import {
 } from '@/components/ui/icons';
 
 import { cn } from '@/lib/cn';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { DraftNotice } from '@/components/shared/draft-notice';
 import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
 import { inOrderedUnit } from '@/lib/po-receipt-units';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -423,6 +425,22 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     }
   }, [editingGR, eligiblePoList, form, watchedPurchaseOrderId]);
 
+  // A new receipt keeps what has been typed as a draft on this device, so leaving for another
+  // section and coming back brings it back. "Receive" from a PO (?fromPo=) starts from that PO
+  // instead, so it neither restores nor saves a draft. Once saved, the server draft takes over.
+  const watchedReceiptValues = form.watch();
+  const draft = useFormDraft(
+    createOnly && !fromPoId ? 'goods-receipt' : null,
+    { form: watchedReceiptValues, receivingPlantId },
+    (saved) => {
+      // The PO on the restored form already has its lines: don't copy them over again.
+      appliedPoRef.current = saved.form.purchaseOrderId || null;
+      setReceivingPlantId(saved.receivingPlantId ?? '');
+      // Keep the blank form as the baseline, so Back asks before throwing restored entries away.
+      form.reset(saved.form, { keepDefaultValues: true });
+    },
+  );
+
   const linesNeedingCatalog = watchedItems
     .map((item, index) => (item?.productId && !item.uom ? `${index}:${item.productId}` : ''))
     .filter(Boolean)
@@ -696,6 +714,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
         // From here on this form edits the saved draft: if posting fails, a
         // retry posts this draft instead of creating a duplicate receipt.
         setEditingGR(created);
+        draft.clear();
       }
 
       if (postAfter && receiptId) {
@@ -756,6 +775,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     submitMode !== null || createGR.isPending || updateGR.isPending || postGR.isPending;
 
   const closeEditor = () => {
+    draft.clear();
     form.reset();
     if (createOnly) {
       navigate('/goods-receipts');
@@ -782,9 +802,11 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
             className={inPage ? 'rounded-[10px] border border-border bg-card' : 'flex min-h-0 flex-1 flex-col'}
             data-testid={inPage ? 'goods-receipt-editor' : undefined}
             noValidate
+            {...(inPage ? draft.bind : {})}
           >
             <div className={inPage ? 'px-4 py-5 sm:px-6' : 'min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8'} data-testid="goods-receipt-editor-body">
             <div className="mx-auto w-full max-w-7xl space-y-6">
+            {inPage && <DraftNotice draft={draft} />}
             <p className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-300">
               Draft receipts do not update warehouse stock. Use <strong>Save &amp; Post</strong> to
               increase on-hand quantity at the receiving plant.

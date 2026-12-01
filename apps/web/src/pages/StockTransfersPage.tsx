@@ -8,6 +8,8 @@ import { formatRegionalDate } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import { FormRows } from '@/components/shared/form-section';
+import { DraftNotice } from '@/components/shared/draft-notice';
+import { useFormDraft } from '@/hooks/use-form-draft';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -70,6 +72,21 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   const [lines, setLines] = useState<StockTransferLine[]>([
     { productId: '', quantity: 1, uom: '' },
   ]);
+  // A new transfer keeps what has been typed as a draft on this device, so leaving for another
+  // section and coming back brings it back. Cleared once the transfer is created.
+  const draft = useFormDraft(
+    createOnly ? 'stock-transfer' : null,
+    { fromShopId, toShopId, fromStorageLocationId, toStorageLocationId, transferDate, notes, lines },
+    (saved) => {
+      setFromShopId(saved.fromShopId ?? '');
+      setToShopId(saved.toShopId ?? '');
+      setFromStorageLocationId(saved.fromStorageLocationId ?? '');
+      setToStorageLocationId(saved.toStorageLocationId ?? '');
+      setTransferDate(saved.transferDate || todayISO());
+      setNotes(saved.notes ?? '');
+      setLines(saved.lines?.length ? saved.lines : [{ productId: '', quantity: 1, uom: '' }]);
+    },
+  );
   // Retrying the same create or post (after a timeout) replays it on the server
   // instead of creating a second transfer or failing with "already posted".
   const createKeyRef = useRef<RequestKey | null>(null);
@@ -141,6 +158,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
       await createTransfer.mutateAsync({ ...payload, idempotencyKey: createKeyRef.current.key });
       createKeyRef.current = null;
       toast.success('Stock transfer created');
+      draft.clear();
       navigate('/stock-transfers');
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'Failed to create transfer'));
@@ -198,7 +216,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   if (createOnly) {
     return (
       <AppLayout active="Stock Transfers">
-        <div className="create-page-shell space-y-6 p-4 sm:p-6">
+        <div className="create-page-shell space-y-6 p-4 sm:p-6" {...draft.bind}>
           <PageHeader
             title="New stock transfer"
             description="Move stock between plants and storage locations."
@@ -207,6 +225,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
               Back
             </Button>
           </PageHeader>
+          <DraftNotice draft={draft} />
 
           <Card>
             <CardHeader>

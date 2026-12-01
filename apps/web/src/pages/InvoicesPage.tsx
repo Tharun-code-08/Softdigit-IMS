@@ -1,4 +1,6 @@
 import { useState, useMemo } from 'react';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { DraftNotice } from '@/components/shared/draft-notice';
 import { useNavigate, Link } from 'react-router-dom';
 import { Download, Plus } from '@/components/ui/icons';
 import { toast } from 'sonner';
@@ -99,6 +101,9 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   const { data: salesOrders = [] } = useSalesOrders();
   const createInvoice = useCreateInvoice();
   const [form, setForm] = useState(emptyForm);
+  // The create page keeps the document type, customer, lines, treatment and remarks as a draft
+  // on this device until it is created, so leaving for another section brings them back.
+  const draft = useFormDraft(createOnly ? 'invoice' : null, form, setForm);
   const fields = useModuleFields('invoices');
   const customFieldForm = useCustomFieldForm('invoices');
   // The e-invoice column shows once any invoice has one (a GSTIN with e-invoicing on).
@@ -177,6 +182,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
       toast.success(debitNote ? 'Debit note created' : 'Invoice created');
       setCreditProblem(null);
       setOverrideCredit(false);
+      draft.clear();
       if (createOnly) {
         navigate('/invoices');
       } else {
@@ -212,7 +218,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   };
 
   const createForm = (
-    <Card>
+    <Card {...draft.bind}>
       {/* The create page already says "Create Invoice" above the card. */}
       {!createOnly && (
         <CardHeader className="p-4 pb-2">
@@ -220,6 +226,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         </CardHeader>
       )}
       <CardContent className={createOnly ? "space-y-3 p-4" : "space-y-3 p-4 pt-0"}>
+        <DraftNotice draft={draft} />
         <div className="flex flex-wrap gap-2" role="group" aria-label="Document">
           {(['INVOICE', 'DEBIT_NOTE'] as const).map((kind) => (
             <Button
