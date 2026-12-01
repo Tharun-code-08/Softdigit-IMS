@@ -57,6 +57,15 @@ const config: ExpoConfig = {
         faceIDPermission: 'Allow SoftdigitIMS to use Face ID to sign you in.',
       },
     ],
+    [
+      // Mobile 3.4: photos of goods returned to a supplier.
+      'expo-image-picker',
+      {
+        photosPermission: 'Allow SoftdigitIMS to attach photos of returned goods.',
+        cameraPermission: 'Allow SoftdigitIMS to take photos of returned goods.',
+        microphonePermission: false,
+      },
+    ],
     'expo-asset',
     'expo-font',
     'expo-file-system',

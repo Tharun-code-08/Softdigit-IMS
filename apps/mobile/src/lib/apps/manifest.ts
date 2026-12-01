@@ -70,6 +70,7 @@ export const PHONE_APPS: PhoneApp[] = [
         links: [
           { id: 'purchase-orders', webId: 'purchase-orders', label: 'Purchase orders', icon: 'document-text-outline', route: r('/purchase-orders'), module: 'purchase-orders', permission: 'purchase_order:read', feature: 'mobilePurchaseOrders' },
           { id: 'material-requests', webId: 'material-requests', label: 'Material requests', description: 'Ask for goods to buy or move, with approval', icon: 'clipboard-outline', route: r('/material-requests'), module: 'purchase-orders', permission: 'shop:read' },
+          { id: 'supplier-returns', webId: 'returns', label: 'Supplier returns', description: 'Send goods back to a supplier, with photos', icon: 'arrow-undo-outline', route: r('/supplier-returns'), module: 'returns', permission: 'shop:read' },
           { id: 'suppliers', webId: 'suppliers', label: 'Suppliers', icon: 'business-outline', route: r('/suppliers'), module: 'suppliers', permission: 'supplier:read', feature: 'mobileSuppliers' },
         ],
       },
