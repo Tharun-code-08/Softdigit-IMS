@@ -306,6 +306,18 @@ export class SalesOrdersService {
     return { salesPersonId, now, orderDate, supplyType, placeOfSupply, entries, pricesIncludeTax, lines, total, totalDiscount, totalTax, subtotalBeforeTax, totalCgst, totalSgst, totalIgst, totalCess };
   }
 
+  /**
+   * A quotation's lines as sales-order lines (quotation → order): prices kept as quoted, GST and cess from each
+   * product for the customer's place of supply, on the company's pricing basis, as a new order works them out.
+   * Quotations carry no GST of their own, and an order's invoice is taxed at the order's own rates.
+   */
+  async taxQuotedLines(user: RequestUser, shopId: string, customerId: string, items: CreateSalesOrderItemDto[]) {
+    const { supplyType, placeOfSupply } = await this.resolveSupplyType(shopId, customerId, {});
+    const taxed = await this.withProductGst(requireCompanyId(user), items, supplyType);
+    const pricesIncludeTax = await companyPricesIncludeTax(this.prisma, user.companyId);
+    return { placeOfSupply, pricesIncludeTax, ...this.computeLineTotals(taxed, supplyType, [], pricesIncludeTax) };
+  }
+
   /** Lines with none of taxRate, cgstRate, sgstRate or igstRate take their product's GST and cess. */
   private async withProductGst(companyId: string, items: CreateSalesOrderItemDto[], supplyType: GstSupplyType): Promise<CreateSalesOrderItemDto[]> {
     const untaxed = items.filter((i) => i.taxRate == null && i.cgstRate == null && i.sgstRate == null && i.igstRate == null);

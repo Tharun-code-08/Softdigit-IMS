@@ -3,7 +3,9 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { exactUnitRate, toStockLines, type PendingEntry } from '../units/unit-conversion';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { ConfigService } from '@nestjs/config';
-import { DocumentEmailTrigger, Prisma, SalesOrderStatus, SalesQuotationStatus } from '@prisma/client';
+import { AuditAction, DocumentEmailTrigger, Prisma, SalesOrderStatus, SalesQuotationStatus } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import { SalesOrdersService } from '../sales-orders/sales-orders.service';
 import { randomBytes } from 'crypto';
 import { MailService } from '../../common/mail/mail.service';
 import { buildQuotationPortalReviewUrl } from '../../common/mail/portal-url';
@@ -34,6 +36,8 @@ export class SalesQuotationsService {
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
     private readonly linePricing: LinePricingService,
+    private readonly salesOrders: SalesOrdersService,
+    private readonly audit: AuditService,
   ) {}
 
   /** `pricing`: each line's rate and pricing columns (B2.1c), from LinePricingService. */
@@ -264,6 +268,16 @@ export class SalesQuotationsService {
           items: { include: { product: true } },
         },
       });
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.CREATE,
+          entityType: 'SALES_QUOTATION',
+          entityId: created.id,
+          newValues: { quoteNumber: created.quoteNumber, customerId: created.customerId, totalValue: created.totalValue?.toString() ?? '0', itemCount: lines.length },
+        },
+        tx,
+      );
       await setIdempotentResult(tx, key, { quotationId: created.id, fingerprint }, user.id, scope);
       return created;
     });
@@ -465,6 +479,13 @@ export class SalesQuotationsService {
     }
 
     const orderDate = new Date();
+    // GST for the order: quotations carry none, and the order's invoice is taxed at the order's own rates.
+    const taxed = await this.salesOrders.taxQuotedLines(
+      user,
+      row.shopId,
+      row.customerId,
+      row.items.map((item) => ({ productId: item.productId, quantity: Number(item.quantity), uom: item.uom, unitPrice: Number(exactUnitRate(item)) })),
+    );
 
     return this.prisma.$transaction(async (tx) => {
       // Claim the quotation first: a concurrent conversion finds it already
@@ -499,15 +520,33 @@ export class SalesQuotationsService {
           // Explicit currency: the column defaults to USD, which is wrong for an INR tenant.
           currency: await baseCurrencyForShop(tx, row.shopId),
           remarks: row.remarks ? `From ${row.quoteNumber}: ${row.remarks}` : `From ${row.quoteNumber}`,
-          totalValue: row.totalValue,
+          pricesIncludeTax: taxed.pricesIncludeTax,
+          gstSupplyType: taxed.supplyType,
+          placeOfSupply: taxed.placeOfSupply,
+          discountAmount: taxed.totalDiscount,
+          taxAmount: taxed.totalTax,
+          totalValue: taxed.total,
+          subtotalBeforeTax: taxed.subtotalBeforeTax,
+          totalCgst: taxed.totalCgst,
+          totalSgst: taxed.totalSgst,
+          totalIgst: taxed.totalIgst,
+          totalCess: taxed.totalCess,
           createdById: user.id,
           items: {
-            create: row.items.map((item) => ({
+            create: row.items.map((item, i) => ({
               productId: item.productId,
               quantity: item.quantity,
               uom: item.uom,
               unitPrice: item.unitPrice,
-              lineValue: item.lineValue,
+              cgstRate: taxed.lines[i].cgstRate,
+              sgstRate: taxed.lines[i].sgstRate,
+              igstRate: taxed.lines[i].igstRate,
+              taxRate: taxed.lines[i].taxRate,
+              taxAmount: taxed.lines[i].taxAmount,
+              cessRate: taxed.lines[i].cessRate,
+              cessPerUnit: taxed.lines[i].cessPerUnit,
+              cessAmount: taxed.lines[i].cessAmount,
+              lineValue: taxed.lines[i].lineValue,
               // The quotation's pricing goes with its lines (B2.1c).
               suggestedRate: item.suggestedRate,
               priceListId: item.priceListId,
@@ -524,6 +563,17 @@ export class SalesQuotationsService {
           },
         },
       });
+
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.CREATE,
+          entityType: 'SALES_ORDER',
+          entityId: salesOrder.id,
+          newValues: { soNumber, customerId: row.customerId, totalValue: taxed.total.toString(), itemCount: row.items.length, fromQuotation: row.quoteNumber },
+        },
+        tx,
+      );
 
       return tx.salesQuotationHeader.update({
         where: { id },
