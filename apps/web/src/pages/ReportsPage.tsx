@@ -91,6 +91,7 @@ import DeadStockReport from '@/components/reports/DeadStockReport';
 import ReorderIntelligenceReport from '@/components/reports/ReorderIntelligenceReport';
 import ProductProfitabilityReport from '@/components/reports/ProductProfitabilityReport';
 import { AcrossLink } from '@/components/reports/AcrossLink';
+import { formatRegionalDate } from '@/lib/format-money';
 
 const ALL = '_all';
 
@@ -468,7 +469,7 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
   const handleExport = () => {
     const ok = exportReportCsv('po-report.csv', rows, [
       { header: 'PO Number', value: (r) => r.poNumber },
-      { header: 'Date', value: (r) => new Date(r.poDate).toLocaleDateString() },
+      { header: 'Date', value: (r) => formatRegionalDate(r.poDate) },
       { header: 'Supplier', value: (r) => r.supplier },
       { header: 'Status', value: (r) => r.status },
       { header: 'Total Value', value: (r) => r.totalValue },
@@ -584,7 +585,7 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
               rows.map((row: any) => (
                 <TableRow key={row.id}>
                   <TableCell className="font-medium">{row.poNumber}</TableCell>
-                  <TableCell>{new Date(row.poDate).toLocaleDateString()}</TableCell>
+                  <TableCell>{formatRegionalDate(row.poDate)}</TableCell>
                   <TableCell>{row.supplier}</TableCell>
                   <TableCell>
                     <StatusBadge status={row.status} />
@@ -644,7 +645,7 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
   const handleExport = () => {
     const ok = exportReportCsv('sales-report.csv', rows, [
       { header: 'Order Number', value: (r) => r.orderNumber },
-      { header: 'Date', value: (r) => new Date(r.orderDate).toLocaleDateString() },
+      { header: 'Date', value: (r) => formatRegionalDate(r.orderDate) },
       { header: 'Customer', value: (r) => r.customer },
       { header: 'Status', value: (r) => r.status },
       { header: 'Total Value', value: (r) => r.totalValue },
@@ -754,7 +755,7 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
               rows.map((row: any) => (
                 <TableRow key={row.id}>
                   <TableCell className="font-medium">{row.orderNumber}</TableCell>
-                  <TableCell>{new Date(row.orderDate).toLocaleDateString()}</TableCell>
+                  <TableCell>{formatRegionalDate(row.orderDate)}</TableCell>
                   <TableCell>{row.customer}</TableCell>
                   <TableCell>
                     <StatusBadge status={row.status} />
@@ -1095,7 +1096,7 @@ function StockLedgerTab({
 
   const handleExport = () => {
     const ok = exportReportCsv('stock-ledger-report.csv', filtered, [
-      { header: 'Date', value: (r) => new Date(r.date).toLocaleDateString() },
+      { header: 'Date', value: (r) => formatRegionalDate(r.date) },
       { header: 'Product Code', value: (r) => r.productCode },
       { header: 'Description', value: (r) => r.description },
       { header: 'Type', value: (r) => r.type },
@@ -1152,7 +1153,7 @@ function StockLedgerTab({
             ) : (
               filtered.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell>{new Date(row.date).toLocaleDateString()}</TableCell>
+                  <TableCell>{formatRegionalDate(row.date)}</TableCell>
                   <TableCell>
                     <div className="font-medium">{row.productCode}</div>
                     <div className="text-xs text-muted-foreground">{row.description}</div>
@@ -1210,7 +1211,7 @@ function GrRegisterTab({
   const handleExport = () => {
     const ok = exportReportCsv('gr-register-report.csv', rows, [
       { header: 'GR Number', value: (r) => r.grNumber },
-      { header: 'Date', value: (r) => new Date(r.grDate).toLocaleDateString() },
+      { header: 'Date', value: (r) => formatRegionalDate(r.grDate) },
       { header: 'Supplier', value: (r) => r.supplier },
       { header: 'Items', value: (r) => r.itemCount },
       { header: 'Total Value', value: (r) => r.totalValue },
@@ -1294,7 +1295,7 @@ function GrRegisterTab({
               rows.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell className="font-medium">{row.grNumber}</TableCell>
-                  <TableCell>{new Date(row.grDate).toLocaleDateString()}</TableCell>
+                  <TableCell>{formatRegionalDate(row.grDate)}</TableCell>
                   <TableCell>{row.supplier}</TableCell>
                   <TableCell className="text-right">{row.itemCount}</TableCell>
                   <TableCell className="text-right">₹{row.totalValue?.toLocaleString()}</TableCell>
@@ -1343,7 +1344,7 @@ function GiRegisterTab({
   const handleExport = () => {
     const ok = exportReportCsv('gi-register-report.csv', filtered, [
       { header: 'GI Number', value: (r) => r.giNumber },
-      { header: 'Date', value: (r) => new Date(r.giDate).toLocaleDateString() },
+      { header: 'Date', value: (r) => formatRegionalDate(r.giDate) },
       { header: 'Reason', value: (r) => r.issueReason },
       { header: 'Items', value: (r) => r.itemCount },
       { header: 'Status', value: (r) => r.status },
@@ -1396,7 +1397,7 @@ function GiRegisterTab({
                 filtered.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="font-medium">{row.giNumber}</TableCell>
-                    <TableCell>{new Date(row.giDate).toLocaleDateString()}</TableCell>
+                    <TableCell>{formatRegionalDate(row.giDate)}</TableCell>
                     <TableCell>{row.issueReason}</TableCell>
                     <TableCell className="text-right">{row.itemCount}</TableCell>
                     <TableCell>
@@ -1827,7 +1828,7 @@ export function ReportsPage() {
     <AppLayout active="Reports">
       <div className="space-y-6">
         <ReportsPageHeader
-          title="Reports & Analytics"
+          title="Reports and analytics"
           description="Stock registers, procurement, and sales visibility."
           lastUpdated={lastUpdated}
           onRefresh={handleRefresh}

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useGspUsage } from '@/hooks/accounting/use-gst-portal';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from './format-date';
+import { formatRegionalDateTime } from '@/lib/format-money';
 
 /** GST portal usage (B5.3): the calls made to the GST portal provider (the gsp_requests log), by operation, day and GSTIN. */
 
@@ -148,7 +149,7 @@ export function GspUsagePage() {
                       <tbody>
                         {u.recentFailures.map((f) => (
                           <tr key={f.id} className="border-b border-border/60 last:border-0">
-                            <td className="px-3 py-2 text-xs text-muted-foreground">{new Date(f.at).toLocaleString()}</td>
+                            <td className="px-3 py-2 text-xs text-muted-foreground">{formatRegionalDateTime(f.at)}</td>
                             <td className="px-3 py-2">{operationLabel(f.operation)}</td>
                             <td className="px-3 py-2 font-mono text-xs">{f.gstin ?? '—'}</td>
                             <td className="px-3 py-2 text-xs">

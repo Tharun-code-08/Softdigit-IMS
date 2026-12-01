@@ -329,7 +329,7 @@ export function GoodsIssueCreatePage() {
     <AppLayout>
       <div className="space-y-6">
         <PageHeader
-          title="Create Goods Issue"
+          title="Create goods issue"
           description="Issue stock for production, maintenance, or sales orders. Saving a draft does not reduce warehouse stock; posting will reduce stock."
           className="mb-0"
         >

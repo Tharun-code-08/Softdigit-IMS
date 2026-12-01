@@ -40,6 +40,7 @@ import { countryCodeFor, isExport, isSez, underLut } from '@/lib/gst-invoice-typ
 import { foreignPrefix } from '@/lib/fx-display';
 import { defaultPlaceOfSupply, supplyTypeForPlace } from '@/lib/gst-states';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
+import { formatRegionalDate } from '@/lib/format-money';
 
 const FIELD_LABELS: Record<string, string> = { dueDate: 'Due Date', remarks: 'Remarks' };
 const amount = (v: string | number | null | undefined) => Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -57,7 +58,7 @@ const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
       </>
     ),
   },
-  { key: 'invoiceDate', label: 'Date', cellClassName: 'whitespace-nowrap', cell: (inv) => new Date(inv.invoiceDate).toLocaleDateString() },
+  { key: 'invoiceDate', label: 'Date', cellClassName: 'whitespace-nowrap', cell: (inv) => formatRegionalDate(inv.invoiceDate) },
   { key: 'customer', label: 'Customer', cell: (inv) => inv.customer?.customerName ?? '-' },
   { key: 'status', label: 'Status', cellClassName: 'whitespace-nowrap', cell: (inv) => <StatusBadge status={inv.status} /> },
   { key: 'einvoice', label: 'E-invoice', cell: (inv) => (inv.einvoice ? <EinvoiceBadge status={inv.einvoice.status} irn={inv.einvoice.irn} /> : '—') },
@@ -404,7 +405,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
     return (
       <AppLayout active="Invoices">
         <CreatePageLayout
-          title="Create Invoice"
+          title="Create invoice"
           description="Manual and sales-order-based customer invoicing."
           backTo="/invoices"
         >

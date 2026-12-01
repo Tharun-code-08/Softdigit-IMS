@@ -170,7 +170,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
   // ---- List view ----
   return (
     <AppLayout active="E-Way Bills">
-      <PageHeader title="E-Way Bills" description="Prepare e-way bills, record the EWB number from the GST portal, and track validity.">
+      <PageHeader title="E-way bills" description="Prepare e-way bills, record the EWB number from the GST portal, and track validity.">
         <Button onClick={() => navigate('/eway-bills/new')}>
           <Plus className="mr-2 h-4 w-4" />
           New e-way bill

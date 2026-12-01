@@ -2324,7 +2324,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     return (
       <AppLayout>
         <CreatePageLayout
-          title="Create Purchase Order"
+          title="Create purchase order"
           description="Fill in details to create a new purchase order"
           backTo="/purchase-orders"
           actionBar={poActionButtons}
@@ -2374,7 +2374,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     <AppLayout>
       <div>
         <PageHeader
-          title="Purchase Orders"
+          title="Purchase orders"
           description="Manage purchase order documents"
         >
           <Button variant="outline" onClick={handleExportPoList} className="w-full sm:w-auto">

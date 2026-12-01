@@ -7,7 +7,7 @@ import { gotoAuthed } from './helpers';
 test.describe('reports page (Phase 8)', () => {
   test.beforeEach(async ({ page }) => {
     await gotoAuthed(page, '/reports');
-    await expect(page.getByRole('heading', { level: 1, name: 'Reports & Analytics' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Reports and analytics' })).toBeVisible();
   });
 
   test('loads low-stock tab with data table', async ({ page }) => {
@@ -23,7 +23,7 @@ test.describe('reports page (Phase 8)', () => {
     const grTab = page.getByRole('tab', { name: 'GR Register' });
     if (await grTab.isVisible()) {
       await grTab.click();
-      await expect(page.getByRole('heading', { level: 1, name: 'Reports & Analytics' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Reports and analytics' })).toBeVisible();
       await expect(page.locator('table').first()).toBeVisible({ timeout: 25_000 });
     }
   });

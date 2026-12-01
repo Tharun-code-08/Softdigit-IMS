@@ -19,6 +19,7 @@ import { hasAnyPermission } from '@/lib/permissions';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { formatInvoiceOption } from '@/lib/document-display';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { formatRegionalDate } from '@/lib/format-money';
 
 const amount = (v: string | number | null | undefined) => Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -105,7 +106,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
   return (
     <AppLayout active="Payments">
       <div className={createOnly ? 'create-page-shell space-y-6 p-4 sm:p-6' : 'space-y-6'}>
-        <PageHeader title={createOnly ? 'Record Payment' : 'Payments'} description={createOnly ? 'Create a new payment receipt' : 'Record inbound payments against issued invoices.'}>
+        <PageHeader title={createOnly ? 'Record payment' : 'Payments'} description={createOnly ? 'Create a new payment receipt' : 'Record inbound payments against issued invoices.'}>
           {createOnly ? (
             <Button variant="outline" size="sm" onClick={() => navigate('/payments')}>Back</Button>
           ) : (
@@ -153,7 +154,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
             <div className="space-y-2 md:col-span-2"><Label htmlFor="payment-remarks">Remarks</Label><Input id="payment-remarks" value={form.remarks} onChange={(e) => setForm((p) => ({ ...p, remarks: e.target.value }))} /></div>
             <div className="surface-2 space-y-1 rounded-md border px-3 py-2 text-sm md:col-span-2">
               <p className="tabular-nums">Total: {amount(totalValue)} | Paid: {amount(paidValue)} | Open: <span className="font-semibold">{amount(openBalance)}</span></p>
-              {selectedInvoice?.dueDate ? <p className="text-xs text-muted-foreground">Due: {new Date(selectedInvoice.dueDate).toLocaleDateString()}</p> : null}
+              {selectedInvoice?.dueDate ? <p className="text-xs text-muted-foreground">Due: {formatRegionalDate(selectedInvoice.dueDate)}</p> : null}
             </div>
             <div className="md:col-span-2">
               <Button onClick={onCreate} className="premium-button border-0 text-primary-foreground" disabled={!canCreatePayment || createPayment.isPending}>
@@ -172,7 +173,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
                 {payments.length === 0 ? <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No payments yet. Record one above against an issued invoice.</TableCell></TableRow> : payments.map((p) => (
                   <TableRow key={p.id}>
                     <TableCell className="whitespace-nowrap"><Link to={`/payments/${p.id}`} className="font-medium hover:underline">{p.receiptNumber}</Link></TableCell>
-                    <TableCell className="whitespace-nowrap">{new Date(p.receiptDate).toLocaleDateString()}</TableCell>
+                    <TableCell className="whitespace-nowrap">{formatRegionalDate(p.receiptDate)}</TableCell>
                     <TableCell className="whitespace-nowrap">{p.invoice?.invoiceNumber ?? '-'}</TableCell>
                     <TableCell className="whitespace-nowrap text-right tabular-nums">{amount(p.amount)}</TableCell>
                     <TableCell className="whitespace-nowrap">{paymentMethodLabel(p.method)}</TableCell>

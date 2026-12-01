@@ -4,6 +4,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/shared/page-header';
 import { apiData } from '@/lib/api-data';
+import { formatRegionalDateTime } from '@/lib/format-money';
 
 const fieldClass = 'h-9 rounded-md border border-input bg-background px-3 text-sm font-normal';
 const DOCUMENT_KINDS = [
@@ -83,7 +84,7 @@ export function DocumentDesignerPage() {
         <Button variant="outline" disabled={busy || !documentId} onClick={() => void preview()}>Download preview</Button></div>
       </div>
       <h2 className="text-lg font-semibold">Published versions · Active: {state.active ?? 'Default'}</h2>
-      {state.versions.map((item) => <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 text-sm" key={item.version}>v{item.version} · {new Date(item.createdAt).toLocaleString()}<Button size="sm" variant="outline" disabled={busy || item.version === state.active} onClick={() => void save('rollback', item.version)}>Use this version</Button></div>)}
+      {state.versions.map((item) => <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 text-sm" key={item.version}>v{item.version} · {formatRegionalDateTime(item.createdAt)}<Button size="sm" variant="outline" disabled={busy || item.version === state.active} onClick={() => void save('rollback', item.version)}>Use this version</Button></div>)}
       {!state.versions.length && <p className="text-sm text-muted-foreground">No published versions yet. New documents use the default template.</p>}
     </> : !message && <p role="status" className="text-sm text-muted-foreground">Loading document templates…</p>}
   </section></AppLayout>;

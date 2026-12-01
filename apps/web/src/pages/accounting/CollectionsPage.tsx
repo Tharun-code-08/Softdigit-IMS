@@ -29,6 +29,7 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
 import { selectClass } from './StatementTable';
+import { formatRegionalDate, formatRegionalDateTime } from '@/lib/format-money';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const STATUS_CLASS: Record<string, string> = {
@@ -131,7 +132,7 @@ function Statements({ canSend }: { canSend: boolean }) {
             <tbody>
               {runs.map((r) => (
                 <tr key={r.id} className="border-b border-border/60 last:border-0">
-                  <td className="py-1.5 pr-3">{new Date(r.createdAt).toLocaleString()}</td>
+                  <td className="py-1.5 pr-3">{formatRegionalDateTime(r.createdAt)}</td>
                   <td className="py-1.5 pr-3">
                     {formatDate(r.periodFrom)} – {formatDate(r.periodTo)}
                   </td>
@@ -244,7 +245,7 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
             <tbody>
               {requests.map((r) => (
                 <tr key={r.id} className="border-b border-border/60 last:border-0">
-                  <td className="py-1.5 pr-3">{new Date(r.sentAt).toLocaleDateString()}</td>
+                  <td className="py-1.5 pr-3">{formatRegionalDate(r.sentAt)}</td>
                   <td className="py-1.5 pr-3">
                     <span className="whitespace-nowrap font-mono text-xs">{r.invoiceNumber}</span> <span className="text-muted-foreground">{r.customerName}</span>
                   </td>

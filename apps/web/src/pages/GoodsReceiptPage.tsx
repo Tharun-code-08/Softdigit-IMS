@@ -1183,7 +1183,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
         {/* Page Header */}
         <PageHeader
           className="mb-0"
-          title={createOnly ? 'New goods receipt' : 'Goods Receipts'}
+          title={createOnly ? 'New goods receipt' : 'Goods receipts'}
           description={createOnly ? 'Record the items that arrived. Save as a draft, or save and post to add them to stock.' : 'Record incoming stock from suppliers'}
         >
           {createOnly ? (

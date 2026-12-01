@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, CheckCircle2, XCircle } from '@/components/ui/icons';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { formatRegionalDate } from '@/lib/format-money';
 
 const ICON = { pass: CheckCircle2, warn: AlertTriangle, fail: XCircle } as const;
 const TONE = { pass: 'text-green-600', warn: 'text-amber-600', fail: 'text-destructive' } as const;
@@ -72,7 +73,7 @@ export function VerificationStep({ state }: { state: OnboardingState }) {
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {done ? (
-          <Badge variant="success">Completed on {state.completedAt ? new Date(state.completedAt).toLocaleDateString() : ''}</Badge>
+          <Badge variant="success">Completed on {state.completedAt ? formatRegionalDate(state.completedAt) : ''}</Badge>
         ) : (
           <p className="text-sm text-muted-foreground">{passed ? 'Every required check passes.' : 'Fix the failing checks, then run them again.'}</p>
         )}

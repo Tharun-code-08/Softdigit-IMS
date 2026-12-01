@@ -9,6 +9,7 @@ import { CheckCircle2, Circle, Lock, ArrowRight } from '@/components/ui/icons';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { formatRegionalDate } from '@/lib/format-money';
 
 /**
  * The persistent onboarding checklist: what is done (and by whom), what is
@@ -58,7 +59,7 @@ export function ChecklistPanel({ tasks, canManage }: { tasks: OnboardingTask[]; 
                   {done && (task.completedByName || task.completedAt) && (
                     <p className="text-xs text-muted-foreground">
                       Completed{task.completedByName ? ` by ${task.completedByName}` : ''}
-                      {task.completedAt ? ` on ${new Date(task.completedAt).toLocaleDateString()}` : ''}
+                      {task.completedAt ? ` on ${formatRegionalDate(task.completedAt)}` : ''}
                     </p>
                   )}
                   {skipped && (

@@ -10,7 +10,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatInr } from '@/lib/format-money';
+import { formatInr, formatRegionalDate, formatRegionalDateTime } from '@/lib/format-money';
 import { cn } from '@/lib/cn';
 
 function KpiCard({ label, value }: { label: string; value: string | number }) {
@@ -150,7 +150,7 @@ export function PlatformSubscriptionsPage() {
                   <p className="font-medium text-foreground">{item.title}</p>
                   <p className="text-muted-foreground">{item.message}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {new Date(item.createdAt).toLocaleString()}
+                    {formatRegionalDateTime(item.createdAt)}
                   </p>
                 </button>
               ))
@@ -183,7 +183,7 @@ export function PlatformSubscriptionsPage() {
                     <span className="font-medium text-foreground">{row.companyName}</span>
                     <Badge variant="secondary">{row.plan}</Badge>
                     <span className="text-muted-foreground">
-                      {row.renewsAt ? new Date(row.renewsAt).toLocaleDateString() : '—'}
+                      {row.renewsAt ? formatRegionalDate(row.renewsAt) : '—'}
                     </span>
                   </div>
                 ))

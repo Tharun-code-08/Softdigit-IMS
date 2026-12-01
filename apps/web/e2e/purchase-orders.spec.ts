@@ -7,7 +7,7 @@ import { gotoAuthed } from './helpers';
 test.describe('purchase orders page (Phase 8)', () => {
   test.beforeEach(async ({ page }) => {
     await gotoAuthed(page, '/purchase-orders');
-    await expect(page.getByRole('heading', { level: 1, name: 'Purchase Orders' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Purchase orders' })).toBeVisible();
   });
 
   test('renders PO list region with horizontal overflow on narrow viewports', async ({ page }) => {

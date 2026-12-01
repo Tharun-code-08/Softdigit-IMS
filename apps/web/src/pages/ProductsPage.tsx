@@ -2305,7 +2305,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     return (
       <AppLayout active="Products">
         <CreatePageLayout
-          title="Add Product"
+          title="Add product"
           description="Fill in the details below to create a new product"
           backTo="/products"
         >

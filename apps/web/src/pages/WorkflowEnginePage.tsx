@@ -16,6 +16,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import * as wf from '@/api/workflow-engine';
+import { formatRegionalDateTime } from '@/lib/format-money';
 
 const money = (n: number) => `₹${(n ?? 0).toLocaleString('en-IN')}`;
 const pct = (n: number) => `${n ?? 0}%`;
@@ -256,7 +257,7 @@ function WorkflowTab() {
           {ownVersions.map((v, i) => (
             <div key={v.id} className="flex flex-wrap justify-between gap-2 rounded border p-2 text-sm">
               <span className="flex items-center gap-2">Version {v.version}{i === 0 && <Badge variant="outline">Live</Badge>}</span>
-              <span className="text-muted-foreground">{v.publishedAt ? `Published ${new Date(v.publishedAt).toLocaleString()}` : 'Not published'}</span>
+              <span className="text-muted-foreground">{v.publishedAt ? `Published ${formatRegionalDateTime(v.publishedAt)}` : 'Not published'}</span>
             </div>
           ))}
           {versions.isSuccess && !ownPlan && (
@@ -279,7 +280,7 @@ function WorkflowTab() {
           <div className="space-y-3">
             <div className="text-sm font-medium">Execution debugger (PII-safe)</div>
             <div className="flex gap-2"><Input aria-label="Invoice or entity ID" placeholder="Invoice/entity ID" value={debugEntity} onChange={(e) => setDebugEntity(e.target.value)} /><Button variant="outline" disabled={!debugEntity} onClick={() => debug.refetch()}>Trace run</Button></div>
-            {debug.data?.map((step) => <div key={step.id} className="rounded border p-2 text-sm"><div className="flex justify-between"><span><Badge variant="outline">{step.kind}</Badge> {step.nodeKey ?? 'workflow'}</span><span className="text-muted-foreground">{new Date(step.occurredAt).toLocaleString()}</span></div><div className="mt-1 font-mono text-xs">{JSON.stringify(step.detail)}</div></div>)}
+            {debug.data?.map((step) => <div key={step.id} className="rounded border p-2 text-sm"><div className="flex justify-between"><span><Badge variant="outline">{step.kind}</Badge> {step.nodeKey ?? 'workflow'}</span><span className="text-muted-foreground">{formatRegionalDateTime(step.occurredAt)}</span></div><div className="mt-1 font-mono text-xs">{JSON.stringify(step.detail)}</div></div>)}
             {debug.data?.length === 0 && <div className="text-sm text-muted-foreground">No execution steps found for this entity.</div>}
           </div>
         </div>
@@ -463,7 +464,7 @@ export function WorkflowEnginePage() {
   return (
     <AppLayout active="Automation">
     <div className="space-y-6 max-w-6xl mx-auto">
-      <PageHeader title="Workflow & Automation Engine" description="Dunning analytics, predictions, AI proposals, and workflow control." />
+      <PageHeader title="Workflows and automation" description="Dunning analytics, predictions, AI proposals, and workflow control." />
       <Tabs defaultValue="overview">
         <TabsList className="max-w-full">
           <TabsTrigger value="overview"><Activity className="w-4 h-4 mr-1" />Overview</TabsTrigger>

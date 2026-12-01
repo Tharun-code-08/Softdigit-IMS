@@ -328,7 +328,7 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
     return (
       <AppLayout active="Contracts">
         <CreatePageLayout
-          title="Create Contract"
+          title="Create contract"
           description="Create and activate supplier contracts."
           backTo="/contracts"
         >

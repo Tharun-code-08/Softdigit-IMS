@@ -161,7 +161,7 @@ function StorageLocationsCreateView() {
 
   return (
     <CreatePageLayout
-      title="Add Storage Location"
+      title="Add storage location"
       description="Create a storage area or bin for a plant"
       backTo="/storage-locations"
     >
@@ -217,7 +217,7 @@ function StorageLocationsListView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Storage Locations" description="Manage plant-wise storage areas and bins.">
+      <PageHeader title="Storage locations" description="Manage plant-wise storage areas and bins.">
         <Button onClick={() => navigate('/storage-locations/new')}>
           <Plus className="mr-2 h-4 w-4" />
           Add storage area
