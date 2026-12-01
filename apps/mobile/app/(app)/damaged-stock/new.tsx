@@ -3,6 +3,9 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { router, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ProductPicker } from '@/components/ProductPicker';
+import { SerialLineButton } from '@/components/SerialLineButton';
+import { useSerialsOn } from '@/hooks/use-serials';
+import { serialProblem } from '@/lib/serials';
 import { ShopChips } from '@/components/ShopChips';
 import { Button, Card, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
 import { useShops } from '@/hooks/use-shops';
@@ -29,6 +32,10 @@ export default function NewDamagedStockScreen() {
   const [reason, setReason] = useState(REASONS[0]);
   const [otherReason, setOtherReason] = useState('');
   const [remarks, setRemarks] = useState('');
+  // Mobile 3.4: a serial-numbered product names the serials damaged.
+  const serialsOn = useSerialsOn();
+  const [serials, setSerials] = useState<string[]>([]);
+  const serialised = serialsOn && Boolean(product?.isSerialised);
   const create = useCreateDamagedStock();
   const available = product ? (product.currentStock ?? product.totalStock ?? 0) : 0;
 
@@ -50,6 +57,11 @@ export default function NewDamagedStockScreen() {
       Alert.alert('More than in stock', `Only ${available} ${product.uom} of ${product.productCode} is in stock here.`);
       return;
     }
+    const serialIssue = serialised ? serialProblem(product.productCode, quantity, serials) : null;
+    if (serialIssue) {
+      Alert.alert('Serial numbers', serialIssue);
+      return;
+    }
     const finalReason = reason === 'Other' ? otherReason.trim() : reason;
     if (!finalReason) {
       Alert.alert('Reason required', 'Describe what happened to the stock.');
@@ -61,6 +73,7 @@ export default function NewDamagedStockScreen() {
         shopId,
         productId: product.id,
         damagedQuantity: qty,
+        ...(serialised ? { serialNumbers: serials } : {}),
         reason: finalReason,
         remarks: remarks.trim() || undefined,
       });
@@ -94,7 +107,15 @@ export default function NewDamagedStockScreen() {
                 <Text style={styles.productCode}>{product.productCode}</Text>
                 <Muted>{product.description}</Muted>
                 <Muted>{`In stock: ${available} ${product.uom}`}</Muted>
-                <Button label="Change product" variant="secondary" size="sm" onPress={() => setProduct(null)} />
+                <Button
+                  label="Change product"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => {
+                    setProduct(null);
+                    setSerials([]);
+                  }}
+                />
               </Card>
             ) : (
               <ProductPicker shopId={shopId || undefined} onPick={setProduct} />
@@ -107,6 +128,9 @@ export default function NewDamagedStockScreen() {
               onChangeText={setQuantity}
               accessibilityLabel="Damaged quantity"
             />
+            {product && serialised ? (
+              <SerialLineButton label={product.productCode} quantity={quantity} mode="out" productId={product.id} shopId={shopId || undefined} value={serials} onChange={setSerials} />
+            ) : null}
 
             <Subtitle>Reason</Subtitle>
             <View style={styles.reasons} accessibilityRole="radiogroup">

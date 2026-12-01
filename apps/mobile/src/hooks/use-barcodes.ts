@@ -15,6 +15,7 @@ export type ScannedProduct = {
   purchasePrice: number;
   sellingPrice: number;
   isActive: boolean;
+  isSerialised?: boolean;
 };
 
 export type BarcodeLookupResult =

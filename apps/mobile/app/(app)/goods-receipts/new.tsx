@@ -28,6 +28,9 @@ import { ShopChips } from '@/components/ShopChips';
 import { DateField } from '@/components/DateField';
 import { humanizeCode } from '@/lib/format';
 import { LineHeader } from '@/components/LineHeader';
+import { SerialLineButton } from '@/components/SerialLineButton';
+import { useSerialsOn } from '@/hooks/use-serials';
+import { serialProblem } from '@/lib/serials';
 
 type LineDraft = {
   productId: string;
@@ -41,6 +44,9 @@ type LineDraft = {
   batchNumber: string;
   /** PO mode: how much is still receivable. Receiving more is blocked. */
   remainingQty?: number;
+  /** Mobile 3.4: a serial-numbered product brings in one new serial per unit. */
+  serialised?: boolean;
+  serials?: string[];
 };
 
 type GoodsReceiptDraft = {
@@ -66,6 +72,7 @@ export default function NewGoodsReceiptScreen() {
   const [supplierName, setSupplierName] = useState('');
   const [supplierRef, setSupplierRef] = useState('');
   const [remarks, setRemarks] = useState('');
+  const serialsOn = useSerialsOn();
   const [lines, setLines] = useState<LineDraft[]>([]);
   const [productSearch, setProductSearch] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -170,6 +177,8 @@ export default function NewGoodsReceiptScreen() {
             expiryDate: '',
             batchNumber: '',
             remainingQty: remaining,
+            serialised: serialsOn && Boolean((item.product as { isSerialised?: boolean } | undefined)?.isSerialised),
+            serials: [],
           };
         })
         .filter((l): l is LineDraft => l !== null),
@@ -182,7 +191,7 @@ export default function NewGoodsReceiptScreen() {
 
   /** Reports what actually happened so callers never claim a line was added when it was not. */
   function addLine(
-    product: Pick<Product, 'id' | 'productCode' | 'description' | 'uom' | 'purchasePrice'>,
+    product: Pick<Product, 'id' | 'productCode' | 'description' | 'uom' | 'purchasePrice' | 'isSerialised'>,
   ): 'added' | 'incremented' | 'at-limit' | 'not-on-po' {
     const current = lines.find((l) => l.productId === product.id);
     if (po && !current) {
@@ -213,6 +222,8 @@ export default function NewGoodsReceiptScreen() {
           quantity: '1',
           uom: product.uom,
           purchaseRate: String(product.purchasePrice ?? 0),
+          serialised: serialsOn && Boolean(product.isSerialised),
+          serials: [],
           storageLocationId: defaultLocationId,
           // Chosen per line from the calendar (the API requires one).
           expiryDate: '',
@@ -314,6 +325,11 @@ export default function NewGoodsReceiptScreen() {
       Alert.alert('Expiry date needed', `${badExpiry.label}: choose the expiry date.`);
       return;
     }
+    const serialIssue = lines.map((l) => (l.serialised ? serialProblem(l.label, String(l.quantity), l.serials ?? []) : null)).find(Boolean);
+    if (serialIssue) {
+      Alert.alert('Serial numbers', serialIssue);
+      return;
+    }
     const items = lines.map((l) => ({
       productId: l.productId,
       quantity: parseQuantity(String(l.quantity)),
@@ -322,6 +338,7 @@ export default function NewGoodsReceiptScreen() {
       storageLocationId: l.storageLocationId || defaultLocationId,
       expiryDate: l.expiryDate.trim(),
       batchNumber: l.batchNumber.trim() || undefined,
+      ...(l.serialised ? { serialNumbers: l.serials ?? [] } : {}),
     }));
     if (items.length === 0) {
       Alert.alert('Lines required', 'Add at least one product line.');
@@ -487,6 +504,17 @@ export default function NewGoodsReceiptScreen() {
                     </Pressable>
                   ))}
                 </ScrollView>
+              ) : null}
+              {line.serialised ? (
+                <SerialLineButton
+                  label={line.label}
+                  quantity={String(line.quantity)}
+                  mode="in"
+                  productId={line.productId}
+                  shopId={shopId || undefined}
+                  value={line.serials ?? []}
+                  onChange={(serials) => updateLine(line.productId, { serials })}
+                />
               ) : null}
             </Card>
           ))}

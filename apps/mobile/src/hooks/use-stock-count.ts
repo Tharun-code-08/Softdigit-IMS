@@ -32,6 +32,9 @@ export type StocktakeItem = {
   /** False until someone saves a count for the line. The API stores 0 for uncounted lines. */
   counted: boolean;
   varianceReason?: string | null;
+  /** Mobile 3.4: a serial-numbered product names the serials missing (short) or found (over). */
+  isSerialised?: boolean;
+  serialNumbers?: string[];
 };
 
 export type Stocktake = {
@@ -81,7 +84,7 @@ function toStocktake(r: Record<string, unknown>): Stocktake {
     postedAt: (r.postedAt as string) ?? null,
     items: Array.isArray(r.items)
       ? (r.items as Record<string, unknown>[]).map((item) => {
-          const product = (item.product ?? {}) as { productCode?: string; description?: string };
+          const product = (item.product ?? {}) as { productCode?: string; description?: string; isSerialised?: boolean };
           return {
             id: String(item.id ?? ''),
             productId: String(item.productId ?? ''),
@@ -91,6 +94,8 @@ function toStocktake(r: Record<string, unknown>): Stocktake {
             expectedQty: num(item.expectedQty),
             counted: item.countedById != null,
             varianceReason: (item.varianceReason as string) ?? null,
+            isSerialised: Boolean(product.isSerialised),
+            serialNumbers: Array.isArray(item.serialNumbers) ? (item.serialNumbers as string[]) : [],
           };
         })
       : [],
@@ -158,6 +163,14 @@ export function useCountItem() {
   return useStocktakeMutation(
     async ({ stocktakeId, itemId, countedQty }: { stocktakeId: string; itemId: string; countedQty: number }) =>
       api.patch(`/stocktakes/${stocktakeId}/items/${itemId}`, { countedQty }),
+  );
+}
+
+/** Mobile 3.4: the serials missing or found on a counted line (one per unit of the difference). */
+export function useCountSerials() {
+  return useStocktakeMutation(
+    async ({ stocktakeId, itemId, serialNumbers }: { stocktakeId: string; itemId: string; serialNumbers: string[] }) =>
+      api.patch(`/stocktakes/${stocktakeId}/items/${itemId}`, { serialNumbers }),
   );
 }
 

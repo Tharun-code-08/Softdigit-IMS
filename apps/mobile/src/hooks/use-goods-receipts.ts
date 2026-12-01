@@ -160,6 +160,8 @@ export type CreateGRLine = {
   storageLocationId: string;
   batchNumber?: string;
   serialNumber?: string;
+  /** Mobile 3.4: one new serial per unit of a serial-numbered product. */
+  serialNumbers?: string[];
   expiryDate?: string;
 };
 

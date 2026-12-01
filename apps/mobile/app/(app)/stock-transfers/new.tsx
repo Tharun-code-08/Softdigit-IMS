@@ -17,8 +17,11 @@ import { localDateString } from '@/lib/local-date';
 import { parseQuantity } from '@/lib/quantity';
 import { spacing } from '@/theme';
 import { showToast } from '@/components/Toast';
+import { SerialLineButton } from '@/components/SerialLineButton';
+import { useSerialsOn } from '@/hooks/use-serials';
+import { serialProblem } from '@/lib/serials';
 
-type Line = { productId: string; label: string; uom: string; quantity: string; available: number };
+type Line = { productId: string; label: string; uom: string; quantity: string; available: number; serialised?: boolean; serials?: string[] };
 
 export default function NewStockTransferScreen() {
   const user = useAuthStore((s) => s.user);
@@ -31,6 +34,8 @@ export default function NewStockTransferScreen() {
   const [lines, setLines] = useState<Line[]>([]);
   const [idempotencyKey] = useState(newIdempotencyKey);
   const create = useCreateStockTransfer();
+  // Mobile 3.4: serial-numbered products send the serials that leave.
+  const serialsOn = useSerialsOn();
 
   function changeFromShop(shopId: string) {
     if (shopId === fromShopId) return;
@@ -55,6 +60,8 @@ export default function NewStockTransferScreen() {
           uom: product.uom,
           quantity: '1',
           available: product.currentStock ?? product.totalStock ?? 0,
+          serialised: serialsOn && Boolean(product.isSerialised),
+          serials: [],
         },
       ];
     });
@@ -74,6 +81,11 @@ export default function NewStockTransferScreen() {
       Alert.alert('Check quantity', `${bad.label}: enter a quantity greater than 0.`);
       return;
     }
+    const serialIssue = lines.map((l) => (l.serialised ? serialProblem(l.label, l.quantity, l.serials ?? []) : null)).find(Boolean);
+    if (serialIssue) {
+      Alert.alert('Serial numbers', serialIssue);
+      return;
+    }
     const over = lines.find((l) => parseQuantity(l.quantity) > l.available);
     if (over) {
       Alert.alert('Not enough stock', `${over.label}: only ${over.available} ${over.uom} available to send.`);
@@ -85,7 +97,7 @@ export default function NewStockTransferScreen() {
         toShopId,
         transferDate: localDateString(),
         notes: notes.trim() || undefined,
-        items: lines.map((l) => ({ productId: l.productId, quantity: parseQuantity(l.quantity), uom: l.uom })),
+        items: lines.map((l) => ({ productId: l.productId, quantity: parseQuantity(l.quantity), uom: l.uom, ...(l.serialised ? { serialNumbers: l.serials ?? [] } : {}) })),
         idempotencyKey,
       });
       showToast('Transfer saved as draft');
@@ -131,6 +143,17 @@ export default function NewStockTransferScreen() {
                   }
                   accessibilityLabel={`Quantity for ${line.label}`}
                 />
+                {line.serialised ? (
+                  <SerialLineButton
+                    label={line.label}
+                    quantity={line.quantity}
+                    mode="out"
+                    productId={line.productId}
+                    shopId={fromShopId || undefined}
+                    value={line.serials ?? []}
+                    onChange={(serials) => setLines((prev) => prev.map((l) => (l.productId === line.productId ? { ...l, serials } : l)))}
+                  />
+                ) : null}
               </Card>
             ))}
 
