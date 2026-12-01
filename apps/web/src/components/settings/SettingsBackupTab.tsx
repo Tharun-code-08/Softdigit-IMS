@@ -34,10 +34,11 @@ import { backupsAllowed } from '@/lib/plans';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { api } from '@/api/client';
 import { BackupScheduleCard } from './BackupScheduleCard';
+import { formatRegionalDateTime } from '@/lib/format-money';
 
 function formatDate(value: string | null | undefined) {
   if (!value) return 'Never';
-  return new Date(value).toLocaleString();
+  return formatRegionalDateTime(value);
 }
 
 function formatBytes(value: string | number | null | undefined) {

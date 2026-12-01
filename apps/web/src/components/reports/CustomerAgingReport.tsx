@@ -4,6 +4,7 @@ import { useEffect, useState, Fragment } from 'react';
 import { getCustomerAging, getRiskIcon, getRiskLabel, CustomerAgingResponse, CustomerAgingFilters } from '@/api/reports';
 import Loading from '@/components/Loading';
 import ErrorView from '@/components/Error';
+import { formatRegionalDate } from '@/lib/format-money';
 
 interface Props {
   shopId?: string;
@@ -205,7 +206,7 @@ export default function CustomerAgingReport({ shopId }: Props) {
 
                             {item.lastTransactionDate && (
                               <p className="text-xs text-muted-foreground">
-                                Last transaction: {new Date(item.lastTransactionDate).toLocaleDateString()}
+                                Last transaction: {formatRegionalDate(item.lastTransactionDate)}
                               </p>
                             )}
                           </div>

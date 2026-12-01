@@ -59,6 +59,7 @@ import {
   type Problem,
   type StepKind,
 } from './workflow-graph';
+import { formatRegionalDateTime } from '@/lib/format-money';
 
 const nodeTypes = { step: StepNode };
 const ROW = 130;
@@ -436,7 +437,7 @@ function Designer({ live, liveVersion, nextVersion, catalog, storageKey, onPubli
     <div className="space-y-3" onKeyDown={onKeyDown}>
       {showRestored && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" role="status">
-          <span>We kept the changes you hadn&apos;t published yet{restored ? ` (from ${new Date(restored.savedAt).toLocaleString()})` : ''}.</span>
+          <span>We kept the changes you hadn&apos;t published yet{restored ? ` (from ${formatRegionalDateTime(restored.savedAt)})` : ''}.</span>
           <span className="flex gap-2">
             <Button type="button" size="sm" variant="outline" onClick={discard}>Discard them</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setShowRestored(false)} aria-label="Dismiss"><X size={14} /></Button>

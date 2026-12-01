@@ -206,7 +206,7 @@ export function AuditLogPage() {
                     </td>
                     <td className="px-3 py-2 text-xs">
                       {changeSummary(r.oldValues, r.newValues) || '—'}
-                      {r.reason ? <div className="text-muted-foreground">Reason: {r.reason}</div> : null}
+                      {r.reason ? <div className="text-muted-foreground">Reason: {/^[A-Z][A-Z0-9_]+$/.test(r.reason) ? humanizeEnum(r.reason).toLowerCase() : r.reason}</div> : null}
                     </td>
                   </tr>
                 ))

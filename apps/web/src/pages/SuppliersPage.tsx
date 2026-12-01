@@ -607,7 +607,7 @@ function SuppliersCreateView() {
 
   return (
     <CreatePageLayout
-      title="Add Supplier"
+      title="Add supplier"
       description="Register a new supplier with contact and payment details"
       backTo="/suppliers"
     >

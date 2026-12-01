@@ -51,7 +51,7 @@ export function SupplierBillsPage() {
     <AppLayout active="Supplier Bills">
       <div className="space-y-6">
         <PageHeader
-          title="Supplier Bills"
+          title="Supplier bills"
           description="Bills from posted goods receipts, and bills for services and expenses."
         />
 

@@ -9,6 +9,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, FileSpreadsheet, Shapes } from
 import { ChecklistPanel } from '@/features/onboarding/ChecklistPanel';
 import { ProgressBar } from '@/features/onboarding/shared';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { formatRegionalDate } from '@/lib/format-money';
 
 const STEP_LABELS: Record<string, string> = {
   business: 'Business information',
@@ -54,7 +55,7 @@ export function OnboardingPage() {
                   {!data.canManage && <Badge variant="outline">View only</Badge>}
                 </div>
                 <ProgressBar value={data.tasks.filter((t) => t.satisfied).length} max={data.tasks.length} label={`${data.progress}% of setup tasks done`} />
-                {data.completedAt && <p className="text-sm text-muted-foreground">Went live on {new Date(data.completedAt).toLocaleDateString()}.</p>}
+                {data.completedAt && <p className="text-sm text-muted-foreground">Went live on {formatRegionalDate(data.completedAt)}.</p>}
               </div>
               {data.canManage && data.status !== 'COMPLETED' && (
                 <Button asChild size="lg">

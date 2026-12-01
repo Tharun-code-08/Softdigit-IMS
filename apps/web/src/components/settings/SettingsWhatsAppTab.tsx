@@ -23,6 +23,7 @@ import {
 import { getApiErrorMessage } from '@/lib/api-error';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { formatRegionalDateTime } from '@/lib/format-money';
 
 type LinkToken = {
   token: string;
@@ -47,7 +48,7 @@ function maskPhone(phone: string) {
 
 function formatDate(value: string | null) {
   if (!value) return 'Never';
-  return new Date(value).toLocaleString();
+  return formatRegionalDateTime(value);
 }
 
 function useCountdown(expiresAt: string | null) {

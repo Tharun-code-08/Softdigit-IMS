@@ -44,7 +44,7 @@ export function SupplierPortalManagePage() {
     <AppLayout active="Supplier Portal">
       <div className="space-y-6">
         <PageHeader
-          title="Supplier Portal"
+          title="Supplier portal"
           description="Share a self-service link so suppliers can verify identity and submit quotes without logging in."
         />
 

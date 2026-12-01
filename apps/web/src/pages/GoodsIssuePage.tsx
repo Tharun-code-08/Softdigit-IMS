@@ -257,7 +257,7 @@ export function GoodsIssuePage() {
 
   return (
     <AppLayout>
-      <PageHeader title="Goods Issues" description="Outgoing goods and dispatches">
+      <PageHeader title="Goods issues" description="Outgoing goods and dispatches">
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <Button variant="outline" onClick={handleExportGiList} className="w-full sm:w-auto">
             <Download className="h-4 w-4" />

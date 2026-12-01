@@ -869,7 +869,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
     return (
       <AppLayout active="Quotations">
         <CreatePageLayout
-          title="Create Quote"
+          title="Create quote"
           description="Draft a customer quotation with one or more line items. Send by email when the customer profile has an address on file."
           backTo="/quotations"
         >
@@ -883,7 +883,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
     <AppLayout active="Quotations">
       <div className="space-y-6">
         <PageHeader
-          title="Sales Quotations"
+          title="Sales quotations"
           description="Create and manage customer quotations"
         >
           <Button variant="outline" onClick={handleExportQuoteList}>

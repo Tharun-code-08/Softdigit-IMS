@@ -92,7 +92,7 @@ export function SupplierPaymentsPage() {
     <AppLayout active="Supplier Payments">
       <div className="space-y-6">
         <PageHeader
-          title="Supplier Payments"
+          title="Supplier payments"
           description="Record outbound payments against supplier bills."
         />
         <PaymentEntryBanner />

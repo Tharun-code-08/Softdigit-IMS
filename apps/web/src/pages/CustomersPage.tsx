@@ -453,7 +453,7 @@ function CustomersCreateView() {
 
   return (
     <CreatePageLayout
-      title="Add Customer"
+      title="Add customer"
       description="Register a new sales customer"
       backTo="/customers"
     >

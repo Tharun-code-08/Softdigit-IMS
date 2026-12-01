@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { StatusBadge } from '@/components/StatusBadge';
 import { cn } from '@/lib/cn';
 import { apiData } from '@/lib/api-data';
+import { formatRegionalDate } from '@/lib/format-money';
 
 /** B4b: a till shift that opened on the store day. */
 type DayShift = { id: string; status: 'OPEN' | 'CLOSED'; posProfile: { name: string } | null; openingCash: string | number; openedAt: string; closedAt: string | null; expectedCash: string | number; actualCash: string | number | null; variance: string | number; varianceReason: string | null };
@@ -63,12 +64,12 @@ export function StoreClosingPage() {
         <Card>
           <CardHeader><CardTitle>Closing sessions</CardTitle></CardHeader>
           <CardContent className="space-y-3">
-            {rows.map((row) => <button key={row.id} type="button" aria-pressed={selected?.id === row.id} className={cn('flex w-full flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-left hover:bg-accent', selected?.id === row.id && 'border-primary bg-accent')} onClick={() => setSelected(row)}><span className="whitespace-nowrap">{new Date(row.closingDate).toLocaleDateString()}</span><StatusBadge status={row.status} compact /></button>)}
+            {rows.map((row) => <button key={row.id} type="button" aria-pressed={selected?.id === row.id} className={cn('flex w-full flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-left hover:bg-accent', selected?.id === row.id && 'border-primary bg-accent')} onClick={() => setSelected(row)}><span className="whitespace-nowrap">{formatRegionalDate(row.closingDate)}</span><StatusBadge status={row.status} compact /></button>)}
             {!rows.length && <p className="text-sm text-muted-foreground">No closing sessions yet. Open today’s store day to start reconciling cash.</p>}
           </CardContent>
         </Card>
         {selected && <Card>
-          <CardHeader><CardTitle className="flex flex-wrap items-center gap-2">Store day · {new Date(selected.closingDate).toLocaleDateString()} <StatusBadge status={selected.status} compact /></CardTitle></CardHeader>
+          <CardHeader><CardTitle className="flex flex-wrap items-center gap-2">Store day · {formatRegionalDate(selected.closingDate)} <StatusBadge status={selected.status} compact /></CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <p>Expected cash: <strong className="tabular-nums">₹{Number(selected.expectedCash ?? 0).toFixed(2)}</strong></p>
             <DayShifts shifts={rows.find((row) => row.id === selected.id)?.shifts ?? selected.shifts ?? []} />

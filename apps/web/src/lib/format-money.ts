@@ -15,3 +15,8 @@ export function formatInr(value: number): string { return formatMoney(value); }
 export function formatRegionalDate(value: Date | string, format: Pick<RegionalFormat, 'locale' | 'timeZone' | 'dateStyle'> = getRegionalFormat()): string {
   return new Intl.DateTimeFormat(format.locale, { timeZone: format.timeZone, dateStyle: format.dateStyle ?? 'medium' }).format(new Date(value));
 }
+
+/** A moment (date and time) in the workspace's locale and time zone, like formatRegionalDate for dates. */
+export function formatRegionalDateTime(value: Date | string, format: Pick<RegionalFormat, 'locale' | 'timeZone' | 'dateStyle'> = getRegionalFormat()): string {
+  return new Intl.DateTimeFormat(format.locale, { timeZone: format.timeZone, dateStyle: format.dateStyle ?? 'medium', timeStyle: 'short' }).format(new Date(value));
+}

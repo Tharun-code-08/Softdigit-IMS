@@ -616,7 +616,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
     return (
       <AppLayout active="Goods Returns">
         <CreatePageLayout
-          title="Create Return"
+          title="Create return"
           description="Select a posted goods receipt, choose the items to return, and save the draft before sending the supplier notice."
           backTo="/returns"
         >
@@ -631,7 +631,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
   return (
     <AppLayout active="Goods Returns">
       <div className="space-y-6">
-        <PageHeader title="Goods Returns" description="Return damaged or incorrect GR items to suppliers with acknowledgement tracking.">
+        <PageHeader title="Goods returns" description="Return damaged or incorrect GR items to suppliers with acknowledgement tracking.">
           <Button variant="outline" onClick={handleExportReturns}>
             <Download className="mr-2 h-4 w-4" />
             Export CSV

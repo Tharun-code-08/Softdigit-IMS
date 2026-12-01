@@ -536,7 +536,7 @@ export function DashboardPage() {
                         onClick={() => navigate(`/invoices/${sale.id}`)}
                       >
                         <TableCell className="font-medium">{sale.invoiceNumber}</TableCell>
-                        <TableCell>{new Date(sale.invoiceDate).toLocaleDateString()}</TableCell>
+                        <TableCell>{formatRegionalDate(sale.invoiceDate)}</TableCell>
                         <TableCell className="max-w-[160px] truncate">{sale.customer}</TableCell>
                         <TableCell className="text-right tabular-nums">
                           {moneyFormatter(sale.currency)(sale.totalValue)}
@@ -583,7 +583,7 @@ export function DashboardPage() {
                   <TableBody>
                     {dashboard.recentStockMovements.slice(0, DASHBOARD_LIST_ROWS).map((move) => (
                       <TableRow key={move.id}>
-                        <TableCell>{new Date(move.date).toLocaleDateString()}</TableCell>
+                        <TableCell>{formatRegionalDate(move.date)}</TableCell>
                         <TableCell>
                           <span className="font-medium">{MOVEMENT_LABELS[move.type] ?? move.type}</span>
                           <span className="block text-xs text-muted-foreground">{move.reference}</span>

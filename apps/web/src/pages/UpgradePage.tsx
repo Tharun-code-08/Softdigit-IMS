@@ -262,7 +262,7 @@ export function UpgradePage() {
                       <td className="py-2 pr-4 font-medium text-foreground">{inv.invoiceNumber}</td>
                       <td className="py-2 pr-4">{inv.plan}</td>
                       <td className="py-2 pr-4 text-right tabular-nums">{formatInr(inv.totalPaise / 100)}</td>
-                      <td className="py-2 pr-4">{new Date(inv.issuedAt).toLocaleDateString()}</td>
+                      <td className="py-2 pr-4">{formatRegionalDate(inv.issuedAt)}</td>
                       <td className="py-2 text-right">
                         <Button
                           type="button"

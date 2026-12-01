@@ -13,6 +13,7 @@ import { portalGet, portalPost } from '@/lib/portal-api';
 import { dashboardHomePath } from '@/lib/roles';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
+import { formatRegionalDateTime } from '@/lib/format-money';
 
 type ResetPreview = {
   email: string;
@@ -118,7 +119,7 @@ export function ResetPasswordPage() {
               <form className="space-y-4" onSubmit={handleSubmit}>
                 <div className="rounded-md bg-muted p-3 text-sm text-foreground">
                   <p className="font-medium">{preview.email}</p>
-                  <p className="mt-1">This link expires at {new Date(preview.expiresAt).toLocaleString()}.</p>
+                  <p className="mt-1">This link expires at {formatRegionalDateTime(preview.expiresAt)}.</p>
                 </div>
 
                 <div className="space-y-2">

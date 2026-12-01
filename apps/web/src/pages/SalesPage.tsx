@@ -853,7 +853,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
     return (
       <AppLayout active="Sales">
         <CreatePageLayout
-          title="Create Sales Order"
+          title="Create sales order"
           description="Draft a customer sales order with one or more line items."
           backTo="/sales"
         >
@@ -867,7 +867,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
     <AppLayout active="Sales">
       <div className="space-y-6">
         <PageHeader
-          title="Sales Orders"
+          title="Sales orders"
           description="Manage customer orders"
         >
           <Button variant="outline" onClick={handleExportSalesOrders}>
