@@ -60,6 +60,8 @@ export type Invoice = {
   remarks?: string | null;
   salesOrderId?: string | null;
   customer?: { id: string; customerCode?: string; customerName: string } | null;
+  /** GST invoice type (REGULAR, EXPORT_WITH_TAX, …); an export's e-way bill needs the port of export. */
+  invoiceType?: string | null;
   salesOrder?: { id: string; soNumber?: string } | null;
   payments?: Array<{ id: string; amount: number; paymentDate?: string; method?: string | null; reference?: string | null }>;
   /** Detail only (mobile 2.4): the lines as saved, and credit notes against the invoice. */

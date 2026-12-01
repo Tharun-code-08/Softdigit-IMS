@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { showToast } from '@/components/Toast';
 import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
 import { useDeliveryNote, useDeliveryNoteAction, usePickList } from '@/hooks/use-delivery-notes';
+import { useCanMakeEwayBill } from '@/hooks/use-eway-bills';
 import { invoiceFromKey, useInvoiceFrom } from '@/hooks/use-invoice-from';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -33,6 +34,8 @@ export default function DeliveryNoteScreen() {
   const usable = (key: string) => modules?.[key]?.usable !== false;
   const canWrite = hasPermission(user, 'shop:write');
   const liveInvoices = (note?.invoices ?? []).filter((i) => i.status !== 'VOID');
+  // Mobile 3.4: an e-way bill (delivery challan) for the delivery's goods, before or after they leave (the server refuses a second one).
+  const canEway = useCanMakeEwayBill() && !!note && note.status !== 'CANCELLED';
   const canInvoice = note?.status === 'POSTED' && liveInvoices.length === 0 && usable('invoices') && canMakeBills(user);
 
   function run(action: 'post' | 'cancel') {
@@ -104,6 +107,7 @@ export default function DeliveryNoteScreen() {
 
             {canWrite && note.status === 'DRAFT' ? <Button label="Post (goods leave stock)" icon="checkmark" onPress={() => run('post')} loading={act.isPending} /> : null}
             {canWrite && note.status === 'DRAFT' ? <Button label="Cancel draft" variant="danger" onPress={() => run('cancel')} /> : null}
+            {canEway ? <Button label="Make e-way bill" icon="car-outline" variant="secondary" onPress={() => router.push(`/eway-bills/new?deliveryNoteId=${note.id}` as Href)} /> : null}
             {canInvoice ? <Button label="Invoice this delivery" icon="receipt-outline" variant="secondary" onPress={invoice} loading={invoiceFrom.isPending} /> : null}
 
             {note.salesOrder ? (
