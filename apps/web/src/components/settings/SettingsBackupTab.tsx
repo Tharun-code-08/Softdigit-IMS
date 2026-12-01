@@ -241,7 +241,7 @@ export function SettingsBackupTab() {
   }
 
   return (
-    <div className="max-w-4xl space-y-4 rounded-2xl bg-card p-6 text-foreground shadow-xs ring-1 ring-border">
+    <div className="space-y-3 rounded-2xl bg-card p-4 text-foreground shadow-xs ring-1 ring-border">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
@@ -283,291 +283,294 @@ export function SettingsBackupTab() {
         </Card>
       </div>
 
-      {statusQuery.data ? <BackupScheduleCard status={statusQuery.data} automationAllowed={automationAllowed} /> : null}
-
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base">Create a new backup</CardTitle>
-            <Button
-              className="bg-emerald-700 text-white hover:bg-emerald-600"
-              onClick={() => handleCreateBackup(deliveryMethod)}
-              disabled={
-                createBackup.isPending ||
-                (deliveryMethod === 'GOOGLE_DRIVE' && !driveAvailable) ||
-                (deliveryMethod === 'EMAIL' && !emailAvailable)
-              }
-            >
-              {createBackup.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              Create backup
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-3">
-            <button
-              type="button"
-              className={`flex h-full flex-col rounded-xl border p-3 text-left transition ${
-                deliveryMethod === 'MANUAL'
-                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-300'
-                  : 'border-border bg-card text-foreground'
-              }`}
-              onClick={() => setDeliveryMethod('MANUAL')}
-            >
-              <div className="flex items-center gap-2 text-sm font-semibold">
-                <HardDriveDownload className="h-4 w-4" />
-                Direct download
-                <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-700 dark:text-emerald-300">
-                  Free
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">Save to your machine instantly.</p>
-            </button>
-            <button
-              type="button"
-              className={`flex h-full flex-col rounded-xl border p-3 text-left transition ${
-                deliveryMethod === 'EMAIL'
-                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-300'
-                  : 'border-border bg-card text-foreground'
-              } ${emailAvailable ? '' : 'opacity-80'}`}
-              onClick={() => emailAvailable && setDeliveryMethod('EMAIL')}
-              disabled={!emailAvailable}
-            >
-              <div className="flex items-center gap-2 text-sm font-semibold">
-                <Mail className="h-4 w-4" />
-                Email delivery
-                <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-700 dark:text-emerald-300">
-                  Free
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Sends the backup to your admin email via SMTP.
-              </p>
-              {!emailAvailable ? (
-                <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">SMTP not configured</p>
-              ) : null}
-            </button>
-            <div
-              role="button"
-              tabIndex={0}
-              className={`flex h-full flex-col rounded-xl border p-3 text-left transition ${
-                deliveryMethod === 'GOOGLE_DRIVE'
-                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-300'
-                  : 'border-border bg-card text-foreground'
-              } ${driveAvailable ? '' : 'opacity-80'}`}
-              onClick={() => driveAvailable && setDeliveryMethod('GOOGLE_DRIVE')}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  if (driveAvailable) setDeliveryMethod('GOOGLE_DRIVE');
-                }
-              }}
-            >
-              <div className="flex items-center gap-2 text-sm font-semibold">
-                <Cloud className="h-4 w-4" />
-                Google Drive
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs ${
-                    driveAvailable ? 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                  }`}
+      {/* Two columns so the whole page fits on one screen: schedule, new backup and history on the left; upload and restore on the right. */}
+      <div className="grid items-start gap-3 xl:grid-cols-2">
+        <div className="space-y-3">
+          {statusQuery.data ? <BackupScheduleCard status={statusQuery.data} automationAllowed={automationAllowed} /> : null}
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base">Create a new backup</CardTitle>
+                <Button
+                  className="bg-emerald-700 text-white hover:bg-emerald-600"
+                  onClick={() => handleCreateBackup(deliveryMethod)}
+                  disabled={
+                    createBackup.isPending ||
+                    (deliveryMethod === 'GOOGLE_DRIVE' && !driveAvailable) ||
+                    (deliveryMethod === 'EMAIL' && !emailAvailable)
+                  }
                 >
-                  {!automationAllowed ? 'Plus plan' : driveAvailable ? 'Free' : 'Setup needed'}
-                </span>
+                  {createBackup.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  Create backup
+                </Button>
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">Requires Google OAuth connect.</p>
-              {automationAllowed && driveSetupNeeded ? (
-                <div className="mt-1 space-y-1 text-[11px] text-amber-700 dark:text-amber-300">
-                  <p>Connect Google Drive to enable.</p>
-                  {status?.googleDriveConfigMissing?.length ? (
-                    <p>Missing: {status.googleDriveConfigMissing.join(', ')}</p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 md:grid-cols-3">
+                <button
+                  type="button"
+                  className={`flex h-full flex-col rounded-xl border p-3 text-left transition ${
+                    deliveryMethod === 'MANUAL'
+                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-300'
+                      : 'border-border bg-card text-foreground'
+                  }`}
+                  onClick={() => setDeliveryMethod('MANUAL')}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <HardDriveDownload className="h-4 w-4" />
+                    Direct download
+                    <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-700 dark:text-emerald-300">
+                      Free
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">Save to your machine instantly.</p>
+                </button>
+                <button
+                  type="button"
+                  className={`flex h-full flex-col rounded-xl border p-3 text-left transition ${
+                    deliveryMethod === 'EMAIL'
+                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-300'
+                      : 'border-border bg-card text-foreground'
+                  } ${emailAvailable ? '' : 'opacity-80'}`}
+                  onClick={() => emailAvailable && setDeliveryMethod('EMAIL')}
+                  disabled={!emailAvailable}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <Mail className="h-4 w-4" />
+                    Email delivery
+                    <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-700 dark:text-emerald-300">
+                      Free
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Sends the backup to your admin email via SMTP.
+                  </p>
+                  {!emailAvailable ? (
+                    <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">SMTP not configured</p>
                   ) : null}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 border-border bg-card text-foreground hover:bg-muted"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      connectDrive.mutate();
-                    }}
-                    disabled={connectDrive.isPending || !status?.googleDriveConfigured}
-                  >
-                    {connectDrive.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                    Connect Google Drive
-                  </Button>
+                </button>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className={`flex h-full flex-col rounded-xl border p-3 text-left transition ${
+                    deliveryMethod === 'GOOGLE_DRIVE'
+                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-300'
+                      : 'border-border bg-card text-foreground'
+                  } ${driveAvailable ? '' : 'opacity-80'}`}
+                  onClick={() => driveAvailable && setDeliveryMethod('GOOGLE_DRIVE')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (driveAvailable) setDeliveryMethod('GOOGLE_DRIVE');
+                    }
+                  }}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <Cloud className="h-4 w-4" />
+                    Google Drive
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs ${
+                        driveAvailable ? 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {!automationAllowed ? 'Plus plan' : driveAvailable ? 'Free' : 'Setup needed'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">Requires Google OAuth connect.</p>
+                  {automationAllowed && driveSetupNeeded ? (
+                    <div className="mt-1 space-y-1 text-[11px] text-amber-700 dark:text-amber-300">
+                      <p>Connect Google Drive to enable.</p>
+                      {status?.googleDriveConfigMissing?.length ? (
+                        <p>Missing: {status.googleDriveConfigMissing.join(', ')}</p>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 border-border bg-card text-foreground hover:bg-muted"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          connectDrive.mutate();
+                        }}
+                        disabled={connectDrive.isPending || !status?.googleDriveConfigured}
+                      >
+                        {connectDrive.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                        Connect Google Drive
+                      </Button>
+                    </div>
+                  ) : null}
+                  {driveAvailable ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="mt-2 h-7 px-0 text-xs text-emerald-700 dark:text-emerald-300 hover:text-emerald-600"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        disconnectDrive.mutate();
+                      }}
+                      disabled={disconnectDrive.isPending}
+                    >
+                      Disconnect
+                    </Button>
+                  ) : null}
                 </div>
-              ) : null}
-              {driveAvailable ? (
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base">Backup history</CardTitle>
                 <Button
                   size="sm"
-                  variant="ghost"
-                  className="mt-2 h-7 px-0 text-xs text-emerald-700 dark:text-emerald-300 hover:text-emerald-600"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    disconnectDrive.mutate();
-                  }}
-                  disabled={disconnectDrive.isPending}
+                  variant="outline"
+                  className="border-border text-foreground"
+                  onClick={() => artifactsQuery.refetch()}
                 >
-                  Disconnect
+                  Refresh
                 </Button>
-              ) : null}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Manual upload</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <Label className="text-xs text-muted-foreground" htmlFor="backup-upload">
-            Upload an encrypted backup (.imsbackup) or a legacy JSON backup for secure re-import
-          </Label>
-          <div className="rounded-xl border border-dashed border-border bg-muted p-4">
-            <Input
-              id="backup-upload"
-              type="file"
-              accept=".imsbackup,.json,.gz,application/octet-stream,application/json,application/gzip"
-              className="bg-card text-foreground"
-              onChange={(e) => handleUpload(e.target.files?.[0])}
-            />
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              Files are validated with SHA-256 checksum before restore.
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base">Backup history</CardTitle>
-            <Button
-              size="sm"
-              variant="outline"
-              className="border-border text-foreground"
-              onClick={() => artifactsQuery.refetch()}
-            >
-              Refresh
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {artifacts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No backups yet.</p>
-          ) : (
-            artifacts.map((artifact) => (
-              <div
-                key={artifact.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted p-3"
-              >
-                <div className="flex items-center gap-3">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-500" />
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">{artifact.fileName}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {formatDate(artifact.createdAt)} · {artifact.provider} ·{' '}
-                      {formatBytes(Number(artifact.fileSize))}
-                    </p>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {artifacts.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No backups yet.</p>
+              ) : (
+                artifacts.map((artifact) => (
+                  <div
+                    key={artifact.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted p-3"
+                  >
+                    <div className="flex items-center gap-3">
+                      <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">{artifact.fileName}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {formatDate(artifact.createdAt)} · {artifact.provider} ·{' '}
+                          {formatBytes(Number(artifact.fileSize))}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant={selectedArtifactId === artifact.id ? 'default' : 'outline'}
+                        className="border-border"
+                        onClick={() => selectArtifact(artifact.id)}
+                      >
+                        Restore
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-border"
+                        onClick={() => handleDownload(artifact.id, artifact.fileName)}
+                      >
+                        <Download className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </div>
+        <div className="space-y-3">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Manual upload</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <Label className="text-xs text-muted-foreground" htmlFor="backup-upload">
+                Upload an encrypted backup (.imsbackup) or a legacy JSON backup for secure re-import
+              </Label>
+              <div className="rounded-xl border border-dashed border-border bg-muted p-4">
+                <Input
+                  id="backup-upload"
+                  type="file"
+                  accept=".imsbackup,.json,.gz,application/octet-stream,application/json,application/gzip"
+                  className="bg-card text-foreground"
+                  onChange={(e) => handleUpload(e.target.files?.[0])}
+                />
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  Files are validated with SHA-256 checksum before restore.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-foreground">
+            <CardHeader className="pb-3">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                <CardTitle className="text-base">Restore company data</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <p className="text-foreground">
+                Active company data cannot be replaced. Dry-run inspection is available; isolated recovery requires a separately verified recovery workflow.
+              </p>
+              {selectedArtifact ? (
+                <p className="text-xs text-foreground">
+                  Selected backup: <strong>{selectedArtifact.fileName}</strong>
+                </p>
+              ) : (
+                <p className="text-xs text-amber-700 dark:text-amber-300">Select a backup from history to restore.</p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  className="border-amber-500 text-amber-700 dark:text-amber-300 hover:bg-amber-100"
+                  onClick={handleDryRun}
+                  disabled={dryRun.isPending || !selectedArtifactId}
+                >
+                  {dryRun.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                  Dry-run restore
+                </Button>
+              </div>
+              {restoreReport ? (
+                <div className="rounded-lg border border-border bg-card p-3">
+                  <p className="font-medium text-foreground">Dry-run report</p>
+                  <ul className="mt-2 list-disc pl-5 text-foreground">
+                    {Object.entries(restoreReport.counts).map(([key, value]) => (
+                      <li key={key}>
+                        {key}: {value}
+                      </li>
+                    ))}
+                  </ul>
+                  {restoreReport.warnings.length ? (
+                    <ul className="mt-2 list-disc pl-5 text-amber-700 dark:text-amber-300">
+                      {restoreReport.warnings.map((warning) => (
+                        <li key={warning}>{warning}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <div className="mt-3 space-y-2">
+                    <Label htmlFor="restore-confirm">Type RESTORE to apply</Label>
+                    <Input
+                      id="restore-confirm"
+                      value={confirmText}
+                      onChange={(e) => setConfirmText(e.target.value)}
+                      className="border-border bg-card text-foreground"
+                    />
+                    <Button
+                      variant="destructive"
+                      disabled={!restoreReport.canApply || applyRestore.isPending}
+                      onClick={handleApplyRestore}
+                    >
+                      Apply restore
+                    </Button>
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant={selectedArtifactId === artifact.id ? 'default' : 'outline'}
-                    className="border-border"
-                    onClick={() => selectArtifact(artifact.id)}
-                  >
-                    Restore
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="border-border"
-                    onClick={() => handleDownload(artifact.id, artifact.fileName)}
-                  >
-                    <Download className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
-
-      <Card className="border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-foreground">
-        <CardHeader className="pb-3">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-            <CardTitle className="text-base">Restore company data</CardTitle>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <p className="text-foreground">
-            Active company data cannot be replaced. Dry-run inspection is available; isolated recovery requires a separately verified recovery workflow.
-          </p>
-          {selectedArtifact ? (
-            <p className="text-xs text-foreground">
-              Selected backup: <strong>{selectedArtifact.fileName}</strong>
-            </p>
-          ) : (
-            <p className="text-xs text-amber-700 dark:text-amber-300">Select a backup from history to restore.</p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              className="border-amber-500 text-amber-700 dark:text-amber-300 hover:bg-amber-100"
-              onClick={handleDryRun}
-              disabled={dryRun.isPending || !selectedArtifactId}
-            >
-              {dryRun.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-              Dry-run restore
-            </Button>
-          </div>
-          {restoreReport ? (
-            <div className="rounded-lg border border-border bg-card p-3">
-              <p className="font-medium text-foreground">Dry-run report</p>
-              <ul className="mt-2 list-disc pl-5 text-foreground">
-                {Object.entries(restoreReport.counts).map(([key, value]) => (
-                  <li key={key}>
-                    {key}: {value}
-                  </li>
-                ))}
-              </ul>
-              {restoreReport.warnings.length ? (
-                <ul className="mt-2 list-disc pl-5 text-amber-700 dark:text-amber-300">
-                  {restoreReport.warnings.map((warning) => (
-                    <li key={warning}>{warning}</li>
-                  ))}
-                </ul>
               ) : null}
-              <div className="mt-3 space-y-2">
-                <Label htmlFor="restore-confirm">Type RESTORE to apply</Label>
-                <Input
-                  id="restore-confirm"
-                  value={confirmText}
-                  onChange={(e) => setConfirmText(e.target.value)}
-                  className="border-border bg-card text-foreground"
-                />
-                <Button
-                  variant="destructive"
-                  disabled={!restoreReport.canApply || applyRestore.isPending}
-                  onClick={handleApplyRestore}
-                >
-                  Apply restore
-                </Button>
+              <div className="rounded-lg border border-dashed border-amber-200 dark:border-amber-500/30 p-3 text-xs text-foreground">
+                <p className="font-medium text-foreground">Full database disaster recovery</p>
+                <p className="mt-1">
+                  If the entire VPS database is lost, use the server runbook with{' '}
+                  <code>deploy/postgres/scripts/pg-restore-full.sh</code> and uploaded backup artifacts.
+                </p>
               </div>
-            </div>
-          ) : null}
-          <div className="rounded-lg border border-dashed border-amber-200 dark:border-amber-500/30 p-3 text-xs text-foreground">
-            <p className="font-medium text-foreground">Full database disaster recovery</p>
-            <p className="mt-1">
-              If the entire VPS database is lost, use the server runbook with{' '}
-              <code>deploy/postgres/scripts/pg-restore-full.sh</code> and uploaded backup artifacts.
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }

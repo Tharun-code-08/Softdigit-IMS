@@ -230,7 +230,7 @@ export function EmailNotificationsSection() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <SettingsSectionHeader
         title="Email Notifications"
         description="Configure sender preferences, editable templates, payment reminders, and internal alert emails."
@@ -263,56 +263,81 @@ export function EmailNotificationsSection() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+      {/* The section list sits in two columns so it fits on one screen beside the editor. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[440px_minmax(0,1fr)]">
         <Card className="h-fit">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Sections</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 p-0 pb-4">
-            <div className="px-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Preferences
-              </p>
-              <button
-                type="button"
-                className={cn(
-                  'flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-muted',
-                  view.kind === 'sender' && 'bg-muted font-medium',
-                )}
-                onClick={() => setView({ kind: 'sender' })}
-              >
-                <Mail className="h-4 w-4" />
-                Sender Email
-              </button>
-              <button
-                type="button"
-                className={cn(
-                  'mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-muted',
-                  view.kind === 'reminders' && 'bg-muted font-medium',
-                )}
-                onClick={() => setView({ kind: 'reminders' })}
-              >
-                Payment Reminders
-              </button>
-            </div>
+          <CardContent className="grid grid-cols-2 gap-x-3 gap-y-3 p-3" aria-label="Sections">
+            <div className="space-y-3">
+              <div>
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Preferences
+                </p>
+                <button
+                  type="button"
+                  className={cn(
+                    'flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted',
+                    view.kind === 'sender' && 'bg-muted font-medium',
+                  )}
+                  onClick={() => setView({ kind: 'sender' })}
+                >
+                  <Mail className="h-4 w-4" />
+                  Sender Email
+                </button>
+                <button
+                  type="button"
+                  className={cn(
+                    'mt-0.5 flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted',
+                    view.kind === 'reminders' && 'bg-muted font-medium',
+                  )}
+                  onClick={() => setView({ kind: 'reminders' })}
+                >
+                  Payment Reminders
+                </button>
+              </div>
 
-            <div className="px-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <div>
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Internal Alerts
+                </p>
+                <div className="space-y-0.5">
+                  {(Object.keys(INTERNAL_ALERT_META) as Array<keyof EmailNotificationsConfig['internalAlerts']>).map(
+                    (key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={cn(
+                          'flex w-full items-center justify-between rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted',
+                          view.kind === 'internal' && view.key === key && 'bg-muted font-medium',
+                        )}
+                        onClick={() => setView({ kind: 'internal', key })}
+                      >
+                        <span>{INTERNAL_ALERT_META[key].label}</span>
+                        {!draft.internalAlerts[key].emailEnabled ? (
+                          <Badge variant="secondary">Off</Badge>
+                        ) : null}
+                      </button>
+                    ),
+                  )}
+                </div>
+              </div>
+            </div>
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Templates
               </p>
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {GROUP_ORDER.map((group) => {
                   const items = groupedTemplates.get(group) ?? [];
                   if (items.length === 0) return null;
                   return (
-                    <div key={group} className="space-y-1">
-                      <p className="px-3 text-xs text-muted-foreground">{GROUP_LABELS[group]}</p>
+                    <div key={group} className="space-y-0.5">
+                      <p className="px-2.5 text-[11px] text-muted-foreground">{GROUP_LABELS[group]}</p>
                       {items.map((def) => (
                         <button
                           key={def.id}
                           type="button"
                           className={cn(
-                            'flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-muted',
+                            'flex w-full items-center justify-between rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted',
                             view.kind === 'template' && view.id === def.id && 'bg-muted font-medium',
                           )}
                           onClick={() => setView({ kind: 'template', id: def.id })}
@@ -329,31 +354,6 @@ export function EmailNotificationsSection() {
               </div>
             </div>
 
-            <div className="px-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Internal Alerts
-              </p>
-              <div className="space-y-1">
-                {(Object.keys(INTERNAL_ALERT_META) as Array<keyof EmailNotificationsConfig['internalAlerts']>).map(
-                  (key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      className={cn(
-                        'flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-muted',
-                        view.kind === 'internal' && view.key === key && 'bg-muted font-medium',
-                      )}
-                      onClick={() => setView({ kind: 'internal', key })}
-                    >
-                      <span>{INTERNAL_ALERT_META[key].label}</span>
-                      {!draft.internalAlerts[key].emailEnabled ? (
-                        <Badge variant="secondary">Off</Badge>
-                      ) : null}
-                    </button>
-                  ),
-                )}
-              </div>
-            </div>
           </CardContent>
         </Card>
 
@@ -424,30 +424,16 @@ export function EmailNotificationsSection() {
                   </div>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="template-subject">Subject</Label>
-                  <Input
-                    id="template-subject"
-                    value={draft.templates[selectedDefinition.id]?.subject ?? ''}
-                    onChange={(event) => updateTemplate(selectedDefinition.id, { subject: event.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="template-body">Body (HTML allowed)</Label>
-                  <Textarea
-                    id="template-body"
-                    rows={10}
-                    value={draft.templates[selectedDefinition.id]?.bodyHtml ?? ''}
-                    onChange={(event) =>
-                      updateTemplate(selectedDefinition.id, {
-                        bodyHtml: event.target.value,
-                        bodyText: event.target.value.replace(/<[^>]+>/g, ' '),
-                      })
-                    }
-                  />
-                </div>
-                <div className="grid gap-4 md:grid-cols-2">
+              <CardContent className="space-y-3">
+                <div className="grid gap-3 md:grid-cols-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="template-subject">Subject</Label>
+                    <Input
+                      id="template-subject"
+                      value={draft.templates[selectedDefinition.id]?.subject ?? ''}
+                      onChange={(event) => updateTemplate(selectedDefinition.id, { subject: event.target.value })}
+                    />
+                  </div>
                   <div className="space-y-2">
                     <Label htmlFor="template-cc">CC</Label>
                     <Input
@@ -470,6 +456,20 @@ export function EmailNotificationsSection() {
                       placeholder="archive@example.com"
                     />
                   </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="template-body">Body (HTML allowed)</Label>
+                  <Textarea
+                    id="template-body"
+                    rows={7}
+                    value={draft.templates[selectedDefinition.id]?.bodyHtml ?? ''}
+                    onChange={(event) =>
+                      updateTemplate(selectedDefinition.id, {
+                        bodyHtml: event.target.value,
+                        bodyText: event.target.value.replace(/<[^>]+>/g, ' '),
+                      })
+                    }
+                  />
                 </div>
 
                 <div className="space-y-2">

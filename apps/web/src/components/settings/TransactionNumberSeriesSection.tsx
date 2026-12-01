@@ -139,16 +139,123 @@ export function TransactionNumberSeriesSection() {
     );
   };
 
+  // The series sit in two tables side by side on wide screens, so the whole list fits on one screen.
+  const half = Math.ceil(effectiveRows.length / 2);
+  const seriesTable = (rows: typeof effectiveRows, showStatus: boolean) => (
+    <Table className="series-table">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Module</TableHead>
+          <TableHead>Prefix</TableHead>
+          <TableHead>Starting Number</TableHead>
+          <TableHead>Current Seq</TableHead>
+          <TableHead>Preview</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {showStatus && isLoading && (
+          <TableRow>
+            <TableCell colSpan={5} className="text-muted-foreground">
+              Loading series…
+            </TableCell>
+          </TableRow>
+        )}
+        {!isLoading &&
+          rows.map((row) => (
+            <TableRow key={row.docType}>
+              <TableCell>
+                <div className="font-medium">{row.moduleLabel}</div>
+                {selectedShopId && row.isOverride && (
+                  <div className="text-xs text-muted-foreground">Plant override</div>
+                )}
+              </TableCell>
+              <TableCell>
+                {editing ? (
+                  <Input
+                    value={row.prefix}
+                    onChange={(e) => updateDraftRow(row.docType, { prefix: e.target.value })}
+                    className="h-8 w-28"
+                  />
+                ) : (
+                  row.prefix || '—'
+                )}
+              </TableCell>
+              <TableCell>
+                {editing ? (
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={row.startingNumberInput}
+                    onChange={(e) => {
+                      const next = e.target.value.replace(/\D/g, '');
+                      updateDraftRow(row.docType, { startingNumberInput: next });
+                    }}
+                    onBlur={(e) => {
+                      const normalized = String(parseStartingNumber(e.target.value, 1));
+                      updateDraftRow(row.docType, {
+                        startingNumberInput: normalized,
+                        startingNumber: parseStartingNumber(normalized, 1),
+                      });
+                    }}
+                    className="h-8 w-24"
+                    aria-label={`Starting number for ${row.moduleLabel}`}
+                  />
+                ) : (
+                  String(row.startingNumber).padStart(row.padWidth ?? 5, '0')
+                )}
+              </TableCell>
+              <TableCell>{row.currentSequence ?? '—'}</TableCell>
+              <TableCell className="font-mono text-xs">
+                {editing ? buildPreview(row) : row.preview}
+              </TableCell>
+            </TableRow>
+          ))}
+        {showStatus && !isLoading && effectiveRows.length === 0 && (
+          <TableRow>
+            <TableCell colSpan={5} className="text-muted-foreground">
+              No series configured yet.
+            </TableCell>
+          </TableRow>
+        )}
+      </TableBody>
+    </Table>
+  );
+
   return (
     <div className="space-y-4">
       <Card>
         <CardContent className="pt-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <SettingsSectionHeader
-              title="Transaction Number Series"
-              description="Customize prefixes and starting numbers for each module. Numbers use the format PREFIX-00001."
-            />
-            <div className="flex items-center gap-2">
+            <div className="min-w-0 max-w-2xl">
+              <SettingsSectionHeader
+                title="Transaction Number Series"
+                description="Customize prefixes and starting numbers for each module. Numbers use the format PREFIX-00001."
+              />
+              {!selectedShopId && (
+                <p className="mt-1 text-xs text-sky-800 dark:text-sky-300">
+                  Company defaults apply to all plants unless a plant override exists. Each plant keeps its
+                  own sequence counter.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="w-64">
+                <Label htmlFor="series-scope" className="text-xs">Apply settings to</Label>
+                <Select value={scopeShopId} onValueChange={onScopeChange}>
+                  <SelectTrigger id="series-scope" className="mt-1 h-9">
+                    <SelectValue placeholder="Select scope" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={COMPANY_SCOPE}>Company default</SelectItem>
+                    {shops.map((shop) => (
+                      <SelectItem key={shop.id} value={shop.id}>
+                        {shop.shopNumber} — {shop.shopName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               {!editing ? (
                 <Button size="sm" variant="outline" onClick={startEdit} disabled={isLoading}>
                   <Pencil className="mr-1 h-4 w-4" />
@@ -171,118 +278,13 @@ export function TransactionNumberSeriesSection() {
         </CardContent>
       </Card>
 
-      {!selectedShopId && (
-        <div className="rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 px-4 py-3 text-sm text-sky-900 dark:text-sky-300">
-          Company defaults apply to all plants unless a plant override exists. Each plant keeps its
-          own sequence counter.
-        </div>
-      )}
-
       <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Scope</CardTitle>
-        </CardHeader>
-        <CardContent className="max-w-md">
-          <Label htmlFor="series-scope">Apply settings to</Label>
-          <Select value={scopeShopId} onValueChange={onScopeChange}>
-            <SelectTrigger id="series-scope" className="mt-2">
-              <SelectValue placeholder="Select scope" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={COMPANY_SCOPE}>Company default</SelectItem>
-              {shops.map((shop) => (
-                <SelectItem key={shop.id} value={shop.id}>
-                  {shop.shopNumber} — {shop.shopName}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Default Series</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Module</TableHead>
-                <TableHead>Prefix</TableHead>
-                <TableHead>Starting Number</TableHead>
-                <TableHead>Current Seq</TableHead>
-                <TableHead>Preview</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading && (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-muted-foreground">
-                    Loading series…
-                  </TableCell>
-                </TableRow>
-              )}
-              {!isLoading &&
-                effectiveRows.map((row) => (
-                  <TableRow key={row.docType}>
-                    <TableCell>
-                      <div className="font-medium">{row.moduleLabel}</div>
-                      {selectedShopId && row.isOverride && (
-                        <div className="text-xs text-muted-foreground">Plant override</div>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {editing ? (
-                        <Input
-                          value={row.prefix}
-                          onChange={(e) => updateDraftRow(row.docType, { prefix: e.target.value })}
-                          className="h-8 w-28"
-                        />
-                      ) : (
-                        row.prefix || '—'
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {editing ? (
-                        <Input
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          value={row.startingNumberInput}
-                          onChange={(e) => {
-                            const next = e.target.value.replace(/\D/g, '');
-                            updateDraftRow(row.docType, { startingNumberInput: next });
-                          }}
-                          onBlur={(e) => {
-                            const normalized = String(parseStartingNumber(e.target.value, 1));
-                            updateDraftRow(row.docType, {
-                              startingNumberInput: normalized,
-                              startingNumber: parseStartingNumber(normalized, 1),
-                            });
-                          }}
-                          className="h-8 w-24"
-                          aria-label={`Starting number for ${row.moduleLabel}`}
-                        />
-                      ) : (
-                        String(row.startingNumber).padStart(row.padWidth ?? 5, '0')
-                      )}
-                    </TableCell>
-                    <TableCell>{row.currentSequence ?? '—'}</TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {editing ? buildPreview(row) : row.preview}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              {!isLoading && effectiveRows.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-muted-foreground">
-                    No series configured yet.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+        <CardContent className="pt-6">
+          <h3 className="sr-only">Default Series</h3>
+          <div className="grid items-start gap-x-6 gap-y-0 xl:grid-cols-2">
+            {seriesTable(effectiveRows.slice(0, half), true)}
+            {effectiveRows.length > half ? seriesTable(effectiveRows.slice(half), false) : null}
+          </div>
         </CardContent>
       </Card>
 

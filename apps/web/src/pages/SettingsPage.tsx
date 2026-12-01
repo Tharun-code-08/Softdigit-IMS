@@ -280,7 +280,8 @@ function ProfileTab() {
   };
 
   return (
-    <div className="max-w-2xl space-y-6">
+    // Three columns on wide screens so the whole profile fits on one screen.
+    <div className="grid items-start gap-4 xl:grid-cols-3">
       {/* Profile info */}
       <Card>
         <CardHeader>
@@ -499,8 +500,10 @@ function ProfileTab() {
         </CardContent>
       </Card>
 
-      <SettingsMfaCard />
-      <SettingsGoogleCard />
+      <div className="space-y-4">
+        <SettingsMfaCard />
+        <SettingsGoogleCard />
+      </div>
     </div>
   );
 }
@@ -1259,38 +1262,13 @@ function BrandingTab() {
   const isHealthy = healthStatus?.score === 100;
 
   return (
-    <div className="space-y-6">
-      {/* Branding Health Status */}
-      <Card className={isHealthy ? 'border-green-200 dark:border-green-500/30 bg-green-50/50 dark:bg-green-500/10' : 'border-amber-200 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/10'}>
-        <CardHeader>
-          <CardTitle className="flex items-center justify-between">
-            <span>Branding Status</span>
-            <span className={`text-sm font-semibold ${isHealthy ? 'text-green-700 dark:text-green-300' : 'text-amber-700 dark:text-amber-300'}`}>
-              {isHealthy ? 'Complete' : `${healthStatus?.score || 0}%`}
-            </span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {healthStatus?.missing && healthStatus.missing.length > 0 && (
-            <div className="space-y-2">
-              {healthStatus.missing.map((item: string) => (
-                <div key={item} className="flex items-center text-sm text-amber-700 dark:text-amber-300">
-                  <AlertTriangle className="mr-2 h-4 w-4" />
-                  <span>Missing: {item}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          {isHealthy && <p className="text-sm text-green-700 dark:text-green-300">All branding fields are complete</p>}
-        </CardContent>
-      </Card>
-
-      {/* Company Branding Section */}
+    // Company branding on the left; the health check and shop branding beside it, so it fits on one screen.
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <Card>
         <CardHeader>
           <CardTitle>Company Branding</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-6">
+        <CardContent className="space-y-4">
           {/* Logo Upload */}
           <div className="space-y-2">
             <Label htmlFor="company-logo" className="text-base font-semibold">Logo</Label>
@@ -1321,7 +1299,7 @@ function BrandingTab() {
           <Separator />
 
           {/* Company Info */}
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
             <div className="space-y-2">
               <Label htmlFor="companyName">Company Name</Label>
               <Input
@@ -1395,7 +1373,7 @@ function BrandingTab() {
           <Separator />
 
           {/* Theme Colors */}
-          <div className="space-y-4">
+          <div className="space-y-2">
             <Label className="text-base font-semibold">Theme Colors</Label>
             <div className="grid gap-4 md:grid-cols-3">
               <div className="space-y-2">
@@ -1464,65 +1442,91 @@ function BrandingTab() {
           <Button
             onClick={() => updateCompanyBranding.mutate()}
             disabled={updateCompanyBranding.isPending}
-            className="w-full"
+            className="w-full sm:w-auto"
           >
             {updateCompanyBranding.isPending ? 'Saving…' : 'Save Company Branding'}
           </Button>
         </CardContent>
       </Card>
 
-      {/* Shop Branding Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Shop Branding</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-3">
-            <Label className="text-base font-semibold">Branding Strategy</Label>
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  id="useCompany"
-                  name="shopBranding"
-                  checked={shopUseCompanyBranding}
-                  onChange={() => setShopUseCompanyBranding(true)}
-                  className="h-4 w-4"
-                />
-                <Label htmlFor="useCompany" className="font-normal cursor-pointer">
-                  Use Company Branding
-                </Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  id="useCustom"
-                  name="shopBranding"
-                  checked={!shopUseCompanyBranding}
-                  onChange={() => setShopUseCompanyBranding(false)}
-                  className="h-4 w-4"
-                />
-                <Label htmlFor="useCustom" className="font-normal cursor-pointer">
-                  Custom Shop Branding
-                </Label>
-              </div>
-            </div>
-          </div>
+      <div className="space-y-4">
+          <Card className={isHealthy ? 'border-green-200 dark:border-green-500/30 bg-green-50/50 dark:bg-green-500/10' : 'border-amber-200 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/10'}>
+            <CardHeader>
+              <CardTitle className="flex items-center justify-between">
+                <span>Branding Status</span>
+                <span className={`text-sm font-semibold ${isHealthy ? 'text-green-700 dark:text-green-300' : 'text-amber-700 dark:text-amber-300'}`}>
+                  {isHealthy ? 'Complete' : `${healthStatus?.score || 0}%`}
+                </span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {healthStatus?.missing && healthStatus.missing.length > 0 && (
+                <div className="space-y-2">
+                  {healthStatus.missing.map((item: string) => (
+                    <div key={item} className="flex items-center text-sm text-amber-700 dark:text-amber-300">
+                      <AlertTriangle className="mr-2 h-4 w-4" />
+                      <span>Missing: {item}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {isHealthy && <p className="text-sm text-green-700 dark:text-green-300">All branding fields are complete</p>}
+            </CardContent>
+          </Card>
 
-          {shopUseCompanyBranding ? (
-            <div className="rounded-lg border border-border bg-muted p-4 text-sm text-muted-foreground">
-              <p>This shop uses company-wide branding settings.</p>
-              <p className="mt-2 text-xs text-muted-foreground">
-                Any changes to company branding above will automatically apply to this shop.
-              </p>
-            </div>
-          ) : (
-            <div className="rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 p-4 text-sm text-blue-700 dark:text-blue-300">
-              <p>Custom shop branding is not available here. Select Company Branding to use your organisation’s settings.</p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+          {/* Shop Branding Section */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Shop Branding</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-3">
+                <Label className="text-base font-semibold">Branding Strategy</Label>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      id="useCompany"
+                      name="shopBranding"
+                      checked={shopUseCompanyBranding}
+                      onChange={() => setShopUseCompanyBranding(true)}
+                      className="h-4 w-4"
+                    />
+                    <Label htmlFor="useCompany" className="font-normal cursor-pointer">
+                      Use Company Branding
+                    </Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      id="useCustom"
+                      name="shopBranding"
+                      checked={!shopUseCompanyBranding}
+                      onChange={() => setShopUseCompanyBranding(false)}
+                      className="h-4 w-4"
+                    />
+                    <Label htmlFor="useCustom" className="font-normal cursor-pointer">
+                      Custom Shop Branding
+                    </Label>
+                  </div>
+                </div>
+              </div>
+
+              {shopUseCompanyBranding ? (
+                <div className="rounded-lg border border-border bg-muted p-4 text-sm text-muted-foreground">
+                  <p>This shop uses company-wide branding settings.</p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Any changes to company branding above will automatically apply to this shop.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 p-4 text-sm text-blue-700 dark:text-blue-300">
+                  <p>Custom shop branding is not available here. Select Company Branding to use your organisation’s settings.</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+      </div>
     </div>
   );
 }
@@ -1690,10 +1694,11 @@ export function SettingsPage() {
 
   return (
     <AppLayout active="Settings">
-      <div className="space-y-4">
+      <div className="settings-page space-y-3">
         <PageHeader
           title="Settings"
           description="Your profile, organisation, locations and workspace preferences."
+          className="mb-0"
         />
 
         <Tabs
@@ -1715,13 +1720,13 @@ export function SettingsPage() {
                 const items = group.items.filter((item) => item.show);
                 if (items.length === 0) return null;
                 return (
-                  <div key={group.title} role="presentation" className="contents lg:block lg:pb-2 lg:last:pb-0">
-                    <p role="presentation" className="hidden px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground lg:block">{group.title}</p>
+                  <div key={group.title} role="presentation" className="contents lg:block lg:pb-1 lg:last:pb-0">
+                    <p role="presentation" className="hidden px-3 pb-0.5 pt-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground lg:block">{group.title}</p>
                     {items.map(({ value, label, icon: Icon }) => (
                       <TabsTrigger
                         key={value}
                         value={value}
-                        className="w-auto shrink-0 justify-start gap-2 rounded-md px-3 py-2 lg:w-full data-[state=active]:bg-accent data-[state=active]:text-primary"
+                        className="w-auto shrink-0 justify-start gap-2 rounded-md px-3 py-1.5 lg:min-h-0 lg:w-full lg:py-1 data-[state=active]:bg-accent data-[state=active]:text-primary"
                       >
                         <Icon className="h-4 w-4" />
                         {label}
@@ -1732,10 +1737,10 @@ export function SettingsPage() {
               })}
             </TabsList>
             {moreLinks.length > 0 && (
-              <div className="mt-2 hidden border-t border-border pt-2 lg:block">
-                <p className="px-3 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">More settings</p>
+              <div className="mt-1 hidden border-t border-border pt-1 lg:block">
+                <p className="px-3 pb-0.5 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">More settings</p>
                 {moreLinks.map((link) => (
-                  <Link key={link.to} to={link.to} className="flex min-h-9 items-center rounded-md px-3 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+                  <Link key={link.to} to={link.to} className="flex min-h-7 items-center rounded-md px-3 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
                     {link.label}
                   </Link>
                 ))}
@@ -1750,7 +1755,7 @@ export function SettingsPage() {
             )}
           </nav>
 
-          <div className="min-w-0">
+          <div className="settings-panel min-w-0">
           <TabsContent value="profile" className="mt-0">
             <ProfileTab />
           </TabsContent>
