@@ -28,6 +28,9 @@ export default function GoodsReceiptDetailScreen() {
   // Mobile 2.4: bill a posted receipt that has no bill yet (the server checks again).
   const billsOn = useSectionLinks('accounting', 'payables').some((l) => l.id === 'supplier-bills');
   const canBill = billsOn && canMakeBills(user) && gr?.status === 'POSTED' && (gr.supplierBills?.length ?? 0) === 0;
+  // Mobile 3.4: send goods of a posted receipt back to the supplier (the server checks again).
+  const returnsOn = useSectionLinks('inventory', 'procurement').some((l) => l.id === 'supplier-returns');
+  const canReturn = returnsOn && hasPermission(user, 'shop:write') && gr?.status === 'POSTED';
 
   function onPost() {
     if (!id) return;
@@ -104,6 +107,12 @@ export default function GoodsReceiptDetailScreen() {
               {canBill ? (
                 <View style={styles.actions}>
                   <Button label="Make supplier bill" icon="document-text-outline" variant="secondary" onPress={() => router.push(`/supplier-bills/from-receipt?grId=${gr.id}` as Href)} />
+                </View>
+              ) : null}
+
+              {canReturn ? (
+                <View style={styles.actions}>
+                  <Button label="Return to supplier" icon="arrow-undo-outline" variant="secondary" onPress={() => router.push(`/supplier-returns/new?grId=${gr.id}` as Href)} />
                 </View>
               ) : null}
 
