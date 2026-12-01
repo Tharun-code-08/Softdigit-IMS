@@ -8,7 +8,7 @@ import { AuditInfo } from '@/components/AuditInfo';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { PdfDownloadButton } from '@/components/PdfDownloadButton';
-import { usePurchaseOrder, useConfirmPO, useCancelPO } from '@/hooks/use-purchase-orders';
+import { usePurchaseOrder, useConfirmPO, useCancelPO, useSendPO } from '@/hooks/use-purchase-orders';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -25,7 +25,29 @@ export default function PurchaseOrderDetailScreen() {
   const confirmPO = useConfirmPO();
   const cancelPO = useCancelPO();
   const canWrite = hasPermission(user, 'purchase_order:create');
+  // Confirming commits spend: the server needs purchase_order:approve (and a step-up on the phone, mobile 3.3).
+  const canConfirm = hasPermission(user, 'purchase_order:approve');
+  const canSend = canWrite || canConfirm;
+  const sendPO = useSendPO();
   const po = query.data;
+
+  function onSend() {
+    if (!po) return;
+    confirmAlert('Email to the supplier', `Send ${po.poNumber} to ${po.supplier} with its PDF?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Send',
+        onPress: async () => {
+          try {
+            await sendPO.mutateAsync(po.id);
+            showToast('Purchase order emailed');
+          } catch (err) {
+            Alert.alert('Not sent', getApiErrorMessage(err));
+          }
+        },
+      },
+    ]);
+  }
 
   function onConfirm() {
     if (!id) return;
@@ -125,12 +147,9 @@ export default function PurchaseOrderDetailScreen() {
                   url={`/purchase-orders/${po.id}/export-pdf`}
                   filename={`${po.poNumber}.pdf`}
                 />
-                {po.status === 'DRAFT' && canWrite ? (
-                  <>
-                    <Button label="Confirm" onPress={onConfirm} loading={confirmPO.isPending} />
-                    <Button label="Cancel PO" variant="secondary" onPress={onCancel} loading={cancelPO.isPending} />
-                  </>
-                ) : null}
+                {po.status === 'DRAFT' && canConfirm ? <Button label="Confirm" onPress={onConfirm} loading={confirmPO.isPending} /> : null}
+                {po.status === 'DRAFT' && canWrite ? <Button label="Cancel PO" variant="secondary" onPress={onCancel} loading={cancelPO.isPending} /> : null}
+                {po.status !== 'CANCELLED' && canSend ? <Button label="Email to the supplier" icon="mail-outline" variant="secondary" onPress={onSend} loading={sendPO.isPending} /> : null}
                 {(po.lifecycleStatus === 'CONFIRMED' || po.lifecycleStatus === 'PARTIALLY_RECEIVED') &&
                 hasPermission(user, 'goods_receipt:create') ? (
                   <Button

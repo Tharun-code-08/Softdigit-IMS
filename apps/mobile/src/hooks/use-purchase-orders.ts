@@ -182,3 +182,23 @@ export function useCancelPO() {
     },
   });
 }
+
+export type PurchaseOrderBody = { shopId: string; poDate: string; supplierId: string; supplier: string; remarks?: string; items: { productId: string; orderQty: number; rate: number; uom?: string }[] };
+
+/** Mobile 3.3: saves a draft purchase order; the key makes a retry return the order it already made. */
+export function useCreatePO() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ key, body }: { key: string; body: PurchaseOrderBody }) =>
+      normalizePO(unwrapData((await api.post('/purchase-orders', body, { headers: { 'x-idempotency-key': key } })).data)),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: poKeys.all });
+      void qc.invalidateQueries({ queryKey: dashboardKeys.all });
+    },
+  });
+}
+
+/** Emails the purchase order to the supplier (with its PDF). */
+export function useSendPO() {
+  return useMutation({ mutationFn: async (id: string) => (await api.post(`/purchase-orders/${id}/send`)).data });
+}

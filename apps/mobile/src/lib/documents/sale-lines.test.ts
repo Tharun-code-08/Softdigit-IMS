@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addProductLine, freeLine, lineFromInvoice, orderItems, saleItems, type SaleLineDraft } from './sale-lines';
+import { addProductLine, freeLine, lineFromInvoice, orderItems, purchaseItems, saleItems, type SaleLineDraft } from './sale-lines';
 import { newDocumentKey, saveOutcome } from './save-outcome';
 
 const product = { id: 'p1', productCode: 'SKU-1', description: 'Widget', uom: 'PCS' };
@@ -52,6 +52,15 @@ describe('order lines', () => {
     expect(orderItems(lines)).toEqual({ items: [{ productId: 'p1', quantity: 1, unitPrice: 19.99, uom: 'PCS' }], problem: null });
     expect(orderItems([{ ...lines[0], unitPrice: '25', discount: '5' }]).items).toEqual([{ productId: 'p1', quantity: 1, unitPrice: 25, uom: 'PCS', discountAmount: 5 }]);
     expect(orderItems(addProductLine([], product)).problem).toBe('SKU-1 — Widget: enter the price.');
+  });
+});
+
+describe('purchase order lines', () => {
+  it('fills the purchase price, sends quantity and rate, and sums them before GST', () => {
+    const lines = addProductLine([], { ...product, sellingPrice: 20, purchasePrice: 12.5 }, 'purchase');
+    expect(lines[0].defaultPrice).toBe('12.5');
+    expect(purchaseItems([{ ...lines[0], quantity: '4' }])).toEqual({ items: [{ productId: 'p1', orderQty: 4, rate: 12.5, uom: 'PCS' }], estimate: 50, problem: null });
+    expect(purchaseItems([]).problem).toBe('Add at least one line.');
   });
 });
 
