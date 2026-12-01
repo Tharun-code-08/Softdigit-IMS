@@ -22,6 +22,10 @@ type ChallengeRecord = Awaited<ReturnType<MfaService['findValidChallenge']>>;
 /** Window in which failed login MFA codes add up across fresh challenges. */
 const MFA_FAILURE_WINDOW_MS = 30 * 60_000;
 
+
+/** "1 try left", "4 tries left". */
+const triesLeft = (n: number) => `${n} ${n === 1 ? 'try' : 'tries'} left`;
+
 @Injectable()
 export class MfaService {
   private readonly logger = new Logger(MfaService.name);
@@ -410,7 +414,7 @@ export class MfaService {
         );
       }
       throw new BadRequestException(
-        `Invalid authenticator code. ${failure.remainingAttempts} attempt(s) remaining.`,
+        `Invalid authenticator code. ${triesLeft(failure.remainingAttempts)}.`,
       );
     }
 
@@ -580,7 +584,7 @@ export class MfaService {
           );
         }
         throw new BadRequestException(
-          `Invalid backup code. ${failure.remainingAttempts} attempt(s) remaining before lockout.`,
+          `Invalid backup code. ${triesLeft(failure.remainingAttempts)} before the account is locked for a while.`,
         );
       }
     } else {
@@ -603,7 +607,7 @@ export class MfaService {
           );
         }
         throw new BadRequestException(
-          `Invalid authenticator code. ${failure.remainingAttempts} attempt(s) remaining before lockout.`,
+          `Invalid authenticator code. ${triesLeft(failure.remainingAttempts)} before the account is locked for a while.`,
         );
       }
     }
