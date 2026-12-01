@@ -14,6 +14,8 @@ export type Product = {
   sellingPrice: number;
   imageUrl?: string | null;
   thumbnailUrl?: string | null;
+  /** Mobile 3.4: stock moves one serial number per unit (with the serials module on). */
+  isSerialised?: boolean;
   isActive: boolean;
   stockByShop?: Record<string, number>;
   totalStock?: number;
@@ -77,6 +79,7 @@ function normalizeProduct(raw: unknown): Product {
     imageUrl: (p.imageUrl as string) ?? null,
     thumbnailUrl: (p.thumbnailUrl as string) ?? null,
     isActive: Boolean(p.isActive ?? true),
+    isSerialised: Boolean(p.isSerialised),
     stockByShop: p.stockByShop as Record<string, number> | undefined,
     totalStock: p.totalStock != null ? normalizeNumber(p.totalStock) :
         p.availableQty != null ? normalizeNumber(p.availableQty) :

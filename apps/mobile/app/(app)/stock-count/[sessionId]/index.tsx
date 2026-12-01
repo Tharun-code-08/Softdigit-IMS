@@ -7,13 +7,16 @@ import { ErrorState } from '@/components/ErrorState';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { SearchBar } from '@/components/SearchBar';
 import { Badge, Button, Card, EmptyState, Input, KeyboardAvoider, Muted, Screen } from '@/components/ui';
-import { countProgress, isCountable, useCountItem, useStocktake, type StocktakeItem } from '@/hooks/use-stock-count';
+import { countProgress, isCountable, useCountItem, useCountSerials, useStocktake, type StocktakeItem } from '@/hooks/use-stock-count';
 import { lookupBarcode } from '@/hooks/use-barcodes';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { parseQuantity } from '@/lib/quantity';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { colors, spacing, typography } from '@/theme';
+import { SerialLineButton } from '@/components/SerialLineButton';
+import { useSerialsOn } from '@/hooks/use-serials';
+import { countSerials } from '@/lib/serials';
 
 type ScanStatus = { message: string; tone: 'success' | 'error' | 'info' } | null;
 
@@ -22,6 +25,9 @@ export default function StockCountScreen() {
   const id = (Array.isArray(params.sessionId) ? params.sessionId[0] : params.sessionId) ?? '';
   const query = useStocktake(id);
   const countItem = useCountItem();
+  const countSerialsMutation = useCountSerials();
+  const serialsOn = useSerialsOn();
+  const [serialDrafts, setSerialDrafts] = useState<Record<string, string[]>>({});
   const stocktake = query.data;
   const user = useAuthStore((s) => s.user);
   // The API needs shop:write to count; the assigned approver must not count their own approval.
@@ -175,6 +181,46 @@ export default function StockCountScreen() {
                         onPress={() => onSaveTyped(item)}
                       />
                     </View>
+                    {(() => {
+                      // Mobile 3.4: a serial-numbered product names the serials missing or found.
+                      const need = serialsOn && item.isSerialised && item.counted ? countSerials(item.expectedQty, item.countedQty) : null;
+                      if (!need || !stocktake) return null;
+                      const value = serialDrafts[item.id] ?? item.serialNumbers ?? [];
+                      const changed = serialDrafts[item.id] !== undefined;
+                      return (
+                        <>
+                          <Muted>{need.mode === 'out' ? `Short by ${need.quantity}: which serials are missing?` : `Over by ${need.quantity}: which serials were found?`}</Muted>
+                          <SerialLineButton
+                            label={item.productCode}
+                            quantity={need.quantity}
+                            mode={need.mode}
+                            productId={item.productId}
+                            shopId={stocktake.shopId}
+                            value={value}
+                            onChange={(serials) => setSerialDrafts((prev) => ({ ...prev, [item.id]: serials }))}
+                          />
+                          {changed ? (
+                            <Button
+                              label="Save serials"
+                              size="sm"
+                              loading={countSerialsMutation.isPending}
+                              onPress={async () => {
+                                try {
+                                  await countSerialsMutation.mutateAsync({ stocktakeId: id, itemId: item.id, serialNumbers: value });
+                                  setSerialDrafts((prev) => {
+                                    const next = { ...prev };
+                                    delete next[item.id];
+                                    return next;
+                                  });
+                                } catch (err) {
+                                  Alert.alert('Not saved', getApiErrorMessage(err, 'Could not save the serials.'));
+                                }
+                              }}
+                            />
+                          ) : null}
+                        </>
+                      );
+                    })()}
                   </Card>
                 );
               }}

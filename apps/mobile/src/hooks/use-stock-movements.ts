@@ -140,7 +140,7 @@ export type CreateTransferPayload = {
   toShopId: string;
   transferDate: string;
   notes?: string;
-  items: Array<{ productId: string; quantity: number; uom: string }>;
+  items: Array<{ productId: string; quantity: number; uom: string; serialNumbers?: string[] }>;
 };
 
 export function useCreateStockTransfer() {
@@ -196,6 +196,8 @@ export type CreateDamagePayload = {
   shopId: string;
   productId: string;
   damagedQuantity: number;
+  /** Mobile 3.4: the serials damaged (a serial-numbered product). */
+  serialNumbers?: string[];
   reason: string;
   remarks?: string;
 };

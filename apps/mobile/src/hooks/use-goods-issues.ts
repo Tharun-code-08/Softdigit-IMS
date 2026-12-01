@@ -38,7 +38,7 @@ export type CreateGoodsIssuePayload = {
   issueType: string;
   issueReason: string;
   remarks?: string;
-  items: Array<{ productId: string; quantity: number; uom: string }>;
+  items: Array<{ productId: string; quantity: number; uom: string; serialNumbers?: string[] }>;
 };
 
 export const giKeys = {

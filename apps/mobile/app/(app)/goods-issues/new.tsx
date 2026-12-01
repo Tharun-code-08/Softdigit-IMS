@@ -4,6 +4,9 @@ import { router } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ProductImage } from '@/components/ProductImage';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
+import { SerialLineButton } from '@/components/SerialLineButton';
+import { useSerialsOn } from '@/hooks/use-serials';
+import { serialProblem } from '@/lib/serials';
 import { UnknownBarcodeSheet } from '@/components/UnknownBarcodeSheet';
 import { lookupBarcode } from '@/hooks/use-barcodes';
 import { useCreateGoodsIssue } from '@/hooks/use-goods-issues';
@@ -26,7 +29,7 @@ import { LineHeader } from '@/components/LineHeader';
 
 const ISSUE_REASONS = ['Sales Order', 'Production', 'Maintenance', 'Transfer', 'Damage'];
 
-type LineDraft = { productId: string; label: string; quantity: string; uom: string };
+type LineDraft = { productId: string; label: string; quantity: string; uom: string; serialised?: boolean; serials?: string[] };
 type GoodsIssueDraft = {
   shopId: string;
   issueReason: string;
@@ -45,6 +48,7 @@ export default function NewGoodsIssueScreen() {
   const [shopId, setShopId] = useState(lockedShopId);
   const [issueReason, setIssueReason] = useState(ISSUE_REASONS[0]);
   const [remarks, setRemarks] = useState('');
+  const serialsOn = useSerialsOn();
   const [lines, setLines] = useState<LineDraft[]>([]);
   const [productSearch, setProductSearch] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -99,7 +103,7 @@ export default function NewGoodsIssueScreen() {
 
   /** Adding a product that is already on the issue bumps its quantity (same as goods receipts). */
   function addLine(
-    product: { id: string; productCode: string; description: string; uom: string },
+    product: { id: string; productCode: string; description: string; uom: string; isSerialised?: boolean },
   ): 'added' | 'incremented' {
     const outcome = lines.some((l) => l.productId === product.id) ? 'incremented' : 'added';
     setLines((prev) => {
@@ -117,6 +121,9 @@ export default function NewGoodsIssueScreen() {
           label: `${product.productCode} — ${product.description}`,
           quantity: '1',
           uom: product.uom,
+          // Mobile 3.4: a serial-numbered product names the serials that leave.
+          serialised: serialsOn && Boolean(product.isSerialised),
+          serials: [],
         },
       ];
     });
@@ -170,7 +177,12 @@ export default function NewGoodsIssueScreen() {
       Alert.alert('Check quantity', `${badLine.label}: enter a quantity greater than 0.`);
       return;
     }
-    const items = lines.map((l) => ({ productId: l.productId, quantity: parseQuantity(l.quantity), uom: l.uom }));
+    const serialIssue = lines.map((l) => (l.serialised ? serialProblem(l.label, l.quantity, l.serials ?? []) : null)).find(Boolean);
+    if (serialIssue) {
+      Alert.alert('Serial numbers', serialIssue);
+      return;
+    }
+    const items = lines.map((l) => ({ productId: l.productId, quantity: parseQuantity(l.quantity), uom: l.uom, ...(l.serialised ? { serialNumbers: l.serials ?? [] } : {}) }));
     if (items.length === 0) {
       Alert.alert('Lines required', 'Add at least one product line.');
       return;
@@ -242,6 +254,17 @@ export default function NewGoodsIssueScreen() {
                   )
                 }
               />
+              {line.serialised ? (
+                <SerialLineButton
+                  label={line.label}
+                  quantity={line.quantity}
+                  mode="out"
+                  productId={line.productId}
+                  shopId={shopId || undefined}
+                  value={line.serials ?? []}
+                  onChange={(serials) => setLines((prev) => prev.map((l) => (l.productId === line.productId ? { ...l, serials } : l)))}
+                />
+              ) : null}
             </Card>
           ))}
 
