@@ -110,6 +110,7 @@ export const PHONE_APPS: PhoneApp[] = [
         title: 'Money in',
         links: [
           { id: 'invoices', webId: 'invoices', label: 'Customer bills', description: 'Invoices and what is still owed', icon: 'receipt-outline', route: r('/accounting/bills'), module: 'invoices', permission: 'shop:read', feature: 'mobileInvoices' },
+          { id: 'credit-notes', webId: 'credit-notes', label: 'Credit notes', description: 'Credit given to customers', icon: 'return-down-back-outline', route: r('/credit-notes'), module: 'invoices', permission: 'shop:read', feature: 'mobileInvoices' },
           { id: 'acc-customers', webId: 'acc-customers', label: 'Customers', icon: 'people-outline', route: r('/customers'), module: 'customers', permission: 'shop:read', feature: 'mobileCustomers' },
         ],
       },

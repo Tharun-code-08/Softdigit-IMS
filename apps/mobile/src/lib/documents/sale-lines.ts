@@ -15,8 +15,11 @@ export type SaleLineDraft = {
   unitPrice: string;
   /** Discount on the line, in money; empty means none. */
   discount: string;
-  /** GST % for a line without a product (one of GST_RATES); empty on a product line: the server's rate. */
+  /** GST % for a line without a product (one of GST_RATES). On a product line: empty for the server's rate, or the
+   *  rate of the invoice line it was copied from (a credit note credits at the invoice's rate). */
   gstRate: string;
+  /** Copied from an invoice line: shown as such. */
+  fromInvoice?: boolean;
 };
 
 export type SaleItem = {
@@ -56,6 +59,8 @@ export function saleItems(lines: SaleLineDraft[]): { items: SaleItem[]; problem:
     if (line.productId) {
       item.productId = line.productId;
       if (line.uom) item.uom = line.uom;
+      const rate = decimal(line.gstRate);
+      if (rate !== null && Number.isFinite(rate)) item.gstRate = rate;
     } else {
       const description = line.label.trim();
       if (!description) return { items: null, problem: `Line ${index + 1}: describe what it is for.` };
@@ -88,4 +93,21 @@ export function addProductLine(lines: SaleLineDraft[], product: { id: string; pr
 /** A line without a product (a service, a charge). */
 export function freeLine(key: string): SaleLineDraft {
   return { key, label: '', quantity: '1', unitPrice: '', discount: '', gstRate: '18' };
+}
+
+type InvoiceLine = { lineNo: number; productId?: string | null; description?: string | null; quantity: string | number; uom?: string | null; unitPrice: string | number; gstRate: string | number };
+
+/** An invoice's line as a credit note line: its product, quantity, price and GST rate, to change or remove. */
+export function lineFromInvoice(line: InvoiceLine): SaleLineDraft {
+  return {
+    key: `inv-${line.lineNo}`,
+    productId: line.productId ?? undefined,
+    label: line.description ?? '',
+    uom: line.productId ? (line.uom ?? undefined) : undefined,
+    quantity: String(Number(line.quantity)),
+    unitPrice: String(Number(line.unitPrice)),
+    discount: '',
+    gstRate: String(Number(line.gstRate)),
+    fromInvoice: true,
+  };
 }

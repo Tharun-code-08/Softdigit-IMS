@@ -6,6 +6,8 @@ import { ErrorState } from '@/components/ErrorState';
 import { DetailField } from '@/components/DetailField';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { canMakeBills } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { invoiceBalance, useInvoice } from '@/hooks/use-master-data';
 import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-payment';
 import { isPayable } from '@/lib/payment-form';
@@ -17,6 +19,9 @@ export default function InvoiceDetailScreen() {
   const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
   const query = useInvoice(id);
   const invoice = query.data;
+  const user = useAuthStore((s) => s.user);
+  // Mobile 2.4: credit on an issued invoice (the server refuses what it cannot credit, e.g. a foreign-currency one).
+  const canCredit = canMakeBills(user) && !!invoice && invoice.status !== 'VOID' && invoice.status !== 'DRAFT';
   const money = (value: number | undefined) => formatMoney(value ?? 0, invoice?.currency);
   const canReceive = useCanRecordPayment('customer');
   const overdue =
@@ -81,6 +86,20 @@ export default function InvoiceDetailScreen() {
               />
             ) : null}
             <InvoiceChase invoice={invoice} balance={invoiceBalance(invoice)} />
+            {canCredit ? (
+              <Button label="Give credit" icon="return-down-back-outline" variant="secondary" onPress={() => router.push(`/credit-notes/new?invoiceId=${invoice.id}` as Href)} />
+            ) : null}
+
+            {invoice.creditNotes && invoice.creditNotes.length > 0 ? (
+              <>
+                <Subtitle>Credit notes</Subtitle>
+                {invoice.creditNotes.map((note) => (
+                  <Link key={note.id} href={`/credit-notes/${note.id}` as Href} asChild>
+                    <ListRow title={`${note.creditNumber} · ${money(note.amount)}`} subtitle={`${formatDate(note.creditDate)} · ${note.status.toLowerCase()}`} />
+                  </Link>
+                ))}
+              </>
+            ) : null}
 
             <Subtitle>Payments</Subtitle>
             {invoice.payments && invoice.payments.length > 0 ? (
