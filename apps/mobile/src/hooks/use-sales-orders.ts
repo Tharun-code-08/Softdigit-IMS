@@ -12,6 +12,9 @@ export type SalesOrderItem = {
   quantity: number;
   unitPrice: number;
   lineValue: number;
+  /** Delivered so far (posted delivery notes). */
+  shippedQty?: number;
+  uom?: string;
   product?: { id: string; productCode: string; description: string };
 };
 
@@ -28,6 +31,9 @@ export type SalesOrder = {
   customer?: { id: string; customerCode: string; customerName: string };
   shop?: { id: string; shopName: string; shopNumber?: string };
   items: SalesOrderItem[];
+  /** Detail only (mobile 3.2): the order's invoices and delivery notes. */
+  invoices?: { id: string; invoiceNumber: string; status: string }[];
+  deliveryNotes?: { id: string; dnNumber: string; status: string }[];
 };
 
 export type SOFilters = {
@@ -46,6 +52,8 @@ function normalizeItem(raw: unknown): SalesOrderItem {
     quantity,
     unitPrice,
     lineValue: i.lineValue != null ? Number(i.lineValue) : quantity * unitPrice,
+    shippedQty: i.shippedQty != null ? Number(i.shippedQty) : undefined,
+    uom: (i.uom as string) ?? undefined,
     product: i.product as SalesOrderItem['product'],
   };
 }
@@ -65,6 +73,8 @@ export function normalizeSalesOrder(raw: unknown): SalesOrder {
     customer: s.customer as SalesOrder['customer'],
     shop: s.shop as SalesOrder['shop'],
     items: Array.isArray(s.items) ? (s.items as unknown[]).map(normalizeItem) : [],
+    invoices: Array.isArray(s.invoices) ? (s.invoices as SalesOrder['invoices']) : undefined,
+    deliveryNotes: Array.isArray(s.deliveryNotes) ? (s.deliveryNotes as SalesOrder['deliveryNotes']) : undefined,
   };
 }
 
@@ -150,5 +160,29 @@ export function useFulfillSalesOrder() {
       qc.invalidateQueries({ queryKey: soKeys.detail(id) });
       qc.invalidateQueries({ queryKey: dashboardKeys.all });
     },
+  });
+}
+
+export type OrderBody = { shopId: string; customerId: string; orderDate: string; items: { productId: string; quantity: number; unitPrice: number; uom?: string; discountAmount?: number }[] };
+
+/** Mobile 3.2: saves a draft order; the key makes a retry return the order it already made. */
+export function useCreateSalesOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ key, body }: { key: string; body: OrderBody }) =>
+      normalizeSalesOrder(unwrapData((await api.post('/sales-orders', body, { headers: { 'x-idempotency-key': key } })).data)),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: soKeys.all });
+      void qc.invalidateQueries({ queryKey: dashboardKeys.all });
+    },
+  });
+}
+
+/** A confirmed order is cancelled; a draft is deleted (the server's rule). */
+export function useEndSalesOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, draft }: { id: string; draft: boolean }) => (draft ? api.delete(`/sales-orders/${id}`) : api.post(`/sales-orders/${id}/cancel`)),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: soKeys.all }),
   });
 }

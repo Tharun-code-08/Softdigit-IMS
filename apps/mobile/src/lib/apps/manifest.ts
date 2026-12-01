@@ -77,6 +77,7 @@ export const PHONE_APPS: PhoneApp[] = [
         title: 'Sales',
         links: [
           { id: 'pos', webId: 'pos', label: 'Point of sale', description: 'Sell at the counter, take payment, give change', icon: 'storefront-outline', route: r('/pos'), module: 'invoices', permission: 'shop:write' },
+          { id: 'delivery-notes', webId: 'delivery-notes', label: 'Deliveries', description: 'Pick and deliver confirmed orders', icon: 'cube-outline', route: r('/delivery-notes'), module: 'dispatch', permission: 'shop:read' },
           { id: 'store-closing', webId: 'store-closing', label: 'Store closing', description: 'Count the cash and close the day', icon: 'lock-closed-outline', route: r('/store-closing'), module: 'payments', permission: 'shop:read' },
           { id: 'sales-orders', webId: 'sales', label: 'Sales orders', icon: 'cart-outline', route: r('/sales-orders'), module: 'sales', permission: 'shop:read', feature: 'mobileSalesOrders' },
           { id: 'returns', label: 'Customer returns', icon: 'return-down-back-outline', route: r('/returns'), module: 'returns', permission: 'shop:read' },
