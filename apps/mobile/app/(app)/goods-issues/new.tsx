@@ -12,7 +12,7 @@ import { lookupBarcode } from '@/hooks/use-barcodes';
 import { useCreateGoodsIssue } from '@/hooks/use-goods-issues';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { useProducts } from '@/hooks/use-products';
-import { useShops } from '@/hooks/use-shops';
+import { useShops, useSoleShop } from '@/hooks/use-shops';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -64,6 +64,7 @@ export default function NewGoodsIssueScreen() {
     () => (shopsQuery.data ?? []).filter((s) => s.isActive),
     [shopsQuery.data],
   );
+  useSoleShop(shops, shopId, setShopId);
   const productsQuery = useProducts({
     shopId: shopId || undefined,
     isActive: true,

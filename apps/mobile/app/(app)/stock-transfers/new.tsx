@@ -6,7 +6,7 @@ import { ProductPicker } from '@/components/ProductPicker';
 import { LineHeader } from '@/components/LineHeader';
 import { ShopChips } from '@/components/ShopChips';
 import { Button, Card, Input, KeyboardAvoider, Screen, Subtitle } from '@/components/ui';
-import { useShops } from '@/hooks/use-shops';
+import { useShops, useSoleShop } from '@/hooks/use-shops';
 import { useCreateStockTransfer } from '@/hooks/use-stock-movements';
 import type { Product } from '@/hooks/use-products';
 import { useAuthStore } from '@/store/authStore';
@@ -29,6 +29,7 @@ export default function NewStockTransferScreen() {
   const shopsQuery = useShops();
   const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
   const [fromShopId, setFromShopId] = useState(lockedShopId);
+  useSoleShop(shops, fromShopId, setFromShopId);
   const [toShopId, setToShopId] = useState('');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<Line[]>([]);

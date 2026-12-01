@@ -8,7 +8,7 @@ import { useSerialsOn } from '@/hooks/use-serials';
 import { serialProblem } from '@/lib/serials';
 import { ShopChips } from '@/components/ShopChips';
 import { Button, Card, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
-import { useShops } from '@/hooks/use-shops';
+import { useShops, useSoleShop } from '@/hooks/use-shops';
 import { useCreateDamagedStock } from '@/hooks/use-stock-movements';
 import type { Product } from '@/hooks/use-products';
 import { useAuthStore } from '@/store/authStore';
@@ -27,6 +27,7 @@ export default function NewDamagedStockScreen() {
   const shopsQuery = useShops();
   const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
   const [shopId, setShopId] = useState(lockedShopId);
+  useSoleShop(shops, shopId, setShopId);
   const [product, setProduct] = useState<Product | null>(null);
   const [quantity, setQuantity] = useState('1');
   const [reason, setReason] = useState(REASONS[0]);
