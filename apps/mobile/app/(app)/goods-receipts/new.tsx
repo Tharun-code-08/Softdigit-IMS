@@ -10,7 +10,7 @@ import { useCreateGoodsReceipt } from '@/hooks/use-goods-receipts';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { usePurchaseOrder, usePurchaseOrders } from '@/hooks/use-purchase-orders';
 import { useProducts, type Product } from '@/hooks/use-products';
-import { useShops } from '@/hooks/use-shops';
+import { useShops, useSoleShop } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
@@ -90,6 +90,7 @@ export default function NewGoodsReceiptScreen() {
     () => (shopsQuery.data ?? []).filter((s) => s.isActive),
     [shopsQuery.data],
   );
+  useSoleShop(shops, shopId, setShopId);
   const locationsQuery = useStorageLocations(shopId || undefined);
   const locations = useMemo(
     () => (locationsQuery.data ?? []).filter((l) => l.isActive),

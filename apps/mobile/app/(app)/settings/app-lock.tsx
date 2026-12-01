@@ -44,7 +44,8 @@ export default function AppLockScreen() {
             <Muted>{canLock ? methods : 'This phone has no screen lock, so the app cannot lock itself.'}</Muted>
           </View>
           <Switch
-            value={settings.enabled}
+            // Shown off while the phone has no screen lock: the lock cannot work, whatever was chosen.
+            value={active}
             onValueChange={(v) => void toggle(v)}
             disabled={!canLock}
             accessibilityLabel="App lock"

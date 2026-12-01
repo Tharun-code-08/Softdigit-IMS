@@ -21,7 +21,7 @@ import { draftKey } from '@/lib/form-draft';
 import { formatMoney } from '@/lib/format';
 import { useIsOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
-import { addToCart, changeDue, tillLines, tillMethods, tillPayments, tillRefusal, type CartLine } from '@/lib/pos/till';
+import { addToCart, changeDue, methodLabel, tillLines, tillMethods, tillPayments, tillRefusal, type CartLine } from '@/lib/pos/till';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { useAuthStore } from '@/store/authStore';
 import { colors, spacing, typography } from '@/theme';
@@ -150,7 +150,7 @@ export default function TillScreen() {
   function confirmCharge() {
     if (!p || !payments?.payments) return;
     if (draft.unconfirmed) return void charge();
-    const how = payments.payments.map((x) => `${formatMoney(x.amount, p.currency)} by ${x.method}`).join(' and ');
+    const how = payments.payments.map((x) => `${formatMoney(x.amount, p.currency)} by ${methodLabel(x.method)}`).join(' and ');
     Alert.alert('Complete the sale?', `${how}${change ? `. Change: ${formatMoney(change, p.currency)}` : ''}.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Complete', onPress: () => void charge() },
@@ -265,18 +265,18 @@ export default function TillScreen() {
               <ServerTotalsCard lines={p.lines} totals={p.totals} pricesIncludeTax={p.pricesIncludeTax} placeOfSupply={p.placeOfSupply} currency={p.currency} stale={!current} />
 
               <Subtitle>Payment</Subtitle>
-              <ChoiceChips options={methods.map((m) => ({ value: m, label: m }))} value={method} onChange={(m) => set({ method: m })} disabled={!editable} />
+              <ChoiceChips options={methods.map((m) => ({ value: m, label: methodLabel(m) }))} value={method} onChange={(m) => set({ method: m })} disabled={!editable} />
               {draft.split ? (
                 <Card>
                   <Muted>Second way to pay</Muted>
                   <ChoiceChips
-                    options={methods.filter((m) => m !== method).map((m) => ({ value: m, label: m }))}
+                    options={methods.filter((m) => m !== method).map((m) => ({ value: m, label: methodLabel(m) }))}
                     value={draft.split.method}
                     onChange={(m) => set({ split: { ...draft.split!, method: m } })}
                     disabled={!editable}
                   />
-                  <Input label={`Paid by ${draft.split.method}`} keyboardType="decimal-pad" value={draft.split.amount} editable={editable} onChangeText={(amount) => set({ split: { ...draft.split!, amount } })} />
-                  {payments?.payments ? <Muted>{`${method}: ${formatMoney(payments.payments[0].amount, p.currency)}`}</Muted> : null}
+                  <Input label={`Paid by ${methodLabel(draft.split.method)}`} keyboardType="decimal-pad" value={draft.split.amount} editable={editable} onChangeText={(amount) => set({ split: { ...draft.split!, amount } })} />
+                  {payments?.payments ? <Muted>{`${methodLabel(method)}: ${formatMoney(payments.payments[0].amount, p.currency)}`}</Muted> : null}
                   {editable ? <Button label="Pay one way" variant="ghost" size="sm" onPress={() => set({ split: null })} /> : null}
                 </Card>
               ) : methods.length > 1 && editable ? (

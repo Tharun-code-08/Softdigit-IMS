@@ -41,7 +41,8 @@ export function FilterChips({
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 0 },
+  // Never squeezed by a list below it in a column (seen on Notifications: the chips were cut in half).
+  scroll: { flexGrow: 0, flexShrink: 0 },
   row: { gap: spacing.sm, paddingBottom: spacing.md },
   chip: {
     height: 36,

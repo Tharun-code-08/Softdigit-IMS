@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { createDefaultLocation } from './default-location';
 import { MembershipStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -140,7 +141,7 @@ export class ShopsService {
     // Check the plan limit and create in one transaction, so concurrent creates can't both pass.
     return this.prisma.$transaction(async (tx) => {
       if (companyId) await this.subscriptions.assertWarehouseLimit(companyId, tx);
-      return tx.shop.create({
+      const shop = await tx.shop.create({
         data: {
           shopNumber: dto.shopNumber,
           shopName: dto.shopName,
@@ -155,6 +156,8 @@ export class ShopsService {
         },
         include: { company: true },
       });
+      await createDefaultLocation(tx, shop.id, user.id);
+      return shop;
     });
   }
 

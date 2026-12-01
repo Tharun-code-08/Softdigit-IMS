@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToCart, changeDue, tillLines, tillMethods, tillPayments, tillRefusal } from './till';
+import { addToCart, changeDue, methodLabel, tillLines, tillMethods, tillPayments, tillRefusal } from './till';
 
 const product = { id: 'p1', productCode: 'SKU-1', description: 'Widget', uom: 'PCS' };
 
@@ -48,5 +48,11 @@ describe('till payments', () => {
     expect(tillRefusal({ response: { data: { error: { code: 'PLAN_FEATURE_REQUIRED', message: 'x' } } } }, 'f')).toMatch(/paid plans/);
     expect(tillRefusal({ response: { data: { message: 'Open a shift' } } }, 'f')).toBe('Open a shift');
     expect(tillRefusal(null, 'fallback')).toBe('fallback');
+  });
+});
+
+describe('methodLabel', () => {
+  it('names a payment method as people say it', () => {
+    expect(['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'HDFC Current'].map(methodLabel)).toEqual(['Cash', 'UPI', 'Card', 'Bank transfer', 'HDFC Current']);
   });
 });

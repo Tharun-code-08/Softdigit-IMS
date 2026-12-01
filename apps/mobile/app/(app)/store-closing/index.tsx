@@ -13,7 +13,7 @@ import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
 import { cashDifference } from '@/lib/pos/cash-count';
 import { CLOSING_STATUS_TEXT, closingActions } from '@/lib/pos/closing-rules';
-import { tillRefusal } from '@/lib/pos/till';
+import { tillRefusal, methodLabel } from '@/lib/pos/till';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { useAuthStore } from '@/store/authStore';
 import { colors, typography } from '@/theme';
@@ -84,7 +84,7 @@ export default function StoreClosingScreen() {
                 {summary.data.sales.creditNotes ? <DetailField label="Credit given" value={formatMoney(n(summary.data.sales.credited))} /> : null}
                 <DetailField label="Net" value={formatMoney(n(summary.data.sales.net))} />
                 {Object.entries(summary.data.takings.byMethod).map(([method, amount]) => (
-                  <DetailField key={method} label={`Taken by ${method}`} value={formatMoney(amount)} />
+                  <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={formatMoney(amount)} />
                 ))}
               </Card>
             </>
@@ -162,7 +162,7 @@ function CurrentDay({
         {closing.status === 'REJECTED' && closing.rejectionReason ? <Muted style={styles.problem}>{`Sent back: ${closing.rejectionReason}`}</Muted> : null}
         <DetailField label="Cash at opening" value={formatMoney(n(closing.openingCash))} />
         {Object.entries(closing.paymentTotals ?? {}).map(([method, amount]) => (
-          <DetailField key={method} label={`Taken by ${method}`} value={formatMoney(amount)} />
+          <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={formatMoney(amount)} />
         ))}
         <DetailField label="Cash expected in the drawer" value={formatMoney(n(closing.expectedCash))} />
         {closing.actualCash !== null ? <DetailField label="Counted" value={formatMoney(n(closing.actualCash))} /> : null}

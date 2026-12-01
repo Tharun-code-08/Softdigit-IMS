@@ -11,7 +11,7 @@ import { formatMoney } from '@/lib/format';
 import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
 import { cashDifference } from '@/lib/pos/cash-count';
-import { tillRefusal } from '@/lib/pos/till';
+import { tillRefusal, methodLabel } from '@/lib/pos/till';
 import { useAuthStore } from '@/store/authStore';
 import { colors, typography } from '@/theme';
 
@@ -88,7 +88,7 @@ export default function ShiftScreen() {
                 <DetailField label="Cash at the start" value={formatMoney(Number(shift.openingCash))} />
                 <DetailField label="Sales" value={String(shift.salesCount)} />
                 {Object.entries(shift.paymentTotals ?? {}).map(([method, amount]) => (
-                  <DetailField key={method} label={`Taken by ${method}`} value={formatMoney(Number(amount))} />
+                  <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={formatMoney(Number(amount))} />
                 ))}
                 <DetailField label="Cash expected in the drawer" value={formatMoney(Number(shift.expectedCash))} />
               </Card>

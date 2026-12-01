@@ -14,11 +14,11 @@ import { FilterChips } from './FilterChips';
 
 const STATUS_TABS = ['ALL', 'ISSUED', 'PARTIALLY_PAID', 'PAID', 'VOID'] as const;
 const TAB_LABELS: Record<(typeof STATUS_TABS)[number], string> = {
-  ALL: 'ALL',
-  ISSUED: 'ISSUED',
-  PARTIALLY_PAID: 'PART PAID',
-  PAID: 'PAID',
-  VOID: 'VOID',
+  ALL: 'All',
+  ISSUED: 'Issued',
+  PARTIALLY_PAID: 'Part paid',
+  PAID: 'Paid',
+  VOID: 'Void',
 };
 
 /** The customer bills list (Accounting › Bills, and the /invoices route). */

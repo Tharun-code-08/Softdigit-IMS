@@ -40,8 +40,8 @@ export default function ProfitabilityReportScreen() {
             ListHeaderComponent={
               summary ? (
                 <View style={styles.kpis}>
-                  <KpiTile label="Revenue (90d)" value={formatCurrency(summary.totalRevenue)} />
-                  <KpiTile label="Profit (90d)" value={formatCurrency(summary.totalProfit)} />
+                  <KpiTile label="Revenue, last 90 days" value={formatCurrency(summary.totalRevenue)} />
+                  <KpiTile label="Profit, last 90 days" value={formatCurrency(summary.totalProfit)} />
                   <KpiTile label="Avg margin" value={`${summary.avgMargin}%`} />
                 </View>
               ) : null

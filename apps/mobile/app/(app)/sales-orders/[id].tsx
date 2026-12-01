@@ -144,12 +144,12 @@ export default function SalesOrderDetailScreen() {
 
               <Card>
                 <DetailField label="Customer" value={so.customer?.customerName ?? '—'} />
-                <DetailField label="Order Date" value={formatDate(so.orderDate)} />
+                <DetailField label="Order date" value={formatDate(so.orderDate)} />
                 {so.expectedDate ? (
                   <DetailField label="Expected" value={formatDate(so.expectedDate)} />
                 ) : null}
                 <DetailField label="Shop" value={so.shop?.shopName ?? so.shopId} />
-                <DetailField label="Total Value" value={formatCurrency(so.totalValue)} />
+                <DetailField label="Total value" value={formatCurrency(so.totalValue)} />
                 {so.remarks ? <DetailField label="Remarks" value={so.remarks} /> : null}
               </Card>
 
@@ -158,8 +158,8 @@ export default function SalesOrderDetailScreen() {
                 <Card key={item.id}>
                   <Muted>{item.product?.productCode ?? '—'}</Muted>
                   <Muted>{item.product?.description ?? ''}</Muted>
-                  <DetailField label="Qty" value={`${item.quantity}`} />
-                  <DetailField label="Unit Price" value={formatCurrency(item.unitPrice)} />
+                  <DetailField label="Quantity" value={`${item.quantity}`} />
+                  <DetailField label="Unit price" value={formatCurrency(item.unitPrice)} />
                   <DetailField label="Value" value={formatCurrency(item.lineValue)} />
                 </Card>
               ))}

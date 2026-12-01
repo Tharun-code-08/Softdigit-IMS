@@ -246,7 +246,8 @@ export class SalesOrdersService {
         ...line,
         productCode: productOf.get(line.productId)?.productCode ?? null,
         description: productOf.get(line.productId)?.description ?? null,
-        gstRate: line.taxRate,
+        // As a percentage (18), like invoice previews; taxRate is stored as a fraction (0.18).
+        gstRate: new Prisma.Decimal(line.cgstRate).add(line.sgstRate).add(line.igstRate).toNumber(),
         taxableValue: roundMoney(asMoney(line.lineValue).sub(line.taxAmount)),
       })),
       totals: {

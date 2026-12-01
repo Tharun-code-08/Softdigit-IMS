@@ -94,7 +94,8 @@ export class PosService {
           quantity: line.computed.quantity,
           unitPrice: line.computed.unitPrice,
           discountAmount: line.computed.discountAmount,
-          gstRate: line.computed.taxRate,
+          // As a percentage (18), like invoice previews; taxRate is the stored fraction (0.18).
+          gstRate: new Prisma.Decimal(line.computed.cgstRate).add(line.computed.sgstRate).add(line.computed.igstRate).toNumber(),
           taxableValue: line.computed.taxable,
           cgstAmount: line.computed.cgstAmount,
           sgstAmount: line.computed.sgstAmount,

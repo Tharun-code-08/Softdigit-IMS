@@ -34,7 +34,7 @@ export default function GoodsReceiptDetailScreen() {
 
   function onPost() {
     if (!id) return;
-    confirmAlert('Post Goods Receipt', 'This will add stock. Continue?', [
+    confirmAlert('Post the receipt?', 'The goods are added to stock.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Post',
@@ -69,12 +69,12 @@ export default function GoodsReceiptDetailScreen() {
 
               <Card>
                 <DetailField label="Supplier" value={gr.supplierName} />
-                <DetailField label="GR Date" value={formatDate(gr.grDate)} />
+                <DetailField label="Receipt date" value={formatDate(gr.grDate)} />
                 <DetailField label="Shop" value={gr.shop?.shopName ?? gr.shopId} />
-                <DetailField label="Receipt Type" value={humanizeCode(gr.receiptType)} />
+                <DetailField label="Receipt type" value={humanizeCode(gr.receiptType)} />
                 <DetailField label="Source" value={humanizeCode(gr.receiptSource)} />
-                <DetailField label="Total Value" value={formatCurrency(gr.totalValue)} />
-                {gr.supplierRef ? <DetailField label="Supplier Ref" value={gr.supplierRef} /> : null}
+                <DetailField label="Total value" value={formatCurrency(gr.totalValue)} />
+                {gr.supplierRef ? <DetailField label="Supplier’s reference" value={gr.supplierRef} /> : null}
                 {gr.remarks ? <DetailField label="Remarks" value={gr.remarks} /> : null}
                 {gr.postedAt ? <DetailField label="Posted" value={formatDate(gr.postedAt)} /> : null}
               </Card>
@@ -84,7 +84,7 @@ export default function GoodsReceiptDetailScreen() {
                 <Card key={item.id}>
                   <Muted>{item.product.productCode}</Muted>
                   <Muted>{item.product.description}</Muted>
-                  <DetailField label="Qty" value={`${item.quantity} ${item.uom}`} />
+                  <DetailField label="Quantity" value={`${item.quantity} ${item.uom}`} />
                   <DetailField label="Rate" value={formatCurrency(item.purchaseRate)} />
                   <DetailField label="Value" value={formatCurrency(item.lineValue)} />
                   {item.batchNumber ? <DetailField label="Batch" value={item.batchNumber} /> : null}
@@ -118,7 +118,7 @@ export default function GoodsReceiptDetailScreen() {
 
               {gr.status === 'DRAFT' && canPost ? (
                 <View style={styles.actions}>
-                  <Button label="Post Receipt" onPress={onPost} loading={postGr.isPending} />
+                  <Button label="Post receipt" onPress={onPost} loading={postGr.isPending} />
                 </View>
               ) : null}
             </>
