@@ -1,9 +1,10 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { createDefaultLocation } from '../shops/default-location';
 import { uniqueCompanyCode } from '../../common/company/company-code';
 import { ConfigService } from '@nestjs/config';
 import { MembershipStatus, OnboardingStage, Prisma, RoleName, SignupPurpose, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { LAST_USED_FIRST } from '../../common/auth/company-members';
-import { randomBytes, randomUUID } from 'crypto';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
@@ -273,7 +274,13 @@ export class WelcomeService {
     }
     const name = `${user.name.split(/\s+/)[0] || 'My'}'s Workspace`.slice(0, 100);
     const company = await tx.company.create({ data: { companyCode: await uniqueCompanyCode(tx, user.name.split(/\s+/)[0] ?? ''), companyName: name, isActive: true, ...(subscription as object) } as Prisma.CompanyUncheckedCreateInput });
-    const shop = await tx.shop.create({ data: { companyId: company.id, shopNumber: `HQ-${randomUUID()}`, shopName: 'Head Office', address: '', contactPerson: user.name, mobile: '', email: user.email } });
+    // Shop numbers are unique across all companies: the company code (itself unique) keeps it readable ("HQ-ASHA01"),
+    // with a short suffix in the rare case someone already typed that number for a shop of their own.
+    const readable = `HQ-${company.companyCode}`;
+    const taken = await tx.shop.findUnique({ where: { shopNumber: readable }, select: { id: true } });
+    const shopNumber = taken ? `${readable}-${randomBytes(2).toString('hex').toUpperCase()}` : readable;
+    const shop = await tx.shop.create({ data: { companyId: company.id, shopNumber, shopName: 'Head Office', address: '', contactPerson: user.name, mobile: '', email: user.email } });
+    await createDefaultLocation(tx, shop.id, user.id);
     // The creator owns it, and it is the workspace their sessions open.
     await tx.companyMembership.create({ data: { userId: user.id, companyId: company.id, roleId: user.roleId, defaultShopId: shop.id, lastUsedAt: new Date() } });
     return company;

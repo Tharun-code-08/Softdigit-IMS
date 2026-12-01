@@ -22,7 +22,8 @@ function setup(user = userRow(), otpAvailable = true) {
     trialClaim: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
     signupIntent: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'checkout-1' }), updateMany: jest.fn() },
     company: { create: jest.fn().mockResolvedValue({ id: 'c1', companyName: "Asha's Workspace" }), update: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
-    shop: { create: jest.fn().mockResolvedValue({ id: 's1' }), updateMany: jest.fn() },
+    shop: { create: jest.fn().mockResolvedValue({ id: 's1' }), updateMany: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
+    storageLocation: { create: jest.fn() },
     userConsent: { create: jest.fn() },
     oAuthAccount: { findUnique: jest.fn().mockResolvedValue(null) },
     $queryRaw: jest.fn(),
@@ -109,6 +110,8 @@ describe('Welcome: free trial', () => {
     await expect(service.verifyTrial(actor, verify, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
     expect(otp.verifyVerification).toHaveBeenCalledWith('u1', '+919876543210', 'TRIAL', '000000');
     expect(prisma.$queryRaw).toHaveBeenCalled(); // user row locked
+    // The new shop can receive stock at once: it gets a storage location.
+    expect(prisma.storageLocation.create).toHaveBeenCalledWith({ data: { shopId: 's1', code: 'MAIN', name: 'Main store', createdById: 'u1' } });
     expect(prisma.company.create).toHaveBeenCalledWith({ data: expect.objectContaining({ companyName: "Asha's Workspace", subscriptionPlan: 'TRIAL', subscriptionStatus: 'ACTIVE', trialStartsAt: expect.any(Date), trialEndsAt: expect.any(Date) }) });
     expect(prisma.companyMembership.create).toHaveBeenCalledWith({ data: { userId: 'u1', companyId: 'c1', roleId: 'role-owner', defaultShopId: 's1', lastUsedAt: expect.any(Date) } });
     expect(prisma.user.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ shopId: expect.anything() }) }));

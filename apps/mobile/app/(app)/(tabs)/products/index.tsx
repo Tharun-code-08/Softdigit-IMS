@@ -126,7 +126,7 @@ export default function ProductsScreen() {
             ) : query.isError ? (
               <ErrorState message={getApiErrorMessage(query.error, 'Could not load products.')} onRetry={() => query.refetch()} />
             ) : (
-              <EmptyState icon="cube-outline" title="No products found" message={search || category || stock ? 'Try another search or filter.' : 'Products added on the web app appear here.'} />
+              <EmptyState icon="cube-outline" title="No products found" message={search || category || stock ? 'Try another search or filter.' : 'Add products on the website (Inventory › Products); they appear here at once.'} />
             )
           }
           renderItem={({ item, index }) => <ProductRow product={item} shopId={shopId} first={index === 0} />}

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Link, router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { getWebOrigin } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { useDashboard } from '@/hooks/use-dashboard';
 import { useShops } from '@/hooks/use-shops';
@@ -147,7 +148,7 @@ export default function HomeScreen() {
           ) : (
             <View style={styles.kpiGrid}>
               <Kpi label="Stock value" value={rupees(data.totalStockValue)} hint={shopLabel} />
-              <Kpi label="Products" value={String(data.totalProducts)} hint={plural(data.totalWarehouses, 'warehouse')} />
+              <Kpi label="Products" value={String(data.totalProducts)} hint={plural(data.totalWarehouses, 'storage location')} />
               <Kpi label="Goods issued" value={String(issuedNow)} hint={trend(months.map((m) => m.issues))} onPress={() => router.push('/goods-issues' as Href)} />
               <Kpi label="Goods received" value={String(receivedNow)} hint={trend(months.map((m) => m.receipts))} onPress={() => router.push('/goods-receipts' as Href)} />
             </View>
@@ -174,6 +175,24 @@ export default function HomeScreen() {
               </Pressable>
             ))}
           </View>
+        ) : null}
+
+        {data && data.totalProducts === 0 ? (
+          // A new workspace: what to do first, instead of an "all clear" that says nothing.
+          <ListGroup title="Get started">
+            <ListRow
+              left={<IconCircle name="cube-outline" tone="default" size={36} />}
+              title="Add your products"
+              subtitle="Products are added on the website for now (Inventory › Products). They appear here at once."
+              onPress={() => void Linking.openURL(`${getWebOrigin()}/products/new`)}
+            />
+            <ListRow
+              left={<IconCircle name="enter-outline" tone="default" size={36} />}
+              title="Receive your opening stock"
+              subtitle="Then record what you have with a goods receipt."
+              onPress={() => router.push('/goods-receipts/new' as Href)}
+            />
+          </ListGroup>
         ) : null}
 
         {canViewReports && data ? (
