@@ -4,6 +4,11 @@ export function humanizeCode(code: string | null | undefined): string {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
 }
 
+/** Codes inside a sentence as plain words: "Approved: GOODS_RECEIPT" → "Approved: goods receipt" (older notifications). */
+export function plainCodes(text: string | null | undefined): string {
+  return (text ?? '').replace(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g, (code) => code.replace(/_/g, ' ').toLowerCase());
+}
+
 /** Format an INR amount with Indian digit grouping (12,34,567.00). Falls back if Intl is limited. */
 export function formatCurrency(value: number | string | null | undefined): string {
   const num = typeof value === 'string' ? Number(value) : (value ?? 0);

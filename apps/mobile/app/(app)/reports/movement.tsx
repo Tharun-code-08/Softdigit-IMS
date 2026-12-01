@@ -37,7 +37,7 @@ export default function StockMovementReportScreen() {
                 </View>
                 <Muted>{item.description}</Muted>
                 <View style={styles.metaRow}>
-                  <Muted>{item.totalIssuedQty} issued (90d)</Muted>
+                  <Muted>{item.totalIssuedQty} issued in the last 90 days</Muted>
                   <Muted>{item.velocity.toFixed(2)}/day</Muted>
                 </View>
               </Card>

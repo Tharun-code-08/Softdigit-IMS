@@ -9,7 +9,7 @@ import { showToast } from '@/components/Toast';
 import { useDeleteNotification, useMarkAllRead, useMarkRead, useNotificationList, useUnreadCount } from '@/hooks/use-notifications';
 import { countLabel, phoneRouteFor, priorityLabel, priorityTone, type ServerNotification } from '@/lib/notification-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { formatDate } from '@/lib/format';
+import { formatDate, plainCodes } from '@/lib/format';
 import { colors, spacing, typography } from '@/theme';
 
 /**
@@ -86,7 +86,7 @@ export default function NotificationsScreen() {
                   <View style={styles.row}>
                     <View style={styles.main}>
                       <View style={styles.titleRow}>
-                        <Subtitle style={styles.title}>{item.title}</Subtitle>
+                        <Subtitle style={styles.title}>{plainCodes(item.title)}</Subtitle>
                         {!item.isRead ? <View style={styles.unreadDot} /> : null}
                       </View>
                       <Muted style={styles.body}>{item.message}</Muted>
@@ -100,7 +100,7 @@ export default function NotificationsScreen() {
                       onPress={() => onDelete(item)}
                       hitSlop={8}
                       accessibilityRole="button"
-                      accessibilityLabel={`Delete notification: ${item.title}`}
+                      accessibilityLabel={`Delete notification: ${plainCodes(item.title)}`}
                     >
                       <Ionicons name="close" size={20} color={colors.muted} />
                     </Pressable>

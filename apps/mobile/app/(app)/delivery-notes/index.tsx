@@ -12,7 +12,7 @@ import { formatDate } from '@/lib/format';
 import { spacing } from '@/theme';
 
 const TABS = ['DRAFT', 'POSTED', 'ALL'] as const;
-const LABELS: Record<(typeof TABS)[number], string> = { DRAFT: 'TO PICK', POSTED: 'DELIVERED', ALL: 'ALL' };
+const LABELS: Record<(typeof TABS)[number], string> = { DRAFT: 'To pick', POSTED: 'Delivered', ALL: 'All' };
 
 /** Sales › Deliveries (mobile 3.2, R3): notes to pick, and those delivered. A note is made from a confirmed order. */
 export default function DeliveriesScreen() {

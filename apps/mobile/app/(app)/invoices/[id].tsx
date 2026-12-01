@@ -1,4 +1,4 @@
-import { RefreshControl, ScrollView } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
@@ -14,6 +14,7 @@ import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-paym
 import { isPayable } from '@/lib/payment-form';
 import { InvoiceChase } from '@/components/InvoiceChase';
 import { formatDate, formatMoney } from '@/lib/format';
+import { colors, spacing, typography } from '@/theme';
 
 export default function InvoiceDetailScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -62,6 +63,23 @@ export default function InvoiceDetailScreen() {
               {invoice.creditedValue ? <DetailField label="Credited" value={money(invoice.creditedValue)} /> : null}
               <DetailField label="Balance due" value={money(invoiceBalance(invoice))} />
             </Card>
+
+            {invoice.items?.length ? (
+              <>
+                <Subtitle>{`Lines (${invoice.items.length})`}</Subtitle>
+                <Card>
+                  {invoice.items.map((line, index) => (
+                    <View key={line.lineNo} style={[styles.line, index > 0 && styles.lineDivider]}>
+                      <View style={styles.lineText}>
+                        <Text style={styles.lineTitle}>{line.description || 'Line'}</Text>
+                        <Muted>{`${line.quantity}${line.uom ? ` ${line.uom.toLowerCase()}` : ''} × ${money(line.unitPrice)} · GST ${line.gstRate}%`}</Muted>
+                      </View>
+                      <Text style={styles.lineValue}>{money(line.lineValue)}</Text>
+                    </View>
+                  ))}
+                </Card>
+              </>
+            ) : null}
 
             {invoice.customer ? (
               <>
@@ -138,3 +156,11 @@ export default function InvoiceDetailScreen() {
     </PermissionGate>
   );
 }
+
+const styles = StyleSheet.create({
+  line: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: spacing.md, paddingVertical: spacing.sm },
+  lineDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  lineText: { flex: 1, gap: 2 },
+  lineTitle: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
+  lineValue: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
+});

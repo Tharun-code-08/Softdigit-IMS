@@ -13,7 +13,7 @@ import { formatDate, formatMoney } from '@/lib/format';
 import { spacing } from '@/theme';
 
 const STATUS_TABS = ['ALL', 'ISSUED', 'PARTIALLY_PAID', 'PAID', 'VOID'] as const;
-const TAB_LABELS: Record<(typeof STATUS_TABS)[number], string> = { ALL: 'ALL', ISSUED: 'TO PAY', PARTIALLY_PAID: 'PART PAID', PAID: 'PAID', VOID: 'VOID' };
+const TAB_LABELS: Record<(typeof STATUS_TABS)[number], string> = { ALL: 'All', ISSUED: 'To pay', PARTIALLY_PAID: 'Part paid', PAID: 'Paid', VOID: 'Void' };
 
 /** Supplier bills and what is still owed on each (Accounting › Bills › Supplier bills, mobile 2.4). */
 export function SupplierBillList() {
