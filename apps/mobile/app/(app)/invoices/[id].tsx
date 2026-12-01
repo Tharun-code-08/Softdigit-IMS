@@ -9,6 +9,7 @@ import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/compone
 import { canMakeBills } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { invoiceBalance, useInvoice } from '@/hooks/use-master-data';
+import { useCanMakeEwayBill } from '@/hooks/use-eway-bills';
 import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-payment';
 import { isPayable } from '@/lib/payment-form';
 import { InvoiceChase } from '@/components/InvoiceChase';
@@ -24,6 +25,8 @@ export default function InvoiceDetailScreen() {
   const canCredit = canMakeBills(user) && !!invoice && invoice.status !== 'VOID' && invoice.status !== 'DRAFT';
   const money = (value: number | undefined) => formatMoney(value ?? 0, invoice?.currency);
   const canReceive = useCanRecordPayment('customer');
+  // Mobile 3.4: an e-way bill for an issued invoice's goods.
+  const canEway = useCanMakeEwayBill() && !!invoice && invoice.status !== 'VOID' && invoice.status !== 'DRAFT';
   const overdue =
     !!invoice?.dueDate &&
     invoice.status !== 'PAID' &&
@@ -88,6 +91,10 @@ export default function InvoiceDetailScreen() {
             <InvoiceChase invoice={invoice} balance={invoiceBalance(invoice)} />
             {canCredit ? (
               <Button label="Give credit" icon="return-down-back-outline" variant="secondary" onPress={() => router.push(`/credit-notes/new?invoiceId=${invoice.id}` as Href)} />
+            ) : null}
+
+            {canEway ? (
+              <Button label="Make e-way bill" icon="car-outline" variant="secondary" onPress={() => router.push(`/eway-bills/new?invoiceId=${invoice.id}` as Href)} />
             ) : null}
 
             {invoice.creditNotes && invoice.creditNotes.length > 0 ? (
