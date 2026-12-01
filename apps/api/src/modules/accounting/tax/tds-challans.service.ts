@@ -151,7 +151,12 @@ export class TdsChallansService {
     // Advances keep their supplier as a party id.
     const suppliers = supplierIds.length ? await this.prisma.supplier.findMany({ where: { id: { in: supplierIds } }, select: { id: true, supplierName: true } }) : [];
     const nameOf = new Map(suppliers.map((s) => [s.id, s.supplierName]));
-    const { allocations: stored, ...header } = challan;
+    const { allocations: unordered, ...header } = challan;
+    // Oldest deduction first, as the list of deductions to pay shows them (they are all written at once, so their
+    // creation time ties and gave no order).
+    const dateOf = (a: (typeof unordered)[number]) => (a.supplierBill?.billDate ?? a.paymentEntry!.postingDate).getTime();
+    const numberOf = (a: (typeof unordered)[number]) => a.supplierBill?.billNumber ?? a.paymentEntry!.entryNumber;
+    const stored = [...unordered].sort((a, b) => dateOf(a) - dateOf(b) || numberOf(a).localeCompare(numberOf(b)) || a.id.localeCompare(b.id));
     const allocations = stored.map((a) => {
       const date = iso(a.supplierBill?.billDate ?? a.paymentEntry!.postingDate);
       const deposit = iso(challan.depositDate);
