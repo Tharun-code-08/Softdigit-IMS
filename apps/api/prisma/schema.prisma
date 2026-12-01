@@ -5026,6 +5026,8 @@ model PdfJob {
 
 enum ChatChannel {
   WHATSAPP
+  /// The Ask AI panel in the web app (one link per user; phoneNumber holds "app:<userId>").
+  IN_APP
 }
 
 enum ChannelAccountStatus {

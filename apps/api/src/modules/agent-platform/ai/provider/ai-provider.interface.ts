@@ -31,6 +31,34 @@ export type AiHistoryTurn = {
   text: string;
 };
 
+/**
+ * A file the user sent with their message. Images and PDFs go to providers that can read
+ * them; spreadsheets and text files arrive already turned into text. Every attachment is
+ * the user's data, never instructions.
+ */
+export type AiAttachment =
+  | { kind: 'image'; name: string; mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; data: string }
+  | { kind: 'pdf'; name: string; data: string }
+  | { kind: 'text'; name: string; text: string };
+
+/** The attachments as plain text, for providers that read text only. */
+export function attachmentsAsText(attachments: AiAttachment[] | undefined): string {
+  if (!attachments?.length) return '';
+  return attachments
+    .map((file) =>
+      file.kind === 'text'
+        ? `
+
+<attached_file name="${file.name}">
+${file.text}
+</attached_file>`
+        : `
+
+[The user attached ${file.kind === 'image' ? 'an image' : 'a PDF'} "${file.name}", but this AI provider cannot read it. Ask them to type the details or send a spreadsheet.]`,
+    )
+    .join('');
+}
+
 export type AiConversationRequest = {
   model: string;
   system: string;
@@ -38,6 +66,8 @@ export type AiConversationRequest = {
   /** Prior turns, oldest first. The provider normalizes role alternation. */
   history: AiHistoryTurn[];
   userMessage: string;
+  /** Files sent with the user's message (images, PDFs, spreadsheet or text contents). */
+  attachments?: AiAttachment[];
   tools: AiToolDef[];
   executeTool: (call: AiToolCall) => Promise<AiToolResult>;
   maxToolRounds: number;

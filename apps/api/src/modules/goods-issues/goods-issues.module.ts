@@ -9,5 +9,6 @@ import { GoodsIssuesService } from './goods-issues.service';
   imports: [StockModule, NotificationsModule, SerialsModule],
   controllers: [GoodsIssuesController],
   providers: [GoodsIssuesService],
+  exports: [GoodsIssuesService],
 })
 export class GoodsIssuesModule {}

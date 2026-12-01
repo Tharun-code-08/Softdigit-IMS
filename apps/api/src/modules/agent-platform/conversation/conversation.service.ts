@@ -19,6 +19,9 @@ import { LinkService } from '../link/link.service';
 import { NotificationCommandService } from '../notifications/notification-command.service';
 import { AgentTaskService } from '../tasks/agent-task.service';
 import { TaskFlowService } from '../tasks/task-flow.service';
+import { WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
+import { MAX_ASSISTANT_FILE_BYTES, toAttachments } from '../assistant/assistant-attachments';
+import type { AiAttachment } from '../ai/provider/ai-provider.interface';
 
 export type InboundText = {
   waMessageId: string;
@@ -32,6 +35,11 @@ export type InboundMedia = {
   from: string;
   mediaType: string;
   timestamp?: Date;
+  /** Photos and documents: the Meta media id to download, its type, file name and caption. */
+  mediaId?: string;
+  mimeType?: string;
+  fileName?: string;
+  caption?: string;
 };
 
 export type WhatsAppSendJob = { messageId: string };
@@ -41,7 +49,24 @@ const LINKED_REPLY =
   'Ask me about stock, sales, low stock, top sellers, or what to reorder — in plain language.';
 
 const MEDIA_REPLY =
-  "🤖 I can only process text messages right now. Please type your question and I'll answer right away!";
+  "🤖 I can read photos and files (Excel, CSV, PDF, text), but not voice notes, videos or stickers yet. Please type your question and I'll answer right away!";
+const MEDIA_FAILED_REPLY =
+  '⚠️ I could not download that file from WhatsApp. Please try sending it again.';
+const MEDIA_TOO_LARGE_REPLY = '⚠️ That file is too big. Send files up to 10 MB (photos up to 5 MB).';
+/** What the assistant is asked when a file arrives without a caption. */
+const FILE_ONLY_PROMPT = 'Please look at the attached file and tell me what you can do with it.';
+
+/** File name endings for media WhatsApp sends without a name (photos). */
+const MIME_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'application/pdf': '.pdf',
+  'text/csv': '.csv',
+  'text/plain': '.txt',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'application/vnd.ms-excel': '.xls',
+};
 
 const LINK_COMMAND_REGEX = /^LINK\s+((?:V1-)?[A-Z0-9]{6,12})$/i;
 
@@ -112,6 +137,7 @@ export class ConversationService {
     private readonly notifCommands: NotificationCommandService,
     private readonly summarization: SummarizationService,
     @InjectQueue('whatsapp') private readonly whatsappQueue: Queue<WhatsAppSendJob>,
+    private readonly whatsapp: WhatsAppAdapter,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -145,21 +171,80 @@ export class ConversationService {
       );
   }
 
-  /** Handle non-text messages (voice, image, document, etc.) with a friendly reply. */
+  /**
+   * Photos and documents go to the assistant, read the same way as files in the web
+   * panel (spreadsheets as text, photos and PDFs for the model to read), with the caption
+   * as the message. Voice notes, videos, stickers and the rest get a friendly reply.
+   */
   async handleInboundMedia(inbound: InboundMedia): Promise<void> {
+    if (inbound.waMessageId) {
+      const seen = await this.prisma.message.findUnique({ where: { waMessageId: inbound.waMessageId }, select: { id: true } });
+      if (seen) return;
+    }
     const link = await this.prisma.userChannelLink.findUnique({
       where: { channel_phoneNumber: { channel: ChatChannel.WHATSAPP, phoneNumber: inbound.from } },
     });
     if (!link || link.status !== ChannelLinkStatus.ACTIVE) return;
 
     const conversation = await this.getOrCreateActiveConversation(link);
-    await this.persistInbound(conversation, {
+    const label = inbound.fileName ? `[${inbound.mediaType}: ${inbound.fileName.slice(0, 80)}]` : `[${inbound.mediaType}]`;
+    const caption = inbound.caption?.trim().slice(0, 2_000) ?? '';
+    const inboundMessage = await this.persistInbound(conversation, {
       waMessageId: inbound.waMessageId,
       from: inbound.from,
-      text: `[${inbound.mediaType}]`,
+      text: caption ? `${label} ${caption}` : label,
       timestamp: inbound.timestamp,
     });
-    await this.queueOutboundText(conversation, MEDIA_REPLY);
+
+    const readable = (inbound.mediaType === 'image' || inbound.mediaType === 'document') && inbound.mediaId;
+    if (!readable) {
+      await this.queueOutboundText(conversation, MEDIA_REPLY);
+      return;
+    }
+
+    void this.links
+      .touchLastSeen(link)
+      .then(() => this.readMedia(inbound))
+      .then(async (read) => {
+        if ('reply' in read) return { body: read.reply } as OutboundReply;
+        return this.buildMediaReply(link, conversation, caption || FILE_ONLY_PROMPT, inboundMessage.id, read.attachments);
+      })
+      .then((reply) => this.queueReply(conversation, reply))
+      .then(() => this.summarization.maybeSummarize(conversation.id, link.companyId))
+      .catch((err: Error) => this.logger.error(`Media turn failed for link ${link.id}: ${err.message}`));
+  }
+
+  /** Downloads the file from WhatsApp and reads it, or says why it could not. */
+  private async readMedia(inbound: InboundMedia): Promise<{ attachments: AiAttachment[] } | { reply: string }> {
+    const downloaded = await this.whatsapp.downloadMedia(inbound.mediaId!, MAX_ASSISTANT_FILE_BYTES);
+    if (!downloaded) return { reply: MEDIA_FAILED_REPLY };
+    if ('tooLarge' in downloaded) return { reply: MEDIA_TOO_LARGE_REPLY };
+    const mimeType = (inbound.mimeType || downloaded.mimeType).split(';')[0].trim();
+    const extension = MIME_EXTENSIONS[mimeType] ?? '';
+    const name = inbound.fileName || `whatsapp-${inbound.mediaType}${extension}`;
+    try {
+      return { attachments: toAttachments([{ originalname: name, mimetype: mimeType, buffer: downloaded.buffer, size: downloaded.size }]) };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return { reply: `⚠️ ${message}` };
+    }
+  }
+
+  /** A file turn: a pending draft keeps priority (the file may be a change to it), else the AI reads it. */
+  private async buildMediaReply(
+    link: UserChannelLink,
+    conversation: Conversation,
+    text: string,
+    inboundMessageId: string,
+    attachments: AiAttachment[],
+  ): Promise<OutboundReply> {
+    const pending = await this.tasks.findPending(conversation.id);
+    const aiText = await this.orchestrator.respond(link, conversation, text, inboundMessageId, pending ?? undefined, attachments);
+    if (pending && aiText === REPLIES.notConfigured) {
+      return { body: this.taskFlow.pendingReminder(pending), buttons: taskButtons(pending.taskNumber) };
+    }
+    const drafted = DRAFT_RE.test(aiText) ? await this.tasks.findPending(conversation.id) : null;
+    return this.postProcessAiReply(aiText, drafted?.taskNumber ?? pending?.taskNumber);
   }
 
   private async buildReply(

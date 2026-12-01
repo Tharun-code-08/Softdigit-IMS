@@ -94,6 +94,35 @@ export class WhatsAppAdapter implements ChannelAdapter {
     });
   }
 
+  /**
+   * Downloads a photo or document a user sent (Meta media id → short-lived URL → bytes).
+   * Refuses files above maxBytes before downloading them. Returns null when WhatsApp is
+   * not configured or the download fails.
+   */
+  async downloadMedia(mediaId: string, maxBytes: number): Promise<{ buffer: Buffer; mimeType: string; size: number } | { tooLarge: true } | null> {
+    if (!this.isConfigured() || !/^[A-Za-z0-9_-]{1,128}$/.test(mediaId)) return null;
+    const headers = { authorization: `Bearer ${this.accessToken()}` };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), Math.max(this.timeoutMs(), 20_000));
+    try {
+      const metaRes = await fetch(`${this.apiUrl()}/${mediaId}`, { headers, signal: controller.signal });
+      if (!metaRes.ok) return null;
+      const meta = (await metaRes.json()) as { url?: string; mime_type?: string; file_size?: number };
+      if (!meta.url || !meta.url.startsWith('https://')) return null;
+      if (Number(meta.file_size) > maxBytes) return { tooLarge: true };
+      const fileRes = await fetch(meta.url, { headers, signal: controller.signal });
+      if (!fileRes.ok) return null;
+      const buffer = Buffer.from(await fileRes.arrayBuffer());
+      if (buffer.length > maxBytes) return { tooLarge: true };
+      return { buffer, mimeType: meta.mime_type ?? fileRes.headers.get('content-type') ?? 'application/octet-stream', size: buffer.length };
+    } catch (err) {
+      this.logger.warn(`WhatsApp media download failed: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   private async postMessage(body: Record<string, unknown>): Promise<SendResult> {
     if (!this.isConfigured()) {
       throw new Error(

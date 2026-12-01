@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { BarcodesModule } from '../barcodes/barcodes.module';
 import { CustomersModule } from '../customers/customers.module';
 import { DamagedStockModule } from '../damaged-stock/damaged-stock.module';
+import { GoodsIssuesModule } from '../goods-issues/goods-issues.module';
 import { GoodsReceiptsModule } from '../goods-receipts/goods-receipts.module';
 import { InvoicesModule } from '../invoices/invoices.module';
 import { ProductsModule } from '../products/products.module';
@@ -22,6 +23,8 @@ import { DeepSeekProvider } from './ai/provider/deepseek.provider';
 import { AnthropicProvider } from './ai/provider/anthropic.provider';
 import { ReadToolsService } from './ai/tools/read/read-tools.service';
 import { CatalogWriteToolsService } from './ai/tools/write/catalog-write-tools.service';
+import { CatalogBulkWriteToolsService } from './ai/tools/write/catalog-bulk-write-tools.service';
+import { GoodsIssueWriteToolsService } from './ai/tools/write/goods-issue-write-tools.service';
 import { GoodsReceiptWriteToolsService } from './ai/tools/write/goods-receipt-write-tools.service';
 import { InventoryWriteToolsService } from './ai/tools/write/inventory-write-tools.service';
 import { InvoiceWriteToolsService } from './ai/tools/write/invoice-write-tools.service';
@@ -79,6 +82,7 @@ import { SummarizationService } from './ai/summarization.service';
     NotificationsModule,
     ReportsModule,
     ProductsModule,
+    GoodsIssuesModule,
     BarcodesModule,
     ShopsModule,
     PurchaseOrdersModule,
@@ -111,6 +115,8 @@ import { SummarizationService } from './ai/summarization.service';
     StockTransferWriteToolsService,
     InventoryWriteToolsService,
     CatalogWriteToolsService,
+    CatalogBulkWriteToolsService,
+    GoodsIssueWriteToolsService,
     PartnerWriteToolsService,
     NotificationSchedulerService,
     NotificationProcessor,

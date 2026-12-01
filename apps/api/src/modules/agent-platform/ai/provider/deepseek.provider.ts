@@ -1,10 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type {
-  AiConversationRequest,
-  AiConversationResult,
-  AiProvider,
-  AiToolResult,
+import {
+  attachmentsAsText,
+  type AiConversationRequest,
+  type AiConversationResult,
+  type AiProvider,
+  type AiToolResult,
 } from './ai-provider.interface';
 
 /** OpenAI-compatible chat-completions wire types (the subset DeepSeek uses). */
@@ -80,7 +81,7 @@ export class DeepSeekProvider implements AiProvider {
 ${request.operatorNote}` : request.system,
       },
       ...request.history.map((turn) => ({ role: turn.role, content: turn.text })),
-      { role: 'user', content: request.userMessage },
+      { role: 'user', content: request.userMessage + attachmentsAsText(request.attachments) },
     ];
 
     for (;;) {

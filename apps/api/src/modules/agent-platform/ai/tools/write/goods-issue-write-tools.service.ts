@@ -1,0 +1,253 @@
+import { Injectable, OnModuleInit } from '@nestjs/common';
+import type { RequestUser } from '@/common/types/request-user';
+import { GoodsIssuesService } from '@/modules/goods-issues/goods-issues.service';
+import { ProductsService } from '@/modules/products/products.service';
+import { ShopsService } from '@/modules/shops/shops.service';
+import { accessibleShopIds } from '@/common/utils/shop-scope';
+import { AgentTaskService } from '../../../tasks/agent-task.service';
+import { TaskExecutorService } from '../../../tasks/task-executor.service';
+import { ToolRegistry, type AgentToolContext } from '../tool-registry';
+import { businessToday } from '../business-date';
+
+const CREATE_GOODS_ISSUE = 'inventory.create_goods_issue';
+/** Issue types the goods issue form offers. */
+export const GOODS_ISSUE_TYPES = ['Sales Order', 'Production', 'Maintenance', 'Transfer', 'Damage', 'Others'] as const;
+const MAX_LINES = 50;
+
+type ProductRow = { id: string; productCode?: string; description?: string; uom?: string };
+
+type GoodsIssueLine = { productId: string; productLabel: string; quantity: number; uom: string };
+
+type GoodsIssuePayload = {
+  shopId: string;
+  giDate: string;
+  issueType: string;
+  otherReason?: string;
+  remarks?: string;
+  items: GoodsIssueLine[];
+};
+
+type GoodsIssueRow = { id?: string; giNumber?: string; status?: string };
+
+/**
+ * Write tool for goods issues (stock leaving a store: production, maintenance, damage…).
+ * The draft is an AgentTask; on approval the runner creates AND posts the issue through
+ * GoodsIssuesService, the same path as the REST API (shop scope, stock checks, stock
+ * ledger, audit). Approval is the human sign-off, so posting is part of it.
+ * Idempotency: create and post both take a key derived from the task step, so a retried
+ * step replays the first create and the first post instead of issuing stock twice.
+ */
+@Injectable()
+export class GoodsIssueWriteToolsService implements OnModuleInit {
+  constructor(
+    private readonly registry: ToolRegistry,
+    private readonly executor: TaskExecutorService,
+    private readonly tasks: AgentTaskService,
+    private readonly products: ProductsService,
+    private readonly shops: ShopsService,
+    private readonly goodsIssues: GoodsIssuesService,
+  ) {}
+
+  onModuleInit(): void {
+    this.registry.register({
+      name: 'create_goods_issue',
+      id: CREATE_GOODS_ISSUE,
+      description:
+        'Draft a goods issue: stock leaving a store for production, maintenance, a sales order, a transfer, damage or ' +
+        'another reason. This REDUCES stock when approved. It does NOT change anything now — the user must approve. ' +
+        `issue_type is one of: ${GOODS_ISSUE_TYPES.join(', ')} (ask if unclear; "Others" needs other_reason). ` +
+        'items: up to 50 lines of product_id (preferred) or product_query plus quantity. Use write_off_stock instead ' +
+        'for a plain damaged/lost write-off. Relay the returned summary verbatim.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          shop_id: { type: 'string', description: "Store/warehouse the stock leaves (defaults to the user's shop)" },
+          issue_type: { type: 'string', enum: [...GOODS_ISSUE_TYPES] },
+          other_reason: { type: 'string', description: 'Required when issue_type is Others' },
+          remarks: { type: 'string' },
+          items: {
+            type: 'array',
+            maxItems: MAX_LINES,
+            items: {
+              type: 'object',
+              properties: {
+                product_id: { type: 'string' },
+                product_query: { type: 'string', description: 'Product name or code, used when product_id is unknown' },
+                quantity: { type: 'number', exclusiveMinimum: 0 },
+              },
+              required: ['quantity'],
+            },
+          },
+        },
+        required: ['issue_type', 'items'],
+      },
+      requiredPermission: 'goods_issue:create',
+      featureFlag: 'stock',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draft(ctx, input),
+    });
+
+    this.executor.registerRunner({
+      name: CREATE_GOODS_ISSUE,
+      run: async (user, payload, task, step) => {
+        const data = payload as GoodsIssuePayload;
+        const key = `agent-task:${task.id}:${step.order}`;
+        const created = (await this.goodsIssues.create(
+          user,
+          {
+            giDate: data.giDate,
+            shopId: data.shopId,
+            issueType: data.issueType,
+            ...(data.otherReason ? { otherReason: data.otherReason } : {}),
+            ...(data.remarks ? { remarks: data.remarks } : {}),
+            items: data.items.map((line) => ({ productId: line.productId, quantity: line.quantity, uom: line.uom })),
+          },
+          key,
+        )) as GoodsIssueRow;
+        if (!created?.id) throw new Error('Goods issue creation returned an unexpected result shape');
+        if (created.status === 'POSTED') return created;
+        return this.goodsIssues.post(user, created.id, key);
+      },
+      verify: (result) => {
+        const row = result as GoodsIssueRow;
+        if (!row?.id || row.status !== 'POSTED') throw new Error('Goods issue did not reach POSTED status');
+      },
+      describe: (result) => {
+        const row = result as GoodsIssueRow;
+        return `✅ Goods issue *${row.giNumber ?? row.id}* posted — the stock has left the store. You can find it under Buying → Goods Issues.`;
+      },
+    });
+  }
+
+  private async draft(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+    if (!ctx.conversationId || !ctx.companyId) {
+      throw new Error('Goods issue drafting is only available in a chat conversation');
+    }
+    const issueType = String(input.issue_type ?? '').trim();
+    if (!(GOODS_ISSUE_TYPES as readonly string[]).includes(issueType)) {
+      throw new Error(`issue_type must be one of: ${GOODS_ISSUE_TYPES.join(', ')}`);
+    }
+    const otherReason = typeof input.other_reason === 'string' ? input.other_reason.trim() : '';
+    if (issueType === 'Others' && !otherReason) {
+      return { clarify: 'Issue type "Others" needs a reason. Ask the user why the stock is being issued.' };
+    }
+    const rawItems = Array.isArray(input.items) ? (input.items as Array<Record<string, unknown>>) : [];
+    if (rawItems.length === 0) throw new Error('items must list at least one product and quantity');
+    if (rawItems.length > MAX_LINES) throw new Error(`A goods issue can have at most ${MAX_LINES} lines`);
+
+    const shopId = this.resolveShopId(ctx.user, input.shop_id);
+    const lines: GoodsIssueLine[] = [];
+    for (const [index, item] of rawItems.entries()) {
+      const quantity = Number(item?.quantity);
+      if (!Number.isFinite(quantity) || quantity <= 0) throw new Error(`Line ${index + 1}: quantity must be a positive number`);
+      const product = await this.resolveProduct(ctx.user, shopId, item ?? {});
+      if ('clarify' in product) return { ...product, line: index + 1 };
+      lines.push({ productId: product.id, productLabel: this.label(product), quantity, uom: product.uom || 'NOS' });
+    }
+
+    // Warn (do not block: posting re-checks) when a line asks for more than the store holds.
+    const shortages = await this.shortages(ctx.user, shopId, lines);
+
+    const payload: GoodsIssuePayload = {
+      shopId,
+      giDate: businessToday(),
+      issueType,
+      ...(otherReason ? { otherReason } : {}),
+      ...(typeof input.remarks === 'string' && input.remarks.trim() ? { remarks: input.remarks.trim() } : {}),
+      items: lines,
+    };
+    const shopName = await this.shopName(ctx.user, shopId);
+    const task = await this.tasks.createDraft({
+      companyId: ctx.companyId,
+      conversationId: ctx.conversationId,
+      requestedById: ctx.user.id,
+      type: CREATE_GOODS_ISSUE,
+      payload,
+      summary: [
+        `📤 *Goods issue draft*`,
+        `Store: ${shopName}`,
+        `Type: ${issueType}${otherReason ? ` (${otherReason})` : ''}`,
+        ...lines.map((line) => `- ${line.productLabel}: ${line.quantity} ${line.uom}`),
+        ...(payload.remarks ? [`Notes: ${payload.remarks}`] : []),
+        ...shortages.map((text) => `⚠️ ${text}`),
+        '',
+        '⚠️ Approving POSTS this goods issue at once — stock goes down right away.',
+        'Approve to post it, cancel to discard, or tell me what to change.',
+      ].join('\n'),
+      steps: [CREATE_GOODS_ISSUE],
+    });
+
+    return {
+      task_number: task.taskNumber,
+      status: task.status,
+      summary: task.summary,
+      note: 'Draft created. The user must approve to post the goods issue, cancel to discard, or describe changes.',
+    };
+  }
+
+  private async shortages(user: RequestUser, shopId: string, lines: GoodsIssueLine[]): Promise<string[]> {
+    try {
+      const totals = await this.products.stockByProduct(user, [...new Set(lines.map((l) => l.productId))], shopId);
+      const wanted = new Map<string, number>();
+      for (const line of lines) wanted.set(line.productId, (wanted.get(line.productId) ?? 0) + line.quantity);
+      return lines
+        .filter((line, index, all) => all.findIndex((l) => l.productId === line.productId) === index)
+        .filter((line) => (wanted.get(line.productId) ?? 0) > (totals.get(line.productId) ?? 0))
+        .map((line) => `${line.productLabel}: only ${totals.get(line.productId) ?? 0} in stock here; posting may be refused.`);
+    } catch {
+      return [];
+    }
+  }
+
+  private async resolveProduct(
+    user: RequestUser,
+    shopId: string,
+    input: Record<string, unknown>,
+  ): Promise<ProductRow | { clarify: string; candidates?: unknown[] }> {
+    if (typeof input.product_id === 'string' && input.product_id.trim()) {
+      const product = (await this.products.get(user, input.product_id.trim())) as unknown as ProductRow;
+      if (!product?.id) throw new Error('Product could not be resolved');
+      return product;
+    }
+    const query = String(input.product_query ?? '').trim();
+    if (!query) throw new Error('Each line needs product_id or product_query');
+    const found = await this.products.list(user, { search: query, shop_id: shopId, limit: 5 });
+    const candidates = found.data as unknown as ProductRow[];
+    if (candidates.length === 0) {
+      return { clarify: `No product matches "${query}" in this store. Ask the user for the exact product name or code.` };
+    }
+    const exact = candidates.filter(
+      (c) => c.productCode?.toLowerCase() === query.toLowerCase() || c.description?.toLowerCase() === query.toLowerCase(),
+    );
+    if (candidates.length > 1 && exact.length !== 1) {
+      return {
+        clarify: `Multiple products match "${query}". Ask the user which one they mean.`,
+        candidates: candidates.map((c) => ({ id: c.id, productCode: c.productCode, description: c.description })),
+      };
+    }
+    return exact[0] ?? candidates[0];
+  }
+
+  private label(product: ProductRow): string {
+    return `${product.description ?? 'product'}${product.productCode ? ` (${product.productCode})` : ''}`;
+  }
+
+  private resolveShopId(user: RequestUser, requested: unknown): string {
+    const shopId = (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
+    if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
+    return shopId;
+  }
+
+  private async shopName(user: RequestUser, shopId: string): Promise<string> {
+    try {
+      const result = await this.shops.list(user, {} as never);
+      const rows = (result as { data?: Array<{ id: string; shopName?: string }> }).data ?? [];
+      return rows.find((row) => row.id === shopId)?.shopName ?? shopId;
+    } catch {
+      return shopId;
+    }
+  }
+}

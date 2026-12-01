@@ -26,6 +26,9 @@ type MetaWebhookMessage = {
   timestamp?: string;
   type?: string;
   text?: { body?: string };
+  /** A photo or a file (spreadsheet, PDF, text) the user sent; the bytes are fetched by id. */
+  image?: { id?: string; mime_type?: string; caption?: string };
+  document?: { id?: string; mime_type?: string; filename?: string; caption?: string };
   /** Quick-reply button tap. */
   interactive?: {
     type?: string;
@@ -125,11 +128,16 @@ export class WhatsAppWebhookController {
               }
             } else if (message.type && MEDIA_TYPES.has(message.type)) {
               // Voice note, image, document, etc. — acknowledge gracefully.
+              const media = message.type === 'image' ? message.image : message.type === 'document' ? message.document : undefined;
               await this.conversations.handleInboundMedia({
                 waMessageId: message.id ?? '',
                 from: message.from,
                 mediaType: message.type,
                 timestamp: ts,
+                ...(media?.id ? { mediaId: media.id } : {}),
+                ...(media?.mime_type ? { mimeType: media.mime_type } : {}),
+                ...(message.document?.filename ? { fileName: message.document.filename } : {}),
+                ...(media?.caption ? { caption: media.caption } : {}),
               });
             }
           } catch (err) {
