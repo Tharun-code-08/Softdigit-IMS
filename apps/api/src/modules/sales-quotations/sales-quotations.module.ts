@@ -4,12 +4,13 @@ import { EmailNotificationsModule } from '../email-notifications/email-notificat
 import { DocumentEmailModule } from '../document-email/document-email.module';
 import { SalesQuotationsController } from './sales-quotations.controller';
 import { SalesQuotationsService } from './sales-quotations.service';
+import { SalesOrdersModule } from '../sales-orders/sales-orders.module';
 import { StockModule } from '../stock/stock.module';
 import { BillingModule } from '../billing/billing.module';
 import { PricingModule } from '../pricing/pricing.module';
 
 @Module({
-  imports: [StockModule, BillingModule, MailModule, EmailNotificationsModule, DocumentEmailModule, PricingModule],
+  imports: [StockModule, BillingModule, MailModule, EmailNotificationsModule, DocumentEmailModule, PricingModule, SalesOrdersModule],
   controllers: [SalesQuotationsController],
   providers: [SalesQuotationsService],
   exports: [SalesQuotationsService],
