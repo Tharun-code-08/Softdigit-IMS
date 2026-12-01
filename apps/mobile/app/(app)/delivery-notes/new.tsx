@@ -6,6 +6,8 @@ import { ErrorState } from '@/components/ErrorState';
 import { showToast } from '@/components/Toast';
 import { Button, Card, EmptyState, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
 import { useCreateDeliveryNote } from '@/hooks/use-delivery-notes';
+import { SerialLineButton } from '@/components/SerialLineButton';
+import { useSerialsOn } from '@/hooks/use-serials';
 import { useSalesOrder } from '@/hooks/use-sales-orders';
 import { deliveryItems, leftToShip, type OrderLineLeft } from '@/lib/delivery-lines';
 import { newDocumentKey, saveOutcome } from '@/lib/documents/save-outcome';
@@ -24,6 +26,8 @@ export default function DeliverScreen() {
   const params = useLocalSearchParams<{ orderId?: string }>();
   const order = useSalesOrder(params.orderId ?? '');
   const [typed, setTyped] = useState<Record<string, string>>({});
+  const [serials, setSerials] = useState<Record<string, string[]>>({});
+  const serialsOn = useSerialsOn();
   const [key] = useState(() => newDocumentKey('dn'));
   const [unconfirmed, setUnconfirmed] = useState(false);
   const create = useCreateDeliveryNote();
@@ -38,8 +42,15 @@ export default function DeliverScreen() {
   if (order.isLoading) return <Screen><DetailSkeleton /></Screen>;
   if (order.isError || !order.data) return <Screen><ErrorState message="Could not load the order." onRetry={() => order.refetch()} /></Screen>;
   const so = order.data;
-  const lines: OrderLineLeft[] = so.items.map((i) => ({ id: i.id, label: i.product ? `${i.product.productCode} — ${i.product.description}` : 'Line', ordered: i.quantity, shipped: i.shippedQty ?? 0 }));
-  const checked = deliveryItems(lines, typed);
+  const lines: OrderLineLeft[] = so.items.map((i) => ({
+    id: i.id,
+    label: i.product ? `${i.product.productCode} — ${i.product.description}` : 'Line',
+    ordered: i.quantity,
+    shipped: i.shippedQty ?? 0,
+    serialised: serialsOn && Boolean(i.product?.isSerialised),
+  }));
+  const checked = deliveryItems(lines, typed, serials);
+  const productOf = new Map(so.items.map((i) => [i.id, i.productId]));
 
   async function save() {
     if (!checked.items) return;
@@ -73,7 +84,21 @@ export default function DeliverScreen() {
                 <Text style={styles.strong}>{line.label}</Text>
                 <Muted>{`Ordered ${line.ordered} · delivered ${line.shipped} · left ${left}`}</Muted>
                 {left > 0 ? (
-                  <Input label="Deliver now" keyboardType="decimal-pad" value={typed[line.id] ?? String(left)} editable={!unconfirmed} onChangeText={(v) => setTyped((t) => ({ ...t, [line.id]: v }))} />
+                  <>
+                    <Input label="Deliver now" keyboardType="decimal-pad" value={typed[line.id] ?? String(left)} editable={!unconfirmed} onChangeText={(v) => setTyped((t) => ({ ...t, [line.id]: v }))} />
+                    {line.serialised ? (
+                      <SerialLineButton
+                        label={line.label}
+                        quantity={typed[line.id] ?? String(left)}
+                        mode="out"
+                        productId={productOf.get(line.id) ?? ''}
+                        shopId={so.shopId}
+                        value={serials[line.id] ?? []}
+                        disabled={unconfirmed}
+                        onChange={(list) => setSerials((s) => ({ ...s, [line.id]: list }))}
+                      />
+                    ) : null}
+                  </>
                 ) : (
                   <Muted>All delivered.</Muted>
                 )}

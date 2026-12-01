@@ -4,6 +4,8 @@ import { router } from 'expo-router';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { CustomerPicker } from '@/components/CustomerPicker';
 import { LineHeader } from '@/components/LineHeader';
+import { SerialLineButton } from '@/components/SerialLineButton';
+import { serialProblem } from '@/lib/serials';
 import { ProductPicker } from '@/components/ProductPicker';
 import { ServerTotalsCard } from '@/components/ServerTotals';
 import { ChoiceChips, ShopChips } from '@/components/ShopChips';
@@ -125,7 +127,9 @@ export default function TillScreen() {
       return;
     }
     try {
-      const sale = await complete.mutateAsync({ key: draft.key, body, payments: payments.payments });
+      // The serials go with the sale (not the preview, which would be asked again at every scan).
+      const withSerials = { ...body, lines: body.lines.map((l, i) => (needsSerials(l.productId) ? { ...l, serialNumbers: draft.cart[i]?.serials ?? [] } : l)) };
+      const sale = await complete.mutateAsync({ key: draft.key, body: withSerials, payments: payments.payments });
       await drafts.clear();
       setDraft(freshSale(draft.shopId, till?.id ?? '', method));
       router.push({
@@ -153,7 +157,9 @@ export default function TillScreen() {
     ]);
   }
 
-  const serialLine = p?.lines.find((l) => l.needsSerials);
+  // Mobile 3.4: serial-numbered lines (the preview says which) are sold with their serials.
+  const needsSerials = (productId: string) => Boolean(p?.lines.find((l) => l.productId === productId)?.needsSerials);
+  const serialIssue = p ? draft.cart.map((l) => (needsSerials(l.productId) ? serialProblem(l.label, l.quantity, l.serials ?? []) : null)).find(Boolean) ?? null : null;
   const problem = !online
     ? 'You’re offline. The till sells only while connected.'
     : lines.problem
@@ -164,8 +170,8 @@ export default function TillScreen() {
           ? 'Working out the total…'
           : p?.shiftRequired
             ? `Open a shift on ${till?.name ?? 'this till'} before selling.`
-            : serialLine
-              ? `${serialLine.productCode} is sold with its serial numbers: sell it on the website for now.`
+            : serialIssue
+              ? serialIssue
               : p?.shortfalls.length
                 ? `Not enough stock: ${p.shortfalls.map((s) => `${s.productCode} (${Number(s.available)} left)`).join(', ')}.`
                 : payments?.problem
@@ -218,6 +224,18 @@ export default function TillScreen() {
                   <Input label="Discount" keyboardType="decimal-pad" value={line.discount} placeholder="0" editable={editable} onChangeText={(discount) => set({ cart: draft.cart.map((l) => (l === line ? { ...l, discount } : l)) })} />
                 </View>
               </View>
+              {needsSerials(line.productId) ? (
+                <SerialLineButton
+                  label={line.label}
+                  quantity={line.quantity}
+                  mode="out"
+                  productId={line.productId}
+                  shopId={draft.shopId || undefined}
+                  value={line.serials ?? []}
+                  disabled={!editable}
+                  onChange={(serials) => set({ cart: draft.cart.map((l) => (l === line ? { ...l, serials } : l)) })}
+                />
+              ) : null}
             </Card>
           ))}
 
@@ -274,7 +292,7 @@ export default function TillScreen() {
           ) : null}
 
           <View style={styles.save}>
-            {problem ? <Muted style={preview.isError || p?.shortfalls.length || serialLine || p?.shiftRequired ? styles.problem : undefined}>{problem}</Muted> : null}
+            {problem ? <Muted style={preview.isError || p?.shortfalls.length || serialIssue || p?.shiftRequired ? styles.problem : undefined}>{problem}</Muted> : null}
             <Button
               label={draft.unconfirmed ? 'Charge again' : p && current ? `Charge ${formatMoney(Number(p.totals.totalValue), p.currency)}` : 'Charge'}
               onPress={confirmCharge}

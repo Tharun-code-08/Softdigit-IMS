@@ -2,8 +2,8 @@
  * The phone till's own logic (mobile 3.1, S1). The total always comes from the server's preview; these only shape the
  * request, split a payment exactly to the paisa, and work out the change handed back.
  */
-export type CartLine = { productId: string; label: string; uom: string; quantity: string; discount: string };
-export type TillLine = { productId: string; quantity: number; discountAmount?: number };
+export type CartLine = { productId: string; label: string; uom: string; quantity: string; discount: string; /** Mobile 3.4: serials of a serial-numbered product. */ serials?: string[] };
+export type TillLine = { productId: string; quantity: number; discountAmount?: number; serialNumbers?: string[] };
 export type TillPayment = { method: string; amount: number };
 
 const decimal = (value: string): number | null => {

@@ -3,6 +3,9 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { router, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ProductPicker } from '@/components/ProductPicker';
+import { SerialLineButton } from '@/components/SerialLineButton';
+import { useSerialsOn } from '@/hooks/use-serials';
+import { serialProblem } from '@/lib/serials';
 import { CustomerPicker } from '@/components/CustomerPicker';
 import { LineHeader } from '@/components/LineHeader';
 import { ShopChips } from '@/components/ShopChips';
@@ -27,6 +30,9 @@ type Line = {
   quantity: string;
   unitPrice: string;
   condition: ReturnCondition;
+  /** Mobile 3.4: the serials coming back (a serial-numbered product). */
+  serialised?: boolean;
+  serials?: string[];
 };
 
 const CONDITIONS: { key: ReturnCondition; label: string }[] = [
@@ -44,6 +50,7 @@ export default function NewCustomerReturnScreen() {
   const [reason, setReason] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
   const create = useCreateCustomerReturn();
+  const serialsOn = useSerialsOn();
 
   const update = (productId: string, patch: Partial<Line>) =>
     setLines((prev) => prev.map((l) => (l.productId === productId ? { ...l, ...patch } : l)));
@@ -63,6 +70,8 @@ export default function NewCustomerReturnScreen() {
               quantity: '1',
               unitPrice: String(product.sellingPrice ?? 0),
               condition: 'SELLABLE',
+              serialised: serialsOn && Boolean(product.isSerialised),
+              serials: [],
             },
           ],
     );
@@ -93,6 +102,11 @@ export default function NewCustomerReturnScreen() {
       Alert.alert('Check price', `${badPrice.label}: enter the unit price being refunded.`);
       return;
     }
+    const serialIssue = lines.map((l) => (l.serialised ? serialProblem(l.label, l.quantity, l.serials ?? []) : null)).find(Boolean);
+    if (serialIssue) {
+      Alert.alert('Serial numbers', serialIssue);
+      return;
+    }
     try {
       const created = await create.mutateAsync({
         customerId: customer.id,
@@ -105,6 +119,7 @@ export default function NewCustomerReturnScreen() {
           unitPrice: Number(l.unitPrice),
           uom: l.uom,
           condition: l.condition,
+          ...(l.serialised ? { serialNumbers: l.serials ?? [] } : {}),
         })),
       });
       showToast('Return saved as draft');
@@ -163,6 +178,17 @@ export default function NewCustomerReturnScreen() {
                     />
                   </View>
                 </View>
+                {line.serialised ? (
+                  <SerialLineButton
+                    label={line.label}
+                    quantity={line.quantity}
+                    mode="in"
+                    productId={line.productId}
+                    shopId={shopId || undefined}
+                    value={line.serials ?? []}
+                    onChange={(serials) => update(line.productId, { serials })}
+                  />
+                ) : null}
                 <View style={styles.conditions} accessibilityRole="radiogroup">
                   {CONDITIONS.map((c) => {
                     const selected = line.condition === c.key;

@@ -72,7 +72,7 @@ function useInvalidate() {
 export function useCreateDeliveryNote() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: async ({ key, salesOrderId, items }: { key: string; salesOrderId: string; items: { salesOrderItemId: string; quantity: number }[] }) =>
+    mutationFn: async ({ key, salesOrderId, items }: { key: string; salesOrderId: string; items: { salesOrderItemId: string; quantity: number; serialNumbers?: string[] }[] }) =>
       unwrapData<DeliveryNote>((await api.post('/delivery-notes', { salesOrderId, items }, { headers: { 'x-idempotency-key': key } })).data),
     onSuccess: invalidate,
   });
