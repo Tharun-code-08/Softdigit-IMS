@@ -353,6 +353,18 @@ export class ReportsController {
     return this.gst.summary(user, from, to, shopId);
   }
 
+  /** Items sold on sales invoices in a date range, one row per line (Stock page download). */
+  @RequirePermission('report:view')
+  @Get('sold-items')
+  soldItems(
+    @CurrentUser() user: RequestUser,
+    @Query('date_from') dateFrom?: string,
+    @Query('date_to') dateTo?: string,
+    @Query('shop_id') shopId?: string,
+  ) {
+    return this.reports.soldItems(user, dateFrom, dateTo, shopId);
+  }
+
   @RequirePermission('report:view')
   @Get('stock-ledger')
   ledger(

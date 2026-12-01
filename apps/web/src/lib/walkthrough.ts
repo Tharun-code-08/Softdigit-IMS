@@ -40,7 +40,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     id: 'stock',
     navId: 'stock',
     title: 'Stock',
-    body: 'See what you have in every store and storage area. Send stock out, move it between stores, print barcode labels and count stock. Every change is recorded in the stock ledger.',
+    body: 'See what you have in every store and storage area. Record goods issues, move stock between stores, print barcode labels and count stock. Every change is recorded in the stock ledger.',
   },
   {
     id: 'buying',

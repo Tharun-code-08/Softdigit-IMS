@@ -29,6 +29,8 @@ import { getRegionalFormat } from '@/lib/regional-format';
 import { AppLayout } from '@/components/AppLayout';
 import { ColumnFilter } from '@/components/shared/column-filter';
 import { PageHeader } from '@/components/shared/page-header';
+import { DataTablePagination } from '@/components/shared/data-table-pagination';
+import { StockBillsDownload } from '@/components/stock/StockBillsDownload';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -715,6 +717,9 @@ export function WarehousePage() {
   );
 }
 
+/** Rows per page in the Stock overview table. */
+const STOCK_PAGE_SIZE = 10;
+
 function StockTableSection({
   rows,
   totalCount,
@@ -753,6 +758,12 @@ function StockTableSection({
   hasDefaultLocationRows: boolean;
 }) {
   const [uploadOpen, setUploadOpen] = useState(false);
+  // Stock overview shows 10 rows a page; a new search or filter starts again at page 1.
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(rows.length / STOCK_PAGE_SIZE));
+  useEffect(() => { setPage(1); }, [search, plantFilter, locationFilter]);
+  useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
+  const pageRows = rows.slice((page - 1) * STOCK_PAGE_SIZE, page * STOCK_PAGE_SIZE);
 
   const plantOptions = useMemo(
     () => shops.map((s) => ({ value: s.id, label: s.shopName })),
@@ -813,6 +824,7 @@ function StockTableSection({
           <Button variant="outline" onClick={onExport}>
             <Download className="mr-2 h-4 w-4" /> Export CSV
           </Button>
+          <StockBillsDownload shopId={plantFilter !== 'all' ? plantFilter : undefined} />
         </div>
       </div>
 
@@ -839,7 +851,7 @@ function StockTableSection({
                 </TableCell>
               </TableRow>
             ) : (
-              rows.map((row) => {
+              pageRows.map((row) => {
                 const stock = stockBadgeVariant(row);
                 const belowMin = row.minStock > 0 && row.currentStock < row.minStock;
                 const locationKey = row.storageLocationId || 'default';
@@ -884,6 +896,15 @@ function StockTableSection({
             )}
           </TableBody>
         </Table>
+        {rows.length > STOCK_PAGE_SIZE && (
+          <DataTablePagination
+            page={page}
+            totalPages={totalPages}
+            total={rows.length}
+            limit={STOCK_PAGE_SIZE}
+            onPageChange={setPage}
+          />
+        )}
       </div>
 
       <UploadInventoryDialog

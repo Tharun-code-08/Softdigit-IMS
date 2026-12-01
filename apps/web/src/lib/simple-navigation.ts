@@ -77,7 +77,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     description: 'See what you have, send it out, move it between places and print labels.',
     entries: [
       { id: 'warehouse', linkId: 'warehouse', label: 'Stock overview', icon: menuIcons.warehouseOps },
-      { id: 'goods-issues', linkId: 'goods-issues', label: 'Send stock', icon: menuIcons.goodsIssue },
+      { id: 'goods-issues', linkId: 'goods-issues', label: 'Goods Issues', icon: menuIcons.goodsIssue },
       { id: 'stock-transfers', linkId: 'stock-transfers', label: 'Move stock', icon: menuIcons.stockTransfers },
       { id: 'storage-locations', linkId: 'storage-locations', label: 'Storage areas', icon: menuIcons.storageLocations },
       { id: 'barcode-print', linkId: 'barcode-print', label: 'Print labels', icon: menuIcons.printLabels },
@@ -92,7 +92,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
       { id: 'purchase-orders', linkId: 'purchase-orders', label: 'Purchase orders', icon: menuIcons.purchaseOrders },
       { id: 'goods-receipts', linkId: 'goods-receipts', label: 'Receive stock', icon: menuIcons.goodsReceipt },
       { id: 'returns', linkId: 'returns', label: 'Return items', icon: menuIcons.goodsReturns },
-      { id: 'rfqs', linkId: 'rfqs', label: 'Ask for prices', icon: menuIcons.rfqs },
+      { id: 'rfqs', linkId: 'rfqs', label: 'RFQ', icon: menuIcons.rfqs },
       { id: 'contracts', linkId: 'contracts', label: 'Supplier agreements', icon: menuIcons.contracts },
       { id: 'supplier-bills', linkId: 'supplier-bills', label: 'Supplier bills', icon: menuIcons.supplierBills },
       { id: 'supplier-payments', linkId: 'supplier-payments', label: 'Pay suppliers', icon: menuIcons.supplierPayments },

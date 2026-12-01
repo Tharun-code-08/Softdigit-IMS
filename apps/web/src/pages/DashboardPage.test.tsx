@@ -180,7 +180,7 @@ describe('DashboardPage quick actions', () => {
   it.each([
     ['Add product', '/products/new'],
     ['Receive stock', '/goods-receipts/new'],
-    ['Send stock', '/goods-issues/new'],
+    ['Goods Issues', '/goods-issues/new'],
     ['Move stock', '/stock-transfers/new'],
     ['Create sale', '/pos'],
     ['Create purchase order', '/purchase-orders/new'],
@@ -202,6 +202,12 @@ describe('DashboardPage quick actions', () => {
     // With the point of sale off, a sale starts as a sales order.
     fireEvent.click(within(panel).getByRole('button', { name: 'Create sales order' }));
     expect(await screen.findByTestId('location')).toHaveTextContent('/sales/new');
+  });
+
+  it('lists Create sale and Create purchase order first, then the rest', () => {
+    expect(dashboardQuickActions(() => true).map((a) => a.label)).toEqual([
+      'Create sale', 'Create purchase order', 'Add product', 'Receive stock', 'Goods Issues', 'Move stock', 'Add customer', 'Add supplier',
+    ]);
   });
 
   it('offers no sale action when neither POS nor sales orders are usable', () => {

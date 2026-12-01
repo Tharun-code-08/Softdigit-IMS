@@ -207,13 +207,13 @@ describe('section tabs', () => {
   it('shows the Stock pages on stock pages, without Products or Receive stock', () => {
     renderAt('/goods-issues', <ModuleNavigation />);
     const tabs = tabLinks('Stock navigation');
-    expect(tabs).toEqual(['Stock overview', 'Send stock', 'Move stock', 'Storage areas', 'Print labels', 'Stock counts']);
-    expect(within(screen.getByRole('navigation', { name: 'Stock navigation' })).getByRole('link', { name: 'Send stock' })).toHaveClass('module-active');
+    expect(tabs).toEqual(['Stock overview', 'Goods Issues', 'Move stock', 'Storage areas', 'Print labels', 'Stock counts']);
+    expect(within(screen.getByRole('navigation', { name: 'Stock navigation' })).getByRole('link', { name: 'Goods Issues' })).toHaveClass('module-active');
   });
 
   it('shows the Buying pages on Receive stock, with the group landing first', () => {
     renderAt('/goods-receipts/new', <ModuleNavigation />);
-    expect(tabLinks('Buying navigation')).toEqual(['Buying', 'Purchase orders', 'Receive stock', 'Return items', 'Ask for prices', 'Supplier agreements', 'Supplier bills', 'Pay suppliers', 'Supplier portal']);
+    expect(tabLinks('Buying navigation')).toEqual(['Buying', 'Purchase orders', 'Receive stock', 'Return items', 'RFQ', 'Supplier agreements', 'Supplier bills', 'Pay suppliers', 'Supplier portal']);
     const nav = within(screen.getByRole('navigation', { name: 'Buying navigation' }));
     expect(nav.getByRole('link', { name: 'Receive stock' })).toHaveClass('module-active');
     expect(nav.getByRole('link', { name: 'Receive stock' })).toHaveAttribute('href', '/goods-receipts');
@@ -253,9 +253,9 @@ describe('group landing pages', () => {
     expect(screen.getByRole('link', { name: 'See all tools' })).toHaveAttribute('href', '/tools');
   });
 
-  it('opens Send stock and Move stock from the Stock group', () => {
+  it('opens Goods Issues and Move stock from the Stock group', () => {
     renderAt('/tools?section=stock', <ToolsPage />);
-    fireEvent.click(screen.getByRole('link', { name: /^Send stock/ }));
+    fireEvent.click(screen.getByRole('link', { name: /^Goods Issues/ }));
     expect(screen.getByTestId('where')).toHaveTextContent('/goods-issues');
   });
 

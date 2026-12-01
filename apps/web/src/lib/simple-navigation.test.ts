@@ -42,7 +42,7 @@ describe('simple navigation model', () => {
     });
   });
 
-  it('links Receive stock, Send stock and Move stock to their existing sections', () => {
+  it('links Receive stock, Goods Issues and Move stock to their existing sections', () => {
     const entry = (group: 'stock' | 'buying', id: string) => resolveGroup(group, owner, null)?.entries.find((e) => e.id === id)?.path;
     expect(entry('buying', 'goods-receipts')).toBe('/goods-receipts');
     expect(entry('stock', 'goods-issues')).toBe('/goods-issues');
