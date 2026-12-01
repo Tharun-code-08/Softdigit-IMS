@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { bySoLine, SO_LINE_ORDER } from '../sales-orders/line-order';
 import { exactUnitRate, type EntryColumns } from '../units/unit-conversion';
 import { pricingColumns, type LinePricing } from '../pricing/line-pricing';
 import { GstInvoiceType, GstSupplyType, Prisma } from '@prisma/client';
@@ -217,7 +218,7 @@ export async function buildInvoiceLines(
 export async function linesFromSalesOrder(tx: Prisma.TransactionClient, salesOrderId: string): Promise<InvoiceLineRow[]> {
   const so = await tx.salesOrderHeader.findUniqueOrThrow({
     where: { id: salesOrderId },
-    select: { gstSupplyType: true, pricesIncludeTax: true, items: { include: { product: { select: { description: true, hsnCode: true } } }, orderBy: { createdAt: 'asc' } } },
+    select: { gstSupplyType: true, pricesIncludeTax: true, items: { include: { product: { select: { description: true, hsnCode: true } } }, orderBy: SO_LINE_ORDER } },
   });
   return so.items.map((item, index) => {
     const computed = computeSalesOrderLineTotals(
@@ -279,7 +280,7 @@ export async function linesFromDeliveryNote(tx: Prisma.TransactionClient, delive
       items: { select: { quantity: true, salesOrderItem: { include: { product: { select: { description: true, hsnCode: true } } } } } },
     },
   });
-  const lines = [...note.items].sort((a, b) => a.salesOrderItem.createdAt.getTime() - b.salesOrderItem.createdAt.getTime());
+  const lines = [...note.items].sort((a, b) => bySoLine(a.salesOrderItem, b.salesOrderItem));
   return lines.map(({ quantity, salesOrderItem: item }, index) => {
     const share = new Prisma.Decimal(quantity).div(item.quantity);
     const computed = computeSalesOrderLineTotals(

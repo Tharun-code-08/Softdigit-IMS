@@ -1,4 +1,5 @@
 ﻿import { NotFoundException } from '@nestjs/common';
+import { SO_LINE_ORDER } from '../../../modules/sales-orders/line-order';
 import { formatPlaceOfSupply } from '../../utils/gst-states';
 import { GstSupplyType } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
@@ -71,6 +72,7 @@ export async function loadSalesOrderForPdf(prisma: PrismaService, id: string) {
         include: {
           product: { select: { productCode: true, description: true, hsnCode: true } },
         },
+        orderBy: SO_LINE_ORDER,
       },
     },
   });

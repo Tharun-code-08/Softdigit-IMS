@@ -649,6 +649,7 @@ export class TenantBackupService {
       await tx.salesOrderItem.create({
         data: {
           soHeaderId,
+          lineNo: row.lineNo == null ? null : Number(row.lineNo),
           productId,
           quantity: new Prisma.Decimal(String(row.quantity ?? row.orderQty ?? 0)),
           shippedQty: new Prisma.Decimal(String(row.shippedQty ?? row.fulfilledQty ?? 0)),

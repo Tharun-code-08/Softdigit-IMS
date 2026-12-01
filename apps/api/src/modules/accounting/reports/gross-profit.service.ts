@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { SO_LINE_ORDER } from '../../sales-orders/line-order';
 import { CreditNoteStatus, InvoiceKind, InvoiceStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { reportCsvCell } from '../../reports/report-csv';
@@ -97,7 +98,7 @@ export class GrossProfitService {
         customer: { select: { id: true, customerName: true } },
         shop: { select: { shopName: true } },
         items: { orderBy: { lineNo: 'asc' }, select: { lineNo: true, productId: true, description: true, quantity: true, taxableValue: true, product: productSelect } },
-        salesOrder: { select: { items: { orderBy: { createdAt: 'asc' }, select: { id: true, productId: true, quantity: true, lineValue: true, taxAmount: true, product: productSelect } } } },
+        salesOrder: { select: { items: { orderBy: SO_LINE_ORDER, select: { id: true, productId: true, quantity: true, lineValue: true, taxAmount: true, product: productSelect } } } },
       },
       orderBy: [{ invoiceDate: 'asc' }, { invoiceNumber: 'asc' }],
       take: MAX_INVOICES + 1,

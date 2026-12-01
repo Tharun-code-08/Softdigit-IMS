@@ -157,6 +157,8 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
   { field: 'entryFactor', value: null, on: (row) => 'soHeaderId' in row },
   { field: 'entryQuantity', value: null, on: (row) => 'soHeaderId' in row },
   { field: 'entryRate', value: null, on: (row) => 'soHeaderId' in row },
+  // Sales order lines keep their position on the order (1, 2, …).
+  { field: 'lineNo', value: (row: Record<string, unknown>) => row.lineNo, on: (row) => 'soHeaderId' in row && typeof row.lineNo === 'number' },
   // Sales document lines record the price lists' suggestion (B2.1c). None without the pricing module.
   { field: 'suggestedRate', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },
   { field: 'priceListId', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },
