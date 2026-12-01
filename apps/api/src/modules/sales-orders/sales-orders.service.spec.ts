@@ -67,6 +67,8 @@ function makePrisma(tx: any) {
     },
     // B3.1c: products with no other units, so lines stay as given.
     product: { findMany: jest.fn().mockResolvedValue([]) },
+    // Mobile 3.2: lines sent without a GST rate look up their HSN code's (none here: 0%).
+    hsnCode: { findMany: jest.fn().mockResolvedValue([]) },
   } as any;
 }
 

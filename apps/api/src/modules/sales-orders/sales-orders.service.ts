@@ -20,7 +20,8 @@ import { asMoney, roundMoney } from '../../common/utils/money';
 import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
 import { formatPlaceOfSupply } from '../../common/utils/gst-states';
 import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
-import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst';
+import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
 import { exactUnitRate, toStockLines } from '../units/unit-conversion';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { AuditService } from '../audit/audit.service';
@@ -196,6 +197,9 @@ export class SalesOrdersService {
         igstRate: computed.igstRate,
         taxRate: computed.taxRate,
         taxAmount: computed.taxAmount,
+        cgstAmount: computed.cgstAmount,
+        sgstAmount: computed.sgstAmount,
+        igstAmount: computed.igstAmount,
         cessRate: computed.cessRate,
         cessPerUnit: computed.cessPerUnit,
         cessAmount: computed.cessAmount,
@@ -218,12 +222,46 @@ export class SalesOrdersService {
     };
   }
 
-  async create(user: RequestUser, dto: CreateSalesOrderDto) {
+  /**
+   * A sales order as it would be created, without saving it (mobile 3.2, A16): its lines at the server's prices with
+   * GST and its totals, worked out by the same code as create.
+   */
+  async preview(user: RequestUser, dto: CreateSalesOrderDto) {
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId) throw new BadRequestException('shopId is required');
     assertShopScope(user, shopId);
     await this.subscriptions.assertFeatureForShop(shopId, 'sales_orders');
+    const w = await this.workOut(user, dto, shopId);
+    const products = await this.prisma.product.findMany({ where: { id: { in: [...new Set(w.lines.map((l) => l.productId))] } }, select: { id: true, productCode: true, description: true } });
+    const productOf = new Map(products.map((p) => [p.id, p]));
+    return {
+      shopId,
+      orderDate: w.orderDate,
+      supplyType: w.supplyType,
+      placeOfSupply: w.placeOfSupply,
+      pricesIncludeTax: w.pricesIncludeTax,
+      lines: w.lines.map((line, index) => ({
+        lineNo: index + 1,
+        ...line,
+        productCode: productOf.get(line.productId)?.productCode ?? null,
+        description: productOf.get(line.productId)?.description ?? null,
+        gstRate: line.taxRate,
+        taxableValue: roundMoney(asMoney(line.lineValue).sub(line.taxAmount)),
+      })),
+      totals: {
+        totalValue: w.total,
+        taxableValue: w.subtotalBeforeTax,
+        totalCgst: w.totalCgst,
+        totalSgst: w.totalSgst,
+        totalIgst: w.totalIgst,
+        totalCess: w.totalCess,
+        discountAmount: w.totalDiscount,
+      },
+    };
+  }
 
+  /** The customer, sales person, supply, lines at the server's prices with GST, and totals (create and preview). */
+  private async workOut(user: RequestUser, dto: CreateSalesOrderDto, shopId: string) {
     let customerSalesPersonId: string | null = null;
     if (dto.customerId) {
       const customer = await this.prisma.customer.findUnique({ where: { id: dto.customerId } });
@@ -243,7 +281,10 @@ export class SalesOrdersService {
       placeOfSupply: parsePlaceOfSupply(dto.placeOfSupply),
       supplyType: dto.gstSupplyType,
     });
-    const { items: stockLines, entries } = await this.stockItems(user, dto.items ?? []);
+    const { items: sentLines, entries } = await this.stockItems(user, dto.items ?? []);
+    // Mobile 3.2: a line sent with no GST rate at all takes its product's (the HSN code's, else its own), as invoice
+    // lines do; the website sends the rates it shows, which are kept.
+    const stockLines = await this.withProductGst(requireCompanyId(user), sentLines, supplyType);
     // New orders take the company's pricing basis (MRP-inclusive unless switched off) and keep it.
     const pricesIncludeTax = await companyPricesIncludeTax(this.prisma, user.companyId);
     const {
@@ -262,6 +303,55 @@ export class SalesOrdersService {
       await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId ?? null, date: orderDate }, stockLines),
       pricesIncludeTax,
     );
+    return { salesPersonId, now, orderDate, supplyType, placeOfSupply, entries, pricesIncludeTax, lines, total, totalDiscount, totalTax, subtotalBeforeTax, totalCgst, totalSgst, totalIgst, totalCess };
+  }
+
+  /** Lines with none of taxRate, cgstRate, sgstRate or igstRate take their product's GST and cess. */
+  private async withProductGst(companyId: string, items: CreateSalesOrderItemDto[], supplyType: GstSupplyType): Promise<CreateSalesOrderItemDto[]> {
+    const untaxed = items.filter((i) => i.taxRate == null && i.cgstRate == null && i.sgstRate == null && i.igstRate == null);
+    if (!untaxed.length) return items;
+    const products = await this.prisma.product.findMany({ where: { id: { in: [...new Set(untaxed.map((i) => i.productId))] } }, select: { id: true, hsnCode: true, gstRate: true } });
+    const productOf = new Map(products.map((p) => [p.id, p]));
+    const hsnRates = await loadHsnRates(this.prisma, companyId);
+    return items.map((item, index) => {
+      if (!untaxed.includes(item)) return item;
+      const product = productOf.get(item.productId);
+      const tax = itemTaxFor(hsnRates, { hsnCode: product?.hsnCode ?? null, productRate: product?.gstRate ?? null });
+      const gst = forLine(`Line ${index + 1}`, () => productGstRateToLinePercents(Number(tax.gstRate), supplyType));
+      return {
+        ...item,
+        cgstRate: gst.cgstPercent,
+        sgstRate: gst.sgstPercent,
+        igstRate: gst.igstPercent,
+        ...(item.cessRate == null && item.cessPerUnit == null ? { cessRate: Number(tax.cessRate), cessPerUnit: Number(tax.cessPerUnit) } : {}),
+      };
+    });
+  }
+
+  async create(user: RequestUser, dto: CreateSalesOrderDto) {
+    const shopId = dto.shopId ?? user.shopId;
+    if (!shopId) throw new BadRequestException('shopId is required');
+    assertShopScope(user, shopId);
+    await this.subscriptions.assertFeatureForShop(shopId, 'sales_orders');
+
+    const {
+      salesPersonId,
+      now,
+      orderDate,
+      supplyType,
+      placeOfSupply,
+      entries,
+      pricesIncludeTax,
+      lines,
+      total,
+      totalDiscount,
+      totalTax,
+      subtotalBeforeTax,
+      totalCgst,
+      totalSgst,
+      totalIgst,
+      totalCess,
+    } = await this.workOut(user, dto, shopId);
 
     // Same idempotency contract as PO create: a retried request (or an agent
     // task step re-run) returns the already-created SO instead of a duplicate.

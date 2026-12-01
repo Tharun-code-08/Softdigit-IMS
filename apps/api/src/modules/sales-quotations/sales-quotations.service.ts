@@ -1,3 +1,4 @@
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { exactUnitRate, toStockLines, type PendingEntry } from '../units/unit-conversion';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -173,7 +174,32 @@ export class SalesQuotationsService {
     return row;
   }
 
-  async create(user: RequestUser, dto: CreateSalesQuotationDto) {
+  /**
+   * A quotation as it would be created, without saving it (mobile 3.2, A16): its lines at the server's prices and
+   * its total, worked out by the same code as create.
+   */
+  async preview(user: RequestUser, dto: CreateSalesQuotationDto) {
+    const { shopId, lines, total } = await this.workOut(user, dto);
+    const products = await this.prisma.product.findMany({ where: { id: { in: [...new Set(lines.map((l) => l.productId))] } }, select: { id: true, productCode: true, description: true } });
+    const productOf = new Map(products.map((p) => [p.id, p]));
+    return {
+      shopId,
+      lines: lines.map((line, index) => ({
+        lineNo: index + 1,
+        productId: line.productId,
+        productCode: productOf.get(line.productId)?.productCode ?? null,
+        description: productOf.get(line.productId)?.description ?? null,
+        quantity: line.quantity,
+        uom: line.uom,
+        unitPrice: line.unitPrice,
+        lineValue: line.lineValue,
+      })),
+      totals: { totalValue: total },
+    };
+  }
+
+  /** The customer and shop checks, and the lines at the server's prices (create and preview). */
+  private async workOut(user: RequestUser, dto: CreateSalesQuotationDto) {
     const customer = await this.prisma.customer.findUnique({ where: { id: dto.customerId } });
     if (!customer) throw new NotFoundException('Customer not found');
     const shopId = dto.shopId ?? customer.shopId;
@@ -187,15 +213,35 @@ export class SalesQuotationsService {
     const sent = await this.stockLines(user, dto.items);
     const pricing = await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId, date: quoteDate }, sent.items);
     const { lines, total } = this.computeLines(sent.items, pricing, sent.entries);
+    return { shopId, quoteDate, lines, total };
+  }
+
+  async create(user: RequestUser, dto: CreateSalesQuotationDto) {
+    const { shopId, quoteDate, lines, total } = await this.workOut(user, dto);
+    const key = dto.idempotencyKey?.trim() || undefined;
+    const scope = `sales-quotation:create:company:${requireCompanyId(user)}`;
+    const { idempotencyKey: _key, ...payload } = dto;
+    const fingerprint = idempotencyFingerprint(payload);
 
     return this.prisma.$transaction(async (tx) => {
+      // A retry with the same key (the first answer lost on the way) returns the quotation it made.
+      await lockIdempotencyKey(tx, key, scope);
+      const prior = await getIdempotentResult<{ quotationId: string; fingerprint?: string }>(tx, key, scope);
+      assertIdempotentPayload(prior, fingerprint);
+      if (prior?.quotationId) {
+        const existing = await tx.salesQuotationHeader.findUnique({ where: { id: prior.quotationId }, include: { customer: true, items: { include: { product: true } } } });
+        if (existing) {
+          assertShopScope(user, existing.shopId);
+          return existing;
+        }
+      }
       const quoteNumber = await this.numbers.nextConfiguredShopScopedNumber(tx, {
         shopId,
         docType: 'SQT',
         date: quoteDate,
       });
 
-      return tx.salesQuotationHeader.create({
+      const created = await tx.salesQuotationHeader.create({
         data: {
           quoteNumber,
           quoteDate,
@@ -218,6 +264,8 @@ export class SalesQuotationsService {
           items: { include: { product: true } },
         },
       });
+      await setIdempotentResult(tx, key, { quotationId: created.id, fingerprint }, user.id, scope);
+      return created;
     });
   }
 

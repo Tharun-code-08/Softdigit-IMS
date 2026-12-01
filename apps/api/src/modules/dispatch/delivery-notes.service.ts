@@ -1,3 +1,4 @@
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
 import { cleanSerials } from '../serials/serial-numbers.service';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, DeliveryNoteStatus, Prisma, SalesOrderStatus } from '@prisma/client';
@@ -81,7 +82,16 @@ export class DeliveryNotesService {
     const wanted: DeliveryNoteLineDto[] = dto.items ?? [...left.values()].filter((l) => l.left.gt(0)).map((l) => ({ salesOrderItemId: l.item.id, quantity: Number(l.left) }));
     const lines = this.checkLines(left, wanted);
     const dnDate = dto.dnDate ? new Date(dto.dnDate) : await shopToday(this.prisma, so.shopId);
+    const key = dto.idempotencyKey?.trim() || undefined;
+    const scope = `delivery-note:create:company:${companyId}`;
+    const { idempotencyKey: _key, ...payload } = dto;
+    const fingerprint = idempotencyFingerprint(payload);
     const created = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+      // A retry with the same key (mobile 3.2: the first answer lost on the way) returns the note it made.
+      await lockIdempotencyKey(tx, key, scope);
+      const prior = await getIdempotentResult<{ deliveryNoteId: string; fingerprint?: string }>(tx, key, scope);
+      assertIdempotentPayload(prior, fingerprint);
+      if (prior?.deliveryNoteId) return { id: prior.deliveryNoteId };
       const dnNumber = await this.numbers.nextConfiguredNumber(tx, { shopId: so.shopId, docType: 'DLV', date: dnDate });
       const note = await tx.deliveryNote.create({
         data: {
@@ -97,6 +107,7 @@ export class DeliveryNotesService {
         },
       });
       await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'DELIVERY_NOTE', entityId: note.id, newValues: { dnNumber, salesOrderId: so.id, lines: lines.length } }, tx);
+      await setIdempotentResult(tx, key, { deliveryNoteId: note.id, fingerprint }, user.id, scope);
       return note;
     });
     return this.get(user, created.id);

@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -69,4 +70,10 @@ export class CreateSalesQuotationDto {
   @ValidateNested({ each: true })
   @Type(() => CreateSalesQuotationItemDto)
   items!: CreateSalesQuotationItemDto[];
+
+  @ApiPropertyOptional({ description: 'Client-supplied idempotency key (or the X-Idempotency-Key header): a repeat with the same key returns the quotation it made' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  idempotencyKey?: string;
 }
