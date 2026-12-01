@@ -1,0 +1,91 @@
+/**
+ * Lines of a sale document (an invoice or a credit note) as typed on the phone, and the request the server takes.
+ * The phone never works out amounts: prices left empty take the server's suggested price, GST comes from the
+ * product's HSN code or the product itself, and every total shown is the server's preview (mobile 2.4).
+ */
+export type SaleLineDraft = {
+  /** Stable key for the list (a product line uses its product id). */
+  key: string;
+  productId?: string;
+  /** What the person sees: product code and name, or the free text of a line without a product. */
+  label: string;
+  uom?: string;
+  quantity: string;
+  /** Empty on a product line: the server's price. Required without a product. */
+  unitPrice: string;
+  /** Discount on the line, in money; empty means none. */
+  discount: string;
+  /** GST % for a line without a product (one of GST_RATES); empty on a product line: the server's rate. */
+  gstRate: string;
+};
+
+export type SaleItem = {
+  productId?: string;
+  description?: string;
+  quantity: number;
+  uom?: string;
+  unitPrice?: number;
+  discountAmount?: number;
+  gstRate?: number;
+};
+
+/** The GST rates offered for a line without a product. */
+export const GST_RATES = ['0', '5', '12', '18', '28'] as const;
+
+const decimal = (value: string): number | null => {
+  const text = value.trim().replace(/,/g, '');
+  if (!text) return null;
+  if (!/^\d+(\.\d+)?$/.test(text)) return Number.NaN;
+  return Number(text);
+};
+
+/** The items to send, or the first problem to fix (in plain words, naming the line). */
+export function saleItems(lines: SaleLineDraft[]): { items: SaleItem[]; problem: null } | { items: null; problem: string } {
+  if (lines.length === 0) return { items: null, problem: 'Add at least one line.' };
+  const items: SaleItem[] = [];
+  for (const [index, line] of lines.entries()) {
+    const at = `Line ${index + 1} (${line.label || 'no description'})`;
+    const quantity = decimal(line.quantity);
+    if (quantity === null || !Number.isFinite(quantity) || quantity <= 0) return { items: null, problem: `${at}: enter a quantity greater than 0.` };
+    if (Math.round(quantity * 1000) !== quantity * 1000) return { items: null, problem: `${at}: use at most 3 decimals in the quantity.` };
+    const price = decimal(line.unitPrice);
+    if (price !== null && !Number.isFinite(price)) return { items: null, problem: `${at}: enter the price as a number.` };
+    const discount = decimal(line.discount);
+    if (discount !== null && !Number.isFinite(discount)) return { items: null, problem: `${at}: enter the discount as a number.` };
+    const item: SaleItem = { quantity };
+    if (line.productId) {
+      item.productId = line.productId;
+      if (line.uom) item.uom = line.uom;
+    } else {
+      const description = line.label.trim();
+      if (!description) return { items: null, problem: `Line ${index + 1}: describe what it is for.` };
+      if (price === null) return { items: null, problem: `${at}: enter the price.` };
+      const rate = decimal(line.gstRate);
+      if (rate === null || !Number.isFinite(rate)) return { items: null, problem: `${at}: choose the GST rate.` };
+      item.description = description;
+      item.gstRate = rate;
+    }
+    if (price !== null) item.unitPrice = price;
+    if (discount !== null && discount > 0) item.discountAmount = discount;
+    items.push(item);
+  }
+  return { items, problem: null };
+}
+
+/** Adds a product, or one more of it when it is already on the document. */
+export function addProductLine(lines: SaleLineDraft[], product: { id: string; productCode: string; description: string; uom: string }): SaleLineDraft[] {
+  const existing = lines.find((l) => l.productId === product.id);
+  if (existing) {
+    return lines.map((l) => {
+      if (l !== existing) return l;
+      const quantity = decimal(l.quantity);
+      return { ...l, quantity: String(quantity !== null && Number.isFinite(quantity) ? quantity + 1 : 1) };
+    });
+  }
+  return [...lines, { key: product.id, productId: product.id, label: `${product.productCode} — ${product.description}`, uom: product.uom, quantity: '1', unitPrice: '', discount: '', gstRate: '' }];
+}
+
+/** A line without a product (a service, a charge). */
+export function freeLine(key: string): SaleLineDraft {
+  return { key, label: '', quantity: '1', unitPrice: '', discount: '', gstRate: '18' };
+}

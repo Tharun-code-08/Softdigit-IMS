@@ -1,13 +1,16 @@
 import { useMemo } from 'react';
 import { RefreshControl, ScrollView } from 'react-native';
-import { Link, useLocalSearchParams, type Href } from 'expo-router';
+import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { DetailField } from '@/components/DetailField';
 import { ContactRow } from '@/components/ContactRow';
 import { StatusBadge } from '@/components/StatusBadge';
-import { Badge, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { Badge, Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { useSectionLinks } from '@/hooks/use-apps';
+import { canMakeBills } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { useCustomer, useFieldVisibility, useInvoicesInfinite } from '@/hooks/use-master-data';
 import { MoneyCard } from '@/components/MoneyCard';
 import { usePartyFinance } from '@/hooks/use-party-money';
@@ -23,6 +26,10 @@ export default function CustomerDetailScreen() {
   const invoices = useMemo(() => invoicesQuery.data?.pages.flatMap((p) => p.items) ?? [], [invoicesQuery.data]);
   // Mobile 2.2: what the customer owes comes from the server (MoneyCard), not from adding up invoices here.
   const finance = usePartyFinance('CUSTOMER', id);
+  // Mobile 2.4: an invoice for this customer, where the person may make invoices.
+  const invoicesOn = useSectionLinks('accounting', 'receivables').some((l) => l.id === 'invoices');
+  const user = useAuthStore((s) => s.user);
+  const canInvoice = invoicesOn && canMakeBills(user);
 
   const address = customer
     ? [customer.street, customer.city, customer.state, customer.postalCode, customer.country].filter(Boolean).join(', ')
@@ -67,6 +74,9 @@ export default function CustomerDetailScreen() {
             </Card>
 
             <MoneyCard partyType="CUSTOMER" partyId={id} partyName={customer.customerName} />
+            {canInvoice ? (
+              <Button label="New invoice" icon="add" variant="secondary" onPress={() => router.push(`/invoices/new?customerId=${id}` as Href)} />
+            ) : null}
 
             <Subtitle>Recent invoices</Subtitle>
             {invoicesQuery.isError ? (

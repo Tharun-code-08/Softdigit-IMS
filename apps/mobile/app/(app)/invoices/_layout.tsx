@@ -18,6 +18,7 @@ export default function InvoicesLayout() {
     >
       <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Invoices' }} />
       <Stack.Screen name="[id]" options={{ title: 'Invoice' }} />
+      <Stack.Screen name="new" options={{ title: 'New invoice' }} />
     </Stack>
   );
 }
