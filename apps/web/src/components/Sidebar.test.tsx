@@ -76,7 +76,7 @@ describe('simple sidebar', () => {
     ['Reports', '/reports'],
     ['More tools', '/tools'],
   ])('%s opens %s directly', (label, path) => {
-    renderAt('/settings');
+    renderAt('/help');
     fireEvent.click(within(mainNav()).getByRole('link', { name: label }));
     expect(screen.getByTestId('where')).toHaveTextContent(path);
   });
@@ -104,16 +104,71 @@ describe('simple sidebar', () => {
     ['/reports/enterprise', 'Reports'],
     ['/tools', 'More tools'],
     ['/tools?section=buying', 'Buying'],
-    ['/accounting/journals', 'More tools'],
   ])('marks the entry for %s as %s', (url, label) => {
     renderAt(url);
     expect(activeLabel()).toBe(label);
   });
 
-  it('marks nothing on Settings and Help, which have their own footer entries', () => {
-    renderAt('/settings');
+  it('marks nothing on Help, which has its own footer entry', () => {
+    renderAt('/help');
     expect(activeLabel()).toBeNull();
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveClass('active');
+    expect(screen.getByRole('link', { name: 'Help' })).toHaveClass('active');
+  });
+
+  describe('app sidebars', () => {
+    const appNav = (name: string) => screen.getByRole('navigation', { name: `${name} navigation` });
+    const appLabels = (name: string) => within(appNav(name)).getAllByRole('link').map((l) => l.textContent);
+    const appActive = (name: string) => within(appNav(name)).queryAllByRole('link').find((l) => l.getAttribute('aria-current') === 'page')?.textContent ?? null;
+
+    it('shows one entry per Accounting section, like the Inventory sidebar', () => {
+      renderAt('/accounting');
+      expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull();
+      expect(screen.getByTestId('sidebar-app-title')).toHaveTextContent('Accounting');
+      expect(appLabels('Accounting')).toEqual(['Home', 'Receivables', 'Payables', 'Setup']);
+      expect(appActive('Accounting')).toBe('Home');
+      fireEvent.click(within(appNav('Accounting')).getByRole('link', { name: 'Receivables' }));
+      expect(screen.getByTestId('where')).toHaveTextContent('/invoices');
+    });
+
+    it('opens the app launcher from the app name', () => {
+      renderAt('/accounting');
+      fireEvent.click(screen.getByTestId('sidebar-app-title'));
+      expect(useLauncherStore.getState().open).toBe(true);
+    });
+
+    it('shows the Compliance sidebar on its pages', () => {
+      renderAt('/accounting/tds/challans');
+      expect(appLabels('Compliance')).toEqual(['Home', 'GST', 'TDS', 'E-way bills']);
+      expect(appActive('Compliance')).toBe('TDS');
+    });
+
+    it('shows the Admin sidebar on Settings, with the footer Settings marked', () => {
+      renderAt('/settings');
+      expect(appLabels('Admin')).toEqual(['Company', 'Customize', 'Automation', 'Security', 'Billing']);
+      expect(appActive('Admin')).toBe('Company');
+      expect(screen.getByRole('link', { name: 'Settings' })).toHaveClass('active');
+    });
+
+    it('keeps the Inventory sidebar on Selling pages that also sit in Accounting', () => {
+      renderAt('/invoices');
+      expect(activeLabel()).toBe('Selling');
+    });
+
+    it('keeps the Accounting sidebar, and its tabs, when Customer bills is opened from it', () => {
+      sessionStorage.setItem('softdigit:sidebar-app', 'accounting');
+      renderAt('/invoices', <><Sidebar collapsed={false} onCollapsedChange={vi.fn()} /><ModuleNavigation /></>);
+      expect(appActive('Accounting')).toBe('Receivables');
+      const tabs = screen.getByRole('navigation', { name: 'Receivables navigation' });
+      expect(within(tabs).getByRole('link', { name: 'Customer bills' })).toHaveAttribute('aria-current', 'page');
+      expect(screen.queryByRole('navigation', { name: 'Selling navigation' })).toBeNull();
+    });
+
+    it('shows each section as an icon with its name under it in the mini sidebar', () => {
+      const { container } = renderAt('/accounting/setup', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
+      expect(screen.queryByTestId('sidebar-app-title')).toBeNull();
+      expect(appLabels('Accounting')).toEqual(['Home', 'Receivables', 'Payables', 'Setup']);
+      expect(container.querySelector('.simple-nav-link.mini.active')).toHaveTextContent('Home');
+    });
   });
 
   it('leaves out entries the user cannot open', () => {
@@ -230,9 +285,9 @@ describe('section tabs', () => {
     expect(tabLinks('Selling navigation')).toEqual(['Selling', 'Point of sale', 'Pricing', 'Sales', 'Quotations', 'Invoices', 'Payments', 'E-Way Bills', 'Returns & refunds', 'Store closing']);
   });
 
-  it('shows People with Users and roles for org admins', () => {
+  it('shows People without Users and roles (those live in Settings)', () => {
     renderAt('/customers', <ModuleNavigation />);
-    expect(tabLinks('People navigation')).toEqual(['People', 'Customers', 'Customer groups', 'Suppliers', 'Users and roles']);
+    expect(tabLinks('People navigation')).toEqual(['People', 'Customers', 'Customer groups', 'Suppliers']);
   });
 
   it('keeps app section tabs on Accounting pages outside the groups', () => {

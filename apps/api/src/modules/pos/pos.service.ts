@@ -235,7 +235,7 @@ export class PosService {
       if (refused) throw new BadRequestException(`This till takes ${profile.paymentMethods.join(', ')}, not ${refused.method}`);
     }
 
-    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+    const result = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const cached = await getIdempotentResult<{ invoiceId: string }>(tx, idemKey, idemScope);
       if (cached?.invoiceId) {
         const replay = await tx.invoiceHeader.findUnique({
@@ -361,5 +361,49 @@ export class PosService {
       await setIdempotentResult(tx, idemKey, { invoiceId: invoice.id }, user.id, idemScope, 86400);
       return { invoice: { ...invoice, salesOrder: order, customer, payments }, replayed: false };
     });
+    // Who sold it, for the till's printed tax invoice (name, address, GSTIN and PAN).
+    // The sale is already saved: a lookup failure only leaves the bill without these details.
+    const seller = await this.sellerDetails(shopId).catch(() => null);
+    return { ...result, seller };
+  }
+
+  /**
+   * The selling business as a tax invoice shows it: the GST registration the shop sells under
+   * (else the company's default one), its legal name and address, falling back to the company
+   * and shop. The PAN is characters 3 to 12 of the GSTIN.
+   */
+  private async sellerDetails(shopId: string) {
+    const shop = await this.prisma.shop.findUnique({
+      where: { id: shopId },
+      select: {
+        shopName: true,
+        address: true,
+        taxId: true,
+        companyId: true,
+        company: { select: { companyName: true, address: true } },
+        gstRegistration: { select: { gstin: true, legalName: true, tradeName: true, address: true, location: true, pincode: true } },
+      },
+    });
+    if (!shop) return null;
+    const registration =
+      shop.gstRegistration ??
+      (shop.companyId
+        ? await this.prisma.gstRegistration.findFirst({
+            where: { companyId: shop.companyId, isActive: true },
+            orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+            select: { gstin: true, legalName: true, tradeName: true, address: true, location: true, pincode: true },
+          })
+        : null);
+    const gstin = (registration?.gstin ?? shop.taxId ?? '').trim().toUpperCase() || null;
+    const pan = gstin && /^\d{2}[A-Z]{5}\d{4}[A-Z]/.test(gstin) ? gstin.slice(2, 12) : null;
+    const address = [registration?.address, registration?.location, registration?.pincode].filter((part) => part?.trim()).join(', ');
+    return {
+      name: registration?.legalName?.trim() || shop.company?.companyName || shop.shopName,
+      tradeName: registration?.tradeName?.trim() || null,
+      shopName: shop.shopName,
+      address: address || shop.address || shop.company?.address || '',
+      gstin,
+      pan,
+    };
   }
 }

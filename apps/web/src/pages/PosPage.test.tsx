@@ -67,8 +67,8 @@ describe('PosPage totals', () => {
 
   it('adds GST to the total, and takes exactly that as payment', async () => {
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: /Cotton shirt/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Cotton shirt/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
     expect(within(totals()).getByText('Before tax').nextSibling).toHaveTextContent('200');
     expect(within(totals()).getByText('GST').nextSibling).toHaveTextContent('36');
     expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('236');
@@ -77,18 +77,43 @@ describe('PosPage totals', () => {
     expect(post.mock.calls[0][1]).toMatchObject({ payments: [{ method: 'CASH', amount: 236 }], lines: [{ productId: 'p-shirt', quantity: 2 }] });
   });
 
-  it('sells a line in another unit of its product: a box of 12 shirts at 12 times the price (B3.1c-3)', async () => {
-    unitState.units = { productId: 'p-shirt', stockUnit: 'PCS', units: [{ uomId: 'box', factor: '12', isPurchaseDefault: false, isSalesDefault: false, uom: { id: 'box', code: 'BOX', name: 'Boxes', wholeNumber: true, isActive: true } }] };
+  it('works out the change to give back, refuses a short amount, and charges only the total', async () => {
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: /Cotton shirt/ }));
-    fireEvent.change(screen.getByLabelText('Unit for Cotton shirt'), { target: { value: 'BOX' } });
-    // 100 × 12 = 1,200 before tax, 18% GST on top.
-    expect(within(totals()).getByText('Before tax').nextSibling).toHaveTextContent('1,200');
-    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('1,416');
+    fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
+    fireEvent.change(screen.getByLabelText('Amount received'), { target: { value: '200' } });
+    expect(screen.getByTestId('pos-change')).toHaveTextContent('Short by ₹36');
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Amount received'), { target: { value: '300' } });
+    expect(screen.getByTestId('pos-change')).toHaveTextContent('Change to give back₹64');
     fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
-    expect(post.mock.calls[0][1]).toMatchObject({ payments: [{ method: 'CASH', amount: 1416 }], lines: [{ productId: 'p-shirt', quantity: 1, uom: 'BOX' }] });
-    unitState.units = undefined;
+    expect(post.mock.calls[0][1]).toMatchObject({ payments: [{ method: 'CASH', amount: 236 }] });
+  });
+
+  it('removes the ticked items from the cart, or one item with its delete button', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Loose rice/ }));
+    expect(screen.getByRole('button', { name: 'Remove selected' })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Select Cotton shirt'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove selected (1)' }));
+    expect(screen.queryByLabelText('Quantity for Cotton shirt')).not.toBeInTheDocument();
+    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('60');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Loose rice' }));
+    expect(screen.getByText('Your cart is empty.')).toBeInTheDocument();
+  });
+
+  it('sells in the stock unit: the cart has a quantity beside each name and no unit field', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
+    expect(screen.queryByLabelText('Unit for Cotton shirt')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Quantity for Cotton shirt'), { target: { value: '3' } });
+    expect(within(totals()).getByText('Before tax').nextSibling).toHaveTextContent('300');
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1].lines[0]).toEqual({ productId: 'p-shirt', quantity: 3, discountAmount: 0 });
   });
 
   it("lists templates without their variants, and sells the sizes picked from a template's grid (B3.2b)", async () => {

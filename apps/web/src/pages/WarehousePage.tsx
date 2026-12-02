@@ -499,8 +499,6 @@ export function WarehousePage() {
                 title="Low Stock Items"
                 value={counts.lowStock}
                 hint="Items at or below their minimum in a store. Click to list them."
-                value={dashboard?.lowStockCount ?? 0}
-                hint="below minimum in a store — need reorder"
                 accent="amber"
                 icon={TrendingDown}
                 onClick={() => navigate('/products?filter=low-stock')}
