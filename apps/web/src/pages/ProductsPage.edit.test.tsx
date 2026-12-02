@@ -337,10 +337,11 @@ describe('ProductsPage edit product', () => {
     expect(screen.queryByRole('button', { name: 'GST by category' })).toBeNull();
   });
 
-  it('blocks the save with a visible message when a new plant has stock but no batch/expiry', async () => {
+  it('blocks the save with a visible message when a product with required expiry dates gets a new plant with stock but no batch/expiry', async () => {
     listedProducts = [
       normalizeProduct({
         ...legacyProduct(),
+        expiryTracking: 'MANDATORY',
         // A plant row without an id behaves as one added in this form.
         plants: [{ ...legacyProduct().plants[0], id: undefined }],
       }),
@@ -349,8 +350,8 @@ describe('ProductsPage edit product', () => {
 
     fireEvent.click(within(sheet).getByRole('button', { name: 'Update Product' }));
 
-    expect(await within(sheet).findByText('Batch is required when opening stock > 0')).toBeInTheDocument();
-    expect(within(sheet).getByText('Expiry is required when opening stock > 0')).toBeInTheDocument();
+    expect(await within(sheet).findByText('Batch is required: this product’s expiry dates are required')).toBeInTheDocument();
+    expect(within(sheet).getByText('Expiry is required: this product’s expiry dates are required')).toBeInTheDocument();
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Some fields need attention'));
     expect(updateMutateAsync).not.toHaveBeenCalled();
   });

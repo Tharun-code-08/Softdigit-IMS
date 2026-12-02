@@ -26,8 +26,9 @@ describe('product form', () => {
     expect(productBody({ ...form, hsnCode: '123' }, 's1').problem).toMatch(/HSN/);
     expect(productBody({ ...form, gstRate: '7' }, 's1').problem).toMatch(/GST/);
     expect(productBody(form, '').problem).toMatch(/shop/);
-    expect(productBody({ ...form, expiryDate: '' }, 's1').problem).toMatch(/expiry date/);
-    expect(productBody({ ...form, batchNumber: ' ' }, 's1').problem).toMatch(/batch number/);
+    expect(productBody({ ...form, expiryDate: '31/12/2030' }, 's1').problem).toMatch(/expiry date as YYYY-MM-DD/);
+    // Batch and expiry are optional: goods that never expire leave them empty, and nothing empty is sent.
+    expect(productBody({ ...form, expiryDate: '', batchNumber: ' ' }, 's1')).toMatchObject({ problem: null, body: { plants: [{ shopId: 's1', openingStock: 50, minStockLevel: 10 }] } });
     // No opening stock: no batch or expiry needed or sent.
     expect(productBody({ ...form, openingStock: '0', expiryDate: '' }, 's1').body?.plants[0]).toEqual({ shopId: 's1', openingStock: 0, minStockLevel: 10 });
   });

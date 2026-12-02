@@ -68,6 +68,8 @@ export type Product = {
   isSerialised?: boolean;
   /** B3.7a: warranty a sold unit carries, in months. */
   warrantyMonths?: number | null;
+  /** Whether stock carries expiry dates; opening stock of a MANDATORY product needs batch and expiry. */
+  expiryTracking?: 'NONE' | 'OPTIONAL' | 'MANDATORY';
   imageUrl?: string | null;
   thumbnailUrl?: string | null;
   isActive: boolean;
@@ -134,6 +136,7 @@ export type CreateProductPayload = {
   mrp?: number | null;
   isSerialised?: boolean;
   warrantyMonths?: number | null;
+  expiryTracking?: 'NONE' | 'OPTIONAL' | 'MANDATORY';
   isActive?: boolean;
   plants: Array<{
     /** Existing assignment being edited (update only). */
@@ -261,6 +264,7 @@ export function normalizeProduct(payload: unknown): Product {
     sellingPrice: normalizeNumber(product.sellingPrice),
     mrp: product.mrp == null ? null : normalizeNumber(product.mrp),
     isSerialised: product.isSerialised === true,
+    expiryTracking: product.expiryTracking === 'NONE' || product.expiryTracking === 'MANDATORY' ? product.expiryTracking : 'OPTIONAL',
     warrantyMonths: product.warrantyMonths == null ? null : normalizeNumber(product.warrantyMonths),
     isActive: product.isActive !== false,
     plants,

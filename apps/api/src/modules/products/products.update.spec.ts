@@ -250,17 +250,21 @@ describe('ProductsService.update (edit product)', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('requires batch and expiry for a plant added during the edit', async () => {
-    const { service } = makeHarness();
+  it('requires batch and expiry for a plant added during the edit only when expiry dates are mandatory', async () => {
+    const { service, valuation } = makeHarness();
     const added = { shopId: OTHER_SHOP, openingStock: 4, minStockLevel: 0 };
 
     await expect(
       service.update(
         makeUser(),
         'prod-1',
-        unchangedEditPayload({ plants: [...unchangedEditPayload().plants, added] }) as never,
+        unchangedEditPayload({ expiryTracking: 'MANDATORY', plants: [...unchangedEditPayload().plants, added] }) as never,
       ),
-    ).rejects.toThrow('Batch number and expiry date are required');
+    ).rejects.toThrow('give the batch number and expiry date');
+
+    // A product whose expiry dates are optional (the default) posts the opening stock without them.
+    await service.update(makeUser(), 'prod-1', unchangedEditPayload({ plants: [...unchangedEditPayload().plants, added] }) as never);
+    expect(valuation.postInflow).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ qty: 4, remarks: 'Opening stock' }));
   });
 
   it.each([
@@ -317,7 +321,7 @@ describe('ProductsService.update (edit product)', () => {
 });
 
 describe('ProductsService.create opening batch', () => {
-  it('requires batch and expiry for opening stock even when a plant row carries an id', async () => {
+  it('requires batch and expiry for opening stock of a product whose expiry dates are mandatory, even when a plant row carries an id', async () => {
     const { service, tx } = makeHarness();
 
     await expect(
@@ -328,9 +332,10 @@ describe('ProductsService.create opening batch', () => {
         category: 'Pump',
         purchasePrice: 1,
         sellingPrice: 2,
+        expiryTracking: 'MANDATORY',
         plants: [{ id: 'plant-x', shopId: SHOP, openingStock: 3, minStockLevel: 0 }],
       } as never),
-    ).rejects.toThrow('Batch number and expiry date are required');
+    ).rejects.toThrow('give the batch number and expiry date');
     expect(tx.product.create).not.toHaveBeenCalled();
   });
 });
