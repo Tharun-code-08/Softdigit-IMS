@@ -145,6 +145,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
                 getValue={(invoice) => invoice.id}
                 getLabel={(invoice) => formatInvoiceOption(invoice)}
                 placeholder="Select invoice"
+                search={{ label: 'Search invoices', placeholder: 'Search by invoice no. or customer...', empty: 'No invoices found' }}
               />
             </div>
             <div className="space-y-2"><Label htmlFor="payment-amount">Amount</Label><Input id="payment-amount" type="number" inputMode="decimal" min="0.01" max={openBalance || undefined} value={form.amount} onChange={(e) => updateForm({ amount: e.target.value })} /></div>

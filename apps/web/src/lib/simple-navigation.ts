@@ -1,11 +1,10 @@
 import type { MeConfig } from '@/api/me-config';
 import type { LucideIcon } from '@/components/ui/icons';
-import { CalendarClock, ClipboardList, CornerDownLeft, MoreHorizontal, ScanBarcode, UserCog } from '@/components/ui/icons';
+import { CalendarClock, ClipboardList, CornerDownLeft, MoreHorizontal, ScanBarcode } from '@/components/ui/icons';
 import { menuIcons } from '@/config/iconMap';
 import { APP_MANIFEST } from '@/lib/apps/manifest';
 import { linkState } from '@/lib/apps/resolve';
 import type { AppLink } from '@/lib/apps/types';
-import { isOrgAdminUser } from '@/lib/roles';
 import type { AuthUser } from '@/store/authStore';
 
 /**
@@ -118,19 +117,12 @@ export const NAV_GROUPS: NavGroupDef[] = [
   {
     id: 'people',
     title: 'People',
-    description: 'The customers you sell to, the suppliers you buy from, and your team.',
+    // Users and roles are managed in Settings, not here.
+    description: 'The customers you sell to and the suppliers you buy from.',
     entries: [
       { id: 'customers', linkId: 'customers', label: 'Customers', icon: menuIcons.customers },
       { id: 'crm', linkId: 'crm', label: 'Customer groups', icon: menuIcons.customerGroups },
       { id: 'suppliers', linkId: 'suppliers', label: 'Suppliers', icon: menuIcons.suppliers },
-      {
-        id: 'users-roles',
-        label: 'Users and roles',
-        path: '/settings?tab=users',
-        hint: 'Invite people, give them roles and choose the stores they can use',
-        icon: UserCog,
-        access: (user) => (isOrgAdminUser(user) ? 'show' : 'hide'),
-      },
     ],
   },
 ];

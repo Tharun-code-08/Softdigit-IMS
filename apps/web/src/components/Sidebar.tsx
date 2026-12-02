@@ -13,6 +13,8 @@ import { trackNavOpen } from '@/lib/nav-analytics';
 import { useMeConfig } from '@/hooks/use-me-config';
 import { activeSidebarItem, sidebarItems } from '@/lib/simple-navigation';
 import { useWalkthroughStore } from '@/lib/walkthrough';
+import { useSidebarApp } from '@/lib/apps/sidebar-app';
+import { AppSidebarNav } from '@/components/navigation/AppSidebarNav';
 
 /** Entries left out of the mini sidebar. */
 const MINI_HIDDEN = new Set(['people', 'reports', 'more']);
@@ -50,6 +52,9 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
   const tourOpen = useWalkthroughStore(s => s.open);
   const items = sidebarItems(user, meConfig).filter(item => !mini || tourOpen || !MINI_HIDDEN.has(item.id));
   const activeItem = activeSidebarItem(location.pathname, location.search);
+  // Accounting, Compliance and Admin pages show their own app's sidebar instead of the Inventory one.
+  const sidebarApp = useSidebarApp();
+  const otherApp = sidebarApp && sidebarApp.id !== 'inventory' ? sidebarApp : null;
   const initials = (user?.name ?? 'User').split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase();
 
   useEffect(() => {
@@ -116,7 +121,7 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
         </button>
         {!mini && <><BrandLogo size={28} iconOnly /><span className="truncate text-sm font-semibold">SoftdigitIMS</span></>}
       </div>
-      <nav className="simple-main-nav" aria-label="Main navigation">
+      {otherApp ? <AppSidebarNav app={otherApp} mini={mini} onLinkClick={linkClick} /> : <nav className="simple-main-nav" aria-label="Main navigation">
         {items.map(item => {
           const active = item.id === activeItem;
           const Icon = item.icon;
@@ -128,7 +133,7 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
             {mini ? <span className="simple-mini-label">{item.label}</span> : <span><strong>{item.label}</strong></span>}
           </Link>;
         })}
-      </nav>
+      </nav>}
       <div className="simple-sidebar-footer">
         <Link to="/help" className={cn('simple-footer-link', onHelp && 'active', mini && 'mini')} onClick={linkClick('/help')} title={mini ? 'Help' : undefined} aria-current={onHelp ? 'page' : undefined}><HelpCircle size={18} aria-hidden="true" /><span className={mini ? 'simple-mini-label' : undefined}>Help</span></Link>
         <Link to="/settings" className={cn('simple-footer-link', onSettings && 'active', mini && 'mini')} onClick={linkClick('/settings')} title={mini ? 'Settings' : undefined} aria-current={onSettings ? 'page' : undefined}><Settings size={18} aria-hidden="true" /><span className={mini ? 'simple-mini-label' : undefined}>Settings</span></Link>

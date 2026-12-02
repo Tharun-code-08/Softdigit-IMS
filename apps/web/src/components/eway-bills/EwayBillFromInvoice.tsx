@@ -26,6 +26,12 @@ export function EwayBillFromInvoice({ onCreated }: { onCreated: (bill: EwayBill)
   const [distanceKm, setDistanceKm] = useState('');
   const [port, setPort] = useState({ address: '', place: '', pincode: '', stateCode: '' });
   const issued = invoices.filter((i) => i.status !== 'DRAFT' && i.status !== 'VOID');
+  // A search box above the list narrows it by invoice number or customer; the chosen invoice stays in it (last).
+  const [invoiceSearch, setInvoiceSearch] = useState('');
+  const q = invoiceSearch.trim().toLowerCase();
+  const matching = q ? issued.filter((i) => i.invoiceNumber?.toLowerCase().includes(q) || i.customer?.customerName?.toLowerCase().includes(q)) : issued;
+  const chosen = issued.find((i) => i.id === invoiceId);
+  const shown = chosen && !matching.includes(chosen) ? [...matching, chosen] : matching;
   const exported = isExport(issued.find((i) => i.id === invoiceId)?.invoiceType);
   const portMissing = exported && (!port.place.trim() || !/^[1-9]\d{5}$/.test(port.pincode) || !port.stateCode);
 
@@ -56,14 +62,29 @@ export function EwayBillFromInvoice({ onCreated }: { onCreated: (bill: EwayBill)
       <CardContent className="flex flex-wrap items-end gap-3">
         <label className="min-w-64 flex-1 space-y-2 text-sm">
           <span className={caption}>Invoice</span>
+          {issued.length > 0 ? (
+            <Input
+              aria-label="Search invoices"
+              type="search"
+              className="h-8 text-xs"
+              placeholder="Search by invoice no. or customer..."
+              value={invoiceSearch}
+              onChange={(e) => setInvoiceSearch(e.target.value)}
+            />
+          ) : null}
           <select aria-label="Invoice for the e-way bill" className={selectClass} value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} disabled={isLoading}>
             <option value="">{isLoading ? 'Loading…' : 'Choose…'}</option>
-            {issued.map((i) => (
+            {shown.map((i) => (
               <option key={i.id} value={i.id}>
                 {i.invoiceNumber}
                 {i.customer ? ` · ${i.customer.customerName}` : ''}
               </option>
             ))}
+            {issued.length > 0 && shown.length === 0 ? (
+              <option value="__no-match" disabled>
+                No invoices found
+              </option>
+            ) : null}
           </select>
         </label>
         <label className="space-y-2 text-sm">

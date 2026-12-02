@@ -15,7 +15,6 @@ import { PageHeader } from '@/components/shared/page-header';
 import { FreeOffers } from '@/components/pricing/SuggestedPrice';
 import { useSuggestedPrices } from '@/hooks/use-suggested-prices';
 import { freeOffers, lineRate, suggestionRequest } from '@/lib/line-suggestions';
-import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
 import { computeOrderGstTotals, computeSalesLineGst, productGstRateToLinePercents } from '@/lib/sales-order-gst';
 import { paymentMethodLabel } from '@/components/payments/PaymentMethodField';
 import { STANDARD_POS_METHODS, usePosProfiles } from '@/hooks/use-pos-profiles';
@@ -27,6 +26,7 @@ import { VariantGridDialog, type VariantPick } from '@/components/products/Varia
 import { SerialPicker } from '@/components/serials/SerialPicker';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
+import { Trash2 } from '@/components/ui/icons';
 
 /** `isFree`: units a pricing rule gives (B2.1c-2), sold at no charge. */
 /** `uom`/`uomFactor` (B3.1c-3): the unit the line is sold in (a box of 12), when not the product's stock unit. */
@@ -45,6 +45,8 @@ export function PosPage() {
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [tendered, setTendered] = useState('');
   const [busy, setBusy] = useState(false);
+  // Cart lines ticked for removal, by line key.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   // B3.2b: a template stands for its variants (its grid picks them); a search finds variants too.
   const products = useProducts({ search: search || undefined, shopId: user?.shopId ?? undefined, isActive: true, limit: 30, hideVariants: !search });
   const [gridFor, setGridFor] = useState<Product | null>(null);
@@ -127,6 +129,10 @@ export function PosPage() {
   });
   const totals = computeOrderGstTotals(lineTax);
   const total = totals.grandTotal;
+  // Cash handed over: blank means exactly the total. More than the total is given back as change.
+  const received = tendered.trim() === '' ? total : Number(tendered);
+  const changeDue = Number.isFinite(received) ? Math.round((received - total) * 100) / 100 : 0;
+  const shortBy = changeDue < -0.005 ? -changeDue : 0;
 
   function add(product: Product, quantity = 1) {
     setCart((items) => {
@@ -143,6 +149,23 @@ export function PosPage() {
       add({ ...template, id: variant.id, productCode: variant.productCode, description: variant.description, sellingPrice: Number(variant.sellingPrice), isTemplate: undefined, templateId: template.id }, quantity);
     }
   }
+
+  const lineKey = (line: CartLine) => `${line.product.id}${line.isFree ? ':free' : ''}`;
+  function toggleSelected(line: CartLine) {
+    setSelected((current) => {
+      const next = new Set(current);
+      const key = lineKey(line);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+  function removeLines(keys: Set<string>) {
+    setCart((items) => items.filter((item) => !keys.has(lineKey(item))));
+    setSelected(new Set());
+  }
+  const selectedCount = cart.filter((line) => selected.has(lineKey(line))).length;
+  const allSelected = cart.length > 0 && selectedCount === cart.length;
 
   function update(target: CartLine, quantity: number) {
     if (quantity <= 0) setCart((items) => items.filter((item) => item !== target));
@@ -161,8 +184,10 @@ export function PosPage() {
 
   async function complete() {
     if (!cart.length) return toast.error('Add at least one product');
-    const paid = Number(tendered || total);
-    if (!Number.isFinite(paid) || Math.abs(paid - total) > 0.01) return toast.error(`Enter exactly ${money(total)}`);
+    const paid = received;
+    if (!Number.isFinite(paid) || paid < 0) return toast.error('Enter the amount received');
+    if (shortBy > 0) return toast.error(`The amount received is ${money(shortBy)} short of ${money(total)}`);
+    const change = Math.max(0, changeDue);
     setBusy(true);
     try {
       const res = await api.post('/pos/sales', {
@@ -173,16 +198,43 @@ export function PosPage() {
         payments: [{ method: paymentMethod, amount: total }],
         idempotencyKey: crypto.randomUUID(),
       });
-      const invoice = res.data?.data?.invoice ?? res.data?.invoice;
+      const body = res.data?.data ?? res.data;
+      const invoice = body?.invoice;
+      const seller = body?.seller ?? null;
       // Apps plan S14: the toast opens the invoice the sale issued.
       toast.success(`Sale completed${invoice?.invoiceNumber ? ` · ${invoice.invoiceNumber}` : ''}`, invoice?.id ? { action: { label: 'View invoice', onClick: () => navigate(`/invoices/${invoice.id}`) } } : undefined);
-      // B4a: the receipt, as sold (printed in the till's format).
+      // B4a: the receipt, as sold (printed in the till's format), laid out as a tax invoice.
+      const buyer = customerId === 'walk-in' ? null : customers.data.find((c) => c.id === customerId) ?? null;
       setLastReceipt({
         shopName: profile?.shop?.shopName ?? 'Receipt',
         invoiceNumber: invoice?.invoiceNumber ?? '',
         date: new Date().toLocaleString('en-IN'),
-        customerName: customerId === 'walk-in' ? null : (customers.data.find((c) => c.id === customerId)?.customerName ?? null),
-        lines: cart.map((line, index) => ({ description: factorOf(line) !== 1 && line.uom ? `${line.product.description} (${line.uom})` : line.product.description, quantity: line.quantity, rate: priceOf(line, index), amount: lineTax[index].taxable, free: line.isFree })),
+        customerName: buyer?.customerName ?? null,
+        buyer: buyer
+          ? {
+              name: buyer.customerName,
+              address: [buyer.street, buyer.city, buyer.state, buyer.postalCode].filter((part) => part?.trim()).join(', ') || null,
+              phone: buyer.phone ?? null,
+              gstin: buyer.taxId ?? null,
+            }
+          : null,
+        seller,
+        orderNumber: invoice?.salesOrder?.soNumber ?? null,
+        taxType: Number(invoice?.totalIgst ?? 0) > 0 ? 'IGST' : 'CGST+SGST',
+        lines: cart.map((line, index) => ({
+          description: factorOf(line) !== 1 && line.uom ? `${line.product.description} (${line.uom})` : line.product.description,
+          hsn: line.product.hsnCode ?? null,
+          quantity: line.quantity,
+          rate: priceOf(line, index),
+          discount: line.discountAmount,
+          amount: lineTax[index].taxable,
+          taxRate: Number(line.product.effectiveGstRate ?? line.product.gstRate ?? 0),
+          taxAmount: lineTax[index].taxAmount,
+          total: lineTax[index].lineTotal,
+          free: line.isFree,
+        })),
+        amountReceived: paid,
+        change,
         beforeTax: totals.subtotalBeforeTax,
         tax: totals.totalTax,
         total,
@@ -190,7 +242,8 @@ export function PosPage() {
         footer: profile?.receiptFooter ?? null,
         format: profile?.receiptFormat ?? 'THERMAL_80',
       });
-      setCart([]); setTendered('');
+      if (change > 0) toast.info(`Give back ${money(change)} in change`);
+      setCart([]); setTendered(''); setSelected(new Set());
       if (shift) void openShifts.refetch();
     } catch (error: any) {
       toast.error(error?.response?.data?.message ?? 'Could not complete the sale');
@@ -203,12 +256,12 @@ export function PosPage() {
     <ShiftPanel shopId={shopId || undefined} profile={profile} shift={shift} canEdit={hasPermission(user, 'shop:write')} />
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
       <Card><CardHeader><CardTitle>Products</CardTitle><Input aria-label="Search by product or barcode" placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{products.data?.items?.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => (product.isTemplate ? setGridFor(product) : add(product))}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{product.productCode}</span> · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold tabular-nums">{money(product.sellingPrice)}{product.isTemplate ? <span className="ml-2 text-xs font-normal text-primary">Pick a variant</span> : null}</p>{product.reservedStock ? <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="pos-reserved">{product.availableStock ?? 0} free · {product.reservedStock} reserved for orders</p> : null}</button>)}</div>{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !products.data?.items?.length && <p className="py-8 text-center text-sm text-muted-foreground">No products found.</p>}</CardContent></Card>
-      <Card><CardHeader><CardTitle>Cart</CardTitle></CardHeader><CardContent className="space-y-4">{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Your cart is empty.</p> : <div className="space-y-3">{cart.map((line, index) => <div key={`${line.product.id}${line.isFree ? ':free' : ''}`} className="flex flex-wrap items-center justify-between gap-3 border-b pb-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{line.product.description}</p><p className="text-xs text-muted-foreground">{line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} ×{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p></div>{line.isFree ? null : <div className="w-20 shrink-0"><LineUnitSelect productId={line.product.id} uom={line.uom ?? line.product.uom ?? ''} quantity={line.quantity} rate={priceOf(line, index)} label={`Unit for ${line.product.description}`} defaultFor="sales" onChange={(uom, _rate, factor) => setCart((items) => items.map((item) => (item === line ? { ...item, uom, uomFactor: factor } : item)))} /></div>}<Input aria-label={`Quantity for ${line.product.description}${line.isFree ? ' (free)' : ''}`} className="w-20 shrink-0 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="w-24 shrink-0 whitespace-nowrap text-right font-medium tabular-nums">{money(lineTax[index].taxable)}</p>{serialsOn && line.product.isSerialised ? <SerialPicker className="basis-full" productId={line.product.id} shopId={shopId} quantity={line.quantity} value={line.serialNumbers ?? []} onChange={(serialNumbers) => setCart((items) => items.map((item) => (item === line ? { ...item, serialNumbers } : item)))} label={`Serials of ${line.product.description}`} /> : null}</div>)}</div>}
+      <Card><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0"><CardTitle>Cart</CardTitle>{cart.length ? <div className="flex items-center gap-3"><label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"><input type="checkbox" className="h-4 w-4 accent-primary" aria-label="Select all items" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(cart.map(lineKey)))} />Select all</label><Button type="button" variant="outline" size="sm" className="text-destructive" disabled={!selectedCount} onClick={() => removeLines(new Set(cart.filter((line) => selected.has(lineKey(line))).map(lineKey)))}><Trash2 className="mr-1 h-3.5 w-3.5" />Remove selected{selectedCount ? ` (${selectedCount})` : ''}</Button></div> : null}</CardHeader><CardContent className="space-y-4">{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Your cart is empty.</p> : <div className="space-y-3">{cart.map((line, index) => <div key={`${line.product.id}${line.isFree ? ':free' : ''}`} className="space-y-2 border-b pb-3"><div className="flex items-start gap-2"><input type="checkbox" className="mt-2.5 h-4 w-4 shrink-0 accent-primary" aria-label={`Select ${line.product.description}${line.isFree ? ' (free)' : ''}`} checked={selected.has(lineKey(line))} onChange={() => toggleSelected(line)} /><div className="min-w-0 flex-1 pt-1"><p className="break-words font-medium leading-snug" title={line.product.description}>{line.product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{line.product.productCode}</span> · {line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} each{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p></div><div className="flex w-20 shrink-0 flex-col items-end gap-1"><Input aria-label={`Quantity for ${line.product.description}${line.isFree ? ' (free)' : ''}`} className="h-9 w-20 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="whitespace-nowrap text-right text-sm font-medium tabular-nums">{money(lineTax[index].taxable)}</p></div><Button type="button" variant="ghost" size="icon" className="h-9 w-8 shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${line.product.description}${line.isFree ? ' (free)' : ''}`} onClick={() => removeLines(new Set([lineKey(line)]))}><Trash2 className="h-4 w-4" /></Button></div>{serialsOn && line.product.isSerialised ? <SerialPicker className="pl-6" productId={line.product.id} shopId={shopId} quantity={line.quantity} value={line.serialNumbers ?? []} onChange={(serialNumbers) => setCart((items) => items.map((item) => (item === line ? { ...item, serialNumbers } : item)))} label={`Serials of ${line.product.description}`} /> : null}</div>)}</div>}
         <FreeOffers offers={offers} products={cart.map((line) => line.product)} onAdd={(offer) => addFree(offer.productId, offer.quantity)} />
         <div className="space-y-1 border-t pt-4" data-testid="pos-totals"><div className="flex justify-between text-sm text-muted-foreground"><span>Before tax</span><span className="tabular-nums">{money(totals.subtotalBeforeTax)}</span></div><div className="flex justify-between text-sm text-muted-foreground"><span>GST{totals.totalCess ? ' and cess' : ''}</span><span className="tabular-nums">{money(totals.totalTax)}</span></div><div className="flex justify-between text-lg font-semibold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div></div>
         <div className="space-y-2"><Label htmlFor="pos-customer">Customer</Label><Select value={customerId} onValueChange={setCustomerId}><SelectTrigger id="pos-customer"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="walk-in">Walk-in customer</SelectItem>{customers.data.map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.customerName}</SelectItem>)}</SelectContent></Select></div>
         <div className="space-y-2"><Label htmlFor="pos-payment-method">Payment method</Label><Select value={paymentMethod} onValueChange={setPaymentMethod}><SelectTrigger id="pos-payment-method"><SelectValue /></SelectTrigger><SelectContent>{methods.map((m) => <SelectItem key={m} value={m}>{paymentMethodLabel(m)}</SelectItem>)}</SelectContent></Select></div>
-        <div className="space-y-2"><Label htmlFor="pos-tendered">Amount received</Label><Input id="pos-tendered" type="number" inputMode="decimal" min="0" step="0.01" value={tendered} placeholder={total.toFixed(2)} onChange={(event) => setTendered(event.target.value)} /></div>
+        <div className="space-y-2"><Label htmlFor="pos-tendered">Amount received</Label><Input id="pos-tendered" type="number" inputMode="decimal" min="0" step="0.01" value={tendered} placeholder={total.toFixed(2)} onChange={(event) => setTendered(event.target.value)} />{cart.length && tendered.trim() !== '' ? (shortBy > 0 ? <p className="text-sm font-medium text-destructive" data-testid="pos-change">Short by {money(shortBy)}</p> : <p className="flex justify-between rounded-md bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" data-testid="pos-change"><span>Change to give back</span><span className="tabular-nums">{money(Math.max(0, changeDue))}</span></p>) : null}</div>
         <Button className="w-full" disabled={busy || !cart.length || needsShift} onClick={() => void complete()}>{busy ? 'Completing sale…' : 'Complete sale'}</Button>
         {needsShift ? <p className="text-center text-xs text-muted-foreground">Open a shift on this till to sell.</p> : null}
         {lastReceipt && !cart.length ? <Button variant="outline" className="w-full" onClick={() => { if (!printReceipt(lastReceipt)) toast.error('Allow pop-ups to print the receipt'); }}>Print receipt {lastReceipt.invoiceNumber}</Button> : null}
