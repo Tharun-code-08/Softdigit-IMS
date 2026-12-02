@@ -9,5 +9,7 @@ import { GoodsIssuesService } from './goods-issues.service';
   imports: [StockModule, NotificationsModule, SerialsModule],
   controllers: [GoodsIssuesController],
   providers: [GoodsIssuesService],
+  // The assistant's create_goods_issue tool posts issues through the same service.
+  exports: [GoodsIssuesService],
 })
 export class GoodsIssuesModule {}
