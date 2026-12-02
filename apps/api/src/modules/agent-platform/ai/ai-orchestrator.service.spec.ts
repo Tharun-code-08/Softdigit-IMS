@@ -208,3 +208,47 @@ describe('AiOrchestratorService.respond', () => {
     );
   });
 });
+
+describe('AiOrchestratorService.respondInApp drafting (AI-1)', () => {
+  function withWriteTool() {
+    const h = buildHarness();
+    const draftHandler = jest.fn().mockResolvedValue({ summary: 'PO draft' });
+    const registry = (h.service as unknown as { registry: ToolRegistry }).registry;
+    registry.register({
+      name: 'create_purchase_order',
+      description: 'draft a PO',
+      inputSchema: { type: 'object', properties: {} },
+      requiredPermission: 'product:read',
+      featureFlag: 'purchase',
+      confirmationRequired: true,
+      auditRequired: true,
+      handler: draftHandler,
+    });
+    return { ...h, draftHandler };
+  }
+  const offeredNames = (provider: ReturnType<typeof buildHarness>['provider']) =>
+    (provider.runConversation.mock.calls[0][0].tools as { name: string }[]).map((t) => t.name).sort();
+
+  it('offers read tools only without a conversation, and drafting tools with the user’s in-app conversation', async () => {
+    const reads = withWriteTool();
+    await reads.service.respondInApp(requestUser, [], 'low stock?');
+    expect(offeredNames(reads.provider)).toEqual(['check_stock']);
+
+    const drafting = withWriteTool();
+    await drafting.service.respondInApp(requestUser, [], 'make a PO', 'conv-app-1');
+    expect(offeredNames(drafting.provider)).toEqual(['check_stock', 'create_purchase_order']);
+    const system = drafting.provider.runConversation.mock.calls[0][0].system as string;
+    expect(system).toContain('*Drafts*: You can DRAFT');
+    expect(system).not.toContain('In this panel you cannot create');
+  });
+
+  it('runs a drafting tool with the conversation in its context, so the draft belongs to that conversation', async () => {
+    const h = withWriteTool();
+    h.provider.runConversation.mockImplementationOnce(async (req: AiConversationRequest) => {
+      await req.executeTool({ id: 't1', name: 'create_purchase_order', input: {} });
+      return { text: 'Your draft is ready below.', usage: { inputTokens: 1, outputTokens: 1 }, toolCallCount: 1, toolErrorCount: 0, toolRounds: 1, stopReason: 'end_turn' };
+    });
+    await h.service.respondInApp(requestUser, [], 'make a PO', 'conv-app-1');
+    expect(h.draftHandler).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-app-1', companyId: 'c1', user: requestUser }), {});
+  });
+});

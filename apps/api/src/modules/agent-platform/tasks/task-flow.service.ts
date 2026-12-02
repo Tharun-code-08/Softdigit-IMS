@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { UserChannelLink } from '@prisma/client';
+import type { RequestUser } from '@/common/types/request-user';
 import { LinkService } from '../link/link.service';
 import { ToolRegistry } from '../ai/tools/tool-registry';
 import { decisionTaskNumber, parseDecision } from './approval';
@@ -71,24 +72,31 @@ export class TaskFlowService {
   private async approve(link: UserChannelLink, task: AgentTaskWithSteps): Promise<string> {
     const user = await this.links.buildRequestUser(link);
     if (!user) return TASK_REPLIES.accountInactive;
+    return (await this.approveAs(user, task)).reply;
+  }
 
+  /**
+   * Approve as this user (WhatsApp: the linked user; the app panel: the signed-in user), with the same guards:
+   * permission re-checked now, the task moved to RUNNING exactly once, executed, then completed or failed.
+   */
+  async approveAs(user: RequestUser, task: AgentTaskWithSteps): Promise<{ ok: boolean; reply: string; result?: unknown }> {
     // Permissions may have changed between draft and decision.
     const tool = this.registry.get(task.type);
     const permission = tool?.requiredPermission;
     if (permission && !user.permissions.includes(permission)) {
       await this.tasks.cancel(task.id, `Permission ${permission} missing at approval`);
-      return TASK_REPLIES.permissionLost(task.taskNumber, permission);
+      return { ok: false, reply: TASK_REPLIES.permissionLost(task.taskNumber, permission) };
     }
 
     const transitioned = await this.tasks.approveTransition(task.id, user.id);
-    if (!transitioned) return TASK_REPLIES.alreadyDecided(task.taskNumber);
+    if (!transitioned) return { ok: false, reply: TASK_REPLIES.alreadyDecided(task.taskNumber) };
 
     const outcome = await this.executor.execute(user, task);
     if (!outcome.ok) {
       await this.tasks.fail(task.id, outcome.error);
-      return TASK_REPLIES.failed(task.taskNumber, outcome.error);
+      return { ok: false, reply: TASK_REPLIES.failed(task.taskNumber, outcome.error) };
     }
     await this.tasks.complete(task.id, outcome.result);
-    return outcome.reply;
+    return { ok: true, reply: outcome.reply, result: outcome.result };
   }
 }

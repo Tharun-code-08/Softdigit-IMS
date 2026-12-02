@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { assistantApi, type AssistantTurn } from '@/api/assistant';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { assistantApi, type AssistantDraft, type AssistantTurn } from '@/api/assistant';
 import { Button } from '@/components/ui/button';
-import { Loader2, RefreshCw, Send, Sparkles, X } from '@/components/ui/icons';
+import { Check, Loader2, RefreshCw, Send, Sparkles, X } from '@/components/ui/icons';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAssistantStore } from '@/lib/assistant-store';
 import { cn } from '@/lib/cn';
@@ -20,6 +20,9 @@ function inline(text: string): ReactNode[] {
     part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <Fragment key={i}>{part}</Fragment>,
   );
 }
+
+/** Draft summaries are written for WhatsApp (*bold*); the panel's formatting uses **bold**. */
+export const fromWhatsApp = (text: string) => text.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,:;!?]|$)/g, '$1**$2**');
 
 /** The reply's light formatting: paragraphs, "- " bullet lists and **bold**. */
 export function FormattedReply({ text }: { text: string }) {
@@ -43,10 +46,30 @@ export function FormattedReply({ text }: { text: string }) {
   return <div className="space-y-1.5">{blocks}</div>;
 }
 
+/** A draft the assistant made, with Approve and Cancel: nothing changes until Approve is pressed. */
+function DraftCard({ draft, busy, onApprove, onCancel }: { draft: AssistantDraft; busy: 'approve' | 'cancel' | null; onApprove: () => void; onCancel: () => void }) {
+  return (
+    <div className="rounded-2xl border border-primary/30 bg-primary/5 px-3 py-3" data-testid="ai-assistant-draft">
+      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-primary">Draft #{draft.taskNumber} · waiting for you</p>
+      <FormattedReply text={fromWhatsApp(draft.summary)} />
+      <div className="mt-3 flex gap-2">
+        <Button type="button" size="sm" onClick={onApprove} disabled={busy !== null}>
+          {busy === 'approve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Check className="h-3.5 w-3.5" aria-hidden="true" />}Approve
+        </Button>
+        <Button type="button" size="sm" variant="outline" onClick={onCancel} disabled={busy !== null}>
+          {busy === 'cancel' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}Cancel
+        </Button>
+      </div>
+      <p className="mt-2 text-[11px] text-muted-foreground">Nothing is created until you approve. Ask in the chat to change it.</p>
+    </div>
+  );
+}
+
 /**
  * The AI assistant: a button in the bottom-right corner that opens a chat panel.
  * Questions go to the API as the signed-in user, so answers only use data that user
- * may see; the assistant reads data and never changes it.
+ * may see. It can draft changes (AI-1), shown as a card: nothing changes until the
+ * user presses Approve, and the server re-checks their permission then.
  */
 export function AiAssistant() {
   const { open, setOpen, turns, add, clear } = useAssistantStore();
@@ -60,6 +83,18 @@ export function AiAssistant() {
   const ask = useMutation({
     mutationFn: ({ question, history }: { question: string; history: AssistantTurn[] }) => assistantApi.ask(question, history),
   });
+  const queryClient = useQueryClient();
+  const pending = useQuery({ queryKey: ['assistant', 'draft'], queryFn: assistantApi.draft, enabled: open && !unavailable, retry: false });
+  const decide = useMutation({
+    mutationFn: ({ id, how }: { id: string; how: 'approve' | 'cancel' }) => (how === 'approve' ? assistantApi.approve(id) : assistantApi.cancel(id)),
+    onSuccess: (decision) => {
+      // The outcome joins the chat (unsigned: shown, never sent back as history); the card goes.
+      add({ role: 'assistant', text: fromWhatsApp(decision.reply) });
+      queryClient.setQueryData(['assistant', 'draft'], null);
+    },
+    onError: (err) => setFailed({ message: getApiErrorMessage(err, 'That did not go through. Try again.'), question: '' }),
+  });
+  const draftCard = pending.data && pending.data.status === 'WAITING_APPROVAL' ? pending.data : null;
 
   useEffect(() => {
     listRef.current?.scrollTo?.({ top: listRef.current.scrollHeight });
@@ -79,6 +114,7 @@ export function AiAssistant() {
     try {
       const result = await ask.mutateAsync({ question: text, history });
       add({ role: 'assistant', text: result.reply, ...(result.sig ? { sig: result.sig } : {}) });
+      if (result.draft !== undefined) queryClient.setQueryData(['assistant', 'draft'], result.draft);
     } catch (err) {
       setFailed({ message: getApiErrorMessage(err, 'The assistant could not answer. Check your connection and try again.'), question: text });
     }
@@ -86,6 +122,7 @@ export function AiAssistant() {
 
   function retry() {
     if (!failed) return;
+    if (!failed.question) return setFailed(null);
     // Drop the unanswered question; send() adds it again.
     const turnsNow = useAssistantStore.getState().turns;
     const lastUser = turnsNow[turnsNow.length - 1];
@@ -145,6 +182,14 @@ export function AiAssistant() {
                 </div>
               </div>
             ))}
+            {draftCard && (
+              <DraftCard
+                draft={draftCard}
+                busy={decide.isPending ? (decide.variables?.how ?? null) : null}
+                onApprove={() => decide.mutate({ id: draftCard.id, how: 'approve' })}
+                onCancel={() => decide.mutate({ id: draftCard.id, how: 'cancel' })}
+              />
+            )}
             {ask.isPending && (
               <div className="flex items-center gap-2 text-muted-foreground" role="status">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Thinking…
@@ -153,7 +198,7 @@ export function AiAssistant() {
             {failed && (
               <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
                 {failed.message}{' '}
-                <button type="button" className="font-medium underline" onClick={retry}>Try again</button>
+                <button type="button" className="font-medium underline" onClick={retry}>{failed.question ? 'Try again' : 'Dismiss'}</button>
               </div>
             )}
           </div>
@@ -185,7 +230,7 @@ export function AiAssistant() {
                 <Send className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
-            <p className="mt-2 text-[11px] text-muted-foreground">AI can make mistakes. It only reads your data and never changes it.</p>
+            <p className="mt-2 text-[11px] text-muted-foreground">AI can make mistakes. It drafts changes for you to check; nothing changes until you press Approve.</p>
           </form>
         </section>
       )}

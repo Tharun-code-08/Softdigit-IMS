@@ -41,6 +41,7 @@ import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.
 import { AiSettingsController } from './settings/ai-settings.controller';
 import { AssistantController } from './assistant/assistant.controller';
 import { AssistantGuardService } from './assistant/assistant-guard';
+import { InAppDraftsService } from './assistant/in-app-drafts.service';
 import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConversationProcessor } from './conversation/conversation.processor';
@@ -128,6 +129,7 @@ import { SummarizationService } from './ai/summarization.service';
     UsageLimitService,
     AiOrchestratorService,
     AssistantGuardService,
+    InAppDraftsService,
     NotificationPrefsService,
     NotificationCommandService,
     SummarizationService,
