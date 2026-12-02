@@ -1,5 +1,19 @@
-import { Body, Controller, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Headers,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, MaxLength, MinLength, ValidateNested } from 'class-validator';
@@ -14,6 +28,8 @@ import {
   detectInjection,
   normalizeUserText,
 } from './assistant-guard';
+import { importMulterOptions } from '@/modules/data-import/import-multer.options';
+import { AssistantFilesService, type FileReply } from './assistant-files.service';
 import { InAppDraftsService, type DraftCard, type DraftDecision } from './in-app-drafts.service';
 
 export class AssistantTurnDto {
@@ -49,6 +65,14 @@ export class AssistantChatDto {
   history?: AssistantTurnDto[];
 }
 
+export class AssistantFileDto {
+  @ApiPropertyOptional({ description: 'What the user wrote with the file, e.g. "these are my suppliers"' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  message?: string;
+}
+
 /** The reply, its signature, and the draft now waiting for the user's decision (shown as a card), if any. */
 export type AssistantChatReply = InAppReply & { sig?: string; draft?: DraftCard | null };
 
@@ -68,6 +92,7 @@ export class AssistantController {
     private readonly orchestrator: AiOrchestratorService,
     private readonly guard: AssistantGuardService,
     private readonly drafts: InAppDraftsService,
+    private readonly files: AssistantFilesService,
   ) {}
 
   @Get('status')
@@ -121,8 +146,41 @@ export class AssistantController {
   @Post('drafts/:id/cancel')
   @HttpCode(200)
   @ApiOperation({ summary: 'Cancel a draft the assistant made; nothing is created' })
-  cancel(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string): Promise<DraftDecision> {
+  async cancel(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string): Promise<DraftDecision> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
-    return this.drafts.cancel(user, id);
+    const decision = await this.drafts.cancel(user, id);
+    // A cancelled file draft gives back its import slot.
+    await this.files.releaseAbandoned(user);
+    return decision;
+  }
+
+  @Post('files')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 10 } })
+  @UseInterceptors(FileInterceptor('file', importMulterOptions))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary: 'Attach a CSV or Excel file: it is checked through Data import and comes back as a draft to approve. Send an Idempotency-Key header',
+  })
+  attach(
+    @CurrentUser() user: RequestUser,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() dto: AssistantFileDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ): Promise<FileReply> {
+    if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach a CSV or Excel file' });
+    const key = (idempotencyKey ?? '').trim();
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(key)) {
+      throw new BadRequestException({ code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Send an Idempotency-Key of 8-128 letters, digits, - or _' });
+    }
+    return this.files.receive(user, file, dto.message ? normalizeUserText(dto.message) : undefined, key);
+  }
+
+  @Get('files/:importId')
+  @ApiOperation({ summary: 'Where an attached file is: still being checked, a draft to approve, or why not' })
+  fileProgress(@CurrentUser() user: RequestUser, @Param('importId', ParseUUIDPipe) importId: string): Promise<FileReply> {
+    if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    return this.files.progress(user, importId);
   }
 }

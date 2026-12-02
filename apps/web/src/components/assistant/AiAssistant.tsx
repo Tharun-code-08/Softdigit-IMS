@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { assistantApi, type AssistantDraft, type AssistantTurn } from '@/api/assistant';
 import { Button } from '@/components/ui/button';
-import { Check, Loader2, RefreshCw, Send, Sparkles, X } from '@/components/ui/icons';
+import { Check, Loader2, Paperclip, RefreshCw, Send, Sparkles, X } from '@/components/ui/icons';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAssistantStore } from '@/lib/assistant-store';
 import { cn } from '@/lib/cn';
@@ -13,6 +14,12 @@ export const ASSISTANT_SUGGESTIONS = [
   'How do I receive stock from a supplier?',
   'Which invoices are unpaid?',
 ];
+
+/** Spreadsheets the panel accepts (the same as Data import). */
+export const ATTACH_ACCEPT = '.csv,.xlsx,.xls';
+
+const newKey = () =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `ai-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /** **bold** inside a line, as text nodes only (never HTML). */
 function inline(text: string): ReactNode[] {
@@ -70,12 +77,17 @@ function DraftCard({ draft, busy, onApprove, onCancel }: { draft: AssistantDraft
  * Questions go to the API as the signed-in user, so answers only use data that user
  * may see. It can draft changes (AI-1), shown as a card: nothing changes until the
  * user presses Approve, and the server re-checks their permission then.
+ * A CSV or Excel file can be attached (AI-2): it is checked through Data import and
+ * comes back as a card the same way. This works even when no AI provider is set up.
  */
 export function AiAssistant() {
   const { open, setOpen, turns, add, clear } = useAssistantStore();
   const [draft, setDraft] = useState('');
   const [failed, setFailed] = useState<{ message: string; question: string } | null>(null);
+  const [attaching, setAttaching] = useState<string | null>(null);
+  const [link, setLink] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const status = useQuery({ queryKey: ['assistant', 'status'], queryFn: assistantApi.status, enabled: open, staleTime: 5 * 60_000, retry: false });
@@ -98,7 +110,7 @@ export function AiAssistant() {
 
   useEffect(() => {
     listRef.current?.scrollTo?.({ top: listRef.current.scrollHeight });
-  }, [turns.length, ask.isPending, open]);
+  }, [turns.length, ask.isPending, open, attaching]);
 
   useEffect(() => {
     if (open) inputRef.current?.focus();
@@ -117,6 +129,34 @@ export function AiAssistant() {
       if (result.draft !== undefined) queryClient.setQueryData(['assistant', 'draft'], result.draft);
     } catch (err) {
       setFailed({ message: getApiErrorMessage(err, 'The assistant could not answer. Check your connection and try again.'), question: text });
+    }
+  }
+
+  /** An attached spreadsheet: what the user typed goes with it as a note ("these are my suppliers"). */
+  async function attach(file: File | undefined) {
+    if (fileRef.current) fileRef.current.value = '';
+    if (!file || attaching) return;
+    const note = draft.trim().slice(0, 500);
+    setDraft('');
+    setFailed(null);
+    setLink(null);
+    add({ role: 'user', text: note ? `${note}\n(Attached ${file.name})` : `Attached ${file.name}` });
+    setAttaching(file.name);
+    try {
+      let result = await assistantApi.attachFile(file, note, newKey());
+      // The server waits a while on each call; a big file can take a few.
+      for (let i = 0; result.status === 'checking' && result.importId && i < 20; i += 1) result = await assistantApi.fileProgress(result.importId);
+      if (result.status === 'draft' && result.draft) {
+        queryClient.setQueryData(['assistant', 'draft'], result.draft);
+        add({ role: 'assistant', text: `I checked ${file.name}. Press Approve on the card to add it, or Cancel.` });
+      } else {
+        add({ role: 'assistant', text: result.status === 'checking' ? `${file.name} is still being checked. You can follow it in Data import.` : result.reply });
+      }
+      setLink(result.link ?? (result.status === 'checking' && result.importId ? `/imports/${result.importId}` : null));
+    } catch (err) {
+      setFailed({ message: getApiErrorMessage(err, 'The file could not be sent. Check your connection and try again.'), question: '' });
+    } finally {
+      setAttaching(null);
     }
   }
 
@@ -147,7 +187,7 @@ export function AiAssistant() {
               <h2 className="text-sm font-semibold">SoftdigitIMS AI</h2>
               <p className="text-xs text-muted-foreground">Answers from your own data</p>
             </div>
-            <Button type="button" variant="ghost" size="sm" onClick={() => { clear(); setFailed(null); }} disabled={!turns.length || ask.isPending}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => { clear(); setFailed(null); setLink(null); }} disabled={!turns.length || ask.isPending || !!attaching}>
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />New chat
             </Button>
             <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => setOpen(false)} aria-label="Close AI assistant">
@@ -158,12 +198,13 @@ export function AiAssistant() {
           <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4 text-sm" aria-live="polite">
             {unavailable && (
               <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                The AI assistant isn’t set up yet. An administrator needs to add the AI provider key on the server.
+                The AI assistant isn’t set up yet. An administrator needs to add the AI provider key on the server. You can still attach a spreadsheet to import.
               </p>
             )}
             {!turns.length && (
               <div className="space-y-3">
                 <p className="text-muted-foreground">Hi! Ask me about your stock, sales, purchases or how to do something in SoftdigitIMS.</p>
+                <p className="text-muted-foreground">You can also attach an Excel or CSV file of products, suppliers, customers, opening stock or opening balances, and I’ll get it ready to add.</p>
                 <div className="flex flex-col gap-2">
                   {ASSISTANT_SUGGESTIONS.map((s) => (
                     <button key={s} type="button" disabled={unavailable || ask.isPending} onClick={() => void send(s)}
@@ -190,6 +231,16 @@ export function AiAssistant() {
                 onCancel={() => decide.mutate({ id: draftCard.id, how: 'cancel' })}
               />
             )}
+            {link && (
+              <Link to={link} onClick={() => setOpen(false)} className="inline-block text-xs font-medium text-primary underline">
+                {link.startsWith('/imports/') ? 'Open this import' : 'Open Data import'}
+              </Link>
+            )}
+            {attaching && (
+              <div className="flex items-center gap-2 text-muted-foreground" role="status">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Checking {attaching}…
+              </div>
+            )}
             {ask.isPending && (
               <div className="flex items-center gap-2 text-muted-foreground" role="status">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Thinking…
@@ -208,6 +259,26 @@ export function AiAssistant() {
             onSubmit={(event) => { event.preventDefault(); void send(draft); }}
           >
             <div className="flex items-end gap-2">
+              <input
+                ref={fileRef}
+                type="file"
+                accept={ATTACH_ACCEPT}
+                className="hidden"
+                data-testid="ai-assistant-file"
+                onChange={(event) => void attach(event.target.files?.[0])}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-10 w-10 shrink-0"
+                disabled={!!attaching || ask.isPending}
+                onClick={() => fileRef.current?.click()}
+                aria-label="Attach an Excel or CSV file"
+                title="Attach an Excel or CSV file"
+              >
+                <Paperclip className="h-4 w-4" aria-hidden="true" />
+              </Button>
               <label htmlFor="ai-assistant-input" className="sr-only">Ask the AI assistant</label>
               <textarea
                 id="ai-assistant-input"

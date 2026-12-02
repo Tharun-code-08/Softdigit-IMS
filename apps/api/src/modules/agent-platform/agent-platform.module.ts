@@ -41,7 +41,9 @@ import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.
 import { AiSettingsController } from './settings/ai-settings.controller';
 import { AssistantController } from './assistant/assistant.controller';
 import { AssistantGuardService } from './assistant/assistant-guard';
+import { AssistantFilesService } from './assistant/assistant-files.service';
 import { InAppDraftsService } from './assistant/in-app-drafts.service';
+import { DataImportModule } from '../data-import/data-import.module';
 import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConversationProcessor } from './conversation/conversation.processor';
@@ -90,6 +92,7 @@ import { SummarizationService } from './ai/summarization.service';
     InvoicesModule,
     StockTransfersModule,
     SuppliersModule,
+    DataImportModule,
     DamagedStockModule,
   ],
   controllers: [WhatsAppWebhookController, LinkController, AiSettingsController, AssistantController],
@@ -130,6 +133,7 @@ import { SummarizationService } from './ai/summarization.service';
     AiOrchestratorService,
     AssistantGuardService,
     InAppDraftsService,
+    AssistantFilesService,
     NotificationPrefsService,
     NotificationCommandService,
     SummarizationService,

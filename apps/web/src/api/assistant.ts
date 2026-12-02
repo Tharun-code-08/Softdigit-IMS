@@ -21,14 +21,38 @@ export type AssistantReply = {
   draft?: AssistantDraft | null;
 };
 
+/** An attached spreadsheet (AI-2): a draft card, still being checked, or why there is nothing to approve. */
+export type AssistantFileReply = {
+  status: 'draft' | 'checking' | 'problem';
+  reply: string;
+  importId?: string;
+  draft?: AssistantDraft | null;
+  /** A page with the full picture: the import, or Data import. */
+  link?: string;
+};
+
 /** Most earlier turns sent with a question (the API's IN_APP_HISTORY_LIMIT). */
 export const ASSISTANT_HISTORY_LIMIT = 12;
 
 export const assistantApi = {
   status: async (): Promise<{ available: boolean }> => apiData<{ available: boolean }>(await api.get('/assistant/status')),
   ask: async (message: string, history: AssistantTurn[]): Promise<AssistantReply> =>
-    apiData<AssistantReply>(await api.post('/assistant/chat', { message, history: history.slice(-ASSISTANT_HISTORY_LIMIT) })),
+    apiData<AssistantReply>(
+      await api.post('/assistant/chat', {
+        message,
+        // Only the fields the API takes.
+        history: history.slice(-ASSISTANT_HISTORY_LIMIT).map(({ role, text, sig }) => ({ role, text, ...(sig ? { sig } : {}) })),
+      }),
+    ),
   draft: async (): Promise<AssistantDraft | null> => apiData<{ draft: AssistantDraft | null }>(await api.get('/assistant/draft')).draft,
   approve: async (id: string): Promise<AssistantDecision> => apiData<AssistantDecision>(await api.post(`/assistant/drafts/${id}/approve`)),
   cancel: async (id: string): Promise<AssistantDecision> => apiData<AssistantDecision>(await api.post(`/assistant/drafts/${id}/cancel`)),
+  /** Send a CSV or Excel file; the key makes a retry return the same import. */
+  attachFile: async (file: File, message: string, idempotencyKey: string): Promise<AssistantFileReply> => {
+    const form = new FormData();
+    if (message) form.append('message', message);
+    form.append('file', file);
+    return apiData<AssistantFileReply>(await api.post('/assistant/files', form, { headers: { 'Idempotency-Key': idempotencyKey } }));
+  },
+  fileProgress: async (importId: string): Promise<AssistantFileReply> => apiData<AssistantFileReply>(await api.get(`/assistant/files/${importId}`)),
 };

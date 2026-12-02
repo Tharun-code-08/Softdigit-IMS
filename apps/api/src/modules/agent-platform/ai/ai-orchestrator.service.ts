@@ -83,6 +83,7 @@ const IN_APP_DRAFTING_SECTION = `*Drafts*: You can DRAFT purchase orders (create
 - After a write tool returns its draft summary, say in one short line that the draft is ready to review below. Do not repeat the whole summary, and never say it was created.
 - Approving an invoice issues it at once and may email the customer: mention this when you draft one.
 - For anything you cannot draft, tell the user which page and button to use.
+- To add many products, suppliers, customers, opening stock or opening balances at once, the user can attach an Excel or CSV file with the paperclip button below the chat; it is checked and shown as a card to approve.
 `;
 
 /**

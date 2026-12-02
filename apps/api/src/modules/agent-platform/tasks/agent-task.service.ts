@@ -68,6 +68,41 @@ export class AgentTaskService {
     });
   }
 
+  /**
+   * `createDraft` at most once per `key` in a conversation: a retry, or two requests at once, get the task the first
+   * one made (whatever its status now). The key is kept in the payload as `draftKey`; a transaction-scoped advisory
+   * lock on it serialises concurrent callers.
+   */
+  async createDraftOnce(input: CreateDraftInput, key: string): Promise<AgentTaskWithSteps> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`agent-draft:${input.conversationId}:${key}`}))`;
+      const existing = await tx.agentTask.findFirst({
+        where: { conversationId: input.conversationId, payload: { path: ['draftKey'], equals: key } },
+        orderBy: { createdAt: 'asc' },
+        include: { steps: { orderBy: { order: 'asc' } } },
+      });
+      if (existing) return existing;
+      const task = await tx.agentTask.create({
+        data: {
+          companyId: input.companyId,
+          conversationId: input.conversationId,
+          requestedById: input.requestedById,
+          type: input.type,
+          status: AgentTaskStatus.WAITING_APPROVAL,
+          payload: { ...input.payload, draftKey: key } as Prisma.InputJsonValue,
+          summary: input.summary,
+          steps: { create: input.steps.map((name, index) => ({ name, order: index + 1 })) },
+        },
+        include: { steps: { orderBy: { order: 'asc' } } },
+      });
+      await tx.agentTask.updateMany({
+        where: { conversationId: input.conversationId, status: AgentTaskStatus.WAITING_APPROVAL, id: { not: task.id } },
+        data: { status: AgentTaskStatus.CANCELLED, failureReason: `Superseded by task #${task.taskNumber}` },
+      });
+      return task;
+    });
+  }
+
   /** Latest task in this conversation still waiting for a decision. */
   async findPending(conversationId: string): Promise<AgentTaskWithSteps | null> {
     return this.prisma.agentTask.findFirst({
