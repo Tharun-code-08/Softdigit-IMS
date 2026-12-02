@@ -31,6 +31,10 @@ type MetaWebhookMessage = {
     type?: string;
     button_reply?: { id?: string; title?: string };
   };
+  /** A photo (AI-5). */
+  image?: { id?: string; mime_type?: string; caption?: string };
+  /** A file: spreadsheet, PDF, … (AI-5). */
+  document?: { id?: string; mime_type?: string; filename?: string; caption?: string };
 };
 
 type MetaWebhookPayload = {
@@ -123,6 +127,19 @@ export class WhatsAppWebhookController {
                   timestamp: ts,
                 });
               }
+            } else if ((message.type === 'image' && message.image?.id) || (message.type === 'document' && message.document?.id)) {
+              // A photo or a file: read it, or import it (AI-5).
+              const media = (message.type === 'image' ? message.image : message.document)!;
+              await this.conversations.handleInboundFile({
+                waMessageId: message.id ?? '',
+                from: message.from,
+                kind: message.type,
+                mediaId: media.id!,
+                mimeType: media.mime_type ?? '',
+                filename: message.type === 'document' ? message.document?.filename : undefined,
+                caption: media.caption,
+                timestamp: ts,
+              });
             } else if (message.type && MEDIA_TYPES.has(message.type)) {
               // Voice note, image, document, etc. — acknowledge gracefully.
               await this.conversations.handleInboundMedia({

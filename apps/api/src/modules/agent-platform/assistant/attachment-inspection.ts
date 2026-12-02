@@ -14,6 +14,9 @@ const DOCUMENT = /\.(jpe?g|png|webp|pdf)$/i;
 
 export const isSpreadsheet = (name: string) => SPREADSHEET.test(name);
 
+/** What the AI is asked when a document arrives with no words (the panel and WhatsApp). */
+export const READ_DOCUMENT = 'Read this document. Tell me briefly what it is, and if it is something you can draft, draft it.';
+
 /**
  * The paperclip in Ask AI takes spreadsheets (to Data import, AI-2) and photos or PDFs (read by the AI, AI-3).
  * In memory only: nothing is stored. The bytes are checked against the type in inspectDocument.

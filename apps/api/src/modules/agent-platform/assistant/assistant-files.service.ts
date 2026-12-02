@@ -115,7 +115,11 @@ export class AssistantFilesService implements OnModuleInit {
   }
 
   /** An attached file: work out what it is, start the import, and answer with a draft card or the reason there is none. */
-  async receive(user: RequestUser, file: Express.Multer.File, message: string | undefined, idempotencyKey: string): Promise<FileReply> {
+  /**
+   * `conversationId`: where the draft goes. The app panel uses the user's in-app conversation (the default); WhatsApp
+   * passes its own conversation, so the Approve / Cancel buttons there decide it (AI-5).
+   */
+  async receive(user: RequestUser, file: Express.Multer.File, message: string | undefined, idempotencyKey: string, conversationId?: string): Promise<FileReply> {
     const allowed = this.allowedDomains(user);
     if (!allowed.length) {
       return { status: 'problem', reply: 'Your account can’t import data. Ask the owner of your company to give you the Data import permission.' };
@@ -141,7 +145,7 @@ export class AssistantFilesService implements OnModuleInit {
     }
     if (guess.kind === 'none') return { status: 'problem', reply: this.noFitReply(guess.closest, hint), link: '/imports' };
 
-    await this.releaseAbandoned(user);
+    await this.releaseAbandoned(user, conversationId);
     const fit = guess.fit;
     let job;
     try {
@@ -157,7 +161,7 @@ export class AssistantFilesService implements OnModuleInit {
       throw err;
     }
     // A retry of the same upload: carry on from wherever it got to.
-    if (job.status !== ImportStatus.MAPPING_REQUIRED) return this.progress(user, job.id);
+    if (job.status !== ImportStatus.MAPPING_REQUIRED) return this.progress(user, job.id, conversationId);
 
     const mapping = (job.mapping ?? {}) as ColumnMapping;
     const headers = (job.headers ?? []) as string[];
@@ -177,11 +181,11 @@ export class AssistantFilesService implements OnModuleInit {
       if (text) return { status: 'problem', reply: `${text}. Open the import to fix the columns.`, importId: job.id, link: `/imports/${job.id}` };
       throw err;
     }
-    return this.progress(user, job.id);
+    return this.progress(user, job.id, conversationId);
   }
 
   /** Where an attached file's import is: still being checked, a draft card, or why there is nothing to approve. */
-  async progress(user: RequestUser, importId: string): Promise<FileReply> {
+  async progress(user: RequestUser, importId: string, conversationId?: string): Promise<FileReply> {
     let job = await this.imports.findOwned(user, importId);
     const deadline = Date.now() + CHECK_WAIT_MS;
     while (job.status === ImportStatus.VALIDATING && Date.now() < deadline) {
@@ -194,7 +198,7 @@ export class AssistantFilesService implements OnModuleInit {
         return { status: 'checking', reply: `Checking the ${rowsWord(job.totalRows)} of ${job.fileName}…`, importId: job.id };
       case ImportStatus.READY_TO_IMPORT:
       case ImportStatus.VALIDATION_FAILED:
-        return this.draftFor(user, job);
+        return this.draftFor(user, job, conversationId);
       case ImportStatus.MAPPING_REQUIRED:
         return { status: 'problem', reply: `${job.fileName} needs its columns chosen before it can be checked.`, importId: job.id, link };
       case ImportStatus.IMPORTING:
@@ -209,7 +213,7 @@ export class AssistantFilesService implements OnModuleInit {
   }
 
   /** The checked import as a draft card, made once per import; or why it cannot be imported. */
-  private async draftFor(user: RequestUser, job: ImportJob): Promise<FileReply> {
+  private async draftFor(user: RequestUser, job: ImportJob, conversationId?: string): Promise<FileReply> {
     const definition = IMPORT_DOMAINS[job.domain];
     const bad = job.invalidRows + job.duplicateRows;
     const link = `/imports/${job.id}`;
@@ -231,11 +235,10 @@ export class AssistantFilesService implements OnModuleInit {
     if (bad) lines.push(`${rowsWord(bad)} ${bad === 1 ? 'has' : 'have'} problems and will be left out:`, ...issues);
     if (job.warningCount) lines.push(`${job.warningCount === 1 ? 'There is 1 warning' : `There are ${job.warningCount} warnings`} to look at in Data import.`);
     const payload: ImportPayload = { importId: job.id, domain: job.domain, fileName: job.fileName, skipInvalidRows: bad > 0, rows: job.validRows };
-    const conversationId = await this.drafts.conversationFor(user);
     const task = await this.tasks.createDraftOnce(
       {
         companyId: job.companyId,
-        conversationId,
+        conversationId: conversationId ?? (await this.drafts.conversationFor(user)),
         requestedById: user.id,
         type: IMPORT_FILE_TASK,
         payload: payload as unknown as Record<string, unknown>,
@@ -270,9 +273,9 @@ export class AssistantFilesService implements OnModuleInit {
    * Imports whose draft was cancelled or replaced but which still hold a slot against the plan's concurrent-import
    * limit: cancel them. Called before a new file and after a draft is cancelled.
    */
-  async releaseAbandoned(user: RequestUser): Promise<void> {
+  async releaseAbandoned(user: RequestUser, inConversation?: string): Promise<void> {
     if (!user.companyId) return;
-    const conversationId = await this.drafts.conversationFor(user);
+    const conversationId = inConversation ?? (await this.drafts.conversationFor(user));
     const abandoned = await this.prisma.agentTask.findMany({
       where: { conversationId, requestedById: user.id, type: IMPORT_FILE_TASK, status: AgentTaskStatus.CANCELLED },
       orderBy: { createdAt: 'desc' },

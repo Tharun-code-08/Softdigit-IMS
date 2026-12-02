@@ -29,7 +29,7 @@ import {
   normalizeUserText,
 } from './assistant-guard';
 import { AssistantFilesService, type FileReply } from './assistant-files.service';
-import { assistantAttachmentMulterOptions, inspectDocument, isSpreadsheet } from './attachment-inspection';
+import { READ_DOCUMENT, assistantAttachmentMulterOptions, inspectDocument, isSpreadsheet } from './attachment-inspection';
 import { InAppDraftsService, type DraftCard, type DraftDecision } from './in-app-drafts.service';
 
 export class AssistantTurnDto {
@@ -79,8 +79,6 @@ export type AssistantChatReply = InAppReply & { sig?: string; draft?: DraftCard 
 /** What the AI made of an attached photo or PDF (AI-3): a chat reply, and the draft it prepared, if any. */
 export type AssistantDocumentReply = AssistantChatReply & { kind: 'document' };
 
-/** What the user's note asks when they attach a document with no words. */
-const READ_DOCUMENT = 'Read this document. Tell me briefly what it is, and if it is something you can draft, draft it.';
 
 /**
  * The AI assistant panel in the web app. It answers as the signed-in user: tools are
