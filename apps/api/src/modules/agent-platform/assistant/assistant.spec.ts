@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import type { RequestUser } from '@/common/types/request-user';
@@ -262,7 +262,12 @@ describe('AssistantController', () => {
       approve: jest.fn().mockResolvedValue({ status: 'COMPLETED', reply: 'Done' }),
       cancel: jest.fn().mockResolvedValue({ status: 'CANCELLED', reply: 'Cancelled' }),
     };
-    return { orchestrator, drafts, guard: g, controller: new AssistantController(orchestrator as never, g, drafts as never) };
+    const files = {
+      releaseAbandoned: jest.fn().mockResolvedValue(undefined),
+      receive: jest.fn().mockResolvedValue({ status: 'checking', reply: 'Checking', importId: 'imp-1' }),
+      progress: jest.fn().mockResolvedValue({ status: 'draft', reply: 'Add 2 products', importId: 'imp-1' }),
+    };
+    return { orchestrator, drafts, files, guard: g, controller: new AssistantController(orchestrator as never, g, drafts as never, files as never) };
   }
 
   it('passes the cleaned message and trusted history to the orchestrator, and signs the reply', async () => {
@@ -309,6 +314,23 @@ describe('AssistantController', () => {
     expect(drafts.approve).toHaveBeenCalledWith(user, card.id);
     expect(await c.cancel(user, card.id)).toEqual({ status: 'CANCELLED', reply: 'Cancelled' });
     expect(() => c.approve({ ...user, companyId: null }, card.id)).toThrow(ForbiddenException);
+  });
+
+  it('gives back the import slot of a cancelled file draft', async () => {
+    const { controller: c, files } = controller();
+    await c.cancel(user, 'f1b8a2c4-1d2e-4f3a-9b8c-7d6e5f4a3b2c');
+    expect(files.releaseAbandoned).toHaveBeenCalledWith(user);
+  });
+
+  it('takes an attached file with an idempotency key and the user’s note (AI-2)', async () => {
+    const { controller: c, files } = controller();
+    const file = { originalname: 'items.csv', buffer: Buffer.from('a,b'), mimetype: 'text/csv', size: 3 } as Express.Multer.File;
+    expect(await c.attach(user, file, { message: '  these are suppliers ' }, 'key-12345678')).toEqual({ status: 'checking', reply: 'Checking', importId: 'imp-1' });
+    expect(files.receive).toHaveBeenCalledWith(user, file, 'these are suppliers', 'key-12345678');
+    expect(() => c.attach(user, file, {}, 'short')).toThrow(BadRequestException);
+    expect(() => c.attach(user, undefined, {}, 'key-12345678')).toThrow(BadRequestException);
+    expect(() => c.attach({ ...user, companyId: null }, file, {}, 'key-12345678')).toThrow(ForbiddenException);
+    expect(await c.fileProgress(user, 'imp-1')).toMatchObject({ status: 'draft' });
   });
 
   it('refuses a user without a company and a blank message', async () => {

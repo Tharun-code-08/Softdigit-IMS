@@ -1,14 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { AiAssistant, FormattedReply, fromWhatsApp } from './AiAssistant';
 import { useAssistantStore } from '@/lib/assistant-store';
 import { resetClientSessionState } from '@/lib/reset-session-state';
 
-const mocks = vi.hoisted(() => ({ status: vi.fn(), ask: vi.fn(), draft: vi.fn(), approve: vi.fn(), cancel: vi.fn() }));
-vi.mock('@/api/assistant', () => ({ assistantApi: { status: mocks.status, ask: mocks.ask, draft: mocks.draft, approve: mocks.approve, cancel: mocks.cancel }, ASSISTANT_HISTORY_LIMIT: 12 }));
+const mocks = vi.hoisted(() => ({ status: vi.fn(), ask: vi.fn(), draft: vi.fn(), approve: vi.fn(), cancel: vi.fn(), attachFile: vi.fn(), fileProgress: vi.fn() }));
+vi.mock('@/api/assistant', () => ({
+  assistantApi: { status: mocks.status, ask: mocks.ask, draft: mocks.draft, approve: mocks.approve, cancel: mocks.cancel, attachFile: mocks.attachFile, fileProgress: mocks.fileProgress },
+  ASSISTANT_HISTORY_LIMIT: 12,
+}));
 
-const renderAssistant = () => render(<QueryClientProvider client={new QueryClient()}><AiAssistant /></QueryClientProvider>);
+const renderAssistant = () => render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><AiAssistant /></QueryClientProvider></MemoryRouter>);
 const openPanel = () => fireEvent.click(screen.getByRole('button', { name: 'Open AI assistant' }));
 const panel = () => within(screen.getByTestId('ai-assistant-panel'));
 const type = (text: string) => fireEvent.change(screen.getByLabelText('Ask the AI assistant'), { target: { value: text } });
@@ -160,6 +164,46 @@ describe('FormattedReply', () => {
     it('turns WhatsApp bold into the panel’s bold, leaving other stars alone', () => {
       expect(fromWhatsApp('🏭 *New supplier draft*\nTotal: *₹1,200*')).toBe('🏭 **New supplier draft**\nTotal: **₹1,200**');
       expect(fromWhatsApp('2 * 3 = 6')).toBe('2 * 3 = 6');
+    });
+  });
+
+  describe('attached files (AI-2)', () => {
+    const fileCard = { id: 'task-9', taskNumber: 9, type: 'data_import.confirm', summary: 'Add 2 suppliers from vendors.csv.', status: 'WAITING_APPROVAL', createdAt: '2026-12-02T00:00:00.000Z' };
+    beforeEach(() => {
+      vi.clearAllMocks();
+      sessionStorage.clear();
+      useAssistantStore.setState({ open: false, turns: [] });
+      mocks.status.mockResolvedValue({ available: true });
+      mocks.draft.mockResolvedValue(null);
+    });
+    const pick = (name = 'vendors.csv') => fireEvent.change(screen.getByTestId('ai-assistant-file'), { target: { files: [new File(['a,b'], name, { type: 'text/csv' })] } });
+
+    it('sends the file with the typed note, waits while it is checked, and shows the card', async () => {
+      mocks.attachFile.mockResolvedValueOnce({ status: 'checking', reply: 'Checking', importId: 'imp-1' });
+      mocks.fileProgress.mockResolvedValueOnce({ status: 'draft', reply: fileCard.summary, importId: 'imp-1', draft: fileCard, link: '/imports/imp-1' });
+      renderAssistant();
+      openPanel();
+      type('these are my suppliers');
+      pick();
+      const card = within(await screen.findByTestId('ai-assistant-draft'));
+      expect(card.getByText('Add 2 suppliers from vendors.csv.')).toBeInTheDocument();
+      expect(mocks.attachFile).toHaveBeenCalledWith(expect.any(File), 'these are my suppliers', expect.any(String));
+      expect(mocks.fileProgress).toHaveBeenCalledWith('imp-1');
+      expect(useAssistantStore.getState().turns[0]).toEqual({ role: 'user', text: 'these are my suppliers\n(Attached vendors.csv)' });
+      expect(panel().getByRole('link', { name: 'Open this import' })).toHaveAttribute('href', '/imports/imp-1');
+    });
+
+    it('shows why a file cannot be added, and works without an AI provider', async () => {
+      mocks.status.mockResolvedValue({ available: false });
+      mocks.attachFile.mockResolvedValueOnce({ status: 'problem', reply: 'This looks like a list of products, but it has no column for Category.', link: '/imports' });
+      renderAssistant();
+      openPanel();
+      await panel().findByText(/You can still attach a spreadsheet/);
+      expect(panel().getByRole('button', { name: 'Attach an Excel or CSV file' })).toBeEnabled();
+      pick('items.csv');
+      expect(await panel().findByText('This looks like a list of products, but it has no column for Category.')).toBeInTheDocument();
+      expect(panel().getByRole('link', { name: 'Open Data import' })).toHaveAttribute('href', '/imports');
+      expect(screen.queryByTestId('ai-assistant-draft')).not.toBeInTheDocument();
     });
   });
 });
