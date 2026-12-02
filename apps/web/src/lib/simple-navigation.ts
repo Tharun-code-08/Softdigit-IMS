@@ -16,7 +16,7 @@ import type { AuthUser } from '@/store/authStore';
  * Every page here is a link of the apps manifest, so a page shows only when the
  * user's plan, modules and permissions allow it (the same rules as search and
  * More tools). Each page appears in exactly one group: stock operations live under
- * Stock (Receive stock under Buying), never under Products.
+ * Stock (Goods Receipt under Buying), never under Products.
  */
 
 export type NavGroupId = 'stock' | 'buying' | 'selling' | 'people';
@@ -89,7 +89,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     description: 'Order items, receive deliveries, issue goods and pay suppliers.',
     entries: [
       { id: 'purchase-orders', linkId: 'purchase-orders', label: 'Purchase orders', icon: menuIcons.purchaseOrders },
-      { id: 'goods-receipts', linkId: 'goods-receipts', label: 'Receive stock', icon: menuIcons.goodsReceipt },
+      { id: 'goods-receipts', linkId: 'goods-receipts', label: 'Goods Receipt', icon: menuIcons.goodsReceipt },
       { id: 'goods-issues', linkId: 'goods-issues', label: 'Goods Issues', icon: menuIcons.goodsIssue },
       { id: 'returns', linkId: 'returns', label: 'Return items', icon: menuIcons.goodsReturns },
       { id: 'rfqs', linkId: 'rfqs', label: 'RFQ', icon: menuIcons.rfqs },

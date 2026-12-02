@@ -179,7 +179,7 @@ describe('DashboardPage error state', () => {
 describe('DashboardPage quick actions', () => {
   it.each([
     ['Add product', '/products/new'],
-    ['Receive stock', '/goods-receipts/new'],
+    ['Goods Receipt', '/goods-receipts/new'],
     ['Goods Issues', '/goods-issues/new'],
     ['Move stock', '/stock-transfers/new'],
     ['Create sale', '/pos'],
@@ -206,7 +206,7 @@ describe('DashboardPage quick actions', () => {
 
   it('lists Create sale and Create purchase order first, then the rest', () => {
     expect(dashboardQuickActions(() => true).map((a) => a.label)).toEqual([
-      'Create sale', 'Create purchase order', 'Add product', 'Receive stock', 'Goods Issues', 'Move stock', 'Add customer', 'Add supplier',
+      'Create sale', 'Create purchase order', 'Add product', 'Goods Receipt', 'Goods Issues', 'Move stock', 'Add customer', 'Add supplier',
     ]);
   });
 

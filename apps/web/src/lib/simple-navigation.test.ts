@@ -10,7 +10,7 @@ describe('simple navigation model', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('keeps stock operations under Stock (Receive stock and Goods Issues under Buying) and none under Products', () => {
+  it('keeps stock operations under Stock (Goods Receipt and Goods Issues under Buying) and none under Products', () => {
     expect(groupForPath('/goods-issues')).toBe('buying');
     expect(groupForPath('/goods-issues/new')).toBe('buying');
     expect(groupForPath('/stock-transfers')).toBe('stock');
@@ -42,7 +42,7 @@ describe('simple navigation model', () => {
     });
   });
 
-  it('links Receive stock, Goods Issues and Move stock to their existing sections', () => {
+  it('links Goods Receipt, Goods Issues and Move stock to their existing sections', () => {
     const entry = (group: 'stock' | 'buying', id: string) => resolveGroup(group, owner, null)?.entries.find((e) => e.id === id)?.path;
     expect(entry('buying', 'goods-receipts')).toBe('/goods-receipts');
     expect(entry('buying', 'goods-issues')).toBe('/goods-issues');

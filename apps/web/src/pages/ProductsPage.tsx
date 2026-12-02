@@ -323,6 +323,7 @@ function isLowStock(stock: number, min: number): boolean {
 
 /**
  * How many of the product's stores are at or below that store's own minimum. Each store is
+ * checked on its own, the same rule as the Stock overview, so a product
  * checked on its own, the same rule as the Stock overview and Low stock pages, so a product
  * running short in one store counts even when another store holds plenty.
  */
@@ -2391,15 +2392,16 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   return (
     <AppLayout active="Products">
-      <div className="space-y-6">
-        <input
-          ref={importInputRef}
-          type="file"
-          accept=".xlsx,.xls"
-          className="hidden"
-          onChange={handleImportFile}
-        />
-
+      {/* Outside the spaced column, so it adds no gap above the header. */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".xlsx,.xls"
+        className="hidden"
+        onChange={handleImportFile}
+      />
+      {/* Same spacing as the Stock, Buying and Selling pages. */}
+      <div className="space-y-5">
         <PageHeader
           title="Products"
           description={`${catalogTotal} product${catalogTotal === 1 ? '' : 's'} in catalog`}

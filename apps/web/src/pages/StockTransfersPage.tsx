@@ -102,6 +102,18 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
     page: 1,
   });
   const products = useMemo(() => extractProducts(productsRaw), [productsRaw]);
+  // Search box inside the product list; cleared each time a list closes.
+  const [productSearch, setProductSearch] = useState('');
+  const productsFor = (selectedId: string) => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return products;
+    const matches = products.filter(
+      (p) => p.productCode?.toLowerCase().includes(q) || p.description?.toLowerCase().includes(q),
+    );
+    // The line's current product stays in the list (last) so its name still shows on the field.
+    const selected = products.find((p) => p.id === selectedId);
+    return selected && !matches.includes(selected) ? [...matches, selected] : matches;
+  };
 
   const swapShops = () => {
     setFromShopId(toShopId);
@@ -371,6 +383,38 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                             <ProductPicker
                               products={products}
                               value={line.productId}
+                              onValueChange={(v) => onProductSelect(index, v)}
+                              onOpenChange={(open) => {
+                                if (!open) setProductSearch('');
+                              }}
+                            >
+                              <SelectTrigger aria-label={`Product, line ${index + 1}`} className="min-w-[200px]">
+                                <SelectValue placeholder="Product" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <div className="p-2">
+                                  <Input
+                                    aria-label="Search products"
+                                    placeholder="Search by name or SKU..."
+                                    value={productSearch}
+                                    onChange={(e) => setProductSearch(e.target.value)}
+                                    // Letters type here instead of jumping the list; arrows and Escape still move or close it.
+                                    onKeyDown={(e) => {
+                                      if (!['ArrowDown', 'ArrowUp', 'Escape', 'Tab'].includes(e.key)) e.stopPropagation();
+                                    }}
+                                    autoFocus
+                                  />
+                                </div>
+                                {productsFor(line.productId).map((p) => (
+                                  <SelectItem key={p.id} value={p.id}>
+                                    {p.productCode} — {p.description}
+                                  </SelectItem>
+                                ))}
+                                {productsFor(line.productId).length === 0 && (
+                                  <p className="px-2 py-4 text-center text-sm text-muted-foreground">No products found</p>
+                                )}
+                              </SelectContent>
+                            </Select>
                               ariaLabel={`Product, line ${index + 1}`}
                               className="min-w-[200px]"
                               onSelect={(p) => onProductSelect(index, p.id)}
