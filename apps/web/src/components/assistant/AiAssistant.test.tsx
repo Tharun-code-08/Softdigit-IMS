@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AiAssistant, FormattedReply } from './AiAssistant';
+import { AiAssistant, FormattedReply, fromWhatsApp } from './AiAssistant';
 import { useAssistantStore } from '@/lib/assistant-store';
 import { resetClientSessionState } from '@/lib/reset-session-state';
 
-const mocks = vi.hoisted(() => ({ status: vi.fn(), ask: vi.fn() }));
-vi.mock('@/api/assistant', () => ({ assistantApi: { status: mocks.status, ask: mocks.ask }, ASSISTANT_HISTORY_LIMIT: 12 }));
+const mocks = vi.hoisted(() => ({ status: vi.fn(), ask: vi.fn(), draft: vi.fn(), approve: vi.fn(), cancel: vi.fn() }));
+vi.mock('@/api/assistant', () => ({ assistantApi: { status: mocks.status, ask: mocks.ask, draft: mocks.draft, approve: mocks.approve, cancel: mocks.cancel }, ASSISTANT_HISTORY_LIMIT: 12 }));
 
 const renderAssistant = () => render(<QueryClientProvider client={new QueryClient()}><AiAssistant /></QueryClientProvider>);
 const openPanel = () => fireEvent.click(screen.getByRole('button', { name: 'Open AI assistant' }));
@@ -19,6 +19,7 @@ describe('AiAssistant', () => {
     sessionStorage.clear();
     useAssistantStore.setState({ open: false, turns: [] });
     mocks.status.mockResolvedValue({ available: true });
+    mocks.draft.mockResolvedValue(null);
   });
 
   it('sits in the corner and opens and closes the panel', () => {
@@ -114,5 +115,51 @@ describe('FormattedReply', () => {
     expect(screen.getByText('Total').tagName).toBe('STRONG');
     expect(screen.getByText(/<b>x<\/b>/)).toBeInTheDocument();
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['one', 'two']);
+  });
+
+  describe('drafts (AI-1)', () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      sessionStorage.clear();
+      useAssistantStore.setState({ open: false, turns: [] });
+      mocks.status.mockResolvedValue({ available: true });
+      mocks.draft.mockResolvedValue(null);
+    });
+    const draft = { id: 'task-1', taskNumber: 7, type: 'partner.create_supplier', summary: '🏭 *New supplier draft*\nName: Fresh Farms', status: 'WAITING_APPROVAL' as const, createdAt: '2026-12-02T00:00:00.000Z' };
+
+    it('shows a draft from the reply as a card, and Approve does it and says so', async () => {
+      mocks.ask.mockResolvedValueOnce({ status: 'ok', reply: 'Your draft is ready below.', sig: 's1', draft });
+      mocks.approve.mockResolvedValueOnce({ status: 'COMPLETED', reply: '✅ Supplier *Fresh Farms* created.' });
+      renderAssistant();
+      openPanel();
+      type('Add supplier Fresh Farms');
+      fireEvent.click(panel().getByRole('button', { name: 'Send' }));
+      const card = within(await screen.findByTestId('ai-assistant-draft'));
+      expect(card.getByText('Draft #7 · waiting for you')).toBeInTheDocument();
+      expect(card.getByText('New supplier draft').tagName).toBe('STRONG');
+      fireEvent.click(card.getByRole('button', { name: 'Approve' }));
+      await waitFor(() => expect(mocks.approve).toHaveBeenCalledWith('task-1'));
+      expect(await panel().findByText('Fresh Farms', { selector: 'strong' })).toBeInTheDocument();
+      expect(screen.queryByTestId('ai-assistant-draft')).not.toBeInTheDocument();
+      // The outcome is shown but not trusted as history (no signature).
+      expect(useAssistantStore.getState().turns.at(-1)).toEqual({ role: 'assistant', text: '✅ Supplier **Fresh Farms** created.' });
+    });
+
+    it('restores a waiting draft when the panel opens, and Cancel discards it', async () => {
+      mocks.draft.mockResolvedValueOnce(draft);
+      mocks.cancel.mockResolvedValueOnce({ status: 'CANCELLED', reply: '🗑️ Task #7 cancelled. Nothing was created.' });
+      renderAssistant();
+      openPanel();
+      const card = within(await screen.findByTestId('ai-assistant-draft'));
+      fireEvent.click(card.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(mocks.cancel).toHaveBeenCalledWith('task-1'));
+      expect(await panel().findByText('🗑️ Task #7 cancelled. Nothing was created.')).toBeInTheDocument();
+      expect(mocks.approve).not.toHaveBeenCalled();
+    });
+
+    it('turns WhatsApp bold into the panel’s bold, leaving other stars alone', () => {
+      expect(fromWhatsApp('🏭 *New supplier draft*\nTotal: *₹1,200*')).toBe('🏭 **New supplier draft**\nTotal: **₹1,200**');
+      expect(fromWhatsApp('2 * 3 = 6')).toBe('2 * 3 = 6');
+    });
   });
 });

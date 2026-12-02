@@ -5026,6 +5026,8 @@ model PdfJob {
 
 enum ChatChannel {
   WHATSAPP
+  /// The assistant panel in the website / phone app (one private link per user and company).
+  IN_APP
 }
 
 enum ChannelAccountStatus {
