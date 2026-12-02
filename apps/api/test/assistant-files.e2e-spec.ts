@@ -110,6 +110,21 @@ describe('Files attached in the assistant (e2e)', () => {
     expect(await asSystem(() => prisma.customer.count({ where: { shop: { companyId: ctx.companyId }, customerName: { endsWith: tag } } }))).toBe(0);
   });
 
+  it('takes a photo through the same button, checks its bytes, and says plainly when reading is not set up (AI-3)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64)]);
+    const send = (name: string, bytes: Buffer, type: string) => api.post('/api/v1/assistant/files').set('Idempotency-Key', newKey()).attach('file', bytes, { filename: name, contentType: type });
+
+    // This environment has no AI_VISION_PROVIDER: the panel is told so, and nothing is drafted.
+    expect(ok<{ readsDocuments: boolean }>(await api.get('/api/v1/assistant/status')).readsDocuments).toBe(false);
+    expect(ok<{ kind: string; status: string; reply: string }>(await send('bill.png', png, 'image/png'))).toMatchObject({ kind: 'document', status: 'not_configured', reply: expect.stringContaining('isn’t set up yet') });
+    // A PNG named .pdf, and a file type the button does not take, are refused.
+    expect((await send('bill.pdf', png, 'application/pdf')).status).toBe(400);
+    expect((await send('notes.txt', Buffer.from('hello'), 'text/plain')).status).toBe(400);
+  });
+
   it('names missing columns, and keeps another company out of the import', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);

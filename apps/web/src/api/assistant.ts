@@ -33,11 +33,15 @@ export type AssistantFileReply = {
   link?: string;
 };
 
+/** What the AI made of an attached photo or PDF (AI-3): its answer, and the draft it prepared, if any. */
+export type AssistantDocumentReply = AssistantReply & { kind: 'document' };
+
 /** Most earlier turns sent with a question (the API's IN_APP_HISTORY_LIMIT). */
 export const ASSISTANT_HISTORY_LIMIT = 12;
 
 export const assistantApi = {
-  status: async (): Promise<{ available: boolean }> => apiData<{ available: boolean }>(await api.get('/assistant/status')),
+  status: async (): Promise<{ available: boolean; readsDocuments?: boolean }> =>
+    apiData<{ available: boolean; readsDocuments?: boolean }>(await api.get('/assistant/status')),
   ask: async (message: string, history: AssistantTurn[]): Promise<AssistantReply> =>
     apiData<AssistantReply>(
       await api.post('/assistant/chat', {
@@ -50,11 +54,12 @@ export const assistantApi = {
   approve: async (id: string): Promise<AssistantDecision> => apiData<AssistantDecision>(await api.post(`/assistant/drafts/${id}/approve`)),
   cancel: async (id: string): Promise<AssistantDecision> => apiData<AssistantDecision>(await api.post(`/assistant/drafts/${id}/cancel`)),
   /** Send a CSV or Excel file; the key makes a retry return the same import. */
-  attachFile: async (file: File, message: string, idempotencyKey: string): Promise<AssistantFileReply> => {
+  /** A spreadsheet comes back as an import (AI-2); a photo or PDF as the AI's answer (AI-3, `kind: 'document'`). */
+  attachFile: async (file: File, message: string, idempotencyKey: string): Promise<AssistantFileReply | AssistantDocumentReply> => {
     const form = new FormData();
     if (message) form.append('message', message);
     form.append('file', file);
-    return apiData<AssistantFileReply>(await api.post('/assistant/files', form, { headers: { 'Idempotency-Key': idempotencyKey } }));
+    return apiData<AssistantFileReply | AssistantDocumentReply>(await api.post('/assistant/files', form, { headers: { 'Idempotency-Key': idempotencyKey } }));
   },
   fileProgress: async (importId: string): Promise<AssistantFileReply> => apiData<AssistantFileReply>(await api.get(`/assistant/files/${importId}`)),
 };

@@ -1,0 +1,61 @@
+import { BadRequestException } from '@nestjs/common';
+import type { MulterOptions } from '@nestjs/platform-express/multer/interfaces/multer-options.interface';
+import { memoryStorage } from 'multer';
+import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
+import type { AiAttachment } from '../ai/provider/ai-provider.interface';
+
+/** Largest photo read (Claude reads images up to 5 MB). */
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Largest PDF read. */
+export const MAX_PDF_BYTES = 10 * 1024 * 1024;
+
+const SPREADSHEET = /\.(csv|xlsx|xls)$/i;
+const DOCUMENT = /\.(jpe?g|png|webp|pdf)$/i;
+
+export const isSpreadsheet = (name: string) => SPREADSHEET.test(name);
+
+/**
+ * The paperclip in Ask AI takes spreadsheets (to Data import, AI-2) and photos or PDFs (read by the AI, AI-3).
+ * In memory only: nothing is stored. The bytes are checked against the type in inspectDocument.
+ */
+export const assistantAttachmentMulterOptions: MulterOptions = {
+  storage: memoryStorage(),
+  limits: { fileSize: Math.max(IMPORT_UPLOAD_HARD_LIMIT, MAX_PDF_BYTES), files: 1, fields: 5, fieldSize: 2048, parts: 7 },
+  fileFilter: (_req, file, cb) => {
+    const name = file.originalname ?? '';
+    if (!SPREADSHEET.test(name) && !DOCUMENT.test(name)) {
+      cb(new BadRequestException({ code: 'UNSUPPORTED_FILE_TYPE', message: 'Attach an Excel or CSV file, a photo (JPG, PNG, WebP) or a PDF' }), false);
+      return;
+    }
+    cb(null, true);
+  },
+};
+
+/** The type the file's first bytes show, whatever its name says. */
+function sniff(buffer: Buffer): AiAttachment['mediaType'] | null {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (buffer.length >= 5 && buffer.toString('ascii', 0, 5) === '%PDF-') return 'application/pdf';
+  return null;
+}
+
+/**
+ * A photo or PDF ready for the AI: its real type from its bytes (a renamed file is refused), within the size limit
+ * for that type, as base64.
+ */
+export function inspectDocument(file: Pick<Express.Multer.File, 'originalname' | 'buffer' | 'size'>): AiAttachment {
+  const mediaType = sniff(file.buffer);
+  const name = (file.originalname ?? 'document').replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'document';
+  const claimsPdf = /\.pdf$/i.test(name);
+  if (!mediaType || claimsPdf !== (mediaType === 'application/pdf')) {
+    throw new BadRequestException({ code: 'FILE_CONTENT_MISMATCH', message: 'That file is not the photo or PDF its name says. Save it again as JPG, PNG or PDF.' });
+  }
+  const kind = mediaType === 'application/pdf' ? 'pdf' : 'image';
+  const limit = kind === 'pdf' ? MAX_PDF_BYTES : MAX_IMAGE_BYTES;
+  if (file.buffer.length > limit) {
+    throw new BadRequestException({ code: 'FILE_TOO_LARGE', message: kind === 'pdf' ? 'PDFs can be up to 10 MB.' : 'Photos can be up to 5 MB. Take it again at a lower size, or crop it.' });
+  }
+  if (!file.buffer.length) throw new BadRequestException({ code: 'EMPTY_FILE', message: 'That file is empty.' });
+  return { kind, mediaType, data: file.buffer.toString('base64'), name };
+}

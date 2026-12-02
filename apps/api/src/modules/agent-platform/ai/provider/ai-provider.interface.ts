@@ -26,6 +26,15 @@ export type AiToolResult = {
   isError?: boolean;
 };
 
+/** A photo or PDF the user attached, sent with their message (AI-3). */
+export type AiAttachment = {
+  kind: 'image' | 'pdf';
+  mediaType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' | 'application/pdf';
+  /** Base64, no line breaks. */
+  data: string;
+  name: string;
+};
+
 export type AiHistoryTurn = {
   role: 'user' | 'assistant';
   text: string;
@@ -47,6 +56,8 @@ export type AiConversationRequest = {
    * the user's text and tool results; others add it to the end of the system prompt.
    */
   operatorNote?: string;
+  /** Photos and PDFs sent with the user's message; only to providers with `supportsAttachments`. */
+  attachments?: AiAttachment[];
 };
 
 export type AiConversationResult = {
@@ -62,6 +73,8 @@ export type AiConversationResult = {
 
 export interface AiProvider {
   readonly name: string;
+  /** Can read photos and PDFs (`request.attachments`). */
+  readonly supportsAttachments?: boolean;
   isConfigured(): boolean;
   runConversation(request: AiConversationRequest): Promise<AiConversationResult>;
 }
