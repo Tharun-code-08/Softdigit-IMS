@@ -10,9 +10,9 @@ describe('simple navigation model', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('keeps stock operations under Stock (Receive stock under Buying) and none under Products', () => {
-    expect(groupForPath('/goods-issues')).toBe('stock');
-    expect(groupForPath('/goods-issues/new')).toBe('stock');
+  it('keeps stock operations under Stock (Receive stock and Goods Issues under Buying) and none under Products', () => {
+    expect(groupForPath('/goods-issues')).toBe('buying');
+    expect(groupForPath('/goods-issues/new')).toBe('buying');
     expect(groupForPath('/stock-transfers')).toBe('stock');
     expect(groupForPath('/stock-transfers/new')).toBe('stock');
     expect(groupForPath('/storage-locations')).toBe('stock');
@@ -42,16 +42,16 @@ describe('simple navigation model', () => {
     });
   });
 
-  it('links Receive stock, Send stock and Move stock to their existing sections', () => {
+  it('links Receive stock, Goods Issues and Move stock to their existing sections', () => {
     const entry = (group: 'stock' | 'buying', id: string) => resolveGroup(group, owner, null)?.entries.find((e) => e.id === id)?.path;
     expect(entry('buying', 'goods-receipts')).toBe('/goods-receipts');
-    expect(entry('stock', 'goods-issues')).toBe('/goods-issues');
+    expect(entry('buying', 'goods-issues')).toBe('/goods-issues');
     expect(entry('stock', 'stock-transfers')).toBe('/stock-transfers');
   });
 
   it('marks the sidebar entry for a URL', () => {
     expect(activeSidebarItem('/goods-receipts/new')).toBe('buying');
-    expect(activeSidebarItem('/goods-issues')).toBe('stock');
+    expect(activeSidebarItem('/goods-issues')).toBe('buying');
     expect(activeSidebarItem('/tools', '?section=people')).toBe('people');
     expect(activeSidebarItem('/tools', '?section=nope')).toBe('more');
     expect(activeSidebarItem('/help')).toBeNull();

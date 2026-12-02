@@ -233,3 +233,17 @@ body { background: hsl(var(--background)); }
 @media (max-width: 639px) {
   .form-rows > :not(.fr-pair), .form-rows > .fr-pair > * { width:100%; }
 }
+
+/*
+ * Settings fits on one screen: tighter cards and fields in the section beside the menu.
+ * Card headers and bodies drop from 24px to 16px padding, stacked cards sit 16px apart.
+ */
+.settings-panel .workspace-panel > .p-6, .settings-panel .workspace-panel > [class*="p-6"] { padding:16px; }
+.settings-panel .workspace-panel > [class*="p-6"][class*="pt-0"] { padding-top:0; }
+.settings-panel .workspace-panel > .flex.flex-col[class~="space-y-1.5"] { padding-bottom:10px; }
+.settings-panel :is(.space-y-6, .space-y-5) > :not(:last-child) { margin-block-end:1rem; }
+.settings-panel :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="color"], [type="range"]), button[role="combobox"]) { min-height:36px; }
+.settings-panel .permission-matrix td { padding-block:5px; line-height:1.4; }
+.settings-panel .permission-matrix th { height:32px; }
+.settings-panel .series-table td { padding-block:3px; line-height:1.3; }
+.settings-panel .series-table th { height:32px; }

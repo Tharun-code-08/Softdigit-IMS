@@ -24,6 +24,8 @@ import {
 import { toast } from 'sonner';
 
 import { cn } from '@/lib/cn';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { DraftNotice } from '@/components/shared/draft-notice';
 import { useAuthStore } from '@/store/authStore';
 import { formatRegionalDate } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
@@ -1211,6 +1213,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           }
           setSelectedShopId(result.shopId);
         }
+        draft.clear();
         queryClient.invalidateQueries({ queryKey: poKeys.lists() });
         navigate('/purchase-orders', { state: { fromCreate: true, shopId: result.shopId } });
         return;
@@ -1223,6 +1226,27 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       toast.error(apiErrorMessage(e) ?? (editingPO ? 'Failed to update purchase order' : 'Failed to create purchase order'));
     }
   }
+
+  // A new PO keeps what has been typed as a draft on this device, so leaving for another
+  // section and coming back brings it back. A form opened from a reorder or RFQ link starts
+  // from that link instead, so it neither restores nor saves a draft.
+  const [openedWithPrefill] = useState(() => {
+    const state = location.state as PoPrefillState | null;
+    return Boolean(state?.poPrefill || state?.rfqPrefill);
+  });
+  const watchedFormValues = form.watch();
+  const draft = useFormDraft(
+    createOnly && !openedWithPrefill ? 'purchase-order' : null,
+    { form: watchedFormValues, sourceType, sourceRfqId, sourceContractId },
+    (saved) => {
+      // Keep the blank form as the baseline, so Cancel asks before throwing restored entries away.
+      form.reset(saved.form, { keepDefaultValues: true });
+      replace(saved.form.items ?? []);
+      setSourceType(saved.sourceType ?? 'DIRECT');
+      setSourceRfqId(saved.sourceRfqId ?? '');
+      setSourceContractId(saved.sourceContractId ?? '');
+    },
+  );
 
   const submitDraft = form.handleSubmit((values) => handleSubmit(values, false));
   const submitSend = form.handleSubmit((values) => handleSubmit(values, true));
@@ -1361,6 +1385,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           if (form.formState.isDirty) {
             setFormCancelConfirmOpen(true);
           } else {
+            draft.clear();
             form.reset();
             setSheetOpen(false);
             if (location.pathname === '/purchase-orders/new') {
@@ -1397,7 +1422,9 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       id="po-form"
       onSubmit={submitDraft}
       className={cn(createOnly ? 'space-y-5' : 'mt-6 space-y-5')}
+      {...draft.bind}
     >
+      <DraftNotice draft={draft} />
       <FormSection title="Order Details & Delivery">
         <FormRows>
       {!editingPO && (
@@ -2358,6 +2385,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           confirmLabel="Yes, discard"
           variant="destructive"
           onConfirm={() => {
+            draft.clear();
             form.reset();
             setFormCancelConfirmOpen(false);
             setSheetOpen(false);

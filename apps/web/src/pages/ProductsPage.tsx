@@ -140,6 +140,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { CustomFieldFilters, customFieldFilterParam } from '@/components/shared/custom-field-filters';
 import { CustomFieldsSection, CustomFieldValuesList } from '@/components/shared/custom-fields-section';
 import { useCustomFieldForm, useCustomFields, withCustomFieldColumns } from '@/hooks/use-custom-fields';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { DraftNotice } from '@/components/shared/draft-notice';
 import type { CustomFieldValues } from '@/lib/custom-fields';
 import { downloadCsv, toCsv, type CsvColumn } from '@/lib/csv';
 import { checkExportAllowed } from '@/lib/export-gate';
@@ -1140,6 +1142,21 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset once on create page mount
   }, [createOnly]);
 
+  // A new product's entries are kept as a draft on this device until it is created or
+  // cancelled, so leaving for another section and coming back brings them back.
+  // Declared after the mount reset above so a saved draft is put back after it.
+  const watchedForm = useWatch({ control: form.control });
+  const productDraft = useFormDraft(
+    createOnly ? 'product' : null,
+    { form: watchedForm, skuNumber, gstManual, custom: customFieldForm.values },
+    (saved) => {
+      form.reset({ ...defaultValues, ...(saved.form as Partial<FormShape>) });
+      setSkuNumber(saved.skuNumber ?? '');
+      setGstManual(Boolean(saved.gstManual));
+      for (const [key, value] of Object.entries(saved.custom ?? {})) customFieldForm.setValue(key, value);
+    },
+  );
+
   const openEdit = (product: Product) => {
     setEditingProduct(product);
     setGstManual(false);
@@ -1223,6 +1240,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         if (!isShopOnlyUser(user)) {
           setListShopFilter('all');
         }
+        productDraft.clear();
         if (createOnly) {
           navigate('/products');
         } else {
@@ -1594,7 +1612,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   function renderProductForm(onCancel: () => void) {
     return (
-<form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className={cn('space-y-3', !createOnly && 'mt-3')} noValidate>
+<form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className={cn('space-y-3', !createOnly && 'mt-3')} noValidate {...productDraft.bind}>
+  {createOnly && <DraftNotice draft={productDraft} />}
   {/* 1. Product Information */}
   <section className="space-y-3 rounded-xl border border-border bg-card p-3">
     <h3 className="text-sm font-semibold text-foreground">Product Information</h3>
@@ -2309,7 +2328,10 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           description="Fill in the details below to create a new product"
           backTo="/products"
         >
-          {renderProductForm(() => navigate('/products'))}
+          {renderProductForm(() => {
+            productDraft.clear();
+            navigate('/products');
+          })}
         </CreatePageLayout>
         {renderFormDialogs()}
       </AppLayout>
@@ -2691,16 +2713,17 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         </Card>
       </div>
 
-      <Sheet open={!!viewingProduct} onOpenChange={(open) => { if (!open) { setViewingProduct(null); setSearchParams(params => { params.delete('record'); return params; }, { replace: true }); } }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
-          <SheetHeader>
-            <SheetTitle>{viewingProduct?.description}</SheetTitle>
-            <SheetDescription className="font-mono text-primary">
+      {/* Product details open as a pop-up in the middle of the screen. */}
+      <Dialog open={!!viewingProduct} onOpenChange={(open) => { if (!open) { setViewingProduct(null); setSearchParams(params => { params.delete('record'); return params; }, { replace: true }); } }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl" data-testid="product-details">
+          <DialogHeader>
+            <DialogTitle>{viewingProduct?.description}</DialogTitle>
+            <DialogDescription className="font-mono text-primary">
               {viewingProduct?.productCode}
-            </SheetDescription>
-          </SheetHeader>
+            </DialogDescription>
+          </DialogHeader>
           {viewingProduct && (
-            <dl className="mt-6 space-y-4 text-sm">
+            <dl className="mt-2 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-3">
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Category</dt>
                 <dd className="mt-1 text-foreground">{viewingProduct.category}</dd>
@@ -2727,7 +2750,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
               </div>
               <ProductUnitsPanel productId={viewingProduct.id} canEdit={hasPermission(user, 'product:write')} />
               <ProductVariantsPanel productId={viewingProduct.id} canEdit={hasPermission(user, 'product:write')} onOpenProduct={(id) => setSearchParams((params) => { params.set('record', id); return params; }, { replace: true })} />
-              <div className="grid grid-cols-2 gap-4">
+              <div className="contents">
                 <div>
                   <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Selling price</dt>
                   <dd className="mt-1 tabular-nums text-foreground">
@@ -2763,7 +2786,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                   <ProductStatusPill active={viewingProduct.isActive} />
                 </dd>
               </div>
-              <div>
+              <div className="sm:col-span-3">
                 <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Plants</dt>
                 <dd className="mt-2 space-y-2 text-foreground">
                   {viewingProduct.plants.length === 0 ? (
@@ -2844,8 +2867,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
               </div>
             </div>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
 
       {/* Product Form Sheet — edit only */}
       <Sheet

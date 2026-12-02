@@ -23,6 +23,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CustomFieldFilters } from '@/components/shared/custom-field-filters';
 import { CustomFieldCells, CustomFieldHeads, CustomFieldsSection, CustomFieldValuesList } from '@/components/shared/custom-fields-section';
 import { useCustomFieldFilters, useCustomFieldForm } from '@/hooks/use-custom-fields';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { DraftNotice } from '@/components/shared/draft-notice';
 import { Input } from '@/components/ui/input';
 import { GstStateInput } from '@/components/shared/GstStateInput';
 import { CustomerGroupingFields } from '@/components/crm/CustomerGroupingFields';
@@ -399,6 +401,11 @@ function CustomersCreateView() {
   }, [functionalCookiesEnabled, resolvedShopId, user?.shopId]);
 
   const customFieldForm = useCustomFieldForm('customers');
+  // The entries are kept as a draft on this device until the customer is created.
+  const draft = useFormDraft('customer', { form, custom: customFieldForm.values }, (saved) => {
+    setForm({ ...emptyForm(), ...saved.form });
+    for (const [key, value] of Object.entries(saved.custom ?? {})) customFieldForm.setValue(key, value);
+  });
 
   const submitCreate = async () => {
     if (!form.customerName.trim()) {
@@ -417,6 +424,7 @@ function CustomersCreateView() {
     setFormError('');
     try {
       await createCustomer.mutateAsync({ ...buildCustomerPayload(form, resolvedShopId), ...customFieldForm.payload() });
+      draft.clear();
       triggerPulse();
       showActionSuccess({ message: 'Customer created' });
       navigate('/customers');
@@ -461,7 +469,8 @@ function CustomersCreateView() {
         <CardHeader>
           <CardTitle>Customer details</CardTitle>
         </CardHeader>
-        <CardContent className={cn('space-y-5', isSubmitting && 'opacity-90')}>
+        <CardContent className={cn('space-y-5', isSubmitting && 'opacity-90')} {...draft.bind}>
+          <DraftNotice draft={draft} />
           <FormErrorBanner message={formError} onRetry={() => void submitCreate()} />
           <CustomerFormFields
             form={form}

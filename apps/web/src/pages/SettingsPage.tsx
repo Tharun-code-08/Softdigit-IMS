@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type ElementType } from 'react';
 import { CompaniesListView } from './CompaniesPage';
 import { PlantsListView } from './PlantsPage';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -280,7 +280,8 @@ function ProfileTab() {
   };
 
   return (
-    <div className="max-w-2xl space-y-6">
+    // Three columns on wide screens so the whole profile fits on one screen.
+    <div className="grid items-start gap-4 xl:grid-cols-3">
       {/* Profile info */}
       <Card>
         <CardHeader>
@@ -499,8 +500,10 @@ function ProfileTab() {
         </CardContent>
       </Card>
 
-      <SettingsMfaCard />
-      <SettingsGoogleCard />
+      <div className="space-y-4">
+        <SettingsMfaCard />
+        <SettingsGoogleCard />
+      </div>
     </div>
   );
 }
@@ -1259,38 +1262,13 @@ function BrandingTab() {
   const isHealthy = healthStatus?.score === 100;
 
   return (
-    <div className="space-y-6">
-      {/* Branding Health Status */}
-      <Card className={isHealthy ? 'border-green-200 dark:border-green-500/30 bg-green-50/50 dark:bg-green-500/10' : 'border-amber-200 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/10'}>
-        <CardHeader>
-          <CardTitle className="flex items-center justify-between">
-            <span>Branding Status</span>
-            <span className={`text-sm font-semibold ${isHealthy ? 'text-green-700 dark:text-green-300' : 'text-amber-700 dark:text-amber-300'}`}>
-              {isHealthy ? 'Complete' : `${healthStatus?.score || 0}%`}
-            </span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {healthStatus?.missing && healthStatus.missing.length > 0 && (
-            <div className="space-y-2">
-              {healthStatus.missing.map((item: string) => (
-                <div key={item} className="flex items-center text-sm text-amber-700 dark:text-amber-300">
-                  <AlertTriangle className="mr-2 h-4 w-4" />
-                  <span>Missing: {item}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          {isHealthy && <p className="text-sm text-green-700 dark:text-green-300">All branding fields are complete</p>}
-        </CardContent>
-      </Card>
-
-      {/* Company Branding Section */}
+    // Company branding on the left; the health check and shop branding beside it, so it fits on one screen.
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <Card>
         <CardHeader>
           <CardTitle>Company Branding</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-6">
+        <CardContent className="space-y-4">
           {/* Logo Upload */}
           <div className="space-y-2">
             <Label htmlFor="company-logo" className="text-base font-semibold">Logo</Label>
@@ -1321,7 +1299,7 @@ function BrandingTab() {
           <Separator />
 
           {/* Company Info */}
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
             <div className="space-y-2">
               <Label htmlFor="companyName">Company Name</Label>
               <Input
@@ -1395,7 +1373,7 @@ function BrandingTab() {
           <Separator />
 
           {/* Theme Colors */}
-          <div className="space-y-4">
+          <div className="space-y-2">
             <Label className="text-base font-semibold">Theme Colors</Label>
             <div className="grid gap-4 md:grid-cols-3">
               <div className="space-y-2">
@@ -1464,65 +1442,91 @@ function BrandingTab() {
           <Button
             onClick={() => updateCompanyBranding.mutate()}
             disabled={updateCompanyBranding.isPending}
-            className="w-full"
+            className="w-full sm:w-auto"
           >
             {updateCompanyBranding.isPending ? 'Saving…' : 'Save Company Branding'}
           </Button>
         </CardContent>
       </Card>
 
-      {/* Shop Branding Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Shop Branding</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-3">
-            <Label className="text-base font-semibold">Branding Strategy</Label>
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  id="useCompany"
-                  name="shopBranding"
-                  checked={shopUseCompanyBranding}
-                  onChange={() => setShopUseCompanyBranding(true)}
-                  className="h-4 w-4"
-                />
-                <Label htmlFor="useCompany" className="font-normal cursor-pointer">
-                  Use Company Branding
-                </Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  id="useCustom"
-                  name="shopBranding"
-                  checked={!shopUseCompanyBranding}
-                  onChange={() => setShopUseCompanyBranding(false)}
-                  className="h-4 w-4"
-                />
-                <Label htmlFor="useCustom" className="font-normal cursor-pointer">
-                  Custom Shop Branding
-                </Label>
-              </div>
-            </div>
-          </div>
+      <div className="space-y-4">
+          <Card className={isHealthy ? 'border-green-200 dark:border-green-500/30 bg-green-50/50 dark:bg-green-500/10' : 'border-amber-200 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/10'}>
+            <CardHeader>
+              <CardTitle className="flex items-center justify-between">
+                <span>Branding Status</span>
+                <span className={`text-sm font-semibold ${isHealthy ? 'text-green-700 dark:text-green-300' : 'text-amber-700 dark:text-amber-300'}`}>
+                  {isHealthy ? 'Complete' : `${healthStatus?.score || 0}%`}
+                </span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {healthStatus?.missing && healthStatus.missing.length > 0 && (
+                <div className="space-y-2">
+                  {healthStatus.missing.map((item: string) => (
+                    <div key={item} className="flex items-center text-sm text-amber-700 dark:text-amber-300">
+                      <AlertTriangle className="mr-2 h-4 w-4" />
+                      <span>Missing: {item}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {isHealthy && <p className="text-sm text-green-700 dark:text-green-300">All branding fields are complete</p>}
+            </CardContent>
+          </Card>
 
-          {shopUseCompanyBranding ? (
-            <div className="rounded-lg border border-border bg-muted p-4 text-sm text-muted-foreground">
-              <p>This shop uses company-wide branding settings.</p>
-              <p className="mt-2 text-xs text-muted-foreground">
-                Any changes to company branding above will automatically apply to this shop.
-              </p>
-            </div>
-          ) : (
-            <div className="rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 p-4 text-sm text-blue-700 dark:text-blue-300">
-              <p>Custom shop branding is not available here. Select Company Branding to use your organisation’s settings.</p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+          {/* Shop Branding Section */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Shop Branding</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-3">
+                <Label className="text-base font-semibold">Branding Strategy</Label>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      id="useCompany"
+                      name="shopBranding"
+                      checked={shopUseCompanyBranding}
+                      onChange={() => setShopUseCompanyBranding(true)}
+                      className="h-4 w-4"
+                    />
+                    <Label htmlFor="useCompany" className="font-normal cursor-pointer">
+                      Use Company Branding
+                    </Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      id="useCustom"
+                      name="shopBranding"
+                      checked={!shopUseCompanyBranding}
+                      onChange={() => setShopUseCompanyBranding(false)}
+                      className="h-4 w-4"
+                    />
+                    <Label htmlFor="useCustom" className="font-normal cursor-pointer">
+                      Custom Shop Branding
+                    </Label>
+                  </div>
+                </div>
+              </div>
+
+              {shopUseCompanyBranding ? (
+                <div className="rounded-lg border border-border bg-muted p-4 text-sm text-muted-foreground">
+                  <p>This shop uses company-wide branding settings.</p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Any changes to company branding above will automatically apply to this shop.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 p-4 text-sm text-blue-700 dark:text-blue-300">
+                  <p>Custom shop branding is not available here. Select Company Branding to use your organisation’s settings.</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+      </div>
     </div>
   );
 }
@@ -1642,27 +1646,64 @@ export function SettingsPage() {
     return 'profile';
   }, [backupEnabled, canIntegrate, isAdmin, searchParams, user?.permissions]);
 
+  const canOrganisation = isAdmin || Boolean(user?.permissions?.includes('company:read'));
+  const canLocations = isAdmin || Boolean(user?.permissions?.includes('shop:read'));
+  // The menu on the left, grouped like Zoho's settings. Groups with nothing the user may open are left out.
+  const groups: Array<{ title: string; items: Array<{ value: string; label: string; icon: ElementType; show: boolean }> }> = [
+    {
+      title: 'Your account',
+      items: [
+        { value: 'profile', label: 'Profile', icon: UserIcon, show: true },
+        { value: 'shop', label: 'My Location', icon: Store, show: true },
+        { value: 'cookies', label: 'Cookie Preferences', icon: Cookie, show: true },
+      ],
+    },
+    {
+      title: 'Organisation',
+      items: [
+        { value: 'organisation', label: 'Organisation', icon: Building2, show: canOrganisation },
+        { value: 'locations', label: 'Locations', icon: MapPin, show: canLocations },
+        { value: 'branding', label: 'Branding', icon: Paintbrush, show: isAdmin },
+        { value: 'categories', label: 'Categories', icon: ClipboardList, show: isAdmin },
+      ],
+    },
+    {
+      title: 'Users & access',
+      items: [
+        { value: 'users', label: 'Users', icon: UsersIcon, show: isAdmin },
+        { value: 'roles', label: 'Roles & Permissions', icon: Shield, show: isAdmin },
+      ],
+    },
+    {
+      title: 'Workspace',
+      items: [
+        { value: 'customization', label: 'Customization', icon: SlidersHorizontal, show: isAdmin },
+        { value: 'integrations', label: 'Integrations', icon: Link2, show: canIntegrate },
+        { value: 'whatsapp', label: 'WhatsApp AI', icon: MessageCircle, show: true },
+        { value: 'backups', label: 'Backups', icon: DatabaseBackup, show: isAdmin && backupEnabled },
+      ],
+    },
+  ];
+  const moreLinks = isAdmin
+    ? [
+        { to: '/settings/usage', label: 'Usage and quotas' },
+        { to: '/settings/dashboard-builder', label: 'Dashboard builder' },
+        { to: '/settings/document-templates', label: 'Document templates' },
+      ]
+    : [];
+
   return (
     <AppLayout active="Settings">
-      <div className="space-y-5">
-        <Card>
-          <CardContent className="pt-6">
-            <PageHeader
-              title="Settings"
-              description="Your profile, organisation, locations and workspace preferences."
-            />
-            {isAdmin && (
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                <Link className="inline-flex min-h-6 items-center underline underline-offset-4" to="/settings/usage">Organisation usage and quotas</Link>
-                <Link className="inline-flex min-h-6 items-center underline underline-offset-4" to="/settings/dashboard-builder">Dashboard builder</Link>
-                <Link className="inline-flex min-h-6 items-center underline underline-offset-4" to="/settings/document-templates">Document templates</Link>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+      <div className="settings-page space-y-3">
+        <PageHeader
+          title="Settings"
+          description="Your profile, organisation, locations and workspace preferences."
+          className="mb-0"
+        />
 
         <Tabs
           value={activeTab}
+          orientation="vertical"
           onValueChange={(tab) => {
             const next = new URLSearchParams(searchParams);
             next.set('tab', tab);
@@ -1671,97 +1712,76 @@ export function SettingsPage() {
             }
             setSearchParams(next, { replace: true });
           }}
-          className="space-y-4"
+          className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[230px_minmax(0,1fr)]"
         >
-          <TabsList className="h-auto w-full justify-start gap-1.5 flex-wrap rounded-2xl border border-border bg-card p-2">
-            {(isAdmin || user?.permissions?.includes('company:read')) && <TabsTrigger value="organisation" className="gap-1.5"><Building2 className="h-3.5 w-3.5" />Organisation</TabsTrigger>}
-            {(isAdmin || user?.permissions?.includes('shop:read')) && <TabsTrigger value="locations" className="gap-1.5"><MapPin className="h-3.5 w-3.5" />Locations</TabsTrigger>}
-            <TabsTrigger value="profile" className="gap-1.5">
-              <UserIcon className="h-3.5 w-3.5" />
-              Profile
-            </TabsTrigger>
-            <TabsTrigger value="shop" className="gap-1.5">
-              <Store className="h-3.5 w-3.5" />
-              My Location
-            </TabsTrigger>
-            <TabsTrigger value="cookies" className="gap-1.5">
-              <Cookie className="h-3.5 w-3.5" />
-              Cookie Preferences
-            </TabsTrigger>
-            {isAdmin && backupEnabled && (
-              <TabsTrigger value="backups" className="gap-1.5">
-                <DatabaseBackup className="h-3.5 w-3.5" />
-                Backups
-              </TabsTrigger>
+          <nav aria-label="Settings sections" className="min-w-0 rounded-xl border border-border bg-card p-2 lg:sticky lg:top-20">
+            <TabsList className="flex h-auto w-full flex-row flex-nowrap items-stretch gap-1 overflow-x-auto rounded-none bg-transparent p-0 lg:flex-col lg:overflow-visible" data-testid="settings-menu">
+              {groups.map((group) => {
+                const items = group.items.filter((item) => item.show);
+                if (items.length === 0) return null;
+                return (
+                  <div key={group.title} role="presentation" className="contents lg:block lg:pb-1 lg:last:pb-0">
+                    <p role="presentation" className="hidden px-3 pb-0.5 pt-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground lg:block">{group.title}</p>
+                    {items.map(({ value, label, icon: Icon }) => (
+                      <TabsTrigger
+                        key={value}
+                        value={value}
+                        className="w-auto shrink-0 justify-start gap-2 rounded-md px-3 py-1.5 lg:min-h-0 lg:w-full lg:py-1 data-[state=active]:bg-accent data-[state=active]:text-primary"
+                      >
+                        <Icon className="h-4 w-4" />
+                        {label}
+                      </TabsTrigger>
+                    ))}
+                  </div>
+                );
+              })}
+            </TabsList>
+            {moreLinks.length > 0 && (
+              <div className="mt-1 hidden border-t border-border pt-1 lg:block">
+                <p className="px-3 pb-0.5 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">More settings</p>
+                {moreLinks.map((link) => (
+                  <Link key={link.to} to={link.to} className="flex min-h-7 items-center rounded-md px-3 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+                    {link.label}
+                  </Link>
+                ))}
+              </div>
             )}
-            <TabsTrigger value="whatsapp" className="gap-1.5">
-              <MessageCircle className="h-3.5 w-3.5" />
-              WhatsApp AI
-            </TabsTrigger>
-            {canIntegrate && (
-              <TabsTrigger value="integrations" className="gap-1.5">
-                <Link2 className="h-3.5 w-3.5" />
-                Integrations
-              </TabsTrigger>
+            {moreLinks.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-1 pt-2 text-sm lg:hidden">
+                {moreLinks.map((link) => (
+                  <Link key={link.to} to={link.to} className="inline-flex min-h-6 items-center underline underline-offset-4">{link.label}</Link>
+                ))}
+              </div>
             )}
-            {isAdmin && (
-              <TabsTrigger value="users" className="gap-1.5">
-                <UsersIcon className="h-3.5 w-3.5" />
-                Users
-              </TabsTrigger>
-            )}
-            {isAdmin && (
-              <TabsTrigger value="categories" className="gap-1.5">
-                <ClipboardList className="h-3.5 w-3.5" />
-                Categories
-              </TabsTrigger>
-            )}
-            {isAdmin && (
-              <TabsTrigger value="branding" className="gap-1.5">
-                <Paintbrush className="h-3.5 w-3.5" />
-                Branding
-              </TabsTrigger>
-            )}
-            {isAdmin && (
-              <TabsTrigger value="roles" className="gap-1.5">
-                <Shield className="h-3.5 w-3.5" />
-                Roles & Permissions
-              </TabsTrigger>
-            )}
-            {isAdmin && (
-              <TabsTrigger value="customization" className="gap-1.5">
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                Customization
-              </TabsTrigger>
-            )}
-          </TabsList>
+          </nav>
 
-          <TabsContent value="profile">
+          <div className="settings-panel min-w-0">
+          <TabsContent value="profile" className="mt-0">
             <ProfileTab />
           </TabsContent>
-          {(isAdmin || user?.permissions?.includes('company:read')) && <TabsContent value="organisation"><AccountingSettingsCard /><CompaniesListView /></TabsContent>}
-          {(isAdmin || user?.permissions?.includes('shop:read')) && <TabsContent value="locations"><PlantsListView /></TabsContent>}
+          {canOrganisation && <TabsContent value="organisation" className="mt-0 space-y-4"><AccountingSettingsCard /><CompaniesListView /></TabsContent>}
+          {canLocations && <TabsContent value="locations" className="mt-0"><PlantsListView /></TabsContent>}
 
-          <TabsContent value="shop">
+          <TabsContent value="shop" className="mt-0">
             <ShopDetailsTab />
           </TabsContent>
 
-          <TabsContent value="cookies">
+          <TabsContent value="cookies" className="mt-0">
             <CookiePreferencesTab />
           </TabsContent>
 
           {isAdmin && backupEnabled && (
-            <TabsContent value="backups">
+            <TabsContent value="backups" className="mt-0">
               <SettingsBackupTab />
             </TabsContent>
           )}
 
-          <TabsContent value="whatsapp">
+          <TabsContent value="whatsapp" className="mt-0">
             <SettingsWhatsAppTab />
           </TabsContent>
 
           {canIntegrate && (
-            <TabsContent value="integrations">
+            <TabsContent value="integrations" className="mt-0">
               <Suspense fallback={<Skeleton className="h-48 w-full" />}>
                 <SettingsIntegrationsTab />
               </Suspense>
@@ -1769,7 +1789,7 @@ export function SettingsPage() {
           )}
 
           {isAdmin && (
-            <TabsContent value="users">
+            <TabsContent value="users" className="mt-0">
               <Card>
                 <CardContent className="pt-6">
                   <UsersTab />
@@ -1779,28 +1799,29 @@ export function SettingsPage() {
           )}
 
           {isAdmin && (
-            <TabsContent value="categories">
+            <TabsContent value="categories" className="mt-0">
               <CategoriesTab />
             </TabsContent>
           )}
 
           {isAdmin && (
-            <TabsContent value="branding">
+            <TabsContent value="branding" className="mt-0">
               <BrandingTab />
             </TabsContent>
           )}
 
           {isAdmin && (
-            <TabsContent value="roles">
+            <TabsContent value="roles" className="mt-0">
               <SettingsRolesTab />
             </TabsContent>
           )}
 
           {isAdmin && (
-            <TabsContent value="customization">
+            <TabsContent value="customization" className="mt-0">
               <SettingsCustomizationTab />
             </TabsContent>
           )}
+          </div>
         </Tabs>
       </div>
     </AppLayout>

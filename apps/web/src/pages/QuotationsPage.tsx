@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { DraftNotice } from '@/components/shared/draft-notice';
 import { useNavigate } from 'react-router-dom';
 import {
   Plus,
@@ -327,7 +329,15 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
     setSubmitMode(null);
   };
 
+  // The create page keeps the customer, dates and lines as a draft on this device until the
+  // quotation is created, so leaving for another section and coming back brings them back.
+  const draft = useFormDraft(createOnly ? 'quotation' : null, { form, items }, (saved) => {
+    setForm(saved.form);
+    setItems(saved.items);
+  });
+
   const finishCreateFlow = () => {
+    draft.clear();
     if (createOnly) {
       navigate('/quotations');
     }
@@ -638,7 +648,8 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
   }
 
   const quoteCreateForm = (
-    <div className="space-y-4">
+    <div className="space-y-4" {...draft.bind}>
+      <DraftNotice draft={draft} />
       <FormRows>
         <div className="fr-lg">
           <Label htmlFor="quote-customer" className="text-xs">Customer *</Label>

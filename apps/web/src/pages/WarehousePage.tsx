@@ -3,35 +3,22 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   AlertTriangle,
-  ArrowDownToLine,
-  ArrowUpFromLine,
   Download,
   PackageCheck,
   TrendingDown,
   Upload,
 } from '@/components/ui/icons';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 
 import { formatRegionalDate } from '@/lib/format-money';
 import { getRegionalFormat } from '@/lib/regional-format';
 import { AppLayout } from '@/components/AppLayout';
 import { ColumnFilter } from '@/components/shared/column-filter';
 import { PageHeader } from '@/components/shared/page-header';
+import { DataTablePagination } from '@/components/shared/data-table-pagination';
+import { StockBillsDownload } from '@/components/stock/StockBillsDownload';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -49,7 +36,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { useAlerts, useMarkAlertRead, useRunAlertChecks } from '@/hooks/use-alerts';
+import { useRunAlertChecks } from '@/hooks/use-alerts';
 import { useDashboard } from '@/hooks/use-dashboard';
 import {
   useBulkInventoryUpload,
@@ -66,31 +53,7 @@ import { isAdminUser, isShopOnlyUser, productListShopId } from '@/lib/shop-scope
 import { useAuthStore } from '@/store/authStore';
 import { checkExportAllowed } from '@/lib/export-gate';
 
-/** Alert types arrive as enum keys (LOW_STOCK); show them as words. */
-/** Expiry is a calendar date: format it in UTC so no time zone shifts the day. */
-function formatExpiryDate(value: string | null | undefined): string {
-  const datePart = value ? String(value).split('T')[0] : '';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return value || '—';
-  return formatRegionalDate(`${datePart}T00:00:00Z`, { locale: getRegionalFormat().locale, timeZone: 'UTC', dateStyle: 'medium' });
-}
 
-function formatAlertType(value: string): string {
-  const words = String(value ?? '').toLowerCase().replaceAll('_', ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-const CATEGORY_COLORS = [
-  '#3b82f6',
-  '#10b981',
-  '#f59e0b',
-  '#ef4444',
-  '#8b5cf6',
-  '#ec4899',
-  '#0ea5e9',
-  '#22c55e',
-  '#f97316',
-  '#a855f7',
-];
 
 const TEMPLATE_HEADERS = [
   'product_code',
@@ -100,6 +63,13 @@ const TEMPLATE_HEADERS = [
   'max_stock',
   'reorder_qty',
 ];
+
+/** Expiry is a calendar date: format it in UTC so no time zone shifts the day. */
+function formatExpiryDate(value: string | null | undefined): string {
+  const datePart = value ? String(value).split('T')[0] : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return value || '—';
+  return formatRegionalDate(`${datePart}T00:00:00Z`, { locale: getRegionalFormat().locale, timeZone: 'UTC', dateStyle: 'medium' });
+}
 
 const DEFAULT_LOCATION_FILTER = '__default__';
 
@@ -212,28 +182,7 @@ function stockBadgeVariant(row: StockRow): {
   return { variant: 'secondary', label: String(row.currentStock) };
 }
 
-function QuickAction({
-  icon: Icon,
-  label,
-  onClick,
-}: {
-  icon: React.ElementType;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      className="h-12 justify-center gap-2 rounded-full text-sm font-medium"
-      onClick={onClick}
-    >
-      <Icon className="h-4 w-4" />
-      {label}
-    </Button>
-  );
-}
-
+/** A summary tile in the same style and size as the Products page's. */
 function KpiCard({
   title,
   value,
@@ -247,26 +196,23 @@ function KpiCard({
   accent: 'blue' | 'green' | 'amber';
   icon: React.ElementType;
 }) {
-  const accentClass = {
-    blue: 'border-l-4 border-l-blue-500',
-    green: 'border-l-4 border-l-emerald-500',
-    amber: 'border-l-4 border-l-amber-500',
-  }[accent];
-  const iconBg = {
-    blue: 'bg-sky-500/12 text-sky-600 dark:text-sky-300',
-    green: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
-    amber: 'bg-amber-500/15 text-amber-600 dark:text-amber-300',
+  const bar = { blue: 'bg-primary', green: 'bg-emerald-500', amber: 'bg-orange-500' }[accent];
+  const iconColor = {
+    blue: 'text-primary',
+    green: 'text-emerald-600 dark:text-emerald-400',
+    amber: 'text-orange-600 dark:text-orange-400',
   }[accent];
   return (
-    <Card interactive className={`${accentClass} surface-2 group transition-shadow duration-300 hover:shadow-lg`}>
-      <CardContent className="flex items-center justify-between p-5">
+    // Same height as the Products tiles: the hint shows on hover.
+    <Card interactive title={hint} className="group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
+      <CardContent className="flex items-center gap-3.5 p-4">
+        <span className={`h-11 w-1.5 shrink-0 rounded-full ${bar}`} aria-hidden />
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted ring-1 ring-border transition-transform duration-300 group-hover:scale-105">
+          <Icon className={`h-5 w-5 ${iconColor}`} />
+        </span>
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{title}</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-foreground">{value}</p>
-          {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
-        </div>
-        <div className={`flex h-11 w-11 items-center justify-center rounded-xl transition-transform duration-300 group-hover:scale-105 ${iconBg}`}>
-          <Icon className="h-5 w-5" />
+          <p className="text-2xl font-bold tabular-nums leading-tight tracking-tight text-foreground">{value}</p>
+          <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{title}</p>
         </div>
       </CardContent>
     </Card>
@@ -298,9 +244,7 @@ export function WarehousePage() {
   const user = useAuthStore((s) => s.user);
   const isAdmin = isAdminUser(user);
   const shopLocked = isShopOnlyUser(user);
-  const { data: alerts = [] } = useAlerts();
   const runChecks = useRunAlertChecks();
-  const markRead = useMarkAlertRead();
   const { data: dashboard } = useDashboard();
   const [plantFilter, setPlantFilter] = useState(
     shopLocked && user?.shopId ? user.shopId : 'all',
@@ -435,19 +379,6 @@ export function WarehousePage() {
     [scopeFilteredRows],
   );
 
-  const topByStock = useMemo(() => {
-    // One bar per product: the same product held at several plants or locations is summed.
-    const byProduct = new Map<string, { name: string; stock: number }>();
-    for (const row of scopeFilteredRows) {
-      if (row.currentStock <= 0) continue;
-      const entry = byProduct.get(row.sku) ?? { name: row.productName, stock: 0 };
-      entry.stock += row.currentStock;
-      byProduct.set(row.sku, entry);
-    }
-    return [...byProduct.values()].sort((a, b) => b.stock - a.stock).slice(0, 8);
-  }, [scopeFilteredRows]);
-
-  const categoryData = dashboard?.categoryBreakdown ?? [];
 
   const onExport = () => {
     if (!checkExportAllowed()) return;
@@ -487,26 +418,18 @@ export function WarehousePage() {
 
   return (
     <AppLayout active="Warehouse">
-      <div className="space-y-6">
+      <div className="space-y-5">
         <PageHeader
           title="Warehouse"
-          description="Stock overview, bulk inventory tools, and operational alerts."
+          description="Stock overview and bulk inventory tools."
         >
           <Button onClick={() => runChecks.mutate()} disabled={runChecks.isPending}>
             {runChecks.isPending ? 'Checking...' : 'Run Automation Checks'}
           </Button>
         </PageHeader>
 
-        <Card className="surface-1">
-          <CardHeader>
-            <CardTitle className="text-lg font-semibold">Stock Overview</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              One row per product-plant-location. Products assigned to a plant always appear here
-              (at 0 until stock is received).
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="grid gap-4 sm:grid-cols-3">
+        {/* Laid out like the Products page: summary tiles, then the stock table in one card. */}
+            <div className="grid gap-3 sm:grid-cols-3">
               <KpiCard
                 title="Total Products"
                 value={dashboard?.totalProducts ?? products.length}
@@ -530,95 +453,6 @@ export function WarehousePage() {
               />
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <QuickAction
-                icon={ArrowDownToLine}
-                label="Goods Receipt"
-                onClick={() => navigate('/goods-receipts')}
-              />
-              <QuickAction
-                icon={ArrowUpFromLine}
-                label="Goods Issue"
-                onClick={() => navigate('/goods-issues')}
-              />
-            </div>
-
-            <div className="grid gap-4 lg:grid-cols-2">
-              <Card className="surface-2">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-foreground">
-                    Stock by Category
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {categoryData.length === 0 ? (
-                    <p className="py-12 text-center text-sm text-muted-foreground">
-                      No category data yet.
-                    </p>
-                  ) : (
-                    <ResponsiveContainer width="100%" height={260}>
-                      <PieChart>
-                        <Pie
-                          data={categoryData}
-                          dataKey="count"
-                          nameKey="category"
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={60}
-                          outerRadius={95}
-                        >
-                          {categoryData.map((_, index) => (
-                            <Cell
-                              key={index}
-                              fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]}
-                            />
-                          ))}
-                        </Pie>
-                        <Tooltip />
-                        <Legend
-                          formatter={(value: string) => (
-                            <span className="text-xs text-foreground">{value}</span>
-                          )}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card className="surface-2">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-foreground">
-                    Stock Levels Overview
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {topByStock.length === 0 ? (
-                    <p className="py-12 text-center text-sm text-muted-foreground">
-                      No stock recorded yet.
-                    </p>
-                  ) : (
-                    <ResponsiveContainer width="100%" height={260}>
-                      <BarChart data={topByStock} layout="vertical" margin={{ left: 8 }}>
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis type="number" fontSize={11} />
-                        <YAxis
-                          type="category"
-                          dataKey="name"
-                          fontSize={11}
-                          width={136}
-                          interval={0}
-                          tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 13)}…` : v)}
-                        />
-                        <Tooltip />
-                        <Bar dataKey="stock" fill="#3b82f6" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-
             {dashboard && dashboard.lowStockCount > 0 && (
               <div className="flex flex-col gap-2 rounded-md border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:text-amber-300">
                 <div className="flex items-start gap-3">
@@ -640,6 +474,11 @@ export function WarehousePage() {
               </div>
             )}
 
+            <Card className="border-border/90 shadow-xs">
+              <CardContent className="space-y-4 p-4 pt-4">
+                <p className="text-sm text-muted-foreground">
+                  One row per product, plant and storage location. Products assigned to a plant show here at 0 until stock is received.
+                </p>
             <StockTableSection
               rows={filteredRows}
               totalCount={scopeFilteredRows.length}
@@ -662,58 +501,15 @@ export function WarehousePage() {
               locationOptions={locationFilterOptions}
               hasDefaultLocationRows={hasDefaultLocationRows}
             />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Alert Queue</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Title</TableHead>
-                  <TableHead>Message</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {alerts.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="py-6 text-center text-sm text-muted-foreground">
-                      No alerts. Run Automation Checks to scan for low stock and other issues.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  alerts.map((a) => (
-                    <TableRow key={a.id}>
-                      <TableCell className="whitespace-nowrap">{formatAlertType(a.alertType)}</TableCell>
-                      <TableCell>{a.title}</TableCell>
-                      <TableCell>{a.message}</TableCell>
-                      <TableCell>{a.isRead ? 'Read' : 'Unread'}</TableCell>
-                      <TableCell>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => markRead.mutate(a.id)}
-                        >
-                          Mark read
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+              </CardContent>
+            </Card>
       </div>
     </AppLayout>
   );
 }
+
+/** Rows per page in the Stock overview table. */
+const STOCK_PAGE_SIZE = 10;
 
 function StockTableSection({
   rows,
@@ -753,6 +549,12 @@ function StockTableSection({
   hasDefaultLocationRows: boolean;
 }) {
   const [uploadOpen, setUploadOpen] = useState(false);
+  // Stock overview shows 10 rows a page; a new search or filter starts again at page 1.
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(rows.length / STOCK_PAGE_SIZE));
+  useEffect(() => { setPage(1); }, [search, plantFilter, locationFilter]);
+  useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
+  const pageRows = rows.slice((page - 1) * STOCK_PAGE_SIZE, page * STOCK_PAGE_SIZE);
 
   const plantOptions = useMemo(
     () => shops.map((s) => ({ value: s.id, label: s.shopName })),
@@ -813,6 +615,7 @@ function StockTableSection({
           <Button variant="outline" onClick={onExport}>
             <Download className="mr-2 h-4 w-4" /> Export CSV
           </Button>
+          <StockBillsDownload shopId={plantFilter !== 'all' ? plantFilter : undefined} />
         </div>
       </div>
 
@@ -839,7 +642,7 @@ function StockTableSection({
                 </TableCell>
               </TableRow>
             ) : (
-              rows.map((row) => {
+              pageRows.map((row) => {
                 const stock = stockBadgeVariant(row);
                 const belowMin = row.minStock > 0 && row.currentStock < row.minStock;
                 const locationKey = row.storageLocationId || 'default';
@@ -884,6 +687,15 @@ function StockTableSection({
             )}
           </TableBody>
         </Table>
+        {rows.length > STOCK_PAGE_SIZE && (
+          <DataTablePagination
+            page={page}
+            totalPages={totalPages}
+            total={rows.length}
+            limit={STOCK_PAGE_SIZE}
+            onPageChange={setPage}
+          />
+        )}
       </div>
 
       <UploadInventoryDialog

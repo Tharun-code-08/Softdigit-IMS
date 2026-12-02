@@ -222,7 +222,7 @@ export function SenderEmailPreferencesPanel() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
           <div>
@@ -236,11 +236,11 @@ export function SenderEmailPreferencesPanel() {
             New Sender
           </Button>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="rounded-lg border bg-muted/30 px-4 py-3 text-sm">
+        <CardContent className="space-y-3">
+          <div className="rounded-lg border bg-muted/30 px-4 py-2.5 text-sm">
             <p className="font-medium">Platform mailbox (read-only)</p>
             <p className="mt-1 text-muted-foreground">{data.platform.guidance}</p>
-            <div className="mt-3 grid gap-2 md:grid-cols-3">
+            <div className="mt-2 grid gap-2 md:grid-cols-3">
               <div>
                 <p className="text-xs uppercase text-muted-foreground">From</p>
                 <p>{data.platform.from}</p>
@@ -257,7 +257,7 @@ export function SenderEmailPreferencesPanel() {
           </div>
 
           {primaryPublicGmail ? (
-            <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-950 dark:text-amber-300">
+            <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-2.5 text-sm text-amber-950 dark:text-amber-300">
               <p className="font-medium">Gmail daily sending limit</p>
               <p className="mt-1">
                 Your primary sender uses Gmail. Free Gmail accounts are limited to about 500 emails per day. Enable Google

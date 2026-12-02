@@ -69,10 +69,13 @@ const matrixRoleLabels: Record<SystemRoleName, string> = {
   ACCOUNTANT: 'Acct.',
 };
 
+type RolesView = 'roles' | 'matrix' | 'editor';
+
 export function SettingsRolesTab() {
   const actor = useAuthStore((s) => s.user);
   // Editing roles is roles:manage (apps plan S8b); the API also refuses to grant permissions the editor lacks.
   const canEditPermissions = hasPermission(actor, 'roles:manage');
+  const [view, setView] = useState<RolesView>('roles');
   const queryClient = useQueryClient();
   const { data: roleRows = [] } = useQuery({
     queryKey: ['roles', 'permissions'],
@@ -121,17 +124,39 @@ export function SettingsRolesTab() {
     return acc;
   }, {});
   const formatPermission = (perm: string) => PERMISSION_TITLES[perm] ?? perm.replace(':', ' · ').replace(/_/g, ' ');
+  const views: Array<{ value: RolesView; label: string }> = [
+    { value: 'roles', label: 'System roles' },
+    { value: 'matrix', label: 'Permission matrix' },
+    ...(canEditPermissions ? [{ value: 'editor' as const, label: 'Advanced editor' }] : []),
+  ];
 
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">System roles</p>
-        <p className="mt-1 text-sm text-muted-foreground">
+    // One view at a time (roles, the matrix or the editor), so each fits on one screen.
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-lg border border-border bg-card p-1" role="group" aria-label="Roles view">
+          {views.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={view === option.value}
+              onClick={() => setView(option.value)}
+              className={cn(
+                'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                view === option.value ? 'bg-accent text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-sm text-muted-foreground">
           Predefined access tiers for your organisation. The account creator is assigned Owner.
         </p>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {view === 'roles' && (
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {SYSTEM_ROLES.map((role) => {
           const Icon = role.icon;
           return (
@@ -142,20 +167,20 @@ export function SettingsRolesTab() {
                 role.name === 'OWNER' && 'ring-2 ring-emerald-200',
               )}
             >
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
+              <CardHeader className="p-4 pb-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5">
                     <div
                       className={cn(
-                        'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border',
+                        'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border',
                         role.iconClass,
                       )}
                     >
-                      <Icon className="h-5 w-5" />
+                      <Icon className="h-4 w-4" />
                     </div>
                     <div>
-                      <CardTitle className="text-base">{role.title}</CardTitle>
-                      <p className="mt-0.5 text-sm text-muted-foreground">{role.description}</p>
+                      <CardTitle className="text-sm">{role.title}</CardTitle>
+                      <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{role.description}</p>
                     </div>
                   </div>
                   <Badge variant="outline" className={cn('shrink-0 border', role.accessBadgeClass)}>
@@ -163,9 +188,9 @@ export function SettingsRolesTab() {
                   </Badge>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-2.5 pt-0">
+              <CardContent className="space-y-1.5 p-4 pt-0">
                 {role.capabilities.map((cap) => (
-                  <div key={cap.label} className="flex items-center justify-between gap-2 text-sm">
+                  <div key={cap.label} className="flex items-center justify-between gap-2 text-xs">
                     <span className="text-muted-foreground">{cap.label}</span>
                     <CapabilityIndicator level={cap.level} />
                   </div>
@@ -175,7 +200,9 @@ export function SettingsRolesTab() {
           );
         })}
       </div>
+      )}
 
+      {view === 'matrix' && (
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Permission matrix</CardTitle>
@@ -184,7 +211,7 @@ export function SettingsRolesTab() {
           </p>
         </CardHeader>
         <CardContent className="overflow-x-auto">
-          <Table>
+          <Table className="permission-matrix">
             <TableHeader>
               <TableRow>
                 <TableHead className="min-w-[180px]">Permission</TableHead>
@@ -210,8 +237,9 @@ export function SettingsRolesTab() {
           </Table>
         </CardContent>
       </Card>
+      )}
 
-      {canEditPermissions && (
+      {view === 'editor' && canEditPermissions && (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Advanced permission editor</CardTitle>
