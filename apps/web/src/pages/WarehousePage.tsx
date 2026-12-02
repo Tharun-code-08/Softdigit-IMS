@@ -240,13 +240,28 @@ function KpiCard({
   hint,
   accent,
   icon: Icon,
+  onClick,
 }: {
   title: string;
   value: string | number;
   hint?: string;
   accent: 'blue' | 'green' | 'amber';
   icon: React.ElementType;
+  onClick?: () => void;
 }) {
+  const clickable = onClick
+    ? {
+        role: 'button',
+        tabIndex: 0,
+        onClick,
+        onKeyDown: (event: React.KeyboardEvent) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onClick();
+          }
+        },
+      }
+    : {};
   const accentClass = {
     blue: 'border-l-4 border-l-blue-500',
     green: 'border-l-4 border-l-emerald-500',
@@ -258,7 +273,7 @@ function KpiCard({
     amber: 'bg-amber-500/15 text-amber-600 dark:text-amber-300',
   }[accent];
   return (
-    <Card interactive className={`${accentClass} surface-2 group transition-shadow duration-300 hover:shadow-lg`}>
+    <Card interactive {...clickable} className={`${accentClass} surface-2 group transition-shadow duration-300 hover:shadow-lg${onClick ? ' cursor-pointer' : ''}`}>
       <CardContent className="flex items-center justify-between p-5">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{title}</p>
@@ -524,9 +539,10 @@ export function WarehousePage() {
               <KpiCard
                 title="Low Stock Items"
                 value={dashboard?.lowStockCount ?? 0}
-                hint="below minimum — need reorder"
+                hint="below minimum in a store — need reorder"
                 accent="amber"
                 icon={TrendingDown}
+                onClick={() => navigate('/products?filter=low-stock')}
               />
             </div>
 
