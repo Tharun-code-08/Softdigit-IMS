@@ -321,6 +321,22 @@ function isLowStock(stock: number, min: number): boolean {
   return min > 0 && stock <= min;
 }
 
+/**
+ * How many of the product's stores are at or below that store's own minimum. Each store is
+ * checked on its own, the same rule as the Stock overview and Low stock pages, so a product
+ * running short in one store counts even when another store holds plenty.
+ */
+function lowStockPlantCount(product: Product, shopId?: string): number {
+  const seen = new Set<string>();
+  let count = 0;
+  for (const plant of product.plants ?? []) {
+    if (!plant.isActive || seen.has(plant.shopId) || (shopId && plant.shopId !== shopId)) continue;
+    seen.add(plant.shopId);
+    if (isLowStock(Number(product.stockByShop?.[plant.shopId] ?? 0), Number(plant.minStockLevel ?? 0))) count += 1;
+  }
+  return count;
+}
+
 function isOutOfStock(stock: number): boolean {
   return stock <= 0;
 }
@@ -330,11 +346,31 @@ type KpiCardProps = {
   value: number;
   accent: string;
   icon: React.ReactNode;
+  onClick?: () => void;
+  title?: string;
 };
 
-function KpiCard({ label, value, accent, icon }: KpiCardProps) {
+function KpiCard({ label, value, accent, icon, onClick, title }: KpiCardProps) {
+  const clickable = onClick
+    ? {
+        role: 'button',
+        tabIndex: 0,
+        title,
+        onClick,
+        onKeyDown: (event: React.KeyboardEvent) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onClick();
+          }
+        },
+      }
+    : {};
   return (
-    <Card interactive className="group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
+    <Card
+      interactive
+      {...clickable}
+      className={cn('group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg', onClick && 'cursor-pointer')}
+    >
       <CardContent className="flex items-center gap-3.5 p-4">
         <span className={cn('h-11 w-1.5 shrink-0 rounded-full', accent)} aria-hidden />
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted ring-1 ring-border transition-transform duration-300 group-hover:scale-105">
@@ -810,12 +846,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const lowStockRows = useMemo(() => {
     const rows = statsQuery.data?.items ?? items;
-    return rows.filter((product) => {
-      if (!product.isActive) return false;
-      const stock = resolveProductStock(product, listShopId);
-      const min = resolveMinStock(product, listShopId);
-      return isLowStock(stock, min);
-    });
+    return rows.filter((product) => product.isActive && lowStockPlantCount(product, listShopId) > 0);
   }, [statsQuery.data?.items, items, listShopId]);
 
   const tableItems = lowStockFilter ? sortProductsInMemory(lowStockRows, sort) : items;
@@ -831,10 +862,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     for (const product of rows) {
       if (!product.isActive) continue;
       active += 1;
-      const stock = resolveProductStock(product, listShopId);
-      const min = resolveMinStock(product, listShopId);
-      if (isOutOfStock(stock)) outOfStock += 1;
-      else if (isLowStock(stock, min)) lowStock += 1;
+      // Counted per store, like Low Stock Items on the Stock overview.
+      lowStock += lowStockPlantCount(product, listShopId);
+      if (isOutOfStock(resolveProductStock(product, listShopId))) outOfStock += 1;
     }
 
     return { total, active, lowStock, outOfStock };
@@ -1884,10 +1914,12 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </p>
         )}
       </div>
-      <div className="fr-xs">
+      {/* Wide enough for the hint below; the input itself stays percentage-sized. */}
+      <div className="fr-lg">
         <Label htmlFor="gstRate">Default GST %</Label>
         <Input
           id="gstRate"
+          className="w-[110px]"
           type="number"
           min={0}
           max={40}
@@ -1897,7 +1929,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         {form.formState.errors.gstRate && (
           <p className="text-xs text-destructive">{form.formState.errors.gstRate.message}</p>
         )}
-        <div className="space-y-1 md:w-[260px] md:self-end">
+        <div className="space-y-1">
         {gstSuggestion ? (
           <p className="text-xs text-muted-foreground" data-testid="gst-suggestion-hint">
             {gstSuggestionHint(gstSuggestion)}
@@ -2488,6 +2520,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           <KpiCard
             label="Low Stock"
             value={stats.lowStock}
+            onClick={() => navigate('/products?filter=low-stock')}
+            title="Items at or below their minimum in a store. Click to list them."
             accent="bg-orange-500"
             icon={<AlertTriangle className="h-5 w-5 text-orange-600 dark:text-orange-400" />}
           />
