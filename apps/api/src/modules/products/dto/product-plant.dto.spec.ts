@@ -27,9 +27,10 @@ const SHOP = '0b8f8a52-6f1e-4c39-9d63-2c3f0b1f6a11';
 const PLANT = '5d6c3c4e-8a3b-4f3e-9a51-7c1e2b9d4f22';
 
 describe('ProductPlantDto batch / expiry rules', () => {
-  it('requires batch and expiry when a new assignment has opening stock', () => {
-    const { errors } = parse(ProductPlantDto, { shopId: SHOP, openingStock: 5 });
-    expect(errorPaths(errors).sort()).toEqual(['batchNumber', 'expiryDate']);
+  it('lets opening stock be sent without batch or expiry: the service decides by the product’s expiry tracking', () => {
+    expect(parse(ProductPlantDto, { shopId: SHOP, openingStock: 5 }).errors).toEqual([]);
+    // When given, they are still checked.
+    expect(errorPaths(parse(ProductPlantDto, { shopId: SHOP, openingStock: 5, expiryDate: '2027-02-30' }).errors)).toEqual(['expiryDate']);
   });
 
   it('lets an existing assignment with stock but no batch/expiry be saved (legacy record)', () => {
@@ -102,12 +103,14 @@ describe('UpdateProductDto (edit form payload)', () => {
     expect(errors).toEqual([]);
   });
 
-  it('still requires batch/expiry on a plant added during the edit', () => {
+  it('accepts a plant added during the edit without batch/expiry, and an expiry tracking setting', () => {
     const { errors } = parse(UpdateProductDto, {
       ...editPayload,
+      expiryTracking: 'MANDATORY',
       plants: [...editPayload.plants, { shopId: PLANT, openingStock: 3 }],
     });
-    expect(errorPaths(errors).sort()).toEqual(['plants.1.batchNumber', 'plants.1.expiryDate']);
+    expect(errors).toEqual([]);
+    expect(errorPaths(parse(UpdateProductDto, { ...editPayload, expiryTracking: 'SOMETIMES' }).errors)).toEqual(['expiryTracking']);
   });
 
   it('stores the unit in its canonical lower-case spelling', () => {
@@ -147,8 +150,9 @@ describe('BulkProductUpsertRowDto expiry', () => {
     expect(dto.uom).toBe('pcs');
   });
 
-  it('requires an expiry when the row carries opening stock', () => {
-    expect(errorPaths(parse(BulkProductUpsertRowDto, row).errors)).toEqual(['expiryDate']);
+  it('takes opening stock without an expiry, but checks one that is given', () => {
+    expect(parse(BulkProductUpsertRowDto, row).errors).toEqual([]);
+    expect(errorPaths(parse(BulkProductUpsertRowDto, { ...row, expiryDate: 'soon' }).errors)).toEqual(['expiryDate']);
   });
 });
 

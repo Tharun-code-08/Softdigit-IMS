@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { TaxPreference } from '@prisma/client';
+import { ExpiryTracking, TaxPreference } from '@prisma/client';
 import {
   ArrayMinSize,
   IsArray,
@@ -126,6 +126,15 @@ export class CreateProductDto {
   @Type(() => Number)
   @Min(0)
   mrp?: number | null;
+
+  /**
+   * Whether stock of this product carries expiry dates: NONE, OPTIONAL (the default) or MANDATORY. Opening stock of a
+   * MANDATORY product needs its batch number and expiry date.
+   */
+  @ApiPropertyOptional({ enum: ExpiryTracking, default: ExpiryTracking.OPTIONAL })
+  @IsOptional()
+  @IsEnum(ExpiryTracking)
+  expiryTracking?: ExpiryTracking;
 
   /** B3.7a: each unit has its own serial number (serials module). */
   @ApiPropertyOptional({ default: false })

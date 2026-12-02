@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { CatalogWriteToolsService } from './catalog-write-tools.service';
@@ -37,6 +38,8 @@ function buildHarness() {
     list: jest.fn().mockResolvedValue({ data: [] }),
     create: jest.fn().mockResolvedValue(panel),
     update: jest.fn().mockResolvedValue({ ...panel, sellingPrice: 899 }),
+    remove: jest.fn().mockResolvedValue({ ok: true }),
+    deletionImpact: jest.fn().mockResolvedValue({ canDelete: false, currentStock: 12 }),
   };
 
   const service = new CatalogWriteToolsService(registry, executor as never, tasks as never, products as never);
@@ -133,5 +136,77 @@ describe('CatalogWriteToolsService — update_product', () => {
       changes: { sellingPrice: 899 },
     });
     expect(h.products.update).toHaveBeenCalledWith(user, 'p9', { sellingPrice: 899 });
+  });
+});
+
+describe('CatalogWriteToolsService — remove_product', () => {
+  const removeTool = (h: ReturnType<typeof buildHarness>) => h.registry.get('catalog.remove_product')!;
+  const blocked = () =>
+    new BadRequestException({ message: 'Cannot delete', error: { message: 'Cannot delete', code: 'PRODUCT_DELETE_BLOCKED' } });
+
+  it('is a confirmation tool gated by product:write', () => {
+    const tool = removeTool(buildHarness());
+    expect(tool.name).toBe('remove_product');
+    expect(tool.confirmationRequired).toBe(true);
+    expect(tool.requiredPermission).toBe('product:write');
+  });
+
+  it('drafts deactivating a product with stock or history, without changing anything', async () => {
+    const h = buildHarness();
+    const result = (await removeTool(h).handler(ctx, { product_id: 'p9' })) as { summary: string };
+    expect(result.summary).toContain('LED Panel 20W (ELEC0501)');
+    expect(result.summary).toContain('deactivated instead of deleted');
+    expect(result.summary).toContain('The 12 in stock stay on the books');
+    expect(h.tasks.createDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'catalog.remove_product', payload: expect.objectContaining({ action: 'deactivate' }) }),
+    );
+    expect(h.products.remove).not.toHaveBeenCalled();
+    expect(h.products.update).not.toHaveBeenCalled();
+  });
+
+  it('drafts deleting a product that was never used, and stops when it is already deactivated', async () => {
+    const h = buildHarness();
+    h.products.deletionImpact.mockResolvedValue({ canDelete: true, currentStock: 0 });
+    expect(((await removeTool(h).handler(ctx, { product_id: 'p9' })) as { summary: string }).summary).toContain('deleted for good');
+    h.products.deletionImpact.mockResolvedValue({ canDelete: false, currentStock: 0 });
+    h.products.get.mockResolvedValue({ ...panel, isActive: false });
+    expect(await removeTool(h).handler(ctx, { product_id: 'p9' })).toHaveProperty('clarify');
+  });
+
+  it('on approval deletes an unused product, and treats an earlier deletion as done', async () => {
+    const h = buildHarness();
+    const runner = h.runners['catalog.remove_product'];
+    const payload = { productId: 'p9', productLabel: 'LED Panel 20W (ELEC0501)', action: 'delete' };
+    const result = await runner.run(user, payload);
+    expect(h.products.remove).toHaveBeenCalledWith(user, 'p9');
+    expect(runner.describe(result)).toBe('✅ *LED Panel 20W (ELEC0501)* was deleted.');
+
+    h.products.remove.mockRejectedValue(new Error('Product not found'));
+    h.products.get.mockRejectedValue(new Error('Product not found'));
+    expect(await runner.run(user, payload)).toMatchObject({ outcome: 'deleted' });
+    expect(h.products.update).not.toHaveBeenCalled();
+  });
+
+  it('deactivates instead when the product was used after the draft, or when that was the plan', async () => {
+    const h = buildHarness();
+    const runner = h.runners['catalog.remove_product'];
+    h.products.remove.mockRejectedValue(blocked());
+    const result = await runner.run(user, { productId: 'p9', productLabel: 'LED Panel 20W (ELEC0501)', action: 'delete' });
+    expect(h.products.update).toHaveBeenCalledWith(user, 'p9', expect.objectContaining({ isActive: false }));
+    expect(runner.describe(result)).toContain('was deactivated');
+
+    h.products.remove.mockClear();
+    await runner.run(user, { productId: 'p9', productLabel: 'LED Panel 20W (ELEC0501)', action: 'deactivate' });
+    expect(h.products.remove).not.toHaveBeenCalled();
+    expect(h.products.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not hide a product when deleting failed for another reason', async () => {
+    const h = buildHarness();
+    h.products.remove.mockRejectedValue(new Error('Database is down'));
+    await expect(
+      h.runners['catalog.remove_product'].run(user, { productId: 'p9', productLabel: 'LED Panel 20W (ELEC0501)', action: 'delete' }),
+    ).rejects.toThrow('Database is down');
+    expect(h.products.update).not.toHaveBeenCalled();
   });
 });

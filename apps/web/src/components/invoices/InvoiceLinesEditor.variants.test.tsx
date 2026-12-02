@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { emptyInvoiceLine, toInvoiceItems, type InvoiceLineDraft } from '@/lib/invoice-lines';
 import type { Product } from '@/hooks/use-products';
 import { InvoiceLinesEditor } from './InvoiceLinesEditor';
+import { pickProduct, productOptions } from '@/test/product-picker';
 
 vi.mock('@/hooks/use-units', () => ({ useProductUnits: () => ({ data: undefined }) }));
 const variant = (id: string, size: string, price: string) => ({
@@ -38,8 +39,8 @@ function Harness() {
 describe('InvoiceLinesEditor variants (B3.2c)', () => {
   it("opens a template's grid and puts the variants picked in its line's place", () => {
     render(<Harness />);
-    expect(within(screen.getByLabelText('Line 2 product')).getByRole('option', { name: /TEE · Tee · pick variants/ })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Line 2 product'), { target: { value: 'tee' } });
+    expect(productOptions(screen.getByLabelText('Line 2 product'))).toContainEqual(expect.stringContaining('TEE — Tee · pick variants'));
+    pickProduct(screen.getByLabelText('Line 2 product'), 'TEE');
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Quantity of Size S'), { target: { value: '2' } });
     fireEvent.change(within(dialog).getByLabelText('Quantity of Size M'), { target: { value: '1' } });
@@ -54,8 +55,8 @@ describe('InvoiceLinesEditor variants (B3.2c)', () => {
 
   it('leaves the line as it was when the grid is closed', () => {
     render(<Harness />);
-    fireEvent.change(screen.getByLabelText('Line 1 product'), { target: { value: 'tee' } });
+    pickProduct(screen.getByLabelText('Line 1 product'), 'TEE');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByLabelText('Line 1 product')).toHaveValue('mug');
+    expect(screen.getByLabelText('Line 1 product')).toHaveValue('MUG — Mug');
   });
 });

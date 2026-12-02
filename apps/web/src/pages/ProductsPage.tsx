@@ -28,6 +28,7 @@ import {
 import { cn } from '@/lib/cn';
 import { ProductImageUpload } from '@/components/products/ProductImageUpload';
 import {
+  EXPIRY_TRACKING_OPTIONS,
   emptyPlant,
   formShapeToProductFormValues,
   productFormDefaults,
@@ -323,6 +324,7 @@ function isLowStock(stock: number, min: number): boolean {
 /**
  * How many of the product's stores are at or below that store's own minimum. Each store is
  * checked on its own, the same rule as the Stock overview, so a product
+ * checked on its own, the same rule as the Stock overview and Low stock pages, so a product
  * running short in one store counts even when another store holds plenty.
  */
 function lowStockPlantCount(product: Product, shopId?: string): number {
@@ -1223,9 +1225,10 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         return;
       }
       const values = formShapeToProductFormValues(rawValues, finalProductCode, productFields.isHidden);
-      const serialFields = serialsOn
-        ? { isSerialised: Boolean(rawValues.isSerialised), warrantyMonths: rawValues.warrantyMonths?.trim() ? Number(rawValues.warrantyMonths) : null }
-        : {};
+      const serialFields = {
+        ...(serialsOn ? { isSerialised: Boolean(rawValues.isSerialised), warrantyMonths: rawValues.warrantyMonths?.trim() ? Number(rawValues.warrantyMonths) : null } : {}),
+        expiryTracking: rawValues.expiryTracking ?? 'OPTIONAL',
+      };
 
       if (editingProduct) {
         const payload = mapProductFormToPayload({
@@ -1545,15 +1548,10 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           XLSX,
           getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.expiryDate),
         );
-        if (openingStock > 0) {
-          if (!batchNumber) {
-            throw new Error(`Row ${rowNumber}: Batch Number is required when Opening Stock > 0`);
-          }
-          if (!expiryDate) {
-            throw new Error(
-              `Row ${rowNumber}: Expiry Date is required when Opening Stock > 0 (YYYY-MM-DD)`,
-            );
-          }
+        // Batch and expiry are optional for imported opening stock (most goods never expire); a date that is given must be a date.
+        const rawExpiry = getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.expiryDate);
+        if (rawExpiry !== undefined && rawExpiry !== null && String(rawExpiry).trim() !== '' && !expiryDate) {
+          throw new Error(`Row ${rowNumber}: Expiry Date is not a date (use YYYY-MM-DD)`);
         }
         if (!Number.isFinite(minStockLevel) || minStockLevel < 0) {
           throw new Error(`Row ${rowNumber}: Invalid Min Stock Level`);
@@ -2028,6 +2026,28 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             Inactive products won't appear in transactions
           </p>
         </div>
+      </div>
+      <div className="fr-sm">
+        <Label htmlFor="expiryTracking">Expiry dates</Label>
+        <Controller
+          control={form.control}
+          name="expiryTracking"
+          render={({ field }) => (
+            <Select value={field.value ?? 'OPTIONAL'} onValueChange={field.onChange}>
+              <SelectTrigger id="expiryTracking" aria-label="Expiry dates">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {EXPIRY_TRACKING_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
+        <p className="text-xs text-muted-foreground">Required: opening stock needs its batch and expiry date</p>
       </div>
       {serialsOn ? (
         <>

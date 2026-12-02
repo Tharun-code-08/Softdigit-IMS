@@ -82,13 +82,12 @@ export function productBody(form: ProductForm, shopId: string): { body: ProductB
   if (!Number.isFinite(opening)) return { body: null, problem: 'Enter the opening stock as a number (at most 3 decimals).' };
   const min = quantity(form.minStock);
   if (min !== null && !Number.isFinite(min)) return { body: null, problem: 'Enter the low-stock level as a number.' };
-  // Opening stock is recorded as a batch: the server needs its number and expiry date.
+  // The opening stock's batch and expiry are optional (most goods never expire); what is given is checked.
   const batch = form.batchNumber.trim();
   const expiry = form.expiryDate.trim();
   if (opening > 0) {
-    if (!batch) return { body: null, problem: 'Enter a batch number for the opening stock (for example OPENING).' };
     if (batch.length > 60) return { body: null, problem: 'The batch number is at most 60 characters.' };
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiry) || Number.isNaN(Date.parse(expiry))) return { body: null, problem: 'Enter the opening stock’s expiry date (YYYY-MM-DD).' };
+    if (expiry && (!/^\d{4}-\d{2}-\d{2}$/.test(expiry) || Number.isNaN(Date.parse(expiry)))) return { body: null, problem: 'Enter the expiry date as YYYY-MM-DD, or leave it empty.' };
   }
   return {
     body: {
@@ -100,7 +99,7 @@ export function productBody(form: ProductForm, shopId: string): { body: ProductB
       purchasePrice: purchase ?? 0,
       gstRate: gst,
       ...(hsn ? { hsnCode: hsn } : {}),
-      plants: [{ shopId, openingStock: opening, ...(min !== null ? { minStockLevel: min } : {}), ...(opening > 0 ? { batchNumber: batch, expiryDate: expiry } : {}) }],
+      plants: [{ shopId, openingStock: opening, ...(min !== null ? { minStockLevel: min } : {}), ...(opening > 0 && batch ? { batchNumber: batch } : {}), ...(opening > 0 && expiry ? { expiryDate: expiry } : {}) }],
     },
     problem: null,
   };

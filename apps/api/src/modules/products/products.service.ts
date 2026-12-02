@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, PurchaseOrderStatus, TaxPreference, TransactionType } from '@prisma/client';
+import { ExpiryTracking, Prisma, PurchaseOrderStatus, TaxPreference, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, isShopScopedRole, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
@@ -153,15 +153,15 @@ export class ProductsService {
   }
 
   /**
-   * Opening stock posted for a new assignment must carry its batch and expiry.
-   * Checked here as well as on the DTO because only the service knows which
-   * assignments are new: the DTO skips the rule for rows sent with an `id`.
+   * Opening stock posted for a new assignment of a product whose expiry dates are MANDATORY must carry its batch and
+   * expiry. Other products may give either or neither (most goods never expire). Only new assignments post opening
+   * stock, which only the service knows.
    */
-  private assertOpeningBatch(plant: ProductPlantDto) {
-    if (Number(plant.openingStock ?? 0) <= 0) return;
+  private assertOpeningBatch(plant: ProductPlantDto, tracking: ExpiryTracking) {
+    if (tracking !== ExpiryTracking.MANDATORY || Number(plant.openingStock ?? 0) <= 0) return;
     if (!plant.batchNumber?.trim() || !this.plantExpiryDay(plant)) {
       throw new BadRequestException(
-        'Batch number and expiry date are required when opening stock is greater than 0',
+        'This product’s expiry dates are required: give the batch number and expiry date of its opening stock',
       );
     }
   }
@@ -547,7 +547,7 @@ export class ProductsService {
     }
     await this.validateAssignments(user, dto.plants);
     // Every assignment is new on create, whatever `id` a client sends.
-    dto.plants.forEach((plant) => this.assertOpeningBatch(plant));
+    dto.plants.forEach((plant) => this.assertOpeningBatch(plant, dto.expiryTracking ?? ExpiryTracking.OPTIONAL));
     const companyId = requireCompanyId(user);
 
     return this.prisma.$transaction(async (tx) => {
@@ -572,6 +572,7 @@ export class ProductsService {
           sellingPrice: new Prisma.Decimal(dto.sellingPrice),
           mrp: dto.mrp === undefined || dto.mrp === null ? null : new Prisma.Decimal(dto.mrp),
           isSerialised: dto.isSerialised ?? false,
+          ...(dto.expiryTracking ? { expiryTracking: dto.expiryTracking } : {}),
           warrantyMonths: dto.warrantyMonths ?? null,
           isActive: dto.isActive ?? true,
           createdById: user.id,
@@ -782,7 +783,7 @@ export class ProductsService {
         }
         // Only new assignments post opening stock, so only they need batch and
         // expiry; existing ones (including older ones saved without either) stay editable.
-        if (!prior) this.assertOpeningBatch(incoming);
+        if (!prior) this.assertOpeningBatch(incoming, dto.expiryTracking ?? existing.expiryTracking);
       }
     }
 
@@ -860,6 +861,9 @@ export class ProductsService {
       if (dto.isSerialised !== undefined && dto.isSerialised !== existing.isSerialised) {
         changedFields.isSerialised = { old: existing.isSerialised, new: dto.isSerialised };
       }
+      if (dto.expiryTracking !== undefined && dto.expiryTracking !== existing.expiryTracking) {
+        changedFields.expiryTracking = { old: existing.expiryTracking, new: dto.expiryTracking };
+      }
       if (dto.isActive !== undefined && dto.isActive !== existing.isActive) {
         changedFields.isActive = { old: existing.isActive, new: dto.isActive };
       }
@@ -884,6 +888,7 @@ export class ProductsService {
             dto.sellingPrice !== undefined ? new Prisma.Decimal(dto.sellingPrice) : undefined,
           mrp: dto.mrp === undefined ? undefined : dto.mrp === null ? null : new Prisma.Decimal(dto.mrp),
           isSerialised: dto.isSerialised,
+          expiryTracking: dto.expiryTracking,
           warrantyMonths: dto.warrantyMonths === undefined ? undefined : dto.warrantyMonths,
           isActive: dto.isActive,
           updatedById: user.id,

@@ -10,6 +10,7 @@ import { cn } from '@/lib/cn';
 import { emptyRuleDraft, ruleDraftFrom, ruleEffect, ruleInput, ruleParty, ruleProblem, ruleSlab, ruleTarget, validity, type RuleDraft, type RuleEffectKind } from '@/lib/pricing-format';
 import type { GroupOption } from './PriceListsSection';
 import { caption, fail, section, selectClass, td, th } from './pricing-ui';
+import { ProductPicker } from '@/components/products/ProductPicker';
 
 /**
  * Pricing rules (B2.1): discounts, fixed rates and free quantity on top of the list price. Higher
@@ -193,14 +194,7 @@ function RuleForm({
         {draft.scope === 'PRODUCT' ? (
           <label className="space-y-1 text-sm md:col-span-2">
             <span className={caption}>Product</span>
-            <select aria-label="Rule product" className={selectClass} value={draft.productId} onChange={(e) => set('productId', e.target.value)}>
-              <option value="">Choose a product…</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.productCode} {p.description}
-                </option>
-              ))}
-            </select>
+            <ProductPicker products={products} value={draft.productId} price="selling" ariaLabel="Rule product" onSelect={(p) => set('productId', p.id)} />
           </label>
         ) : draft.scope === 'CATEGORY' ? (
           <label className="space-y-1 text-sm md:col-span-2">

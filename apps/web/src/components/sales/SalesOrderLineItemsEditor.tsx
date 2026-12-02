@@ -4,6 +4,7 @@ import { NO_SUGGESTIONS, SuggestedPricesFeed, type PricingContext, type Suggeste
 import { applySuggestions, freeOffers, isOffSuggestion, lineRate, suggestionRequest } from '@/lib/line-suggestions';
 import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
 import { VariantGridDialog } from '@/components/products/VariantGridDialog';
+import { ProductPicker } from '@/components/products/ProductPicker';
 import { placeVariantLines, type VariantPick } from '@/lib/variant-lines';
 import { Plus, Trash2 } from '@/components/ui/icons';
 import { toast } from 'sonner';
@@ -185,7 +186,6 @@ export function SalesOrderLineItemsEditor({
   pricing,
   pricesIncludeTax = false,
 }: Props) {
-  const selectContentClass = compact ? 'max-w-[min(24rem,90vw)]' : undefined;
   const interState = isInterStateSupply(supplyType);
 
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null);
@@ -374,44 +374,32 @@ export function SalesOrderLineItemsEditor({
               return (
                 <TableRow key={index}>
                   <TableCell>
-                    <Select
-                      value={line.productId || 'none'}
-                      onValueChange={(v) => {
-                        if (v === 'none') return;
-                        const p = products.find((x) => x.id === v);
+                    <ProductPicker
+                      products={products}
+                      value={line.productId}
+                      price="selling"
+                      ariaLabel={`Line ${index + 1} product`}
+                      className="h-9"
+                      onSelect={(p) => {
                         // B3.2b: a template opens its grid; the variants picked take this line's place.
-                        if (p?.isTemplate) {
+                        if (p.isTemplate) {
                           // After the product list has closed, so the two overlays don't overlap.
                           window.setTimeout(() => setGrid({ index, template: p }), 0);
                           return;
                         }
                         onChange(
                           updateLine(items, index, {
-                            productId: v,
-                            unitPrice: String(p?.sellingPrice ?? line.unitPrice),
+                            productId: p.id,
+                            unitPrice: String(p.sellingPrice ?? line.unitPrice),
                             priceManual: false,
                             isFree: false,
-                            uom: p?.uom ?? line.uom,
+                            uom: p.uom ?? line.uom,
                             uomFactor: 1,
                             ...applyProductGstToLine(p, supplyType),
                           }),
                         );
                       }}
-                    >
-                      <SelectTrigger aria-label={`Line ${index + 1} product`} className="h-9">
-                        <SelectValue placeholder="Product" />
-                      </SelectTrigger>
-                      <SelectContent className={selectContentClass}>
-                        <SelectItem value="none" disabled>
-                          Select product
-                        </SelectItem>
-                        {products.map((p) => (
-                          <SelectItem key={p.id} value={p.id} className="text-xs">
-                            {p.productCode} — {p.description}{p.isTemplate ? ' · pick variants' : ''}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    />
                     {product && !compact ? (
                       <p className="mt-1 text-xs text-muted-foreground">{product.description}</p>
                     ) : null}

@@ -45,6 +45,7 @@ import { useSalesOrder, useSalesOrders } from '@/hooks/use-sales-orders';
 import { useShops } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { useProducts, type Product } from '@/hooks/use-products';
+import { ProductPicker } from '@/components/products/ProductPicker';
 import { isShopOnlyUser } from '@/lib/shop-scope';
 import {
   ISSUE_TYPES,
@@ -212,9 +213,9 @@ export function GoodsIssueCreatePage() {
     },
   );
 
-  function addManualLine() {
-    if (manualProductId) {
-      const product = products.find((p) => p.id === manualProductId);
+  function addManualLine(productId = manualProductId) {
+    if (productId) {
+      const product = products.find((p) => p.id === productId);
       if (!product) return;
       if (lines.some((l) => l.productId === product.id)) {
         toast.error('Product already added');
@@ -515,19 +516,15 @@ export function GoodsIssueCreatePage() {
             <CardTitle className="text-base">Items</CardTitle>
             {!showSoTable && (
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                <Select value={manualProductId} onValueChange={setManualProductId}>
-                  <SelectTrigger aria-label="Product to add" className="w-full sm:w-[220px]">
-                    <SelectValue placeholder="Add product" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {products.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.productCode} — {p.description}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button type="button" variant="outline" size="sm" onClick={addManualLine}>
+                <ProductPicker
+                  products={products}
+                  value={manualProductId}
+                  ariaLabel="Product to add"
+                  placeholder="Type to add a product…"
+                  className="w-full sm:w-[260px]"
+                  onSelect={(p) => addManualLine(p.id)}
+                />
+                <Button type="button" variant="outline" size="sm" onClick={() => addManualLine()}>
                   Add line
                 </Button>
               </div>
@@ -565,30 +562,19 @@ export function GoodsIssueCreatePage() {
                     <TableRow key={`${line.productId}-${index}`}>
                       <TableCell className="font-medium text-foreground">
                           {!showSoTable ? (
-                            <Select
+                            <ProductPicker
+                              products={products}
                               value={line.productId}
-                              onValueChange={(productId) => {
-                                const product = products.find((p) => p.id === productId);
+                              ariaLabel={`Product, line ${index + 1}`}
+                              className="min-w-[200px]"
+                              onSelect={(product) => {
                                 updateLine(index, {
-                                  productId,
-                                  productLabel: product
-                                    ? `${product.productCode} — ${product.description}`
-                                    : '',
-                                  uom: product?.uom ?? line.uom,
+                                  productId: product.id,
+                                  productLabel: `${product.productCode} — ${product.description}`,
+                                  uom: product.uom ?? line.uom,
                                 });
                               }}
-                            >
-                              <SelectTrigger aria-label={`Product, line ${index + 1}`} className="min-w-[200px]">
-                                <SelectValue placeholder="Select product" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {products.map((product) => (
-                                  <SelectItem key={product.id} value={product.id}>
-                                    {product.productCode} — {product.description}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                            />
                           ) : (
                             line.productLabel
                           )}

@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { BarcodesModule } from '../barcodes/barcodes.module';
 import { CustomersModule } from '../customers/customers.module';
 import { DamagedStockModule } from '../damaged-stock/damaged-stock.module';
+import { GoodsIssuesModule } from '../goods-issues/goods-issues.module';
 import { GoodsReceiptsModule } from '../goods-receipts/goods-receipts.module';
 import { InvoicesModule } from '../invoices/invoices.module';
 import { ProductsModule } from '../products/products.module';
@@ -24,6 +25,7 @@ import { AnthropicProvider } from './ai/provider/anthropic.provider';
 import { ReadToolsService } from './ai/tools/read/read-tools.service';
 import { CatalogWriteToolsService } from './ai/tools/write/catalog-write-tools.service';
 import { GoodsReceiptWriteToolsService } from './ai/tools/write/goods-receipt-write-tools.service';
+import { GoodsIssueWriteToolsService } from './ai/tools/write/goods-issue-write-tools.service';
 import { InventoryWriteToolsService } from './ai/tools/write/inventory-write-tools.service';
 import { InvoiceWriteToolsService } from './ai/tools/write/invoice-write-tools.service';
 import { PartnerWriteToolsService } from './ai/tools/write/partner-write-tools.service';
@@ -105,6 +107,7 @@ import { SummarizationService } from './ai/summarization.service';
     SupplierBillsModule,
     BillingModule,
     DamagedStockModule,
+    GoodsIssuesModule,
   ],
   controllers: [WhatsAppWebhookController, LinkController, AiSettingsController, AssistantController],
   providers: [
@@ -122,6 +125,7 @@ import { SummarizationService } from './ai/summarization.service';
     PurchaseWriteToolsService,
     SalesWriteToolsService,
     GoodsReceiptWriteToolsService,
+    GoodsIssueWriteToolsService,
     InvoiceWriteToolsService,
     StockTransferWriteToolsService,
     InventoryWriteToolsService,

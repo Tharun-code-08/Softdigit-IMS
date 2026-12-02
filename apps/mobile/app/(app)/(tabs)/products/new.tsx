@@ -126,14 +126,14 @@ export default function NewProductScreen() {
           {Number(form.openingStock) > 0 ? (
             <View style={styles.row}>
               <View style={styles.field}>
-                <Input label="Batch number" value={form.batchNumber} maxLength={60} editable={!unconfirmed} onChangeText={(batchNumber) => set({ batchNumber })} />
+                <Input label="Batch number (optional)" value={form.batchNumber} maxLength={60} editable={!unconfirmed} onChangeText={(batchNumber) => set({ batchNumber })} />
               </View>
               <View style={styles.field}>
-                <Input label="Expiry date" value={form.expiryDate} placeholder="YYYY-MM-DD" maxLength={10} editable={!unconfirmed} onChangeText={(expiryDate) => set({ expiryDate })} />
+                <Input label="Expiry date (optional)" value={form.expiryDate} placeholder="YYYY-MM-DD" maxLength={10} editable={!unconfirmed} onChangeText={(expiryDate) => set({ expiryDate })} />
               </View>
             </View>
           ) : null}
-          <Muted>Opening stock is added to the shop as soon as the product is saved, as one batch. For goods that don’t expire, use a date far ahead.</Muted>
+          <Muted>Opening stock is added to the shop as soon as the product is saved. Leave the expiry date empty for goods that don’t expire.</Muted>
 
           <View style={styles.save}>
             {checked.problem ? <Muted>{checked.problem}</Muted> : null}
