@@ -47,6 +47,7 @@ export default function AppLayout() {
             <Stack.Screen name="statement" options={{ title: 'Statement', headerShown: true, headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }} />
             <Stack.Screen name="record-payment" options={{ title: 'Receive payment', headerShown: true, headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }} />
             <Stack.Screen name="alerts" options={{ ...sectionRootOptions, title: 'Low stock alerts', headerShown: true }} />
+            <Stack.Screen name="assistant" options={{ ...sectionRootOptions, title: 'Ask AI', headerShown: true }} />
             <Stack.Screen name="sync-status" options={{ ...sectionRootOptions, title: 'Sync status', headerShown: true }} />
           </Stack>
           <OfflineBanner />

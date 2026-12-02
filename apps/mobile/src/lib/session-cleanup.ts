@@ -1,6 +1,7 @@
 import { clearSession } from '@/lib/secure-storage';
 import { clearQueryCache } from '@/lib/query-client';
 import { useAuthStore } from '@/store/authStore';
+import { useAssistantStore } from '@/store/assistantStore';
 
 /**
  * Removes everything that belongs to the signed-in user from this device:
@@ -12,6 +13,8 @@ import { useAuthStore } from '@/store/authStore';
  */
 export async function clearLocalSession(): Promise<void> {
   useAuthStore.getState().clear();
+  // The Ask AI chat goes with the session.
+  useAssistantStore.getState().clear();
   await clearQueryCache();
   await clearSession();
 }
