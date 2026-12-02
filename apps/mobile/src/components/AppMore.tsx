@@ -54,6 +54,15 @@ export function AppMore({ app }: { app: PhoneAppId }) {
           />
         </ListGroup>
 
+        <ListGroup>
+          <ListRow
+            left={<IconCircle name="sparkles-outline" tone="primary" size={36} />}
+            title="Ask AI"
+            subtitle="Ask questions, send a bill or a sheet, approve what it prepares"
+            onPress={() => router.push('/assistant' as Href)}
+          />
+        </ListGroup>
+
         {others.length > 0 ? (
           <ListGroup title="Apps">
             {others.map((id) => (
