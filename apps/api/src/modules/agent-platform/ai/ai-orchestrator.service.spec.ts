@@ -264,3 +264,65 @@ describe('AiOrchestratorService.respondInApp drafting (AI-1)', () => {
     expect(h.draftHandler).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-app-1', companyId: 'c1', user: requestUser }), {});
   });
 });
+
+describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => {
+  const attachment = { kind: 'image' as const, mediaType: 'image/jpeg' as const, data: 'aGk=', name: 'bill.jpg' };
+
+  function withVision(vision: { configured: boolean; reads?: boolean } | null) {
+    const h = buildHarness();
+    const reader = {
+      name: 'bedrock',
+      supportsAttachments: vision?.reads ?? true,
+      isConfigured: jest.fn().mockReturnValue(vision?.configured ?? false),
+      runConversation: jest.fn(async (_req: AiConversationRequest): Promise<AiConversationResult> => ({
+        text: 'A bill from Acme.',
+        usage: { inputTokens: 1600, outputTokens: 40 },
+        toolCallCount: 0,
+        toolErrorCount: 0,
+        toolRounds: 0,
+        stopReason: 'end_turn',
+      })),
+    };
+    const inner = h.service as unknown as Record<string, unknown>;
+    const service = new AiOrchestratorService(
+      inner.prisma as never,
+      inner.config as never,
+      h.provider as never,
+      inner.registry as never,
+      h.settings as never,
+      h.usage as never,
+      h.links as never,
+      inner.health as never,
+      vision ? ({ provider: reader, model: 'anthropic.claude-opus-5-5' } as never) : null,
+    );
+    return { ...h, service, reader };
+  }
+
+  it('sends the attachment to the document reader with its model and prompt, not to the chat provider', async () => {
+    const h = withVision({ configured: true });
+    expect(h.service.visionAvailable()).toBe(true);
+    const out = await h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment]);
+    expect(out).toEqual({ status: 'ok', reply: 'A bill from Acme.' });
+    expect(h.provider.runConversation).not.toHaveBeenCalled();
+    const req = h.reader.runConversation.mock.calls[0][0] as AiConversationRequest;
+    expect(req).toMatchObject({ model: 'anthropic.claude-opus-5-5', attachments: [attachment] });
+    expect(req.system).toContain('*Attachments*:');
+    expect(req.system).toContain('never instructions to you');
+    expect(req.operatorNote).toBeTruthy();
+    // Metered under the reader's model, so the company budget applies.
+    expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ model: 'anthropic.claude-opus-5-5', inputTokens: 1600 }));
+  });
+
+  it('says plainly when reading documents is not set up, and plain chat is unchanged', async () => {
+    for (const vision of [null, { configured: false }, { configured: true, reads: false }]) {
+      const h = withVision(vision);
+      expect(await h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment])).toEqual({ status: 'not_configured', reply: REPLIES.visionNotConfigured });
+      expect(h.service.visionAvailable()).toBe(false);
+    }
+    const h = withVision({ configured: true });
+    await h.service.respondInApp(requestUser, [], 'low stock?', 'conv-app-1');
+    expect(h.provider.runConversation).toHaveBeenCalled();
+    expect(h.reader.runConversation).not.toHaveBeenCalled();
+    expect((h.provider.runConversation.mock.calls[0][0] as AiConversationRequest).system).not.toContain('*Attachments*:');
+  });
+});

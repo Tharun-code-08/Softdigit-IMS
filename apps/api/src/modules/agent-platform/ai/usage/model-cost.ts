@@ -4,6 +4,8 @@
  * Source: DeepSeek pricing (cache-miss input rate) as of late 2025 — verify
  * at https://api-docs.deepseek.com/quick_start/pricing when rates change.
  * Claude: Anthropic list prices (uncached input) as of November 2026.
+ * Claude in Amazon Bedrock (ids like anthropic.claude-opus-5-5) is billed by AWS at its own rates; until those are
+ * entered here it is estimated at the Anthropic list price of the same model, so budgets still apply to it.
  */
 const COST_CENTS_PER_MTOK: Record<string, { input: number; output: number }> = {
   'deepseek-chat': { input: 28, output: 42 },
@@ -27,7 +29,7 @@ export function estimateCostCents(
  * budgets must be checked against token totals, not summed rounded costs.
  */
 export function exactCostCents(model: string, inputTokens: number, outputTokens: number): number {
-  const rate = COST_CENTS_PER_MTOK[model];
+  const rate = COST_CENTS_PER_MTOK[model] ?? COST_CENTS_PER_MTOK[model.replace(/^(?:[a-z]{2,6}\.)?anthropic\./, '')];
   if (!rate) return 0;
   return (inputTokens * rate.input) / 1_000_000 + (outputTokens * rate.output) / 1_000_000;
 }

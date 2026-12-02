@@ -28,8 +28,8 @@ import {
   detectInjection,
   normalizeUserText,
 } from './assistant-guard';
-import { importMulterOptions } from '@/modules/data-import/import-multer.options';
 import { AssistantFilesService, type FileReply } from './assistant-files.service';
+import { assistantAttachmentMulterOptions, inspectDocument, isSpreadsheet } from './attachment-inspection';
 import { InAppDraftsService, type DraftCard, type DraftDecision } from './in-app-drafts.service';
 
 export class AssistantTurnDto {
@@ -76,6 +76,12 @@ export class AssistantFileDto {
 /** The reply, its signature, and the draft now waiting for the user's decision (shown as a card), if any. */
 export type AssistantChatReply = InAppReply & { sig?: string; draft?: DraftCard | null };
 
+/** What the AI made of an attached photo or PDF (AI-3): a chat reply, and the draft it prepared, if any. */
+export type AssistantDocumentReply = AssistantChatReply & { kind: 'document' };
+
+/** What the user's note asks when they attach a document with no words. */
+const READ_DOCUMENT = 'Read this document. Tell me briefly what it is, and if it is something you can draft, draft it.';
+
 /**
  * The AI assistant panel in the web app. It answers as the signed-in user: tools are
  * filtered by their permissions and scoped to their company. It reads data, and drafts changes that the
@@ -96,9 +102,9 @@ export class AssistantController {
   ) {}
 
   @Get('status')
-  @ApiOperation({ summary: 'Whether the AI assistant is set up and answering' })
-  status(): { available: boolean } {
-    return { available: this.orchestrator.inAppAvailable() };
+  @ApiOperation({ summary: 'Whether the AI assistant is set up and answering, and whether it can read photos and PDFs' })
+  status(): { available: boolean; readsDocuments: boolean } {
+    return { available: this.orchestrator.inAppAvailable(), readsDocuments: this.orchestrator.visionAvailable() };
   }
 
   @Post('chat')
@@ -162,24 +168,44 @@ export class AssistantController {
   @Post('files')
   @HttpCode(200)
   @Throttle({ global: { ttl: 60_000, limit: 10 } })
-  @UseInterceptors(FileInterceptor('file', importMulterOptions))
+  @UseInterceptors(FileInterceptor('file', assistantAttachmentMulterOptions))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({
-    summary: 'Attach a CSV or Excel file: it is checked through Data import and comes back as a draft to approve. Send an Idempotency-Key header',
+    summary:
+      'Attach a file. A CSV or Excel file is checked through Data import and comes back as a draft to approve; a photo or PDF ' +
+      'is read by the AI, which answers and may draft what it shows. Send an Idempotency-Key header',
   })
   attach(
     @CurrentUser() user: RequestUser,
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() dto: AssistantFileDto,
     @Headers('idempotency-key') idempotencyKey?: string,
-  ): Promise<FileReply> {
+  ): Promise<FileReply | AssistantDocumentReply> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
-    if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach a CSV or Excel file' });
+    if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach a file' });
     const key = (idempotencyKey ?? '').trim();
     if (!/^[A-Za-z0-9_-]{8,128}$/.test(key)) {
       throw new BadRequestException({ code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Send an Idempotency-Key of 8-128 letters, digits, - or _' });
     }
-    return this.files.receive(user, file, dto.message ? normalizeUserText(dto.message) : undefined, key);
+    const note = dto.message ? normalizeUserText(dto.message) : '';
+    if (isSpreadsheet(file.originalname ?? '')) return this.files.receive(user, file, note || undefined, key);
+    return this.readDocument(user, file, note);
+  }
+
+  /** A photo or PDF (AI-3): checked, screened like a chat message, then read by the provider that reads documents. */
+  private async readDocument(user: RequestUser, file: Express.Multer.File, note: string): Promise<AssistantDocumentReply> {
+    const attachment = inspectDocument(file);
+    if (this.guard.inCooldown(user.id)) return { kind: 'document', status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
+    const rule = note ? detectInjection(note) : null;
+    if (rule) {
+      const paused = this.guard.strike(user.id, user.companyId!, rule);
+      return { kind: 'document', status: 'blocked', reply: paused ? GUARD_COOLDOWN_REPLY : GUARD_REFUSAL };
+    }
+    const conversationId = await this.drafts.conversationFor(user);
+    const result = await this.orchestrator.respondInApp(user, [], note || READ_DOCUMENT, conversationId, [attachment]);
+    if (result.status === 'blocked') this.guard.strike(user.id, user.companyId!, 'model-declined');
+    const draft = await this.drafts.pending(user);
+    return result.status === 'ok' ? { kind: 'document', ...result, sig: this.guard.sign(user.id, result.reply), draft } : { kind: 'document', ...result, draft };
   }
 
   @Get('files/:importId')

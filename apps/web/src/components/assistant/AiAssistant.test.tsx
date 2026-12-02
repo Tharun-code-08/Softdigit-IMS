@@ -205,5 +205,29 @@ describe('FormattedReply', () => {
       expect(panel().getByRole('link', { name: 'Open Data import' })).toHaveAttribute('href', '/imports');
       expect(screen.queryByTestId('ai-assistant-draft')).not.toBeInTheDocument();
     });
+
+    it('takes photos and PDFs when the server reads them, and shows the answer and its card (AI-3)', async () => {
+      mocks.status.mockResolvedValue({ available: true, readsDocuments: true });
+      const grCard = { ...fileCard, id: 'task-11', taskNumber: 11, type: 'purchase.create_gr', summary: 'Receive 10 pens from Acme' };
+      mocks.attachFile.mockResolvedValueOnce({ kind: 'document', status: 'ok', reply: 'A bill from Acme for ₹1,200. I drafted the goods receipt.', sig: 'sig-1', draft: grCard });
+      renderAssistant();
+      openPanel();
+      const button = await panel().findByRole('button', { name: 'Attach a file, photo or PDF' });
+      expect(screen.getByTestId('ai-assistant-file')).toHaveAttribute('accept', '.csv,.xlsx,.xls,.jpg,.jpeg,.png,.webp,.pdf');
+      expect(button).toBeEnabled();
+      fireEvent.change(screen.getByTestId('ai-assistant-file'), { target: { files: [new File(['x'], 'bill.jpg', { type: 'image/jpeg' })] } });
+      expect(await panel().findByText('A bill from Acme for ₹1,200. I drafted the goods receipt.')).toBeInTheDocument();
+      expect(within(screen.getByTestId('ai-assistant-draft')).getByText('Receive 10 pens from Acme')).toBeInTheDocument();
+      expect(mocks.fileProgress).not.toHaveBeenCalled();
+      // A signed answer is kept as trusted history.
+      expect(useAssistantStore.getState().turns.at(-1)).toEqual({ role: 'assistant', text: 'A bill from Acme for ₹1,200. I drafted the goods receipt.', sig: 'sig-1' });
+    });
+
+    it('offers only spreadsheets when the server cannot read documents', async () => {
+      renderAssistant();
+      openPanel();
+      await panel().findByRole('button', { name: 'Attach an Excel or CSV file' });
+      expect(screen.getByTestId('ai-assistant-file')).toHaveAttribute('accept', '.csv,.xlsx,.xls');
+    });
   });
 });

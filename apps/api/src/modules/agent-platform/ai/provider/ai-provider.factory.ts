@@ -45,3 +45,28 @@ export function selectAiProvider(
   }
   return new FallbackAiProvider(main, anthropic, backupModel);
 }
+
+/** Who reads photos and PDFs attached in Ask AI, with the model it uses. */
+export type VisionAi = { provider: AiProvider; model: string };
+
+const VISION_DEFAULT_MODELS: Record<'bedrock' | 'anthropic', string> = {
+  bedrock: 'anthropic.claude-opus-5-5',
+  anthropic: 'claude-opus-5-5',
+};
+
+/**
+ * AI_VISION_PROVIDER picks who reads photos and PDFs (AI-3), separately from the chat provider, which may not read
+ * them at all (DeepSeek). bedrock is the production choice; anthropic is for local testing only (NODE_ENV development or
+ * test) and is refused anywhere else, so customer documents only ever go to the AWS account the business runs on. Unset = off.
+ */
+export function selectVisionProvider(config: Pick<ConfigService, 'get'>, anthropic: AiProvider, bedrock: AiProvider): VisionAi | null {
+  const choice = read(config, 'AI_VISION_PROVIDER').toLowerCase();
+  if (!choice) return null;
+  if (choice !== 'bedrock' && choice !== 'anthropic') throw new Error(`AI_VISION_PROVIDER "${choice}" has no registered implementation`);
+  const env = read(config, 'NODE_ENV') || 'development';
+  if (choice === 'anthropic' && env !== 'development' && env !== 'test') {
+    logger.warn(`AI_VISION_PROVIDER=anthropic is for local testing only and is ignored with NODE_ENV=${env}: use bedrock`);
+    return null;
+  }
+  return { provider: choice === 'bedrock' ? bedrock : anthropic, model: read(config, 'AI_VISION_MODEL') || VISION_DEFAULT_MODELS[choice] };
+}

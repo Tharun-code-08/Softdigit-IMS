@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { assistantApi, type AssistantDraft, type AssistantTurn } from '@/api/assistant';
+import { assistantApi, type AssistantDraft, type AssistantFileReply, type AssistantTurn } from '@/api/assistant';
 import { Button } from '@/components/ui/button';
 import { Check, Loader2, Paperclip, RefreshCw, Send, Sparkles, X } from '@/components/ui/icons';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -15,8 +15,10 @@ export const ASSISTANT_SUGGESTIONS = [
   'Which invoices are unpaid?',
 ];
 
-/** Spreadsheets the panel accepts (the same as Data import). */
+/** Spreadsheets the panel accepts (the same as Data import), and photos and PDFs when the server reads them (AI-3). */
 export const ATTACH_ACCEPT = '.csv,.xlsx,.xls';
+export const DOCUMENT_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf';
+const isSpreadsheet = (name: string) => /\.(csv|xlsx|xls)$/i.test(name);
 
 const newKey = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `ai-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -92,6 +94,7 @@ export function AiAssistant() {
 
   const status = useQuery({ queryKey: ['assistant', 'status'], queryFn: assistantApi.status, enabled: open, staleTime: 5 * 60_000, retry: false });
   const unavailable = status.data?.available === false;
+  const readsDocuments = status.data?.readsDocuments === true;
   const ask = useMutation({
     mutationFn: ({ question, history }: { question: string; history: AssistantTurn[] }) => assistantApi.ask(question, history),
   });
@@ -143,7 +146,14 @@ export function AiAssistant() {
     add({ role: 'user', text: note ? `${note}\n(Attached ${file.name})` : `Attached ${file.name}` });
     setAttaching(file.name);
     try {
-      let result = await assistantApi.attachFile(file, note, newKey());
+      const sent = await assistantApi.attachFile(file, note, newKey());
+      if ('kind' in sent && sent.kind === 'document') {
+        // A photo or PDF: the AI's answer joins the chat (signed answers can go back as history), with its card, if any.
+        add({ role: 'assistant', text: sent.reply, ...(sent.sig ? { sig: sent.sig } : {}) });
+        if (sent.draft !== undefined) queryClient.setQueryData(['assistant', 'draft'], sent.draft);
+        return;
+      }
+      let result = sent as AssistantFileReply;
       // The server waits a while on each call; a big file can take a few.
       for (let i = 0; result.status === 'checking' && result.importId && i < 20; i += 1) result = await assistantApi.fileProgress(result.importId);
       if (result.status === 'draft' && result.draft) {
@@ -204,7 +214,10 @@ export function AiAssistant() {
             {!turns.length && (
               <div className="space-y-3">
                 <p className="text-muted-foreground">Hi! Ask me about your stock, sales, purchases or how to do something in SoftdigitIMS.</p>
-                <p className="text-muted-foreground">You can also attach an Excel or CSV file of products, suppliers, customers, opening stock or opening balances, and I’ll get it ready to add.</p>
+                <p className="text-muted-foreground">
+                  You can also attach an Excel or CSV file of products, suppliers, customers, opening stock or opening balances, and I’ll get it ready to add.
+                  {readsDocuments ? ' Or attach a photo or PDF of a bill, order list or price list, and I’ll read it and draft what it shows.' : ''}
+                </p>
                 <div className="flex flex-col gap-2">
                   {ASSISTANT_SUGGESTIONS.map((s) => (
                     <button key={s} type="button" disabled={unavailable || ask.isPending} onClick={() => void send(s)}
@@ -238,7 +251,7 @@ export function AiAssistant() {
             )}
             {attaching && (
               <div className="flex items-center gap-2 text-muted-foreground" role="status">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Checking {attaching}…
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{isSpreadsheet(attaching) ? 'Checking' : 'Reading'} {attaching}…
               </div>
             )}
             {ask.isPending && (
@@ -262,7 +275,7 @@ export function AiAssistant() {
               <input
                 ref={fileRef}
                 type="file"
-                accept={ATTACH_ACCEPT}
+                accept={readsDocuments ? `${ATTACH_ACCEPT},${DOCUMENT_ACCEPT}` : ATTACH_ACCEPT}
                 className="hidden"
                 data-testid="ai-assistant-file"
                 onChange={(event) => void attach(event.target.files?.[0])}
@@ -274,8 +287,8 @@ export function AiAssistant() {
                 className="h-10 w-10 shrink-0"
                 disabled={!!attaching || ask.isPending}
                 onClick={() => fileRef.current?.click()}
-                aria-label="Attach an Excel or CSV file"
-                title="Attach an Excel or CSV file"
+                aria-label={readsDocuments ? 'Attach a file, photo or PDF' : 'Attach an Excel or CSV file'}
+                title={readsDocuments ? 'Attach an Excel or CSV file, a photo or a PDF' : 'Attach an Excel or CSV file'}
               >
                 <Paperclip className="h-4 w-4" aria-hidden="true" />
               </Button>

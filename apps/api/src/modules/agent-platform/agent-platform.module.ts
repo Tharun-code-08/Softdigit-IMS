@@ -16,8 +16,9 @@ import { StockTransfersModule } from '../stock-transfers/stock-transfers.module'
 import { SuppliersModule } from '../suppliers/suppliers.module';
 import { AiOrchestratorService } from './ai/ai-orchestrator.service';
 import type { AiProvider } from './ai/provider/ai-provider.interface';
-import { selectAiProvider } from './ai/provider/ai-provider.factory';
-import { AI_PROVIDER } from './ai/provider/ai-provider.token';
+import { selectAiProvider, selectVisionProvider, type VisionAi } from './ai/provider/ai-provider.factory';
+import { AI_PROVIDER, AI_VISION } from './ai/provider/ai-provider.token';
+import { BedrockProvider } from './ai/provider/bedrock.provider';
 import { DeepSeekProvider } from './ai/provider/deepseek.provider';
 import { AnthropicProvider } from './ai/provider/anthropic.provider';
 import { ReadToolsService } from './ai/tools/read/read-tools.service';
@@ -139,6 +140,14 @@ import { SummarizationService } from './ai/summarization.service';
       // AI_PROVIDER picks the main provider, AI_FALLBACK_PROVIDER an optional backup: see selectAiProvider.
       useFactory: (config: ConfigService, deepseek: DeepSeekProvider, anthropic: AnthropicProvider): AiProvider =>
         selectAiProvider(config, deepseek, anthropic),
+    },
+    BedrockProvider,
+    {
+      provide: AI_VISION,
+      inject: [ConfigService, AnthropicProvider, BedrockProvider],
+      // AI_VISION_PROVIDER: who reads photos and PDFs (bedrock in production, anthropic locally); unset = off.
+      useFactory: (config: ConfigService, anthropic: AnthropicProvider, bedrock: BedrockProvider): VisionAi | null =>
+        selectVisionProvider(config, anthropic, bedrock),
     },
     AiSettingsService,
     UsageLimitService,

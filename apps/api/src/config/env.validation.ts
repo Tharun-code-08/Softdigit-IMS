@@ -177,6 +177,15 @@ export const envValidationSchema = Joi.object({
   /** Optional backup for turns the main provider fails: Claude, with its own key (ANTHROPIC_API_KEY). */
   AI_FALLBACK_PROVIDER: Joi.string().trim().lowercase().valid('anthropic').empty('').optional(),
   AI_FALLBACK_MODEL: Joi.string().trim().empty('').optional(),
+  /**
+   * Who reads photos and PDFs attached in Ask AI (AI-3): bedrock (Claude in Amazon Bedrock, for production) or
+   * anthropic (local testing only: refused unless NODE_ENV is development or test). Unset = attachments are not read.
+   */
+  AI_VISION_PROVIDER: Joi.string().trim().lowercase().valid('bedrock', 'anthropic').empty('').optional(),
+  /** Model for photos and PDFs; defaults to anthropic.claude-opus-5-5 on Bedrock, claude-opus-5-5 on Anthropic. */
+  AI_VISION_MODEL: Joi.string().trim().empty('').optional(),
+  /** Region of Claude in Amazon Bedrock; AWS_REGION when unset. Credentials come from the AWS chain (IAM role). */
+  BEDROCK_REGION: Joi.string().trim().empty('').optional(),
   AI_REQUEST_TIMEOUT_MS: Joi.number().integer().min(5_000).max(300_000).default(60_000),
   AI_MAX_TOKENS: Joi.number().integer().min(256).max(64_000).default(2_048),
   AI_MAX_TOOL_ROUNDS: Joi.number().integer().min(1).max(20).default(6),
