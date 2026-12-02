@@ -13,15 +13,10 @@ import {
 import { IsExpiryDate, trimToUndefined } from '../product-normalize';
 
 /**
- * Batch and expiry describe the opening stock a new assignment posts, so they
- * are required only then. An existing assignment (sent back with its `id`)
- * never re-posts opening stock, and older ones were saved without batch or
- * expiry, so editing them must not demand either. The service re-checks this
- * against the stored assignments, so a client cannot skip it by sending an id.
+ * Batch and expiry describe the opening stock a new assignment posts. They are optional here (checked for shape
+ * when given): whether they are required depends on the product's expiry tracking, which only the service knows,
+ * so the service requires them for opening stock of a product whose expiry dates are mandatory.
  */
-export function requiresOpeningBatch(plant: { id?: unknown; openingStock?: unknown }): boolean {
-  return Number(plant.openingStock ?? 0) > 0 && !plant.id;
-}
 
 /**
  * One plant assignment for a product. A product is stocked at zero or more
@@ -52,21 +47,21 @@ export class ProductPlantDto {
   @Min(0)
   openingStock!: number;
 
-  @ApiPropertyOptional({ description: 'Batch number for opening stock (required when a new assignment has openingStock > 0).' })
+  @ApiPropertyOptional({ description: 'Batch number for opening stock (required when the product’s expiry tracking is MANDATORY).' })
   @Transform(({ value }) => trimToUndefined(value))
-  @ValidateIf((plant) => requiresOpeningBatch(plant) || plant.batchNumber != null)
-  @IsNotEmpty({ message: 'Batch number is required when opening stock is greater than 0' })
+  @ValidateIf((plant) => plant.batchNumber != null)
+  @IsNotEmpty()
   @IsString()
   @MaxLength(60)
   batchNumber?: string;
 
   @ApiPropertyOptional({
     description:
-      'Expiry date for opening stock (YYYY-MM-DD or ISO timestamp; required when a new assignment has openingStock > 0).',
+      'Expiry date for opening stock (YYYY-MM-DD or ISO timestamp; required when the product’s expiry tracking is MANDATORY).',
   })
   @Transform(({ value }) => trimToUndefined(value))
-  @ValidateIf((plant) => requiresOpeningBatch(plant) || plant.expiryDate != null)
-  @IsNotEmpty({ message: 'Expiry date is required when opening stock is greater than 0' })
+  @ValidateIf((plant) => plant.expiryDate != null)
+  @IsNotEmpty()
   @IsExpiryDate()
   expiryDate?: string;
 

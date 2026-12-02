@@ -19,11 +19,11 @@ const isCalendarDate = (value: string) => {
 };
 
 /**
- * Batch and expiry describe the opening stock a new plant assignment posts.
- * An existing assignment (it has an `id`) never re-posts opening stock, and
- * older ones were saved without batch or expiry, so they stay editable.
+ * Batch and expiry describe the opening stock a new plant assignment posts. They are required only for a product
+ * whose expiry dates are required (expiryTracking MANDATORY); most goods never expire. An existing assignment (it has
+ * an `id`) never re-posts opening stock, and older ones were saved without batch or expiry, so they stay editable.
  */
-const needsOpeningBatch = (plant: { id?: string; openingStock: number }) =>
+export const needsOpeningBatch = (plant: { id?: string; openingStock: number }) =>
   Number(plant.openingStock) > 0 && !plant.id;
 
 export const productPlantSchema = z
@@ -44,14 +44,6 @@ export const productPlantSchema = z
     message: 'Max ≥ Min',
     path: ['maxStockLevel'],
   })
-  .refine((plant) => !needsOpeningBatch(plant) || !!plant.batchNumber?.trim(), {
-    message: 'Batch is required when opening stock > 0',
-    path: ['batchNumber'],
-  })
-  .refine((plant) => !needsOpeningBatch(plant) || !!plant.expiryDate?.trim(), {
-    message: 'Expiry is required when opening stock > 0',
-    path: ['expiryDate'],
-  })
   .refine((plant) => !plant.expiryDate?.trim() || isCalendarDate(plant.expiryDate.trim()), {
     message: 'Use YYYY-MM-DD format',
     path: ['expiryDate'],
@@ -61,6 +53,14 @@ const productSpecSchema = z.object({
   label: z.string(),
   value: z.string(),
 });
+
+/** Whether stock carries expiry dates: not tracked, optional (the default) or required. */
+export const EXPIRY_TRACKING_OPTIONS = [
+  { value: 'NONE', label: 'Not tracked' },
+  { value: 'OPTIONAL', label: 'Optional' },
+  { value: 'MANDATORY', label: 'Required' },
+] as const;
+export type ExpiryTracking = (typeof EXPIRY_TRACKING_OPTIONS)[number]['value'];
 
 export const productSchema = z.object({
   productCode: z.string().min(1, 'Product code is required'),
@@ -102,8 +102,16 @@ export const productSchema = z.object({
     .optional()
     .default('')
     .refine((v) => !v || (/^\d+$/.test(v) && Number(v) <= 240), { message: 'Whole months, up to 240' }),
+  expiryTracking: z.enum(['NONE', 'OPTIONAL', 'MANDATORY']).optional().default('OPTIONAL'),
   plants: z.array(productPlantSchema).min(1, 'At least one plant assignment is required'),
   specifications: z.array(productSpecSchema),
+}).superRefine((product, ctx) => {
+  if (product.expiryTracking !== 'MANDATORY') return;
+  product.plants.forEach((plant, index) => {
+    if (!needsOpeningBatch(plant)) return;
+    if (!plant.batchNumber?.trim()) ctx.addIssue({ code: 'custom', message: 'Batch is required: this product’s expiry dates are required', path: ['plants', index, 'batchNumber'] });
+    if (!plant.expiryDate?.trim()) ctx.addIssue({ code: 'custom', message: 'Expiry is required: this product’s expiry dates are required', path: ['plants', index, 'expiryDate'] });
+  });
 });
 
 export type ProductFormShape = z.infer<typeof productSchema>;
@@ -137,6 +145,7 @@ export const productFormDefaults: ProductFormShape = {
   uom: 'pcs',
   isActive: true,
   isSerialised: false,
+  expiryTracking: 'OPTIONAL',
   warrantyMonths: '',
   plants: [emptyPlant],
   specifications: [],
@@ -164,6 +173,7 @@ export function productToFormValues(product: Product): ProductFormShape {
     uom: normalizeUom(product.uom),
     isActive: product.isActive,
     isSerialised: product.isSerialised ?? false,
+    expiryTracking: product.expiryTracking ?? 'OPTIONAL',
     warrantyMonths: product.warrantyMonths == null ? '' : String(product.warrantyMonths),
     plants:
       product.plants.length > 0

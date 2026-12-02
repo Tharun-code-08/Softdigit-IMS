@@ -136,17 +136,18 @@ export class BulkProductUpsertRowDto {
   @Min(0)
   openingStock!: number;
 
-  @ApiPropertyOptional({ description: 'Batch number (required when openingStock > 0).' })
-  @ValidateIf((row) => Number(row.openingStock) > 0)
+  @ApiPropertyOptional({ description: 'Batch number of the opening stock (optional).' })
+  @Transform(({ value }) => trimToUndefined(value))
+  @ValidateIf((row) => row.batchNumber != null)
   @IsString()
   @MinLength(1)
   @MaxLength(60)
   batchNumber?: string;
 
-  @ApiPropertyOptional({ description: 'Expiry date YYYY-MM-DD (required when openingStock > 0).' })
+  @ApiPropertyOptional({ description: 'Expiry date YYYY-MM-DD of the opening stock (optional).' })
   @Transform(({ value }) => trimToUndefined(value))
-  @ValidateIf((row) => Number(row.openingStock) > 0 || row.expiryDate != null)
-  @IsNotEmpty({ message: 'Expiry date is required when opening stock is greater than 0' })
+  @ValidateIf((row) => row.expiryDate != null)
+  @IsNotEmpty()
   @IsExpiryDate()
   expiryDate?: string;
 

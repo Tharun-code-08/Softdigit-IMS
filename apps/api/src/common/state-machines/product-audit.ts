@@ -18,6 +18,7 @@ export type ProductChangedFields = {
   sellingPrice?: { old: number; new: number };
   mrp?: { old: number | null; new: number | null };
   isSerialised?: { old: boolean; new: boolean };
+  expiryTracking?: { old: string; new: string };
   isActive?: { old: boolean; new: boolean };
 };
 

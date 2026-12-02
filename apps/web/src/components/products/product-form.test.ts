@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formShapeToProductFormValues,
+  productFormDefaults,
   productPlantSchema,
   productSchema,
   productToFormValues,
@@ -53,11 +54,24 @@ const never = () => false;
 describe('product plant validation', () => {
   const base = { shopId: 'shop-1', openingStock: 5, minStockLevel: 0 };
 
-  it('requires batch and expiry when a new plant has opening stock', () => {
-    const result = productPlantSchema.safeParse(base);
-    expect(result.success).toBe(false);
-    const paths = result.error!.issues.map((issue) => issue.path.join('.'));
-    expect(paths.sort()).toEqual(['batchNumber', 'expiryDate']);
+  it('lets a new plant with opening stock leave batch and expiry empty (the product decides)', () => {
+    expect(productPlantSchema.safeParse(base).success).toBe(true);
+  });
+
+  it('requires batch and expiry on a new plant only when the product’s expiry dates are required', () => {
+    const product = (expiryTracking: 'NONE' | 'OPTIONAL' | 'MANDATORY') => ({
+      ...productFormDefaults,
+      productCode: 'P-1',
+      description: 'Paracetamol 500',
+      category: 'Medicines',
+      expiryTracking,
+      plants: [{ ...base, batchNumber: '', expiryDate: '' }, { ...base, id: 'plant-1', shopId: 'shop-2' }],
+    });
+    const mandatory = productSchema.safeParse(product('MANDATORY'));
+    expect(mandatory.success).toBe(false);
+    expect(mandatory.error!.issues.map((issue) => issue.path.join('.')).sort()).toEqual(['plants.0.batchNumber', 'plants.0.expiryDate']);
+    expect(productSchema.safeParse(product('OPTIONAL')).success).toBe(true);
+    expect(productSchema.safeParse(product('NONE')).success).toBe(true);
   });
 
   it('keeps a saved plant with stock but no batch/expiry editable', () => {
