@@ -26,6 +26,12 @@ import { GoodsReceiptWriteToolsService } from './ai/tools/write/goods-receipt-wr
 import { InventoryWriteToolsService } from './ai/tools/write/inventory-write-tools.service';
 import { InvoiceWriteToolsService } from './ai/tools/write/invoice-write-tools.service';
 import { PartnerWriteToolsService } from './ai/tools/write/partner-write-tools.service';
+import { PartnerUpdateToolsService } from './ai/tools/write/partner-update-tools.service';
+import { PaymentWriteToolsService } from './ai/tools/write/payment-write-tools.service';
+import { PaymentsModule } from '../payments/payments.module';
+import { SupplierPaymentsModule } from '../supplier-payments/supplier-payments.module';
+import { SupplierBillsModule } from '../supplier-bills/supplier-bills.module';
+import { BillingModule } from '../billing/billing.module';
 import { PurchaseWriteToolsService } from './ai/tools/write/purchase-write-tools.service';
 import { StockTransferWriteToolsService } from './ai/tools/write/stock-transfer-write-tools.service';
 import { NotificationProcessor } from './notifications/notification.processor';
@@ -93,6 +99,10 @@ import { SummarizationService } from './ai/summarization.service';
     StockTransfersModule,
     SuppliersModule,
     DataImportModule,
+    PaymentsModule,
+    SupplierPaymentsModule,
+    SupplierBillsModule,
+    BillingModule,
     DamagedStockModule,
   ],
   controllers: [WhatsAppWebhookController, LinkController, AiSettingsController, AssistantController],
@@ -116,6 +126,8 @@ import { SummarizationService } from './ai/summarization.service';
     InventoryWriteToolsService,
     CatalogWriteToolsService,
     PartnerWriteToolsService,
+    PartnerUpdateToolsService,
+    PaymentWriteToolsService,
     NotificationSchedulerService,
     NotificationProcessor,
     PlatformHealthService,

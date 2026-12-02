@@ -47,6 +47,17 @@ function buildHarness(options?: { providerResult?: Partial<AiConversationResult>
     featureFlag: 'sales',
     handler: jest.fn(),
   });
+  // A money tool (AI-4): the user may use it, but WhatsApp is never offered it.
+  registry.register({
+    name: 'record_customer_payment',
+    description: 'payment',
+    inputSchema: { type: 'object', properties: {} },
+    requiredPermission: 'product:read',
+    featureFlag: 'sales',
+    confirmationRequired: true,
+    stepUp: true,
+    handler: jest.fn(),
+  });
 
   const provider = {
     name: 'deepseek',
@@ -129,7 +140,7 @@ describe('AiOrchestratorService.respond', () => {
     expect(reply).toBe('There are 42 pens in stock.');
     const req = h.provider.runConversation.mock.calls[0][0] as AiConversationRequest;
     expect(req.model).toBe('reasoning-model');
-    // sales_overview requires report:view which the user lacks → hidden.
+    // sales_overview requires report:view which the user lacks → hidden; a money tool is never offered on WhatsApp.
     expect(req.tools.map((t) => t.name)).toEqual(['check_stock']);
 
     expect(h.usage.record).toHaveBeenCalledWith(
@@ -236,7 +247,8 @@ describe('AiOrchestratorService.respondInApp drafting (AI-1)', () => {
 
     const drafting = withWriteTool();
     await drafting.service.respondInApp(requestUser, [], 'make a PO', 'conv-app-1');
-    expect(offeredNames(drafting.provider)).toEqual(['check_stock', 'create_purchase_order']);
+    // Money tools are offered in the app, where approving one asks the phone to confirm it's you.
+    expect(offeredNames(drafting.provider)).toEqual(['check_stock', 'create_purchase_order', 'record_customer_payment']);
     const system = drafting.provider.runConversation.mock.calls[0][0].system as string;
     expect(system).toContain('*Drafts*: You can DRAFT');
     expect(system).not.toContain('In this panel you cannot create');

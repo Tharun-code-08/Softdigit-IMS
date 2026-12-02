@@ -45,6 +45,18 @@ function buildHarness() {
 }
 
 describe('TaskFlowService.handleDecision', () => {
+  it('never approves a money draft by text: it can only be approved in the app (AI-4)', async () => {
+    const h = buildHarness();
+    const registry = (h.service as unknown as { registry: ToolRegistry }).registry;
+    registry.register({ name: 'record_customer_payment', id: 'payments.record_customer_payment', description: 'd', inputSchema: { type: 'object' }, featureFlag: 'sales', stepUp: true, handler: jest.fn() });
+    const money = { ...pending, type: 'payments.record_customer_payment' } as AgentTaskWithSteps;
+    await expect(h.service.handleDecision(link, money, 'approve')).resolves.toBe(TASK_REPLIES.approveInApp(421));
+    expect(h.tasks.approveTransition).not.toHaveBeenCalled();
+    expect(h.executor.execute).not.toHaveBeenCalled();
+    // Cancelling it by text still works.
+    await expect(h.service.handleDecision(link, money, 'cancel')).resolves.toBe(TASK_REPLIES.cancelled(421));
+  });
+
   it('returns null for non-decisions so the edit path can take over', async () => {
     const h = buildHarness();
     await expect(h.service.handleDecision(link, pending, 'change qty to 25')).resolves.toBeNull();

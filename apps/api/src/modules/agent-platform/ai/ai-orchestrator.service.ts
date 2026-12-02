@@ -77,11 +77,12 @@ const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an i
 *Clarification*: Ask ONE short question when a request is ambiguous.`;
 
 /** The in-app prompt when the panel can draft (AI-1): the same rules, with drafting instead of "cannot change". */
-const IN_APP_DRAFTING_SECTION = `*Drafts*: You can DRAFT purchase orders (create_purchase_order), sales orders (create_sales_order), goods receipts (create_goods_receipt, receive_purchase_order), invoices (create_invoice), stock transfers (create_stock_transfer), stock write-offs (write_off_stock), new products (create_product), product changes including prices (update_product), suppliers (create_supplier) and customers (create_customer).
+const IN_APP_DRAFTING_SECTION = `*Drafts*: You can DRAFT purchase orders (create_purchase_order), sales orders (create_sales_order), goods receipts (create_goods_receipt, receive_purchase_order), invoices (create_invoice), stock transfers (create_stock_transfer), stock write-offs (write_off_stock), new products (create_product), product changes including prices (update_product), suppliers (create_supplier) and customers (create_customer), changes to a customer's or supplier's details (update_customer, update_supplier), payments received from customers against an invoice (record_customer_payment) and payments made to suppliers against a bill (record_supplier_payment).
 - Drafting never changes anything. The app shows the draft as a card with Approve and Cancel buttons; nothing happens until the user taps Approve.
 - Ask for missing details first (products, quantities, supplier or customer), one short question at a time.
 - After a write tool returns its draft summary, say in one short line that the draft is ready to review below. Do not repeat the whole summary, and never say it was created.
 - Approving an invoice issues it at once and may email the customer: mention this when you draft one.
+- A payment draft records money as soon as it is approved: check the invoice or bill number and the amount with the user first. On the phone, approving asks them to confirm it's them.
 - For anything you cannot draft, tell the user which page and button to use.
 - To add many products, suppliers, customers, opening stock or opening balances at once, the user can attach an Excel or CSV file with the paperclip button below the chat; it is checked and shown as a card to approve.
 `;
@@ -215,7 +216,8 @@ export class AiOrchestratorService {
     }
 
     const history = await this.loadHistory(conversation.id, excludeMessageId);
-    const tools = this.registry.listFor(user, resolved.featureFlags);
+    // Money tools need a fingerprint in the app (AI-4): WhatsApp is never offered them.
+    const tools = this.registry.listFor(user, resolved.featureFlags).filter((tool) => !tool.stepUp);
     // Only tools offered this turn may run: a model naming a tool the tenant
     // switched off (feature flag) is refused, not dispatched.
     const offered = new Set(tools.map((t) => t.name));
@@ -416,9 +418,10 @@ Today's date: ${businessToday()}.`,
     if (!tool || !offered.has(tool.name)) {
       return { content: `Unknown tool: ${call.name}`, isError: true };
     }
-    if (tool.requiredPermission && !ctx.user.permissions.includes(tool.requiredPermission)) {
+    const missing = ToolRegistry.missingPermission(ctx.user, tool);
+    if (missing) {
       return {
-        content: `The user does not have permission (${tool.requiredPermission}) for this tool.`,
+        content: `The user does not have permission (${missing}) for this tool.`,
         isError: true,
       };
     }
