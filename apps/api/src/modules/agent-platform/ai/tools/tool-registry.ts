@@ -32,8 +32,8 @@ export type AgentTool = {
   description: string;
   /** JSON Schema for the tool input (passed to the AI provider verbatim). */
   inputSchema: Record<string, unknown>;
-  /** Existing ERP permission string; tool is hidden without it. */
-  requiredPermission?: string;
+  /** Existing ERP permission; tool is hidden without it. A list means any one of them (like @RequireAnyPermission). */
+  requiredPermission?: string | readonly string[];
   featureFlag: AgentFeatureFlag;
   /** Phase 3 metadata. */
   version?: number;
@@ -42,6 +42,12 @@ export type AgentTool = {
   costLevel?: 'low' | 'medium' | 'high';
   /** Execution must leave an AuditLog trail (enforced by the underlying service). */
   auditRequired?: boolean;
+  /**
+   * Moves money (AI-4): approving it in the phone app needs a fresh step-up pass (fingerprint / face / PIN), the
+   * same as the REST route it mirrors (@RequireStepUp). WhatsApp cannot give one, so the tool is not offered there
+   * and a text "approve" never runs it.
+   */
+  stepUp?: boolean;
   handler: (ctx: AgentToolContext, input: Record<string, unknown>) => Promise<unknown>;
 };
 
@@ -77,14 +83,20 @@ export class ToolRegistry {
     return this.tools.get(nameOrId) ?? this.byId.get(nameOrId);
   }
 
+  /** The permission this user lacks for the tool (for messages), or null when they may use it. */
+  static missingPermission(user: RequestUser, tool: Pick<AgentTool, 'requiredPermission'> | undefined): string | null {
+    const required = tool?.requiredPermission;
+    if (!required) return null;
+    const any = typeof required === 'string' ? [required] : required;
+    if (any.some((p) => user.permissions.includes(p))) return null;
+    return any.join(' or ');
+  }
+
   /** Tools visible to this user under the tenant's feature flags. */
   listFor(user: RequestUser, featureFlags: Record<string, boolean>): AgentTool[] {
     return [...this.tools.values()].filter((tool) => {
       if (featureFlags[tool.featureFlag] === false) return false;
-      if (tool.requiredPermission && !user.permissions.includes(tool.requiredPermission)) {
-        return false;
-      }
-      return true;
+      return ToolRegistry.missingPermission(user, tool) === null;
     });
   }
 

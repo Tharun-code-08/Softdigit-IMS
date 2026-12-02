@@ -137,10 +137,15 @@ export class AssistantController {
   @Post('drafts/:id/approve')
   @HttpCode(200)
   @Throttle({ global: { ttl: 60_000, limit: 20 } })
-  @ApiOperation({ summary: 'Approve a draft the assistant made: re-checks your permission, then does it once' })
-  approve(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string): Promise<DraftDecision> {
+  @ApiOperation({ summary: 'Approve a draft the assistant made: re-checks your permission (and, for money on the phone, a step-up pass), then does it once' })
+  approve(
+    @CurrentUser() user: RequestUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers() headers: Record<string, unknown>,
+  ): Promise<DraftDecision> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
-    return this.drafts.approve(user, id);
+    // Headers carry the phone's step-up pass, needed to approve a draft that moves money.
+    return this.drafts.approve(user, id, headers);
   }
 
   @Post('drafts/:id/cancel')

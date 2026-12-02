@@ -1,7 +1,10 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AgentTaskStatus, ChannelLinkStatus, ChatChannel, ConversationStatus } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { RequestUser } from '@/common/types/request-user';
+import { assertStepUp } from '@/common/auth/step-up';
+import { ToolRegistry } from '../ai/tools/tool-registry';
 import { AgentTaskService, type AgentTaskWithSteps } from '../tasks/agent-task.service';
 import { TaskFlowService, TASK_REPLIES } from '../tasks/task-flow.service';
 
@@ -11,6 +14,8 @@ export type DraftCard = {
   taskNumber: number;
   type: string;
   summary: string;
+  /** Approving needs "confirm it's you" in the phone app (money). */
+  stepUp: boolean;
   status: 'WAITING_APPROVAL' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
   createdAt: string;
 };
@@ -26,11 +31,12 @@ export function appSummary(summary: string): string {
     .trim();
 }
 
-export const toCard = (task: AgentTaskWithSteps): DraftCard => ({
+export const toCard = (task: AgentTaskWithSteps, stepUp = false): DraftCard => ({
   id: task.id,
   taskNumber: task.taskNumber,
   type: task.type,
   summary: appSummary(task.summary),
+  stepUp,
   status: task.status as DraftCard['status'],
   createdAt: task.createdAt.toISOString(),
 });
@@ -47,6 +53,8 @@ export class InAppDraftsService {
     private readonly prisma: PrismaService,
     private readonly tasks: AgentTaskService,
     private readonly flow: TaskFlowService,
+    private readonly registry: ToolRegistry,
+    private readonly config: ConfigService,
   ) {}
 
   /** This user's in-app conversation in their current company, made on first use. */
@@ -75,12 +83,17 @@ export class InAppDraftsService {
   async pending(user: RequestUser): Promise<DraftCard | null> {
     const conversationId = await this.conversationFor(user);
     const task = await this.tasks.findPending(conversationId);
-    return task ? toCard(task) : null;
+    return task ? toCard(task, Boolean(this.registry.get(task.type)?.stepUp)) : null;
   }
 
-  async approve(user: RequestUser, taskId: string): Promise<DraftDecision> {
+  /**
+   * `headers` carry the phone's step-up pass: a draft that moves money needs one from a phone-app session, exactly as
+   * the REST route it mirrors (@RequireStepUp); the website has no device key and is not asked, as on that route.
+   */
+  async approve(user: RequestUser, taskId: string, headers?: Record<string, unknown>): Promise<DraftDecision> {
     const task = await this.ownTask(user, taskId);
     if (task.status !== AgentTaskStatus.WAITING_APPROVAL) return { status: task.status as DraftCard['status'], reply: TASK_REPLIES.alreadyDecided(task.taskNumber) };
+    if (this.registry.get(task.type)?.stepUp) assertStepUp(this.config, headers, user);
     const outcome = await this.flow.approveAs(user, task);
     const after = await this.prisma.agentTask.findUnique({ where: { id: task.id }, select: { status: true } });
     return { status: (after?.status ?? (outcome.ok ? 'COMPLETED' : 'FAILED')) as DraftCard['status'], reply: outcome.reply, ...(outcome.ok ? { result: outcome.result } : {}) };

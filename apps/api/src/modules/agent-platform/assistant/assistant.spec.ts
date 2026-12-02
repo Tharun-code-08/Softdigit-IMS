@@ -310,10 +310,11 @@ describe('AssistantController', () => {
     drafts.pending.mockResolvedValue(card);
     expect((await c.chat(user, { message: 'make a PO' })).draft).toEqual(card);
     expect(await c.draft(user)).toEqual({ draft: card });
-    expect(await c.approve(user, card.id)).toEqual({ status: 'COMPLETED', reply: 'Done' });
-    expect(drafts.approve).toHaveBeenCalledWith(user, card.id);
+    expect(await c.approve(user, card.id, { 'x-step-up': 'pass' })).toEqual({ status: 'COMPLETED', reply: 'Done' });
+    // The headers go along: they carry the phone's step-up pass for money drafts.
+    expect(drafts.approve).toHaveBeenCalledWith(user, card.id, { 'x-step-up': 'pass' });
     expect(await c.cancel(user, card.id)).toEqual({ status: 'CANCELLED', reply: 'Cancelled' });
-    expect(() => c.approve({ ...user, companyId: null }, card.id)).toThrow(ForbiddenException);
+    expect(() => c.approve({ ...user, companyId: null }, card.id, {})).toThrow(ForbiddenException);
   });
 
   it('gives back the import slot of a cancelled file draft', async () => {

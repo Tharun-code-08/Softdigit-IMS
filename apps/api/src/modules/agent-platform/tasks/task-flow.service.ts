@@ -17,6 +17,8 @@ export const TASK_REPLIES = {
   cancelled: (n: number) => `🗑️ Task #${n} cancelled. Nothing was created.`,
   permissionLost: (n: number, permission: string) =>
     `⛔ Task #${n} cannot be executed: your account no longer has the required permission (${permission}). The draft was cancelled.`,
+  approveInApp: (n: number) =>
+    `🔒 Task #${n} moves money, so it can only be approved in the SoftdigitIMS app (Ask AI), where you confirm it's you. Reply *cancel* to discard it.`,
   failed: (n: number, reason: string) =>
     `❌ Task #${n} failed: ${reason}\nNothing was created — you can ask me to draft it again.`,
 } as const;
@@ -52,6 +54,8 @@ export class TaskFlowService {
     if (named !== null && named !== task.taskNumber) {
       return TASK_REPLIES.staleDecision(named, task.taskNumber);
     }
+    // Money moves only with a fingerprint in the app: a text reply never approves it (AI-4).
+    if (decision === 'approve' && this.registry.get(task.type)?.stepUp) return TASK_REPLIES.approveInApp(task.taskNumber);
     if (decision === 'approve') return this.approve(link, task);
     if (decision === 'reject') {
       const cancelled = await this.tasks.cancel(task.id, 'Rejected by user');
@@ -82,8 +86,8 @@ export class TaskFlowService {
   async approveAs(user: RequestUser, task: AgentTaskWithSteps): Promise<{ ok: boolean; reply: string; result?: unknown }> {
     // Permissions may have changed between draft and decision.
     const tool = this.registry.get(task.type);
-    const permission = tool?.requiredPermission;
-    if (permission && !user.permissions.includes(permission)) {
+    const permission = ToolRegistry.missingPermission(user, tool);
+    if (permission) {
       await this.tasks.cancel(task.id, `Permission ${permission} missing at approval`);
       return { ok: false, reply: TASK_REPLIES.permissionLost(task.taskNumber, permission) };
     }

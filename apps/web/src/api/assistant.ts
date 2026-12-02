@@ -9,6 +9,8 @@ export type AssistantDraft = {
   taskNumber: number;
   type: string;
   summary: string;
+  /** Moves money: in the phone app, approving asks the user to confirm it's them (AI-4). */
+  stepUp?: boolean;
   status: 'WAITING_APPROVAL' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
   createdAt: string;
 };
