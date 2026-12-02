@@ -28,7 +28,7 @@ const CANDIDATES: ActionCandidate[] = [
   { id: 'create-sale', label: 'Create sale', path: '/pos', modulePath: '/pos', icon: ShoppingCart },
   { id: 'create-po', label: 'Create purchase order', path: '/purchase-orders/new', modulePath: '/purchase-orders', icon: ClipboardList },
   { id: 'add-product', label: 'Add product', path: '/products/new', modulePath: '/products', icon: PackagePlus },
-  { id: 'receive-stock', label: 'Receive stock', path: '/goods-receipts/new', modulePath: '/goods-receipts', icon: ArrowDownToLine },
+  { id: 'receive-stock', label: 'Goods Receipt', path: '/goods-receipts/new', modulePath: '/goods-receipts', icon: ArrowDownToLine },
   { id: 'send-stock', label: 'Goods Issues', path: '/goods-issues/new', modulePath: '/goods-issues', icon: ArrowUpFromLine },
   { id: 'move-stock', label: 'Move stock', path: '/stock-transfers/new', modulePath: '/stock-transfers', icon: ArrowLeftRight },
   { id: 'add-customer', label: 'Add customer', path: '/customers/new', modulePath: '/customers', icon: Users },

@@ -2372,15 +2372,16 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   return (
     <AppLayout active="Products">
-      <div className="space-y-6">
-        <input
-          ref={importInputRef}
-          type="file"
-          accept=".xlsx,.xls"
-          className="hidden"
-          onChange={handleImportFile}
-        />
-
+      {/* Outside the spaced column, so it adds no gap above the header. */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".xlsx,.xls"
+        className="hidden"
+        onChange={handleImportFile}
+      />
+      {/* Same spacing as the Stock, Buying and Selling pages. */}
+      <div className="space-y-5">
         <PageHeader
           title="Products"
           description={`${catalogTotal} product${catalogTotal === 1 ? '' : 's'} in catalog`}

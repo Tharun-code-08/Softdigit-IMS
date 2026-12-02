@@ -37,7 +37,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useRunAlertChecks } from '@/hooks/use-alerts';
-import { useDashboard } from '@/hooks/use-dashboard';
 import {
   useBulkInventoryUpload,
   useProducts,
@@ -85,7 +84,50 @@ type StockRow = {
   currentStock: number;
   minStock: number;
   maxStock: number | null;
+  /** False for a store assignment that was switched off (kept for history). */
+  active: boolean;
 };
+
+export type StockOverviewCounts = {
+  totalProducts: number;
+  productsInStock: number;
+  productsAtZero: number;
+  totalUnits: number;
+  lowStock: number;
+};
+
+/**
+ * Tile numbers for the rows in view (all plants, one plant, or one location). Products are
+ * counted once however many stores hold them: a product is in stock when the stores in view
+ * hold some of it. Low stock counts each product-store pair at or below that store's own
+ * minimum, the same rule as the Low stock page and the Products page.
+ */
+export function stockOverviewCounts(rows: Array<Pick<StockRow, 'productId' | 'shopId' | 'currentStock' | 'minStock' | 'active'>>): StockOverviewCounts {
+  // One entry per product and store: a store can list a product under several locations.
+  const slots = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    const key = `${row.productId}:${row.shopId}`;
+    const seen = slots.get(key);
+    if (!seen || (!seen.active && row.active)) slots.set(key, row);
+  }
+  const unitsByProduct = new Map<string, number>();
+  let totalUnits = 0;
+  let lowStock = 0;
+  for (const slot of slots.values()) {
+    const units = Math.max(0, slot.currentStock);
+    unitsByProduct.set(slot.productId, (unitsByProduct.get(slot.productId) ?? 0) + units);
+    totalUnits += units;
+    if (slot.active && slot.minStock > 0 && slot.currentStock <= slot.minStock) lowStock += 1;
+  }
+  const inStock = [...unitsByProduct.values()].filter((units) => units > 0).length;
+  return {
+    totalProducts: unitsByProduct.size,
+    productsInStock: inStock,
+    productsAtZero: unitsByProduct.size - inStock,
+    totalUnits,
+    lowStock,
+  };
+}
 
 function flattenStockRows(
   products: Product[],
@@ -111,6 +153,7 @@ function flattenStockRows(
           currentStock: Number(product.currentStock ?? product.totalStock ?? 0),
           minStock: 0,
           maxStock: null,
+          active: true,
         });
         continue;
       }
@@ -128,6 +171,7 @@ function flattenStockRows(
           currentStock: Number(stockByShop[shopId] ?? 0),
           minStock: 0,
           maxStock: null,
+          active: true,
         });
       }
       continue;
@@ -148,6 +192,7 @@ function flattenStockRows(
         currentStock,
         minStock: Number(plant.minStockLevel ?? 0),
         maxStock: plant.maxStockLevel == null ? null : Number(plant.maxStockLevel),
+        active: plant.isActive !== false,
       });
     }
 
@@ -165,6 +210,7 @@ function flattenStockRows(
         currentStock: Number(qty ?? 0),
         minStock: 0,
         maxStock: null,
+        active: true,
       });
     }
   }
@@ -265,7 +311,6 @@ export function WarehousePage() {
   const isAdmin = isAdminUser(user);
   const shopLocked = isShopOnlyUser(user);
   const runChecks = useRunAlertChecks();
-  const { data: dashboard } = useDashboard();
   const [plantFilter, setPlantFilter] = useState(
     shopLocked && user?.shopId ? user.shopId : 'all',
   );
@@ -382,22 +427,8 @@ export function WarehousePage() {
     });
   }, [scopeFilteredRows, search, batchByProductShop, warehouseExpiryMaps.batch]);
 
-  const productsInStock = useMemo(
-    () => scopeFilteredRows.filter((row) => row.currentStock > 0).length,
-    [scopeFilteredRows],
-  );
-  const zeroStockCount = useMemo(
-    () => scopeFilteredRows.filter((row) => row.currentStock <= 0).length,
-    [scopeFilteredRows],
-  );
-  const totalUnits = useMemo(
-    () =>
-      scopeFilteredRows.reduce(
-        (sum, row) => sum + (row.currentStock > 0 ? row.currentStock : 0),
-        0,
-      ),
-    [scopeFilteredRows],
-  );
+  // Follows the plant and location filters, so each plant shows its own numbers.
+  const counts = useMemo(() => stockOverviewCounts(scopeFilteredRows), [scopeFilteredRows]);
 
 
   const onExport = () => {
@@ -452,21 +483,21 @@ export function WarehousePage() {
             <div className="grid gap-3 sm:grid-cols-3">
               <KpiCard
                 title="Total Products"
-                value={dashboard?.totalProducts ?? products.length}
+                value={counts.totalProducts}
                 hint={`${scopeFilteredRows.length} slot(s) in current view`}
                 accent="blue"
                 icon={PackageCheck}
               />
               <KpiCard
                 title="Products in Stock"
-                value={productsInStock}
-                hint={`${zeroStockCount} at zero · ${totalUnits.toLocaleString()} total units`}
+                value={counts.productsInStock}
+                hint={`${counts.productsAtZero} at zero · ${counts.totalUnits.toLocaleString()} total units`}
                 accent="green"
                 icon={PackageCheck}
               />
               <KpiCard
                 title="Low Stock Items"
-                value={dashboard?.lowStockCount ?? 0}
+                value={counts.lowStock}
                 hint="Items at or below their minimum in a store. Click to open the Low stock list."
                 accent="amber"
                 icon={TrendingDown}
@@ -474,14 +505,14 @@ export function WarehousePage() {
               />
             </div>
 
-            {dashboard && dashboard.lowStockCount > 0 && (
+            {counts.lowStock > 0 && (
               <div className="flex flex-col gap-2 rounded-md border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:text-amber-300">
                 <div className="flex items-start gap-3">
                   <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
                   <div>
                     <p className="font-semibold">Low Stock Alert</p>
                     <p className="text-sm">
-                      {dashboard.lowStockCount} item(s) are below minimum stock levels.
+                      {counts.lowStock} item(s) are at or below their minimum stock level.
                     </p>
                   </div>
                 </div>

@@ -204,7 +204,7 @@ describe('section tabs', () => {
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   });
 
-  it('shows the Stock pages on stock pages, without Products, Receive stock or Goods Issues', () => {
+  it('shows the Stock pages on stock pages, without Products, Goods Receipt or Goods Issues', () => {
     renderAt('/stock-transfers', <ModuleNavigation />);
     const tabs = tabLinks('Stock navigation');
     expect(tabs).toEqual(['Stock overview', 'Move stock', 'Storage areas', 'Print labels', 'Stock counts']);
@@ -217,12 +217,12 @@ describe('section tabs', () => {
     expect(nav.getByRole('link', { name: 'Goods Issues' })).toHaveClass('module-active');
   });
 
-  it('shows the Buying pages on Receive stock, with the group landing first', () => {
+  it('shows the Buying pages on Goods Receipt, with the group landing first', () => {
     renderAt('/goods-receipts/new', <ModuleNavigation />);
-    expect(tabLinks('Buying navigation')).toEqual(['Buying', 'Purchase orders', 'Receive stock', 'Goods Issues', 'Return items', 'RFQ', 'Supplier agreements', 'Supplier bills', 'Pay suppliers', 'Supplier portal']);
+    expect(tabLinks('Buying navigation')).toEqual(['Buying', 'Purchase orders', 'Goods Receipt', 'Goods Issues', 'Return items', 'RFQ', 'Supplier agreements', 'Supplier bills', 'Pay suppliers', 'Supplier portal']);
     const nav = within(screen.getByRole('navigation', { name: 'Buying navigation' }));
-    expect(nav.getByRole('link', { name: 'Receive stock' })).toHaveClass('module-active');
-    expect(nav.getByRole('link', { name: 'Receive stock' })).toHaveAttribute('href', '/goods-receipts');
+    expect(nav.getByRole('link', { name: 'Goods Receipt' })).toHaveClass('module-active');
+    expect(nav.getByRole('link', { name: 'Goods Receipt' })).toHaveAttribute('href', '/goods-receipts');
   });
 
   it('shows the Selling pages on a selling page', () => {
@@ -253,7 +253,7 @@ describe('group landing pages', () => {
     renderAt('/tools?section=buying', <ToolsPage />);
     expect(screen.getByRole('heading', { name: 'Buying' })).toBeInTheDocument();
     const link = (name: string) => screen.getByRole('link', { name: new RegExp(`^${name}`) });
-    expect(link('Receive stock')).toHaveAttribute('href', '/goods-receipts');
+    expect(link('Goods Receipt')).toHaveAttribute('href', '/goods-receipts');
     expect(link('Purchase orders')).toHaveAttribute('href', '/purchase-orders');
     expect(link('Pay suppliers')).toHaveAttribute('href', '/supplier-payments');
     expect(screen.getByRole('link', { name: 'See all tools' })).toHaveAttribute('href', '/tools');
