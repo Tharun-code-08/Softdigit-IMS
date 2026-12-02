@@ -29,7 +29,7 @@ try {
 
 const config = getDefaultConfig(projectRoot);
 
-// Monorepo root hoists react-native@0.76 for web; mobile needs 0.81 (Expo SDK 54).
+// In the monorepo, resolve the phone app's own React and React Native (the Expo SDK's) first, never another copy.
 config.resolver.disableHierarchicalLookup = true;
 config.resolver.nodeModulesPaths = [mobileModules, rootModules];
 
