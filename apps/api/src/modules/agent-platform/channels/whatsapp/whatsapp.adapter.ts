@@ -28,6 +28,20 @@ export type OutboundTemplate = {
  * Meta WhatsApp Cloud API adapter. Credentials come from env (the shared
  * platform number for MVP); per-tenant ChannelAccount rows take over later.
  */
+/** A downloaded WhatsApp file. */
+export type MediaDownload = { buffer: Buffer; mimeType: string };
+
+/** A file that cannot be taken, with words for the user. */
+export class MediaError extends Error {
+  constructor(readonly reason: 'too_large' | 'invalid', message: string) {
+    super(message);
+  }
+}
+
+/** Hosts Meta serves WhatsApp media from. */
+const META_MEDIA_HOST = /(^|\.)(fbsbx\.com|facebook\.com|fbcdn\.net|whatsapp\.net)$/i;
+const MEDIA_TIMEOUT_MS = 30_000;
+
 @Injectable()
 export class WhatsAppAdapter implements ChannelAdapter {
   readonly channel = ChatChannel.WHATSAPP;
@@ -92,6 +106,52 @@ export class WhatsAppAdapter implements ChannelAdapter {
           : {}),
       },
     });
+  }
+
+  /**
+   * A file a user sent (AI-5): Meta's media endpoint gives a short-lived URL, which is fetched with the same token.
+   * The size Meta reports is checked before downloading and the bytes again after; the URL must be Meta's own
+   * (https, a Meta host), so a changed API response cannot make the server fetch anything else.
+   */
+  async downloadMedia(mediaId: string, maxBytes: number): Promise<MediaDownload> {
+    if (!this.isConfigured()) throw new Error('WhatsApp adapter is not configured');
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(mediaId)) throw new MediaError('invalid', 'That file could not be found.');
+    const meta = (await this.getJson(`${this.apiUrl()}/${mediaId}`)) as { url?: string; mime_type?: string; file_size?: number };
+    if (typeof meta.file_size === 'number' && meta.file_size > maxBytes) throw new MediaError('too_large', 'That file is too large.');
+    let url: URL;
+    try {
+      url = new URL(meta.url ?? '');
+    } catch {
+      throw new MediaError('invalid', 'That file could not be downloaded.');
+    }
+    if (url.protocol !== 'https:' || !META_MEDIA_HOST.test(url.hostname)) throw new MediaError('invalid', 'That file could not be downloaded.');
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), MEDIA_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { signal: controller.signal, headers: { authorization: `Bearer ${this.accessToken()}` }, redirect: 'error' });
+      if (!res.ok) throw new Error(`Meta media download failed (${res.status})`);
+      const declared = Number(res.headers.get('content-length') ?? 0);
+      if (declared > maxBytes) throw new MediaError('too_large', 'That file is too large.');
+      const buffer = Buffer.from(await res.arrayBuffer());
+      if (buffer.length > maxBytes) throw new MediaError('too_large', 'That file is too large.');
+      return { buffer, mimeType: (meta.mime_type ?? res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private async getJson(url: string): Promise<unknown> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs());
+    try {
+      const res = await fetch(url, { signal: controller.signal, headers: { authorization: `Bearer ${this.accessToken()}` } });
+      const payload = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      if (!res.ok) throw new Error(`Meta media lookup failed (${res.status}): ${payload.error?.message ?? 'unknown error'}`);
+      return payload;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   private async postMessage(body: Record<string, unknown>): Promise<SendResult> {

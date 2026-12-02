@@ -217,9 +217,17 @@ export class AiOrchestratorService {
     userMessage: string,
     excludeMessageId?: string,
     pendingTask?: AgentTaskWithSteps,
+    attachments: AiAttachment[] = [],
   ): Promise<string> {
-    if (!this.provider.isConfigured()) return REPLIES.notConfigured;
-    if (this.health.isOpen('ai_provider')) return REPLIES.failure;
+    // A photo or PDF sent on WhatsApp (AI-5) goes to the provider that reads documents, as in the app.
+    const reading = attachments.length > 0;
+    if (reading) {
+      if (!this.visionAvailable()) return REPLIES.visionNotConfigured;
+    } else {
+      if (!this.provider.isConfigured()) return REPLIES.notConfigured;
+      if (this.health.isOpen('ai_provider')) return REPLIES.failure;
+    }
+    const provider = reading ? this.vision!.provider : this.provider;
 
     const user = await this.links.buildRequestUser(link);
     if (!user) return REPLIES.accountInactive;
@@ -257,10 +265,12 @@ export class AiOrchestratorService {
       }
     };
 
+    const model = reading ? this.vision!.model : resolved.models.reasoning;
     try {
-      const result = await this.provider.runConversation({
-        model: resolved.models.reasoning,
-        system: this.buildSystemPrompt(resolved.systemPrompt, conversation.summary, pendingTask),
+      const system = this.buildSystemPrompt(resolved.systemPrompt, conversation.summary, pendingTask);
+      const result = await provider.runConversation({
+        model,
+        system: reading ? `${system}\n\n${ATTACHMENT_SECTION}` : system,
         maxTokens: this.maxTokens(),
         history,
         userMessage,
@@ -268,14 +278,15 @@ export class AiOrchestratorService {
         executeTool,
         maxToolRounds: this.maxToolRounds(),
         operatorNote: OPERATOR_NOTE,
+        ...(reading ? { attachments } : {}),
       });
 
-      this.health.recordSuccess('ai_provider');
+      if (!reading) this.health.recordSuccess('ai_provider');
 
       await this.recordUsage({
         companyId: link.companyId,
         conversationId: conversation.id,
-        model: result.model ?? resolved.models.reasoning,
+        model: result.model ?? model,
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
         toolDurationMs,
@@ -288,9 +299,9 @@ export class AiOrchestratorService {
 
       return await this.withDraftSummary(conversation.id, turnStartedAt, result.text || REPLIES.empty);
     } catch (err) {
-      this.health.recordFailure('ai_provider');
+      if (!reading) this.health.recordFailure('ai_provider');
       this.logger.error(
-        `AI turn failed for conversation ${conversation.id}: ${
+        `AI turn${reading ? ' (attachment)' : ''} failed for conversation ${conversation.id}: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
@@ -298,7 +309,7 @@ export class AiOrchestratorService {
       await this.recordUsage({
         companyId: link.companyId,
         conversationId: conversation.id,
-        model: resolved.models.reasoning,
+        model,
         inputTokens: 0,
         outputTokens: 0,
         toolDurationMs,

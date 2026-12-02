@@ -1,4 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
+import { createHash } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   ChannelLinkStatus,
@@ -11,6 +12,7 @@ import {
 } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { PrismaService } from '@/prisma/prisma.service';
+import { TenantContext } from '@/common/tenant/tenant-context';
 import { AiOrchestratorService, REPLIES } from '../ai/ai-orchestrator.service';
 import { SummarizationService } from '../ai/summarization.service';
 import type { OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
@@ -19,6 +21,10 @@ import { LinkService } from '../link/link.service';
 import { NotificationCommandService } from '../notifications/notification-command.service';
 import { AgentTaskService } from '../tasks/agent-task.service';
 import { TaskFlowService } from '../tasks/task-flow.service';
+import { AssistantFilesService, type FileReply } from '../assistant/assistant-files.service';
+import { MAX_IMAGE_BYTES, MAX_PDF_BYTES, READ_DOCUMENT, inspectDocument, isSpreadsheet } from '../assistant/attachment-inspection';
+import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
+import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
 
 export type InboundText = {
   waMessageId: string;
@@ -34,14 +40,33 @@ export type InboundMedia = {
   timestamp?: Date;
 };
 
+/** A photo or file sent on WhatsApp (AI-5). */
+export type InboundFile = {
+  waMessageId: string;
+  from: string;
+  kind: 'image' | 'document';
+  mediaId: string;
+  mimeType: string;
+  filename?: string;
+  caption?: string;
+  timestamp?: Date;
+};
+
 export type WhatsAppSendJob = { messageId: string };
+
+const SPREADSHEET_TYPES = new Set(['text/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+const DOCUMENT_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+const SPREADSHEET_EXT: Record<string, string> = { 'text/csv': 'csv', 'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx' };
+/** A spreadsheet still being checked is asked about again this many times (each waits up to 15 s). */
+const CHECK_ROUNDS = 8;
+const FILE_TYPES_REPLY = 'I can read Excel or CSV files, photos (JPG, PNG) and PDFs. Send one of those, or type what you need.';
 
 const LINKED_REPLY =
   '✅ WhatsApp linked successfully.\n\nWelcome! ' +
   'Ask me about stock, sales, low stock, top sellers, or what to reorder — in plain language.';
 
 const MEDIA_REPLY =
-  "🤖 I can only process text messages right now. Please type your question and I'll answer right away!";
+  "🤖 I can't use voice notes, videos or stickers yet. Type your question, or send an Excel or CSV file, a photo or a PDF.";
 
 const LINK_COMMAND_REGEX = /^LINK\s+((?:V1-)?[A-Z0-9]{6,12})$/i;
 
@@ -112,6 +137,8 @@ export class ConversationService {
     private readonly notifCommands: NotificationCommandService,
     private readonly summarization: SummarizationService,
     @InjectQueue('whatsapp') private readonly whatsappQueue: Queue<WhatsAppSendJob>,
+    private readonly adapter: WhatsAppAdapter,
+    private readonly files: AssistantFilesService,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -143,6 +170,95 @@ export class ConversationService {
       .catch((err: Error) =>
         this.logger.error(`Conversation turn failed for link ${link.id}: ${err.message}`),
       );
+  }
+
+  /**
+   * A photo or file sent on WhatsApp (AI-5). Spreadsheets go through Data import and become a draft; photos and
+   * PDFs are read by the document reader, which drafts what they show. Drafts land in this WhatsApp conversation,
+   * so its Approve / Cancel buttons decide them, with the same checks as in the app (money drafts still need the app).
+   */
+  async handleInboundFile(inbound: InboundFile): Promise<void> {
+    if (inbound.waMessageId) {
+      const seen = await this.prisma.message.findUnique({ where: { waMessageId: inbound.waMessageId }, select: { id: true } });
+      if (seen) return;
+    }
+    const link = await this.prisma.userChannelLink.findUnique({
+      where: { channel_phoneNumber: { channel: ChatChannel.WHATSAPP, phoneNumber: inbound.from } },
+    });
+    if (!link || link.status !== ChannelLinkStatus.ACTIVE) return;
+
+    const conversation = await this.getOrCreateActiveConversation(link);
+    const label = inbound.kind === 'image' ? '[photo]' : `[file: ${(inbound.filename ?? 'file').slice(0, 80)}]`;
+    const inboundMessage = await this.persistInbound(conversation, {
+      waMessageId: inbound.waMessageId,
+      from: inbound.from,
+      text: inbound.caption ? `${label} ${inbound.caption}` : label,
+      timestamp: inbound.timestamp,
+    });
+
+    void this.links
+      .touchLastSeen(link)
+      // The webhook runs with system access to find the sender's company; the file itself is handled inside that
+      // company (row-level security applies), so an import or a draft can only touch the sender's own data.
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.fileReply(link, conversation, inbound, inboundMessage.id)))
+      .then((reply) => this.queueReply(conversation, reply))
+      .catch((err: Error) => this.logger.error(`File turn failed for link ${link.id}: ${err.message}`));
+  }
+
+  private async fileReply(link: UserChannelLink, conversation: Conversation, inbound: InboundFile, inboundMessageId: string): Promise<OutboundReply> {
+    const user = await this.links.buildRequestUser(link);
+    if (!user) return { body: REPLIES.accountInactive };
+
+    const mime = inbound.mimeType.split(';')[0].trim().toLowerCase();
+    const named = inbound.filename?.trim();
+    const spreadsheet = (named && isSpreadsheet(named)) || SPREADSHEET_TYPES.has(mime);
+    const documentExt = DOCUMENT_TYPES[mime];
+    if (!spreadsheet && !documentExt) return { body: FILE_TYPES_REPLY };
+
+    const limit = spreadsheet ? IMPORT_UPLOAD_HARD_LIMIT : mime === 'application/pdf' ? MAX_PDF_BYTES : MAX_IMAGE_BYTES;
+    let buffer: Buffer;
+    try {
+      buffer = (await this.adapter.downloadMedia(inbound.mediaId, limit)).buffer;
+    } catch (err) {
+      if (err instanceof MediaError && err.reason === 'too_large') {
+        return { body: `That file is too large. ${spreadsheet ? 'Split the sheet into smaller files.' : 'Photos can be up to 5 MB and PDFs up to 10 MB.'}` };
+      }
+      this.logger.warn(`Could not download WhatsApp media for link ${link.id}: ${(err as Error).message}`);
+      return { body: 'I couldn’t download that file from WhatsApp. Please send it again.' };
+    }
+    const fallbackName = spreadsheet ? `sheet.${SPREADSHEET_EXT[mime] ?? 'xlsx'}` : `${inbound.kind === 'image' ? 'photo' : 'document'}.${documentExt}`;
+    const originalname = named && (spreadsheet ? isSpreadsheet(named) : true) ? named : fallbackName;
+    const file = { originalname, buffer, mimetype: mime, size: buffer.length } as Express.Multer.File;
+    const caption = inbound.caption?.trim().slice(0, 500) || undefined;
+
+    if (spreadsheet) {
+      // Meta's ids ("wamid.HBgM…=") have characters an idempotency key may not: use a stable hash of the id instead.
+      const key = `wa-${createHash('sha256').update(inbound.waMessageId || inboundMessageId).digest('hex').slice(0, 48)}`;
+      let result = await this.files.receive(user, file, caption, key, conversation.id);
+      for (let i = 0; result.status === 'checking' && result.importId && i < CHECK_ROUNDS; i += 1) {
+        result = await this.files.progress(user, result.importId, conversation.id);
+      }
+      return this.importReply(result);
+    }
+
+    let attachment;
+    try {
+      attachment = inspectDocument(file);
+    } catch (err) {
+      return { body: err instanceof Error ? err.message : 'That file could not be read.' };
+    }
+    const aiText = await this.orchestrator.respond(link, conversation, caption ?? READ_DOCUMENT, inboundMessageId, undefined, [attachment]);
+    const drafted = await this.tasks.findPending(conversation.id);
+    return drafted && DRAFT_RE.test(aiText) ? { body: aiText, buttons: taskButtons(drafted.taskNumber) } : { body: aiText };
+  }
+
+  /** A spreadsheet's outcome in WhatsApp words: the draft with its buttons, or why there is none. */
+  private importReply(result: FileReply): OutboundReply {
+    if (result.status === 'draft' && result.draft) {
+      return { body: `📄 *Ready to add*\n${result.reply}\n\nTap *Approve* to add it, or *Cancel*.`, buttons: taskButtons(result.draft.taskNumber) };
+    }
+    if (result.status === 'checking') return { body: `${result.reply}\nIt’s taking a while: you can follow it in Data import in the SoftdigitIMS app.` };
+    return { body: result.link ? `${result.reply}\n\nOpen Data import in the SoftdigitIMS app to see every row.` : result.reply };
   }
 
   /** Handle non-text messages (voice, image, document, etc.) with a friendly reply. */
