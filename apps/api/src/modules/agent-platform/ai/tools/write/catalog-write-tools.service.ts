@@ -11,6 +11,7 @@ import { accessibleShopIds } from '@/common/utils/shop-scope';
 
 const CREATE_PRODUCT = 'catalog.create_product';
 const UPDATE_PRODUCT = 'catalog.update_product';
+const REMOVE_PRODUCT = 'catalog.remove_product';
 
 type ProductRow = {
   id: string;
@@ -48,6 +49,11 @@ function money(value: unknown): string {
   return `₹${Number.isFinite(num) ? num.toLocaleString('en-IN') : String(value)}`;
 }
 
+/** delete: never used, so it goes for good. deactivate: it has stock or history, so it is hidden instead (as the Products page does). */
+type RemoveProductPayload = { productId: string; productLabel: string; action: 'delete' | 'deactivate' };
+
+type RemoveProductResult = { productId: string; productLabel: string; outcome: 'deleted' | 'deactivated' };
+
 const UPDATABLE_FIELDS: Record<string, string> = {
   selling_price: 'sellingPrice',
   purchase_price: 'purchasePrice',
@@ -59,7 +65,7 @@ const UPDATABLE_FIELDS: Record<string, string> = {
 };
 
 /**
- * Phase 3 write tools for the product catalog. Both tools draft an AgentTask;
+ * Phase 3 write tools for the product catalog. Each tool drafts an AgentTask;
  * the user's "approve" executes through ProductsService with the same guards
  * as the REST API (shop scope, unique product code, AuditLog).
  * Idempotency: create retries resolve the existing product by its unique
@@ -178,6 +184,62 @@ export class CatalogWriteToolsService implements OnModuleInit {
       describe: (result) => {
         const product = result as ProductRow;
         return `✅ Product *${product.description}* (${product.productCode}) updated. Current prices: buy ${money(product.purchasePrice)} / sell ${money(product.sellingPrice)}.`;
+      },
+    });
+
+    this.registry.register({
+      name: 'remove_product',
+      id: REMOVE_PRODUCT,
+      description:
+        'Draft removing a product for the user to approve, for "remove/delete item X". A product that was never ' +
+        'used (no stock, no documents) is deleted for good; one with stock or history is deactivated instead: it ' +
+        'leaves product lists and new documents, and its stock and past documents stay. Nothing changes until the ' +
+        'user approves. Identify the product with product_id (preferred) or an exact product_query. To also clear ' +
+        'its stock, draft write_off_stock separately. Relay the returned summary verbatim.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          product_id: { type: 'string' },
+          product_query: { type: 'string', description: 'Product name or code, used when product_id is unknown' },
+        },
+      },
+      requiredPermission: 'product:write',
+      featureFlag: 'stock',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftRemoveProduct(ctx, input),
+    });
+
+    this.executor.registerRunner({
+      name: REMOVE_PRODUCT,
+      run: async (user, payload): Promise<RemoveProductResult> => {
+        const data = payload as RemoveProductPayload;
+        const { productId, productLabel } = data;
+        if (data.action === 'delete') {
+          try {
+            await this.products.remove(user, productId);
+            return { productId, productLabel, outcome: 'deleted' };
+          } catch (err) {
+            // Retry safety: an earlier attempt already deleted it.
+            if (await this.isGone(user, productId)) return { productId, productLabel, outcome: 'deleted' };
+            // It was used after the draft was made: hide it instead, the safer form of what was approved.
+            if (!this.isDeleteBlocked(err)) throw err;
+          }
+        }
+        // Deactivating twice is harmless, so a retried step needs no special case.
+        await this.products.update(user, productId, await validateAsDto(UpdateProductDto, { isActive: false }));
+        return { productId, productLabel, outcome: 'deactivated' };
+      },
+      verify: (result) => {
+        if (!(result as RemoveProductResult)?.productId) throw new Error('Product removal returned an unexpected result shape');
+      },
+      describe: (result) => {
+        const data = result as RemoveProductResult;
+        return data.outcome === 'deleted'
+          ? `✅ *${data.productLabel}* was deleted.`
+          : `✅ *${data.productLabel}* was deactivated: it no longer shows in product lists or new documents. Its stock and past documents are kept.`;
       },
     });
   }
@@ -310,6 +372,68 @@ export class CatalogWriteToolsService implements OnModuleInit {
       summary: task.summary,
       note: 'Draft created. The user must reply "approve" to apply the update, "cancel" to discard, or describe changes.',
     };
+  }
+
+  private async draftRemoveProduct(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+    if (!ctx.conversationId || !ctx.companyId) {
+      throw new Error('Product removal drafting is only available in a chat conversation');
+    }
+    const product = await this.resolveProduct(ctx.user, input);
+    if ('clarify' in product) return product;
+
+    const label = `${product.description ?? 'product'}${product.productCode ? ` (${product.productCode})` : ''}`;
+    const impact = (await this.products.deletionImpact(ctx.user, product.id)) as {
+      canDelete?: boolean;
+      currentStock?: number;
+    };
+    const action: RemoveProductPayload['action'] = impact.canDelete ? 'delete' : 'deactivate';
+    if (action === 'deactivate' && product.isActive === false) {
+      return { clarify: `${label} is already deactivated. Tell the user nothing more is needed.` };
+    }
+    const stock = Number(impact.currentStock ?? 0);
+    const payload: RemoveProductPayload = { productId: product.id, productLabel: label, action };
+
+    const task = await this.tasks.createDraft({
+      companyId: ctx.companyId,
+      conversationId: ctx.conversationId,
+      requestedById: ctx.user.id,
+      type: REMOVE_PRODUCT,
+      payload,
+      summary: [
+        `🗑️ *Remove product draft*`,
+        `Product: ${label}`,
+        action === 'delete'
+          ? 'It has never been used, so it will be deleted for good.'
+          : `It has stock or history, so it will be deactivated instead of deleted: it leaves product lists and new documents, and its past documents stay.${
+              stock > 0 ? ` The ${stock} in stock stay on the books; write them off separately if they are gone.` : ''
+            }`,
+        '',
+        'Reply *approve* to remove it, *cancel* to keep it.',
+      ].join('\n'),
+      steps: [REMOVE_PRODUCT],
+    });
+
+    return {
+      task_number: task.taskNumber,
+      status: task.status,
+      summary: task.summary,
+      note: 'Draft created. The user must reply "approve" to remove the product, or "cancel" to keep it.',
+    };
+  }
+
+  private async isGone(user: RequestUser, productId: string): Promise<boolean> {
+    try {
+      await this.products.get(user, productId);
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
+  /** ProductsService.remove refuses a product with stock or history with PRODUCT_DELETE_BLOCKED. */
+  private isDeleteBlocked(err: unknown): boolean {
+    const response = (err as { getResponse?: () => unknown })?.getResponse?.() as { error?: { code?: string } } | undefined;
+    return response?.error?.code === 'PRODUCT_DELETE_BLOCKED';
   }
 
   private async findByCode(user: RequestUser, code: string): Promise<ProductRow | null> {
