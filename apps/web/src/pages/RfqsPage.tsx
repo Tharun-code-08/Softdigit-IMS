@@ -41,6 +41,7 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useProducts, type Product } from '@/hooks/use-products';
+import { ProductPicker } from '@/components/products/ProductPicker';
 import { useShops } from '@/hooks/use-shops';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import {
@@ -73,12 +74,6 @@ function extractProductRows(raw: unknown): Product[] {
     if (Array.isArray(source.rows)) return source.rows;
   }
   return [];
-}
-
-function formatProductLabel(product: Product): string {
-  const code = product.productCode?.trim() || '—';
-  const name = product.description?.trim();
-  return name ? `${code} — ${name}` : code;
 }
 
 function rfqStatusLabel(status: string): string {
@@ -610,27 +605,15 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
         {items.map((item, index) => (
           <div key={index} className="grid grid-cols-12 gap-2 rounded-lg border p-2">
             <div className="col-span-12 sm:col-span-5">
-              <Select
+              <ProductPicker
+                products={products}
                 value={item.productId}
-                onValueChange={(v) => updateItemRow(index, 'productId', v)}
-              >
-                <SelectTrigger className="h-9" aria-label={`Product, line ${index + 1}`}>
-                  <SelectValue placeholder="Product" />
-                </SelectTrigger>
-                <SelectContent className="max-w-[min(24rem,90vw)]">
-                  {products.length === 0 ? (
-                    <SelectItem value="__none" disabled>
-                      {productsQuery.isLoading ? 'Loading products…' : 'No products found'}
-                    </SelectItem>
-                  ) : (
-                    products.map((p) => (
-                      <SelectItem key={p.id} value={p.id} className="text-xs">
-                        {formatProductLabel(p)}
-                      </SelectItem>
-                    ))
-                  )}
-                </SelectContent>
-              </Select>
+                price="purchase"
+                ariaLabel={`Product, line ${index + 1}`}
+                placeholder={productsQuery.isLoading ? 'Loading products…' : undefined}
+                className="h-9"
+                onSelect={(picked) => updateItemRow(index, 'productId', picked.id)}
+              />
             </div>
             <div className="col-span-3 sm:col-span-2">
               <Input

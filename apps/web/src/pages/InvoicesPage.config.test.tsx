@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import type { MeConfig } from '@/api/me-config';
 import { useAuthStore } from '@/store/authStore';
 import { InvoicesPage } from './InvoicesPage';
+import { pickProduct } from '@/test/product-picker';
 
 // jsdom has no matchMedia; the breadcrumb bar uses it to pick a compact layout.
 beforeAll(() => {
@@ -92,7 +93,7 @@ describe('InvoicesPage with organisation field config', () => {
     expect(screen.queryByLabelText('Remarks')).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText('Select customer'), 'cu1');
-    await user.selectOptions(screen.getByLabelText('Line 1 product'), 'p1');
+    pickProduct(screen.getByLabelText('Line 1 product'), 'W-1');
     await user.click(screen.getByRole('button', { name: 'Create Invoice' }));
     expect(mutateAsync).toHaveBeenCalledWith(expect.not.objectContaining({ remarks: expect.anything() }));
   });
@@ -105,7 +106,7 @@ describe('InvoicesPage with organisation field config', () => {
     await user.click(screen.getByRole('button', { name: 'Create Invoice' }));
     expect(toast.error).toHaveBeenCalledWith('Add at least one line');
 
-    await user.selectOptions(screen.getByLabelText('Line 1 product'), 'p1');
+    pickProduct(screen.getByLabelText('Line 1 product'), 'W-1');
     await user.clear(screen.getByLabelText('Line 1 quantity'));
     await user.type(screen.getByLabelText('Line 1 quantity'), '2');
     await user.click(screen.getByRole('button', { name: 'Add line' }));
@@ -148,7 +149,7 @@ describe('InvoicesPage with organisation field config', () => {
     const user = userEvent.setup();
     renderCreate();
     await user.selectOptions(screen.getByLabelText('Select customer'), 'cu1');
-    await user.selectOptions(screen.getByLabelText('Line 1 product'), 'p1');
+    pickProduct(screen.getByLabelText('Line 1 product'), 'W-1');
     await user.selectOptions(await screen.findByLabelText('Payment terms'), 't-30');
     await user.click(screen.getByRole('button', { name: 'Create Invoice' }));
     expect(mutateAsync).toHaveBeenLastCalledWith(expect.objectContaining({ paymentTermsTemplateId: 't-30', overrideCreditLimit: undefined }));
@@ -167,7 +168,7 @@ describe('InvoicesPage with organisation field config', () => {
     expect(screen.queryByLabelText('Select sales order')).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Select customer'), 'cu1');
     await user.selectOptions(screen.getByLabelText('Against invoice'), 'inv-1');
-    await user.selectOptions(screen.getByLabelText('Line 1 product'), 'p1');
+    pickProduct(screen.getByLabelText('Line 1 product'), 'W-1');
     await user.click(screen.getByRole('button', { name: 'Create Debit Note' }));
     expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: 'DEBIT_NOTE', againstInvoiceId: 'inv-1', customerId: 'cu1', items: [expect.objectContaining({ productId: 'p1' })] }));
   });

@@ -5,6 +5,7 @@ import type { PricedLine } from '@/hooks/use-pricing';
 import type { Product } from '@/hooks/use-products';
 import { emptyInvoiceLine, toInvoiceItems, type InvoiceLineDraft } from '@/lib/invoice-lines';
 import { InvoiceLinesEditor } from './InvoiceLinesEditor';
+import { pickProduct } from '@/test/product-picker';
 
 // B2.1c-2: with a pricing context, lines take the suggested price; credit notes pass none.
 
@@ -42,7 +43,7 @@ describe('InvoiceLinesEditor pricing', () => {
     state.canOverride = true;
     state.suggestion = { rate: 15, freeQty: 0, appliedRuleIds: ['rule'] };
     render(<Harness />);
-    fireEvent.change(screen.getByLabelText('Line 1 product'), { target: { value: 'p1' } });
+    pickProduct(screen.getByLabelText('Line 1 product'), 'RICE-5');
     await screen.findByDisplayValue('15.00');
     expect(screen.getByText('Offer applied')).toBeInTheDocument();
     fireEvent.change(price(), { target: { value: '14' } });
@@ -55,7 +56,7 @@ describe('InvoiceLinesEditor pricing', () => {
   it("keeps the price read-only for a role that can't change it", async () => {
     state.canOverride = false;
     render(<Harness />);
-    fireEvent.change(screen.getByLabelText('Line 1 product'), { target: { value: 'p1' } });
+    pickProduct(screen.getByLabelText('Line 1 product'), 'RICE-5');
     await screen.findByDisplayValue('15.00');
     expect(price()).toHaveAttribute('readonly');
   });
@@ -65,7 +66,7 @@ describe('InvoiceLinesEditor pricing', () => {
     state.suggestion = { rate: 15, freeQty: 1, appliedRuleIds: ['buy10get1'] };
     let latest: InvoiceLineDraft[] = [];
     render(<Harness onLines={(l) => (latest = l)} />);
-    fireEvent.change(screen.getByLabelText('Line 1 product'), { target: { value: 'p1' } });
+    pickProduct(screen.getByLabelText('Line 1 product'), 'RICE-5');
     fireEvent.click(await screen.findByRole('button', { name: 'Add 1 free RICE-5' }));
     expect(screen.getByText('Free')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add 1 free RICE-5' })).toBeNull();
@@ -77,7 +78,7 @@ describe('InvoiceLinesEditor pricing', () => {
 
   it('leaves the selling price alone without a pricing context (credit notes)', () => {
     render(<Harness pricing={false} />);
-    fireEvent.change(screen.getByLabelText('Line 1 product'), { target: { value: 'p1' } });
+    pickProduct(screen.getByLabelText('Line 1 product'), 'RICE-5');
     expect(price().value).toBe('19.99');
     expect(screen.queryByText(/suggested/)).toBeNull();
   });

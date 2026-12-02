@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { PricingPage } from './PricingPage';
+import { pickProduct } from '@/test/product-picker';
 
 const state = { canEdit: true };
 const mutates = {
@@ -112,7 +113,7 @@ describe('PricingPage', () => {
     expect(within(prices).getByTestId('item-price-i-1')).toHaveTextContent('From 1 Nov 2026');
 
     const form = screen.getByTestId('item-price-form');
-    fireEvent.change(within(form).getByLabelText('Item price product'), { target: { value: 'p-oil' } });
+    pickProduct(within(form).getByLabelText('Item price product'), 'OIL-1');
     fireEvent.change(within(form).getByLabelText('Item price rate'), { target: { value: '140' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add price' }));
     expect(mutates.createItem).toHaveBeenCalledWith({ listId: 'l-retail', productId: 'p-oil', uom: null, rate: 140, validFrom: null, validUpto: null }, expect.anything());
@@ -159,7 +160,7 @@ describe('PricingPage', () => {
     );
     render('/pricing?tab=check');
     const check = screen.getByTestId('price-check');
-    fireEvent.change(within(check).getByLabelText('Check product'), { target: { value: 'p-rice' } });
+    pickProduct(within(check).getByLabelText('Check product'), 'RICE-5');
     fireEvent.change(within(check).getByLabelText('Check quantity'), { target: { value: '20' } });
     fireEvent.click(within(check).getByRole('button', { name: 'Check price' }));
     expect(mutates.resolve).toHaveBeenCalledWith({ customerId: undefined, shopId: undefined, date: undefined, lines: [{ productId: 'p-rice', quantity: 20 }] }, expect.anything());

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { ProductPicker } from '@/components/products/ProductPicker';
 import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
 import { FreeOffers, SuggestedPrice } from '@/components/pricing/SuggestedPrice';
 import { Button } from '@/components/ui/button';
@@ -41,9 +42,6 @@ export function withInvoiceVariantLines(lines: InvoiceLineDraft[], key: number, 
     },
   );
 }
-
-const selectClass =
-  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
 
 /**
  * Invoice lines: a product (or a description), quantity, price, discount and GST %, with a running preview of the
@@ -155,15 +153,15 @@ export function InvoiceLinesEditor({
             {lines.map((line, index) => (
               <tr key={line.key} className="border-b border-border/60 align-top last:border-0">
                 <td className="px-2 py-2">
-                  <select aria-label={`Line ${index + 1} product`} className={selectClass} value={line.productId} onChange={(e) => pickProduct(line.key, e.target.value)}>
-                    <option value="">No product (service or other)</option>
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.productCode} · {p.description}
-                        {p.isTemplate ? ' · pick variants' : ''}
-                      </option>
-                    ))}
-                  </select>
+                  <ProductPicker
+                    products={products}
+                    value={line.productId}
+                    price="selling"
+                    ariaLabel={`Line ${index + 1} product`}
+                    className="h-9"
+                    leadingOption={{ label: 'No product (service or other)', onSelect: () => pickProduct(line.key, '') }}
+                    onSelect={(p) => pickProduct(line.key, p.id)}
+                  />
                   <Input
                     aria-label={`Line ${index + 1} description`}
                     className="mt-1 h-8 text-xs"
