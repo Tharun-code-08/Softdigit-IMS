@@ -100,7 +100,7 @@ export type StockOverviewCounts = {
  * Tile numbers for the rows in view (all plants, one plant, or one location). Products are
  * counted once however many stores hold them: a product is in stock when the stores in view
  * hold some of it. Low stock counts each product-store pair at or below that store's own
- * minimum, the same rule as the Low stock page and the Products page.
+ * minimum, the same rule as the Products page.
  */
 export function stockOverviewCounts(rows: Array<Pick<StockRow, 'productId' | 'shopId' | 'currentStock' | 'minStock' | 'active'>>): StockOverviewCounts {
   // One entry per product and store: a store can list a product under several locations.
@@ -498,10 +498,10 @@ export function WarehousePage() {
               <KpiCard
                 title="Low Stock Items"
                 value={counts.lowStock}
-                hint="Items at or below their minimum in a store. Click to open the Low stock list."
+                hint="Items at or below their minimum in a store. Click to list them."
                 accent="amber"
                 icon={TrendingDown}
-                onClick={() => navigate('/low-stock')}
+                onClick={() => navigate('/products?filter=low-stock')}
               />
             </div>
 

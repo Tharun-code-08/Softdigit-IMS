@@ -322,7 +322,7 @@ function isLowStock(stock: number, min: number): boolean {
 
 /**
  * How many of the product's stores are at or below that store's own minimum. Each store is
- * checked on its own, the same rule as the Stock overview and Low stock pages, so a product
+ * checked on its own, the same rule as the Stock overview, so a product
  * running short in one store counts even when another store holds plenty.
  */
 function lowStockPlantCount(product: Product, shopId?: string): number {
@@ -2502,8 +2502,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           <KpiCard
             label="Low Stock"
             value={stats.lowStock}
-            onClick={() => navigate('/low-stock')}
-            title="Items at or below their minimum in a store. Click to open the Low stock list."
+            onClick={() => navigate('/products?filter=low-stock')}
+            title="Items at or below their minimum in a store. Click to list them."
             accent="bg-orange-500"
             icon={<AlertTriangle className="h-5 w-5 text-orange-600 dark:text-orange-400" />}
           />
