@@ -43,7 +43,6 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'stocktakes', label: 'Stocktakes', hint: 'Count stock and correct the differences', path: '/stocktakes', module: 'warehouse', keywords: ['count', 'physical'] },
           { id: 'goods-receipts', label: 'Receive stock', hint: 'Record items arriving from a supplier', path: '/goods-receipts', module: 'goods-receipts', keywords: ['GRN', 'goods receipt'], actions: [{ label: 'New goods receipt', path: '/goods-receipts/new' }] },
           { id: 'landed-costs', label: 'Landed costs', hint: 'Add freight, duty and insurance to the cost of goods received', path: '/landed-costs', module: 'goods-receipts', permission: 'goods_receipt:read', keywords: ['freight', 'duty', 'landed cost', 'LCV'] },
-          { id: 'goods-issues', label: 'Send stock', hint: 'Record items leaving your storage', path: '/goods-issues', module: 'goods-issues', permission: 'goods_issue:read', keywords: ['goods issue'], actions: [{ label: 'New goods issue', path: '/goods-issues/new' }] },
           { id: 'serial-numbers', label: 'Serial numbers', hint: 'Find a unit by its serial: where it is, its warranty and history', path: '/serial-numbers', module: 'serials', permission: 'shop:read', keywords: ['serial', 'IMEI', 'warranty', 'unit'] },
           { id: 'stock-transfers', label: 'Move stock', hint: 'Move items between your locations', path: '/stock-transfers', module: 'stock-transfers', permission: 'stock_transfer:read', keywords: ['transfer'], actions: [{ label: 'New stock transfer', path: '/stock-transfers/new' }] },
         ],
@@ -54,8 +53,9 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'purchaseOrders',
         links: [
           { id: 'purchase-orders', label: 'Purchase orders', hint: 'Order items from a supplier', path: '/purchase-orders', module: 'purchase-orders', permission: 'purchase_order:read', keywords: ['PO'], actions: [{ label: 'New purchase order', path: '/purchase-orders/new' }] },
+          { id: 'goods-issues', label: 'Goods Issues', hint: 'Record items leaving your storage', path: '/goods-issues', module: 'goods-issues', permission: 'goods_issue:read', keywords: ['goods issue', 'send stock'], actions: [{ label: 'New goods issue', path: '/goods-issues/new' }] },
           { id: 'material-requests', label: 'Material requests', hint: 'Ask for goods to buy or move, with approval', path: '/material-requests', module: 'purchase-orders', permission: 'shop:read', keywords: ['MR', 'indent', 'requisition'] },
-          { id: 'rfqs', label: 'Ask for prices', hint: 'Request a price quote from suppliers', path: '/rfqs', module: 'rfqs', permission: 'rfq:read', keywords: ['RFQ', 'quote request'], actions: [{ label: 'New price request', path: '/rfqs/new' }] },
+          { id: 'rfqs', label: 'RFQ', hint: 'Request a price quote from suppliers', path: '/rfqs', module: 'rfqs', permission: 'rfq:read', keywords: ['RFQ', 'ask for prices', 'quote request'], actions: [{ label: 'New price request', path: '/rfqs/new' }] },
           { id: 'contracts', label: 'Supplier agreements', hint: 'Manage the terms agreed with suppliers', path: '/contracts', module: 'contracts', permission: 'contract:read', actions: [{ label: 'New supplier agreement', path: '/contracts/new' }] },
           { id: 'returns', label: 'Return items', hint: 'Send items back to a supplier', path: '/returns', module: 'returns', actions: [{ label: 'New return', path: '/returns/new' }] },
           { id: 'supplier-portal', label: 'Supplier portal', hint: 'Share purchase information with suppliers', path: '/supplier-portal', module: 'supplier-portal', permission: 'supplier:read' },

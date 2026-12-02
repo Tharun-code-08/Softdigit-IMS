@@ -55,6 +55,8 @@ import {
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { DraftNotice } from '@/components/shared/draft-notice';
 import { localDateString } from '@/lib/local-date';
 
 function resolveProductStock(product: Product, activeShopId?: string): number {
@@ -141,7 +143,15 @@ export function GoodsIssueCreatePage() {
     if (lockedShopId) setShopId(lockedShopId);
   }, [lockedShopId]);
 
+  // Set while a saved draft is put back, so the effects below keep its storage location and lines.
+  const restoringLocationRef = useRef(false);
+  const restoredSalesOrderRef = useRef<string | null>(null);
+
   useEffect(() => {
+    if (restoringLocationRef.current) {
+      restoringLocationRef.current = false;
+      return;
+    }
     setStorageLocationId('');
   }, [shopId]);
 
@@ -155,6 +165,11 @@ export function GoodsIssueCreatePage() {
   useEffect(() => {
     const order = salesOrderQuery.data;
     if (!order || issueType !== 'Sales Order') return;
+    // A restored draft already has this order's lines, with the quantities typed into them.
+    if (restoredSalesOrderRef.current === order.id) {
+      restoredSalesOrderRef.current = null;
+      return;
+    }
     if (!shopId) setShopId(order.shopId);
     const nextLines: LineDraft[] = (order.items ?? []).map((item) => {
       const qty = Number(item.quantity) || 0;
@@ -176,6 +191,26 @@ export function GoodsIssueCreatePage() {
     });
     setLines(nextLines);
   }, [salesOrderQuery.data, issueType, shopId]);
+
+  // What has been typed is kept as a draft on this device, so leaving for another section and
+  // coming back brings it back. Cleared once the goods issue is created, or on Cancel.
+  const draft = useFormDraft(
+    'goods-issue',
+    { issueType, salesOrderId, shopId, giDate, storageLocationId, notes, otherReason, lines },
+    (saved) => {
+      const nextShopId = lockedShopId || saved.shopId || '';
+      if (nextShopId !== shopId) restoringLocationRef.current = true;
+      restoredSalesOrderRef.current = saved.salesOrderId || null;
+      setIssueType(saved.issueType ?? 'Sales Order');
+      setSalesOrderId(saved.salesOrderId ?? '');
+      setShopId(nextShopId);
+      setGiDate(saved.giDate || todayISO());
+      setStorageLocationId(saved.storageLocationId ?? '');
+      setNotes(saved.notes ?? '');
+      setOtherReason(saved.otherReason ?? '');
+      setLines(saved.lines ?? []);
+    },
+  );
 
   function addManualLine() {
     if (manualProductId) {
@@ -302,6 +337,7 @@ export function GoodsIssueCreatePage() {
           toast.error(
             `${getApiErrorMessage(postErr, 'Posting failed')} — saved as draft ${created.giNumber}; post it from the list.`,
           );
+          draft.clear();
           navigate(`/goods-issues?detail=${created.id}`);
           return;
         }
@@ -310,6 +346,7 @@ export function GoodsIssueCreatePage() {
         toast.success(`Draft ${created.giNumber} saved`);
       }
 
+      draft.clear();
       navigate(`/goods-issues?detail=${created.id}`);
     } catch (err: unknown) {
       if (customFieldForm.showApiErrors(err)) return;
@@ -327,7 +364,7 @@ export function GoodsIssueCreatePage() {
 
   return (
     <AppLayout>
-      <div className="space-y-6">
+      <div className="space-y-6" {...draft.bind}>
         <PageHeader
           title="Create goods issue"
           description="Issue stock for production, maintenance, or sales orders. Saving a draft does not reduce warehouse stock; posting will reduce stock."
@@ -340,6 +377,7 @@ export function GoodsIssueCreatePage() {
             </Link>
           </Button>
         </PageHeader>
+        <DraftNotice draft={draft} />
 
         <Card className="border-border/90 shadow-xs">
           <CardHeader className="pb-2">
@@ -652,6 +690,7 @@ export function GoodsIssueCreatePage() {
                 if (hasData) {
                   setCancelConfirmOpen(true);
                 } else {
+                  draft.clear();
                   navigate('/goods-issues');
                 }
               }}
@@ -701,6 +740,7 @@ export function GoodsIssueCreatePage() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={() => {
                 setCancelConfirmOpen(false);
+                draft.clear();
                 navigate('/goods-issues');
               }}
             >

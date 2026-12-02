@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import {
   DocumentEmailStatus,
   DocumentStatus,
+  InvoiceStatus,
   Prisma,
   PurchaseOrderStatus,
   SalesOrderStatus,
@@ -1588,6 +1589,61 @@ COALESCE(
       balance_qty: row.balanceQty,
       reference_number: row.transactionRef,
     }));
+  }
+
+  /**
+   * Every item sold on a sales invoice dated in the range, one row per line, for the Stock page's
+   * download. Drafts and voided invoices are left out. An invoice made from a sales order (a POS
+   * sale included) keeps its lines on the order, so those come from there.
+   */
+  async soldItems(user: RequestUser, date_from?: string, date_to?: string, shop_id?: string) {
+    await this.assertReportsAllowed(user);
+    const { from, to } = this.resolveDateRange(date_from, date_to);
+    const product = { select: { productCode: true, description: true } };
+    const invoices = await this.prisma.invoiceHeader.findMany({
+      where: {
+        shop: this.shopWhere(user, shop_id),
+        ...(shop_id ? { shopId: shop_id } : {}),
+        status: { notIn: [InvoiceStatus.DRAFT, InvoiceStatus.VOID] },
+        invoiceDate: { gte: from, lte: to },
+      },
+      orderBy: [{ invoiceDate: 'asc' }, { invoiceNumber: 'asc' }],
+      take: REGISTER_ROW_LIMIT,
+      select: {
+        invoiceNumber: true,
+        invoiceDate: true,
+        status: true,
+        customer: { select: { customerName: true } },
+        items: {
+          orderBy: { lineNo: 'asc' },
+          select: { description: true, quantity: true, uom: true, unitPrice: true, discountAmount: true, taxableValue: true, cgstAmount: true, sgstAmount: true, igstAmount: true, cessAmount: true, lineValue: true, product },
+        },
+        salesOrder: {
+          select: {
+            items: {
+              orderBy: { createdAt: 'asc' },
+              select: { quantity: true, uom: true, unitPrice: true, discountAmount: true, taxAmount: true, lineValue: true, product },
+            },
+          },
+        },
+      },
+    });
+    const rows: Array<Record<string, string | number | Date | null>> = [];
+    for (const invoice of invoices) {
+      const head = { invoice_number: invoice.invoiceNumber, invoice_date: invoice.invoiceDate, customer: invoice.customer?.customerName ?? '', status: invoice.status };
+      if (invoice.items.length > 0) {
+        for (const line of invoice.items) {
+          const tax = line.cgstAmount.add(line.sgstAmount).add(line.igstAmount).add(line.cessAmount);
+          rows.push({ ...head, product_code: line.product?.productCode ?? '', item: line.product?.description ?? line.description, quantity: Number(line.quantity), uom: line.uom, unit_price: Number(line.unitPrice), discount: Number(line.discountAmount), taxable_value: Number(line.taxableValue), tax: Number(tax), line_total: Number(line.lineValue) });
+        }
+      } else {
+        // Sales order lines carry the total with tax in it.
+        for (const line of invoice.salesOrder?.items ?? []) {
+          rows.push({ ...head, product_code: line.product.productCode, item: line.product.description, quantity: Number(line.quantity), uom: line.uom, unit_price: Number(line.unitPrice), discount: Number(line.discountAmount), taxable_value: Number(line.lineValue.sub(line.taxAmount)), tax: Number(line.taxAmount), line_total: Number(line.lineValue) });
+        }
+      }
+    }
+    return rows;
   }
 
   async shopSummary(user: RequestUser, filters: { shop_id?: string; date_from?: string; date_to?: string }) {

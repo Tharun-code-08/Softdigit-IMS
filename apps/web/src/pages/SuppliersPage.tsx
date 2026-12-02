@@ -29,6 +29,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { CustomFieldFilters } from '@/components/shared/custom-field-filters';
 import { CustomFieldCells, CustomFieldHeads, CustomFieldsSection, CustomFieldValuesList } from '@/components/shared/custom-fields-section';
 import { useCustomFieldFilters, useCustomFieldForm } from '@/hooks/use-custom-fields';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { DraftNotice } from '@/components/shared/draft-notice';
 import { Input } from '@/components/ui/input';
 import { GstStateInput } from '@/components/shared/GstStateInput';
 import { useTdsOverview } from '@/hooks/accounting/use-tds';
@@ -576,6 +578,11 @@ function SuppliersCreateView() {
   const { pulseClass, triggerPulse } = useSuccessPulse();
   const [createForm, setCreateForm] = useState(emptyForm);
   const customFieldForm = useCustomFieldForm('suppliers');
+  // The entries are kept as a draft on this device until the supplier is created.
+  const draft = useFormDraft('supplier', { form: createForm, custom: customFieldForm.values }, (saved) => {
+    setCreateForm({ ...emptyForm(), ...saved.form });
+    for (const [key, value] of Object.entries(saved.custom ?? {})) customFieldForm.setValue(key, value);
+  });
 
   const validateForm = (form: SupplierFormState) => {
     if (!form.supplierName.trim()) {
@@ -593,6 +600,7 @@ function SuppliersCreateView() {
     if (!validateForm(createForm) || !customFieldForm.validate()) return;
     try {
       await createSupplier.mutateAsync({ ...formToPayload(createForm), isActive: true, ...customFieldForm.payload() });
+      draft.clear();
       triggerPulse();
       showActionSuccess({ message: 'Supplier created successfully' });
       navigate('/suppliers');
@@ -613,7 +621,8 @@ function SuppliersCreateView() {
     >
       {/* The page title already says "Add Supplier", so the card has no title of its own. */}
       <Card className={cn(pulseClass)}>
-        <CardContent className="space-y-3 p-4">
+        <CardContent className="space-y-3 p-4" {...draft.bind}>
+          <DraftNotice draft={draft} />
           <SupplierFormFields
             form={createForm}
             setForm={setCreateForm}

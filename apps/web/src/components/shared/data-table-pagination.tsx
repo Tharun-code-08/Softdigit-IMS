@@ -15,7 +15,8 @@ type DataTablePaginationProps = {
   total: number;
   limit: number;
   onPageChange: (page: number) => void;
-  onLimitChange: (limit: number) => void;
+  /** Leave out to keep the page size fixed (no rows-per-page picker). */
+  onLimitChange?: (limit: number) => void;
   className?: string;
 };
 
@@ -43,7 +44,7 @@ export function DataTablePagination({
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
-        <div className="flex items-center gap-2">
+        {onLimitChange && <div className="flex items-center gap-2">
           <span className="text-sm text-muted-foreground" aria-hidden="true">Rows per page</span>
           <Select
             value={String(limit)}
@@ -60,7 +61,7 @@ export function DataTablePagination({
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </div>}
 
         <div className="flex flex-wrap items-center gap-1">
           <Button

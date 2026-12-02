@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { DraftNotice } from '@/components/shared/draft-notice';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -375,6 +377,13 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
     setUseMasterAddress(true);
     setSelectedCustomer(null);
   };
+  // The create page keeps what has been filled in as a draft on this device until the order is
+  // created, so leaving for another section and coming back brings it back.
+  const draft = useFormDraft(createOnly ? 'sales-order' : null, { form, useMasterAddress }, (saved) => {
+    setForm(saved.form);
+    setUseMasterAddress(saved.useMasterAddress);
+    setSelectedCustomer(null);
+  });
 
   // An order being edited is taxed from its own plant, not the user's home plant.
   const activeShopId = editingId && editingOrder?.shopId ? editingOrder.shopId : resolvedShopId;
@@ -600,6 +609,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       } else {
         await createOrder.mutateAsync(payload);
         toast.success('Sales order created');
+        draft.clear();
         if (createOnly) {
           navigate('/sales');
         } else {
@@ -668,7 +678,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
   );
 
   const salesOrderForm = (
-    <div className="space-y-6">
+    <div className="space-y-6" {...draft.bind}>
+      <DraftNotice draft={draft} />
       <section className="space-y-4 rounded-xl border border-border p-4">
         <h3 className="text-sm font-semibold text-foreground">Order Details</h3>
         <FormRows>
