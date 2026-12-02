@@ -24,7 +24,7 @@ const config: ExpoConfig = {
   scheme: 'retailims',
   // Follows the phone's light/dark setting (expo-system-ui applies it on Android).
   userInterfaceStyle: 'automatic',
-  newArchEnabled: true,
+  // The New Architecture is the only one from SDK 55 (the newArchEnabled switch was removed).
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'com.softdigit.retailims',

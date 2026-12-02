@@ -84,7 +84,8 @@ if (!fs.existsSync(rootExpo) && fs.existsSync(mobileExpo)) {
   console.log('[link-hoisted-deps] linked mobile Expo package to monorepo root');
 }
 
-// image-size 2 requires bytes, while Metro 0.83 passes image paths to its API.
+// image-size 2 requires bytes, while Metro 0.83.3 (Expo SDK 54) passes image paths to its API. Metro 0.83.8 and later
+// (Expo SDK 55) read image sizes with their own code and no longer use the image-size package: nothing to patch.
 const metroAssetsTarget =
   'const isImageInput = assetInfo.files[0].includes(".zip/")\n' +
   '    ? _fs.default.readFileSync(assetInfo.files[0])\n' +
@@ -99,9 +100,12 @@ const metroAssetFiles = [
   path.join(mobileNm, 'metro', 'src', 'Assets.js'),
 ];
 let metroAssetsPatched = false;
+let metroUsesImageSize = false;
 for (const metroAssetFile of metroAssetFiles) {
   if (!fs.existsSync(metroAssetFile)) continue;
   const content = fs.readFileSync(metroAssetFile, 'utf8');
+  if (!content.includes('require("image-size")')) continue;
+  metroUsesImageSize = true;
   if (content.includes(metroAssetsReplacement)) {
     metroAssetsPatched = true;
     continue;
@@ -114,7 +118,7 @@ for (const metroAssetFile of metroAssetFiles) {
   );
   metroAssetsPatched = true;
 }
-if (!metroAssetsPatched) {
+if (metroUsesImageSize && !metroAssetsPatched) {
   throw new Error('Could not apply the Metro compatibility fix for image-size 2');
 }
 
