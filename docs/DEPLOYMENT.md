@@ -50,6 +50,28 @@ set. Check the switch with `psql "$DATABASE_URL" -tAc "SELECT count(*) FROM comp
 it must print `0` (no tenant context, so RLS hides every row). Try it on
 staging first, and keep the old `DATABASE_URL` at hand to switch back.
 
+### Connection pool size
+
+Each API process keeps at most `DATABASE_POOL_MAX` connections to Postgres
+(default 10). Every running transaction holds one, and a transaction that waits
+more than about 2 seconds for a free one fails with "Unable to start a
+transaction in the given time". The request gets a 500, and a best-effort audit
+entry for it is lost. With 10, twenty orders confirmed at the same moment
+already hit this.
+
+Prisma 7 talks to Postgres through `pg`, so the old `?connection_limit=` in
+`DATABASE_URL` does nothing; set `DATABASE_POOL_MAX` in `apps/api/.env`
+instead. Keep the total under Postgres's limit, leaving room for migrations,
+`psql` and backups:
+
+```
+psql "$DATABASE_URL" -tAc "SHOW max_connections"   # usually 100
+```
+
+For example, prod and staging on one Postgres with `max_connections = 100`:
+`DATABASE_POOL_MAX=30` each uses at most 60. Restart the process after changing it
+(`pm2 restart retail-ims-prod --update-env`).
+
 ## Automated deployment
 
 The `Deploy to Production` workflow runs only after the CI Quality Gate succeeds
