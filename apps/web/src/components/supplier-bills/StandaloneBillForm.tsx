@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
 import { toast } from 'sonner';
 import { BillCurrencyFields } from '@/components/fx/ForeignCurrencyFields';
+import { DocumentDimensionFields } from '@/components/accounting/DocumentDimensionFields';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { chosenDimensions } from '@/hooks/accounting/use-dimensions';
 import { useShops } from '@/hooks/use-shops';
 import { estimateBillTotals, useBillAccounts, useCreateStandaloneSupplierBill } from '@/hooks/use-supplier-bills';
 import { useSuppliers } from '@/hooks/use-suppliers';
@@ -18,8 +20,20 @@ const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-
  * itc: the line's input tax can be claimed (unticked for blocked credit, which is charged to its account).
  * serviceStart/serviceEnd: a service over a period, its cost deferred and recognized monthly (accounting 6.4b).
  */
-type Line = { description: string; accountId: string; quantity: string; unitCost: string; gstRate: string; hsnCode: string; itc: boolean; serviceStart: string; serviceEnd: string };
-const blank = (): Line => ({ description: '', accountId: '', quantity: '1', unitCost: '', gstRate: '18', hsnCode: '', itc: true, serviceStart: '', serviceEnd: '' });
+type Line = {
+  description: string;
+  accountId: string;
+  quantity: string;
+  unitCost: string;
+  gstRate: string;
+  hsnCode: string;
+  itc: boolean;
+  serviceStart: string;
+  serviceEnd: string;
+  /** Accounting dimensions of this line, over the bill's (10.1b). */
+  dimensions: Record<string, string>;
+};
+const blank = (): Line => ({ description: '', accountId: '', quantity: '1', unitCost: '', gstRate: '18', hsnCode: '', itc: true, serviceStart: '', serviceEnd: '', dimensions: {} });
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** A bill without a goods receipt: services, expenses or assets, each line charged to an account, with GST. */
@@ -35,6 +49,8 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
   /** A foreign currency ('' is the base currency) and its rate ('' is the company rate on the bill date). */
   const [fx, setFx] = useState({ currency: '', rate: '' });
   const [lines, setLines] = useState<Line[]>([blank()]);
+  /** Accounting dimensions of the whole bill (10.1b): on each expense line unless the line names its own. */
+  const [dimensions, setDimensions] = useState<Record<string, string>>({});
   const needsAccounts = accounts.length > 0;
   // MRP pricing (the company's basis, as the server bills it): costs include GST.
   const pricesIncludeTax = usePricesIncludeTax();
@@ -72,6 +88,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
         supplierInvoiceDate: head.supplierInvoiceDate || undefined,
         dueDate: head.dueDate || undefined,
         remarks: head.remarks.trim() || undefined,
+        dimensions: chosenDimensions(dimensions),
         ...(reverseCharge ? { reverseCharge: true } : {}),
         ...(importChoice !== null ? { isImport: importChoice } : {}),
         ...(fx.currency ? { currency: fx.currency, ...(Number(fx.rate) > 0 ? { exchangeRate: Number(fx.rate) } : {}) } : {}),
@@ -84,6 +101,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
           hsnCode: l.hsnCode.trim() || undefined,
           ...(l.itc ? {} : { itcEligible: false }),
           ...(servicePeriods && l.serviceStart && l.serviceEnd ? { serviceStartDate: l.serviceStart, serviceEndDate: l.serviceEnd } : {}),
+          dimensions: chosenDimensions(l.dimensions),
         })),
       },
       {
@@ -93,6 +111,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
           setReverseCharge(false);
           setFx({ currency: '', rate: '' });
           setLines([blank()]);
+          setDimensions({});
           onCreated?.();
         },
         onError: (e) => toast.error(getApiErrorMessage(e, 'Failed to create supplier bill')),
@@ -158,6 +177,8 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
         </span>
       </label>
 
+      <DocumentDimensionFields idPrefix="sb" value={dimensions} onChange={setDimensions} />
+
       <div className="space-y-2">
         <Label>Lines</Label>
         <div className="relative overflow-x-auto rounded-md border border-border">
@@ -186,6 +207,17 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
                         <span>to</span>
                         <Input aria-label={`Line ${i + 1} service end`} type="date" className="h-8 w-36 text-xs" value={l.serviceEnd} onChange={(e) => set(i, { serviceEnd: e.target.value })} />
                       </div>
+                    ) : null}
+                    {needsAccounts ? (
+                      <DocumentDimensionFields
+                        idPrefix={`sb-line-${i}`}
+                        className="mt-1"
+                        compact
+                        labelPrefix={`Line ${i + 1}`}
+                        emptyLabel={(d) => `${d.name}: ${dimensions[d.id] ? "the bill's" : 'none'}`}
+                        value={l.dimensions}
+                        onChange={(next) => set(i, { dimensions: next })}
+                      />
                     ) : null}
                   </td>
                   {needsAccounts ? (

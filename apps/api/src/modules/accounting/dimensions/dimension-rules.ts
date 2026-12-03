@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { GlRootType, JournalEntryType, Prisma } from '@prisma/client';
+import { normaliseDimensions } from '../ledger/ledger-posting.service';
 
 /** A dimension as the journal rules need it. */
 export type DimensionMaster = {
@@ -20,27 +21,35 @@ const isPnl = (rootType: string) => rootType === GlRootType.INCOME || rootType =
  * - a value must be one of the dimension's, and both must be in use (inactive ones stay on what is posted, but new
  *   entries cannot pick them);
  * - a dimension marked required needs a value on every income and expense line.
- * The ledger itself does not apply these: documents posted by the system (invoices, bills, ...) carry no dimensions yet.
+ * The ledger itself does not apply these. Invoices, credit notes and bills (10.1b) are checked by documentDimensions,
+ * which applies the first rule only: what the system posts (POS, imports, the phone app) never needs a value.
  * `applyRequired` is false for opening balances, which stand for the books before they started.
  */
 export function journalDimensionError(lines: DimensionedLine[], dimensions: DimensionMaster[], applyRequired = true): string | null {
   const byId = new Map(dimensions.map((d) => [d.id, d]));
   for (const [index, line] of lines.entries()) {
     const at = `Line ${index + 1}`;
-    for (const [dimensionId, valueId] of Object.entries(line.dimensions)) {
-      const dimension = byId.get(dimensionId);
-      if (!dimension) return `${at}: dimension not found in this company`;
-      const value = dimension.values.find((v) => v.id === valueId);
-      if (!value) return `${at}: the value given for ${dimension.name} is not one of its values`;
-      if (!dimension.isActive) return `${at}: ${dimension.name} is no longer in use; remove its value`;
-      if (!value.isActive) return `${at}: ${dimension.name} "${value.name}" is no longer in use; choose another`;
-    }
+    const valueError = dimensionValueError(line.dimensions, byId);
+    if (valueError) return `${at}: ${valueError}`;
     if (!applyRequired || !isPnl(line.rootType)) continue;
     for (const dimension of dimensions) {
       if (dimension.isActive && dimension.requiredOnPnl && !line.dimensions[dimension.id]) {
         return `${at}: choose a ${dimension.name} (needed on income and expense lines)`;
       }
     }
+  }
+  return null;
+}
+
+/** Why a { dimensionId: valueId } breaks the first rule above, or null. */
+function dimensionValueError(dimensions: Record<string, string>, byId: Map<string, DimensionMaster>): string | null {
+  for (const [dimensionId, valueId] of Object.entries(dimensions)) {
+    const dimension = byId.get(dimensionId);
+    if (!dimension) return 'dimension not found in this company';
+    const value = dimension.values.find((v) => v.id === valueId);
+    if (!value) return `the value given for ${dimension.name} is not one of its values`;
+    if (!dimension.isActive) return `${dimension.name} is no longer in use; remove its value`;
+    if (!value.isActive) return `${dimension.name} "${value.name}" is no longer in use; choose another`;
   }
   return null;
 }
@@ -71,4 +80,48 @@ export async function assertJournalDimensions(
     entryType !== JournalEntryType.OPENING,
   );
   if (error) throw new BadRequestException(error);
+}
+
+/**
+ * Dimensions given on a document (slice 10.1b): the header's and, on a bill, each line's. Each map is cleaned (ids,
+ * blanks dropped) and its values checked: the company's, of the dimension named, both in use. No value is required.
+ * Returns the clean maps in the order given.
+ */
+export async function documentDimensions(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  given: { at: string; raw: unknown }[],
+): Promise<Record<string, string>[]> {
+  const clean = given.map((g) => normaliseDimensions(g.raw, g.at));
+  const valueIds = [...new Set(clean.flatMap((d) => Object.values(d)))];
+  if (!valueIds.length) return clean;
+  const dimensions = await tx.accountingDimension.findMany({
+    where: { companyId },
+    select: { id: true, name: true, requiredOnPnl: true, isActive: true, values: { where: { id: { in: valueIds } }, select: { id: true, code: true, name: true, isActive: true } } },
+  });
+  const byId = new Map(dimensions.map((d) => [d.id, d]));
+  for (const [index, dims] of clean.entries()) {
+    const error = dimensionValueError(dims, byId);
+    if (error) throw new BadRequestException(`${given[index].at}: ${error}`);
+  }
+  return clean;
+}
+
+/** Dimensions as a document stored them ({} when none): read leniently, as the server already checked them. */
+export function storedDimensions(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [dimensionId, valueId] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof valueId === 'string' && valueId) out[dimensionId] = valueId;
+  }
+  return out;
+}
+
+/**
+ * `{ dimensions }` for a voucher line from stored maps, later ones over earlier ones (a bill line's over its bill's),
+ * or nothing when there are none, so untagged lines stay exactly as before.
+ */
+export function tagged(...stored: unknown[]): { dimensions?: Record<string, string> } {
+  const dimensions = Object.assign({}, ...stored.map(storedDimensions)) as Record<string, string>;
+  return Object.keys(dimensions).length ? { dimensions } : {};
 }

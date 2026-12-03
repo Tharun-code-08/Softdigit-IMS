@@ -3,9 +3,11 @@ import { toast } from 'sonner';
 import { BillCurrencyFields } from '@/components/fx/ForeignCurrencyFields';
 import { ImportBillFields } from './ImportBillFields';
 import { DocumentReferenceSelect } from '@/components/shared';
+import { DocumentDimensionFields } from '@/components/accounting/DocumentDimensionFields';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { chosenDimensions } from '@/hooks/accounting/use-dimensions';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useGoodsReceipt, useGoodsReceipts } from '@/hooks/use-goods-receipts';
 import { useCreateSupplierBillFromGr, useReceiptBillPreview, type ReceiptBillLinePayload, type ReceiptBillPreview } from '@/hooks/use-supplier-bills';
@@ -49,6 +51,8 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
   /** A foreign currency ('' is the base currency) and its rate ('' is the company rate on the bill date). */
   const [fx, setFx] = useState({ currency: '', rate: '' });
   const [choices, setChoices] = useState<Record<string, Choice>>({});
+  /** Accounting dimensions (10.1b): on the bill's price variance, its only expense (the stock is the receipt's). */
+  const [dimensions, setDimensions] = useState<Record<string, string>>({});
   const { data: gr } = useGoodsReceipt(grId);
   const grLines = gr?.items ?? [];
   const choose = (id: string, patch: Partial<Choice>) => setChoices((cur) => ({ ...cur, [id]: { ...(cur[id] ?? noChoice), ...patch } }));
@@ -81,6 +85,7 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
     setImportChoice(null);
     setFx({ currency: '', rate: '' });
     setChoices({});
+    setDimensions({});
   };
 
   const onCreate = async () => {
@@ -93,6 +98,7 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
         grId,
         dueDate: head.dueDate || undefined,
         remarks: head.remarks || undefined,
+        dimensions: chosenDimensions(dimensions),
         supplierInvoiceNumber: head.supplierInvoiceNumber.trim() || undefined,
         supplierInvoiceDate: head.supplierInvoiceDate || undefined,
         ...(reverseCharge ? { reverseCharge: true } : {}),
@@ -295,6 +301,7 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
         <Label htmlFor="gr-bill-remarks">Remarks</Label>
         <Input id="gr-bill-remarks" value={head.remarks} onChange={(e) => setHead((p) => ({ ...p, remarks: e.target.value }))} />
       </div>
+      <DocumentDimensionFields idPrefix="gr-bill" className="md:col-span-2" value={dimensions} onChange={setDimensions} />
       <div className="md:col-span-2">
         <Button onClick={onCreate} disabled={!grId || create.isPending || stale || Boolean(previewError) || Boolean(bill?.overBilling)}>
           {create.isPending ? 'Creating…' : 'Create bill'}

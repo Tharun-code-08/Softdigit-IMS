@@ -5,6 +5,26 @@ import { CreditNotesPage } from './CreditNotesPage';
 
 const createMutate = vi.fn();
 const voidMutate = vi.fn();
+// Accounting dimensions (10.1b): one Project with two values in use and one not.
+vi.mock('@/hooks/accounting/use-dimensions', async (importActual) => ({
+  ...(await importActual<typeof import('@/hooks/accounting/use-dimensions')>()),
+  useDocumentDimensions: () => ({
+    data: [
+      {
+        id: 'd-proj',
+        name: 'Project',
+        requiredOnPnl: true,
+        isActive: true,
+        sortOrder: 0,
+        values: [
+          { id: 'p1', dimensionId: 'd-proj', code: 'P-1', name: 'Fit-out', isActive: true },
+          { id: 'p2', dimensionId: 'd-proj', code: 'P-2', name: 'Launch', isActive: true },
+          { id: 'p0', dimensionId: 'd-proj', code: 'P-0', name: 'Old', isActive: false },
+        ],
+      },
+    ],
+  }),
+}));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-credit-notes', () => ({
   useCreditNotes: () => ({
@@ -19,7 +39,7 @@ vi.mock('@/hooks/use-credit-notes', () => ({
   downloadCreditNotePdf: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [{ id: 'cu1', customerName: 'Acme', shopId: 's1' }] }) }));
-vi.mock('@/hooks/use-invoices', () => ({ useInvoices: () => ({ data: [{ id: 'i1', invoiceNumber: 'INV-1', customerId: 'cu1', status: 'ISSUED', totalValue: '1180' }] }) }));
+vi.mock('@/hooks/use-invoices', () => ({ useInvoices: () => ({ data: [{ id: 'i1', invoiceNumber: 'INV-1', customerId: 'cu1', status: 'ISSUED', totalValue: '1180', dimensions: { 'd-proj': 'p1' } }] }) }));
 vi.mock('@/hooks/use-products', () => ({ useProducts: () => ({ data: { items: [] } }) }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
@@ -48,6 +68,24 @@ describe('CreditNotesPage', () => {
       expect.objectContaining({ customerId: 'cu1', invoiceId: 'i1', reason: 'Price agreed lower', items: [expect.objectContaining({ description: 'Price adjustment', unitPrice: 100 })] }),
       expect.anything(),
     );
+  });
+
+  it("starts from the invoice's project, and keeps it cleared when cleared (slice 10.1b)", () => {
+    renderPage();
+    const form = screen.getByTestId('new-credit-note');
+    fireEvent.change(within(form).getByLabelText('Customer'), { target: { value: 'cu1' } });
+    fireEvent.change(within(form).getByLabelText('Against invoice (optional)'), { target: { value: 'i1' } });
+    expect((within(form).getByLabelText('Project') as HTMLSelectElement).value).toBe('p1');
+    fireEvent.change(within(form).getByLabelText('Reason'), { target: { value: 'Price agreed lower' } });
+    fireEvent.change(within(form).getByLabelText('Line 1 description'), { target: { value: 'Price adjustment' } });
+    fireEvent.change(within(form).getByLabelText('Line 1 unit price'), { target: { value: '100' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Create credit note' }));
+    expect(createMutate.mock.calls.at(-1)![0].dimensions).toEqual({ 'd-proj': 'p1' });
+    fireEvent.change(within(form).getByLabelText('Against invoice (optional)'), { target: { value: 'i1' } });
+    fireEvent.change(within(form).getByLabelText('Project'), { target: { value: '' } });
+    fireEvent.change(within(form).getByLabelText('Reason'), { target: { value: 'Price agreed lower' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Create credit note' }));
+    expect(createMutate.mock.calls.at(-1)![0].dimensions).toEqual({});
   });
 
   it('voids only an unapplied credit note made without a return', () => {

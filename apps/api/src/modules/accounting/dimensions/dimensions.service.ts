@@ -145,8 +145,7 @@ export class DimensionsService {
   private async dimensionUsed(tx: Prisma.TransactionClient, companyId: string, dimensionId: string): Promise<boolean> {
     const [row] = await tx.$queryRaw<{ used: boolean }[]>(Prisma.sql`
       SELECT EXISTS (SELECT 1 FROM gl_entry_dimensions WHERE company_id = ${companyId}::uuid AND dimension_id = ${dimensionId}::uuid)
-          OR EXISTS (SELECT 1 FROM journal_entry_items WHERE company_id = ${companyId}::uuid AND dimensions ? ${dimensionId})
-          OR EXISTS (SELECT 1 FROM recurring_journal_lines WHERE company_id = ${companyId}::uuid AND dimensions ? ${dimensionId}) AS used`);
+          OR ${taggedAnywhere(companyId, Prisma.sql`dimensions ? ${dimensionId}`)} AS used`);
     return row.used;
   }
 
@@ -154,8 +153,7 @@ export class DimensionsService {
     const tag = JSON.stringify({ [dimensionId]: valueId });
     const [row] = await tx.$queryRaw<{ used: boolean }[]>(Prisma.sql`
       SELECT EXISTS (SELECT 1 FROM gl_entry_dimensions WHERE company_id = ${companyId}::uuid AND value_id = ${valueId}::uuid)
-          OR EXISTS (SELECT 1 FROM journal_entry_items WHERE company_id = ${companyId}::uuid AND dimensions @> ${tag}::jsonb)
-          OR EXISTS (SELECT 1 FROM recurring_journal_lines WHERE company_id = ${companyId}::uuid AND dimensions @> ${tag}::jsonb) AS used`);
+          OR ${taggedAnywhere(companyId, Prisma.sql`dimensions @> ${tag}::jsonb`)} AS used`);
     return row.used;
   }
 
@@ -174,4 +172,22 @@ function clean(value: string, label: string): string {
   const trimmed = value.trim().replace(/\s+/g, ' ');
   if (!trimmed) throw new BadRequestException(`${label} cannot be blank`);
   return trimmed;
+}
+
+/**
+ * Whether any journal line, recurring journal line or document (10.1b: invoices, credit notes, supplier bills and their
+ * lines, deferred schedules) of the company names it, posted or not: a document saved while the books are not active
+ * posts nothing, but keeps its values.
+ */
+function taggedAnywhere(companyId: string, has: Prisma.Sql): Prisma.Sql {
+  const shops = Prisma.sql`SELECT id FROM shops WHERE company_id = ${companyId}::uuid`;
+  return Prisma.sql`(
+    EXISTS (SELECT 1 FROM journal_entry_items WHERE company_id = ${companyId}::uuid AND ${has})
+    OR EXISTS (SELECT 1 FROM recurring_journal_lines WHERE company_id = ${companyId}::uuid AND ${has})
+    OR EXISTS (SELECT 1 FROM deferred_schedules WHERE company_id = ${companyId}::uuid AND ${has})
+    OR EXISTS (SELECT 1 FROM invoice_header WHERE shop_id IN (${shops}) AND ${has})
+    OR EXISTS (SELECT 1 FROM credit_notes WHERE shop_id IN (${shops}) AND ${has})
+    OR EXISTS (SELECT 1 FROM supplier_bill_header WHERE shop_id IN (${shops}) AND ${has})
+    OR EXISTS (SELECT 1 FROM supplier_bill_items WHERE bill_header_id IN (SELECT id FROM supplier_bill_header WHERE shop_id IN (${shops})) AND ${has})
+  )`;
 }

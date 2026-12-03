@@ -233,6 +233,8 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
     ],
     on: (row) => 'invoiceNumber' in row,
   },
+  // Invoices carry their accounting dimension values (accounting roadmap 2, slice 10.1b). Empty with none chosen.
+  { field: 'dimensions', value: {}, on: (row) => 'invoiceNumber' in row },
 ];
 
 /**

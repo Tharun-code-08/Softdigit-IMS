@@ -69,8 +69,8 @@ export function ProfitAndLossPage() {
         <div className="space-y-4">
           {splitBy ? (
             <p className="text-sm text-muted-foreground" data-testid="pnl-split-note">
-              Each column holds the lines with that {byDimension.data?.dimension.name}. Income and expenses posted by invoices and bills carry no
-              dimension yet, so they are under &ldquo;No {byDimension.data?.dimension.name}&rdquo;.
+              Each column holds the lines with that {byDimension.data?.dimension.name}: from journals, invoices, credit notes and bills. Lines
+              without one, such as the cost of goods sold, are under &ldquo;No {byDimension.data?.dimension.name}&rdquo;.
             </p>
           ) : (
             <DimensionFilterNote applied={byPeriod.data?.dimension} />

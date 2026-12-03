@@ -10,6 +10,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { chosenDimensions } from '@/hooks/accounting/use-dimensions';
+import { DocumentDimensionFields } from '@/components/accounting/DocumentDimensionFields';
 import { type CreditNote, downloadCreditNotePdf, useCreateCreditNote, useCreditNotes, useVoidCreditNote } from '@/hooks/use-credit-notes';
 import { useCustomers } from '@/hooks/use-customers';
 import { useInvoices } from '@/hooks/use-invoices';
@@ -135,6 +137,12 @@ function NewCreditNote() {
   const [invoiceId, setInvoiceId] = useState('');
   const [reason, setReason] = useState('');
   const [lines, setLines] = useState<InvoiceLineDraft[]>([emptyInvoiceLine()]);
+  // Accounting dimensions (10.1b): against an invoice they start as the invoice's.
+  const [dimensions, setDimensions] = useState<Record<string, string>>({});
+  const chooseInvoice = (id: string) => {
+    setInvoiceId(id);
+    setDimensions({ ...(invoices.find((inv) => inv.id === id)?.dimensions ?? {}) });
+  };
   const customerShopId = customers.find((c) => c.id === customerId)?.shopId;
   const productsQuery = useProducts({ shopId: customerShopId || undefined, isActive: true, limit: 500, page: 1 });
   const products = extractProducts(productsQuery.data);
@@ -143,13 +151,21 @@ function NewCreditNote() {
 
   const save = () =>
     create.mutate(
-      { customerId, invoiceId: invoiceId || undefined, reason: reason.trim(), items: toInvoiceItems(lines) },
+      {
+        customerId,
+        invoiceId: invoiceId || undefined,
+        reason: reason.trim(),
+        items: toInvoiceItems(lines),
+        // Sent even when empty against an invoice, so clearing the invoice's values is kept.
+        dimensions: invoiceId ? (chosenDimensions(dimensions) ?? {}) : chosenDimensions(dimensions),
+      },
       {
         onSuccess: (note) => {
           toast.success(Number(note.appliedAmt) > 0 ? `${note.creditNumber} created and applied to the invoice` : `${note.creditNumber} created`);
           setInvoiceId('');
           setReason('');
           setLines([emptyInvoiceLine()]);
+          setDimensions({});
         },
         onError: (e) => toast.error(getApiErrorMessage(e, 'Could not create the credit note')),
       },
@@ -169,7 +185,7 @@ function NewCreditNote() {
             value={customerId}
             onChange={(e) => {
               setCustomerId(e.target.value);
-              setInvoiceId('');
+              chooseInvoice('');
             }}
           >
             <option value="">Choose…</option>
@@ -182,7 +198,7 @@ function NewCreditNote() {
         </div>
         <div className="space-y-2">
           <Label htmlFor="cn-invoice">Against invoice (optional)</Label>
-          <select id="cn-invoice" className={selectClass} value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} disabled={!customerId}>
+          <select id="cn-invoice" className={selectClass} value={invoiceId} onChange={(e) => chooseInvoice(e.target.value)} disabled={!customerId}>
             <option value="">No invoice: credit stays with the customer</option>
             {customerInvoices.map((inv) => (
               <option key={inv.id} value={inv.id}>
@@ -195,6 +211,7 @@ function NewCreditNote() {
           <Label htmlFor="cn-reason">Reason</Label>
           <Input id="cn-reason" maxLength={300} placeholder="Price agreed lower, discount after sale…" value={reason} onChange={(e) => setReason(e.target.value)} />
         </div>
+        <DocumentDimensionFields idPrefix="cn" className="md:col-span-2" value={dimensions} onChange={setDimensions} />
         <div className="space-y-2 md:col-span-2">
           <Label>What is credited</Label>
           <InvoiceLinesEditor lines={lines} onChange={setLines} products={products} documentNoun="credit note" totalLabel="Credit (estimate)" />

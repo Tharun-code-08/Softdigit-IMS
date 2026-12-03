@@ -34,6 +34,8 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { usePaymentTerms } from '@/hooks/accounting/use-payment-terms';
+import { chosenDimensions } from '@/hooks/accounting/use-dimensions';
+import { DocumentDimensionFields } from '@/components/accounting/DocumentDimensionFields';
 import { useShops } from '@/hooks/use-shops';
 import { PlaceOfSupplySelect } from '@/components/sales/PlaceOfSupplySelect';
 import { InvoiceCurrencyFields } from '@/components/fx/ForeignCurrencyFields';
@@ -84,6 +86,8 @@ const emptyForm = () => ({
   exchangeRate: '',
   /** Export, SEZ supply or deemed export, and an export's details (slice 9.3). */
   treatment: regularTreatment() as GstTreatment,
+  /** Accounting dimensions (slice 10.1b): { dimensionId: valueId }, put on its income in the books. */
+  dimensions: {} as Record<string, string>,
   lines: [emptyInvoiceLine()],
 });
 
@@ -177,6 +181,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         dueDate: fields.isHidden('dueDate') ? undefined : form.dueDate || undefined,
         remarks: fields.isHidden('remarks') ? undefined : form.remarks || undefined,
         paymentTermsTemplateId: form.paymentTermsTemplateId || undefined,
+        dimensions: chosenDimensions(form.dimensions),
         overrideCreditLimit: creditProblem && overrideCredit ? true : undefined,
         ...customFieldForm.payload(),
       });
@@ -396,6 +401,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
           </div>
           </FormRows>
         )}
+        <DocumentDimensionFields idPrefix="invoice" value={form.dimensions ?? {}} onChange={(dimensions) => setForm((p) => ({ ...p, dimensions }))} />
         <div className="w-full text-left">
           <CustomFieldsSection form={customFieldForm} />
         </div>

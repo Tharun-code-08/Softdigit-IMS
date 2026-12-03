@@ -4,6 +4,26 @@ import { estimateBillTotals } from '@/hooks/use-supplier-bills';
 import { StandaloneBillForm } from './StandaloneBillForm';
 
 const mutate = vi.fn();
+// Accounting dimensions (10.1b): one Project with two values in use and one not.
+vi.mock('@/hooks/accounting/use-dimensions', async (importActual) => ({
+  ...(await importActual<typeof import('@/hooks/accounting/use-dimensions')>()),
+  useDocumentDimensions: () => ({
+    data: [
+      {
+        id: 'd-proj',
+        name: 'Project',
+        requiredOnPnl: true,
+        isActive: true,
+        sortOrder: 0,
+        values: [
+          { id: 'p1', dimensionId: 'd-proj', code: 'P-1', name: 'Fit-out', isActive: true },
+          { id: 'p2', dimensionId: 'd-proj', code: 'P-2', name: 'Launch', isActive: true },
+          { id: 'p0', dimensionId: 'd-proj', code: 'P-0', name: 'Old', isActive: false },
+        ],
+      },
+    ],
+  }),
+}));
 vi.mock('@/hooks/use-supplier-bills', async (importActual) => ({
   ...(await importActual<typeof import('@/hooks/use-supplier-bills')>()),
   useBillAccounts: () => ({ data: [{ id: 'rent', code: '5202', name: 'Office Rent', rootType: 'EXPENSE' }] }),
@@ -60,6 +80,26 @@ describe('StandaloneBillForm', () => {
       expect.anything(),
     );
     expect(mutate.mock.calls[0][0]).not.toHaveProperty('reverseCharge');
+  });
+
+  it("sends the bill's project and a line's own, and offers no value that is out of use (slice 10.1b)", () => {
+    render(<StandaloneBillForm defaultShopId="s-1" />);
+    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add line' }));
+    for (const [i, price] of [[1, '400'], [2, '600']] as const) {
+      fireEvent.change(screen.getByLabelText(`Line ${i} description`), { target: { value: `Rent ${i}` } });
+      fireEvent.change(screen.getByLabelText(`Line ${i} price`), { target: { value: price } });
+      fireEvent.change(screen.getByLabelText(`Line ${i} account`), { target: { value: 'rent' } });
+    }
+    const project = screen.getByLabelText('Project') as HTMLSelectElement;
+    expect([...project.options].map((o) => o.textContent)).toEqual(['No Project', 'P-1 · Fit-out', 'P-2 · Launch']);
+    fireEvent.change(project, { target: { value: 'p2' } });
+    expect((screen.getByLabelText('Line 2 Project') as HTMLSelectElement).options[0].textContent).toBe("Project: the bill's");
+    fireEvent.change(screen.getByLabelText('Line 2 Project'), { target: { value: 'p1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create bill' }));
+    const sent = mutate.mock.calls[0][0];
+    expect(sent.dimensions).toEqual({ 'd-proj': 'p2' });
+    expect(sent.items.map((i: { dimensions?: unknown }) => i.dimensions)).toEqual([undefined, { 'd-proj': 'p1' }]);
   });
 
   it('sends reverse charge and a line whose input tax cannot be claimed', () => {

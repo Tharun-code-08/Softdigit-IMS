@@ -34,6 +34,7 @@ import { DocumentVoucherService } from '../accounting/posting/document-voucher.s
 import { DocumentTermsService } from '../accounting/posting/document-terms.service';
 import { DeferredService } from '../accounting/deferred/deferred.service';
 import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } from '../accounting/gsp/einvoice-request.service';
+import { documentDimensions } from '../accounting/dimensions/dimension-rules';
 import { invoiceGst, invoiceLines } from '../accounting/posting/sales-lines';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
 import { formatPlaceOfSupply } from '../../common/utils/gst-states';
@@ -125,6 +126,8 @@ export class InvoicesService {
         customerId: true,
         // An export's e-way bill goes to the port (slice 9.3b): the invoice list says which invoices are exports.
         invoiceType: true,
+        // A credit note on it starts from its accounting dimensions (10.1b).
+        dimensions: true,
         customer: { select: { id: true, customerCode: true, customerName: true } },
       },
     });
@@ -316,6 +319,9 @@ export class InvoicesService {
     const givenSalesPerson =
       dto.salesPersonId !== undefined ? ((await assignableNode(this.prisma, requireCompanyId(user), 'salesPerson', dto.salesPersonId)) ?? null) : undefined;
 
+    // Its accounting dimensions (10.1b): the company's values, in use; they go on its income lines.
+    const [dimensions] = await documentDimensions(this.prisma, requireCompanyId(user), [{ at: 'Dimensions', raw: dto.dimensions }]);
+
     // B3.1c: lines sent in another unit of their product (2 BOX at 600) work in the stock unit (24 at exactly 50).
     const sent = dto.items?.length ? await toStockLines(this.prisma, requireCompanyId(user), dto.items) : null;
     // B2.1c: lines sent (not copied from a sales order) take the suggested price where none is given.
@@ -323,7 +329,7 @@ export class InvoicesService {
       ? await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId, date: invoiceDate }, sent.items)
       : undefined;
 
-    return { shopId, customer, deliveryNote, givenPlace, overTheCounter, invoiceType, debitNote, clientTotal, now, invoiceDate, exportFields, givenSalesPerson, sent, pricing, dto };
+    return { shopId, customer, deliveryNote, givenPlace, overTheCounter, invoiceType, debitNote, clientTotal, now, invoiceDate, exportFields, givenSalesPerson, sent, pricing, dimensions, dto };
   }
 
   /** The lines sent, priced and taxed by the server (create and preview). */
@@ -353,7 +359,7 @@ export class InvoicesService {
     internal?: { skipCreditLimit?: boolean; afterCreate?: (tx: Prisma.TransactionClient, invoice: { id: string; invoiceNumber: string; totalValue: Prisma.Decimal }) => Promise<void> },
   ) {
     const prepared = await this.prepareCreate(user, dto);
-    const { shopId, customer, deliveryNote, givenPlace, overTheCounter, invoiceType, debitNote, clientTotal, now, invoiceDate, exportFields, givenSalesPerson, sent } = prepared;
+    const { shopId, customer, deliveryNote, givenPlace, overTheCounter, invoiceType, debitNote, clientTotal, now, invoiceDate, exportFields, givenSalesPerson, sent, dimensions } = prepared;
     dto = prepared.dto;
 
     const idempotencyScope = user.companyId
@@ -538,6 +544,7 @@ export class InvoicesService {
           paidValue: new Prisma.Decimal(0),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           remarks: dto.remarks ?? null,
+          dimensions,
           taxTemplateId: tax.templateId,
           placeOfSupply,
           invoiceType,
@@ -598,7 +605,7 @@ export class InvoicesService {
           recognizeKey: 'sales',
           deferredKey: 'deferred_revenue',
           createdById: user.id,
-          lines: deferredRows.map((r) => ({ itemId: itemOf.get(r.lineNo)!.id, description: r.description, amount: r.taxableValue, start: r.serviceStartDate!, end: r.serviceEndDate! })),
+          lines: deferredRows.map((r) => ({ itemId: itemOf.get(r.lineNo)!.id, description: r.description, amount: r.taxableValue, start: r.serviceStartDate!, end: r.serviceEndDate!, dimensions })),
         });
       }
       // B2B under a GSTIN with e-invoicing on: its IRN is asked for once this commits, and its email waits for the IRN.

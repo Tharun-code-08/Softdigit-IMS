@@ -24,6 +24,7 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto, CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
+import { documentDimensions, tagged } from '../accounting/dimensions/dimension-rules';
 import { assertNoGstOnImportedGoods, billIsImport, billLineAccounts, billLineCost, billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, foreignBillVoucherLines, supplierInvoiceKey } from './supplier-bill-lines';
 import { DeferredService } from '../accounting/deferred/deferred.service';
 import { BudgetControlService } from '../accounting/budgets/budget-control.service';
@@ -352,7 +353,9 @@ export class SupplierBillsService {
     // TDS under the section given (else the supplier's), on the bill's value before GST; none on an import, in rupees or not.
     assertNoTdsOnImport(dto, isImport);
     const tds = await billTds(tx, { companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds || Boolean(fx.rate) || isImport, billDate, base: built.totals.taxableValue });
-    return { gr, companyId, supplier, reverseCharge, isImport, ...built, overBilling, tax, tds, billDate, fx };
+    // Its accounting dimensions (10.1b): the company's values, in use; they go on its price variance.
+    const [dimensions] = await documentDimensions(tx, companyId, [{ at: 'Dimensions', raw: dto.dimensions }]);
+    return { gr, companyId, supplier, reverseCharge, isImport, ...built, overBilling, tax, tds, billDate, fx, dimensions };
   }
 
   /** A bill from a goods receipt as it would be created, without saving it: the bill form shows its lines and totals. */
@@ -418,7 +421,7 @@ export class SupplierBillsService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'gr-bill:' + goodsReceiptId}::text))`;
 
       const draft = await this.receiptBill(tx, user, goodsReceiptId, dto);
-      const { gr, supplier, rows, totals, varianceAmount, reverseCharge, isImport, tax, tds, billDate, fx } = draft;
+      const { gr, supplier, rows, totals, varianceAmount, reverseCharge, isImport, tax, tds, billDate, fx, dimensions } = draft;
       if (draft.overBilling) throw new BadRequestException(draft.overBilling.message);
       const supplierId = supplier.id;
 
@@ -455,6 +458,7 @@ export class SupplierBillsService {
           ...invoice,
           paidValue: new Prisma.Decimal(0),
           remarks: dto.remarks ?? null,
+          dimensions,
           createdById: user.id,
           items: {
             // Each line keeps the receipt line it bills, so a return of those goods takes its price and GST.
@@ -620,10 +624,15 @@ export class SupplierBillsService {
     const fx = await this.billCurrency(tx, { shopId, companyId: shop.companyId, dto, billDate });
     // An import (slice 9.4): from a supplier outside India. Its GST is IGST, and its goods carry none (paid at customs).
     const isImport = billIsImport(dto.isImport, Boolean(fx.rate), supplier);
+    // Its accounting dimensions (10.1b): the bill's, and each line's over them; the company's values, in use.
+    const [dimensions, ...lineDimensions] = await documentDimensions(tx, shop.companyId, [
+      { at: 'Dimensions', raw: dto.dimensions },
+      ...dto.items.map((item, index) => ({ at: `Line ${index + 1}`, raw: item.dimensions })),
+    ]);
     const { rows, totals, supplyType, pricesIncludeTax } = await buildBillLines(tx, {
       shopId,
       supplierId: dto.supplierId,
-      items: dto.items,
+      items: dto.items.map((item, index) => ({ ...item, dimensions: lineDimensions[index] })),
       requireAccounts: books?.status === 'ACTIVE',
       reverseCharge,
       imported: isImport,
@@ -650,7 +659,7 @@ export class SupplierBillsService {
     // TDS under the section given (else the supplier's), on the bill's value before GST; none on an import, in rupees or not.
     assertNoTdsOnImport(dto, isImport);
     const tds = await billTds(tx, { companyId: shop.companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds || Boolean(fx.rate) || isImport, billDate, base: totals.taxableValue });
-    return { shopId, shop: { companyId: shop.companyId }, supplier, now, billDate, fx, isImport, reverseCharge, rows, totals, supplyType, pricesIncludeTax, deferredRows, tax, invoice, tds };
+    return { shopId, shop: { companyId: shop.companyId }, supplier, now, billDate, fx, isImport, reverseCharge, rows, totals, supplyType, pricesIncludeTax, deferredRows, tax, invoice, tds, dimensions };
   }
 
   async create(user: RequestUser, dto: CreateStandaloneSupplierBillDto) {
@@ -667,7 +676,7 @@ export class SupplierBillsService {
         replayed = true;
         return prior;
       }
-      const { shopId, shop, now, billDate, fx, isImport, reverseCharge, rows, totals, pricesIncludeTax, deferredRows, tax, invoice, tds } = await this.standaloneDraft(tx, user, dto);
+      const { shopId, shop, now, billDate, fx, isImport, reverseCharge, rows, totals, pricesIncludeTax, deferredRows, tax, invoice, tds, dimensions } = await this.standaloneDraft(tx, user, dto);
       const billNumber =
         dto.billNumber?.trim() || (await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'SBILL', date: dto.billDate ? billDate : now }));
       const created = await tx.supplierBillHeader.create({
@@ -685,6 +694,7 @@ export class SupplierBillsService {
           ...invoice,
           paidValue: new Prisma.Decimal(0),
           remarks: dto.remarks ?? null,
+          dimensions,
           taxTemplateId: tax.templateId,
           reverseCharge,
           isImport,
@@ -738,7 +748,15 @@ export class SupplierBillsService {
           createdById: user.id,
           lines: created.items
             .filter((i) => i.serviceStartDate && i.serviceEndDate)
-            .map((i) => ({ itemId: i.id, description: i.description ?? 'Service', amount: billLineCost(i), start: i.serviceStartDate!, end: i.serviceEndDate!, recognizeAccountId: i.accountId! })),
+            .map((i) => ({
+              itemId: i.id,
+              description: i.description ?? 'Service',
+              amount: billLineCost(i),
+              start: i.serviceStartDate!,
+              end: i.serviceEndDate!,
+              recognizeAccountId: i.accountId!,
+              dimensions: tagged(created.dimensions, i.dimensions).dimensions,
+            })),
         });
       }
 
