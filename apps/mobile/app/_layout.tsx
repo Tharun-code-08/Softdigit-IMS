@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Stack } from 'expo-router';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { bootstrapSession } from '@/lib/session';
 import { asyncStoragePersister, queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/store/authStore';
-import { DarkTheme, DefaultTheme, ThemeProvider, type Theme } from '@react-navigation/native';
+// expo-router 56 has its own copy of the navigation theme (it no longer works with @react-navigation).
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type Theme } from 'expo-router';
 import { colors, isDark } from '@/theme';
 import { ConfirmHost } from '@/components/ConfirmSheet';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
