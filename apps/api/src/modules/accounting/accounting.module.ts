@@ -101,6 +101,9 @@ import { FxRevaluationController } from './fx/fx-revaluation.controller';
 import { FxRevaluationService } from './fx/fx-revaluation.service';
 import { DeferredController } from './deferred/deferred.controller';
 import { BudgetsController } from './budgets/budgets.controller';
+import { CompanyGroupsController, GroupReportsController } from './consolidation/company-groups.controller';
+import { CompanyGroupsService } from './consolidation/company-groups.service';
+import { GroupReportsService } from './consolidation/group-reports.service';
 import { RecurringJournalsController } from './journals/recurring-journals.controller';
 import { RECURRING_JOURNALS_QUEUE, RecurringJournalsProcessor, RecurringJournalsScheduler } from './journals/recurring-journals.jobs';
 import { RecurringJournalsService } from './journals/recurring-journals.service';
@@ -189,6 +192,8 @@ import { YearEndService } from './periods/year-end.service';
     FxRevaluationController,
     DeferredController,
     BudgetsController,
+    CompanyGroupsController,
+    GroupReportsController,
   ],
   providers: [
     AssetsService,
@@ -200,6 +205,8 @@ import { YearEndService } from './periods/year-end.service';
     CustomerSubscriptionsScheduler,
     CustomerSubscriptionsProcessor,
     BudgetsService,
+    CompanyGroupsService,
+    GroupReportsService,
     RecurringJournalsService,
     RecurringJournalsScheduler,
     RecurringJournalsProcessor,

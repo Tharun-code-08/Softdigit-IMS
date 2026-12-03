@@ -24,6 +24,8 @@ const EXPLICIT: Record<string, PlanFeatureRequirement> = {
   // Advanced accounting (Plus only).
   RecurringJournalsController: { feature: 'accounting_advanced', reads: false },
   BudgetsController: { feature: 'accounting_advanced', reads: false },
+  CompanyGroupsController: { feature: 'accounting_advanced', reads: false },
+  GroupReportsController: { feature: 'accounting_advanced', reads: true },
   AssetsController: { feature: 'accounting_advanced', reads: false },
   DeferredController: { feature: 'accounting_advanced', reads: false },
   FxRevaluationController: { feature: 'accounting_advanced', reads: false },

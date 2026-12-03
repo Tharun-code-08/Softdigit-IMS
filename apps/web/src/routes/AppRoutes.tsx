@@ -44,6 +44,8 @@ const EinvoicingPage = lazyPage(() => import('@/pages/accounting/EinvoicingPage'
 const ChartOfAccountsPage = lazyPage(() => import('@/pages/accounting/ChartOfAccountsPage'), 'ChartOfAccountsPage');
 const FiscalYearsPage = lazyPage(() => import('@/pages/accounting/FiscalYearsPage'), 'FiscalYearsPage');
 const DimensionsPage = lazyPage(() => import('@/pages/accounting/DimensionsPage'), 'DimensionsPage');
+const CompanyGroupPage = lazyPage(() => import('@/pages/accounting/CompanyGroupPage'), 'CompanyGroupPage');
+const GroupReportsPage = lazyPage(() => import('@/pages/accounting/GroupReportsPage'), 'GroupReportsPage');
 const JournalEntriesPage = lazyPage(() => import('@/pages/accounting/JournalEntriesPage'), 'JournalEntriesPage');
 const JournalEntryPage = lazyPage(() => import('@/pages/accounting/JournalEntryPage'), 'JournalEntryPage');
 const RecurringJournalsPage = lazyPage(() => import('@/pages/accounting/RecurringJournalsPage'), 'RecurringJournalsPage');
@@ -749,6 +751,8 @@ export function AppRoutes() {
           <Route path="/accounting/deferred" element={<AccountingPage subscription={subscription} tier="advanced"><DeferredPage /></AccountingPage>} />
           <Route path="/accounting/budgets" element={<AccountingPage subscription={subscription} tier="advanced"><BudgetsPage /></AccountingPage>} />
           <Route path="/accounting/reports/budget-variance" element={<AccountingPage subscription={subscription} tier="advanced"><BudgetVariancePage /></AccountingPage>} />
+          <Route path="/accounting/group" element={<AccountingPage subscription={subscription} tier="advanced"><CompanyGroupPage /></AccountingPage>} />
+          <Route path="/accounting/reports/group" element={<AccountingPage subscription={subscription} tier="advanced"><GroupReportsPage /></AccountingPage>} />
           <Route path="/accounting/gst/registers" element={<AccountingPage subscription={subscription}><GstRegistersPage /></AccountingPage>} />
           <Route path="/accounting/gst/gstr-2b" element={<AccountingPage subscription={subscription} tier="standard"><Gstr2bPage /></AccountingPage>} />
           <Route path="/accounting/gst/bills-of-entry" element={<AccountingPage subscription={subscription} tier="standard"><BillsOfEntryPage /></AccountingPage>} />
