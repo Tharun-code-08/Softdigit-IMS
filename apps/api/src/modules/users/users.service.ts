@@ -35,6 +35,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { userInviteDefaults } from '../email-notifications/email-notifications.outbound';
 import { lastUsedCompanyId, memberOf } from '../../common/auth/company-members';
+import { passwordProblem } from '../../common/auth/password-policy';
 import { TenantContext } from '../../common/tenant/tenant-context';
 
 const NO_COMPANY = '00000000-0000-0000-0000-000000000000';
@@ -527,6 +528,11 @@ export class UsersService {
       throw new ForbiddenException(
         'This person also belongs to another company, so only they can change their email or password (Forgot password on the sign-in page).',
       );
+    }
+    if (dto.password) {
+      // The DTO has checked the rule; the account's current email is only known here.
+      const problem = passwordProblem(dto.password, { email: dto.email || target.email });
+      if (problem) throw new BadRequestException(problem);
     }
   }
 

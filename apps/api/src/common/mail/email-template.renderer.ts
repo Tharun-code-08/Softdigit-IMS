@@ -1,5 +1,6 @@
 import { wrapBusinessEmailHtml } from './email-layout.template';
 import { escapeHtml } from './escape-html';
+import { isFullHtmlDocument, sanitizeEmailHtml } from './sanitize-email-html';
 
 export type TemplateContext = Record<string, string | number | null | undefined>;
 
@@ -28,14 +29,25 @@ export function renderTemplateString(
   });
 }
 
-export function finalizeEmailHtml(bodyHtml: string, title: string, companyName: string): string {
-  if (/^\s*<!doctype/i.test(bodyHtml) || /^\s*<html/i.test(bodyHtml)) {
+/**
+ * Wrap a body in the standard email layout. Bodies are sanitised first
+ * (tenant-authored HTML); a full document is reduced to its sanitised `<body>`
+ * content and re-wrapped rather than sent as-is. Only code-owned HTML may set
+ * `trusted` to skip both steps.
+ */
+export function finalizeEmailHtml(
+  bodyHtml: string,
+  title: string,
+  companyName: string,
+  options: { trusted?: boolean } = {},
+): string {
+  if (options.trusted && isFullHtmlDocument(bodyHtml)) {
     return bodyHtml;
   }
   return wrapBusinessEmailHtml({
     title,
     subtitle: companyName || undefined,
-    bodyHtml,
+    bodyHtml: options.trusted ? bodyHtml : sanitizeEmailHtml(bodyHtml),
   });
 }
 
@@ -62,7 +74,8 @@ export function mergeTemplateContent(args: {
 }) {
   const subjectSource = args.overrides?.subject?.trim() || args.subject;
   const textSource = args.overrides?.bodyText?.trim() || args.text;
-  const htmlSource = args.overrides?.bodyHtml?.trim() || args.html;
+  const htmlOverride = args.overrides?.bodyHtml?.trim();
+  const htmlSource = htmlOverride || args.html;
   const layoutTitle =
     args.layoutTitle ??
     (args.templateId ? TEMPLATE_TITLES[args.templateId] : undefined) ??
@@ -70,7 +83,10 @@ export function mergeTemplateContent(args: {
   const companyName = String(args.context.company_name ?? '');
   const renderedHtml = renderTemplateString(htmlSource, args.context, { html: true });
   const renderedText = renderTemplateString(textSource, args.context);
-  const html = finalizeEmailHtml(renderedHtml, layoutTitle, companyName);
+  // Overrides are tenant-authored (stored settings or preview input): sanitise
+  // after placeholder substitution so substituted URLs are scheme-checked too.
+  // The code-supplied default (`args.html`) is trusted.
+  const html = finalizeEmailHtml(renderedHtml, layoutTitle, companyName, { trusted: !htmlOverride });
   return {
     subject: renderTemplateString(subjectSource, args.context),
     text: renderedText || stripHtmlToText(html),

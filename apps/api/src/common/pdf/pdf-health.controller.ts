@@ -1,8 +1,12 @@
-import { Controller, Get, Logger } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Logger, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { PlatformAdminGuard } from '../../modules/platform/platform-admin.guard';
 import { PdfClusterService } from './pdf-cluster.service';
 
+/** Render-cluster metrics for the whole platform: platform administrators only (ASVS V8.2.1). */
 @ApiTags('pdf')
+@ApiBearerAuth()
+@UseGuards(PlatformAdminGuard)
 @Controller('pdf')
 export class PdfHealthController {
   private readonly logger = new Logger(PdfHealthController.name);

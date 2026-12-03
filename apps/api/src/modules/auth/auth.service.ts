@@ -1,5 +1,8 @@
 import {
+  BadRequestException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
@@ -8,7 +11,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
-import { randomUUID } from 'crypto';
+import { randomBytes } from 'crypto';
+import { passwordProblem } from '../../common/auth/password-policy';
 import { AuditAction, MembershipStatus, OnboardingStage, RoleName } from '@prisma/client';
 import { lastUsedCompanyId, markLastUsed, memberOf, roleInCompany } from '../../common/auth/company-members';
 import { mfaRecommendedFor, mfaRequiredFor, securityStageUpdateFor, storedSignInMethod, type SignInMethod } from '../../common/auth/onboarding-stage';
@@ -51,7 +55,7 @@ import {
 type RefreshPayload = { sub: string; sid: string; refreshId: string };
 /** `cid` = the session's active company: the request resolves role and shop from that membership. */
 /** `dev`: the phone app's device id, only on tokens of phone-app sessions (step-up, mobile A10). */
-type AccessPayload = { sub: string; email: string; role: string; pwd?: string; cid?: string; dev?: string };
+type AccessPayload = { sub: string; sid: string; email: string; role: string; pwd?: string; cid?: string; dev?: string };
 type SessionUserRecord = {
   id: string;
   name: string;
@@ -116,6 +120,30 @@ export class AuthService {
 
   private lockoutDurationMs() {
     return Number(this.config.get<string | number>('LOCKOUT_DURATION_MIN') ?? 15) * 60 * 1000;
+  }
+
+  /**
+   * Count one wrong password and lock the account once the threshold is reached. Uses the
+   * persisted post-increment counter inside one transaction so lockout escalation reflects
+   * true concurrent failure volume.
+   */
+  private async recordFailedPassword(userId: string): Promise<void> {
+    const threshold = this.lockoutThreshold();
+    await this.prisma.$transaction(async (tx) => {
+      const afterIncrement = await tx.user.update({
+        where: { id: userId },
+        data: { failedLoginCount: { increment: 1 } },
+        select: { failedLoginCount: true },
+      });
+      if (afterIncrement.failedLoginCount >= threshold) {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            lockedUntil: this.lockoutUntilForFailures(afterIncrement.failedLoginCount),
+          },
+        });
+      }
+    });
   }
 
   /**
@@ -278,6 +306,8 @@ export class AuthService {
 
   private async signAccessToken(args: {
     userId: string;
+    /** The session this token belongs to; JwtStrategy rejects the token once it is revoked. */
+    sessionId: string;
     email: string;
     roleName: string;
     passwordChangedAt?: Date | null;
@@ -287,6 +317,7 @@ export class AuthService {
   }) {
     const payload: AccessPayload = {
       sub: args.userId,
+      sid: args.sessionId,
       email: args.email,
       role: args.roleName,
     };
@@ -304,7 +335,8 @@ export class AuthService {
    * compare-and-swap on it during rotation.
    */
   private async issueSession(userId: string, ctx: LoginContext, activeCompanyId: string | null = null) {
-    const refreshId = randomUUID();
+    // 256 random bits (a UUID has 122): the refresh secret, stored only as a bcrypt hash.
+    const refreshId = randomBytes(32).toString('base64url');
     const refreshHash = await bcrypt.hash(refreshId, this.bcryptRounds());
     const now = new Date();
     // The new phone app (always with a device id): sliding lifetime, one session per device.
@@ -415,24 +447,7 @@ export class AuthService {
       passwordOk = false;
     }
     if (!passwordOk) {
-      // Use the persisted post-increment counter inside one transaction so
-      // lockout escalation reflects true concurrent failure volume.
-      const threshold = this.lockoutThreshold();
-      await this.prisma.$transaction(async (tx) => {
-        const afterIncrement = await tx.user.update({
-          where: { id: user.id },
-          data: { failedLoginCount: { increment: 1 } },
-          select: { failedLoginCount: true },
-        });
-        if (afterIncrement.failedLoginCount >= threshold) {
-          await tx.user.update({
-            where: { id: user.id },
-            data: {
-              lockedUntil: this.lockoutUntilForFailures(afterIncrement.failedLoginCount),
-            },
-          });
-        }
-      });
+      await this.recordFailedPassword(user.id);
       // Log failed login with user identified but invalid password
       const companyId = await this.lastUsedCompany(user.id);
       if (companyId) {
@@ -583,7 +598,7 @@ export class AuthService {
 
     // Issue the new secret BEFORE rotating, then atomic compare-and-swap on the
     // OLD hash. Replays of the old cookie observe count=0 and are rejected.
-    const newRefreshId = randomUUID();
+    const newRefreshId = randomBytes(32).toString('base64url');
     const newRefreshHash = await bcrypt.hash(newRefreshId, this.bcryptRounds());
     const now = new Date();
     // Phone app: each refresh moves the end date forward, never past the maximum age.
@@ -616,6 +631,7 @@ export class AuthService {
     const sessionUser = await this.toSessionUser(user as SessionUserRecord, activeCompanyId);
     const accessToken = await this.signAccessToken({
       userId: user.id,
+      sessionId: session.id,
       email: user.email,
       roleName: sessionUser.role,
       passwordChangedAt: user.passwordChangedAt,
@@ -648,6 +664,17 @@ export class AuthService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Ends the session behind the refresh cookie a browser sent while signing in again (ASVS V7.2.4). The cookie is
+   * verified first, so only a session this server issued can be named; one that is the new session is left alone.
+   */
+  async revokeReplacedSession(previousRefreshToken: string | undefined, newRefreshToken: string): Promise<void> {
+    const previous = await this.getSessionIdFromRefreshToken(previousRefreshToken);
+    if (!previous) return;
+    if (previous === (await this.getSessionIdFromRefreshToken(newRefreshToken))) return;
+    await this.prisma.session.updateMany({ where: { id: previous, revokedAt: null }, data: { revokedAt: new Date() } });
   }
 
   async logout(userId: string, sessionId?: string | null) {
@@ -952,10 +979,19 @@ export class AuthService {
     if (!user || !user.isActive) {
       throw new UnauthorizedException();
     }
+    // Wrong current passwords count toward the same lockout as sign-in, so a stolen access token
+    // cannot be used to guess the password here (ASVS V6.3.1).
+    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+      throw new HttpException('Too many incorrect passwords. Try again later.', HttpStatus.TOO_MANY_REQUESTS);
+    }
     const ok = await bcrypt.compare(dto.currentPassword, user.passwordHash);
     if (!ok) {
+      await this.recordFailedPassword(user.id);
       throw new UnauthorizedException('Current password is incorrect');
     }
+    // The DTO applies the rule; only here is the account's email known, so the "not your email" check runs here.
+    const problem = passwordProblem(dto.newPassword, { email: user.email });
+    if (problem) throw new BadRequestException(problem);
     await this.forceResetPassword(userId, dto.newPassword);
     return { ok: true };
   }
@@ -1057,14 +1093,6 @@ export class AuthService {
     await this.applySecurityPolicy({ ...user, role: await this.roleForPolicy(user, companyId) }, ctx.method, user);
 
     const sessionUser = await this.toSessionUser(user as SessionUserRecord, companyId);
-    const accessToken = await this.signAccessToken({
-      userId: user.id,
-      email: user.email,
-      roleName: sessionUser.role,
-      passwordChangedAt: user.passwordChangedAt,
-      companyId,
-      deviceId: ctx.client === MOBILE_APP_CLIENT ? ctx.deviceId : null,
-    });
 
     // Create session and log LOGIN in same transaction
 
@@ -1104,6 +1132,17 @@ export class AuthService {
         companyId,
       }),
     );
+
+    // Signed once the session exists: the access token carries its id.
+    const accessToken = await this.signAccessToken({
+      userId: user.id,
+      sessionId: result.sessionId,
+      email: user.email,
+      roleName: sessionUser.role,
+      passwordChangedAt: user.passwordChangedAt,
+      companyId,
+      deviceId: ctx.client === MOBILE_APP_CLIENT ? ctx.deviceId : null,
+    });
 
     return {
       accessToken,

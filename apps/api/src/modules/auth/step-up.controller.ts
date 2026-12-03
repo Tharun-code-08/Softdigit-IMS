@@ -7,6 +7,7 @@ import { readNativeClient } from '../../common/auth/app-session';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { StepUpService } from './step-up.service';
+import { AuthenticatedOnly } from '../../common/decorators/authenticated-only.decorator';
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
@@ -31,6 +32,7 @@ export class StepUpCodeDto {
  */
 @ApiTags('Auth')
 @ApiBearerAuth()
+@AuthenticatedOnly('The caller\'s own step-up keys and codes (phone app)')
 @Controller('me/step-up')
 export class StepUpController {
   constructor(private readonly stepUp: StepUpService) {}

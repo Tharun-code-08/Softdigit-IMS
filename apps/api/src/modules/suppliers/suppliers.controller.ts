@@ -4,6 +4,8 @@ import {
   Delete,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -11,11 +13,13 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/public.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
+import { ConfirmSupplierDeletionDto } from './dto/confirm-supplier-deletion.dto';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
 import { ListSuppliersDto } from './dto/list-suppliers.dto';
 import { UpdateSupplierDto } from './dto/update-supplier.dto';
@@ -30,12 +34,27 @@ import { CustomFieldsFilter } from '../../common/config/custom-field-values';
 export class SuppliersController {
   constructor(private readonly suppliers: SuppliersService) {}
 
+  // The admin email links to the web page /supplier-delete/confirm, never here. That page
+  // previews, then deletes only on an explicit click, so link scanners and prefetchers
+  // (which follow GET links) cannot delete a supplier. The token travels in the body.
   @Public()
   @SystemAccess('Supplier deletion confirmation link: finds the request by its token')
-  @Get('confirm-deletion')
-  @ApiOperation({ summary: 'Confirm supplier deletion from admin email link' })
-  confirmDeletion(@Query('token') token: string) {
-    return this.suppliers.confirmDeletion(token ?? '');
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('confirm-deletion/preview')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Show which supplier a deletion confirmation token would delete (no change)' })
+  previewDeletion(@Body() dto: ConfirmSupplierDeletionDto) {
+    return this.suppliers.previewDeletion(dto.token);
+  }
+
+  @Public()
+  @SystemAccess('Supplier deletion confirmation link: finds the request by its token')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('confirm-deletion')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Confirm supplier deletion with the token from the admin email' })
+  confirmDeletion(@Body() dto: ConfirmSupplierDeletionDto) {
+    return this.suppliers.confirmDeletion(dto.token);
   }
 
   @ApiBearerAuth()

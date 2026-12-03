@@ -34,7 +34,8 @@ export const TRUST_EVIDENCE: TrustEvidence[] = [
     when: 'Assessed 3 December 2026',
     detail:
       'All 70 Level 1 requirements of the OWASP Application Security Verification Standard reviewed against the ' +
-      'source code. Findings are being fixed; the summary is available to customers on request.',
+      'source code. The highest-risk findings were fixed the same week; the remaining items are in progress. The ' +
+      'summary is available to customers on request.',
   },
   {
     title: 'Independent penetration test (VAPT)',
@@ -70,8 +71,9 @@ export const TRUST_CONTROLS: TrustControl[] = [
   {
     title: 'Strong sign-in',
     body:
-      'Passwords are hashed with bcrypt. Two-step verification is available to everyone and required for owners, ' +
-      'administrators and accountants. Sign-in is rate limited, and stolen refresh tokens are detected and revoked.',
+      'Passwords are hashed with bcrypt, and well-known passwords are refused. Two-step verification is available ' +
+      'to everyone and required for owners, administrators and accountants. Sign-in is rate limited with account ' +
+      'lockout, signing out ends the session at once, and stolen refresh tokens are detected and revoked.',
   },
   {
     title: 'Least privilege',
@@ -95,6 +97,7 @@ export const TRUST_CONTROLS: TrustControl[] = [
     title: 'Secure development',
     body:
       'Every change goes through a pull request and must pass linting, type checks and automated tests against ' +
-      'a real database. Dependency updates arrive automatically every week (Dependabot).',
+      'a real database. Dependency updates arrive automatically every week (Dependabot), and a build fails if a ' +
+      'production dependency has a known high or critical vulnerability.',
   },
 ];

@@ -248,3 +248,87 @@ describe('AuthService.login lockout flow', () => {
     await expect(svc.getSessionIdFromRefreshToken('bad')).resolves.toBeNull();
   });
 });
+
+// ASVS V6.3.1: a wrong current password on the change-password form counts toward the same lockout as sign-in, so
+// someone holding a stolen access token cannot use this endpoint to guess the password.
+describe('AuthService.updatePassword lockout', () => {
+  beforeEach(() => {
+    (bcrypt.compare as Mock).mockReset();
+    (bcrypt.hash as Mock).mockReset();
+    (bcrypt.hash as Mock).mockResolvedValue('hashed-secret');
+  });
+  const row = (overrides: Record<string, unknown> = {}) => ({ id: 'u1', passwordHash: 'h', isActive: true, failedLoginCount: 0, lockedUntil: null, ...overrides });
+  const dto = { currentPassword: 'old', newPassword: 'a long new passphrase' } as never;
+  const audit = { log: jest.fn().mockResolvedValue(undefined) } as never;
+
+  it('counts a wrong current password and locks at the threshold', async () => {
+    const prisma = makePrisma() as any;
+    prisma.user.findUnique.mockResolvedValue(row({ failedLoginCount: 2 }));
+    const txUpdate = jest.fn().mockResolvedValue({ failedLoginCount: 3 });
+    prisma.$transaction.mockImplementationOnce(async (arg: (tx: any) => Promise<unknown>) => arg({ user: { update: txUpdate } }));
+    (bcrypt.compare as Mock).mockResolvedValue(false);
+    const svc = new AuthService(prisma, makeJwt(), makeConfig({ LOCKOUT_THRESHOLD: 3 }), avatarStub, audit);
+    await expect(svc.updatePassword('u1', dto)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(txUpdate).toHaveBeenNthCalledWith(1, expect.objectContaining({ data: { failedLoginCount: { increment: 1 } } }));
+    expect(txUpdate.mock.calls[1][0].data.lockedUntil).toBeInstanceOf(Date);
+  });
+
+  it('refuses with 429 while locked, without checking the password', async () => {
+    const prisma = makePrisma() as any;
+    prisma.user.findUnique.mockResolvedValue(row({ lockedUntil: new Date(Date.now() + 60_000) }));
+    (bcrypt.compare as Mock).mockResolvedValue(true);
+    const svc = new AuthService(prisma, makeJwt(), makeConfig(), avatarStub, audit);
+    await expect(svc.updatePassword('u1', dto)).rejects.toMatchObject({ status: 429 });
+    expect(bcrypt.compare).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a new password equal to the account email, without changing anything', async () => {
+    const prisma = makePrisma() as any;
+    prisma.user.findUnique.mockResolvedValue(row({ email: 'owner.person@example.com' }));
+    (bcrypt.compare as Mock).mockResolvedValue(true);
+    const svc = new AuthService(prisma, makeJwt(), makeConfig(), avatarStub, audit);
+    await expect(svc.updatePassword('u1', { currentPassword: 'old', newPassword: 'owner.person@example.com' } as never)).rejects.toMatchObject({ status: 400 });
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('changes the password, clears the counter and revokes every session when the current password is right', async () => {
+    const prisma = makePrisma() as any;
+    prisma.user.findUnique.mockResolvedValue(row({ failedLoginCount: 2 }));
+    Object.assign(prisma, { trustedMfaDevice: { updateMany: jest.fn() }, trustedAppDevice: { updateMany: jest.fn() }, stepUpDevice: { deleteMany: jest.fn() } });
+    (bcrypt.compare as Mock).mockResolvedValue(true);
+    const svc = new AuthService(prisma, makeJwt(), makeConfig(), avatarStub, audit);
+    await expect(svc.updatePassword('u1', dto)).resolves.toEqual({ ok: true });
+    expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ failedLoginCount: 0, lockedUntil: null }) }));
+    expect(prisma.session.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'u1', revokedAt: null } }));
+  });
+});
+
+// ASVS V7.2.4: signing in again in a browser ends the session whose refresh cookie it still held.
+describe('AuthService.revokeReplacedSession', () => {
+  const audit = { log: jest.fn().mockResolvedValue(undefined) } as never;
+  function setup(sids: Record<string, string | Error>) {
+    const prisma = makePrisma() as any;
+    const jwt = makeJwt() as any;
+    jwt.verifyAsync.mockImplementation(async (token: string) => {
+      const sid = sids[token];
+      if (sid instanceof Error || sid === undefined) throw new Error('bad token');
+      return { sub: 'u1', sid, refreshId: 'r' };
+    });
+    return { prisma, svc: new AuthService(prisma, jwt, makeConfig(), avatarStub, audit) };
+  }
+
+  it('revokes the previous session', async () => {
+    const { prisma, svc } = setup({ old: 'sess-old', fresh: 'sess-new' });
+    await svc.revokeReplacedSession('old', 'fresh');
+    expect(prisma.session.updateMany).toHaveBeenCalledWith({ where: { id: 'sess-old', revokedAt: null }, data: { revokedAt: expect.any(Date) } });
+  });
+
+  it('does nothing without a cookie, with a forged or expired one, or when it names the new session', async () => {
+    const { prisma, svc } = setup({ fresh: 'sess-new', same: 'sess-new', forged: new Error('x') });
+    await svc.revokeReplacedSession(undefined, 'fresh');
+    await svc.revokeReplacedSession('forged', 'fresh');
+    await svc.revokeReplacedSession('same', 'fresh');
+    expect(prisma.session.updateMany).not.toHaveBeenCalled();
+  });
+});

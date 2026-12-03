@@ -76,9 +76,18 @@ describe('Sessions and security', () => {
 });
 
 describe('password rule', () => {
-  it('needs 10 characters with a letter, a number and a symbol', () => {
-    expect(passwordProblem('Abcdefgh12')).toMatch(/symbol/);
+  it('needs 10 characters and no particular mix (ASVS 5.0 V6.2.5)', () => {
     expect(passwordProblem('Ab1!')).toMatch(/10 characters/);
+    expect(passwordProblem('Abcdefgh12')).toBeNull();
+    expect(passwordProblem('correct horse battery staple')).toBeNull();
     expect(passwordProblem('Ledger#2026')).toBeNull();
+  });
+
+  it('counts characters, not UTF-16 units, and caps at 72 bytes', () => {
+    expect(passwordProblem('😀😀😀😀😀')).toMatch(/10 characters/);
+    expect(passwordProblem('a'.repeat(72))).toBeNull();
+    expect(passwordProblem('a'.repeat(73))).toMatch(/72 bytes/);
+    expect(passwordProblem('क'.repeat(24))).toBeNull();
+    expect(passwordProblem('क'.repeat(30))).toMatch(/72 bytes/);
   });
 });

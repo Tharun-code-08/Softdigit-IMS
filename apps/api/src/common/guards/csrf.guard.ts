@@ -6,8 +6,10 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
+import { CSRF_COOKIE_BASE, hasAnyCookie, hostCookieNames, readFirstCookie, secureCookieNames } from '../auth/auth-cookies';
 
-const CSRF_COOKIE_NAME = 'csrf_token';
+/** The plain name; over HTTPS the cookie is `__Host-csrf_token` (see auth-cookies.ts). */
+const CSRF_COOKIE_NAME = CSRF_COOKIE_BASE;
 const CSRF_HEADER_NAME = 'x-csrf-token';
 
 /**
@@ -33,9 +35,7 @@ export class CsrfGuard implements CanActivate {
     }
 
     const headerValue = req.headers[CSRF_HEADER_NAME];
-    const cookieValue = (req.cookies?.[CSRF_COOKIE_NAME] ?? req.signedCookies?.[CSRF_COOKIE_NAME]) as
-      | string
-      | undefined;
+    const cookieValue = readFirstCookie(req, hostCookieNames(CSRF_COOKIE_BASE));
     const headerToken = Array.isArray(headerValue) ? headerValue[0] : headerValue;
 
     if (!cookieValue || !headerToken) {
@@ -68,7 +68,9 @@ function isAllowedOrigin(req: Request, config: ConfigService): boolean {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  if (allowList.length === 0) return true;
+  // No allowlist: open in development only. In production a missing WEB_ORIGIN must not switch the Origin check off
+  // (ASVS V3.5.1); the double-submit token still applies either way.
+  if (allowList.length === 0) return config.get<string>('NODE_ENV') !== 'production';
   try {
     const originUrl = new URL(origin);
     return allowList.some((entry) => {
@@ -117,10 +119,7 @@ export function isNativeBearerRequest(
   const { origin, referer, authorization } = req.headers;
   if (origin || referer) return false;
   if (typeof authorization !== 'string' || !/^Bearer\s+\S+/i.test(authorization)) return false;
-  for (const jar of [req.cookies, req.signedCookies]) {
-    if (jar && (jar[refreshCookieName] !== undefined || jar[CSRF_COOKIE_NAME] !== undefined)) return false;
-  }
-  return true;
+  return !hasAnyCookie(req, [...secureCookieNames(refreshCookieName), ...hostCookieNames(CSRF_COOKIE_BASE)]);
 }
 
 /**

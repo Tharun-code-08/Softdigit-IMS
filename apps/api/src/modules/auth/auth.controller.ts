@@ -11,7 +11,8 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
-import { CSRF_COOKIE_NAME, CsrfGuard, NativeOrCsrfGuard, SameOriginGuard } from '../../common/guards/csrf.guard';
+import { CsrfGuard, NativeOrCsrfGuard, SameOriginGuard } from '../../common/guards/csrf.guard';
+import { authCookieSecure, CSRF_COOKIE_BASE, GOOGLE_ONBOARDING_COOKIE_BASE, hostCookieName, hostCookieNames, readFirstCookie, refreshCookieBase, secureCookieName, secureCookieNames, TRUSTED_MFA_COOKIE_BASE } from '../../common/auth/auth-cookies';
 import { LoginLockoutService } from '../../common/guards/login-rate-limit.guard';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -49,12 +50,13 @@ import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
 import { MobileGoogleExchangeDto, MobileGoogleLinkDto, MobileGoogleLinkStartDto, MobileGoogleStartDto, MobileGoogleTicketDto } from './dto/google-onboarding.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
 import { holdsPermission } from '../../common/auth/permission-catalog';
+import { AuthenticatedOnly } from '../../common/decorators/authenticated-only.decorator';
 
 const REFRESH_COOKIE_PATH = '/api/v1/auth';
-const TRUSTED_MFA_COOKIE_NAME = 'remember_me';
 const COOKIE_CONSENT_NAME = 'cookie_consent';
 
 @ApiTags('auth')
+@AuthenticatedOnly('Sign-in, sessions, MFA and profile of the caller\'s own account; the sign-in routes themselves are @Public')
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -88,8 +90,13 @@ export class AuthController {
     return { ...body, deviceToken };
   }
 
-  private cookieName() {
-    return this.config.get<string>('REFRESH_COOKIE_NAME', 'session_id');
+  /** The refresh cookie as sent: the `__Secure-` name first, the plain name from before the prefix (V3.3.1). */
+  private refreshCookie(req: any): string | undefined {
+    return readFirstCookie(req, secureCookieNames(refreshCookieBase(this.config)));
+  }
+
+  private cookieSecure(): boolean {
+    return authCookieSecure(this.config, this.resolvedSameSite());
   }
 
   private isProd() {
@@ -109,7 +116,7 @@ export class AuthController {
 
   private refreshCookieOptions(maxAgeMs: number = this.sessionCookieMaxAge()) {
     const sameSite = this.resolvedSameSite();
-    const secure = sameSite === 'none' ? true : this.isProd();
+    const secure = this.cookieSecure();
     return {
       httpOnly: true,
       secure,
@@ -128,7 +135,7 @@ export class AuthController {
 
   private trustedMfaCookieOptions(maxAgeMs: number = this.trustedMfaTtlMs()) {
     const sameSite = this.resolvedSameSite();
-    const secure = sameSite === 'none' ? true : this.isProd();
+    const secure = this.cookieSecure();
     return {
       httpOnly: true,
       secure,
@@ -145,7 +152,7 @@ export class AuthController {
    */
   private csrfCookieOptions(maxAgeMs: number = this.sessionCookieMaxAge()) {
     const sameSite = this.resolvedSameSite();
-    const secure = sameSite === 'none' ? true : this.isProd();
+    const secure = this.cookieSecure();
     return {
       httpOnly: false,
       secure,
@@ -156,31 +163,50 @@ export class AuthController {
   }
 
   private writeAuthCookies(res: Response, refreshToken: string) {
-    res.cookie(this.cookieName(), refreshToken, this.refreshCookieOptions());
-    const csrfToken = randomUUID();
-    res.cookie(CSRF_COOKIE_NAME, csrfToken, this.csrfCookieOptions());
+    const secure = this.cookieSecure();
+    const refreshName = secureCookieName(refreshCookieBase(this.config), secure);
+    const csrfName = hostCookieName(CSRF_COOKIE_BASE, secure);
+    res.cookie(refreshName, refreshToken, this.refreshCookieOptions());
+    res.cookie(csrfName, randomUUID(), this.csrfCookieOptions());
+    // Drop the plain-named cookies from before the prefix, so only the prefixed ones remain.
+    this.clearNames(res, secureCookieNames(refreshCookieBase(this.config)).filter((n) => n !== refreshName), this.refreshCookieOptions(0));
+    this.clearNames(res, hostCookieNames(CSRF_COOKIE_BASE).filter((n) => n !== csrfName), this.csrfCookieOptions(0));
+  }
+
+  /**
+   * A new sign-in in a browser that still holds another session's refresh cookie ends that session, so the replaced
+   * cookie (and every access token of that session) stops working (ASVS V7.2.4). Not for refresh or workspace
+   * switching, which keep the same session.
+   */
+  private async writeSignInCookies(req: unknown, res: Response, refreshToken: string) {
+    await this.auth.revokeReplacedSession(this.refreshCookie(req), refreshToken);
+    this.writeAuthCookies(res, refreshToken);
   }
 
   private writeTrustedMfaCookie(res: Response, token: string) {
-    res.cookie(TRUSTED_MFA_COOKIE_NAME, token, this.trustedMfaCookieOptions());
+    const name = secureCookieName(TRUSTED_MFA_COOKIE_BASE, this.cookieSecure());
+    res.cookie(name, token, this.trustedMfaCookieOptions());
+    this.clearNames(res, secureCookieNames(TRUSTED_MFA_COOKIE_BASE).filter((n) => n !== name), this.trustedMfaCookieOptions(0));
+  }
+
+  /**
+   * Clears each name with the options it was set with (the path must match). A prefixed name is cleared only over
+   * HTTPS: the browser ignores a prefixed Set-Cookie without Secure anyway.
+   */
+  private clearNames(res: Response, names: string[], options: Record<string, unknown>) {
+    for (const name of names) {
+      if (name.startsWith('__') && !options.secure) continue;
+      res.clearCookie(name, { ...options, maxAge: undefined as unknown as number });
+    }
   }
 
   private clearAuthCookies(res: Response) {
-    res.clearCookie(this.cookieName(), {
-      ...this.refreshCookieOptions(0),
-      maxAge: undefined as unknown as number,
-    });
-    res.clearCookie(CSRF_COOKIE_NAME, {
-      ...this.csrfCookieOptions(0),
-      maxAge: undefined as unknown as number,
-    });
+    this.clearNames(res, secureCookieNames(refreshCookieBase(this.config)), this.refreshCookieOptions(0));
+    this.clearNames(res, hostCookieNames(CSRF_COOKIE_BASE), this.csrfCookieOptions(0));
   }
 
   private clearTrustedMfaCookie(res: Response) {
-    res.clearCookie(TRUSTED_MFA_COOKIE_NAME, {
-      ...this.trustedMfaCookieOptions(0),
-      maxAge: undefined as unknown as number,
-    });
+    this.clearNames(res, secureCookieNames(TRUSTED_MFA_COOKIE_BASE), this.trustedMfaCookieOptions(0));
   }
 
   private readCookie(req: any, name: string): string | undefined {
@@ -221,7 +247,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.invite.accept(dto, this.loginCtx(req));
-    this.writeAuthCookies(res, result.refreshCookieValue);
+    await this.writeSignInCookies(req, res, result.refreshCookieValue);
     return { accessToken: result.accessToken, user: result.user };
   }
 
@@ -237,7 +263,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.mfa.verifyLogin(dto, this.loginCtx(req));
-    this.writeAuthCookies(res, result.refreshCookieValue);
+    await this.writeSignInCookies(req, res, result.refreshCookieValue);
     if (
       this.hasFunctionalCookieConsent(req) &&
       'trustedDeviceToken' in result &&
@@ -282,7 +308,7 @@ export class AuthController {
     const result = await this.passwordReset.completeMagicLink(dto, this.loginCtx(req));
     // An account with an authenticator gets the login challenge, and no session yet.
     if ('mfaRequired' in result) return result;
-    this.writeAuthCookies(res, result.refreshCookieValue);
+    await this.writeSignInCookies(req, res, result.refreshCookieValue);
     return { accessToken: result.accessToken, user: result.user };
   }
 
@@ -300,7 +326,7 @@ export class AuthController {
     const result = await this.passwordReset.completeOtp(dto, this.loginCtx(req));
     // An account with an authenticator gets the login challenge, and no session yet.
     if ('mfaRequired' in result) return result;
-    this.writeAuthCookies(res, result.refreshCookieValue);
+    await this.writeSignInCookies(req, res, result.refreshCookieValue);
     return { accessToken: result.accessToken, user: result.user };
   }
 
@@ -326,20 +352,20 @@ export class AuthController {
       if (user.mfaEnabled) {
         const hasFunctionalConsent = this.hasFunctionalCookieConsent(req);
         const trustedDeviceToken = hasFunctionalConsent
-          ? this.readCookie(req, TRUSTED_MFA_COOKIE_NAME)
+          ? readFirstCookie(req as never, secureCookieNames(TRUSTED_MFA_COOKIE_BASE))
           : undefined;
         if (await this.mfa.verifyTrustedDevice(user.id, trustedDeviceToken, ctx)) {
           const result = await this.auth.issueSessionForUser(user.id, ctx);
-          this.writeAuthCookies(res, result.refreshCookieValue);
+          await this.writeSignInCookies(req, res, result.refreshCookieValue);
           return { accessToken: result.accessToken, user: result.user };
         }
-        if (this.readCookie(req, TRUSTED_MFA_COOKIE_NAME)) {
+        if (readFirstCookie(req as never, secureCookieNames(TRUSTED_MFA_COOKIE_BASE))) {
           this.clearTrustedMfaCookie(res);
         }
         return this.mfa.createLoginChallenge(user.id, user.email, ctx);
       }
       const result = await this.auth.issueSessionForUser(user.id, ctx);
-      this.writeAuthCookies(res, result.refreshCookieValue);
+      await this.writeSignInCookies(req, res, result.refreshCookieValue);
       return { accessToken: result.accessToken, user: result.user };
     } catch (error) {
       await this.loginLockout.recordFailedAttempt(dto.email);
@@ -630,10 +656,7 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Missing/invalid/replayed refresh token.' })
   @ApiResponse({ status: 403, description: 'CSRF token missing or invalid.' })
   async refresh(@Req() req: any, @Res({ passthrough: true }) res: Response) {
-    const token = (req.cookies?.[this.cookieName()] ??
-      req.signedCookies?.[this.cookieName()]) as
-      | string
-      | undefined;
+    const token = this.refreshCookie(req);
     // The browser reports how long its user has been idle, for the idle timeout (B1.2).
     const result = await this.auth.refreshFromToken(token, { ...this.loginCtx(req), idleMs: parseIdleMs(req.body?.idleMs) });
     this.writeAuthCookies(res, result.refreshCookieValue);
@@ -650,9 +673,7 @@ export class AuthController {
     @Req() req: any,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const refreshToken = req.cookies?.[this.cookieName()] as string | undefined;
-    const signedRefreshToken = req.signedCookies?.[this.cookieName()];
-    const sessionId = await this.auth.getSessionIdFromRefreshToken(refreshToken ?? signedRefreshToken);
+    const sessionId = await this.auth.getSessionIdFromRefreshToken(this.refreshCookie(req));
     await this.auth.logout(user.id, sessionId);
     this.clearAuthCookies(res);
     return { ok: true };
@@ -676,7 +697,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Signed in: accept an invitation sent to your email, join that workspace and switch to it' })
   async inviteJoin(@CurrentUser() user: RequestUser, @Body() dto: InviteTokenDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
     const companyId = await this.invite.joinSignedIn(dto.token, user);
-    const token = (req.cookies?.[this.cookieName()] ?? req.signedCookies?.[this.cookieName()]) as string | undefined;
+    const token = this.refreshCookie(req);
     const result = await this.auth.switchWorkspace(token, user, companyId, this.loginCtx(req));
     this.writeAuthCookies(res, result.refreshCookieValue);
     return { accessToken: result.accessToken, user: result.user };
@@ -688,7 +709,7 @@ export class AuthController {
   @Post('workspaces/switch')
   @ApiOperation({ summary: 'Switch this session to another workspace the person belongs to; rotates the session cookie and returns a new access token' })
   async switchWorkspace(@CurrentUser() user: RequestUser, @Body() dto: SwitchWorkspaceDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
-    const token = (req.cookies?.[this.cookieName()] ?? req.signedCookies?.[this.cookieName()]) as string | undefined;
+    const token = this.refreshCookie(req);
     const result = await this.auth.switchWorkspace(token, user, dto.companyId, this.loginCtx(req));
     this.writeAuthCookies(res, result.refreshCookieValue);
     return { accessToken: result.accessToken, user: result.user };
@@ -763,7 +784,8 @@ export class AuthController {
   @ApiOperation({ summary: 'Connect Google to the signed-in account (redirects through Google, then back to Settings)' })
   async googleLinkStart(@CurrentUser() user: RequestUser, @Res({ passthrough: true }) res: Response) {
     const result = await this.googleOnboarding.startLink(user.id);
-    res.cookie('google_onboarding', result.session, { httpOnly: true, secure: this.isProd(), sameSite: 'lax', path: '/api/v1/auth/onboarding', maxAge: 10 * 60_000 });
+    const secure = this.cookieSecure();
+    res.cookie(secureCookieName(GOOGLE_ONBOARDING_COOKIE_BASE, secure), result.session, { httpOnly: true, secure, sameSite: 'lax', path: '/api/v1/auth/onboarding', maxAge: 10 * 60_000 });
     res.setHeader('Cache-Control', 'no-store');
     return { authorizationUrl: result.authorizationUrl };
   }
@@ -835,6 +857,8 @@ export class AuthController {
 
   @ApiBearerAuth()
   @RequireStepUp()
+  // Guessing the current password through this route is limited like sign-in (ASVS V6.3.1).
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
   @Patch('password')
   @ApiOperation({ summary: 'Change current user password (revokes any active refresh tokens)' })
   async updatePassword(@CurrentUser() user: RequestUser, @Body() dto: UpdatePasswordDto) {
@@ -845,7 +869,7 @@ export class AuthController {
   @Get('sessions')
   @ApiOperation({ summary: 'List active refresh sessions for the current user; `current` marks this browser' })
   async listSessions(@CurrentUser() user: RequestUser, @Req() req: any) {
-    const token = (req.cookies?.[this.cookieName()] ?? req.signedCookies?.[this.cookieName()]) as string | undefined;
+    const token = this.refreshCookie(req);
     const currentId = await this.auth.getSessionIdFromRefreshToken(token);
     const sessions = await this.auth.listSessions(user.id);
     return { sessions: sessions.map((s) => ({ ...s, current: s.id === currentId })) };

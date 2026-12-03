@@ -8,34 +8,45 @@ Security page (`/security`, content in `apps/web/src/lib/trust-content.ts`); upd
 | TLS grade (Qualys SSL Labs) | **B** on all hosts: Cloudflare still accepts TLS 1.0/1.1 | `evidence/<date>/external-scan.md`, `ssllabs-*.json` | `scripts/security/external-scan.sh` |
 | Security headers (Mozilla Observatory) | **B+** marketing site, **D+** app | same | same |
 | OWASP ZAP scans (local build) | Web baseline 0 fail / 7 warn; API active scan 0 fail / 5 warn (two real findings fixed) | `evidence/<date>/zap-summary.md`, `zap-*.{html,md,json}` | `scripts/security/zap-scan.sh` against staging |
-| OWASP ASVS 5.0 L1 self-assessment | 32 met, 22 partial, 7 not met, 6 N/A, 3 unverified | `asvs-l1-self-assessment.md` (**internal**) | re-assess after fixes |
+| OWASP ASVS 5.0 L1 self-assessment | After fixes: 44 met, 17 partial, **0 not met**, 6 N/A, 3 unverified (first pass: 32 / 22 / 7) | `asvs-l1-self-assessment.md` (**internal**) | re-assess after each fix batch |
 | Backup restore drill | **PASS** (schema copy; and 637 MB scaled copy restored in 9 s) | `evidence/<date>/restore-drill-*.md` | `scripts/security/restore-drill.sh` on the production host, monthly |
 | OpenSSF Scorecard | Workflow added; results kept as an artifact while the repo is private | `.github/workflows/scorecard.yml` | weekly + on push |
 | OpenSSF Best Practices badge | Answers prepared; **blocked until the repo is public** | `openssf-best-practices.md` | once |
 | Privacy policy (DPDP Act 2023 / Rules 2025) | Updated, effective 17 Dec 2026 | `apps/web/src/pages/PrivacyPolicyPage.tsx` | on any change in processing |
 | Data Processing Agreement | **Draft**, needs legal review | `data-processing-agreement.md` | |
 | Udyam / DPIIT | Not filed; guide ready | `udyam-dpiit-registration.md` | |
+| Anti-automation (rate limits, lockout, captcha) | Documented | `anti-automation.md` | when a limit changes |
+| Dependency policy | Fix time frames in `SECURITY.md`; CI fails on high/critical production advisories | `.github/workflows/ci.yml` (Dependency audit) | every push |
 | Vulnerability disclosure | `SECURITY.md`, `/.well-known/security.txt` (expires 2027-12-01), `/security#disclosure` | | renew `Expires` yearly |
 | Independent VAPT (CERT-In empanelled) | Planned | | yearly and after major changes |
 
-## Fix before the VAPT (in this order)
+## Fix before the VAPT
 
-1. **Cloudflare:** SSL/TLS > Edge Certificates > Minimum TLS Version = 1.2 (SSL Labs B to A). Align the HSTS setting
-   there with the repo (two years, `includeSubDomains`).
-2. **Password policy** (ASVS V6.2.4/V6.2.5): drop the letter+number+symbol rule, check new passwords against a
-   common-password list.
-3. **Access tokens survive logout** for up to 15 minutes (V7.4.1): add a session id to the JWT and check it.
-4. **Routes default to open** for any signed-in user when they declare no permission (V8.1.1), and `shop:read` lets
-   the lowest roles read supplier payments.
-5. **Email template HTML is not sanitised** (V1.3.1).
-6. **`GET /suppliers/confirm-deletion` deletes** (V3.5.3): make it a POST.
-7. **Cookies:** `__Host-`/`__Secure-` prefixes, `Secure` regardless of `NODE_ENV` (V3.3.1).
-8. **Production runs from a git checkout** with `.git` on the server (V13.4.1): ship a build artefact.
-9. **A real CSP** with `script-src` for the SPA (needs testing with Google sign-in, Turnstile, Razorpay, GA).
-10. **Dependency policy:** write down fix time frames (e.g. critical 7 days, high 30 days) and add `npm audit
-    --audit-level=high` to CI (V15.1.1).
+Done on 3 December 2026 (details and tests in `asvs-l1-self-assessment.md`, "Fixes made"):
 
-Details and file references for each are in `asvs-l1-self-assessment.md`.
+- Password policy: no letter/number/symbol rule, 10,000 common passwords refused, not the account email, at most 72
+  bytes (V6.2.4, V6.2.5, V6.2.8).
+- Access tokens carry their session id and stop working at logout or revocation; signing in again ends the session
+  of an old cookie; JWT algorithm pinned (V7.4.1, V7.2.4, V9.1.2).
+- Every route of every controller declares who may call it (test-enforced); `pdf/health` is platform-admin only
+  (V8.1.1, V8.2.1, partly).
+- Tenant email template HTML sanitised on save and render (V1.3.1).
+- Supplier deletion by POST after a preview page, no longer a GET link (V3.5.3).
+- `__Host-`/`__Secure-` cookie names; `Secure` whenever served over HTTPS (V3.3.1).
+- Change-password counts toward the lockout; CSRF Origin check fails closed in production; API CSP
+  `default-src 'none'`; nginx refuses dotfiles; dependency policy and `npm audit` gate; anti-automation doc.
+
+Still to do, in this order:
+
+1. **Cloudflare (you):** SSL/TLS > Edge Certificates > Minimum TLS Version = 1.2 (SSL Labs B to A). Align the HSTS
+   setting there with the repo (two years, `includeSubDomains`).
+2. **Decide who may read supplier bills and payments** (V8.2.1). Today `shop:read` covers them, and EMPLOYEE, SALES
+   and VIEWER hold it. Narrowing it changes what those roles see, so it needs a product decision first.
+3. **Ship a build artefact instead of a git checkout** for the API (V13.4.1): `.git` is still on the server and
+   readable by the API process. The web and admin roots are already build copies.
+4. **A real CSP** with `script-src` for the SPA (needs browser testing with Google sign-in, Turnstile, Razorpay, GA).
+5. **Staging check of the cookie change:** after deploying, sign in on staging over HTTPS and confirm the browser
+   holds `__Host-csrf_token` and `__Secure-session_id`, and that a session from before the deploy keeps working.
 
 ## Notes from the restore drill
 

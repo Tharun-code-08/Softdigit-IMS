@@ -24,9 +24,11 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { BackupService } from './backup.service';
 import { BackupScheduleDto } from './dto/backup-schedule.dto';
+import { AuthenticatedOnly } from '../../common/decorators/authenticated-only.decorator';
 
 @ApiTags('backups')
 @ApiBearerAuth()
+@AuthenticatedOnly('BackupService.assertBackupAccess requires security:manage, a company and the backups plan feature, and refuses support sessions; Google Drive connect requires OWNER or ADMIN. Not a route permission on purpose: that would also open backups to API keys')
 @Controller('backups')
 export class BackupController {
   constructor(private readonly backup: BackupService) {}

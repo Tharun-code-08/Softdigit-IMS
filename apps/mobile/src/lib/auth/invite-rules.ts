@@ -34,17 +34,38 @@ export function inviteView(invitedEmail: string, accountExists: boolean, signedI
   return accountExists ? 'sign-in' : 'create';
 }
 
-/** The website's password rule (api common/auth/password-policy.ts), checked before sending; the server checks it again. */
+/**
+ * The website's password rule (api common/auth/password-policy.ts), checked before sending; the
+ * server checks it again, including the common-password list (not shipped to the phone) and shows
+ * its own message. No composition rules (ASVS 5.0 V6.2.5); at least 10 characters (code points);
+ * at most 72 UTF-8 bytes, because bcrypt ignores the rest.
+ */
 export const PASSWORD_MIN_LENGTH = 10;
-export const PASSWORD_MAX_LENGTH = 72;
-export const PASSWORD_HELP = `At least ${PASSWORD_MIN_LENGTH} characters, with a letter, a number and a symbol.`;
+export const PASSWORD_MAX_BYTES = 72;
+export const PASSWORD_HELP = `At least ${PASSWORD_MIN_LENGTH} characters. Long passphrases are best; common passwords are not allowed.`;
+
+/** UTF-8 length without TextEncoder (not on every JS engine the app runs on). Lone surrogates count 3, as when encoded. */
+export function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/** Length and size only; null when the phone has nothing against it. */
+export function passwordRuleProblem(password: string): string | null {
+  if ([...password].length < PASSWORD_MIN_LENGTH) return `Password must be at least ${PASSWORD_MIN_LENGTH} characters long.`;
+  if (utf8ByteLength(password) > PASSWORD_MAX_BYTES) {
+    return `Password is too long: use at most ${PASSWORD_MAX_BYTES} bytes; non-English characters count as 2-4 bytes each.`;
+  }
+  return null;
+}
 
 export function newPasswordProblem(password: string, confirm: string): string | null {
-  if (password.length < PASSWORD_MIN_LENGTH) return `Password must be at least ${PASSWORD_MIN_LENGTH} characters long.`;
-  if (password.length > PASSWORD_MAX_LENGTH) return `Password must be at most ${PASSWORD_MAX_LENGTH} characters long.`;
-  if (!/[A-Za-z]/.test(password) || !/\d/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
-    return 'Password must include at least one letter, one number, and one symbol.';
-  }
+  const problem = passwordRuleProblem(password);
+  if (problem) return problem;
   if (password !== confirm) return 'The two passwords are not the same.';
   return null;
 }

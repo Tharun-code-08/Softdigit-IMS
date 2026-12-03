@@ -22,8 +22,10 @@ import {
   UnregisterDeviceDto,
   UpdatePushTokenDto,
 } from './dto';
+import { AuthenticatedOnly } from '../../common/decorators/authenticated-only.decorator';
 
 @ApiTags('Device Registration')
+@AuthenticatedOnly('The caller\'s own phone-app devices: every route passes user.id and refuses another person\'s device')
 @Controller('devices')
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()

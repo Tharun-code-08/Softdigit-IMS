@@ -13,7 +13,7 @@ Generated with `scripts/security/zap-scan.sh` (image `ghcr.io/zaproxy/zaproxy:st
 
 | Warning | Verdict |
 |---|---|
-| Missing anti-clickjacking, `X-Content-Type-Options`, CSP (web, 10020/10021/10038) | Artefact of `vite preview`, which sends no headers. Production sends `X-Frame-Options`, `nosniff` and a CSP (see `headers-*.txt`). The CSP has no `script-src` yet: tracked as gap 9 in `docs/trust/README.md` |
+| Missing anti-clickjacking, `X-Content-Type-Options`, CSP (web, 10020/10021/10038) | Artefact of `vite preview`, which sends no headers. Production sends `X-Frame-Options`, `nosniff` and a CSP (see `headers-*.txt`). The CSP has no `script-src` yet: tracked in `docs/trust/README.md` ("A real CSP") |
 | Application error disclosure / server error (500) on `auth/refresh`, `auth/login` | The local web origin was not on the CORS allowlist, and **a rejected CORS origin answered 500 with a stack trace in the logs**. Fixed: it now answers 403 (`apps/api/src/main.ts`) |
 | Server error (500) on supplier portal, Google onboarding, password reset, postal codes | Features this local stack leaves unconfigured (`SUPPLIER_PORTAL_SECRET`, Google OAuth, SMTP, the external postal-code service). Production configures them; confirm on staging that each answers 4xx for bad input |
 | `X-Powered-By: Express` on some error responses (10037) | Requests rejected by the body parser before helmet ran. Fixed: `app.disable('x-powered-by')` |

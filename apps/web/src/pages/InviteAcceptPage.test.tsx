@@ -4,12 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { InviteAcceptPage } from './InviteAcceptPage';
-import { portalGet } from '@/lib/portal-api';
+import { toast } from 'sonner';
+import { portalGet, portalPost } from '@/lib/portal-api';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 
 const { googleProps } = vi.hoisted(() => ({ googleProps: vi.fn() }));
 vi.mock('@/lib/portal-api', () => ({ portalGet: vi.fn(), portalPost: vi.fn() }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/session', () => ({ initializeSessionFromAuthResponse: vi.fn() }));
 vi.mock('@/components/TurnstileField', () => ({ TurnstileField: () => null }));
 vi.mock('@/api/client', () => ({ api: { post: vi.fn() }, applyAccessToken: vi.fn() }));
@@ -39,6 +41,19 @@ describe('Accept an invitation', () => {
     await user.click(await screen.findByRole('button', { name: 'Set a password instead' }));
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Accept and continue' })).toBeInTheDocument();
+  });
+
+  it("shows the server's reason when it refuses a common password", async () => {
+    const message = 'Password is too common and easy to guess. Choose a longer passphrase that is not a well-known password.';
+    vi.mocked(portalPost).mockRejectedValue({ response: { status: 400, data: { error: { code: 'BAD_REQUEST', message } } } });
+    const user = setup();
+    await user.click(await screen.findByRole('button', { name: 'Set a password instead' }));
+    expect(screen.getByText(/common passwords are not allowed/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Password'), 'qwertyuiop');
+    await user.type(screen.getByLabelText('Confirm password'), 'qwertyuiop');
+    await user.click(screen.getByRole('button', { name: 'Accept and continue' }));
+    expect(portalPost).toHaveBeenCalledWith('/auth/invite/accept', expect.objectContaining({ password: 'qwertyuiop' }));
+    expect(toast.error).toHaveBeenCalledWith(message);
   });
 
   it('signed in as the invited email: one button joins the workspace', async () => {

@@ -156,7 +156,10 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
         }
         return {
           secret,
+          // One algorithm, both ways: verification never accepts a token's own choice (ASVS V9.1.2).
+          verifyOptions: { algorithms: ['HS256'] },
           signOptions: {
+            algorithm: 'HS256',
             expiresIn: config.get<string>('JWT_ACCESS_EXPIRES', '15m') as
               | `${number}m`
               | `${number}d`

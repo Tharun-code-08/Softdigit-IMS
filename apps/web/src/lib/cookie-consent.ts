@@ -8,6 +8,12 @@ export const COOKIE_CONSENT_COOKIE_NAME = 'cookie_consent';
 export const ORG_COOKIE_NAME = 'org_id';
 export const SESSION_COOKIE_NAME = 'session_id';
 export const CSRF_COOKIE_NAME = 'csrf_token';
+/**
+ * Over HTTPS the API sets the CSRF cookie as `__Host-csrf_token` (and the session cookies as `__Secure-...`), names
+ * browsers only accept from a secure, host-only response. Read the prefixed name first; the plain name is for local
+ * HTTP development and for sessions started before the change.
+ */
+export const CSRF_COOKIE_NAMES = [`__Host-${CSRF_COOKIE_NAME}`, CSRF_COOKIE_NAME] as const;
 export const REMEMBER_ME_COOKIE_NAME = 'remember_me';
 
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;

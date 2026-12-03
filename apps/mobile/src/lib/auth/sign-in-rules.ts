@@ -1,6 +1,7 @@
 /**
  * Sign-in rules with no React Native imports (mobile roadmap P3a), so they run in plain Node tests.
  */
+import { passwordRuleProblem } from './invite-rules';
 
 export function validateSignIn(email: string, password: string): string | null {
   if (!email.trim()) return 'Enter your email.';
@@ -37,14 +38,11 @@ export function signInErrorMessage(error: unknown): string {
   return 'Something went wrong on our side. Try again in a moment.';
 }
 
-/** Same rule as the API: at least 10 characters with a letter, a number and a symbol. */
+/** Same rule as the API (length and size; the server also refuses common passwords). */
 export function newPasswordProblem(password: string, confirm: string): string | null {
   if (!password || !confirm) return 'Enter and confirm your new password.';
   if (password !== confirm) return 'The two passwords do not match.';
-  if (password.length < 10 || !/^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).+$/.test(password)) {
-    return 'Use at least 10 characters, including a letter, a number and a symbol.';
-  }
-  return null;
+  return passwordRuleProblem(password);
 }
 
 /** Key-value store the clean-up runs against (SecureStore in the app, a map in tests). */

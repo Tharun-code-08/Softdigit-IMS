@@ -16,11 +16,13 @@ function service(prisma: Record<string, unknown>) {
 }
 
 describe('password rule', () => {
+  // ASVS 5.0 V6.2.5: no composition rules; details in common/auth/password-policy.spec.ts.
   it.each([
     ['short', 'Ab1!', false],
-    ['no symbol', 'Abcdefgh12', false],
-    ['no number', 'Abcdefgh!!', false],
+    ['letters only is fine', 'Ledgerofshop', true],
+    ['no symbol is fine', 'Abcdefgh12', true],
     ['too long', 'A1!' + 'x'.repeat(70), false],
+    ['common', 'qwertyuiop', false],
     ['good', 'Ledger#2026', true],
   ])('%s', (_label, pw, ok) => {
     expect(passwordProblem(pw) === null).toBe(ok);
@@ -31,6 +33,21 @@ describe('password rule', () => {
     expect(validateSync(plainToInstance(InviteAcceptDto, { token: 't', password: weak })).map((e) => e.property)).toContain('password');
     expect(validateSync(plainToInstance(InviteAcceptDto, { token: 't', password: 'Ledger#2026' }))).toHaveLength(0);
     expect(validateSync(plainToInstance(CreateUserDto, { name: 'Ann', email: 'a@x.in', roleId: 'role', password: weak })).map((e) => e.property)).toContain('password');
+  });
+
+  it('reports one clear message per problem', () => {
+    const errors = (password: string) =>
+      validateSync(plainToInstance(InviteAcceptDto, { token: 't', password })).flatMap((e) => Object.values(e.constraints ?? {}));
+    expect(errors('basketball')).toEqual([expect.stringMatching(/too common/)]);
+    expect(errors('short')).toEqual([expect.stringMatching(/at least 10 characters/)]);
+    expect(errors('correct horse battery staple')).toEqual([]);
+  });
+
+  it('refuses the email address as the password when the DTO carries it', () => {
+    const dto = { name: 'Ann', email: 'ann.sharma@example.in', roleId: 'role', password: 'ann.sharma@example.in' };
+    expect(validateSync(plainToInstance(CreateUserDto, dto)).map((e) => e.property)).toContain('password');
+    expect(validateSync(plainToInstance(CreateUserDto, { ...dto, password: 'Ann.Sharma' })).map((e) => e.property)).toContain('password');
+    expect(validateSync(plainToInstance(CreateUserDto, { ...dto, password: 'Ledger#2026' }))).toHaveLength(0);
   });
 });
 

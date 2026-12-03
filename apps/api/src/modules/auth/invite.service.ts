@@ -10,6 +10,7 @@ import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
 import { MembershipStatus, OnboardingStage, Prisma } from '@prisma/client';
 import { markLastUsed } from '../../common/auth/company-members';
+import { passwordProblem } from '../../common/auth/password-policy';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { verifyTurnstile } from '../../common/security/turnstile';
 import { tagFlowError } from './google-flow-errors';
@@ -97,6 +98,9 @@ export class InviteService {
     if (existing) {
       throw new ConflictException('You already have an account. Sign in, then join this workspace.');
     }
+    // The DTO has checked the rule; the invited email is only known here.
+    const problem = passwordProblem(dto.password, { email: invite.email });
+    if (problem) throw new BadRequestException(problem);
 
     if (options.captcha !== false) await this.verifyTurnstile(dto.turnstileToken);
 

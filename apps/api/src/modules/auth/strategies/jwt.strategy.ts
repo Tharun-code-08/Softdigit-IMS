@@ -8,7 +8,7 @@ import { resolveRequestUser } from '../../../common/auth/membership-resolver';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { accessibleShopIds } from '../../../common/utils/shop-scope';
 
-type JwtPayload = { sub: string; pwd?: string; cid?: string | null; dev?: string };
+type JwtPayload = { sub: string; sid?: string; pwd?: string; cid?: string | null; dev?: string };
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
@@ -20,6 +20,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: config.getOrThrow<string>('JWT_SECRET'),
+      // Pinned, so a token can never pick its own algorithm (ASVS V9.1.2).
+      algorithms: ['HS256'],
       passReqToCallback: true,
     });
   }
@@ -35,10 +37,28 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   }
 
   private async load(payload: JwtPayload): Promise<RequestUser> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
-      include: { role: true },
-    });
+    // An access token belongs to the session that issued it (`sid`) and dies with it: signing out,
+    // "sign out other devices", refresh-token reuse and idle expiry revoke the session, and the
+    // access token stops working at once instead of living out its 15 minutes (ASVS V7.4.1).
+    // A token without one is not an access token (other JWTs signed with JWT_SECRET, such as
+    // supplier-deletion links, carry no session).
+    const sid = typeof payload.sid === 'string' && payload.sid ? payload.sid : null;
+    if (!sid) throw new UnauthorizedException();
+    const [user, session] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        include: { role: true },
+      }),
+      this.prisma.session.findUnique({
+        where: { id: sid },
+        select: { userId: true, revokedAt: true, expiresAt: true },
+      }),
+    ]);
+    // Same rule as refresh: a session without an end date (older rows) has not expired.
+    const expired = session?.expiresAt != null && session.expiresAt.getTime() < Date.now();
+    if (!session || session.userId !== payload.sub || session.revokedAt || expired) {
+      throw new UnauthorizedException();
+    }
     if (!user || !user.isActive || user.onboardingRequired) {
       throw new UnauthorizedException();
     }

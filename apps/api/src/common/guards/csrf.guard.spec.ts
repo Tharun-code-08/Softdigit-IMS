@@ -98,3 +98,28 @@ describe('NativeOrCsrfGuard', () => {
     expect(isNativeBearerRequest({ headers: bearer, cookies: { other: '1' } } as never, 'rt')).toBe(true);
   });
 });
+
+describe('CsrfGuard with prefixed cookies and a missing allowlist', () => {
+  const config = (values: Record<string, string>) => ({ get: (key: string, def?: string) => values[key] ?? def }) as unknown as ConfigService;
+  const request = (cookies: Record<string, string>, origin = 'https://app.example.com') =>
+    fakeContext({ headers: { origin, [CSRF_HEADER_NAME]: 'tok-123' }, cookies });
+
+  it('accepts the __Host- cookie, and the plain one only when the prefixed one is absent', () => {
+    const guard = new CsrfGuard(config({ WEB_ORIGIN: 'https://app.example.com' }));
+    expect(guard.canActivate(request({ '__Host-csrf_token': 'tok-123' }))).toBe(true);
+    expect(guard.canActivate(request({ csrf_token: 'tok-123' }))).toBe(true);
+    // A plain-named cookie planted by a sibling host does not override the real one.
+    expect(() => guard.canActivate(request({ '__Host-csrf_token': 'real', csrf_token: 'tok-123' }))).toThrow(ForbiddenException);
+  });
+
+  it('refuses every browser origin in production when WEB_ORIGIN is not set, but not in development', () => {
+    expect(() => new CsrfGuard(config({ NODE_ENV: 'production' })).canActivate(request({ '__Host-csrf_token': 'tok-123' }, 'https://evil.example'))).toThrow(ForbiddenException);
+    expect(new CsrfGuard(config({ NODE_ENV: 'development' })).canActivate(request({ csrf_token: 'tok-123' }, 'http://localhost:5173'))).toBe(true);
+  });
+
+  it('a request with a prefixed session cookie is never treated as a native bearer request', () => {
+    expect(isNativeBearerRequest({ headers: { authorization: 'Bearer x' }, cookies: { '__Secure-session_id': 'r' } } as never, 'session_id')).toBe(false);
+    expect(isNativeBearerRequest({ headers: { authorization: 'Bearer x' }, cookies: { '__Host-csrf_token': 'c' } } as never, 'session_id')).toBe(false);
+    expect(isNativeBearerRequest({ headers: { authorization: 'Bearer x' }, cookies: {} } as never, 'session_id')).toBe(true);
+  });
+});

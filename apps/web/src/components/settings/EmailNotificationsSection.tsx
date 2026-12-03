@@ -462,6 +462,8 @@ export function EmailNotificationsSection() {
                   <Textarea
                     id="template-body"
                     rows={7}
+                    maxLength={100_000}
+                    aria-describedby="template-body-hint"
                     value={draft.templates[selectedDefinition.id]?.bodyHtml ?? ''}
                     onChange={(event) =>
                       updateTemplate(selectedDefinition.id, {
@@ -470,6 +472,10 @@ export function EmailNotificationsSection() {
                       })
                     }
                   />
+                  <p id="template-body-hint" className="text-xs text-muted-foreground">
+                    Basic formatting, tables, links and https images are kept. Scripts, forms, embedded content and
+                    unsafe links are removed when the template is saved or sent.
+                  </p>
                 </div>
 
                 <div className="space-y-2">

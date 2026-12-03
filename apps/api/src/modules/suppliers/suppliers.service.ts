@@ -341,7 +341,7 @@ export class SuppliersService {
     );
   }
 
-  private verifyDeletionToken(token: string): { supplierId: string } {
+  private verifyDeletionToken(token: string): { supplierId: string; requestedByName: string | null } {
     if (!token?.trim()) {
       throw new BadRequestException('Confirmation token is required');
     }
@@ -349,11 +349,15 @@ export class SuppliersService {
       const payload = this.jwt.verify(token) as {
         typ?: string;
         sub?: string;
+        requestedByName?: unknown;
       };
       if (payload.typ !== SUPPLIER_DELETE_TOKEN_TYP || !payload.sub) {
         throw new BadRequestException('Invalid confirmation token');
       }
-      return { supplierId: payload.sub };
+      return {
+        supplierId: payload.sub,
+        requestedByName: typeof payload.requestedByName === 'string' ? payload.requestedByName : null,
+      };
     } catch {
       throw new BadRequestException('Confirmation link is invalid or expired');
     }
@@ -387,7 +391,28 @@ export class SuppliersService {
       pending: true,
       adminEmail,
       impact,
-      message: `Confirmation email sent to ${adminEmail}. The supplier is not deleted until the link is opened.`,
+      message: `Confirmation email sent to ${adminEmail}. The supplier is not deleted until the admin opens the link and confirms.`,
+    };
+  }
+
+  /**
+   * What a confirmation token would delete, for the confirmation page to show before the
+   * admin clicks. Read-only: it never changes the supplier.
+   */
+  async previewDeletion(token: string) {
+    const { supplierId, requestedByName } = this.verifyDeletionToken(token);
+    const supplier = await this.prisma.supplier.findUnique({
+      where: { id: supplierId },
+      select: { supplierName: true, supplierCode: true, deletedAt: true },
+    });
+    if (!supplier) {
+      throw new NotFoundException('Supplier not found');
+    }
+    return {
+      supplierName: supplier.supplierName,
+      supplierCode: supplier.supplierCode,
+      requestedByName,
+      alreadyDeleted: Boolean(supplier.deletedAt),
     };
   }
 

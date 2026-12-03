@@ -127,7 +127,9 @@ import {
 
 
 
-const READ_PERMISSION_BY_KIND: Partial<Record<DocumentPdfKind, string>> = {
+// Every kind must name its read permission: a full Record, so a new kind without one does not compile (and is
+// never readable by default).
+const READ_PERMISSION_BY_KIND: Record<DocumentPdfKind, string> = {
 
   'purchase-order': 'purchase_order:read',
 
@@ -295,7 +297,7 @@ export class DocumentPdfService {
 
     const required = READ_PERMISSION_BY_KIND[kind];
 
-    if (!required) return;
+    if (!required) throw new ForbiddenException('Missing permission');
 
     const role = user.role;
 

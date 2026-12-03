@@ -33,7 +33,7 @@ describe('AuthController login MFA flow', () => {
     const auth = {
       validateCredentials: jest.fn().mockResolvedValue({ id: 'user-1', email: 'owner@example.com', mfaEnabled: true }),
       issueSessionForUser: jest.fn(), refreshFromToken: jest.fn(), me: jest.fn(), logout: jest.fn(),
-      getSessionIdFromRefreshToken: jest.fn(), listSessions: jest.fn(), revokeSession: jest.fn(),
+      getSessionIdFromRefreshToken: jest.fn(), revokeReplacedSession: jest.fn(), listSessions: jest.fn(), revokeSession: jest.fn(),
       revokeAllForUser: jest.fn(), updateProfile: jest.fn(), updatePassword: jest.fn(),
     };
     const invite = { preview: jest.fn(), accept: jest.fn() };
@@ -58,7 +58,7 @@ describe('AuthController login MFA flow', () => {
     const auth = {
       validateCredentials: jest.fn().mockResolvedValue({ id: 'user-1', email: 'owner@example.com', mfaEnabled: true }),
       issueSessionForUser: jest.fn().mockResolvedValue({ accessToken: 'access-token', refreshCookieValue: 'refresh-token', user: { id: 'user-1' } }),
-      refreshFromToken: jest.fn(), me: jest.fn(), logout: jest.fn(), getSessionIdFromRefreshToken: jest.fn(), listSessions: jest.fn(), revokeSession: jest.fn(), revokeAllForUser: jest.fn(), updateProfile: jest.fn(), updatePassword: jest.fn(),
+      refreshFromToken: jest.fn(), me: jest.fn(), logout: jest.fn(), getSessionIdFromRefreshToken: jest.fn(), revokeReplacedSession: jest.fn(), listSessions: jest.fn(), revokeSession: jest.fn(), revokeAllForUser: jest.fn(), updateProfile: jest.fn(), updatePassword: jest.fn(),
     };
     const invite = { preview: jest.fn(), accept: jest.fn() };
     const mfa = { verifyTrustedDevice: jest.fn().mockResolvedValue(true), createLoginChallenge: jest.fn(), verifyLogin: jest.fn() };
@@ -77,7 +77,7 @@ describe('AuthController login MFA flow', () => {
   it('ignores and clears remember_me when functional consent is not granted', async () => {
     const auth = {
       validateCredentials: jest.fn().mockResolvedValue({ id: 'user-1', email: 'owner@example.com', mfaEnabled: true }),
-      issueSessionForUser: jest.fn(), refreshFromToken: jest.fn(), me: jest.fn(), logout: jest.fn(), getSessionIdFromRefreshToken: jest.fn(), listSessions: jest.fn(), revokeSession: jest.fn(), revokeAllForUser: jest.fn(), updateProfile: jest.fn(), updatePassword: jest.fn(),
+      issueSessionForUser: jest.fn(), refreshFromToken: jest.fn(), me: jest.fn(), logout: jest.fn(), getSessionIdFromRefreshToken: jest.fn(), revokeReplacedSession: jest.fn(), listSessions: jest.fn(), revokeSession: jest.fn(), revokeAllForUser: jest.fn(), updateProfile: jest.fn(), updatePassword: jest.fn(),
     };
     const invite = { preview: jest.fn(), accept: jest.fn() };
     const mfa = { verifyTrustedDevice: jest.fn().mockResolvedValue(false), createLoginChallenge: jest.fn().mockResolvedValue({ mfaRequired: true, challengeToken: 'challenge-token' }), verifyLogin: jest.fn() };
@@ -96,7 +96,7 @@ describe('AuthController native-client MFA verify', () => {
   it('returns the refresh token in the body, sets no cookies and never remembers the device', async () => {
     const auth = {
       validateCredentials: jest.fn(), issueSessionForUser: jest.fn(), refreshFromToken: jest.fn(), me: jest.fn(), logout: jest.fn(),
-      getSessionIdFromRefreshToken: jest.fn(), listSessions: jest.fn(), revokeSession: jest.fn(),
+      getSessionIdFromRefreshToken: jest.fn(), revokeReplacedSession: jest.fn(), listSessions: jest.fn(), revokeSession: jest.fn(),
       revokeAllForUser: jest.fn(), updateProfile: jest.fn(), updatePassword: jest.fn(),
     };
     const invite = { preview: jest.fn(), accept: jest.fn() };

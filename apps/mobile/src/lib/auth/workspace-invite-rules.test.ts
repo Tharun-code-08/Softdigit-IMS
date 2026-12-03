@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseRemembered, roleLabel, workspaceAfterSignIn, type ChoiceWorkspace } from './workspace-rules';
-import { inviteView, newPasswordProblem, parsePendingInvite, PENDING_INVITE_MS, validInviteToken } from './invite-rules';
+import { inviteView, newPasswordProblem, parsePendingInvite, PASSWORD_HELP, PENDING_INVITE_MS, utf8ByteLength, validInviteToken } from './invite-rules';
 
 const ws = (id: string, active = false): ChoiceWorkspace => ({ companyId: id, companyName: `Co ${id}`, role: 'SALES', active });
 const TOKEN = 'T'.repeat(43);
@@ -59,8 +59,20 @@ describe('Invitations in the phone app (mobile P8)', () => {
 
   it('checks the password the way the server does', () => {
     expect(newPasswordProblem('Short1!', 'Short1!')).toContain('at least 10');
-    expect(newPasswordProblem('nonumbers!!', 'nonumbers!!')).toContain('one number');
+    // No composition rules (ASVS 5.0 V6.2.5).
+    expect(newPasswordProblem('nonumbers!!', 'nonumbers!!')).toBeNull();
+    expect(newPasswordProblem('correct horse battery staple', 'correct horse battery staple')).toBeNull();
+    expect(PASSWORD_HELP).not.toMatch(/symbol|number/);
     expect(newPasswordProblem('Good-pass-2026', 'Good-pass-2025')).toBe('The two passwords are not the same.');
     expect(newPasswordProblem('Good-pass-2026', 'Good-pass-2026')).toBeNull();
+  });
+
+  it('counts characters, not UTF-16 units, and caps the size at 72 bytes like bcrypt', () => {
+    expect(newPasswordProblem('😀😀😀😀😀', '😀😀😀😀😀')).toContain('at least 10');
+    expect(utf8ByteLength('aé क😀')).toBe(1 + 2 + 1 + 3 + 4);
+    expect(newPasswordProblem('a'.repeat(72), 'a'.repeat(72))).toBeNull();
+    expect(newPasswordProblem('a'.repeat(73), 'a'.repeat(73))).toContain('72 bytes');
+    expect(newPasswordProblem('क'.repeat(24), 'क'.repeat(24))).toBeNull();
+    expect(newPasswordProblem('क'.repeat(30), 'क'.repeat(30))).toContain('72 bytes');
   });
 });

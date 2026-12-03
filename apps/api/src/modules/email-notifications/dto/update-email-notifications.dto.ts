@@ -9,9 +9,11 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+import { EMAIL_HTML_MAX_LENGTH } from '../../../common/mail/sanitize-email-html';
 import { EMAIL_TEMPLATE_IDS, type EmailTemplateId } from '../email-notifications.constants';
 
 export class EmailTemplateConfigDto {
@@ -28,6 +30,9 @@ export class EmailTemplateConfigDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(EMAIL_HTML_MAX_LENGTH, {
+    message: `bodyHtml must be at most ${EMAIL_HTML_MAX_LENGTH.toLocaleString('en-US')} characters`,
+  })
   bodyHtml?: string;
 
   @IsOptional()
@@ -39,6 +44,19 @@ export class EmailTemplateConfigDto {
   @IsArray()
   @IsString({ each: true })
   bcc?: string[];
+}
+
+/**
+ * One optional, validated entry per known template id. Declared in a loop so
+ * nested validation (e.g. the bodyHtml length cap) covers every template and
+ * new ids are picked up automatically; unknown ids are rejected by the
+ * global whitelist.
+ */
+export class EmailTemplatesDto {}
+for (const id of EMAIL_TEMPLATE_IDS) {
+  IsOptional()(EmailTemplatesDto.prototype, id);
+  ValidateNested()(EmailTemplatesDto.prototype, id);
+  Type(() => EmailTemplateConfigDto)(EmailTemplatesDto.prototype, id);
 }
 
 export class EmailInternalAlertConfigDto {
@@ -93,6 +111,8 @@ export class UpdateEmailNotificationsDto {
 
   @IsOptional()
   @IsObject()
+  @ValidateNested()
+  @Type(() => EmailTemplatesDto)
   templates?: Partial<Record<EmailTemplateId, EmailTemplateConfigDto>>;
 
   @IsOptional()

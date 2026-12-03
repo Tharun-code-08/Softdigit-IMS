@@ -2,6 +2,10 @@ import { ConfigService } from '@nestjs/config';
 import { OnboardingStage } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
+
+// The access token is signed after the session row exists (it carries the session id); the refresh token is the call
+// with a refreshId.
+const accessClaims = (sign: jest.Mock) => sign.mock.calls.map((c) => c[0]).find((p) => !('refreshId' in p));
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { membershipOfLoadedUser } from './testing/membership-mock';
 
@@ -104,11 +108,12 @@ describe('owner/admin MFA requirement at sign-in', () => {
       // Each person is an ACTIVE member of their shop's company, with the same role.
       companyMembership: { findUnique: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u ? { status: 'ACTIVE', defaultShopId: u.shopId, role: u.role } : null; }), findFirst: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u?.shop?.companyId ? { companyId: u.shop.companyId } : null; }) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
+      session: { findUnique: jest.fn().mockResolvedValue({ userId: 'u1', revokedAt: null, expiresAt: null }) },
     };
     const strategy = new JwtStrategy(prisma as never, config);
-    expect((await strategy.validate({ headers: {} }, { sub: 'u1' })).onboardingStage).toBe(OnboardingStage.SECURITY);
+    expect((await strategy.validate({ headers: {} }, { sub: 'u1', sid: 's1' })).onboardingStage).toBe(OnboardingStage.SECURITY);
     prisma.user.findUnique.mockResolvedValue({ ...row, onboardingStage: OnboardingStage.DONE, mfaEnabled: true });
-    expect((await strategy.validate({ headers: {} }, { sub: 'u1' })).onboardingStage).toBe(OnboardingStage.DONE);
+    expect((await strategy.validate({ headers: {} }, { sub: 'u1', sid: 's1' })).onboardingStage).toBe(OnboardingStage.DONE);
   });
 });
 
@@ -206,7 +211,7 @@ describe('active company on sign-in (multi-workspace 4a)', () => {
     await service.issueSessionForUser('u1');
     expect(prisma.session.create).toHaveBeenCalledWith({ data: expect.objectContaining({ activeCompanyId: 'c1' }) });
     const jwt = (service as unknown as { jwt: { signAsync: jest.Mock } }).jwt;
-    expect(jwt.signAsync.mock.calls[0][0]).toEqual(expect.objectContaining({ sub: 'u1', cid: 'c1' }));
+    expect(accessClaims(jwt.signAsync)).toEqual(expect.objectContaining({ sub: 'u1', cid: 'c1', sid: 's1' }));
   });
 
   it('a person with no workspace yet gets no cid', async () => {
@@ -214,6 +219,6 @@ describe('active company on sign-in (multi-workspace 4a)', () => {
     await service.issueSessionForUser('u1', { method: 'google' });
     expect(prisma.session.create).toHaveBeenCalledWith({ data: expect.objectContaining({ activeCompanyId: null }) });
     const jwt = (service as unknown as { jwt: { signAsync: jest.Mock } }).jwt;
-    expect(jwt.signAsync.mock.calls[0][0]).not.toHaveProperty('cid');
+    expect(accessClaims(jwt.signAsync)).not.toHaveProperty('cid');
   });
 });

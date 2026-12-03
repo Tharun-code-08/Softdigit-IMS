@@ -88,6 +88,8 @@ function corsOptions(): CorsOptions {
   };
 }
 
+const API_CONTENT_SECURITY_POLICY = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
 const BULK_IMPORT_PATHS = ['/api/v1/products/bulk-inventory', '/api/v1/products/bulk-upsert'];
 
 /** Upload folders served publicly under /uploads (written by the avatar, product, return and branding services). */
@@ -148,6 +150,24 @@ async function bootstrap() {
     });
   }
 
+  // Helmet hardens common HTTP response headers (HSTS, X-Frame-Options, nosniff, ...). Registered before the upload
+  // files below so they get the same headers (ASVS V3.4).
+  app.use(
+    helmet({
+      // Set below, so the API docs page can be left out.
+      contentSecurityPolicy: false,
+      crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
+  // The API answers JSON, files and images, never pages a browser should run: nothing may load, run or frame
+  // (ASVS V3.4.3). Pages that do render set their own policy, which replaces this one (the Google sign-in return
+  // page, google-app-return.page.ts). The Swagger UI needs inline script, so it keeps none.
+  app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!req.path.startsWith('/api/docs')) res.setHeader('Content-Security-Policy', API_CONTENT_SECURITY_POLICY);
+    next();
+  });
+
   // Serve uploaded avatars under `/uploads/*` so the SPA can <img src> them.
   // Path matches AvatarStorageService.store() output. Kept outside `api/v1`
   // because these are user-generated static assets, not API endpoints.
@@ -174,23 +194,12 @@ async function bootstrap() {
     prefix: '/uploads/',
     index: false,
     dotfiles: 'deny',
-    // Registered before helmet, so set nosniff here: uploads are validated as
-    // PNG/JPEG/WebP and must never be sniffed into an executable type.
+    // Helmet already sets nosniff; kept here so the guarantee does not depend on middleware order: uploads are
+    // validated as PNG/JPEG/WebP and must never be sniffed into an executable type.
     setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
   });
 
   app.setGlobalPrefix('api/v1');
-
-  // Helmet hardens common HTTP response headers (HSTS, X-Frame-Options, etc.).
-  // CSP is left disabled by default because this API is not the document host
-  // (the SPA is served separately and configures its own CSP).
-  app.use(
-    helmet({
-      contentSecurityPolicy: false,
-      crossOriginEmbedderPolicy: false,
-      crossOriginResourcePolicy: { policy: 'cross-origin' },
-    }),
-  );
 
   const cookieSecret = process.env.COOKIE_SECRET?.trim();
   app.use(cookieParser(cookieSecret && cookieSecret.length > 0 ? cookieSecret : undefined));

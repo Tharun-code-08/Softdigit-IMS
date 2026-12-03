@@ -19,10 +19,12 @@ import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
 import { RenameDeviceDto } from '../dto/link.dto';
 import { LinkService } from './link.service';
+import { AuthenticatedOnly } from '../../../common/decorators/authenticated-only.decorator';
 
 @ApiTags('Agent Platform')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
+@AuthenticatedOnly('The caller\'s own WhatsApp links: LinkService scopes every read and change to the signed-in user')
 @Controller('agent-platform/whatsapp/link')
 export class LinkController {
   constructor(private readonly links: LinkService) {}

@@ -10,10 +10,12 @@ import type { RequestContextRequest } from '../../common/types/request-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { PhoneStartDto, PhoneVerifyDto } from './dto/phone-code.dto';
 import { PhoneNumberService } from './phone-number.service';
+import { AuthenticatedOnly } from '../../common/decorators/authenticated-only.decorator';
 
 /** The signed-in person's own mobile number (mobile roadmap A3). */
 @ApiTags('Auth')
 @ApiBearerAuth()
+@AuthenticatedOnly('The caller\'s own mobile number')
 @Controller('me/phone')
 export class PhoneNumberController {
   constructor(private readonly phones: PhoneNumberService) {}

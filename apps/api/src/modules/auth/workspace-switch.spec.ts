@@ -3,6 +3,10 @@ import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
 
+// The access token is signed after the session row exists (it carries the session id); the refresh token is the call
+// with a refreshId.
+const accessClaims = (sign: jest.Mock) => sign.mock.calls.map((c) => c[0]).find((p) => !('refreshId' in p));
+
 jest.mock('bcrypt');
 
 const config = new ConfigService({
@@ -82,7 +86,7 @@ describe('Sign-in opens a workspace the person still belongs to', () => {
   it('opens the most recently used company, listing every workspace, and marks it used', async () => {
     const { service, prisma, jwt } = setup({ user: person(shopA), memberships: [member('A', 'ACTIVE', 0, 50), member('B', 'ACTIVE', 10, 20)] });
     const result = await service.issueSessionForUser('u1');
-    expect(jwt.signAsync.mock.calls[0][0]).toEqual(expect.objectContaining({ cid: 'A', role: 'ADMIN' }));
+    expect(accessClaims(jwt.signAsync)).toEqual(expect.objectContaining({ cid: 'A', role: 'ADMIN' }));
     expect(result.user).toMatchObject({ companyId: 'A', role: 'ADMIN', workspaces: [{ companyId: 'A', active: true }, { companyId: 'B', active: false }] });
     markedUsed(prisma, 'A');
   });
@@ -90,7 +94,7 @@ describe('Sign-in opens a workspace the person still belongs to', () => {
   it('the one used last wins over the one joined first', async () => {
     const { service, jwt } = setup({ user: person(shopA), memberships: [member('A', 'ACTIVE', 0, 20), member('B', 'ACTIVE', 10, 50)] });
     const result = await service.issueSessionForUser('u1');
-    expect(jwt.signAsync.mock.calls[0][0]).toEqual(expect.objectContaining({ cid: 'B', role: 'SALES' }));
+    expect(accessClaims(jwt.signAsync)).toEqual(expect.objectContaining({ cid: 'B', role: 'SALES' }));
     expect(result.user).toMatchObject({ companyId: 'B', role: 'SALES', shopId: shopB.id });
   });
 
@@ -103,7 +107,7 @@ describe('Sign-in opens a workspace the person still belongs to', () => {
   it('removed from the last-used company: opens the next one; the account row is never written', async () => {
     const { service, prisma, jwt } = setup({ user: person(shopA), memberships: [member('A', 'REMOVED', 0, 99), member('B', 'ACTIVE', 10)] });
     const result = await service.issueSessionForUser('u1');
-    expect(jwt.signAsync.mock.calls[0][0]).toEqual(expect.objectContaining({ cid: 'B' }));
+    expect(accessClaims(jwt.signAsync)).toEqual(expect.objectContaining({ cid: 'B' }));
     expect(result.user).toMatchObject({ companyId: 'B', role: 'SALES', shopId: shopB.id, workspaces: [{ companyId: 'B', active: true }] });
     expect(prisma.user.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ shopId: expect.anything() }) }));
   });

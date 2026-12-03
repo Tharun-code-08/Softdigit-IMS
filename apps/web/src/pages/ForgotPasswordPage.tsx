@@ -10,6 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { passwordProblem } from '@/lib/password-policy';
 import { portalPost } from '@/lib/portal-api';
 import { dashboardHomePath } from '@/lib/roles';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
@@ -65,6 +66,11 @@ export function ForgotPasswordPage() {
     if (isSubmittingOtp) return;
     if (newPassword !== confirmPassword) {
       setError('Passwords do not match.');
+      return;
+    }
+    const problem = passwordProblem(newPassword);
+    if (problem) {
+      setError(problem);
       return;
     }
     if (siteKey && !turnstileToken) {

@@ -9,9 +9,11 @@ import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
 import { isDocumentPdfKind } from '../../common/pdf/document-pdf.types';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { DOCUMENT_KIND_TO_ENTITY } from '../document-email/document-email.constants';
+import { AuthenticatedOnly } from '../../common/decorators/authenticated-only.decorator';
 
 @ApiTags('documents')
 @ApiBearerAuth()
+@AuthenticatedOnly('DocumentPdfService.assertDocumentAccess checks the permission for each document kind and the caller\'s shop access before rendering or listing')
 @Controller('documents')
 export class DocumentsController {
   private readonly logger = new Logger(DocumentsController.name);

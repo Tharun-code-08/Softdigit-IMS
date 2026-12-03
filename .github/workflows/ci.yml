@@ -29,6 +29,21 @@ jobs:
         run: |
           find scripts -name '*.sh' -print0 | xargs -0 shellcheck --severity=warning
 
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: No known high or critical vulnerabilities in production dependencies
+        # Reads package-lock.json only (no install). Dev-only tooling is left out: it never ships. The time allowed
+        # to fix what this finds is in SECURITY.md ("Dependency vulnerabilities"). Moderate and low findings are
+        # reported here but do not fail the build.
+        run: npm audit --omit=dev --audit-level=high
+
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20

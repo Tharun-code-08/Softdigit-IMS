@@ -14,7 +14,7 @@ export class CompletePasswordResetOtpDto {
   @Matches(/^\d{6}$/, { message: 'Reset code must be 6 digits.' })
   otp!: string;
 
-  @IsPolicyPassword('New password')
+  @IsPolicyPassword('New password', { emailField: 'email' })
   newPassword!: string;
 
   @ApiPropertyOptional()

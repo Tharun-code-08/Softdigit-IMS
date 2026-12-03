@@ -9,6 +9,7 @@ import { PasswordResetMethod } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes, randomInt } from 'crypto';
 import { request } from 'undici';
+import { passwordProblem } from '../../common/auth/password-policy';
 import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -122,6 +123,9 @@ export class PasswordResetService {
     if (!user || !user.isActive) {
       throw new BadRequestException('Reset request is invalid or expired.');
     }
+    // The DTO has checked the rule; this adds the account's email, which only the request knows.
+    const problem = passwordProblem(newPassword, { email: user.email });
+    if (problem) throw new BadRequestException(problem);
 
     const passwordHash = await bcrypt.hash(newPassword, this.bcryptRounds());
     const passwordChangedAt = new Date();

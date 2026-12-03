@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma, MembershipStatus, RoleName } from '@prisma/client';
 import { mergeTemplateContent, type TemplateContext } from '../../common/mail/email-template.renderer';
 import { MailService } from '../../common/mail/mail.service';
+import { sanitizeEmailHtml } from '../../common/mail/sanitize-email-html';
 import { DEFAULT_PLATFORM_FROM } from '../../common/mail/platform-sender';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -180,9 +181,21 @@ export class EmailNotificationsService {
     };
   }
 
+  /** normalizeConfig plus HTML sanitising, so stored template bodies are clean. */
+  private normalizeConfigForStorage(dto: UpdateEmailNotificationsDto): EmailNotificationsConfig {
+    const value = this.normalizeConfig(dto);
+    for (const id of EMAIL_TEMPLATE_IDS) {
+      const template = value.templates[id];
+      if (typeof template?.bodyHtml === 'string') {
+        value.templates[id] = { ...template, bodyHtml: sanitizeEmailHtml(template.bodyHtml) };
+      }
+    }
+    return value;
+  }
+
   async saveCompanyDefaults(user: RequestUser, dto: UpdateEmailNotificationsDto) {
     const key = this.companyConfigKey(this.requireCompany(user));
-    const value = this.normalizeConfig(dto);
+    const value = this.normalizeConfigForStorage(dto);
     await this.prisma.systemSetting.upsert({
       where: { key },
       update: { value: value as unknown as Prisma.InputJsonValue, updatedById: user.id },
@@ -198,7 +211,7 @@ export class EmailNotificationsService {
 
   async saveShopOverrides(user: RequestUser, shopId: string, dto: UpdateEmailNotificationsDto) {
     await this.assertShopInCompany(shopId, this.requireCompany(user));
-    const value = this.normalizeConfig(dto);
+    const value = this.normalizeConfigForStorage(dto);
     await this.prisma.systemSetting.upsert({
       where: { key: this.configKey(shopId) },
       update: { value: value as unknown as Prisma.InputJsonValue, updatedById: user.id },

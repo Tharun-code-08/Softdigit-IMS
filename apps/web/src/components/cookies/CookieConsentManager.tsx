@@ -31,13 +31,13 @@ function CookiePreferencesDialog() {
         category: 'Essential',
         enabled: true,
         description: 'Required for secure sign-in, CSRF protection, and saving your consent choice.',
-        cookies: ['session_id', 'csrf_token', 'cookie_consent'],
+        cookies: ['__Secure-session_id', '__Host-csrf_token', 'cookie_consent'],
       },
       {
         category: 'Functional',
         enabled: functionalEnabled,
         description: 'Used for convenience features like remembering a trusted browser and workspace.',
-        cookies: ['remember_me', 'org_id'],
+        cookies: ['__Secure-remember_me', 'org_id'],
       },
       {
         category: 'Analytics',

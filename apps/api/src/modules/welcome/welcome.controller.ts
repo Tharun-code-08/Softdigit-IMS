@@ -11,6 +11,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { VerifyPaymentDto } from '../billing/dto/billing.dto';
 import { TrialGoogleDto, TrialStartDto, TrialVerifiedPhoneDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
 import { WelcomeService } from './welcome.service';
+import { AuthenticatedOnly } from '../../common/decorators/authenticated-only.decorator';
 
 const WELCOME_STAGES = [OnboardingStage.PROFILE, OnboardingStage.PLAN];
 
@@ -20,6 +21,7 @@ const WELCOME_STAGES = [OnboardingStage.PROFILE, OnboardingStage.PLAN];
  */
 @ApiTags('welcome')
 @ApiBearerAuth()
+@AuthenticatedOnly('The caller\'s own first-run profile, trial and checkout; OnboardingAccessGuard opens these only at the PROFILE and PLAN stages')
 @Controller('welcome')
 export class WelcomeController {
   constructor(private readonly welcome: WelcomeService, private readonly config: ConfigService) {}

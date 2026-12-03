@@ -29,8 +29,8 @@ export function CookiePreferencesTab() {
               <Badge variant="success">Always on</Badge>
             </div>
             <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
-              <code className="rounded bg-card px-1.5 py-0.5 text-foreground">session_id</code>
-              <code className="rounded bg-card px-1.5 py-0.5 text-foreground">csrf_token</code>
+              <code className="rounded bg-card px-1.5 py-0.5 text-foreground">__Secure-session_id</code>
+              <code className="rounded bg-card px-1.5 py-0.5 text-foreground">__Host-csrf_token</code>
               <code className="rounded bg-card px-1.5 py-0.5 text-foreground">cookie_consent</code>
             </div>
           </div>
@@ -54,7 +54,7 @@ export function CookiePreferencesTab() {
               </Badge>
             </div>
             <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
-              <code className="rounded bg-card px-1.5 py-0.5 text-foreground">remember_me</code>
+              <code className="rounded bg-card px-1.5 py-0.5 text-foreground">__Secure-remember_me</code>
               <code className="rounded bg-card px-1.5 py-0.5 text-foreground">org_id</code>
             </div>
           </div>

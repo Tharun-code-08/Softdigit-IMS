@@ -50,7 +50,9 @@ describe('new password', () => {
     expect(newPasswordProblem('', '')).toMatch(/Enter and confirm/);
     expect(newPasswordProblem('Abcdef12!x', 'Abcdef12!y')).toMatch(/do not match/);
     expect(newPasswordProblem('short1!', 'short1!')).toMatch(/10 characters/);
-    expect(newPasswordProblem('abcdefghij1', 'abcdefghij1')).toMatch(/symbol/);
+    // No composition rules (ASVS 5.0 V6.2.5): letters and a number alone are fine.
+    expect(newPasswordProblem('abcdefghij1', 'abcdefghij1')).toBeNull();
+    expect(newPasswordProblem('é'.repeat(37), 'é'.repeat(37))).toMatch(/72 bytes/);
     expect(newPasswordProblem('Abcdef12!x', 'Abcdef12!x')).toBeNull();
   });
 });

@@ -38,7 +38,8 @@ describe('Landing page One Tap handoff', () => {
     expect(body).toEqual({ handoff: true });
     expect(onboarding.finish).not.toHaveBeenCalled();
     expect(r.cookie).toHaveBeenCalledTimes(1);
-    expect(r.cookie).toHaveBeenCalledWith('google_handoff', 'secret-session', expect.objectContaining({ httpOnly: true, secure: true, domain: 'softdigitconsulting.com', maxAge: 120_000, path: '/api/v1/auth/onboarding' }));
+    // Over HTTPS the flow cookies carry the __Secure- prefix (ASVS V3.3.1).
+    expect(r.cookie).toHaveBeenCalledWith('__Secure-google_handoff', 'secret-session', expect.objectContaining({ httpOnly: true, secure: true, domain: 'softdigitconsulting.com', maxAge: 120_000, path: '/api/v1/auth/onboarding' }));
   });
 
   it('refuses a handoff for sign-up or invitations', async () => {
@@ -54,7 +55,16 @@ describe('Landing page One Tap handoff', () => {
     const r = res();
     await expect(controller.claim({ cookies: { google_handoff: 'secret-session' }, hostname: 'app.softdigitconsulting.com' } as any, r as any)).resolves.toEqual({ ok: true });
     expect(onboarding.claimHandoff).toHaveBeenCalledWith('secret-session');
+    // Both names are cleared: the prefixed one, and the plain one from before the prefix.
+    expect(r.clearCookie).toHaveBeenCalledWith('__Secure-google_handoff', expect.objectContaining({ domain: 'softdigitconsulting.com' }));
     expect(r.clearCookie).toHaveBeenCalledWith('google_handoff', expect.objectContaining({ domain: 'softdigitconsulting.com' }));
-    expect(r.cookie).toHaveBeenCalledWith('google_onboarding', 'fresh-session', expect.not.objectContaining({ domain: expect.anything() }));
+    expect(r.cookie).toHaveBeenCalledWith('__Secure-google_onboarding', 'fresh-session', expect.not.objectContaining({ domain: expect.anything() }));
+  });
+
+  it('a prefixed handoff cookie wins over a plain-named one', async () => {
+    const onboarding = { claimHandoff: jest.fn().mockResolvedValue('fresh-session') };
+    const controller = new GoogleOnboardingController(onboarding as any, {} as any, config, {} as any);
+    await controller.claim({ cookies: { google_handoff: 'planted', '__Secure-google_handoff': 'real' }, hostname: 'app.softdigitconsulting.com' } as any, res() as any);
+    expect(onboarding.claimHandoff).toHaveBeenCalledWith('real');
   });
 });

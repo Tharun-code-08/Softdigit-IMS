@@ -12,7 +12,7 @@ export class CreateUserDto {
   @IsEmail()
   email!: string;
 
-  @IsPolicyPassword()
+  @IsPolicyPassword('Password', { emailField: 'email' })
   password!: string;
 
   @ApiProperty()

@@ -66,6 +66,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'SupplierPortalController.session': 'system',
   'SupplierPortalController.submitQuote': 'system',
   'SuppliersController.confirmDeletion': 'system',
+  'SuppliersController.previewDeletion': 'system',
   'WhatsAppWebhookController.receive': 'system',
   'WhatsAppWebhookController.verify': 'none',
 };

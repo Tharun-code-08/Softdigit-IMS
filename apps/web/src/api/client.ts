@@ -1,7 +1,7 @@
 import { AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import axios from 'axios';
 import { readBrowserCookie } from '@/lib/browser-cookies';
-import { CSRF_COOKIE_NAME } from '@/lib/cookie-consent';
+import { CSRF_COOKIE_NAMES } from '@/lib/cookie-consent';
 import { installDesktopAuth, isDesktopApp } from '@/platform/desktop';
 import { onboardingPath } from '@/lib/onboarding-route';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
@@ -73,7 +73,7 @@ api.interceptors.request.use((config) => {
   // B6.1b: the working shop the person picked, so the API's defaults follow it too.
   const workingShop = workingShopHeader(useAuthStore.getState().user);
   if (workingShop) config.headers.set('x-shop-id', workingShop);
-  const csrfToken = readBrowserCookie(CSRF_COOKIE_NAME);
+  const csrfToken = CSRF_COOKIE_NAMES.map((name) => readBrowserCookie(name)).find((value) => value) ?? null;
   if (csrfToken) {
     config.headers.set(CSRF_HEADER_NAME, csrfToken);
   }
