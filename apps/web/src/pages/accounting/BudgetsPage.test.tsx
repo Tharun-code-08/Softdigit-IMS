@@ -206,7 +206,7 @@ describe('BudgetsPage', () => {
     const editor = screen.getByTestId('budget-editor');
     const picker = within(editor).getByLabelText('Only lines with');
     // P-2 is not in use, so it is not offered for a new budget.
-    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['Any value (the whole cost center)', 'Project P-1 · Fit-out']);
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['Any value (whole cost center)', 'Project P-1 · Fit-out']);
     fireEvent.change(within(editor).getByLabelText('Budget cost center'), { target: { value: 'cc-1' } });
     fireEvent.change(picker, { target: { value: 'v-p1' } });
     fireEvent.change(within(editor).getByLabelText('Line 1 account'), { target: { value: 'a-rent' } });

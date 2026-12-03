@@ -347,7 +347,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
         </label>
         <BudgetDimensionValueSelect
           label="Only lines with"
-          emptyLabel="Any value (the whole cost center)"
+          emptyLabel="Any value (whole cost center)"
           value={dimensionValueId}
           disabled={active}
           onChange={setDimensionValueId}

@@ -32,7 +32,7 @@ export function BudgetDimensionValueSelect({
   return (
     <label className="space-y-1 text-sm">
       <span className="block text-xs font-medium text-muted-foreground">{label}</span>
-      <select aria-label={label} className={cn(selectClass, 'w-60', className)} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      <select aria-label={label} className={cn(selectClass, 'w-72 max-w-full', className)} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
         <option value="">{emptyLabel}</option>
         {groups.map((d) => (
           <optgroup key={d.id} label={d.name}>
