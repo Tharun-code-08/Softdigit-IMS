@@ -65,7 +65,13 @@ export class StorageReconciliationService {
           await this.alerts.persist({ companyId: row.companyId, fingerprint: `storage-integrity:${row.id}`, category: 'operational', metric: 'failed_integrity_checks', severity: 'CRITICAL', resource: 'storage_integrity', threshold: 1, observed: 1n, quotaLimit: 1n, periodStart: row.createdAt });
           blocked++;
         });
-      } catch { blocked++; this.logger.warn('Storage verification unavailable; allocated capacity was retained'); }
+      } catch (err) {
+        blocked++;
+        // Which object and why: a changed storage directory, a provider that can't check content, a bad key, or the
+        // provider's own error. The object key itself is left out (it can carry a tenant's file name).
+        const reason = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`Storage verification unavailable for object ${row.id} (${row.storageKind}, company ${row.companyId}); allocated capacity was retained: ${reason}`);
+      }
     }
     // Backoff avoids one uncertain object starving the rest of the bounded scan.
     if (rows.length) await this.prisma.tenantStorageObject.updateMany({ where: { id: { in: rows.map((row) => row.id) } }, data: { updatedAt: new Date() } });
