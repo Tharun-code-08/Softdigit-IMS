@@ -7,7 +7,7 @@ fixes and pull requests are all welcome. Please follow the [Code of Conduct](COD
 
 - Follow [Getting started](README.md#getting-started) to run the stack locally.
 - For anything larger than a small fix, open an issue first so we can agree on the approach.
-- Use Node.js 22.19+.
+- Use Node.js 26 LTS (CI, Docker and Netlify use it; 22.19+ still runs the app).
 - Install dependencies with `npm install` (npm workspaces; commit `package-lock.json` changes).
 - Never commit secrets, `.env` files, generated build output, database dumps, or production data.
 - Read `README.md`, [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/RUNBOOK.md`](docs/RUNBOOK.md) before making infrastructure or production-facing changes.

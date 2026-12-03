@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-818cf8?style=for-the-badge" alt="AGPL-3.0" /></a>
-  <img src="https://img.shields.io/badge/Node-22.19%2B-5fa04e?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 22.19+" />
+  <img src="https://img.shields.io/badge/Node-26%20LTS-5fa04e?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 26 LTS" />
   <img src="https://img.shields.io/badge/TypeScript-monorepo-3178c6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript monorepo" />
   <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-34d399?style=for-the-badge" alt="PRs welcome" /></a>
 </p>
@@ -178,7 +178,7 @@
 
 ### Prerequisites
 
-- **Node.js 22.19+** and npm 10+
+- **Node.js 26 LTS** (what CI, Docker and Netlify use; 22.19+ still runs the app) and npm 11+
 - **Docker**, for local PostgreSQL and Redis. Alternatively, bring your own PostgreSQL 15+ and Redis 7.
 
 ### Quick start
