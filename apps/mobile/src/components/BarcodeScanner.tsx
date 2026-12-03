@@ -11,6 +11,7 @@ import {
   TextInput,
   Vibration,
   View,
+  type TextInputInstance,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
@@ -59,7 +60,7 @@ export function BarcodeScanner({
   const [torch, setTorch] = useState(false);
   const [manualCode, setManualCode] = useState('');
   const [scanCount, setScanCount] = useState(0);
-  const manualInputRef = useRef<TextInput>(null);
+  const manualInputRef = useRef<TextInputInstance>(null);
   const lockedRef = useRef(false);
   const recentScans = useRef(new Map<string, number>());
 

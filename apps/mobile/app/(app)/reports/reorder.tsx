@@ -30,7 +30,7 @@ export default function ReorderReportScreen() {
             data={query.data ?? []}
             keyExtractor={(item) => item.productId}
             refreshControl={
-              <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
+              <RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
             }
             ListEmptyComponent={<EmptyState message="Nothing to reorder right now." icon="cube-outline" />}
             renderItem={({ item }) => (

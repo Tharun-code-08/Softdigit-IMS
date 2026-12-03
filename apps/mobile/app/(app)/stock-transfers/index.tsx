@@ -48,7 +48,7 @@ export default function StockTransfersScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={query.isRefetching && !query.isFetchingNextPage}
-                onRefresh={() => query.refetch()}
+                onRefresh={() => void query.refetch()}
               />
             }
             onEndReached={() => {

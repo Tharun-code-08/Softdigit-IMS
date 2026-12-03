@@ -178,7 +178,7 @@ export default function WarehouseDetailScreen() {
           data={body.data as Array<{ id: string }>}
           keyExtractor={(item) => item.id ?? JSON.stringify(item)}
           refreshControl={
-            <RefreshControl refreshing={body.fetching} onRefresh={body.refetch} />
+            <RefreshControl refreshing={body.fetching} onRefresh={() => void body.refetch()} />
           }
           ListHeaderComponent={header}
           ListEmptyComponent={

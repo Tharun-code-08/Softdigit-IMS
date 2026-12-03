@@ -45,7 +45,7 @@ export default function GoodsIssueDetailScreen() {
   return (
     <PermissionGate permission="goods_issue:read">
       <Screen>
-        <ScrollView refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />}>
+        <ScrollView refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />}>
           {query.isError ? (
             <ErrorState message={getApiErrorMessage(query.error, 'Could not load goods issue.')} onRetry={() => query.refetch()} />
           ) : query.isLoading || !gi ? (

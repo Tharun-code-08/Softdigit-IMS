@@ -58,7 +58,7 @@ export default function PurchaseOrdersScreen() {
             }}
             onEndReachedThreshold={0.5}
             keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />}
             ListEmptyComponent={<EmptyState message="No purchase orders found." icon="document-text-outline" />}
             renderItem={({ item }) => (
               <Link href={`/purchase-orders/${item.id}`} asChild>

@@ -89,7 +89,7 @@ export default function PurchaseOrderDetailScreen() {
   return (
     <PermissionGate permission="purchase_order:read">
       <Screen>
-        <ScrollView refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />}>
+        <ScrollView refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />}>
           {query.isLoading ? (
             <DetailSkeleton />
           ) : query.isError ? (

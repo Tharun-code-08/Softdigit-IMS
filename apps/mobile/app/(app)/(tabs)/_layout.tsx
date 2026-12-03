@@ -5,6 +5,7 @@ import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { useAppShell } from '@/hooks/use-apps';
 import { colors } from '@/theme';
+import { iconColor } from '@/lib/icon-color';
 
 /**
  * Standard bottom navigation: neutral surface, hairline top border, no
@@ -38,7 +39,7 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'home' : 'home-outline'} size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'home' : 'home-outline'} size={size} color={iconColor(color)} />,
         }}
       />
       <Tabs.Screen
@@ -46,7 +47,7 @@ export default function TabsLayout() {
         options={{
           title: 'Products',
           href: showProducts ? undefined : null,
-          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'cube' : 'cube-outline'} size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'cube' : 'cube-outline'} size={size} color={iconColor(color)} />,
         }}
       />
       <Tabs.Screen
@@ -54,7 +55,7 @@ export default function TabsLayout() {
         options={{
           title: 'Transactions',
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'swap-vertical' : 'swap-vertical-outline'} size={size} color={color} />
+            <Ionicons name={focused ? 'swap-vertical' : 'swap-vertical-outline'} size={size} color={iconColor(color)} />
           ),
         }}
       />
@@ -62,7 +63,7 @@ export default function TabsLayout() {
         name="more"
         options={{
           title: 'More',
-          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'grid' : 'grid-outline'} size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'grid' : 'grid-outline'} size={size} color={iconColor(color)} />,
         }}
       />
     </Tabs>

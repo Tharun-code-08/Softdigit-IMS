@@ -26,7 +26,7 @@ export default function CreditNoteScreen() {
         ) : query.isError || !note ? (
           <ErrorState message="Could not load this credit note." onRetry={() => query.refetch()} />
         ) : (
-          <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}>
+          <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
             <Title>{note.creditNumber}</Title>
             <StatusBadge status={note.status} />
             <Card>

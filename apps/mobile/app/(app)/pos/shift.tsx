@@ -76,7 +76,7 @@ export default function ShiftScreen() {
   return (
     <Screen>
       <KeyboardAvoider>
-        <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={shifts.isRefetching} onRefresh={() => shifts.refetch()} />}>
+        <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={shifts.isRefetching} onRefresh={() => void shifts.refetch()} />}>
           <Text style={styles.title}>{till?.name ?? 'Shop counter'}</Text>
           {shifts.isError ? (
             <Muted style={styles.problem}>{tillRefusal(shifts.error, 'Could not load the shift.')}</Muted>

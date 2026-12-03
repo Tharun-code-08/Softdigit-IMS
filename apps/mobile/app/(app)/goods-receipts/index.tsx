@@ -58,7 +58,7 @@ export default function GoodsReceiptsScreen() {
               if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
             }}
             onEndReachedThreshold={0.5}
-            refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />}
             ListEmptyComponent={<EmptyState message="No goods receipts found." icon="enter-outline" />}
             renderItem={({ item }) => (
               <Link href={`/goods-receipts/${item.id}`} asChild>

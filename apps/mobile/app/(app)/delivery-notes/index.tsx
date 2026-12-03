@@ -30,7 +30,7 @@ export default function DeliveriesScreen() {
           <FlatList
             data={query.data ?? []}
             keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
             ListEmptyComponent={<EmptyState icon="cube-outline" message={tab === 'DRAFT' ? 'Nothing to pick. Deliver from a confirmed sales order.' : 'No delivery notes.'} />}
             renderItem={({ item }) => (
               <Link href={`/delivery-notes/${item.id}` as Href} asChild>

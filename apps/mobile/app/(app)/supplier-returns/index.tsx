@@ -22,7 +22,7 @@ export default function SupplierReturnsScreen() {
           <FlatList
             data={query.data ?? []}
             keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
             ListEmptyComponent={<EmptyState icon="arrow-undo-outline" message="No supplier returns. Return goods from a posted goods receipt." />}
             renderItem={({ item }) => (
               <Link href={`/supplier-returns/${item.id}` as Href} asChild>

@@ -59,7 +59,7 @@ export default function DamagedStockDetailScreen() {
           <ErrorState message="Could not load this damage report." onRetry={() => query.refetch()} />
         ) : (
           <ScrollView
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
           >
             <Title>{report.damageNumber}</Title>
             <StatusBadge status={report.status} />

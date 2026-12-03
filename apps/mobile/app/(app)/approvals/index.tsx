@@ -54,7 +54,7 @@ export default function ApprovalsScreen() {
         data={approvals}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
-        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
         ListEmptyComponent={
           query.isLoading ? (
             <ListSkeleton />

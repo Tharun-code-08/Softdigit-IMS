@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { colors, radius, spacing } from '@/theme';
 
 type Props = {
@@ -17,7 +17,7 @@ type Props = {
  * Six boxes for a one-time code. A single invisible text field sits on top, so typing,
  * pasting, deleting and the keyboard's suggested code all behave like one normal field.
  */
-export const CodeInput = forwardRef<TextInput, Props>(function CodeInput(
+export const CodeInput = forwardRef<TextInputInstance, Props>(function CodeInput(
   { value, onChangeText, onComplete, accessibilityLabel, autoFocus, testID, autoComplete = 'one-time-code' },
   ref,
 ) {

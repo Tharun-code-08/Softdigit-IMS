@@ -55,7 +55,7 @@ export default function MaterialRequestScreen() {
         ) : query.isError || !request ? (
           <ErrorState message="Could not load this request." onRetry={() => query.refetch()} />
         ) : (
-          <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}>
+          <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
             <Title>{request.requestNumber}</Title>
             <StatusBadge status={request.status} />
             <Card>

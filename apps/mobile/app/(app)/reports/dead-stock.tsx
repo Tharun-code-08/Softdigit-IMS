@@ -32,7 +32,7 @@ export default function DeadStockReportScreen() {
             data={query.data?.items ?? []}
             keyExtractor={(item) => item.productId}
             refreshControl={
-              <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
+              <RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
             }
             ListHeaderComponent={
               summary ? (
@@ -40,7 +40,7 @@ export default function DeadStockReportScreen() {
                   <KpiTile label="Dead items" value={summary.totalDeadItems} />
                   <KpiTile label="Value stuck" value={formatCurrency(summary.totalDeadValue)} />
                 </View>
-              ) : null
+              ) : undefined
             }
             ListEmptyComponent={<EmptyState message="No dead stock 🎉" icon="checkmark-circle-outline" />}
             renderItem={({ item }) => (
