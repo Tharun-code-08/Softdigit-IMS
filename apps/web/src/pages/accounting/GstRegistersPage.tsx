@@ -722,7 +722,7 @@ function ReclaimedDocuments({ rows }: { rows: Gstr3b['itcReclaimed'] }) {
               <th className={`${head} text-left`}>Reversed in</th>
               <th className={`${head} text-left`}>Document</th>
               <th className={`${head} text-left`}>Why it was reversed</th>
-              <th className={`${head} text-right`}>Taken back now</th>
+              <th className={`${head} text-right`}>Taken back now (total tax)</th>
             </tr>
           </thead>
           <tbody>
@@ -852,7 +852,7 @@ function FilingPanel({ data, gstin, month, registrationId }: { data: Gstr3b; gst
                 <tr>
                   <th className={`${head} text-left`}>Month</th>
                   <th className={`${head} text-left`}>Filed on</th>
-                  <th className={`${head} text-right`}>Reversed, to take back</th>
+                  <th className={`${head} text-right`}>Reversed, to take back (total tax)</th>
                   <th className={`${head} text-right`}>Taken back</th>
                   <th className={`${head} text-right`}>Still to take back</th>
                 </tr>
