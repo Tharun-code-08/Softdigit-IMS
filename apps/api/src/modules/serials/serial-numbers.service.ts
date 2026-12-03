@@ -194,7 +194,8 @@ export class SerialNumbersService {
         },
       });
     }
-    return rows.filter((r) => keys.has(r.serial.toUpperCase())).map((r) => r.serial);
+    // In the order given, as each serial is stored (not the database's row order, which can change).
+    return serials.map((serial) => found.get(serial.toUpperCase())!.serial);
   }
 
   /**
@@ -277,7 +278,8 @@ export class SerialNumbersService {
         },
       });
     }
-    return rows.filter((r) => keys.has(r.serial.toUpperCase())).map((r) => r.serial);
+    // In the order given, as each serial is stored (not the database's row order, which can change).
+    return serials.map((serial) => found.get(serial.toUpperCase())!.serial);
   }
 
   /**
