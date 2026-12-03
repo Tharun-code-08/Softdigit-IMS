@@ -20,6 +20,7 @@ import { AuditService } from '../../audit/audit.service';
 import { DocumentNumberService } from '../../stock/document-number.service';
 import { BudgetControlService } from '../budgets/budget-control.service';
 import { assertBooksSetUp, assertCanApprove } from '../core/books-guards';
+import { assertJournalDimensions } from '../dimensions/dimension-rules';
 import { LedgerPostingService, type NormalisedLine, type PostLine, toLedgerHttpError } from '../ledger/ledger-posting.service';
 import type { CancelJournalEntryDto, ListJournalEntriesDto, SaveJournalEntryDto, SubmitJournalEntryDto } from './dto/journal-entry.dto';
 import { memberOf, roleInCompany } from '../../../common/auth/company-members';
@@ -107,7 +108,7 @@ export class JournalEntryService {
     generatedBy: string | null = null,
   ): Promise<JournalEntryWithItems> {
     const postingDate = dto.postingDate ? dateOnly(dto.postingDate) : await this.today(tx, companyId);
-    const lines = await this.checkLines(tx, companyId, dto.lines);
+    const lines = await this.checkLines(tx, companyId, dto.lines, dto.entryType ?? JournalEntryType.JOURNAL);
     const entryNumber = await this.nextNumber(tx, companyId, postingDate);
     const entry = await tx.journalEntry.create({
       data: {
@@ -142,7 +143,7 @@ export class JournalEntryService {
       const current = await tx.journalEntry.findFirst({ where: { id, companyId } });
       if (!current) throw new NotFoundException('Journal entry not found');
       if (current.status !== JournalEntryStatus.DRAFT) throw new ConflictException('Only a draft can be edited');
-      const lines = await this.checkLines(tx, companyId, dto.lines);
+      const lines = await this.checkLines(tx, companyId, dto.lines, dto.entryType ?? current.entryType);
       const updated = await tx.journalEntry.updateMany({
         where: { id, status: JournalEntryStatus.DRAFT, updatedAt: current.updatedAt },
         data: {
@@ -189,8 +190,9 @@ export class JournalEntryService {
     const entry = await tx.journalEntry.findFirst({ where: { id, companyId }, include: withItems });
     if (!entry) throw new NotFoundException('Journal entry not found');
     if (entry.status !== JournalEntryStatus.DRAFT) throw new ConflictException(`A ${entry.status.toLowerCase().replace('_', ' ')} entry cannot be submitted`);
-    // Accounts may have been frozen or deactivated since the draft was saved.
-    await this.ledger.validate(tx, companyId, this.postLines(entry));
+    // Accounts may have been frozen or deactivated since the draft was saved; dimension values too, or made required.
+    const checked = await this.ledger.validate(tx, companyId, this.postLines(entry));
+    await assertJournalDimensions(tx, companyId, checked, entry.entryType);
 
     const threshold = settings.journalApprovalThreshold;
     if (threshold && entry.totalDebit.gte(threshold)) {
@@ -239,8 +241,8 @@ export class JournalEntryService {
   }
 
   /** Check journal lines as a draft would be checked (balance, accounts, branch and party rules, the company's shops). */
-  validateLinesInTx(tx: Prisma.TransactionClient, companyId: string, lines: SaveJournalEntryDto['lines']): Promise<NormalisedLine[]> {
-    return this.checkLines(tx, companyId, lines);
+  validateLinesInTx(tx: Prisma.TransactionClient, companyId: string, lines: SaveJournalEntryDto['lines'], entryType?: JournalEntryType): Promise<NormalisedLine[]> {
+    return this.checkLines(tx, companyId, lines, entryType);
   }
 
   /** Cancel a posted entry: post its reversal dated today, and keep the entry as CANCELLED. */
@@ -334,8 +336,9 @@ export class JournalEntryService {
   }
 
   /** Check lines as the ledger will, and that shops, cost centers and parties belong to the company. */
-  private async checkLines(tx: Prisma.TransactionClient, companyId: string, input: SaveJournalEntryDto['lines']): Promise<NormalisedLine[]> {
+  private async checkLines(tx: Prisma.TransactionClient, companyId: string, input: SaveJournalEntryDto['lines'], entryType?: JournalEntryType): Promise<NormalisedLine[]> {
     const lines = await this.ledger.validate(tx, companyId, input as PostLine[]);
+    await assertJournalDimensions(tx, companyId, lines, entryType);
     const shopIds = [...new Set(lines.map((l) => l.shopId).filter((v): v is string => Boolean(v)))];
     if (shopIds.length && (await tx.shop.count({ where: { companyId, id: { in: shopIds } } })) !== shopIds.length) {
       throw new BadRequestException('A line names a shop outside this company');
@@ -371,6 +374,7 @@ export class JournalEntryService {
       partyType: item.partyType,
       partyId: item.partyId,
       remarks: item.remarks,
+      dimensions: (item.dimensions ?? {}) as Record<string, string>,
     }));
   }
 
@@ -386,6 +390,7 @@ export class JournalEntryService {
       debit: line.debit,
       credit: line.credit,
       remarks: line.remarks,
+      dimensions: line.dimensions,
     }));
   }
 

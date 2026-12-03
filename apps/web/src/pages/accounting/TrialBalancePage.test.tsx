@@ -5,6 +5,11 @@ import { TrialBalancePage } from './TrialBalancePage';
 import { drCr } from './GeneralLedgerPage';
 
 const tbResult = vi.fn();
+vi.mock('@/hooks/accounting/use-dimensions', async (importActual) => ({
+  ...(await importActual<typeof import('@/hooks/accounting/use-dimensions')>()),
+  useDimensions: () => ({ data: [] }),
+  useProfitAndLossByDimension: () => ({ data: undefined, isLoading: false, isError: false }),
+}));
 vi.mock('@/hooks/accounting/use-journal-entries', async (importActual) => ({
   ...(await importActual<typeof import('@/hooks/accounting/use-journal-entries')>()),
   useTrialBalance: () => tbResult(),

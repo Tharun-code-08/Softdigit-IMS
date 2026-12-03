@@ -240,6 +240,7 @@ export class RecurringJournalsService {
                 partyType: l.partyType ?? undefined,
                 partyId: l.partyId ?? undefined,
                 remarks: l.remarks ?? undefined,
+                dimensions: (l.dimensions ?? {}) as Record<string, string>,
               })),
             },
             `RECURRING:${schedule.id}`,
@@ -309,7 +310,7 @@ export class RecurringJournalsService {
     if (settings.status === AccountingBooksStatus.ACTIVE && settings.booksStartDate && startDate < settings.booksStartDate) {
       throw new BadRequestException(`The books start on ${iso(settings.booksStartDate)}; the first date cannot be earlier`);
     }
-    const lines = await this.journals.validateLinesInTx(tx, companyId, dto.lines);
+    const lines = await this.journals.validateLinesInTx(tx, companyId, dto.lines, dto.entryType);
     // Journals are made as whoever saves the schedule, who cannot approve them as well.
     if (dto.approverId) await assertCanApprove(tx, companyId, dto.approverId, user.id);
     return { lines, startDate, endDate, schedule: { frequency: dto.frequency, startDate, endDate, repeatOnLastDay: dto.repeatOnLastDay ?? false } satisfies Schedule };
@@ -368,6 +369,7 @@ export class RecurringJournalsService {
         debit: l.debit.toFixed(2),
         credit: l.credit.toFixed(2),
         remarks: l.remarks,
+        dimensions: l.dimensions,
       })),
     };
   }
@@ -385,6 +387,7 @@ function lineRows(companyId: string, lines: NormalisedLine[]) {
     debit: l.debit,
     credit: l.credit,
     remarks: l.remarks,
+    dimensions: l.dimensions,
   }));
 }
 

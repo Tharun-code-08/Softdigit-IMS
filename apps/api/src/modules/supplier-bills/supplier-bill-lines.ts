@@ -7,6 +7,7 @@ import { partyGstStateCode, shopGstStateCode, supplyTypeFor } from '../../common
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
 import { servicePeriod } from '../accounting/deferred/deferred-schedule';
 import { toBase } from '../accounting/fx/exchange-rates';
+import { tagged } from '../accounting/dimensions/dimension-rules';
 import { linesInBase } from '../accounting/posting/document-fx';
 import type { AccountKey, VoucherLine } from '../accounting/posting/document-voucher.service';
 import { taxLine } from '../accounting/posting/sales-lines';
@@ -34,6 +35,8 @@ export type BillLineInput = {
   /** A service over a period (6.4b): both dates or neither; its cost is deferred and recognized over them. */
   serviceStartDate?: string;
   serviceEndDate?: string;
+  /** Accounting dimensions (10.1b) of this line, over the bill's: { dimensionId: valueId }, checked by the service. */
+  dimensions?: Record<string, string>;
 };
 
 export type BillLineRow = {
@@ -56,6 +59,7 @@ export type BillLineRow = {
   itcEligible: boolean;
   serviceStartDate?: Date | null;
   serviceEndDate?: Date | null;
+  dimensions?: Record<string, string>;
 };
 
 export type BillTotals = { totalValue: Prisma.Decimal; taxableValue: Prisma.Decimal; totalCgst: Prisma.Decimal; totalSgst: Prisma.Decimal; totalIgst: Prisma.Decimal; totalCess: Prisma.Decimal };
@@ -300,6 +304,7 @@ export async function buildBillLines(
       itcEligible: item.itcEligible ?? true,
       serviceStartDate: service?.start ?? null,
       serviceEndDate: service?.end ?? null,
+      dimensions: item.dimensions ?? {},
     };
   });
   return { rows, totals: billTotals(rows), supplyType, supplierRegistered, pricesIncludeTax };
@@ -461,7 +466,7 @@ type TaxedLine = {
   cessAmount?: Prisma.Decimal;
 };
 
-type BillTaxItem = TaxedLine & { accountId: string | null; taxableValue: Prisma.Decimal; serviceStartDate?: Date | null };
+type BillTaxItem = TaxedLine & { accountId: string | null; taxableValue: Prisma.Decimal; serviceStartDate?: Date | null; dimensions?: unknown };
 
 /** What a line of a bill without a goods receipt costs: its value before GST, plus its tax when it cannot be claimed. */
 export function billLineCost(item: TaxedLine & { taxableValue: Prisma.Decimal }): Prisma.Decimal {
@@ -498,7 +503,7 @@ export function blockedInputTax(items: TaxedLine[]): ByComponent {
  * A bill's voucher.
  *  - From a goods receipt: Dr Stock Received But Not Billed at the receipt's value, with the difference
  *    in the supplier's prices to Purchase Price Variance.
- *  - Without one: Dr each line's account, before GST.
+ *  - Without one: Dr each line's account, before GST, with its dimensions over the bill's (10.1b).
  *  - Input tax: Dr Input CGST/SGST/IGST and Input Cess, on the accounts of the bill's tax template, else
  *    the default ones.
  *  - Blocked credit: a line whose input tax cannot be claimed carries its tax as cost, on its own account
@@ -521,6 +526,7 @@ export function billVoucherLines(bill: {
   totalCess?: Prisma.Decimal;
   reverseCharge?: boolean;
   tdsAmount?: Prisma.Decimal;
+  dimensions?: unknown;
   items: BillTaxItem[];
 }, accounts?: TaxAccounts, tdsAccountId?: string | null): VoucherLine[] {
   const shopId = bill.shopId;
@@ -540,7 +546,8 @@ export function billVoucherLines(bill: {
     const beforeTax = reverseCharge ? bill.totalValue : bill.totalValue.sub(sumOf(tax));
     return [
       { key: 'stock_received_not_billed', shopId, amount: beforeTax.sub(bill.varianceAmount) },
-      { key: 'purchase_variance', shopId, amount: bill.varianceAmount.add(sumOf(blocked)) },
+      // The bill's dimensions (10.1b) go on the variance, its only expense; the receipt's stock is not split by them.
+      { key: 'purchase_variance', shopId, amount: bill.varianceAmount.add(sumOf(blocked)), ...tagged(bill.dimensions) },
       ...inputs,
       ...owedOnReverseCharge,
       ...withheld,
@@ -553,7 +560,12 @@ export function billVoucherLines(bill: {
     ...bill.items
       .filter((i) => i.accountId)
       // A service over a period waits in Deferred Expense (6.4b), recognized month by month into its own account.
-      .map((i): VoucherLine => (i.serviceStartDate ? { key: 'deferred_expense', shopId, amount: billLineCost(i) } : { accountId: i.accountId!, shopId, amount: billLineCost(i) })),
+      // Each line carries its dimensions (10.1b), over the bill's.
+      .map((i): VoucherLine =>
+        i.serviceStartDate
+          ? { key: 'deferred_expense', shopId, amount: billLineCost(i), ...tagged(bill.dimensions, i.dimensions) }
+          : { accountId: i.accountId!, shopId, amount: billLineCost(i), ...tagged(bill.dimensions, i.dimensions) },
+      ),
     ...inputs,
     ...owedOnReverseCharge,
     ...withheld,

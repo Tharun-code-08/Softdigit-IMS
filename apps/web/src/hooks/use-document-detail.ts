@@ -27,6 +27,8 @@ export type CreditNoteDetail = CreditNote & {
   igstAmount?: string;
   cessAmount?: string;
   items?: { id: string; lineNo: number; description: string; quantity: string; unitPrice: string; gstRate?: string; lineValue?: string }[];
+  /** Accounting dimensions (slice 10.1b): { dimensionId: valueId }. */
+  dimensions?: Record<string, string> | null;
 };
 
 export type SupplierBillDetail = SupplierBill & {
@@ -37,6 +39,8 @@ export type SupplierBillDetail = SupplierBill & {
   totalIgst?: string | number;
   totalCess?: string | number;
   remarks?: string | null;
+  /** Accounting dimensions (slice 10.1b): { dimensionId: valueId }; a line's are over these. */
+  dimensions?: Record<string, string> | null;
   supplier?: { id: string; supplierCode?: string; supplierName: string; gstin?: string | null };
   purchaseOrder?: { id: string; poNumber: string } | null;
   goodsReceipt?: { id: string; grNumber: string } | null;
@@ -50,6 +54,7 @@ export type SupplierBillDetail = SupplierBill & {
     taxableValue?: string | number;
     product?: { productCode?: string; description?: string } | null;
     account?: { id: string; code: string; name: string } | null;
+    dimensions?: Record<string, string> | null;
   }[];
   payments: { id: string; paymentNumber: string; paymentDate: string; amount: string | number; method?: string | null; currency?: string | null }[];
   /** An import of goods (accounting 9.4): the bills of entry its goods cleared customs on. */

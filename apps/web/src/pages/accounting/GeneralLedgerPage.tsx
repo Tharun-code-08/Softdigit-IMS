@@ -4,7 +4,9 @@ import { DocumentLink } from '@/components/documents/DocumentLink';
 import { PageHeader } from '@/components/shared/page-header';
 import { Input } from '@/components/ui/input';
 import { useGlAccounts } from '@/hooks/accounting/use-accounting-status';
+import { NO_DIMENSION_FILTER } from '@/hooks/accounting/use-dimensions';
 import { formatAmount, useGeneralLedger } from '@/hooks/accounting/use-journal-entries';
+import { DimensionFilterFields, DimensionFilterNote } from './DimensionFilterFields';
 import { formatDate } from './format-date';
 
 const selectClass =
@@ -25,7 +27,8 @@ export function GeneralLedgerPage() {
   const [from, setFrom] = useState(() => params.get('from') ?? '');
   const [to, setTo] = useState(() => params.get('to') ?? '');
   const { data: accounts } = useGlAccounts();
-  const { data: ledger, isLoading, isError } = useGeneralLedger(accountId, from, to);
+  const [dimension, setDimension] = useState(NO_DIMENSION_FILTER);
+  const { data: ledger, isLoading, isError } = useGeneralLedger(accountId, from, to, dimension);
   const postable = useMemo(
     () => (accounts ?? []).filter((a) => !a.isGroup).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })),
     [accounts],
@@ -35,8 +38,8 @@ export function GeneralLedgerPage() {
     <div>
       <PageHeader title="General ledger" description="Every posting to one account, with a running balance" />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,22rem)_auto_auto] sm:items-end">
-        <label className="space-y-1 text-sm">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="w-full space-y-1 text-sm sm:w-[22rem]">
           <span className="text-xs font-medium text-muted-foreground">Account</span>
           <select
             aria-label="Account"
@@ -60,6 +63,7 @@ export function GeneralLedgerPage() {
           <span className="text-xs font-medium text-muted-foreground">To</span>
           <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </label>
+        <DimensionFilterFields value={dimension} onChange={setDimension} />
       </div>
 
       {!accountId ? (
@@ -75,6 +79,7 @@ export function GeneralLedgerPage() {
           <p className="mb-2 text-sm text-muted-foreground">
             {ledger.account.code} · {ledger.account.name}, {formatDate(ledger.from)} – {formatDate(ledger.to)}
           </p>
+          <DimensionFilterNote applied={ledger.dimension} />
           <div className="overflow-x-auto rounded-xl border border-border bg-card">
             <table className="w-full min-w-[44rem] text-sm">
               <thead className="border-b border-border text-left text-xs text-muted-foreground">
@@ -100,7 +105,18 @@ export function GeneralLedgerPage() {
                   <tr key={line.entryId} className="border-b border-border/60">
                     <td className="whitespace-nowrap px-3 py-1.5">{formatDate(line.postingDate)}</td>
                     <td className="px-3 py-1.5 font-mono text-xs">{line.reference ? <DocumentLink sourceType={line.sourceType} sourceId={line.sourceId}>{line.reference}</DocumentLink> : ''}</td>
-                    <td className="px-3 py-1.5 text-muted-foreground">{line.remarks || line.description || ''}</td>
+                    <td className="px-3 py-1.5 text-muted-foreground">
+                      {line.remarks || line.description || ''}
+                      {line.dimensions?.length ? (
+                        <span className="mt-0.5 flex flex-wrap gap-1">
+                          {line.dimensions.map((d) => (
+                            <span key={d.dimensionId} className="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground" title={d.name}>
+                              {d.code}
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
+                    </td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{formatAmount(line.debit, true)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{formatAmount(line.credit, true)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{drCr(line.balance)}</td>

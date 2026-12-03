@@ -208,6 +208,7 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'settings',
         links: [
           { id: 'fiscal-years', label: 'Fiscal years', hint: 'Years, periods, locks and year-end close', path: '/accounting/fiscal-years', module: 'accounting' },
+          { id: 'dimensions', label: 'Dimensions', hint: 'Project, department and other ways to slice the books', path: '/accounting/dimensions', module: 'accounting', keywords: ['project', 'department', 'cost centre', 'tracking'] },
           { id: 'payment-terms', label: 'Payment terms', hint: 'When invoices and bills fall due', path: '/accounting/payment-terms', module: 'accounting' },
           { id: 'modes-of-payment', label: 'Modes of payment', hint: 'The account each payment method uses', path: '/accounting/modes-of-payment', module: 'accounting' },
           { id: 'exchange-rates', label: 'Exchange rates', hint: 'Currency rates and revaluation', path: '/accounting/exchange-rates', module: 'accounting', keywords: ['currency', 'forex'] },

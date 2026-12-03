@@ -38,6 +38,7 @@ import { AuditService } from '../audit/audit.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { EinvoiceRequestService } from '../accounting/gsp/einvoice-request.service';
+import { storedDimensions } from '../accounting/dimensions/dimension-rules';
 import { creditNoteLines } from '../accounting/posting/sales-lines';
 import { templateAccounts } from '../accounting/tax/document-tax';
 import { supplierReturnAmounts, supplierReturnVoucherLines } from '../supplier-bills/supplier-return-lines';
@@ -485,9 +486,9 @@ export class ReturnsService {
       // The credit note reverses the tax on the sale's own tax accounts: its invoice's template (the return's
       // invoice, else its sales order's), else the default accounts the sale posted to.
       const sale = ret.invoiceId
-        ? await tx.invoiceHeader.findUnique({ where: { id: ret.invoiceId }, select: { id: true, taxTemplateId: true, invoiceNumber: true, shopId: true, currency: true, fxRateUsed: true } })
+        ? await tx.invoiceHeader.findUnique({ where: { id: ret.invoiceId }, select: { id: true, taxTemplateId: true, invoiceNumber: true, shopId: true, currency: true, fxRateUsed: true, dimensions: true } })
         : ret.salesOrderId
-          ? await tx.invoiceHeader.findFirst({ where: { salesOrderId: ret.salesOrderId, status: { not: InvoiceStatus.VOID } }, select: { id: true, taxTemplateId: true, invoiceNumber: true, shopId: true, currency: true, fxRateUsed: true } })
+          ? await tx.invoiceHeader.findFirst({ where: { salesOrderId: ret.salesOrderId, status: { not: InvoiceStatus.VOID } }, select: { id: true, taxTemplateId: true, invoiceNumber: true, shopId: true, currency: true, fxRateUsed: true, dimensions: true } })
           : null;
       if (sale) await assertBaseCurrencyInvoice(tx, sale, 'A return');
       if (sale) await assertNoLiveDeferral(tx, sale, 'A return');
@@ -504,6 +505,8 @@ export class ReturnsService {
           amount: ret.totalValue,
           ...sumReturnGst(ret.items),
           taxTemplateId: saleTemplateId,
+          // Its sale's accounting dimensions (10.1b), so the returns line sits with the sale's income.
+          dimensions: storedDimensions(sale?.dimensions),
           createdById: user.id,
         },
       });

@@ -1,6 +1,7 @@
 import { GlPartyType, Prisma } from '@prisma/client';
 import { isInterStateSupply, resolveGstSupplyType } from '../../../common/utils/gst-supply-type';
 import { roundMoney } from '../../../common/utils/money';
+import { tagged } from '../dimensions/dimension-rules';
 import type { TaxAccounts } from '../tax/document-tax';
 import type { AccountKey, VoucherLine } from './document-voucher.service';
 
@@ -70,19 +71,26 @@ export async function invoiceGst(
 
 /**
  * Invoice: Dr Debtors (customer, shop) total / Cr Output GST and Cess (on the
- * accounts of the invoice's tax template, else the default ones) / Cr Sales for the rest.
+ * accounts of the invoice's tax template, else the default ones) / Cr Sales for the rest, with the invoice's dimensions.
  * Lines for a service over a period (`deferred`, their values before GST, 6.4a) are credited
  * to Deferred Revenue instead of Sales, one line each, to be recognized month by month.
  */
-export function invoiceLines(invoice: { shopId: string; customerId: string; totalValue: Prisma.Decimal.Value }, gst: GstSplit, accounts?: TaxAccounts, deferred: Prisma.Decimal[] = []): VoucherLine[] {
+export function invoiceLines(
+  invoice: { shopId: string; customerId: string; totalValue: Prisma.Decimal.Value; dimensions?: unknown },
+  gst: GstSplit,
+  accounts?: TaxAccounts,
+  deferred: Prisma.Decimal[] = [],
+): VoucherLine[] {
   const total = roundMoney(D(invoice.totalValue));
   const tax = outputTax(invoice.shopId, gst, -1, accounts);
   const deferredTotal = deferred.reduce((sum, amount) => sum.add(amount), D(0));
+  // Its dimensions (10.1b) go on the income: Sales, and Deferred Revenue (its recognitions carry them too).
+  const dims = tagged(invoice.dimensions);
   return [
     { key: 'debtors', shopId: invoice.shopId, amount: total, partyType: GlPartyType.CUSTOMER, partyId: invoice.customerId },
     ...tax.lines,
-    { key: 'sales', shopId: invoice.shopId, amount: total.sub(tax.total).sub(deferredTotal).neg() },
-    ...deferred.map((amount): VoucherLine => ({ key: 'deferred_revenue', shopId: invoice.shopId, amount: amount.neg() })),
+    { key: 'sales', shopId: invoice.shopId, amount: total.sub(tax.total).sub(deferredTotal).neg(), ...dims },
+    ...deferred.map((amount): VoucherLine => ({ key: 'deferred_revenue', shopId: invoice.shopId, amount: amount.neg(), ...dims })),
   ];
 }
 
@@ -100,13 +108,15 @@ export function creditNoteLines(note: {
   sgstAmount: Prisma.Decimal.Value;
   igstAmount: Prisma.Decimal.Value;
   cessAmount?: Prisma.Decimal.Value;
+  dimensions?: unknown;
 }, accounts?: TaxAccounts): VoucherLine[] {
   const amount = roundMoney(D(note.amount));
   const tax = outputTax(note.shopId, { cgst: D(note.cgstAmount), sgst: D(note.sgstAmount), igst: D(note.igstAmount), cess: D(note.cessAmount) }, 1, accounts);
   // Notes without a taxable value recorded put everything but the tax to sales returns.
   const taxable = D(note.taxableValue).gt(0) ? roundMoney(D(note.taxableValue)) : amount.sub(tax.total);
   return [
-    { key: 'sales_returns', shopId: note.shopId, amount: taxable },
+    // Its dimensions (10.1b) go on Sales Returns.
+    { key: 'sales_returns', shopId: note.shopId, amount: taxable, ...tagged(note.dimensions) },
     ...tax.lines,
     { key: 'round_off', shopId: note.shopId, amount: amount.sub(taxable).sub(tax.total) },
     { key: 'debtors', shopId: note.shopId, amount: amount.neg(), partyType: GlPartyType.CUSTOMER, partyId: note.customerId },

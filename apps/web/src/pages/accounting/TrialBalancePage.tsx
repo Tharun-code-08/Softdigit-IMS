@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
 import { Input } from '@/components/ui/input';
+import { NO_DIMENSION_FILTER } from '@/hooks/accounting/use-dimensions';
 import { formatAmount, useTrialBalance } from '@/hooks/accounting/use-journal-entries';
+import { DimensionFilterFields, DimensionFilterNote } from './DimensionFilterFields';
 import { formatDate } from './format-date';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
@@ -11,7 +13,8 @@ const cell = 'px-3 py-1.5 text-right tabular-nums';
 export function TrialBalancePage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const { data: tb, isLoading, isError } = useTrialBalance(from, to);
+  const [dimension, setDimension] = useState(NO_DIMENSION_FILTER);
+  const { data: tb, isLoading, isError } = useTrialBalance(from, to, dimension);
 
   return (
     <div>
@@ -26,6 +29,7 @@ export function TrialBalancePage() {
           <span className="text-xs font-medium text-muted-foreground">To</span>
           <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </label>
+        <DimensionFilterFields value={dimension} onChange={setDimension} />
         {tb ? (
           <p className="pb-2 text-sm text-muted-foreground">
             {formatDate(tb.from)} – {formatDate(tb.to)}
@@ -44,7 +48,8 @@ export function TrialBalancePage() {
         <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Nothing has been posted in this range.</p>
       ) : (
         <>
-          {!tb.balanced ? (
+          <DimensionFilterNote applied={tb.dimension} unbalancedNote />
+          {!tb.balanced && !tb.dimension ? (
             <p role="alert" className="mb-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
               Debits and credits do not agree. The ledger needs checking.
             </p>

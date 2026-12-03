@@ -8,6 +8,7 @@ import {
   IsEnum,
   IsISO8601,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -61,6 +62,11 @@ export class JournalEntryLineDto {
   @IsString()
   @MaxLength(300)
   remarks?: string;
+
+  @ApiPropertyOptional({ example: { '9b2f…': '4c1d…' }, description: 'Accounting dimensions: { dimensionId: valueId }' })
+  @IsOptional()
+  @IsObject()
+  dimensions?: Record<string, string>;
 }
 
 export class SaveJournalEntryDto {

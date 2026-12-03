@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { type GlAccount, useGlAccounts } from '@/hooks/accounting/use-accounting-status';
+import { useDimensions } from '@/hooks/accounting/use-dimensions';
 import { formatAmount, type JournalEntryType, useJournalApprovers } from '@/hooks/accounting/use-journal-entries';
 import {
   describeRun,
@@ -277,8 +278,9 @@ function RecurringEditor({ row, accounts, onDone }: { row: RecurringJournal | nu
   const [reference, setReference] = useState(row?.reference ?? '');
   const [remarks, setRemarks] = useState(row?.remarks ?? '');
   const [lines, setLines] = useState(() => lineDraftsFrom(row?.lines));
+  const { data: dimensions } = useDimensions();
 
-  const problem = !name.trim() ? 'Give it a name.' : !startDate ? 'Choose the first date.' : endDate && endDate < startDate ? 'The end date is before the first date.' : linesProblem(lines, byId);
+  const problem = !name.trim() ? 'Give it a name.' : !startDate ? 'Choose the first date.' : endDate && endDate < startDate ? 'The end date is before the first date.' : linesProblem(lines, byId, dimensions);
 
   const onSave = () =>
     save.mutate(
