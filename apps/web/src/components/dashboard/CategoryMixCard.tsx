@@ -38,7 +38,8 @@ export function CategoryMixCard({ rows, animate }: { rows: CategoryCount[]; anim
   const { slices, total } = useMemo(() => categorySlices(rows), [rows]);
   const categoryCount = rows.filter((row) => row.count > 0).length;
 
-  return <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
+  // Side by side only when the card itself is wide; in a narrow dashboard column the list goes under the ring.
+  return <div className="@container"><div className="flex flex-col items-center gap-4 @md:flex-row">
     <div className="relative h-[150px] w-[150px] shrink-0" aria-hidden="true">
       <ResponsiveContainer width="100%" height="100%">
         <PieChart>
@@ -80,5 +81,5 @@ export function CategoryMixCard({ rows, animate }: { rows: CategoryCount[]; anim
         })}
       </ul>
     </div>
-  </div>;
+  </div></div>;
 }
