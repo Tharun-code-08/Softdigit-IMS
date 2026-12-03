@@ -267,10 +267,14 @@ describe('GstRegistersPage', () => {
     ledgerData = [];
   });
 
-  it('does not offer filing for part of a month', () => {
+  it('does not offer filing for part of a month, and shows the return month on request', () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'GSTR-3B' }));
     expect(screen.queryByTestId('gstr3b-filing')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Return month'), { target: { value: '2026-02' } });
+    fireEvent.click(within(screen.getByTestId('gstr3b-filing-hint')).getByRole('button', { name: 'Show Feb 2026' }));
+    expect(screen.getByLabelText('From')).toHaveValue('2026-02-01');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-02-28');
   });
 
   it('shows exports in table 6A with their port and shipping bill, and SEZ supplies by type (slice 9.3)', () => {

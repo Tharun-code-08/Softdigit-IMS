@@ -157,7 +157,15 @@ export function GstRegistersPage() {
       {tab === 'gstr1' ? (
         <Gstr1View filters={filters} />
       ) : tab === 'gstr3b' ? (
-        <Gstr3bView filters={filters} />
+        <Gstr3bView
+          filters={filters}
+          month={month}
+          onShowMonth={() => {
+            if (!/^\d{4}-\d{2}$/.test(month)) return;
+            setFrom(`${month}-01`);
+            setTo(lastDayOf(month));
+          }}
+        />
       ) : tab === 'hsn' ? (
         <HsnTable filters={{ ...filters, side }} />
       ) : (
@@ -874,7 +882,9 @@ function FilingPanel({ data, gstin, month, registrationId }: { data: Gstr3b; gst
   );
 }
 
-function Gstr3bView({ filters }: { filters: { from: string; to: string; registrationId: string; shopId: string } }) {
+const lastDayOf = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
+
+function Gstr3bView({ filters, month, onShowMonth }: { filters: { from: string; to: string; registrationId: string; shopId: string }; month: string; onShowMonth: () => void }) {
   const { data, isLoading, isError } = useGstr3b(filters);
   if (isLoading || isError || !data) return <Loading isError={isError} what="GSTR-3B" />;
   return (
@@ -953,7 +963,21 @@ function Gstr3bView({ filters }: { filters: { from: string; to: string; registra
           </ul>
         ) : null}
       </section>
-      {data.gstin && wholeMonth(data.period) && !filters.shopId ? <FilingPanel data={data} gstin={data.gstin} month={wholeMonth(data.period)!} registrationId={filters.registrationId} /> : null}
+      {data.gstin && wholeMonth(data.period) && !filters.shopId ? (
+        <FilingPanel data={data} gstin={data.gstin} month={wholeMonth(data.period)!} registrationId={filters.registrationId} />
+      ) : data.gstin && !filters.shopId ? (
+        <section data-testid="gstr3b-filing-hint">
+          <h3 className="mb-1 text-sm font-semibold">Filing</h3>
+          <p className="text-sm text-muted-foreground">
+            A GSTR-3B is filed for one whole month. Show a whole month to mark it as filed and to see the credit it takes back.{' '}
+            {/^\d{4}-\d{2}$/.test(month) ? (
+              <Button size="sm" variant="outline" onClick={onShowMonth}>
+                Show {monthLabel(month)}
+              </Button>
+            ) : null}
+          </p>
+        </section>
+      ) : null}
       <section>
         <h3 className="mb-1 text-sm font-semibold">5 Exempt, nil-rated and non-GST inward supplies</h3>
         <p className="text-sm" data-testid="gstr3b-exempt">
