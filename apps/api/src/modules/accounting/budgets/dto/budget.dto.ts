@@ -31,6 +31,13 @@ export class BudgetAccountDto {
 export class SaveBudgetDto {
   @ApiProperty() @IsUUID() fiscalYearId!: string;
   @ApiProperty({ description: 'The cost center the budget is for; a group covers the cost centers under it' }) @IsUUID() costCenterId!: string;
+  @ApiPropertyOptional({
+    nullable: true,
+    description: "Only this dimension value's lines within the cost center, such as project P-1; none covers them all. Left out on a change, the budget keeps its own",
+  })
+  @IsOptional()
+  @IsUUID()
+  dimensionValueId?: string | null;
   @ApiPropertyOptional({ nullable: true, description: 'How the year is spread over its months; none spreads it evenly' })
   @IsOptional()
   @IsUUID()
@@ -62,6 +69,7 @@ export class BudgetListQueryDto {
 export class BudgetVarianceQueryDto {
   @ApiPropertyOptional({ description: 'Default: the fiscal year containing today' }) @IsOptional() @IsUUID() fiscalYearId?: string;
   @ApiPropertyOptional({ description: 'Only the budget of this cost center' }) @IsOptional() @IsUUID() costCenterId?: string;
+  @ApiPropertyOptional({ description: 'Only the budgets for this dimension value' }) @IsOptional() @IsUUID() dimensionValueId?: string;
   @ApiPropertyOptional({ example: '2026-11', description: 'Budget and actual to the end of this month (default: this month, within the year)' })
   @IsOptional()
   @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'through is a month: YYYY-MM' })

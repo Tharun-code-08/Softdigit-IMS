@@ -14,6 +14,12 @@ export const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Au
 
 type Ref = { id: string; code: string; name: string };
 
+/** The dimension value a budget is for (slice 10.1c), such as project P-1; null covers the whole cost center. */
+export type BudgetDimensionValue = Ref & { dimension: string };
+
+/** "Project P-1 Fit-out". */
+export const dimensionValueLabel = (v: BudgetDimensionValue) => `${v.dimension} ${v.code} ${v.name}`;
+
 export type BudgetLine = { accountId: string; account: Ref; amount: string; monthly?: string[] };
 
 export type Budget = {
@@ -21,6 +27,7 @@ export type Budget = {
   status: BudgetStatus;
   fiscalYear: { id: string; label: string; startDate: string; endDate: string; isClosed: boolean };
   costCenter: Ref & { isGroup: boolean };
+  dimensionValue: BudgetDimensionValue | null;
   monthlyDistribution: { id: string; name: string } | null;
   annualAction: BudgetAction;
   monthlyAction: BudgetAction;
@@ -39,6 +46,7 @@ export type BudgetDetail = Omit<Budget, 'accounts'> & { months: { start: string;
 export type BudgetInput = {
   fiscalYearId: string;
   costCenterId: string;
+  dimensionValueId: string | null;
   monthlyDistributionId: string | null;
   annualAction: BudgetAction;
   monthlyAction: BudgetAction;
@@ -71,6 +79,7 @@ export type BudgetVariance = {
   budgets: {
     id: string;
     costCenter: Ref & { isGroup: boolean };
+    dimensionValue: BudgetDimensionValue | null;
     monthlyDistribution: { id: string; name: string } | null;
     annualAction: BudgetAction;
     monthlyAction: BudgetAction;
@@ -79,7 +88,7 @@ export type BudgetVariance = {
   }[];
 };
 
-export type VarianceQuery = { fiscalYearId?: string; costCenterId?: string; through?: string };
+export type VarianceQuery = { fiscalYearId?: string; costCenterId?: string; dimensionValueId?: string; through?: string };
 
 const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
@@ -88,7 +97,7 @@ const keys = {
   budget: (tenant: string, id: string) => [...accountingKeys.all, 'budget', tenant, id] as const,
   distributions: (tenant: string) => [...accountingKeys.all, 'monthly-distributions', tenant] as const,
   costCenters: (tenant: string) => [...accountingKeys.all, 'cost-centers', tenant] as const,
-  variance: (tenant: string, q: VarianceQuery) => [...accountingKeys.all, 'budget-variance', tenant, q.fiscalYearId ?? '', q.costCenterId ?? '', q.through ?? ''] as const,
+  variance: (tenant: string, q: VarianceQuery) => [...accountingKeys.all, 'budget-variance', tenant, q.fiscalYearId ?? '', q.costCenterId ?? '', q.dimensionValueId ?? '', q.through ?? ''] as const,
 };
 
 export function useBudgets(fiscalYearId?: string) {
@@ -199,6 +208,7 @@ export async function downloadBudgetVarianceCsv(query: VarianceQuery, filename: 
 const varianceParams = (q: VarianceQuery) => ({
   ...(q.fiscalYearId ? { fiscalYearId: q.fiscalYearId } : {}),
   ...(q.costCenterId ? { costCenterId: q.costCenterId } : {}),
+  ...(q.dimensionValueId ? { dimensionValueId: q.dimensionValueId } : {}),
   ...(q.through ? { through: q.through } : {}),
 });
 

@@ -7,7 +7,7 @@ import { AuditService } from '../../audit/audit.service';
 import { reportCsvCell } from '../../reports/report-csv';
 import { assertBooksSetUp } from '../core/books-guards';
 import { monthKey, monthlyActuals } from './budget-actuals';
-import { budgetsToDate, CostCenterMap, distributionProblem, monthBudgets, monthWeights, variance } from './budget-rules';
+import { budgetsToDate, CostCenterMap, dimensionValueLabel, dimensionValueRef, distributionProblem, monthBudgets, monthWeights, variance } from './budget-rules';
 import type { BudgetListQueryDto, BudgetVarianceQueryDto, SaveBudgetDto, SaveDistributionDto } from './dto/budget.dto';
 
 const ZERO = new Prisma.Decimal(0);
@@ -16,6 +16,7 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 const budgetInclude = {
   fiscalYear: { select: { id: true, label: true, startDate: true, endDate: true, isClosed: true } },
   costCenter: { select: { id: true, code: true, name: true, isGroup: true } },
+  dimensionValue: { select: { id: true, code: true, name: true, dimension: { select: { name: true } } } },
   monthlyDistribution: { select: { id: true, name: true, months: { select: { month: true, percent: true } } } },
   accounts: { include: { account: { select: { id: true, code: true, name: true } } }, orderBy: { account: { code: 'asc' } } },
 } satisfies Prisma.BudgetInclude;
@@ -31,7 +32,9 @@ type DistributionRow = Prisma.MonthlyDistributionGetPayload<{ include: typeof di
 /**
  * Budgets (accounting roadmap 6.5): a cost center's budget for a fiscal year, an amount per expense account, spread
  * over the months evenly or by a monthly distribution. A draft is checked against nothing; an active budget is
- * checked when journals and supplier bills post (BudgetControlService) and reported against what was spent.
+ * checked when journals and supplier bills post (BudgetControlService) and reported against what was spent. A budget
+ * can be for one dimension value within its cost center (roadmap 2, slice 10.1c), such as project P-1: it then counts
+ * only the ledger lines carrying that value.
  */
 @Injectable()
 export class BudgetsService {
@@ -149,18 +152,20 @@ export class BudgetsService {
 
   async create(user: RequestUser, companyId: string, dto: SaveBudgetDto) {
     return this.prisma.$transaction(async (tx) => {
-      const checked = await this.checkBudget(tx, companyId, dto);
+      const checked = await this.checkBudget(tx, companyId, dto, dto.dimensionValueId ?? null, null);
       const created = await this.uniqueLive(checked, () =>
         tx.budget.create({
           data: {
             companyId,
             fiscalYearId: dto.fiscalYearId,
             costCenterId: dto.costCenterId,
+            dimensionId: checked.dimensionValue?.dimensionId ?? null,
+            dimensionValueId: checked.dimensionValue?.id ?? null,
             monthlyDistributionId: dto.monthlyDistributionId ?? null,
             annualAction: dto.annualAction ?? BudgetAction.STOP,
             monthlyAction: dto.monthlyAction ?? BudgetAction.WARN,
             status: BudgetStatus.DRAFT,
-            liveKey: liveKey(dto.fiscalYearId, dto.costCenterId),
+            liveKey: liveKey(dto.fiscalYearId, dto.costCenterId, checked.dimensionValue?.id),
             remarks: dto.remarks?.trim() || null,
             createdById: user.id,
             accounts: { create: dto.accounts.map((a) => ({ companyId, accountId: a.accountId, amount: new Prisma.Decimal(a.amount) })) },
@@ -170,7 +175,12 @@ export class BudgetsService {
       );
       await this.audit.logTenant(
         user,
-        { action: AuditAction.CREATE, entityType: 'BUDGET', entityId: created.id, newValues: { fiscalYear: checked.fiscalYear.label, costCenter: checked.costCenter.code, total: total(created).toFixed(2) } },
+        {
+          action: AuditAction.CREATE,
+          entityType: 'BUDGET',
+          entityId: created.id,
+          newValues: { fiscalYear: checked.fiscalYear.label, costCenter: checked.costCenter.code, dimensionValue: checked.dimensionValue?.code ?? null, total: total(created).toFixed(2) },
+        },
         tx,
       );
       return this.summary(created);
@@ -178,18 +188,23 @@ export class BudgetsService {
   }
 
   /**
-   * Changes a draft, or revises an active budget (its amounts, accounts, spread and actions; not its year or cost
-   * center). A revision is checked against from the next posting on.
+   * Changes a draft, or revises an active budget (its amounts, accounts, spread and actions; not its year, cost
+   * center or dimension value). A revision is checked against from the next posting on. Leaving out the dimension
+   * value keeps the budget's; null takes it off.
    */
   async update(user: RequestUser, companyId: string, id: string, dto: SaveBudgetDto) {
     return this.prisma.$transaction(async (tx) => {
       const current = await tx.budget.findFirst({ where: { id, companyId }, include: budgetInclude });
       if (!current) throw new NotFoundException('Budget not found');
       if (current.status === BudgetStatus.CANCELLED) throw new ConflictException('A cancelled budget cannot be changed');
-      if (current.status === BudgetStatus.ACTIVE && (dto.fiscalYearId !== current.fiscalYearId || dto.costCenterId !== current.costCenterId)) {
-        throw new BadRequestException('An active budget keeps its fiscal year and cost center; cancel it and make another');
+      const valueId = dto.dimensionValueId === undefined ? current.dimensionValueId : dto.dimensionValueId;
+      if (
+        current.status === BudgetStatus.ACTIVE &&
+        (dto.fiscalYearId !== current.fiscalYearId || dto.costCenterId !== current.costCenterId || (valueId?.toLowerCase() ?? null) !== current.dimensionValueId)
+      ) {
+        throw new BadRequestException('An active budget keeps its fiscal year, cost center and dimension value; cancel it and make another');
       }
-      const checked = await this.checkBudget(tx, companyId, dto);
+      const checked = await this.checkBudget(tx, companyId, dto, valueId, current.dimensionValueId);
       await tx.budgetAccount.deleteMany({ where: { budgetId: id } });
       const updated = await this.uniqueLive(checked, () =>
         tx.budget.update({
@@ -197,10 +212,12 @@ export class BudgetsService {
           data: {
             fiscalYearId: dto.fiscalYearId,
             costCenterId: dto.costCenterId,
+            dimensionId: checked.dimensionValue?.dimensionId ?? null,
+            dimensionValueId: checked.dimensionValue?.id ?? null,
             monthlyDistributionId: dto.monthlyDistributionId ?? null,
             annualAction: dto.annualAction ?? current.annualAction,
             monthlyAction: dto.monthlyAction ?? current.monthlyAction,
-            liveKey: liveKey(dto.fiscalYearId, dto.costCenterId),
+            liveKey: liveKey(dto.fiscalYearId, dto.costCenterId, checked.dimensionValue?.id),
             remarks: dto.remarks === undefined ? current.remarks : dto.remarks.trim() || null,
             updatedById: user.id,
             accounts: { create: dto.accounts.map((a) => ({ companyId, accountId: a.accountId, amount: new Prisma.Decimal(a.amount) })) },
@@ -214,8 +231,22 @@ export class BudgetsService {
           action: AuditAction.UPDATE,
           entityType: 'BUDGET',
           entityId: id,
-          oldValues: { status: current.status, total: total(current).toFixed(2), accounts: current.accounts.length, annualAction: current.annualAction, monthlyAction: current.monthlyAction },
-          newValues: { status: updated.status, total: total(updated).toFixed(2), accounts: updated.accounts.length, annualAction: updated.annualAction, monthlyAction: updated.monthlyAction },
+          oldValues: {
+            status: current.status,
+            total: total(current).toFixed(2),
+            accounts: current.accounts.length,
+            annualAction: current.annualAction,
+            monthlyAction: current.monthlyAction,
+            dimensionValue: current.dimensionValue?.code ?? null,
+          },
+          newValues: {
+            status: updated.status,
+            total: total(updated).toFixed(2),
+            accounts: updated.accounts.length,
+            annualAction: updated.annualAction,
+            monthlyAction: updated.monthlyAction,
+            dimensionValue: updated.dimensionValue?.code ?? null,
+          },
         },
         tx,
       );
@@ -239,7 +270,7 @@ export class BudgetsService {
     });
   }
 
-  /** Stops checking against a budget; kept for the record, and its cost center and year are free for another. */
+  /** Stops checking against a budget; kept for the record, and its cost center (and value) and year are free for another. */
   async cancel(user: RequestUser, companyId: string, id: string, reason: string) {
     return this.prisma.$transaction(async (tx) => {
       const current = await tx.budget.findFirst({ where: { id, companyId }, select: { status: true } });
@@ -279,10 +310,18 @@ export class BudgetsService {
     const periods = fy.periods;
     const throughIndex = await this.throughIndex(companyId, periods, query.through);
     const budgets = await this.prisma.budget.findMany({
-      where: { companyId, fiscalYearId: fy.id, status: BudgetStatus.ACTIVE, ...(query.costCenterId ? { costCenterId: query.costCenterId } : {}) },
+      where: {
+        companyId,
+        fiscalYearId: fy.id,
+        status: BudgetStatus.ACTIVE,
+        ...(query.costCenterId ? { costCenterId: query.costCenterId } : {}),
+        ...(query.dimensionValueId ? { dimensionValueId: query.dimensionValueId.toLowerCase() } : {}),
+      },
       include: budgetInclude,
       orderBy: { costCenter: { code: 'asc' } },
     });
+    // Within a cost center: its budget for all its lines first, then those for one dimension value, by code.
+    budgets.sort((a, b) => a.costCenter.code.localeCompare(b.costCenter.code) || (a.dimensionValue?.code ?? '').localeCompare(b.dimensionValue?.code ?? ''));
     const costCenters = new CostCenterMap(
       await this.prisma.costCenter.findMany({ where: { companyId }, select: { id: true, parentId: true, shopId: true, isGroup: true, code: true, name: true } }),
     );
@@ -295,6 +334,7 @@ export class BudgetsService {
         scope: costCenters.scope(budget.costCenterId),
         from: fy.startDate,
         to: fy.endDate,
+        dimensionValueId: budget.dimensionValueId,
       });
       const lines = budget.accounts.map((line) => {
         const months = monthBudgets(line.amount, weights);
@@ -320,6 +360,7 @@ export class BudgetsService {
       out.push({
         id: budget.id,
         costCenter: budget.costCenter,
+        dimensionValue: dimensionValueRef(budget.dimensionValue),
         monthlyDistribution: budget.monthlyDistribution ? { id: budget.monthlyDistribution.id, name: budget.monthlyDistribution.name } : null,
         annualAction: budget.annualAction,
         monthlyAction: budget.monthlyAction,
@@ -367,7 +408,8 @@ export class BudgetsService {
     // Amounts as numbers: a negative variance given as text would be written as text ('-300.00) by the formula guard.
     const rows = report.budgets.flatMap((b) =>
       b.lines.map((l) => [
-        `${b.costCenter.code} ${b.costCenter.name}`,
+        // A budget for one dimension value names it with its cost center, so the columns stay as they were.
+        `${b.costCenter.code} ${b.costCenter.name}${b.dimensionValue ? `, only ${dimensionValueLabel(b.dimensionValue)}` : ''}`,
         l.account.code,
         l.account.name,
         Number(l.annual),
@@ -391,6 +433,7 @@ export class BudgetsService {
       status: row.status,
       fiscalYear: { id: row.fiscalYear.id, label: row.fiscalYear.label, startDate: iso(row.fiscalYear.startDate), endDate: iso(row.fiscalYear.endDate), isClosed: row.fiscalYear.isClosed },
       costCenter: row.costCenter,
+      dimensionValue: dimensionValueRef(row.dimensionValue),
       monthlyDistribution: row.monthlyDistribution ? { id: row.monthlyDistribution.id, name: row.monthlyDistribution.name } : null,
       annualAction: row.annualAction,
       monthlyAction: row.monthlyAction,
@@ -406,8 +449,11 @@ export class BudgetsService {
     };
   }
 
-  /** The year, cost center, distribution and accounts must be the company's; budgets are for expense accounts. */
-  private async checkBudget(tx: Prisma.TransactionClient, companyId: string, dto: SaveBudgetDto) {
+  /**
+   * The year, cost center, distribution, dimension value and accounts must be the company's; budgets are for expense
+   * accounts. A dimension value newly given must be in use (one the budget already has may since have been stopped).
+   */
+  private async checkBudget(tx: Prisma.TransactionClient, companyId: string, dto: SaveBudgetDto, dimensionValueId: string | null, currentValueId: string | null) {
     await assertBooksSetUp(tx, companyId);
     const [fiscalYear, costCenter, distribution] = await Promise.all([
       tx.fiscalYear.findFirst({ where: { id: dto.fiscalYearId, companyId }, select: { id: true, label: true } }),
@@ -417,6 +463,7 @@ export class BudgetsService {
     if (!fiscalYear) throw new BadRequestException('Fiscal year not found');
     if (!costCenter) throw new BadRequestException('Cost center not found');
     if (dto.monthlyDistributionId && !distribution) throw new BadRequestException('Monthly distribution not found');
+    const dimensionValue = dimensionValueId ? await this.checkDimensionValue(tx, companyId, dimensionValueId.toLowerCase(), currentValueId) : null;
     const ids = dto.accounts.map((a) => a.accountId);
     const repeated = ids.find((id, i) => ids.indexOf(id) !== i);
     const accounts = await tx.glAccount.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, code: true, name: true, rootType: true, isGroup: true, isActive: true } });
@@ -430,15 +477,32 @@ export class BudgetsService {
       if (account.isGroup) throw new BadRequestException(`${label} is a group; budget the accounts under it`);
       if (!account.isActive) throw new BadRequestException(`${label} is inactive`);
     }
-    return { fiscalYear, costCenter };
+    return { fiscalYear, costCenter, dimensionValue };
   }
 
-  private async uniqueLive<T>(checked: { fiscalYear: { label: string }; costCenter: { name: string } }, write: () => Promise<T>): Promise<T> {
+  private async checkDimensionValue(tx: Prisma.TransactionClient, companyId: string, id: string, currentValueId: string | null) {
+    const value = await tx.accountingDimensionValue.findFirst({
+      where: { id, companyId },
+      select: { id: true, dimensionId: true, code: true, name: true, isActive: true, dimension: { select: { name: true, isActive: true } } },
+    });
+    if (!value) throw new BadRequestException('Dimension value not found');
+    if (id !== currentValueId && !(value.isActive && value.dimension.isActive)) {
+      throw new BadRequestException(`${value.dimension.name} ${value.code} is not in use; choose another, or use it again first`);
+    }
+    return value;
+  }
+
+  private async uniqueLive<T>(
+    checked: { fiscalYear: { label: string }; costCenter: { name: string }; dimensionValue: { code: string; name: string; dimension: { name: string } } | null },
+    write: () => Promise<T>,
+  ): Promise<T> {
     try {
       return await write();
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException(`${checked.costCenter.name} already has a budget for ${checked.fiscalYear.label}; change that one, or cancel it first`);
+        const v = checked.dimensionValue;
+        const what = v ? `${checked.costCenter.name} already has a budget for ${v.dimension.name} ${v.code} ${v.name} in ${checked.fiscalYear.label}` : `${checked.costCenter.name} already has a budget for ${checked.fiscalYear.label}`;
+        throw new ConflictException(`${what}; change that one, or cancel it first`);
       }
       throw error;
     }
@@ -490,7 +554,9 @@ export class BudgetsService {
   }
 }
 
-const liveKey = (fiscalYearId: string, costCenterId: string) => `${fiscalYearId}:${costCenterId}`;
+/** One live budget per year and cost center, and per dimension value: the key gains the value only when there is one. */
+const liveKey = (fiscalYearId: string, costCenterId: string, dimensionValueId?: string | null) =>
+  dimensionValueId ? `${fiscalYearId}:${costCenterId}:${dimensionValueId}` : `${fiscalYearId}:${costCenterId}`;
 
 const total = (row: { accounts: { amount: Prisma.Decimal }[] }) => row.accounts.reduce((sum, a) => sum.add(a.amount), ZERO);
 

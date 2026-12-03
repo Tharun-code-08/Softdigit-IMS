@@ -1,11 +1,16 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { BudgetAction, BudgetStatus, Prisma } from '@prisma/client';
 import { RequestWarnings } from '../../../common/context/request-warnings';
+import { storedDimensions } from '../dimensions/dimension-rules';
 import { monthKey, monthlyActuals } from './budget-actuals';
-import { breachMessage, type BudgetBreach, budgetBreaches, budgetsToDate, CostCenterMap, monthWeights } from './budget-rules';
+import { breachMessage, type BudgetBreach, budgetBreaches, budgetsToDate, CostCenterMap, dimensionValueRef, monthWeights } from './budget-rules';
 
-/** A ledger line's effect on an account: debits less credits. */
-type Movement = { accountId: string; shopId: string | null; costCenterId: string | null; amount: Prisma.Decimal };
+/** A ledger line's effect on an account (debits less credits), with its dimension values { dimensionId: valueId }. */
+type Movement = { accountId: string; shopId: string | null; costCenterId: string | null; amount: Prisma.Decimal; dimensions: Record<string, string> };
+
+/** Dimension values with ids in lower case, as the ledger stores them, so they compare with a budget's. */
+const lowerDimensions = (raw: unknown): Record<string, string> =>
+  Object.fromEntries(Object.entries(storedDimensions(raw)).map(([dimensionId, valueId]) => [dimensionId.toLowerCase(), valueId.toLowerCase()]));
 
 const ZERO = new Prisma.Decimal(0);
 
@@ -16,6 +21,7 @@ export const breachView = (b: BudgetBreach) => ({
   action: b.action,
   account: b.account,
   costCenter: b.costCenter,
+  dimensionValue: b.dimensionValue,
   budget: b.budget.toFixed(2),
   before: b.before.toFixed(2),
   after: b.after.toFixed(2),
@@ -36,10 +42,20 @@ export class BudgetControlService {
   async checkPosted(tx: Prisma.TransactionClient, voucherId: string): Promise<BudgetBreach[]> {
     const voucher = await tx.glVoucher.findUnique({
       where: { id: voucherId },
-      select: { companyId: true, postingDate: true, entries: { select: { accountId: true, shopId: true, costCenterId: true, debit: true, credit: true } } },
+      select: {
+        companyId: true,
+        postingDate: true,
+        entries: { select: { accountId: true, shopId: true, costCenterId: true, debit: true, credit: true, dimensions: { select: { dimensionId: true, valueId: true } } } },
+      },
     });
     if (!voucher) return [];
-    const movements = voucher.entries.map((e) => ({ accountId: e.accountId, shopId: e.shopId, costCenterId: e.costCenterId, amount: e.debit.sub(e.credit) }));
+    const movements = voucher.entries.map((e) => ({
+      accountId: e.accountId,
+      shopId: e.shopId,
+      costCenterId: e.costCenterId,
+      amount: e.debit.sub(e.credit),
+      dimensions: lowerDimensions(Object.fromEntries(e.dimensions.map((d) => [d.dimensionId, d.valueId]))),
+    }));
     const breaches = await this.evaluate(tx, voucher.companyId, voucher.postingDate, movements, { excludeVoucherId: voucherId, lock: true });
     const stops = breaches.filter((b) => b.action === BudgetAction.STOP);
     if (stops.length) {
@@ -61,7 +77,14 @@ export class BudgetControlService {
     tx: Prisma.TransactionClient,
     companyId: string,
     postingDate: Date,
-    lines: { accountId: string; shopId?: string | null; costCenterId?: string | null; debit?: Prisma.Decimal.Value; credit?: Prisma.Decimal.Value }[],
+    lines: {
+      accountId: string;
+      shopId?: string | null;
+      costCenterId?: string | null;
+      debit?: Prisma.Decimal.Value;
+      credit?: Prisma.Decimal.Value;
+      dimensions?: Record<string, string> | null;
+    }[],
     opening: string,
   ): Promise<BudgetBreach[]> {
     const movements = lines.map((l) => ({
@@ -69,6 +92,7 @@ export class BudgetControlService {
       shopId: l.shopId ?? null,
       costCenterId: l.costCenterId ?? null,
       amount: new Prisma.Decimal(l.debit ?? 0).sub(new Prisma.Decimal(l.credit ?? 0)),
+      dimensions: lowerDimensions(l.dimensions),
     }));
     const breaches = await this.evaluate(tx, companyId, postingDate, movements, { excludeVoucherId: null, lock: false });
     for (const b of breaches) RequestWarnings.set(`budget:${b.budgetId}:${b.account.id}:${b.check}`, breachMessage(b, opening));
@@ -105,6 +129,8 @@ export class BudgetControlService {
             annualAction: true,
             monthlyAction: true,
             costCenter: { select: { id: true, code: true, name: true } },
+            dimensionId: true,
+            dimensionValue: { select: { id: true, code: true, name: true, dimension: { select: { name: true } } } },
             monthlyDistribution: { select: { months: { select: { month: true, percent: true } } } },
             fiscalYear: { select: { label: true, startDate: true, endDate: true, periods: { orderBy: { periodNumber: 'asc' }, select: { name: true, startDate: true, endDate: true } } } },
           },
@@ -116,12 +142,18 @@ export class BudgetControlService {
     const costCenters = new CostCenterMap(
       await tx.costCenter.findMany({ where: { companyId }, select: { id: true, parentId: true, shopId: true, isGroup: true, code: true, name: true } }),
     );
-    // What the posting adds to each budget line: its lines on the account counted under the budget's cost center.
+    // What the posting adds to each budget line: its lines on the account counted under the budget's cost center,
+    // and, for a budget for a dimension value, carrying that value.
     const checked = lines
       .map((line) => ({
         line,
         movement: movements
-          .filter((m) => m.accountId === line.accountId && costCenters.isWithin(costCenters.effective(m), line.budget.costCenter.id))
+          .filter(
+            (m) =>
+              m.accountId === line.accountId &&
+              costCenters.isWithin(costCenters.effective(m), line.budget.costCenter.id) &&
+              (!line.budget.dimensionValue || m.dimensions[line.budget.dimensionId!.toLowerCase()] === line.budget.dimensionValue.id.toLowerCase()),
+          )
           .reduce((sum, m) => sum.add(m.amount), ZERO),
       }))
       .filter((c) => c.movement.gt(0));
@@ -147,6 +179,7 @@ export class BudgetControlService {
         from: fy.startDate,
         to: fy.endDate,
         excludeVoucherId: options.excludeVoucherId,
+        dimensionValueId: line.budget.dimensionValue?.id ?? null,
       });
       const byMonth = actual.get(line.accountId) ?? new Map<string, Prisma.Decimal>();
       const throughKey = monthKey(fy.periods[index].startDate);
@@ -163,6 +196,7 @@ export class BudgetControlService {
           monthlyAction: line.budget.monthlyAction,
           account: line.account,
           costCenter: line.budget.costCenter,
+          dimensionValue: dimensionValueRef(line.budget.dimensionValue),
           annual: line.amount,
           toMonthEnd: toDate[index],
           actualYear,

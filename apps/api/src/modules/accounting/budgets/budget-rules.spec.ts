@@ -138,6 +138,14 @@ describe('budget checks', () => {
     expect(budgetBreaches(state({ actualYear: D(118000), movement: D(6000), annualAction: BudgetAction.IGNORE, monthlyAction: BudgetAction.IGNORE }))).toEqual([]);
   });
 
+  it('names the dimension value of a budget for one, and carries it on the breach', () => {
+    const value = { id: 'p1', code: 'P-1', name: 'Fit-out', dimension: 'Project' };
+    const [breach] = budgetBreaches(state({ dimensionValue: value, movement: D(6000) }));
+    expect(breach.dimensionValue).toEqual(value);
+    expect(breachMessage(breach)).toBe('5201 Rent at Shop A for Project P-1 Fit-out: the budget to the end of Nov 2026 is 80000.00; this takes it to 81000.00, 1000.00 over');
+    expect(budgetBreaches(state({ movement: D(6000) }))[0].dimensionValue).toBeNull();
+  });
+
   it('a zero budget means any expense is over it', () => {
     expect(budgetBreaches(state({ annual: D(0), toMonthEnd: D(0), actualYear: D(0), actualToMonthEnd: D(0), movement: D(1) })).map((b) => b.check)).toEqual(['ANNUAL', 'MONTHLY']);
   });
