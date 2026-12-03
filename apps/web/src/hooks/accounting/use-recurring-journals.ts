@@ -31,6 +31,8 @@ export type RecurringLine = {
   debit: string;
   credit: string;
   remarks: string | null;
+  /** Accounting dimensions: { dimensionId: valueId }. */
+  dimensions?: Record<string, string>;
 };
 
 export type RecurringRun = { id: string; date: string; status: RecurringRunStatus; journalEntryId: string | null; note: string | null; at: string };

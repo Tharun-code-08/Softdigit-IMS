@@ -26,7 +26,20 @@ export class ReportRangeDto {
   to?: string;
 }
 
-export class GeneralLedgerQueryDto extends ReportRangeDto {
+/** Only ledger lines with one value of a dimension, or with none ('none') (slice 10.1a). Both or neither. */
+export class DimensionRangeDto extends ReportRangeDto {
+  @ApiPropertyOptional({ description: 'With dimensionValue: only lines with that value of this dimension' })
+  @IsOptional()
+  @IsUUID()
+  dimensionId?: string;
+
+  @ApiPropertyOptional({ description: "A value id of the dimension, or 'none' for lines with no value" })
+  @IsOptional()
+  @Matches(/^(none|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/, { message: "dimensionValue must be a value id or 'none'" })
+  dimensionValue?: string;
+}
+
+export class GeneralLedgerQueryDto extends DimensionRangeDto {
   @ApiProperty()
   @IsUUID()
   accountId!: string;
@@ -40,6 +53,27 @@ export class BalanceSheetQueryDto extends ReportRangeDto {
 }
 
 export class ProfitAndLossQueryDto extends BalanceSheetQueryDto {
+  @ApiPropertyOptional({ description: 'Only lines for this shop' })
+  @IsOptional()
+  @IsUUID()
+  shopId?: string;
+
+  @ApiPropertyOptional({ description: 'With dimensionValue: only lines with that value of this dimension' })
+  @IsOptional()
+  @IsUUID()
+  dimensionId?: string;
+
+  @ApiPropertyOptional({ description: "A value id of the dimension, or 'none' for lines with no value" })
+  @IsOptional()
+  @Matches(/^(none|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/, { message: "dimensionValue must be a value id or 'none'" })
+  dimensionValue?: string;
+}
+
+export class ProfitAndLossByDimensionQueryDto extends ReportRangeDto {
+  @ApiProperty({ description: 'One column per value of this dimension' })
+  @IsUUID()
+  dimensionId!: string;
+
   @ApiPropertyOptional({ description: 'Only lines for this shop' })
   @IsOptional()
   @IsUUID()
@@ -140,6 +174,13 @@ export class AccountingReportsController {
   }
 
   @RequirePermission('accounting:report')
+  @Get('profit-and-loss-by-dimension')
+  @ApiOperation({ summary: 'Profit and loss with one column per value of a dimension, one for no value, and the total' })
+  profitAndLossByDimension(@CurrentUser() user: RequestUser, @Query() query: ProfitAndLossByDimensionQueryDto) {
+    return this.statements.profitAndLossByDimension(requireCompanyId(user), query);
+  }
+
+  @RequirePermission('accounting:report')
   @Get('balance-sheet')
   @ApiOperation({ summary: 'Balance sheet: assets, liabilities and equity at the end of each period' })
   balanceSheet(@CurrentUser() user: RequestUser, @Query() query: BalanceSheetQueryDto) {
@@ -158,7 +199,7 @@ export class AccountingReportsController {
   @RequirePermission('accounting:report')
   @Get('trial-balance')
   @ApiOperation({ summary: 'Trial balance: opening, period debits and credits, closing, per account' })
-  trialBalance(@CurrentUser() user: RequestUser, @Query() query: ReportRangeDto) {
+  trialBalance(@CurrentUser() user: RequestUser, @Query() query: DimensionRangeDto) {
     return this.reports.trialBalance(requireCompanyId(user), query);
   }
 

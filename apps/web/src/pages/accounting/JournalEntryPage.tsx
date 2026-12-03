@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAccountingStatus, useGlAccounts, type GlAccount } from '@/hooks/accounting/use-accounting-status';
+import { useDimensions } from '@/hooks/accounting/use-dimensions';
 import {
   formatAmount,
   lineTotals,
@@ -96,7 +97,9 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
   });
 
   /** A message for the first thing that stops the entry being saved, or null. */
-  const problem = linesProblem(draft.lines, byId);
+  const { data: dimensions } = useDimensions();
+  // Opening balances stand for the books before they started: no dimension is required on them.
+  const problem = linesProblem(draft.lines, byId, draft.entryType === 'OPENING' ? [] : dimensions);
 
   const saveDraft = async (): Promise<JournalEntry | null> => {
     try {
@@ -244,6 +247,13 @@ function JournalEntryView({ entry, accounts }: { entry: JournalEntry; accounts: 
   const [reason, setReason] = useState('');
   const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const shopName = (id: string | null) => (id ? shops?.find((s) => s.id === id)?.shopName ?? '' : '');
+  const { data: dimensions } = useDimensions();
+  const dimensionTags = (tags: Record<string, string> | undefined) =>
+    Object.entries(tags ?? {}).flatMap(([dimensionId, valueId]) => {
+      const dimension = dimensions?.find((d) => d.id === dimensionId);
+      const value = dimension?.values.find((v) => v.id === valueId);
+      return dimension && value ? [{ key: dimensionId, label: `${dimension.name}: ${value.code} · ${value.name}` }] : [];
+    });
 
   const onCancel = () =>
     cancel.mutate(
@@ -297,6 +307,15 @@ function JournalEntryView({ entry, accounts }: { entry: JournalEntry; accounts: 
                   ) : (
                     accountLabel(undefined)
                   )}
+                  {dimensionTags(item.dimensions).length ? (
+                    <span className="mt-1 flex flex-wrap gap-1">
+                      {dimensionTags(item.dimensions).map((t) => (
+                        <span key={t.key} className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                          {t.label}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
                 </td>
                 <td className="px-4 py-2 text-muted-foreground">{shopName(item.shopId)}</td>
                 <td className="px-4 py-2 text-muted-foreground">{item.remarks}</td>

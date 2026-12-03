@@ -21,6 +21,11 @@ const accounts = [
   { id: 'a-cash', code: '1131', name: 'Cash', parentId: 'g', rootType: 'ASSET', accountType: 'CASH', isGroup: false, isFrozen: false, isActive: true, templateKey: 'cash' },
 ];
 
+vi.mock('@/hooks/accounting/use-dimensions', async (importActual) => ({
+  ...(await importActual<typeof import('@/hooks/accounting/use-dimensions')>()),
+  useDimensions: () => ({ data: [] }),
+  useProfitAndLossByDimension: () => ({ data: undefined, isLoading: false, isError: false }),
+}));
 vi.mock('@/hooks/accounting/use-accounting-status', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/accounting/use-accounting-status')>()),
   useGlAccounts: () => ({ data: accounts }),

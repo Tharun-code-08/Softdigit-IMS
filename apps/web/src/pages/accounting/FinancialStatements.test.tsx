@@ -9,6 +9,11 @@ const pnlResult = vi.fn();
 const bsResult = vi.fn();
 const cfResult = vi.fn();
 const pnlArgs = vi.fn();
+vi.mock('@/hooks/accounting/use-dimensions', async (importActual) => ({
+  ...(await importActual<typeof import('@/hooks/accounting/use-dimensions')>()),
+  useDimensions: () => ({ data: [] }),
+  useProfitAndLossByDimension: () => ({ data: undefined, isLoading: false, isError: false }),
+}));
 vi.mock('@/hooks/accounting/use-financial-statements', async (importActual) => ({
   ...(await importActual<typeof import('@/hooks/accounting/use-financial-statements')>()),
   useProfitAndLoss: (filters: unknown) => {

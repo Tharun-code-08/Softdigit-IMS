@@ -17,6 +17,11 @@ const accounts = [
   { id: 'g', code: '1000', name: 'Assets', parentId: null, rootType: 'ASSET', accountType: null, isGroup: true, isFrozen: false, isActive: true, templateKey: null },
 ];
 
+vi.mock('@/hooks/accounting/use-dimensions', async (importActual) => ({
+  ...(await importActual<typeof import('@/hooks/accounting/use-dimensions')>()),
+  useDimensions: () => ({ data: [] }),
+  useProfitAndLossByDimension: () => ({ data: undefined, isLoading: false, isError: false }),
+}));
 vi.mock('@/hooks/accounting/use-accounting-status', () => ({
   accountingKeys: { all: ['accounting'] },
   useAccountingStatus: () => ({ data: { journalApprovalThreshold: threshold } }),

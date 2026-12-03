@@ -1,0 +1,76 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
+import { useAuthStore } from '@/store/authStore';
+import { accountingKeys } from './use-accounting-status';
+import type { StatementSection } from './use-financial-statements';
+
+/** At most this many dimensions per company (as the server checks). */
+export const MAX_DIMENSIONS = 5;
+
+export type DimensionValue = { id: string; dimensionId: string; code: string; name: string; isActive: boolean };
+export type Dimension = { id: string; name: string; requiredOnPnl: boolean; isActive: boolean; sortOrder: number; values: DimensionValue[] };
+
+/** A report filter: one value of a dimension, or 'none' for lines with no value. Empty strings: no filter. */
+export type DimensionFilter = { dimensionId: string; dimensionValue: string };
+export const NO_DIMENSION_FILTER: DimensionFilter = { dimensionId: '', dimensionValue: '' };
+/** The filter as report query parameters: both parts, or neither. */
+export const dimensionParams = (f: DimensionFilter | undefined) => (f?.dimensionId && f.dimensionValue ? { dimensionId: f.dimensionId, dimensionValue: f.dimensionValue } : {});
+
+/** The filter a report applied, as the server names it. */
+export type AppliedDimension = { id: string; name: string; valueId: string | null; valueLabel: string };
+
+export type ProfitAndLossByDimension = {
+  from: string;
+  to: string;
+  shopId: string | null;
+  dimension: { id: string; name: string };
+  columns: { valueId: string | null; label: string; kind: 'VALUE' | 'NONE' | 'TOTAL' }[];
+  income: StatementSection;
+  expense: StatementSection;
+  netProfit: string[];
+};
+
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
+const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
+export const dimensionKeys = { list: (tenant: string) => [...accountingKeys.all, 'dimensions', tenant] as const };
+
+export function useDimensions(enabled = true) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: dimensionKeys.list(tenant),
+    queryFn: async () => unwrap<Dimension[]>(await api.get('/accounting/dimensions')),
+    enabled,
+  });
+}
+
+function useWrite<A, R>(fn: (args: A) => Promise<R>) {
+  const qc = useQueryClient();
+  // Reports and journals show dimension names, so everything accounting is refreshed.
+  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+}
+
+export const useCreateDimension = () =>
+  useWrite(async (input: { name: string; requiredOnPnl?: boolean }) => unwrap<Dimension>(await api.post('/accounting/dimensions', input)));
+export const useUpdateDimension = () =>
+  useWrite(async ({ id, ...input }: { id: string; name?: string; requiredOnPnl?: boolean; isActive?: boolean }) => unwrap<Dimension>(await api.patch(`/accounting/dimensions/${id}`, input)));
+export const useDeleteDimension = () => useWrite(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/dimensions/${id}`)));
+export const useCreateDimensionValue = () =>
+  useWrite(async ({ dimensionId, ...input }: { dimensionId: string; code: string; name: string }) => unwrap<DimensionValue>(await api.post(`/accounting/dimensions/${dimensionId}/values`, input)));
+export const useUpdateDimensionValue = () =>
+  useWrite(async ({ id, ...input }: { id: string; code?: string; name?: string; isActive?: boolean }) => unwrap<DimensionValue>(await api.patch(`/accounting/dimensions/values/${id}`, input)));
+export const useDeleteDimensionValue = () => useWrite(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/dimensions/values/${id}`)));
+
+export function useProfitAndLossByDimension(query: { from: string; to: string; dimensionId: string; shopId?: string }) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'profit-and-loss-by-dimension', tenant, query],
+    queryFn: async () =>
+      unwrap<ProfitAndLossByDimension>(
+        await api.get('/accounting/reports/profit-and-loss-by-dimension', {
+          params: { dimensionId: query.dimensionId, from: query.from || undefined, to: query.to || undefined, shopId: query.shopId || undefined },
+        }),
+      ),
+    enabled: Boolean(query.dimensionId),
+  });
+}

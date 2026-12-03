@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import type { GlAccount } from '@/hooks/accounting/use-accounting-status';
+import { type Dimension, useDimensions } from '@/hooks/accounting/use-dimensions';
 import { accountNeedsShop, accountParty, formatAmount, type JournalEntryType, type JournalLineInput, lineTotals, type PartyType } from '@/hooks/accounting/use-journal-entries';
 import { useCustomers } from '@/hooks/use-customers';
 import { useShops } from '@/hooks/use-shops';
@@ -23,14 +24,16 @@ export const ENTRY_TYPES: { value: JournalEntryType; label: string }[] = [
 export const journalSelectClass =
   'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50';
 
-/** A journal line as typed: amounts as text. */
-export type LineDraft = { key: number; accountId: string; shopId: string; partyId: string; debit: string; credit: string; remarks: string };
+/** A journal line as typed: amounts as text; dimensions as { dimensionId: valueId }. */
+export type LineDraft = { key: number; accountId: string; shopId: string; partyId: string; debit: string; credit: string; remarks: string; dimensions: Record<string, string> };
 let nextKey = 1;
-export const emptyLine = (): LineDraft => ({ key: nextKey++, accountId: '', shopId: '', partyId: '', debit: '', credit: '', remarks: '' });
+export const emptyLine = (): LineDraft => ({ key: nextKey++, accountId: '', shopId: '', partyId: '', debit: '', credit: '', remarks: '', dimensions: {} });
 
 /** Lines to edit from saved ones (a journal's items, a recurring journal's lines); two blank lines when there are none. */
 export function lineDraftsFrom(
-  items: { accountId: string; shopId: string | null; partyId: string | null; debit: string; credit: string; remarks: string | null }[] | undefined,
+  items:
+    | { accountId: string; shopId: string | null; partyId: string | null; debit: string; credit: string; remarks: string | null; dimensions?: Record<string, string> | null }[]
+    | undefined,
 ): LineDraft[] {
   const amount = (v: string) => (Number(v) === 0 ? '' : String(Number(v)));
   return items?.length
@@ -42,6 +45,7 @@ export function lineDraftsFrom(
         debit: amount(item.debit),
         credit: amount(item.credit),
         remarks: item.remarks ?? '',
+        dimensions: { ...(item.dimensions ?? {}) },
       }))
     : [emptyLine(), emptyLine()];
 }
@@ -54,6 +58,7 @@ export function toLineInputs(lines: LineDraft[], byId: Map<string, GlAccount>): 
     .filter((line) => line.accountId || Number(line.debit) || Number(line.credit))
     .map((line) => {
       const party: PartyType | null = accountParty(byId.get(line.accountId));
+      const dimensions = Object.fromEntries(Object.entries(line.dimensions ?? {}).filter(([, v]) => v));
       return {
         accountId: line.accountId,
         debit: Number(line.debit) || 0,
@@ -62,12 +67,17 @@ export function toLineInputs(lines: LineDraft[], byId: Map<string, GlAccount>): 
         partyType: party && line.partyId ? party : undefined,
         partyId: party && line.partyId ? line.partyId : undefined,
         remarks: line.remarks.trim() || undefined,
+        dimensions: Object.keys(dimensions).length ? dimensions : undefined,
       };
     });
 }
 
-/** A message for the first thing that stops the lines being saved (as the ledger would refuse them), or null. */
-export function linesProblem(lines: LineDraft[], byId: Map<string, GlAccount>): string | null {
+/**
+ * A message for the first thing that stops the lines being saved (as the ledger would refuse them), or null.
+ * `dimensions` adds the company's rule that a required dimension has a value on income and expense lines (not on
+ * opening entries).
+ */
+export function linesProblem(lines: LineDraft[], byId: Map<string, GlAccount>, dimensions: Dimension[] = []): string | null {
   const inputs = toLineInputs(lines, byId);
   if (inputs.length < 2) return 'An entry needs at least two lines.';
   for (const [index, line] of inputs.entries()) {
@@ -79,6 +89,10 @@ export function linesProblem(lines: LineDraft[], byId: Map<string, GlAccount>): 
     if (accountNeedsShop(account) && !line.shopId) return `${at}: ${account.name} needs a shop.`;
     const party = accountParty(account);
     if (party && !line.partyId) return `${at}: ${account.name} needs a ${party === 'CUSTOMER' ? 'customer' : 'supplier'}.`;
+    if (account.rootType === 'INCOME' || account.rootType === 'EXPENSE') {
+      const missing = dimensions.find((d) => d.isActive && d.requiredOnPnl && !line.dimensions?.[d.id]);
+      if (missing) return `${at}: choose a ${missing.name}.`;
+    }
   }
   const totals = lineTotals(lines);
   if (!totals.balanced) return `Debits and credits differ by ${formatAmount(Math.abs(totals.difference))}.`;
@@ -91,6 +105,9 @@ export function linesProblem(lines: LineDraft[], byId: Map<string, GlAccount>): 
  */
 export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineDraft[]; onChange: (lines: LineDraft[]) => void; accounts: GlAccount[] }) {
   const { data: shops } = useShops();
+  const { data: allDimensions } = useDimensions();
+  // Dimensions in use, plus any an existing line still carries a value for.
+  const dimensions = (allDimensions ?? []).filter((d) => d.isActive || lines.some((l) => l.dimensions[d.id]));
   const { data: customers } = useCustomers(undefined, { fetchAll: true });
   const { data: suppliers } = useSuppliers();
   const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
@@ -146,6 +163,33 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
                     value={line.remarks}
                     onChange={(e) => setLine(line.key, { remarks: e.target.value })}
                   />
+                  {dimensions.length ? (
+                    <div className="mt-1 grid gap-1 sm:grid-cols-2">
+                      {dimensions.map((d) => {
+                        const chosen = line.dimensions[d.id] ?? '';
+                        const required = d.isActive && d.requiredOnPnl && (account?.rootType === 'INCOME' || account?.rootType === 'EXPENSE');
+                        return (
+                          <select
+                            key={d.id}
+                            aria-label={`Line ${index + 1} ${d.name}`}
+                            className={`${journalSelectClass} h-8 text-xs`}
+                            value={chosen}
+                            onChange={(e) => setLine(line.key, { dimensions: { ...line.dimensions, [d.id]: e.target.value } })}
+                          >
+                            <option value="">{required ? `Choose a ${d.name}…` : `No ${d.name}`}</option>
+                            {d.values
+                              .filter((v) => v.isActive || v.id === chosen)
+                              .map((v) => (
+                                <option key={v.id} value={v.id}>
+                                  {d.name}: {v.code} · {v.name}
+                                  {v.isActive ? '' : ' (not in use)'}
+                                </option>
+                              ))}
+                          </select>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                 </td>
                 <td className="px-3 py-2">
                   <select aria-label={`Line ${index + 1} shop`} className={journalSelectClass} value={line.shopId} onChange={(e) => setLine(line.key, { shopId: e.target.value })}>

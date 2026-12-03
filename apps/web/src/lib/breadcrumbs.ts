@@ -324,6 +324,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Monthly periods; a locked period takes no postings dated in it.',
   },
   {
+    path: '/accounting/dimensions',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Dimensions' }],
+    subtitle: () => 'Project, department or any other way to slice the books, picked on each journal line.',
+  },
+  {
     path: '/accounting/journals/new',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Journal entries', href: '/accounting/journals' }, { label: 'New' }],
     subtitle: () => 'Debits must equal credits; nothing is posted until you submit.',
