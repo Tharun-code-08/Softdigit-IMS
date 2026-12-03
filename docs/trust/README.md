@@ -7,7 +7,7 @@ Security page (`/security`, content in `apps/web/src/lib/trust-content.ts`); upd
 |---|---|---|---|
 | TLS grade (Qualys SSL Labs) | **B** on all hosts: Cloudflare still accepts TLS 1.0/1.1 | `evidence/<date>/external-scan.md`, `ssllabs-*.json` | `scripts/security/external-scan.sh` |
 | Security headers (Mozilla Observatory) | **B+** marketing site, **D+** app | same | same |
-| OWASP ZAP scans | Baseline (web): 0 fail, 7 warn. API scan: see `zap-api.md` | `evidence/<date>/zap-*.{html,md,json}` | `scripts/security/zap-scan.sh` against staging |
+| OWASP ZAP scans (local build) | Web baseline 0 fail / 7 warn; API active scan 0 fail / 5 warn (two real findings fixed) | `evidence/<date>/zap-summary.md`, `zap-*.{html,md,json}` | `scripts/security/zap-scan.sh` against staging |
 | OWASP ASVS 5.0 L1 self-assessment | 32 met, 22 partial, 7 not met, 6 N/A, 3 unverified | `asvs-l1-self-assessment.md` (**internal**) | re-assess after fixes |
 | Backup restore drill | **PASS** (schema copy; and 637 MB scaled copy restored in 9 s) | `evidence/<date>/restore-drill-*.md` | `scripts/security/restore-drill.sh` on the production host, monthly |
 | OpenSSF Scorecard | Workflow added; results kept as an artifact while the repo is private | `.github/workflows/scorecard.yml` | weekly + on push |

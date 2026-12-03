@@ -109,6 +109,9 @@ async function bootstrap() {
   // clients into one shared rate limit (spurious 429s) and audit logs record the
   // wrong IP.
   app.set('trust proxy', 1);
+  // helmet removes X-Powered-By, but only for requests that reach it: body-parser and static-upload errors are
+  // answered earlier and still advertised Express (ZAP rule 10037). Switch it off at the source.
+  app.disable('x-powered-by');
   const httpLogger = new Logger('Http');
 
   // Body parsing runs before auth and throttling, so keep the default small.
