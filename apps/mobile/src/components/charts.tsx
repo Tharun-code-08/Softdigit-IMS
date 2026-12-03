@@ -203,7 +203,7 @@ const styles = StyleSheet.create({
   donutWrap: { alignItems: 'center' },
   donutWrapSide: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
   legendSide: { flex: 1, gap: spacing.sm },
-  donutCenter: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
+  donutCenter: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
   donutCenterLabel: { fontSize: 12, color: colors.muted, fontWeight: '500' },
   donutCenterValue: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text },
   legend: { alignSelf: 'stretch', marginTop: spacing.base, gap: spacing.sm },

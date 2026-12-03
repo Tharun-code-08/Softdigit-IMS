@@ -63,5 +63,5 @@ const styles = StyleSheet.create({
   },
   boxActive: { borderColor: colors.primary, borderWidth: 2 },
   digit: { fontSize: 24, fontWeight: '700', color: colors.text },
-  input: { ...StyleSheet.absoluteFillObject, opacity: 0.02, color: 'transparent', fontSize: 1 },
+  input: { ...StyleSheet.absoluteFill, opacity: 0.02, color: 'transparent', fontSize: 1 },
 });

@@ -16,11 +16,6 @@ const config: ExpoConfig = {
   orientation: 'portrait',
   // PNGs are rendered from assets/favicon.svg by scripts/render-icons.mjs.
   icon: './assets/icon.png',
-  splash: {
-    image: './assets/splash-icon.png',
-    resizeMode: 'contain',
-    backgroundColor: '#ffffff',
-  },
   scheme: 'retailims',
   // Follows the phone's light/dark setting (expo-system-ui applies it on Android).
   userInterfaceStyle: 'automatic',
@@ -45,6 +40,8 @@ const config: ExpoConfig = {
   },
   plugins: [
     'expo-router',
+    // From SDK 56 the native splash screen is set by this plugin (the top-level `splash` key was removed); same settings as before.
+    ['expo-splash-screen', { image: './assets/splash-icon.png', resizeMode: 'contain', backgroundColor: '#ffffff' }],
     [
       'expo-secure-store',
       {
