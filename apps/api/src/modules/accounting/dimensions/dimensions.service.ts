@@ -83,7 +83,7 @@ export class DimensionsService {
       const current = await tx.accountingDimension.findFirst({ where: { id, companyId }, include: { values: { select: { code: true } } } });
       if (!current) throw new NotFoundException('Dimension not found');
       if (await this.dimensionUsed(tx, companyId, id)) {
-        throw new ConflictException({ code: 'DIMENSION_IN_USE', message: `${current.name} is used on journal lines or the ledger, so it cannot be deleted. Make it inactive instead` });
+        throw new ConflictException({ code: 'DIMENSION_IN_USE', message: `${current.name} is used on journal lines, documents, budgets or the ledger, so it cannot be deleted. Make it inactive instead` });
       }
       await tx.accountingDimension.delete({ where: { id } });
       await this.audit.logTenant(user, { action: AuditAction.DELETE, entityType: 'ACCOUNTING_DIMENSION', entityId: id, oldValues: { name: current.name, values: current.values.map((v) => v.code) } }, tx);
@@ -134,7 +134,7 @@ export class DimensionsService {
       const current = await tx.accountingDimensionValue.findFirst({ where: { id, companyId } });
       if (!current) throw new NotFoundException('Dimension value not found');
       if (await this.valueUsed(tx, companyId, current.dimensionId, id)) {
-        throw new ConflictException({ code: 'DIMENSION_VALUE_IN_USE', message: `${current.name} is used on journal lines or the ledger, so it cannot be deleted. Make it inactive instead` });
+        throw new ConflictException({ code: 'DIMENSION_VALUE_IN_USE', message: `${current.name} is used on journal lines, documents, budgets or the ledger, so it cannot be deleted. Make it inactive instead` });
       }
       await tx.accountingDimensionValue.delete({ where: { id } });
       await this.audit.logTenant(user, { action: AuditAction.DELETE, entityType: 'ACCOUNTING_DIMENSION_VALUE', entityId: id, oldValues: { code: current.code, name: current.name } }, tx);
@@ -145,6 +145,7 @@ export class DimensionsService {
   private async dimensionUsed(tx: Prisma.TransactionClient, companyId: string, dimensionId: string): Promise<boolean> {
     const [row] = await tx.$queryRaw<{ used: boolean }[]>(Prisma.sql`
       SELECT EXISTS (SELECT 1 FROM gl_entry_dimensions WHERE company_id = ${companyId}::uuid AND dimension_id = ${dimensionId}::uuid)
+          OR EXISTS (SELECT 1 FROM budgets WHERE company_id = ${companyId}::uuid AND dimension_id = ${dimensionId}::uuid)
           OR ${taggedAnywhere(companyId, Prisma.sql`dimensions ? ${dimensionId}`)} AS used`);
     return row.used;
   }
@@ -153,6 +154,7 @@ export class DimensionsService {
     const tag = JSON.stringify({ [dimensionId]: valueId });
     const [row] = await tx.$queryRaw<{ used: boolean }[]>(Prisma.sql`
       SELECT EXISTS (SELECT 1 FROM gl_entry_dimensions WHERE company_id = ${companyId}::uuid AND value_id = ${valueId}::uuid)
+          OR EXISTS (SELECT 1 FROM budgets WHERE company_id = ${companyId}::uuid AND dimension_value_id = ${valueId}::uuid)
           OR ${taggedAnywhere(companyId, Prisma.sql`dimensions @> ${tag}::jsonb`)} AS used`);
     return row.used;
   }

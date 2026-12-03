@@ -37,6 +37,24 @@ vi.mock('@/hooks/accounting/use-budgets', async (importOriginal) => {
     downloadBudgetVarianceCsv: (...args: unknown[]) => download(...args),
   };
 });
+vi.mock('@/hooks/accounting/use-dimensions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/accounting/use-dimensions')>()),
+  useDocumentDimensions: () => ({
+    data: [
+      {
+        id: 'dim-p',
+        name: 'Project',
+        requiredOnPnl: false,
+        isActive: true,
+        sortOrder: 1,
+        values: [
+          { id: 'v-p1', dimensionId: 'dim-p', code: 'P-1', name: 'Fit-out', isActive: true },
+          { id: 'v-p2', dimensionId: 'dim-p', code: 'P-2', name: 'Launch', isActive: false },
+        ],
+      },
+    ],
+  }),
+}));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -54,6 +72,7 @@ describe('BudgetVariancePage', () => {
         {
           id: 'b-1',
           costCenter: { id: 'cc-1', code: 'S1', name: 'MG Road', isGroup: false },
+          dimensionValue: null,
           monthlyDistribution: null,
           annualAction: 'STOP',
           monthlyAction: 'WARN',
@@ -86,9 +105,19 @@ describe('BudgetVariancePage', () => {
     render();
     fireEvent.change(screen.getByLabelText('Cost center'), { target: { value: 'cc-1' } });
     fireEvent.change(screen.getByLabelText('To the end of'), { target: { value: '2026-09' } });
-    expect(asked.at(-1)).toEqual({ fiscalYearId: undefined, costCenterId: 'cc-1', through: '2026-09' });
+    expect(asked.at(-1)).toEqual({ fiscalYearId: undefined, costCenterId: 'cc-1', dimensionValueId: undefined, through: '2026-09' });
     fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
-    expect(download).toHaveBeenCalledWith({ fiscalYearId: 'fy-1', costCenterId: 'cc-1', through: '2026-11' }, 'budget-variance-2026-27-to-2026-11.csv');
+    expect(download).toHaveBeenCalledWith({ fiscalYearId: 'fy-1', costCenterId: 'cc-1', dimensionValueId: undefined, through: '2026-11' }, 'budget-variance-2026-27-to-2026-11.csv');
+  });
+
+  it('narrows to the budgets for one dimension value (one not in use too), and names a budget’s value', () => {
+    report = { ...report, budgets: [{ ...report.budgets[0], dimensionValue: { id: 'v-p2', code: 'P-2', name: 'Launch', dimension: 'Project' } }] };
+    render();
+    expect(screen.getByRole('heading', { name: 'S1 MG Road, only Project P-2 Launch' })).toBeInTheDocument();
+    const picker = screen.getByLabelText('Dimension value');
+    expect(screen.getByRole('option', { name: 'Project P-2 · Launch (not in use)' })).toBeInTheDocument();
+    fireEvent.change(picker, { target: { value: 'v-p2' } });
+    expect(asked.at(-1)).toEqual(expect.objectContaining({ dimensionValueId: 'v-p2' }));
   });
 
   it('says when the year has no active budget', () => {

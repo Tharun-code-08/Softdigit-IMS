@@ -4,10 +4,11 @@ import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { useFiscalYears } from '@/hooks/accounting/use-accounting-status';
-import { BUDGET_ACTION_LABEL, type BudgetVariance, downloadBudgetVarianceCsv, useBudgetVariance, useCostCenters } from '@/hooks/accounting/use-budgets';
+import { BUDGET_ACTION_LABEL, type BudgetVariance, dimensionValueLabel, downloadBudgetVarianceCsv, useBudgetVariance, useCostCenters } from '@/hooks/accounting/use-budgets';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { money } from './banking-format';
+import { BudgetDimensionValueSelect } from './BudgetDimensionValueSelect';
 import { BooksNotSetUp, booksNotSetUp, selectClass } from './StatementTable';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -18,15 +19,17 @@ const over = (variance: string) => Number(variance) < 0;
 
 /**
  * Budget variance (accounting roadmap 6.5): the active budgets of a fiscal year against what was spent, per cost
- * center and account: to the end of a month (variance and share used) and month by month.
+ * center (and dimension value, for a budget for one) and account: to the end of a month (variance and share used) and
+ * month by month.
  */
 export function BudgetVariancePage() {
   const { data: years = [] } = useFiscalYears();
   const { data: centers = [] } = useCostCenters();
   const [fiscalYearId, setFiscalYearId] = useState('');
   const [costCenterId, setCostCenterId] = useState('');
+  const [dimensionValueId, setDimensionValueId] = useState('');
   const [through, setThrough] = useState('');
-  const query = { fiscalYearId: fiscalYearId || undefined, costCenterId: costCenterId || undefined, through: through || undefined };
+  const query = { fiscalYearId: fiscalYearId || undefined, costCenterId: costCenterId || undefined, dimensionValueId: dimensionValueId || undefined, through: through || undefined };
   const { data, isLoading, isError, error, isPlaceholderData } = useBudgetVariance(query);
   const [downloading, setDownloading] = useState(false);
 
@@ -82,6 +85,7 @@ export function BudgetVariancePage() {
               ))}
             </select>
           </label>
+          <BudgetDimensionValueSelect label="Dimension value" emptyLabel="All budgets" includeInactive value={dimensionValueId} onChange={setDimensionValueId} />
           <label className="space-y-1 text-sm">
             <span className={caption}>To the end of</span>
             <select aria-label="To the end of" className={cn(selectClass, 'w-36')} disabled={!data || isPlaceholderData} value={through || data?.through.month || ''} onChange={(e) => setThrough(e.target.value)}>
@@ -111,7 +115,8 @@ export function BudgetVariancePage() {
       ) : (
         <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
           No active budget for {data.fiscalYear.label}
-          {costCenterId ? ' on this cost center' : ''}. Set one up on the <Link to="/accounting/budgets" className="underline">Budgets</Link> page.
+          {costCenterId ? ' on this cost center' : ''}
+          {dimensionValueId ? ' for this dimension value' : ''}. Set one up on the <Link to="/accounting/budgets" className="underline">Budgets</Link> page.
         </p>
       )}
     </div>
@@ -122,10 +127,11 @@ function BudgetVarianceTable({ report, budget }: { report: BudgetVariance; budge
   const [open, setOpen] = useState<string | null>(null);
   const to = report.through.label;
   return (
-    <section className={section} aria-label={`Budget of ${budget.costCenter.name}`}>
+    <section className={section} aria-label={`Budget of ${budget.costCenter.name}${budget.dimensionValue ? ` for ${dimensionValueLabel(budget.dimensionValue)}` : ''}`}>
       <div>
         <h2 className="font-semibold">
           {budget.costCenter.code} {budget.costCenter.name}
+          {budget.dimensionValue ? <span className="font-normal text-muted-foreground">, only {dimensionValueLabel(budget.dimensionValue)}</span> : null}
         </h2>
         <p className="text-xs text-muted-foreground">
           {report.fiscalYear.label}, spread {budget.monthlyDistribution ? `by ${budget.monthlyDistribution.name}` : 'evenly'}. Over the year: {BUDGET_ACTION_LABEL[budget.annualAction].toLowerCase()}; over the month:{' '}

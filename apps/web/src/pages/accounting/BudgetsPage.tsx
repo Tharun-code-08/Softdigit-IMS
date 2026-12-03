@@ -12,6 +12,7 @@ import {
   BUDGET_STATUS_LABEL,
   type BudgetDetail,
   type CostCenter,
+  dimensionValueLabel,
   evenShares,
   MONTH_NAMES,
   type MonthlyDistribution,
@@ -33,6 +34,7 @@ import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { money } from './banking-format';
+import { BudgetDimensionValueSelect } from './BudgetDimensionValueSelect';
 import { selectClass } from './StatementTable';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -48,8 +50,9 @@ const centerLabel = (c: Pick<CostCenter, 'code' | 'name' | 'isGroup' | 'parentId
 
 /**
  * Budgets (accounting roadmap 6.5): a cost center's budget for a fiscal year, per expense account, spread over the
- * months evenly or by a monthly distribution. Active budgets are checked when journals and supplier bills post: over a
- * budget set to stop the posting is refused, set to warn it goes through with a warning.
+ * months evenly or by a monthly distribution, optionally for one dimension value such as a project (roadmap 2, 10.1c).
+ * Active budgets are checked when journals and supplier bills post: over a budget set to stop the posting is refused,
+ * set to warn it goes through with a warning.
  */
 export function BudgetsPage() {
   const user = useAuthStore((s) => s.user);
@@ -151,6 +154,7 @@ function BudgetRow({ budget: b, canConfigure, showing, onShow, onEdit }: { budge
     <tr className={cn('border-b border-border/60 align-top last:border-0', !live && 'text-muted-foreground')}>
       <td className={cn(td, 'font-medium')}>
         {b.costCenter.code} {b.costCenter.name}
+        {b.dimensionValue ? <p className="text-xs font-normal text-muted-foreground">Only {dimensionValueLabel(b.dimensionValue)}</p> : null}
         {b.remarks ? <p className="text-xs font-normal text-muted-foreground">{b.remarks}</p> : null}
         {b.cancelReason ? <p className="text-xs font-normal">Cancelled: {b.cancelReason}</p> : null}
       </td>
@@ -225,7 +229,8 @@ function BudgetMonths({ id }: { id: string }) {
   return (
     <div className="overflow-x-auto rounded-lg border border-border/60 p-3">
       <p className="mb-2 text-sm font-medium">
-        {data.costCenter.code} {data.costCenter.name}, {data.fiscalYear.label}: spread {data.monthlyDistribution ? `by ${data.monthlyDistribution.name}` : 'evenly'}
+        {data.costCenter.code} {data.costCenter.name}
+        {data.dimensionValue ? `, only ${dimensionValueLabel(data.dimensionValue)}` : ''}, {data.fiscalYear.label}: spread {data.monthlyDistribution ? `by ${data.monthlyDistribution.name}` : 'evenly'}
       </p>
       <table className="w-full min-w-[64rem] text-xs" data-testid="budget-months">
         <thead className="border-b border-border text-left text-muted-foreground">
@@ -278,6 +283,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
 
   const [fiscalYearId, setFiscalYearId] = useState(budget?.fiscalYear.id ?? defaultYearId);
   const [costCenterId, setCostCenterId] = useState(budget?.costCenter.id ?? '');
+  const [dimensionValueId, setDimensionValueId] = useState(budget?.dimensionValue?.id ?? '');
   const [distributionId, setDistributionId] = useState(budget?.monthlyDistribution?.id ?? '');
   const [annualAction, setAnnualAction] = useState<BudgetAction>(budget?.annualAction ?? 'STOP');
   const [monthlyAction, setMonthlyAction] = useState<BudgetAction>(budget?.monthlyAction ?? 'WARN');
@@ -297,6 +303,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
         input: {
           fiscalYearId,
           costCenterId,
+          dimensionValueId: dimensionValueId || null,
           monthlyDistributionId: distributionId || null,
           annualAction,
           monthlyAction,
@@ -338,6 +345,13 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
             ))}
           </select>
         </label>
+        <BudgetDimensionValueSelect
+          label="Only lines with"
+          emptyLabel="Any value (the whole cost center)"
+          value={dimensionValueId}
+          disabled={active}
+          onChange={setDimensionValueId}
+        />
         <label className="space-y-1 text-sm">
           <span className={caption}>Spread over the months</span>
           <select aria-label="Monthly distribution" className={cn(selectClass, 'w-52')} value={distributionId} onChange={(e) => setDistributionId(e.target.value)}>
@@ -377,7 +391,8 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
         </label>
       </div>
       <p className="text-xs text-muted-foreground">
-        A group cost center covers the ones under it, and the top one the whole company. Lines without a cost center count under their shop’s.
+        A group cost center covers the ones under it, and the top one the whole company. Lines without a cost center count under their shop’s. A
+        budget for one value, such as a project, counts only the lines that carry it; the cost center can have its own budget for all its lines too.
       </p>
       <div className="space-y-2">
         {lines.map((line, i) => (

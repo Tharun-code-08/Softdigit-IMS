@@ -20,16 +20,28 @@ export function scopeFilter(scope: ReturnType<CostCenterMap['scope']>): Prisma.S
 
 /**
  * Actual expense (debits less credits) per account and calendar month ('YYYY-MM-01') within a date range, over the
- * lines a cost center covers. Year-end closing vouchers (and their reversals) are left out, as in the profit and loss;
- * `excludeVoucherId` leaves out a voucher being checked, whose own amounts the caller adds.
+ * lines a cost center covers, and only those carrying `dimensionValueId` when given (slice 10.1c). Year-end closing
+ * vouchers (and their reversals) are left out, as in the profit and loss; `excludeVoucherId` leaves out a voucher
+ * being checked, whose own amounts the caller adds.
  */
 export async function monthlyActuals(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
-  input: { companyId: string; accountIds: string[]; scope: ReturnType<CostCenterMap['scope']>; from: Date; to: Date; excludeVoucherId?: string | null },
+  input: {
+    companyId: string;
+    accountIds: string[];
+    scope: ReturnType<CostCenterMap['scope']>;
+    from: Date;
+    to: Date;
+    excludeVoucherId?: string | null;
+    dimensionValueId?: string | null;
+  },
 ): Promise<Map<string, Map<string, Prisma.Decimal>>> {
   const out = new Map<string, Map<string, Prisma.Decimal>>();
   if (!input.accountIds.length) return out;
   const exclude = input.excludeVoucherId ? Prisma.sql`AND e.voucher_id <> ${input.excludeVoucherId}::uuid` : Prisma.empty;
+  const tagged = input.dimensionValueId
+    ? Prisma.sql`AND EXISTS (SELECT 1 FROM gl_entry_dimensions d WHERE d.gl_entry_id = e.id AND d.value_id = ${input.dimensionValueId}::uuid)`
+    : Prisma.empty;
   const rows = await db.$queryRaw<{ account_id: string; month: Date; amount: Prisma.Decimal }[]>(Prisma.sql`
     SELECT e.account_id, date_trunc('month', e.posting_date)::date AS month, sum(e.debit - e.credit) AS amount
     FROM gl_entries e
@@ -39,6 +51,7 @@ export async function monthlyActuals(
       AND e.posting_date BETWEEN ${iso(input.from)}::date AND ${iso(input.to)}::date
       AND v.voucher_type <> 'PERIOD_CLOSING'
       ${exclude}
+      ${tagged}
       AND ${scopeFilter(input.scope)}
     GROUP BY 1, 2`);
   for (const row of rows) {

@@ -115,12 +115,23 @@ export class CostCenterMap {
 
 export type BudgetCheck = 'ANNUAL' | 'MONTHLY';
 
+/** A budget's dimension value as reports and messages name it: "Project P-1 Fit-out". */
+export type DimensionValueRef = { id: string; code: string; name: string; dimension: string };
+
+export const dimensionValueLabel = (v: DimensionValueRef) => `${v.dimension} ${v.code} ${v.name}`;
+
+/** The reference for a budget's dimension value as read with its dimension's name, or null. */
+export const dimensionValueRef = (v: { id: string; code: string; name: string; dimension: { name: string } } | null | undefined): DimensionValueRef | null =>
+  v ? { id: v.id, code: v.code, name: v.name, dimension: v.dimension.name } : null;
+
 export type BudgetBreach = {
   budgetId: string;
   check: BudgetCheck;
   action: BudgetAction;
   account: { id: string; code: string; name: string };
   costCenter: { id: string; code: string; name: string };
+  /** The dimension value the budget is for (slice 10.1c), or null for the whole cost center. */
+  dimensionValue: DimensionValueRef | null;
   /** The budget for the year, or for the year to the end of the posting's month. */
   budget: Prisma.Decimal;
   /** Actual expense before and after the posting (over the same span). */
@@ -136,6 +147,7 @@ export type BudgetLineState = {
   monthlyAction: BudgetAction;
   account: BudgetBreach['account'];
   costCenter: BudgetBreach['costCenter'];
+  dimensionValue?: DimensionValueRef | null;
   annual: Prisma.Decimal;
   toMonthEnd: Prisma.Decimal;
   /** Actual expense before the posting: for the whole fiscal year, and from its start to the end of the posting's month. */
@@ -151,7 +163,7 @@ export type BudgetLineState = {
 export function budgetBreaches(line: BudgetLineState): BudgetBreach[] {
   if (line.movement.lte(0)) return [];
   const out: BudgetBreach[] = [];
-  const common = { budgetId: line.budgetId, account: line.account, costCenter: line.costCenter };
+  const common = { budgetId: line.budgetId, account: line.account, costCenter: line.costCenter, dimensionValue: line.dimensionValue ?? null };
   const yearAfter = line.actualYear.add(line.movement);
   if (line.annualAction !== BudgetAction.IGNORE && yearAfter.gt(line.annual)) {
     out.push({ ...common, check: 'ANNUAL', action: line.annualAction, budget: line.annual, before: line.actualYear, after: yearAfter, span: line.yearLabel });
@@ -163,9 +175,13 @@ export function budgetBreaches(line: BudgetLineState): BudgetBreach[] {
   return out;
 }
 
-/** "5201 Rent at Main Shop: the budget for 2026-27 is 120000.00; this takes it to 125000.00, 5000.00 over." */
+/**
+ * "5201 Rent at Main Shop: the budget for 2026-27 is 120000.00; this takes it to 125000.00, 5000.00 over.", with
+ * " for Project P-1 Fit-out" after the cost center for a budget for a dimension value.
+ */
 export function breachMessage(breach: BudgetBreach, opening = ''): string {
-  const where = `${breach.account.code} ${breach.account.name} at ${breach.costCenter.name}`;
+  const value = breach.dimensionValue ? ` for ${dimensionValueLabel(breach.dimensionValue)}` : '';
+  const where = `${breach.account.code} ${breach.account.name} at ${breach.costCenter.name}${value}`;
   const span = breach.check === 'ANNUAL' ? `for ${breach.span}` : `to the end of ${breach.span}`;
   const over = breach.after.sub(breach.budget);
   return `${opening}${where}: the budget ${span} is ${breach.budget.toFixed(2)}; this takes it to ${breach.after.toFixed(2)}, ${over.toFixed(2)} over`;

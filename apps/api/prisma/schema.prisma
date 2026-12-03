@@ -6894,6 +6894,7 @@ model AccountingDimensionValue {
   company   Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
   dimension AccountingDimension @relation(fields: [dimensionId], references: [id], onDelete: Cascade)
   entries   GlEntryDimension[]
+  budgets   Budget[]
 
   @@unique([dimensionId, code])
   @@unique([id, dimensionId])
@@ -7106,12 +7107,17 @@ model Budget {
   fiscalYearId          String       @map("fiscal_year_id") @db.Uuid
   costCenterId          String       @map("cost_center_id") @db.Uuid
   monthlyDistributionId String?      @map("monthly_distribution_id") @db.Uuid
+  /// Set together (slice 10.1c): the budget is for one dimension value within its cost center, such as project P-1,
+  /// and counts only the ledger lines carrying that value.
+  dimensionId           String?      @map("dimension_id") @db.Uuid
+  dimensionValueId      String?      @map("dimension_value_id") @db.Uuid
   /// What happens when a posting takes an account over its budget for the year…
   annualAction          BudgetAction @default(STOP) @map("annual_action")
   /// …or over its budget for the year to the end of the posting's month.
   monthlyAction         BudgetAction @default(WARN) @map("monthly_action")
   status                BudgetStatus @default(DRAFT)
-  /// "<fiscal year id>:<cost center id>" until cancelled: one live budget per cost center and year.
+  /// "<fiscal year id>:<cost center id>" (":<dimension value id>" when it has one) until cancelled: one live budget per
+  /// cost center, dimension value and year.
   liveKey               String?      @unique @map("live_key")
   remarks               String?
   activatedAt           DateTime?    @map("activated_at") @db.Timestamptz(6)
@@ -7128,9 +7134,11 @@ model Budget {
   fiscalYear          FiscalYear           @relation(fields: [fiscalYearId], references: [id], onDelete: NoAction)
   costCenter          CostCenter           @relation(fields: [costCenterId], references: [id], onDelete: NoAction)
   monthlyDistribution MonthlyDistribution? @relation(fields: [monthlyDistributionId], references: [id], onDelete: SetNull)
+  dimensionValue      AccountingDimensionValue? @relation(fields: [dimensionValueId, dimensionId], references: [id, dimensionId], onDelete: NoAction, onUpdate: NoAction)
   accounts            BudgetAccount[]
 
   @@index([companyId, fiscalYearId, status])
+  @@index([dimensionValueId, dimensionId])
   @@map("budgets")
 }
 

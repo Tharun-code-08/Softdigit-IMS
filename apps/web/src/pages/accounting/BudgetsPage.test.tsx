@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { Budget, BudgetDetail, MonthlyDistribution } from '@/hooks/accounting/use-budgets';
+import type { Dimension } from '@/hooks/accounting/use-dimensions';
 import { BudgetsPage } from './BudgetsPage';
 
 const render = () =>
@@ -17,6 +18,18 @@ const yearsAsked: (string | undefined)[] = [];
 let budgets: Budget[] = [];
 let distributions: MonthlyDistribution[] = [];
 let detail: BudgetDetail | undefined;
+let dimensions: Dimension[] = [];
+const PROJECT: Dimension = {
+  id: 'dim-p',
+  name: 'Project',
+  requiredOnPnl: false,
+  isActive: true,
+  sortOrder: 1,
+  values: [
+    { id: 'v-p1', dimensionId: 'dim-p', code: 'P-1', name: 'Fit-out', isActive: true },
+    { id: 'v-p2', dimensionId: 'dim-p', code: 'P-2', name: 'Launch', isActive: false },
+  ],
+};
 
 const years = [
   { id: 'fy-1', label: '2026-27', startDate: '2026-04-01T00:00:00.000Z', endDate: '2099-03-31T00:00:00.000Z', isClosed: false, periods: [] },
@@ -59,6 +72,10 @@ vi.mock('@/hooks/accounting/use-budgets', async (importOriginal) => {
     }),
   };
 });
+vi.mock('@/hooks/accounting/use-dimensions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/accounting/use-dimensions')>()),
+  useDocumentDimensions: () => ({ data: dimensions }),
+}));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1' } }) }));
@@ -70,6 +87,7 @@ const budget = (over: Partial<Budget>): Budget => ({
   status: 'ACTIVE',
   fiscalYear: { id: 'fy-1', label: '2026-27', startDate: '2026-04-01', endDate: '2027-03-31', isClosed: false },
   costCenter: { id: 'cc-1', code: 'S1', name: 'MG Road', isGroup: false },
+  dimensionValue: null,
   monthlyDistribution: null,
   annualAction: 'STOP',
   monthlyAction: 'WARN',
@@ -90,6 +108,7 @@ describe('BudgetsPage', () => {
     budgets = [budget({}), budget({ id: 'b-2', status: 'DRAFT', costCenter: { id: 'cc-main', code: 'MAIN', name: 'Acme', isGroup: true }, monthlyDistribution: { id: 'd-1', name: 'Festive' }, total: '5000.00', accountCount: 1 })];
     distributions = [{ id: 'd-1', name: 'Festive', description: null, budgets: 1, months: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, percent: i === 9 ? '30.0000' : i === 10 ? '15.0000' : '5.5000' })) }];
     detail = undefined;
+    dimensions = [];
   });
 
   it('lists the year’s budgets with their spread, actions and status, and offers what each status allows', () => {
@@ -125,6 +144,8 @@ describe('BudgetsPage', () => {
     // Only expense accounts that can be posted to are offered.
     const options = within(within(editor).getByLabelText('Line 1 account')).getAllByRole('option').map((o) => o.textContent);
     expect(options).toEqual(['Choose…', '5202 Office Rent', '5204 Telephone and Internet']);
+    // No dimensions set up: no value to choose.
+    expect(within(editor).queryByLabelText('Only lines with')).not.toBeInTheDocument();
 
     fireEvent.change(within(editor).getByLabelText('Budget cost center'), { target: { value: 'cc-1' } });
     fireEvent.change(within(editor).getByLabelText('Line 1 account'), { target: { value: 'a-rent' } });
@@ -144,6 +165,7 @@ describe('BudgetsPage', () => {
         input: {
           fiscalYearId: 'fy-1',
           costCenterId: 'cc-1',
+          dimensionValueId: null,
           monthlyDistributionId: null,
           annualAction: 'STOP',
           monthlyAction: 'IGNORE',
@@ -175,6 +197,38 @@ describe('BudgetsPage', () => {
     fireEvent.change(within(editor).getByLabelText('Line 1 amount'), { target: { value: '150000' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Save budget' }));
     expect(mutates.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'b-1', input: expect.objectContaining({ accounts: [{ accountId: 'a-rent', amount: 150000 }] }) }), expect.anything());
+  });
+
+  it('narrows a budget to one dimension value in use, and keeps an active budget’s value', () => {
+    dimensions = [PROJECT];
+    const { unmount } = render();
+    fireEvent.click(screen.getByRole('button', { name: 'New budget' }));
+    const editor = screen.getByTestId('budget-editor');
+    const picker = within(editor).getByLabelText('Only lines with');
+    // P-2 is not in use, so it is not offered for a new budget.
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['Any value (the whole cost center)', 'Project P-1 · Fit-out']);
+    fireEvent.change(within(editor).getByLabelText('Budget cost center'), { target: { value: 'cc-1' } });
+    fireEvent.change(picker, { target: { value: 'v-p1' } });
+    fireEvent.change(within(editor).getByLabelText('Line 1 account'), { target: { value: 'a-rent' } });
+    fireEvent.change(within(editor).getByLabelText('Line 1 amount'), { target: { value: '50000' } });
+    fireEvent.click(within(editor).getByRole('button', { name: 'Add draft' }));
+    expect(mutates.save).toHaveBeenCalledWith({ id: undefined, input: expect.objectContaining({ costCenterId: 'cc-1', dimensionValueId: 'v-p1' }) }, expect.anything());
+    unmount();
+
+    // An active budget for P-2 (since stopped) lists it, and keeps it.
+    const forP2 = { dimensionValue: { id: 'v-p2', code: 'P-2', name: 'Launch', dimension: 'Project' } };
+    budgets = [budget(forP2)];
+    detail = { ...budget(forP2), months: [], accounts: [{ accountId: 'a-rent', account: { id: 'a-rent', code: '5202', name: 'Office Rent' }, amount: '120000.00', monthly: [] }] };
+    render();
+    const row = within(screen.getByTestId('budgets-table')).getAllByRole('row')[1];
+    expect(row).toHaveTextContent('S1 MG RoadOnly Project P-2 Launch');
+    fireEvent.click(within(row).getByRole('button', { name: /^Revise/ }));
+    const revise = within(screen.getByTestId('budget-editor')).getByLabelText('Only lines with');
+    expect(revise).toBeDisabled();
+    expect(revise).toHaveValue('v-p2');
+    expect(within(revise).getByRole('option', { name: 'Project P-2 · Launch (not in use)' })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('budget-editor')).getByRole('button', { name: 'Save budget' }));
+    expect(mutates.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'b-1', input: expect.objectContaining({ dimensionValueId: 'v-p2' }) }), expect.anything());
   });
 
   it('edits a monthly distribution that must add up to 100%, and hides changes without the permission', () => {
