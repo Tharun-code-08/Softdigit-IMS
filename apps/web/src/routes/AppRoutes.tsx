@@ -15,6 +15,7 @@ import { preloadForCurrentRoute } from '@/lib/route-preload';
 import { hasPermission } from '@/lib/permissions';
 const HomePage = lazyPage(() => import('@/pages/HomePage'), 'HomePage');
 const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
+const SecurityPage = lazyPage(() => import('@/pages/SecurityPage'), 'SecurityPage');
 const TermsOfServicePage = lazyPage(() => import('@/pages/TermsOfServicePage'), 'TermsOfServicePage');
 const CancellationPolicyPage = lazyPage(() => import('@/pages/CancellationPolicyPage'), 'CancellationPolicyPage');
 const LoginPage = lazyPage(() => import('@/pages/LoginPage'), 'LoginPage');
@@ -343,6 +344,7 @@ export function AppRoutes() {
             <Route path="/privacy" element={<PrivacyPolicyPage />} />
             <Route path="/terms" element={<TermsOfServicePage />} />
             <Route path="/cancellation" element={<CancellationPolicyPage />} />
+            <Route path="/security" element={<SecurityPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
@@ -377,6 +379,7 @@ export function AppRoutes() {
           <Route path="/privacy"      element={<AuthRoute><PrivacyPolicyPage /></AuthRoute>} />
           <Route path="/terms"        element={<AuthRoute><TermsOfServicePage /></AuthRoute>} />
           <Route path="/cancellation" element={<AuthRoute><CancellationPolicyPage /></AuthRoute>} />
+          <Route path="/security"     element={<AuthRoute><SecurityPage /></AuthRoute>} />
           <Route
             path="/dashboard"
             element={

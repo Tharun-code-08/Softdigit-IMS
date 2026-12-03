@@ -1,0 +1,74 @@
+name: OpenSSF Scorecard
+
+# Scores the repository's security practices (branch protection, pinned
+# dependencies, token permissions, SAST, dangerous workflow patterns and more)
+# with https://github.com/ossf/scorecard.
+#
+# While the repository is private the score is kept as a workflow artifact
+# only: publishing to the public Scorecard API and uploading SARIF to code
+# scanning both need a public repository (code scanning on a private personal
+# repository needs paid GitHub Code Security, see codeql.yml). Once the
+# repository is public, results are published and the badge in docs/trust can
+# be shown.
+
+on:
+  push:
+    branches: [ "deploy" ]
+  # Branch-Protection check: re-run when protection rules change.
+  branch_protection_rule:
+  schedule:
+    - cron: '27 4 * * 1'
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  visibility:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      private: ${{ steps.repo.outputs.private }}
+    steps:
+    - id: repo
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: echo "private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" >> "$GITHUB_OUTPUT"
+
+  analysis:
+    needs: visibility
+    name: Scorecard analysis
+    runs-on: ubuntu-latest
+    permissions:
+      # Upload SARIF to code scanning (public repository only).
+      security-events: write
+      # Sign the published results (public repository only).
+      id-token: write
+      contents: read
+      actions: read
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    - name: Run Scorecard
+      uses: ossf/scorecard-action@v2.4.3
+      with:
+        results_file: scorecard-results.sarif
+        results_format: sarif
+        publish_results: ${{ needs.visibility.outputs.private == 'false' }}
+
+    - name: Keep results as an artifact
+      uses: actions/upload-artifact@v7
+      with:
+        name: scorecard-results
+        path: scorecard-results.sarif
+        retention-days: 90
+
+    - name: Upload to code scanning
+      if: needs.visibility.outputs.private == 'false'
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: scorecard-results.sarif

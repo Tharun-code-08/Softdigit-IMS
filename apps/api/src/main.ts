@@ -2,7 +2,7 @@
 import * as path from 'node:path';
 import { redactUrl } from './common/utils/redact-url';
 import * as express from 'express';
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { ForbiddenException, Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -76,7 +76,9 @@ function corsOptions(): CorsOptions {
         callback(null, true);
         return;
       }
-      callback(new Error(`Origin ${origin} not allowed by CORS`), false);
+      // An HttpException, so the exceptions filter answers 403 and logs a warning: a plain Error became a 500
+      // with a stack trace for every cross-origin probe, flooding error monitoring.
+      callback(new ForbiddenException(`Origin ${origin} not allowed by CORS`), false);
     },
     credentials: true,
     // Expose RFC 8594 deprecation headers and request-correlation headers so

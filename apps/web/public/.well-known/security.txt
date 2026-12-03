@@ -1,0 +1,8 @@
+# Security contact for SoftdigitIMS (https://securitytxt.org, RFC 9116).
+# Renew "Expires" before it passes; an expired file tells researchers the contact is stale.
+Contact: mailto:office@softdigitconsulting.com
+Expires: 2027-12-01T00:00:00.000Z
+Policy: https://softdigitconsulting.com/security#disclosure
+Preferred-Languages: en
+Canonical: https://softdigitconsulting.com/.well-known/security.txt
+Canonical: https://app.softdigitconsulting.com/.well-known/security.txt

@@ -6,6 +6,9 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { RequestContextStore } from '../../common/context/request-context';
 import { redactSensitive } from '../../common/utils/redact';
 
+/** DPDP Rules, 2025, Rule 8(3): logs are kept for at least one year. */
+export const MIN_AUDIT_LOG_RETENTION_DAYS = 365;
+
 export type AuditLogParams = {
   companyId?: string | null;
   userId?: string | null;
@@ -301,9 +304,15 @@ export class AuditService {
   }
 
   /**
-   * Clear audit logs older than specified days
+   * Clear audit logs older than specified days.
+   *
+   * Never keeps less than a year: Rule 8(3) of the DPDP Rules, 2025 requires logs of personal-data
+   * processing to be retained for at least one year, and the privacy policy and DPA promise it.
    */
-  async clearOldLogs(daysToKeep: number = 90): Promise<number> {
+  async clearOldLogs(daysToKeep: number = MIN_AUDIT_LOG_RETENTION_DAYS): Promise<number> {
+    if (!Number.isFinite(daysToKeep) || daysToKeep < MIN_AUDIT_LOG_RETENTION_DAYS) {
+      throw new RangeError(`Audit logs must be kept for at least ${MIN_AUDIT_LOG_RETENTION_DAYS} days`);
+    }
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - daysToKeep);
 

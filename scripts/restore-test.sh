@@ -71,15 +71,23 @@ log "Test database created"
 log "Restoring backup..."
 START_TIME=$(date +%s)
 
+# ON_ERROR_STOP makes psql exit non-zero on the first failed statement; without
+# it a half-applied dump would still count as a successful restore. Errors are
+# kept in RESTORE_ERR_LOG instead of being discarded.
+RESTORE_ERR_LOG="$(mktemp)"
 if ! /bin/gunzip < "$BACKUP_FILE" | psql \
+  -v ON_ERROR_STOP=1 \
   -h "$DB_HOST" \
   -p "$DB_PORT" \
   -U "$DB_USER" \
   -d "$TEST_DB_NAME" \
-  -q > /dev/null 2>&1; then
+  -q > /dev/null 2>"$RESTORE_ERR_LOG"; then
   log "ERROR: Restore failed"
+  log "$(tail -5 "$RESTORE_ERR_LOG")"
+  rm -f "$RESTORE_ERR_LOG"
   exit 1
 fi
+rm -f "$RESTORE_ERR_LOG"
 
 END_TIME=$(date +%s)
 DURATION=$((END_TIME - START_TIME))
