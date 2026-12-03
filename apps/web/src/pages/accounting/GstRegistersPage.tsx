@@ -13,6 +13,7 @@ import {
   type Gstr3b,
   type Gstr3bAmounts,
   type Gstr3bTax,
+  type Gstr3bReversalReason,
   type GstDocumentRow,
   type GstDocumentType,
   type GstItemRow,
@@ -20,12 +21,17 @@ import {
   type GstRegisterTotals,
   useGstr1,
   useGstr3b,
+  useGstr3bLedger,
   useGstRegister,
   useHsnSummary,
+  useMarkGstr3bFiled,
+  useUndoGstr3bFiling,
 } from '@/hooks/accounting/use-gst-reports';
 import { monthLabel } from '@/hooks/accounting/use-gstr2b';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { formatPlaceOfSupply } from '@/lib/gst-states';
 import { localDateString } from '@/lib/local-date';
 import { formatDate } from './format-date';
@@ -686,6 +692,188 @@ function ReversedBreakdown({ breakdown }: { breakdown: NonNullable<Gstr3b['itcRe
   );
 }
 
+/** The month (YYYY-MM) when the period is exactly one calendar month, else null. */
+export function wholeMonth(period: { from: string; to: string }): string | null {
+  if (!period.from.endsWith('-01')) return null;
+  const [y, m] = period.from.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10) === period.to ? period.from.slice(0, 7) : null;
+}
+
+const taxTotal = (t: Gstr3bTax) => (Number(t.igst) + Number(t.cgst) + Number(t.sgst) + Number(t.cess)).toFixed(2);
+const REASON: Record<Gstr3bReversalReason, string> = { NOT_IN_BOOKS: 'Bill not in your books then', ABOVE_BOOKS: 'Tax above the bill then' };
+
+/** 4(D)(1) document by document: credit an earlier filed month reversed and this month takes back. */
+function ReclaimedDocuments({ rows }: { rows: Gstr3b['itcReclaimed'] }) {
+  return (
+    <div className="mt-3">
+      <h4 className="mb-1 text-xs font-medium text-muted-foreground">(D)(1) is made of: credit reversed in an earlier month and taken back now (also in (A)(5))</h4>
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <table className="w-full min-w-[34rem] text-sm" data-testid="gstr3b-itc-reclaimed">
+          <thead className="border-b border-border text-xs text-muted-foreground">
+            <tr>
+              <th className={`${head} text-left`}>Reversed in</th>
+              <th className={`${head} text-left`}>Document</th>
+              <th className={`${head} text-left`}>Why it was reversed</th>
+              <th className={`${head} text-right`}>Taken back now</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={`${r.month}-${r.document}`} className="border-b border-border/60 last:border-0">
+                <td className="px-3 py-1.5">{monthLabel(r.month)}</td>
+                <td className="px-3 py-1.5">{r.document}</td>
+                <td className="px-3 py-1.5">{r.reason ? REASON[r.reason] : '—'}</td>
+                <td className={num}>{formatAmount(taxTotal(r.reclaimed))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Marking the month's GSTR-3B as filed (slice 9.7), undoing the latest, and the GSTIN's reclaim ledger: what each filed
+ * month reversed under 4(B)(2) that may be taken back, what it took back under 4(D)(1), and what is still owed.
+ */
+function FilingPanel({ data, gstin, month, registrationId }: { data: Gstr3b; gstin: string; month: string; registrationId: string }) {
+  const user = useAuthStore((s) => s.user);
+  const canAct = hasPermission(user, 'accounting:tax');
+  const ledger = useGstr3bLedger(gstin);
+  const mark = useMarkGstr3bFiled();
+  const undo = useUndoGstr3bFiling();
+  const [filedOn, setFiledOn] = useState(() => localDateString());
+  const [arn, setArn] = useState('');
+  const [undoing, setUndoing] = useState(false);
+  const [reason, setReason] = useState('');
+  const months = ledger.data?.find((l) => l.gstin === gstin)?.months ?? [];
+  const latest = months[months.length - 1];
+  const filing = data.filing;
+
+  const submit = () =>
+    mark.mutate(
+      { month, registrationId: registrationId || undefined, filedOn, arn: arn.trim() || undefined },
+      {
+        onSuccess: (r) => {
+          toast.success(`GSTR-3B for ${monthLabel(month)} marked as filed`);
+          setArn('');
+          if (Number(taxTotal(r.reversed)) > 0) toast.message(`${formatAmount(taxTotal(r.reversed))} of credit reversed under 4(B)(2) is kept, to take back in a later month once its bills are matched`);
+        },
+        onError: (e) => toast.error(getApiErrorMessage(e, 'Could not mark it as filed')),
+      },
+    );
+  const confirmUndo = () =>
+    filing &&
+    undo.mutate(
+      { id: filing.id, reason: reason.trim() },
+      {
+        onSuccess: () => {
+          toast.success(`${monthLabel(month)} is no longer marked as filed`);
+          setUndoing(false);
+          setReason('');
+        },
+        onError: (e) => toast.error(getApiErrorMessage(e, 'Could not undo it')),
+      },
+    );
+
+  return (
+    <section data-testid="gstr3b-filing">
+      <h3 className="mb-1 text-sm font-semibold">Filing</h3>
+      {filing ? (
+        <div className="space-y-2 text-sm">
+          <p>
+            Marked as filed on {formatDate(filing.filedOn)}
+            {filing.arn ? `, ARN ${filing.arn}` : ''}. Credit for {monthLabel(month)} that a later month may take back, and what it took back, are kept as they were then.
+          </p>
+          {canAct && latest?.id === filing.id ? (
+            undoing ? (
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="space-y-1">
+                  <span className={caption}>Why undo it?</span>
+                  <Input aria-label="Why undo it" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Marked before the portal accepted it" className="w-72" />
+                </label>
+                <Button size="sm" variant="destructive" disabled={reason.trim().length < 5 || undo.isPending} onClick={confirmUndo}>
+                  Undo filing
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setUndoing(false)}>
+                  Keep it
+                </Button>
+              </div>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setUndoing(true)}>
+                Undo filing
+              </Button>
+            )
+          ) : null}
+        </div>
+      ) : canAct ? (
+        <div className="space-y-2 text-sm">
+          <p className="text-muted-foreground">
+            Once you have filed this GSTR-3B on the GST portal, mark it here. The credit reversed under 4(B)(2) for bills not yet in your books is kept, and taken back in 4(D)(1) in the month
+            its bill is matched. Mark months in order.
+          </p>
+          {data.itcReclaimable && Number(taxTotal(data.itcReclaimable)) > 0 ? (
+            <p data-testid="gstr3b-reclaimable">
+              {formatAmount(taxTotal(data.itcReclaimable))} on {data.itcReclaimable.documents} document{data.itcReclaimable.documents === 1 ? '' : 's'} may be taken back later.
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="space-y-1">
+              <span className={caption}>Filed on</span>
+              <Input type="date" aria-label="Filed on" value={filedOn} onChange={(e) => setFiledOn(e.target.value)} />
+            </label>
+            <label className="space-y-1">
+              <span className={caption}>ARN (optional)</span>
+              <Input aria-label="ARN" value={arn} onChange={(e) => setArn(e.target.value)} placeholder="AA290926012345X" className="w-56" />
+            </label>
+            <Button size="sm" disabled={!filedOn || mark.isPending} onClick={submit}>
+              Mark as filed
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">Not marked as filed.</p>
+      )}
+      {months.length ? (
+        <div className="mt-3">
+          <h4 className="mb-1 text-xs font-medium text-muted-foreground">Credit reversed and taken back, months marked as filed for {gstin}</h4>
+          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+            <table className="w-full min-w-[36rem] text-sm" data-testid="gstr3b-reclaim-ledger">
+              <thead className="border-b border-border text-xs text-muted-foreground">
+                <tr>
+                  <th className={`${head} text-left`}>Month</th>
+                  <th className={`${head} text-left`}>Filed on</th>
+                  <th className={`${head} text-right`}>Reversed, to take back</th>
+                  <th className={`${head} text-right`}>Taken back</th>
+                  <th className={`${head} text-right`}>Still to take back</th>
+                </tr>
+              </thead>
+              <tbody>
+                {months.map((m) => (
+                  <tr key={m.id} className="border-b border-border/60 last:border-0">
+                    <td className="px-3 py-1.5">{monthLabel(m.month)}</td>
+                    <td className="px-3 py-1.5">
+                      {formatDate(m.filedOn)}
+                      {m.itcSource === 'BOOKS' ? <span className="text-muted-foreground"> · credit from the books</span> : null}
+                    </td>
+                    <td className={num}>{formatAmount(taxTotal(m.reversed))}</td>
+                    <td className={num}>{formatAmount(taxTotal(m.reclaimed))}</td>
+                    <td className={num}>{formatAmount(taxTotal(m.balance))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            The GST portal keeps the same in its Electronic Credit Reversal and Re-claimed Statement, with any balance you reported before using this app. It checks 4(D)(1) against that statement.
+          </p>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function Gstr3bView({ filters }: { filters: { from: string; to: string; registrationId: string; shopId: string } }) {
   const { data, isLoading, isError } = useGstr3b(filters);
   if (isLoading || isError || !data) return <Loading isError={isError} what="GSTR-3B" />;
@@ -756,6 +944,7 @@ function Gstr3bView({ filters }: { filters: { from: string; to: string; registra
           ]}
         />
         {data.itcReversedBreakdown ? <ReversedBreakdown breakdown={data.itcReversedBreakdown} /> : null}
+        {data.itcReclaimed.length ? <ReclaimedDocuments rows={data.itcReclaimed} /> : null}
         {data.itcNotes.length ? (
           <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground" data-testid="gstr3b-itc-notes">
             {data.itcNotes.map((n) => (
@@ -764,6 +953,7 @@ function Gstr3bView({ filters }: { filters: { from: string; to: string; registra
           </ul>
         ) : null}
       </section>
+      {data.gstin && wholeMonth(data.period) && !filters.shopId ? <FilingPanel data={data} gstin={data.gstin} month={wholeMonth(data.period)!} registrationId={filters.registrationId} /> : null}
       <section>
         <h3 className="mb-1 text-sm font-semibold">5 Exempt, nil-rated and non-GST inward supplies</h3>
         <p className="text-sm" data-testid="gstr3b-exempt">

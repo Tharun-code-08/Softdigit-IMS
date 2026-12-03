@@ -28,6 +28,7 @@ import {
   toAmounts,
 } from './gstr2b';
 import { type ItcDocument, itcFromGstr2b, noTax, type Tax } from './gstr2b-itc';
+import { addTax, type CurrentDocument } from './gstr3b-reclaims';
 
 type Db = PrismaService | Prisma.TransactionClient;
 type UploadFile = { originalname: string; buffer: Buffer };
@@ -643,6 +644,7 @@ export class Gstr2bService {
       const entry = d.documentType === 'BILL_OF_ENTRY';
       return {
         label: entry ? `bill of entry ${d.number} (${d.portCode})` : `${d.number} (${d.supplierGstin})`,
+        key: documentKey(d),
         documentType: d.documentType,
         ...(entry ? { kind: 'IMPORT' as const } : {}),
         amended: Boolean(d.originalNumber) || d.section === 'b2ba' || d.section === 'cdnra' || d.amended,
@@ -660,6 +662,17 @@ export class Gstr2bService {
       };
     });
     const computed = itcFromGstr2b(items);
+    // Each document as it stands today, for taking back in a later month what this month reversed (slice 9.7).
+    const current = new Map<string, CurrentDocument>();
+    for (const d of documents) {
+      const row = rowById.get(d.id)!;
+      const book = row.bookId && (row.status === 'MATCHED' || row.status === 'MISMATCH') ? byBook.get(row.bookId) : undefined;
+      current.set(documentKey(d), { reversed: noTax(), bookMonth: book ? (book.bookedOn ?? book.date).slice(0, 7) : null });
+    }
+    for (const r of computed.reversals) {
+      const doc = current.get(r.key);
+      if (doc) doc.reversed = addTax(doc.reversed, r.tax);
+    }
     // A 2B uploaded before its import section was read leaves 4(A)(1) to the books' bills of entry.
     const itc = { ...computed, importGoods: read ? computed.importGoods : undefined, importBlocked: read ? computed.importBlocked : undefined };
     let heldBack = noTax();
@@ -682,6 +695,8 @@ export class Gstr2bService {
       heldBackBillsOfEntry: missingEntries.length,
       /** Whether the 2B's import section was read; uploaded before slice 9.4b, it was only counted. */
       importsRead: read,
+      /** Each document by its key (slice 9.7): what it reverses under 4(B)(2) that may be taken back, and its bill's month. */
+      documents: current,
     };
   }
 
@@ -978,6 +993,10 @@ function billOfEntryOf(e: BillOfEntryRow, matchedIn: string | null): BookDocumen
 function keyOf(section: string, documentType: string, supplierGstin: string, numberKey: string, date: string): string {
   return `${section}|${documentType}|${supplierGstin}|${numberKey}|${date}`;
 }
+
+/** A stored document's identity in its 2B, kept when the 2B is uploaded again (see the upload's carried links). */
+const documentKey = (d: Pick<StoredDocument, 'section' | 'documentType' | 'supplierGstin' | 'portCode' | 'numberKey' | 'documentDate'>) =>
+  keyOf(d.section, d.documentType, partyOf(d), d.numberKey, iso(d.documentDate));
 
 function portalOf(d: StoredDocument): PortalDocument {
   return {

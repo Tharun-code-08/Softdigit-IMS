@@ -16,6 +16,7 @@ const EXPLICIT: Record<string, PlanFeatureRequirement> = {
   TdsController: { feature: 'accounting_standard', reads: false },
   TdsChallansController: { feature: 'accounting_standard', reads: false },
   Gstr2bController: { feature: 'accounting_standard', reads: false },
+  Gstr3bFilingsController: { feature: 'accounting_standard', reads: false },
   BillsOfEntryController: { feature: 'accounting_standard', reads: false },
   CollectionsController: { feature: 'accounting_standard', reads: false },
   LateFeesController: { feature: 'accounting_standard', reads: false },

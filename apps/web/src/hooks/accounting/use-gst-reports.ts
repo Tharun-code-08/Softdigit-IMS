@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
@@ -154,7 +154,7 @@ export type Gstr3b = {
     reversedRules: Gstr3bAmounts;
     reversedOthers: Gstr3bAmounts;
     net: Gstr3bAmounts;
-    /** 4(D)(1): not tracked yet, always zero. */
+    /** 4(D)(1): credit reversed under 4(B)(2) in an earlier filed month and taken back now (slice 9.7). */
     reclaimed: Gstr3bAmounts;
     /** 4(D)(2): credit GSTR-2B says is not available. */
     ineligible: Gstr3bAmounts;
@@ -166,8 +166,18 @@ export type Gstr3b = {
   gstr2b: { id: string; period: string; generatedOn: string | null; uploadedAt: string } | null;
   itcReversedBreakdown: Record<'creditNotes' | 'notInBooks' | 'aboveBooks' | 'amendmentsDown', Gstr3bTax> | null;
   itcHeldBack: (Gstr3bTax & { bills: number }) | null;
+  /** 4(D)(1) document by document (slice 9.7). */
+  itcReclaimed: { month: string; document: string; reason: Gstr3bReversalReason | null; reversed: Gstr3bTax; reclaimedBefore: Gstr3bTax; reclaimed: Gstr3bTax }[];
+  /** This month's 4(B)(2) that may be taken back later, recorded when it is marked as filed. */
+  itcReclaimable: (Gstr3bTax & { documents: number }) | null;
+  /** Credit reversed in months marked as filed and not yet taken back, before this month. */
+  reclaimBalance: Gstr3bTax | null;
+  /** Whether this GSTIN's month is marked as filed. */
+  filing: Gstr3bFiling | null;
   itcNotes: string[];
 };
+export type Gstr3bReversalReason = 'NOT_IN_BOOKS' | 'ABOVE_BOOKS';
+export type Gstr3bFiling = { id: string; filedOn: string; arn: string | null; itcSource: 'GSTR2B' | 'BOOKS'; markedAt: string };
 export type Gstr3bTax = { igst: string; cgst: string; sgst: string; cess: string };
 
 /** GSTR-3B for the period: supplies, inter-state B2C by state, input tax credit, exempt purchases. */
@@ -178,6 +188,50 @@ export function useGstr3b(filters: GstReportFilters) {
     queryFn: async () => unwrap<Gstr3b>(await api.get('/accounting/gst-reports/gstr3b', { params: params(filters) })),
   });
 }
+
+/** A GSTIN's months marked as filed (slice 9.7): credit reversed under 4(B)(2) that may be taken back, taken back, balance. */
+export type Gstr3bLedger = {
+  gstin: string;
+  balance: Gstr3bTax;
+  months: {
+    id: string;
+    month: string;
+    filedOn: string;
+    arn: string | null;
+    itcSource: 'GSTR2B' | 'BOOKS';
+    markedAt: string;
+    reversed: Gstr3bTax & { documents: number };
+    reclaimed: Gstr3bTax & { documents: number };
+    balance: Gstr3bTax;
+    canUndo: boolean;
+  }[];
+};
+
+export function useGstr3bLedger(gstin: string | null) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'gst-reports', tenant, 'gstr3b-filings', gstin],
+    queryFn: async () => unwrap<Gstr3bLedger[]>(await api.get('/accounting/gst-reports/gstr3b/filings', { params: params({ gstin }) })),
+    enabled: Boolean(gstin),
+  });
+}
+
+function useGstReportMutation<I, O>(fn: (input: I) => Promise<O>) {
+  const queryClient = useQueryClient();
+  const tenant = useTenant();
+  return useMutation({ mutationFn: fn, onSuccess: () => queryClient.invalidateQueries({ queryKey: [...accountingKeys.all, 'gst-reports', tenant] }) });
+}
+
+export type MarkGstr3bFiledInput = { month: string; registrationId?: string; filedOn: string; arn?: string };
+export type Gstr3bFiled = { id: string; month: string; filedOn: string; arn: string | null; reversed: Gstr3bTax & { documents: number }; reclaimed: Gstr3bTax & { documents: number } };
+
+/** Marks a GSTIN's GSTR-3B for a month as filed: records table 4, and what it reversed and took back. */
+export const useMarkGstr3bFiled = () =>
+  useGstReportMutation(async (input: MarkGstr3bFiledInput) => unwrap<Gstr3bFiled>(await api.post('/accounting/gst-reports/gstr3b/filings', params(input))));
+
+/** Undoes a GSTIN's latest month marked as filed. */
+export const useUndoGstr3bFiling = () =>
+  useGstReportMutation(async ({ id, reason }: { id: string; reason: string }) => unwrap<{ id: string; month: string }>(await api.post(`/accounting/gst-reports/gstr3b/filings/${id}/undo`, { reason })));
 
 /** Downloads one GSTIN's GSTR-1 or GSTR-3B for a month (YYYY-MM) in the GST portal's JSON. */
 export async function downloadReturnJson(gstReturn: 'gstr1' | 'gstr3b', input: { month: string; registrationId?: string; shopId?: string }) {
