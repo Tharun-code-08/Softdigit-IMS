@@ -44,6 +44,32 @@ export function useDimensions(enabled = true) {
   });
 }
 
+/**
+ * The dimensions for an invoice, credit note or bill form (slice 10.1b): none, quietly, for a company without
+ * accounting or a user who cannot read it, so the form simply shows no pickers. Cached apart from useDimensions, so an
+ * empty answer here never stands in for the set-up page's list.
+ */
+export function useDocumentDimensions() {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...dimensionKeys.list(tenant), 'documents'] as const,
+    queryFn: async () => {
+      try {
+        return unwrap<Dimension[]>(await api.get('/accounting/dimensions'));
+      } catch {
+        return [] as Dimension[];
+      }
+    },
+    retry: false,
+  });
+}
+
+/** A { dimensionId: valueId } as a form keeps it, without the blanks; undefined when nothing is chosen. */
+export function chosenDimensions(value: Record<string, string> | undefined): Record<string, string> | undefined {
+  const chosen = Object.fromEntries(Object.entries(value ?? {}).filter(([, v]) => v));
+  return Object.keys(chosen).length ? chosen : undefined;
+}
+
 function useWrite<A, R>(fn: (args: A) => Promise<R>) {
   const qc = useQueryClient();
   // Reports and journals show dimension names, so everything accounting is refreshed.

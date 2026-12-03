@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { AppLayout } from '@/components/AppLayout';
 import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
 import { Field, day, money, num } from '@/components/documents/detail-fields';
+import { DimensionTags, hasDimensions } from '@/components/accounting/DocumentDimensionFields';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -89,6 +90,7 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
             <Field label="Paid">{money(bill.paidValue)}</Field>
             {num(bill.debitedValue) > 0 ? <Field label="Debit notes">{money(bill.debitedValue)}</Field> : null}
             <Field label="Still owed"><span data-testid="bill-open" className="font-semibold">{prefix}{money(billOpenAmount(bill))}</span></Field>
+            {hasDimensions(bill.dimensions) ? <Field label="Dimensions"><DimensionTags dimensions={bill.dimensions} /></Field> : null}
           </dl>
           {bill.remarks ? <p className="mt-4 text-sm text-muted-foreground">{bill.remarks}</p> : null}
         </CardContent>
@@ -106,7 +108,10 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
                 {bill.items.map((it) => (
                   <tr key={it.id} className="border-b last:border-0">
                     <td className="px-3 py-2">{it.lineNo}</td>
-                    <td className="px-3 py-2">{it.product?.description ?? it.description ?? '—'}</td>
+                    <td className="px-3 py-2">
+                      {it.product?.description ?? it.description ?? '—'}
+                      {hasDimensions(it.dimensions) ? <DimensionTags dimensions={it.dimensions} className="mt-1 flex" /> : null}
+                    </td>
                     <td className="px-3 py-2">{it.account ? `${it.account.code} ${it.account.name}` : '—'}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{num(it.quantity)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{money(it.unitCost)}</td>

@@ -3473,6 +3473,8 @@ model InvoiceHeader {
   /// against Temporary Opening, left out of the GST registers and sales reports.
   isOpening          Boolean        @default(false) @map("is_opening")
   remarks            String?
+  /// Accounting dimensions (slice 10.1b): { dimensionId: valueId } for its income lines.
+  dimensions         Json           @default("{}")
   /// Set when an unpaid invoice is voided (status VOID); the invoice is kept, never deleted.
   voidedAt           DateTime?      @map("voided_at") @db.Timestamptz(6)
   voidedById         String?        @map("voided_by") @db.Uuid
@@ -4001,6 +4003,8 @@ model CreditNote {
   remarks       String?
   /// Why the customer is credited (a credit note without a return: price adjustment, discount…).
   reason        String?
+  /// Accounting dimensions (slice 10.1b): { dimensionId: valueId } for its sales returns line; from its invoice unless given.
+  dimensions    Json             @default("{}")
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById   String?          @map("created_by") @db.Uuid
@@ -4125,6 +4129,8 @@ model SupplierBillHeader {
   /// posted against Temporary Opening, left out of the GST registers.
   isOpening             Boolean            @default(false) @map("is_opening")
   remarks               String?
+  /// Accounting dimensions (slice 10.1b): { dimensionId: valueId } for its expense lines; a line can name its own.
+  dimensions            Json               @default("{}")
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById           String?            @map("created_by") @db.Uuid
@@ -4189,6 +4195,8 @@ model SupplierBillItem {
   serviceEndDate   DateTime? @map("service_end_date") @db.Date
   /// The goods-receipt line it bills (a bill from a receipt): a return of those goods takes its price and GST.
   grItemId         String?   @map("gr_item_id") @db.Uuid
+  /// Accounting dimensions (slice 10.1b) of this line, over the bill's own.
+  dimensions       Json      @default("{}")
 
   header      SupplierBillHeader @relation(fields: [billHeaderId], references: [id], onDelete: Cascade)
   product     Product?           @relation(fields: [productId], references: [id], onDelete: Restrict)
@@ -6990,6 +6998,8 @@ model DeferredSchedule {
   itemId             String                   @unique @map("item_id") @db.Uuid
   shopId             String                   @map("shop_id") @db.Uuid
   description        String
+  /// Accounting dimensions (slice 10.1b) its recognitions carry: its document's (and line's).
+  dimensions         Json                     @default("{}")
   /// The income or expense account it is recognized into, and the Deferred Revenue or Expense account it waits in.
   recognizeAccountId String                   @map("recognize_account_id") @db.Uuid
   deferredAccountId  String                   @map("deferred_account_id") @db.Uuid

@@ -7,6 +7,26 @@ const mutateAsync = vi.fn().mockResolvedValue({ id: 'b-1' });
 const previewCalls: unknown[] = [];
 let preview: ReceiptBillPreview;
 
+// Accounting dimensions (10.1b): one Project with two values in use and one not.
+vi.mock('@/hooks/accounting/use-dimensions', async (importActual) => ({
+  ...(await importActual<typeof import('@/hooks/accounting/use-dimensions')>()),
+  useDocumentDimensions: () => ({
+    data: [
+      {
+        id: 'd-proj',
+        name: 'Project',
+        requiredOnPnl: true,
+        isActive: true,
+        sortOrder: 0,
+        values: [
+          { id: 'p1', dimensionId: 'd-proj', code: 'P-1', name: 'Fit-out', isActive: true },
+          { id: 'p2', dimensionId: 'd-proj', code: 'P-2', name: 'Launch', isActive: true },
+          { id: 'p0', dimensionId: 'd-proj', code: 'P-0', name: 'Old', isActive: false },
+        ],
+      },
+    ],
+  }),
+}));
 vi.mock('@/hooks/use-supplier-bills', () => ({
   useCreateSupplierBillFromGr: () => ({ mutateAsync, isPending: false }),
   useReceiptBillPreview: (grId: string, payload: unknown) => {

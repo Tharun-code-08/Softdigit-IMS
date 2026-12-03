@@ -40,6 +40,8 @@ export type Invoice = {
   shippingBillNumber?: string | null;
   shippingBillDate?: string | null;
   lut?: { id: string; referenceNumber: string; financialYear: string } | null;
+  /** Accounting dimensions (slice 10.1b): { dimensionId: valueId } on its income in the books. */
+  dimensions?: Record<string, string> | null;
 };
 
 export type CreateInvoicePayload = {
@@ -68,6 +70,8 @@ export type CreateInvoicePayload = {
   kind?: 'INVOICE' | 'DEBIT_NOTE';
   againstInvoiceId?: string;
   remarks?: string;
+  /** Accounting dimensions (slice 10.1b): { dimensionId: valueId }. */
+  dimensions?: Record<string, string>;
   /** Export, SEZ supply or deemed export (slice 9.3); an export names its country, and its port and shipping bill when known. */
   invoiceType?: GstInvoiceType;
   exportCountry?: string;

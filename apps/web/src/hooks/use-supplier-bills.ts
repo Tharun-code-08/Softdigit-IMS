@@ -48,6 +48,8 @@ export type CreateSupplierBillPayload = {
   supplierId?: string;
   dueDate?: string;
   remarks?: string;
+  /** Accounting dimensions (slice 10.1b): { dimensionId: valueId } on its expense lines (from a receipt, its price variance). */
+  dimensions?: Record<string, string>;
   supplierInvoiceNumber?: string;
   supplierInvoiceDate?: string;
   paymentTermsTemplateId?: string;
@@ -84,6 +86,8 @@ export type SupplierBillLinePayload = {
   /** Both or neither: the cost is deferred and recognized month by month into the line's account (accounting 6.4b). */
   serviceStartDate?: string;
   serviceEndDate?: string;
+  /** Accounting dimensions of this line, over the bill's. */
+  dimensions?: Record<string, string>;
 };
 
 export type CreateStandaloneBillPayload = Omit<CreateSupplierBillPayload, 'lines'> & {

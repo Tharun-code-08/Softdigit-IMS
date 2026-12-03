@@ -50,6 +50,8 @@ export type VoucherLine = {
   partyType?: GlPartyType;
   partyId?: string;
   remarks?: string;
+  /** Accounting dimensions (slice 10.1b): { dimensionId: valueId } on income and expense lines. */
+  dimensions?: Record<string, string>;
 };
 
 export type VoucherInput = {
@@ -86,14 +88,27 @@ export function goodsIssueAccount(issueType: string | null | undefined): Account
 }
 
 /** A voucher line with its account found: what posting writes and a repost's preview shows. */
-export type ResolvedLine = { accountId: string; shopId: string; partyType: GlPartyType | null; partyId: string | null; remarks?: string; amount: Prisma.Decimal };
+export type ResolvedLine = {
+  accountId: string;
+  shopId: string;
+  partyType: GlPartyType | null;
+  partyId: string | null;
+  remarks?: string;
+  amount: Prisma.Decimal;
+  dimensions?: Record<string, string>;
+};
 
 /** The source event of a voucher posted again by a repost (8.2b): REPOST:1, REPOST:2… */
 export const REPOST_PREFIX = 'REPOST:';
 
-const lineKey = (l: VoucherLine) => `${l.key ?? ''}:${l.accountId ?? ''}:${l.shopId}:${l.partyType ?? ''}:${l.partyId ?? ''}`;
+const dimensionsKey = (d: Record<string, string> | undefined) =>
+  Object.entries(d ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}=${v}`)
+    .join(',');
+const lineKey = (l: VoucherLine) => `${l.key ?? ''}:${l.accountId ?? ''}:${l.shopId}:${l.partyType ?? ''}:${l.partyId ?? ''}:${dimensionsKey(l.dimensions)}`;
 
-/** Lines with the same account, shop and party netted together; zero lines dropped. */
+/** Lines with the same account, shop, party and dimensions netted together; zero lines dropped. */
 export function netLines(lines: VoucherLine[]): VoucherLine[] {
   const byKey = new Map<string, VoucherLine>();
   for (const line of lines) {
@@ -145,6 +160,7 @@ export class DocumentVoucherService {
           partyType: l.partyType,
           partyId: l.partyId,
           remarks: l.remarks,
+          dimensions: l.dimensions ?? null,
           ...(l.amount.gt(0) ? { debit: l.amount } : { credit: l.amount.neg() }),
         })),
       });
@@ -156,7 +172,7 @@ export class DocumentVoucherService {
   }
 
   /**
-   * A voucher's lines as they would post: netted by account, shop and party, zero lines dropped, balanced, and each
+   * A voucher's lines as they would post: netted by account, shop, party and dimensions, zero lines dropped, balanced, and each
    * template key turned into the company's account. Shared by posting and by a repost's preview (8.2b).
    */
   async resolveLines(tx: Prisma.TransactionClient, companyId: string, raw: VoucherLine[], what: string): Promise<ResolvedLine[]> {
@@ -172,7 +188,15 @@ export class DocumentVoucherService {
       // Activation checks these accounts and locks them afterwards, so this means the chart was changed outside the API.
       throw new InternalServerErrorException(`Default account missing from the chart: ${missing.join(', ')}`);
     }
-    return lines.map((l) => ({ accountId: l.accountId ?? accountOf.get(l.key!)!, shopId: l.shopId, partyType: l.partyType ?? null, partyId: l.partyId ?? null, remarks: l.remarks, amount: l.amount }));
+    return lines.map((l) => ({
+      accountId: l.accountId ?? accountOf.get(l.key!)!,
+      shopId: l.shopId,
+      partyType: l.partyType ?? null,
+      partyId: l.partyId ?? null,
+      remarks: l.remarks,
+      amount: l.amount,
+      ...(l.dimensions && Object.keys(l.dimensions).length ? { dimensions: l.dimensions } : {}),
+    }));
   }
 
   /**

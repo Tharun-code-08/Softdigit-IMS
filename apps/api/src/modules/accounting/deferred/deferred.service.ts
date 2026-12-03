@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DeferredKind, DeferredLineStatus, DeferredScheduleStatus, PaymentAllocationDocType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { tagged } from '../dimensions/dimension-rules';
 import { type AccountKey, DocumentVoucherService, type VoucherLine } from '../posting/document-voucher.service';
 import { deferralSlices } from './deferred-schedule';
 
@@ -9,7 +10,16 @@ const ZERO = new Prisma.Decimal(0);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 /** One deferred line of a document, in the base currency. */
-export type DeferredLineInput = { itemId: string; description: string; amount: Prisma.Decimal; start: Date; end: Date; recognizeAccountId?: string };
+export type DeferredLineInput = {
+  itemId: string;
+  description: string;
+  amount: Prisma.Decimal;
+  start: Date;
+  end: Date;
+  recognizeAccountId?: string;
+  /** Accounting dimensions (10.1b) its recognitions carry: the document's, and a bill line's over them. */
+  dimensions?: Record<string, string>;
+};
 
 export type ProcessResult = { posted: number; amount: string; failed: { documentNumber: string; periodEnd: string; reason: string }[] };
 
@@ -71,6 +81,7 @@ export class DeferredService {
             itemId: line.itemId,
             shopId: input.shopId,
             description: line.description,
+            dimensions: line.dimensions ?? {},
             recognizeAccountId,
             deferredAccountId,
             amount: line.amount,
@@ -205,14 +216,16 @@ export async function assertNoLiveDeferral(tx: Prisma.TransactionClient, invoice
 }
 
 /** A month recognized: revenue moves from Deferred Revenue to income; an expense from Deferred Expense to the expense. */
-function recognitionLines(s: { kind: DeferredKind; shopId: string; recognizeAccountId: string; deferredAccountId: string }, amount: Prisma.Decimal): VoucherLine[] {
+function recognitionLines(s: { kind: DeferredKind; shopId: string; recognizeAccountId: string; deferredAccountId: string; dimensions?: unknown }, amount: Prisma.Decimal): VoucherLine[] {
+  // Both lines carry the document's dimensions (10.1b): the deferred balance it was put into, and the income or expense.
+  const dims = tagged(s.dimensions);
   return s.kind === DeferredKind.REVENUE
     ? [
-        { accountId: s.deferredAccountId, shopId: s.shopId, amount },
-        { accountId: s.recognizeAccountId, shopId: s.shopId, amount: amount.neg() },
+        { accountId: s.deferredAccountId, shopId: s.shopId, amount, ...dims },
+        { accountId: s.recognizeAccountId, shopId: s.shopId, amount: amount.neg(), ...dims },
       ]
     : [
-        { accountId: s.recognizeAccountId, shopId: s.shopId, amount },
-        { accountId: s.deferredAccountId, shopId: s.shopId, amount: amount.neg() },
+        { accountId: s.recognizeAccountId, shopId: s.shopId, amount, ...dims },
+        { accountId: s.deferredAccountId, shopId: s.shopId, amount: amount.neg(), ...dims },
       ];
 }

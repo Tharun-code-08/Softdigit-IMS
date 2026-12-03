@@ -34,7 +34,7 @@ export function DimensionsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Dimensions" description="Your own ways of slicing the books, such as project or department, chosen on each journal line">
+      <PageHeader title="Dimensions" description="Your own ways of slicing the books, such as project or department">
         {canConfigure && !adding ? (
           <Button onClick={() => setAdding(true)} disabled={full} title={full ? `A company can have at most ${MAX_DIMENSIONS} dimensions` : undefined}>
             New dimension
@@ -43,8 +43,8 @@ export function DimensionsPage() {
       </PageHeader>
 
       <p className="text-sm text-muted-foreground">
-        Pick a value on journal entry and recurring journal lines. The profit and loss can then show one column per value, and the trial balance, profit
-        and loss and general ledger can show one value only. Invoices and bills do not carry dimensions yet.
+        Pick a value on journal lines, invoices, credit notes and supplier bills (a bill line can have its own). The profit and loss can then show one
+        column per value, and the trial balance, profit and loss and general ledger can show one value only.
       </p>
 
       {adding ? <NewDimension onDone={() => setAdding(false)} /> : null}
@@ -110,8 +110,11 @@ function RequiredCheckbox({ checked, onChange, disabled }: { checked: boolean; o
     <label className="flex items-start gap-2 text-sm">
       <input type="checkbox" className="mt-0.5" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span>
-        Required on income and expense lines
-        <span className="block text-xs text-muted-foreground">Applies to entries saved from now on; what is already posted stays as it is. Not asked on opening balances.</span>
+        Required on journal income and expense lines
+        <span className="block text-xs text-muted-foreground">
+          Asked on journal entries saved from now on (not on opening balances); what is already posted stays as it is. Invoices and bills can carry a
+          value but never need one.
+        </span>
       </span>
     </label>
   );

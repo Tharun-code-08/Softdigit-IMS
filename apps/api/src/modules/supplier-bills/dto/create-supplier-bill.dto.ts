@@ -7,6 +7,7 @@ import {
   IsBoolean,
   IsDateString,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -58,6 +59,11 @@ export class CreateSupplierBillDto {
   @IsOptional()
   @IsString()
   remarks?: string;
+
+  @ApiPropertyOptional({ example: { '9b2f…': '4c1d…' }, description: 'Accounting dimensions (slice 10.1b): { dimensionId: valueId } for its expense lines (on a bill from a goods receipt, its price variance)' })
+  @IsOptional()
+  @IsObject()
+  dimensions?: Record<string, string>;
 
   @ApiPropertyOptional({
     description:
@@ -243,6 +249,11 @@ export class SupplierBillLineDto {
   @IsOptional()
   @IsDateString()
   serviceEndDate?: string;
+
+  @ApiPropertyOptional({ example: { '9b2f…': '4c1d…' }, description: "Accounting dimensions of this line, over the bill's" })
+  @IsOptional()
+  @IsObject()
+  dimensions?: Record<string, string>;
 }
 
 export class CreateStandaloneSupplierBillDto extends CreateSupplierBillDto {

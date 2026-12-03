@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsObject, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
 import { InvoiceItemDto } from './create-invoice.dto';
 
 /** A credit note without goods coming back: a price adjustment, a discount after the sale, a correction. */
@@ -35,6 +35,11 @@ export class CreateCreditNoteDto {
   @IsString()
   @MaxLength(500)
   remarks?: string;
+
+  @ApiPropertyOptional({ example: { '9b2f…': '4c1d…' }, description: "Accounting dimensions (slice 10.1b): { dimensionId: valueId } for its sales returns line; against an invoice, the invoice's unless given" })
+  @IsOptional()
+  @IsObject()
+  dimensions?: Record<string, string>;
 
   @ApiProperty({ type: [InvoiceItemDto], description: 'What is credited, with GST worked out as for invoice lines' })
   @IsArray()

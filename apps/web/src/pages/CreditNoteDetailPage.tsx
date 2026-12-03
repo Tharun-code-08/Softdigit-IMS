@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
 import { Field, day, money, num } from '@/components/documents/detail-fields';
+import { DimensionTags, hasDimensions } from '@/components/accounting/DocumentDimensionFields';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -50,6 +51,7 @@ export function CreditNoteDetailPage() {
                     <Field label="GST">{money(tax)}</Field>
                     <Field label="Total credited"><span className="font-semibold">{money(note.amount)}</span></Field>
                     <Field label="Applied to invoices">{money(note.appliedAmt)}</Field>
+                    {hasDimensions(note.dimensions) ? <Field label="Dimensions"><DimensionTags dimensions={note.dimensions} /></Field> : null}
                     {note.einvoice ? <Field label="E-invoice"><span className="break-all font-mono text-xs">{note.einvoice.irn ?? note.einvoice.status.toLowerCase()}</span></Field> : null}
                   </dl>
                   {note.reason ? <p className="mt-4 text-sm"><span className="text-muted-foreground">Reason:</span> {note.reason}</p> : null}

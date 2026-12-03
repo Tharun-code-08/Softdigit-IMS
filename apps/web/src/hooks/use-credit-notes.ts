@@ -33,6 +33,8 @@ export type CreateCreditNotePayload = {
   creditDate?: string;
   reason: string;
   remarks?: string;
+  /** Accounting dimensions (slice 10.1b); left out against an invoice, the invoice's. */
+  dimensions?: Record<string, string>;
   items: InvoiceLinePayload[];
 };
 
