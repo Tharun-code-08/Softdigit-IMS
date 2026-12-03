@@ -195,7 +195,7 @@ function escapeHtml(text: string) {
 }
 
 // ─── Single preview label component ──────────────────────────────────────────
-function PreviewBarcodeLabel({
+export function PreviewBarcodeLabel({
   product,
   options,
 }: {
@@ -210,10 +210,13 @@ function PreviewBarcodeLabel({
   const pw = Math.round(size.w * scale);
   const ph = Math.round(size.h * scale);
 
+  // The MRP line takes room above the bars, so a change to the product's MRP redraws them too.
+  const showsMrp = Boolean(options.showMrp && mrpLine(product));
+
   useEffect(() => {
     if (!canvasRef.current || !options.showBarcode || !product.productCode) return;
     const nameHeightPx = options.showName ? (size.font * 1.4) : 0;
-    const priceHeightPx = (options.showPrice ? ((size.font + 1) * 1.2) : 0) + (options.showMrp && mrpLine(product) ? (size.font - 1) * 1.2 : 0);
+    const priceHeightPx = (options.showPrice ? ((size.font + 1) * 1.2) : 0) + (showsMrp ? (size.font - 1) * 1.2 : 0);
     const skuHeightPx = (options.showSku && !options.showBarcode) ? (size.font) : 0;
     const paddingPx = 4 * scale;
     const barHeightPx = ph - nameHeightPx - priceHeightPx - skuHeightPx - paddingPx;
@@ -223,7 +226,7 @@ function PreviewBarcodeLabel({
       height: Math.max(32, Math.round(barHeightPx)),
       showText: true,
     });
-  }, [product.productCode, pw, ph, options, size]);
+  }, [product.productCode, pw, ph, options, size, showsMrp]);
 
   return (
     <div
@@ -258,7 +261,7 @@ function PreviewBarcodeLabel({
         </p>
       )}
 
-      {options.showMrp && mrpLine(product) && (
+      {showsMrp && (
         <p className="text-muted-foreground" style={{ fontSize: size.font - 1.5 }}>
           {mrpLine(product)}
         </p>
