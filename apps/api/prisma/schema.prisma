@@ -635,6 +635,8 @@ model Company {
   accountMerges               AccountMerge[]
   gstr2bImports               Gstr2bImport[]
   gstr2bDocuments             Gstr2bDocument[]
+  gstr3bFilings               Gstr3bFiling[]
+  gstr3bFilingLines           Gstr3bFilingLine[]
   gstLuts                     GstLut[]
   billsOfEntry                BillOfEntry[]
   billOfEntryLines            BillOfEntryLine[]
@@ -7785,6 +7787,61 @@ model Gstr2bDocument {
   @@index([importId])
   @@index([companyId, supplierGstin])
   @@map("gstr2b_documents")
+}
+
+/// A GSTR-3B marked as filed for one GSTIN's month (accounting roadmap 2, slice 9.7): when, its ARN, table 4 as filed,
+/// and (lines) the credit it reversed under 4(B)(2) that may be taken back later, and what it took back under 4(D)(1).
+/// Months are filed in order; only the latest can be undone, which deletes it (the audit log keeps what it held).
+model Gstr3bFiling {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  gstin       String
+  /// The return month, as its first day.
+  period      DateTime @db.Date
+  filedOn     DateTime @map("filed_on") @db.Date
+  /// The acknowledgement reference number the portal gave, when entered.
+  arn         String?
+  /// Where table 4 came from: GSTR2B or BOOKS.
+  itcSource   String   @map("itc_source")
+  /// Table 4 as filed (the amounts shown when it was marked as filed).
+  table4      Json     @map("table4")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String?  @map("created_by") @db.Uuid
+
+  company Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lines   Gstr3bFilingLine[]
+
+  @@unique([companyId, gstin, period])
+  @@map("gstr3b_filings")
+}
+
+/// One GSTR-2B document's credit in a filed GSTR-3B: REVERSED under 4(B)(2) and reclaimable (not in the books, or
+/// above the bill), or RECLAIMED under 4(D)(1). The document is named by its identity in its month's 2B (section,
+/// type, supplier or port, number and date), which a 2B uploaded again keeps, rather than by its row.
+model Gstr3bFilingLine {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  filingId     String   @map("filing_id") @db.Uuid
+  /// REVERSED or RECLAIMED.
+  kind         String
+  /// For REVERSED: NOT_IN_BOOKS or ABOVE_BOOKS.
+  reason       String?
+  /// The month of the GSTR-2B the document is in, as its first day.
+  sourcePeriod DateTime @map("source_period") @db.Date
+  documentKey  String   @map("document_key")
+  /// "MM/102 (29AAFCM4321P1Z2)", as shown.
+  label        String
+  igst         Decimal  @default(0) @db.Decimal(14, 2)
+  cgst         Decimal  @default(0) @db.Decimal(14, 2)
+  sgst         Decimal  @default(0) @db.Decimal(14, 2)
+  cess         Decimal  @default(0) @db.Decimal(14, 2)
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  filing  Gstr3bFiling @relation(fields: [filingId], references: [id], onDelete: Cascade)
+
+  @@index([filingId])
+  @@index([companyId, sourcePeriod])
+  @@map("gstr3b_filing_lines")
 }
 
 /// How a sale is treated under GST beyond its place of supply (slice 9.3).

@@ -39,6 +39,8 @@ export const taxTotal = (a: Tax) => a.igst.add(a.cgst).add(a.sgst).add(a.cess);
 export type ItcDocument = {
   /** "MM/102 (29AAFCM4321P1Z2)", for notes. */
   label: string;
+  /** The document's identity in its 2B (section, type, party, number, date), kept when the 2B is uploaded again. */
+  key?: string;
   documentType: Gstr2bDocumentType;
   /** A bill of entry from the 2B's import section (slice 9.4b): its credit is 4(A)(1), not 4(A)(5). */
   kind?: 'IMPORT';
@@ -81,8 +83,16 @@ export type ItcFromGstr2b = {
   ineligible: Tax;
   /** Where 4(B)(2) comes from. */
   breakdown: { creditNotes: Tax; notInBooks: Tax; aboveBooks: Tax; amendmentsDown: Tax };
+  /**
+   * Document by document, the part of 4(B)(2) that can be taken back in a later month under 4(D)(1) (slice 9.7): a
+   * document not in the books, once its bill is matched; tax above the bill, once the mismatch is accepted or the bill
+   * corrected. Credit notes and downward amendments are not taken back. Only documents with a key.
+   */
+  reversals: ItcReversal[];
   notes: string[];
 };
+
+export type ItcReversal = { key: string; label: string; reason: 'NOT_IN_BOOKS' | 'ABOVE_BOOKS'; tax: Tax };
 
 /**
  * Blocked credit, at most what the document brings: as it is when it fits head by head; else (the 2B shows less, or
@@ -103,6 +113,10 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
   let importBlocked = noTax();
   let ineligible = noTax();
   const breakdown = { creditNotes: noTax(), notInBooks: noTax(), aboveBooks: noTax(), amendmentsDown: noTax() };
+  const reversals: ItcReversal[] = [];
+  const reversal = (doc: ItcDocument, reason: ItcReversal['reason'], tax: Tax) => {
+    if (doc.key && taxTotal(tax).gt(0)) reversals.push({ key: doc.key, label: doc.label, reason, tax });
+  };
   const amendedInFull: string[] = [];
   const takenEarlier: string[] = [];
   const reverseChargeIn2bOnly: string[] = [];
@@ -150,12 +164,14 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
 
     if (doc.status === 'SUGGESTED' || doc.status === 'MISSING_IN_BOOKS') {
       breakdown.notInBooks = add(breakdown.notInBooks, up);
+      reversal(doc, 'NOT_IN_BOOKS', up);
       if (doc.status === 'SUGGESTED') unconfirmed += 1;
       continue;
     }
     if (doc.status === 'MISMATCH' && !doc.accepted && doc.books) {
       const above = map(doc.tax, (v, head) => Prisma.Decimal.min(up[head], Prisma.Decimal.max(v.sub(doc.books![head]), ZERO)));
       breakdown.aboveBooks = add(breakdown.aboveBooks, above);
+      reversal(doc, 'ABOVE_BOOKS', above);
     }
     // Blocked credit, never more than the document brings to 4(A).
     if (doc.blocked) {
@@ -182,5 +198,5 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
     notes.push(`${reverseChargeInBooksOnly.length} bill${reverseChargeInBooksOnly.length === 1 ? ' is' : 's are'} under reverse charge in the books but not in GSTR-2B; ${reverseChargeInBooksOnly.length === 1 ? 'its' : 'their'} credit stays in 4(A)(3) from the books. Correct the bill, or ask the supplier to amend: ${named(reverseChargeInBooksOnly)}`);
   }
   const reversed = [breakdown.creditNotes, breakdown.notInBooks, breakdown.aboveBooks, breakdown.amendmentsDown].reduce(add, noTax());
-  return { others, blocked, importGoods, importBlocked, reversed, ineligible, breakdown, notes };
+  return { others, blocked, importGoods, importBlocked, reversed, ineligible, breakdown, reversals, notes };
 }

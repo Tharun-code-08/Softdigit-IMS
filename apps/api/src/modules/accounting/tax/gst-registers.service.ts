@@ -23,8 +23,10 @@ import {
 import { buildGstr1, gstr1Json, type IssuedDocument } from './gstr1';
 import { buildGstr3b, fromSupplierWithoutTaxId, gstr3bJson } from './gstr3b';
 import { monthName } from './gstr2b';
-import type { Tax } from './gstr2b-itc';
+import { noTax, type Tax } from './gstr2b-itc';
 import { Gstr2bService } from './gstr2b.service';
+import { addTax } from './gstr3b-reclaims';
+import { Gstr3bReclaimsService } from './gstr3b-reclaims.service';
 
 const D = (v: Prisma.Decimal.Value | null | undefined) => new Prisma.Decimal(v ?? 0);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -59,6 +61,7 @@ export class GstRegistersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gstr2b: Gstr2bService,
+    private readonly reclaims: Gstr3bReclaimsService,
   ) {}
 
   async salesRegister(companyId: string, query: GstRegisterQuery & { view?: RegisterView }) {
@@ -133,6 +136,14 @@ export class GstRegistersService {
    * to unregistered persons, input tax credit, and exempt inward supplies; with the GSTIN when the scope has one.
    */
   async gstr3b(companyId: string, query: GstRegisterQuery & { itc?: ItcSource }) {
+    return (await this.gstr3bDetail(companyId, query)).report;
+  }
+
+  /**
+   * GSTR-3B with what marking it as filed records (slice 9.7): the month's reclaimable 4(B)(2) document by document,
+   * and what it takes back under 4(D)(1).
+   */
+  async gstr3bDetail(companyId: string, query: GstRegisterQuery & { itc?: ItcSource }) {
     const [sales, purchases, gstins] = await Promise.all([this.sales(companyId, query), this.purchases(companyId, query), this.gstins(companyId, query)]);
     const gstin = gstins.length === 1 ? gstins[0] : null;
     const month = wholeMonth(sales.period);
@@ -145,7 +156,6 @@ export class GstRegistersService {
       if (fromGstr2b.heldBackBills) {
         itcNotes.push(`${fromGstr2b.heldBackBills} bill${fromGstr2b.heldBackBills === 1 ? '' : 's'} with ${money(fromGstr2b.heldBack)} of credit ${fromGstr2b.heldBackBills === 1 ? 'is' : 'are'} not in any GSTR-2B yet; the credit is taken in the month the 2B shows ${fromGstr2b.heldBackBills === 1 ? 'it' : 'them'}`);
       }
-      itcNotes.push('Credit reversed in an earlier month under 4(B)(2) and now received is not added back here (4(D)(1)); add it by hand');
       // Bills from suppliers with no GSTIN are in no GSTR-2B: their credit stays from the books. Imported goods' credit
       // is on bills of entry, matched to the 2B's import section (9.4b).
       const unregistered = purchases.docs.filter((d) => fromSupplierWithoutTaxId(d) && d.lines.some((l) => l.rate.gt(0) && (l.igst.gt(0) || l.cgst.gt(0) || l.sgst.gt(0) || l.cess.gt(0)))).length;
@@ -181,20 +191,38 @@ export class GstRegistersService {
         itcNotes.push(`${takenEarlier} bill${takenEarlier === 1 ? '' : 's'} booked this month ${takenEarlier === 1 ? 'was' : 'were'} already taken in an earlier month's GSTR-2B, so the books count ${takenEarlier === 1 ? 'its' : 'their'} credit again here: upload this month's GSTR-2B to take credit as it shows it`);
       }
     }
+    // 4(D)(1): what earlier filed months reversed and this month takes back, and whether this month is marked as filed.
+    const reversals = fromGstr2b ? fromGstr2b.itc.reversals : [];
+    const reversedNow = reversals.reduce((t, r) => addTax(t, r.tax), noTax());
+    const months = gstin && month && !query.shopId ? await this.reclaims.forMonth(companyId, gstin, month, Boolean(fromGstr2b), reversedNow) : null;
+    if (months) itcNotes.push(...months.reclaims.notes);
+    const reclaimed = fromGstr2b && months ? months.reclaims : null;
     const tax = (t: Tax) => ({ igst: t.igst.toFixed(2), cgst: t.cgst.toFixed(2), sgst: t.sgst.toFixed(2), cess: t.cess.toFixed(2) });
-    return {
+    const filing = months?.filing ?? null;
+    const report = {
       period: sales.period,
       gstin,
       gstins,
-      ...buildGstr3b(sales.docs, purchases.docs, fromGstr2b?.itc),
+      ...buildGstr3b(sales.docs, purchases.docs, fromGstr2b ? { ...fromGstr2b.itc, reclaimed: reclaimed?.total } : undefined),
       itcSource: fromGstr2b ? ('GSTR2B' as const) : ('BOOKS' as const),
       gstr2b: fromGstr2b ? fromGstr2b.import : null,
       itcReversedBreakdown: fromGstr2b
         ? { creditNotes: tax(fromGstr2b.itc.breakdown.creditNotes), notInBooks: tax(fromGstr2b.itc.breakdown.notInBooks), aboveBooks: tax(fromGstr2b.itc.breakdown.aboveBooks), amendmentsDown: tax(fromGstr2b.itc.breakdown.amendmentsDown) }
         : null,
       itcHeldBack: fromGstr2b ? { ...tax(fromGstr2b.heldBack), bills: fromGstr2b.heldBackBills } : null,
+      /** 4(D)(1) document by document (slice 9.7). */
+      itcReclaimed: reclaimed
+        ? reclaimed.documents.map((d) => ({ month: d.sourceMonth, document: d.label, reason: d.reason, reversed: tax(d.reversed), reclaimedBefore: tax(d.reclaimedBefore), reclaimed: tax(d.reclaimed) }))
+        : [],
+      /** This month's 4(B)(2) that may be taken back later: recorded when the month is marked as filed. */
+      itcReclaimable: fromGstr2b ? { ...tax(reversedNow), documents: reversals.length } : null,
+      /** The reclaim ledger's balance before this month, from the months marked as filed here. */
+      reclaimBalance: months ? tax(months.balanceBefore) : null,
+      /** Whether this GSTIN's month is marked as filed (one GSTIN's whole month only). */
+      filing: filing ? { id: filing.id, filedOn: iso(filing.filedOn), arn: filing.arn, itcSource: filing.itcSource as 'GSTR2B' | 'BOOKS', markedAt: filing.createdAt.toISOString() } : null,
       itcNotes,
     };
+    return { report, month: gstin && month && !query.shopId ? month : null, reversals, reclaims: reclaimed?.documents ?? [], filed: Boolean(filing) };
   }
 
   /** GSTR-3B for one GSTIN and month in the GST portal's JSON. */
@@ -206,7 +234,7 @@ export class GstRegistersService {
   }
 
   /** A return's month (YYYY-MM) as a period, and the one GSTIN it is filed under (returns are filed per GSTIN). */
-  private async returnScope(companyId: string, query: ReturnMonthQuery, returnName: string) {
+  async returnScope(companyId: string, query: ReturnMonthQuery, returnName: string) {
     const match = /^(\d{4})-(\d{2})$/.exec(query.month);
     if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) throw new BadRequestException('The month is YYYY-MM');
     const [year, month] = [Number(match[1]), Number(match[2])];

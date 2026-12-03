@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { Gstr1, Gstr3b, GstRegister, HsnSummary } from '@/hooks/accounting/use-gst-reports';
+import type { Gstr1, Gstr3b, Gstr3bLedger, GstRegister, HsnSummary } from '@/hooks/accounting/use-gst-reports';
 import { GstRegistersPage } from './GstRegistersPage';
 
 const period = { from: '2026-11-01', to: '2026-11-15' };
@@ -76,11 +76,19 @@ const gstr3b: Gstr3b = {
   gstr2b: null,
   itcReversedBreakdown: null,
   itcHeldBack: null,
+  itcReclaimed: [],
+  itcReclaimable: null,
+  reclaimBalance: null,
+  filing: null,
   itcNotes: ['Input tax credit is from the books, which may take credit the portal does not allow: upload the GSTR-2B for Nov 2026 to take it as GSTR-2B shows it'],
 };
 const tax = (cgst: string) => ({ igst: '0.00', cgst, sgst: cgst, cess: '0.00' });
 let gstr1Data: Gstr1 = gstr1;
 let gstr3bData: Gstr3b = gstr3b;
+let ledgerData: Gstr3bLedger[] = [];
+let canAct = true;
+const markFiled = vi.fn();
+const undoFiling = vi.fn();
 
 const registerArgs = vi.fn();
 const downloadJson = vi.fn((_return: unknown, _input: unknown) => Promise.resolve());
@@ -93,6 +101,9 @@ vi.mock('@/hooks/accounting/use-gst-reports', () => ({
   useHsnSummary: () => ({ data: hsn, isLoading: false, isError: false }),
   useGstr1: () => ({ data: gstr1Data, isLoading: false, isError: false }),
   useGstr3b: () => ({ data: gstr3bData, isLoading: false, isError: false }),
+  useGstr3bLedger: () => ({ data: ledgerData, isLoading: false, isError: false }),
+  useMarkGstr3bFiled: () => ({ mutate: markFiled, isPending: false }),
+  useUndoGstr3bFiling: () => ({ mutate: undoFiling, isPending: false }),
   downloadGstReportCsv: (report: unknown, filters: unknown) => download(report, filters),
   downloadReturnJson: (gstReturn: unknown, input: unknown) => downloadJson(gstReturn, input),
 }));
@@ -101,7 +112,9 @@ vi.mock('@/hooks/accounting/use-gst', () => ({
 }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
+vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1' } }) }));
+vi.mock('@/lib/permissions', () => ({ hasPermission: () => canAct }));
 
 const renderPage = () =>
   render(
@@ -193,6 +206,75 @@ describe('GstRegistersPage', () => {
     expect(within(reversed).queryByText('Amendments that lower a document')).not.toBeInTheDocument();
     expect(screen.getByTestId('gstr3b-itc-notes')).toHaveTextContent('not in any GSTR-2B yet');
     gstr3bData = gstr3b;
+  });
+
+  it("marks a whole month's GSTR-3B as filed, and shows what it takes back under 4(D)(1)", () => {
+    const month = { from: '2026-09-01', to: '2026-09-30' };
+    gstr3bData = {
+      ...gstr3b,
+      period: month,
+      itcSource: 'GSTR2B',
+      gstr2b: { id: 'imp-9', period: '2026-09', generatedOn: '2026-10-14', uploadedAt: '2026-10-15T10:00:00Z' },
+      itc: { ...gstr3b.itc, reclaimed: amounts('0.00', '0.00', '270.00', '270.00') },
+      itcReclaimed: [{ month: '2026-08', document: 'RR/900 (29AAFCR8765Q1ZX)', reason: 'NOT_IN_BOOKS', reversed: tax('270.00'), reclaimedBefore: tax('0.00'), reclaimed: tax('270.00') }],
+      itcReclaimable: { ...tax('90.00'), documents: 1 },
+      reclaimBalance: tax('270.00'),
+    };
+    ledgerData = [{ gstin: '29AAACW1234K1ZB', balance: tax('270.00'), months: [{ id: 'f-8', month: '2026-08', filedOn: '2026-09-20', arn: null, itcSource: 'GSTR2B', markedAt: '2026-09-20T10:00:00Z', reversed: { ...tax('270.00'), documents: 1 }, reclaimed: { ...tax('0.00'), documents: 0 }, balance: tax('270.00'), canUndo: true }] }];
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'GSTR-3B' }));
+    const reclaimed = screen.getByTestId('gstr3b-itc-reclaimed');
+    expect(within(reclaimed).getByText('RR/900 (29AAFCR8765Q1ZX)')).toBeInTheDocument();
+    expect(within(reclaimed).getByText('Bill not in your books then')).toBeInTheDocument();
+    expect(within(reclaimed).getByText('540.00')).toBeInTheDocument();
+    expect(within(screen.getByTestId('gstr3b-itc')).getByText('(D)(1) Reclaimed: reversed under (B)(2) earlier').closest('tr')).toHaveTextContent('270.00');
+
+    const filing = screen.getByTestId('gstr3b-filing');
+    expect(within(filing).getByTestId('gstr3b-reclaimable')).toHaveTextContent('180.00 on 1 document may be taken back later.');
+    expect(within(screen.getByTestId('gstr3b-reclaim-ledger')).getByText('Aug 2026')).toBeInTheDocument();
+    fireEvent.change(within(filing).getByLabelText('Filed on'), { target: { value: '2026-10-20' } });
+    fireEvent.change(within(filing).getByLabelText('ARN'), { target: { value: ' AA2910260123456 ' } });
+    fireEvent.click(within(filing).getByRole('button', { name: 'Mark as filed' }));
+    expect(markFiled).toHaveBeenCalledWith({ month: '2026-09', registrationId: undefined, filedOn: '2026-10-20', arn: 'AA2910260123456' }, expect.anything());
+    gstr3bData = gstr3b;
+    ledgerData = [];
+  });
+
+  it('undoes the latest filed month with a reason, and offers nothing to someone who may not file', () => {
+    const month = { from: '2026-08-01', to: '2026-08-31' };
+    gstr3bData = { ...gstr3b, period: month, filing: { id: 'f-8', filedOn: '2026-09-20', arn: 'AA2909260123456', itcSource: 'GSTR2B', markedAt: '2026-09-20T10:00:00Z' } };
+    ledgerData = [{ gstin: '29AAACW1234K1ZB', balance: tax('0.00'), months: [{ id: 'f-8', month: '2026-08', filedOn: '2026-09-20', arn: 'AA2909260123456', itcSource: 'GSTR2B', markedAt: '2026-09-20T10:00:00Z', reversed: { ...tax('0.00'), documents: 0 }, reclaimed: { ...tax('0.00'), documents: 0 }, balance: tax('0.00'), canUndo: true }] }];
+    const { unmount } = renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'GSTR-3B' }));
+    const filing = screen.getByTestId('gstr3b-filing');
+    expect(filing).toHaveTextContent('ARN AA2909260123456');
+    fireEvent.click(within(filing).getByRole('button', { name: 'Undo filing' }));
+    const confirm = within(filing).getByRole('button', { name: 'Undo filing' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(filing).getByLabelText('Why undo it'), { target: { value: 'Marked too early' } });
+    fireEvent.click(confirm);
+    expect(undoFiling).toHaveBeenCalledWith({ id: 'f-8', reason: 'Marked too early' }, expect.anything());
+    unmount();
+
+    canAct = false;
+    gstr3bData = { ...gstr3b, period: month };
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'GSTR-3B' }));
+    expect(screen.getByTestId('gstr3b-filing')).toHaveTextContent('Not marked as filed.');
+    expect(screen.queryByRole('button', { name: 'Mark as filed' })).not.toBeInTheDocument();
+    canAct = true;
+    gstr3bData = gstr3b;
+    ledgerData = [];
+  });
+
+  it('does not offer filing for part of a month, and shows the return month on request', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'GSTR-3B' }));
+    expect(screen.queryByTestId('gstr3b-filing')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Return month'), { target: { value: '2026-02' } });
+    fireEvent.click(within(screen.getByTestId('gstr3b-filing-hint')).getByRole('button', { name: 'Show Feb 2026' }));
+    expect(screen.getByLabelText('From')).toHaveValue('2026-02-01');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-02-28');
   });
 
   it('shows exports in table 6A with their port and shipping bill, and SEZ supplies by type (slice 9.3)', () => {
