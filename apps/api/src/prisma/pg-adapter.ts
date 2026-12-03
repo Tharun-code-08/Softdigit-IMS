@@ -40,6 +40,21 @@ class SerialTransactionPrismaPg extends PrismaPg {
   }
 }
 
+/** pg's own default, kept unless DATABASE_POOL_MAX says otherwise. */
+export const DEFAULT_POOL_MAX = 10;
+
+/**
+ * Most database connections one process holds (DATABASE_POOL_MAX). Each running transaction holds one, and a
+ * transaction that waits too long for one fails ("Unable to start a transaction in the given time"). Prisma's old
+ * `connection_limit` in DATABASE_URL does nothing with this adapter.
+ */
+export function poolMax(value = process.env.DATABASE_POOL_MAX): number {
+  if (value === undefined || value.trim() === '') return DEFAULT_POOL_MAX;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > 200) throw new Error(`DATABASE_POOL_MAX must be a whole number from 1 to 200 (got "${value}")`);
+  return n;
+}
+
 /**
  * Prisma 7 connects through a driver adapter instead of its own query engine.
  * Every PrismaClient (the API service, seed and maintenance scripts) uses
@@ -52,5 +67,5 @@ export function createPgAdapter(connectionString = process.env.DATABASE_URL): Pr
   // Prisma's PG adapter serializes Date parameters without a zone. Pin every
   // pooled session to UTC so timestamptz writes and raw SQL windows agree even
   // when the database host's default zone is Asia/Calcutta (or another locale).
-  return new SerialTransactionPrismaPg({ connectionString, options: '-c timezone=UTC' });
+  return new SerialTransactionPrismaPg({ connectionString, options: '-c timezone=UTC', max: poolMax() });
 }

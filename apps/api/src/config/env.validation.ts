@@ -6,6 +6,8 @@ export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'production', 'staging', 'test').default('development'),
   API_PORT: Joi.number().default(3000),
   DATABASE_URL: Joi.string().required(),
+  /** Most database connections per API process (src/prisma/pg-adapter.ts). Keep processes × this under Postgres's max_connections. */
+  DATABASE_POOL_MAX: Joi.number().integer().min(1).max(200).empty('').default(10),
 
   JWT_SECRET: Joi.string().trim().min(32).required(),
   REFRESH_SECRET: Joi.string().trim().min(32).required(),

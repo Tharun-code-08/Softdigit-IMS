@@ -1,4 +1,5 @@
-import { serializeTransactionQueries } from './pg-adapter';
+import { envValidationSchema } from '../config/env.validation';
+import { DEFAULT_POOL_MAX, poolMax, serializeTransactionQueries } from './pg-adapter';
 
 type Query = { sql: string; args: unknown[]; argTypes: unknown[] };
 const q = (sql: string): Query => ({ sql, args: [], argTypes: [] });
@@ -57,5 +58,34 @@ describe('serializeTransactionQueries', () => {
     expect(b).toMatchObject({ status: 'rejected', reason: new Error('failed B') });
     expect(c.status).toBe('fulfilled');
     expect(fake.mostAtOnce()).toBe(1);
+  });
+});
+
+describe('poolMax', () => {
+  it("keeps pg's default of 10 unless DATABASE_POOL_MAX is set", () => {
+    expect(poolMax(undefined)).toBe(DEFAULT_POOL_MAX);
+    expect(poolMax('')).toBe(10);
+    expect(poolMax('25')).toBe(25);
+  });
+
+  it('refuses a value that is not a whole number from 1 to 200', () => {
+    for (const bad of ['0', '-3', '2.5', 'ten', '201']) expect(() => poolMax(bad)).toThrow(/DATABASE_POOL_MAX/);
+  });
+});
+
+describe('DATABASE_POOL_MAX in the API config', () => {
+  const base = { NODE_ENV: 'test', DATABASE_URL: 'postgresql://app@db/x', JWT_SECRET: 'j'.repeat(8) + '-Qx7vR2mL9pT4wZ8kN3bF6hJ1cY5dS0aE', REFRESH_SECRET: 'r'.repeat(8) + '-Qx7vR2mL9pT4wZ8kN3bF6hJ1cY5dS0aE' };
+  const read = (v?: string) => envValidationSchema.validate(v === undefined ? base : { ...base, DATABASE_POOL_MAX: v });
+
+  it('defaults to 10, and an empty value counts as unset', () => {
+    expect(read().value.DATABASE_POOL_MAX).toBe(10);
+    expect(read('').value.DATABASE_POOL_MAX).toBe(10);
+    expect(read('').error).toBeUndefined();
+    expect(read('40').value.DATABASE_POOL_MAX).toBe(40);
+  });
+
+  it('refuses values outside 1 to 200 at startup', () => {
+    expect(read('0').error?.message).toMatch(/DATABASE_POOL_MAX/);
+    expect(read('500').error?.message).toMatch(/DATABASE_POOL_MAX/);
   });
 });
