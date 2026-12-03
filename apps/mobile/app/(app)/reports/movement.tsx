@@ -26,7 +26,7 @@ export default function StockMovementReportScreen() {
             data={query.data ?? []}
             keyExtractor={(item, i) => `${item.productCode}-${i}`}
             refreshControl={
-              <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
+              <RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
             }
             ListEmptyComponent={<EmptyState message="No movement in this period." icon="swap-horizontal-outline" />}
             renderItem={({ item }) => (

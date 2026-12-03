@@ -41,7 +41,7 @@ export default function ProductDetailScreen() {
       <Screen>
         <ScrollView
           keyboardDismissMode="on-drag"
-          refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />}
+          refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />}
         >
           {query.isError ? (
             <ErrorState message={getApiErrorMessage(query.error, 'Could not load product.')} onRetry={() => query.refetch()} />

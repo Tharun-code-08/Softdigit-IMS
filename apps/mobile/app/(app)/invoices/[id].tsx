@@ -44,7 +44,7 @@ export default function InvoiceDetailScreen() {
           <ErrorState message="Could not load this invoice." onRetry={() => query.refetch()} />
         ) : (
           <ScrollView
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
           >
             <Title>{invoice.invoiceNumber}</Title>
             <StatusBadge status={invoice.status} />

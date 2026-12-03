@@ -53,7 +53,7 @@ export default function QuotationScreen() {
         ) : query.isError || !quote ? (
           <ErrorState message="Could not load this quote." onRetry={() => query.refetch()} />
         ) : (
-          <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}>
+          <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
             <Title>{quote.quoteNumber}</Title>
             <StatusBadge status={quote.status} />
             <Card>

@@ -35,7 +35,7 @@ export default function ProfitabilityReportScreen() {
             data={query.data?.items ?? []}
             keyExtractor={(item) => item.productId}
             refreshControl={
-              <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
+              <RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
             }
             ListHeaderComponent={
               summary ? (
@@ -44,7 +44,7 @@ export default function ProfitabilityReportScreen() {
                   <KpiTile label="Profit, last 90 days" value={formatCurrency(summary.totalProfit)} />
                   <KpiTile label="Avg margin" value={`${summary.avgMargin}%`} />
                 </View>
-              ) : null
+              ) : undefined
             }
             ListEmptyComponent={<EmptyState message="No sales in this period." icon="trending-up-outline" />}
             renderItem={({ item }) => (

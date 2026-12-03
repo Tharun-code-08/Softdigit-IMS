@@ -28,7 +28,7 @@ export default function QuotationsScreen() {
           <FlatList
             data={query.data ?? []}
             keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
             ListEmptyComponent={<EmptyState icon="pricetag-outline" message="No price quotes yet." />}
             renderItem={({ item }) => (
               <Link href={`/quotations/${item.id}` as Href} asChild>

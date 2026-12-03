@@ -145,7 +145,7 @@ export default function StockCountReviewScreen() {
               style={styles.list}
               data={rows}
               keyExtractor={(item) => item.id}
-              refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+              refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
               ListEmptyComponent={<EmptyState message="This count has no products." />}
               renderItem={({ item }) => {
                 const variance = item.countedQty - item.expectedQty;

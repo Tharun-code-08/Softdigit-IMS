@@ -100,7 +100,7 @@ export default function BarcodeManagementScreen() {
             data={data?.items ?? []}
             keyExtractor={(item) => item.id}
             refreshControl={
-              <RefreshControl refreshing={isFetching} onRefresh={refetch} />
+              <RefreshControl refreshing={isFetching} onRefresh={() => void refetch()} />
             }
             ListEmptyComponent={
               <EmptyState

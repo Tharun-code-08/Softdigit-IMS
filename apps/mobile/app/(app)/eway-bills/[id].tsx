@@ -65,7 +65,7 @@ export default function EwayBillScreen() {
     <PermissionGate permission="shop:read">
       <Screen>
         <KeyboardAvoider>
-          <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}>
+          <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
             {query.isLoading ? (
               <DetailSkeleton />
             ) : query.isError || !bill ? (

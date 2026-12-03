@@ -94,7 +94,7 @@ export default function SupplierReturnScreen() {
   return (
     <PermissionGate permission="shop:read">
       <Screen>
-        <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}>
+        <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
           {query.isLoading ? (
             <DetailSkeleton />
           ) : query.isError || !ret ? (

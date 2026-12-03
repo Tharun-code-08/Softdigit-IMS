@@ -36,7 +36,7 @@ export default function CustomerReturnsScreen() {
             contentContainerStyle={{ paddingBottom: 96 }}
             data={query.data ?? []}
             keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
             ListEmptyComponent={<EmptyState icon="return-down-back-outline" message="No customer returns yet." />}
             renderItem={({ item }) => (
               <Link href={`/returns/${item.id}` as Href} asChild>

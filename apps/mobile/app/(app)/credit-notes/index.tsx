@@ -22,7 +22,7 @@ export default function CreditNotesScreen() {
           <FlatList
             data={query.data ?? []}
             keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
             ListEmptyComponent={<EmptyState icon="return-down-back-outline" message="No credit notes yet. Give credit from an invoice’s page." />}
             renderItem={({ item }) => (
               <Link href={`/credit-notes/${item.id}` as Href} asChild>

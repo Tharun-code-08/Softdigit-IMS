@@ -77,7 +77,7 @@ export default function DeliveryNoteScreen() {
         ) : query.isError || !note ? (
           <ErrorState message="Could not load this delivery note." onRetry={() => query.refetch()} />
         ) : (
-          <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}>
+          <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
             <Title>{note.dnNumber}</Title>
             <StatusBadge status={note.status} />
             <Card>

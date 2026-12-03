@@ -76,7 +76,7 @@ export default function NotificationsScreen() {
           refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />}
           onEndReached={() => { if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage(); }}
           onEndReachedThreshold={0.4}
-          ListFooterComponent={list.isFetchingNextPage ? <ActivityIndicator color={colors.primary} /> : null}
+          ListFooterComponent={list.isFetchingNextPage ? <ActivityIndicator color={colors.primary} /> : undefined}
           contentContainerStyle={styles.list}
           renderItem={({ item }) => {
             const label = priorityLabel(item.priority);

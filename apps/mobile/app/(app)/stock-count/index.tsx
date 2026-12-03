@@ -51,7 +51,7 @@ export default function StockCountListScreen() {
             contentContainerStyle={{ paddingBottom: 96 }}
             data={query.data ?? []}
             keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
             ListEmptyComponent={
               <EmptyState
                 icon="clipboard-outline"

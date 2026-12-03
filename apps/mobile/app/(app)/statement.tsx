@@ -58,7 +58,7 @@ export default function StatementScreen() {
             <ErrorState message={getApiErrorMessage(query.error, 'Could not load the statement.')} onRetry={() => query.refetch()} />
           ) : query.data ? (
             <EmptyState icon="document-text-outline" message="Nothing in this period." />
-          ) : null
+          ) : undefined
         }
         renderItem={({ item }) => (
           <Card style={styles.entry}>

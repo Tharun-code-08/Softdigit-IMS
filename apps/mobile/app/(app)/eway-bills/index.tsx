@@ -22,7 +22,7 @@ export default function EwayBillsScreen() {
           <FlatList
             data={query.data ?? []}
             keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
             ListEmptyComponent={<EmptyState icon="car-outline" message="No e-way bills. Make one from an invoice or a delivery." />}
             renderItem={({ item }) => (
               <Link href={`/eway-bills/${item.id}` as Href} asChild>

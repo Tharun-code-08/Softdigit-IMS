@@ -38,7 +38,7 @@ export default function CustomersScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={query.isRefetching && !query.isFetchingNextPage}
-                onRefresh={() => query.refetch()}
+                onRefresh={() => void query.refetch()}
               />
             }
             onEndReached={() => {

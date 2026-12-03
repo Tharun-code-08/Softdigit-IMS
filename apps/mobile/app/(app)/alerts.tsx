@@ -45,7 +45,7 @@ export default function AlertsScreen() {
           data={sorted}
           keyExtractor={(item) => item.id}
           refreshControl={
-            <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
+            <RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
           }
           ListEmptyComponent={
             query.isLoading ? (

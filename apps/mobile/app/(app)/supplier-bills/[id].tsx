@@ -32,7 +32,7 @@ export default function SupplierBillScreen() {
         ) : query.isError || !bill ? (
           <ErrorState message="Could not load this bill." onRetry={() => query.refetch()} />
         ) : (
-          <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}>
+          <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
             <Title>{bill.billNumber}</Title>
             <StatusBadge status={bill.status} />
             <Card>

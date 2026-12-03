@@ -13,6 +13,7 @@ import {
   type TextInputProps,
   type TextStyle,
   type ViewStyle,
+  type TextInputInstance,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors as themeColors, radius, spacing, typography } from '@/theme';
@@ -187,7 +188,7 @@ export type InputProps = TextInputProps & {
   secureToggle?: boolean;
 };
 
-export const Input = forwardRef<TextInput, InputProps>(function Input(
+export const Input = forwardRef<TextInputInstance, InputProps>(function Input(
   { label, hint, error, style, onFocus, onBlur, secureToggle, ...props },
   ref,
 ) {
@@ -367,7 +368,7 @@ export function KpiTile({
 }
 
 export const ListRow = forwardRef<
-  View,
+  React.ComponentRef<typeof View>,
   {
     title: string;
     subtitle?: string;

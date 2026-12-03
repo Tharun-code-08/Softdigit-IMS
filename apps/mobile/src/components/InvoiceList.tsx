@@ -46,7 +46,7 @@ export function InvoiceList({ inTab = false }: { inTab?: boolean } = {}) {
             refreshControl={
               <RefreshControl
                 refreshing={query.isRefetching && !query.isFetchingNextPage}
-                onRefresh={() => query.refetch()}
+                onRefresh={() => void query.refetch()}
               />
             }
             onEndReached={() => {

@@ -58,7 +58,7 @@ export default function StockTransferDetailScreen() {
           <ErrorState message="Could not load this transfer." onRetry={() => query.refetch()} />
         ) : (
           <ScrollView
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
           >
             <Title>{transfer.transferNumber}</Title>
             <StatusBadge status={transfer.status} />

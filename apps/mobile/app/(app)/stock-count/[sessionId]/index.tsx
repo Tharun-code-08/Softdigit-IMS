@@ -149,7 +149,7 @@ export default function StockCountScreen() {
               data={visible}
               keyExtractor={(item) => item.id}
               keyboardShouldPersistTaps="handled"
-              refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+              refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
               ListEmptyComponent={<EmptyState message={search.trim() ? 'No product in this count matches.' : 'This count has no products.'} />}
               renderItem={({ item }) => {
                 const draft = drafts[item.id];

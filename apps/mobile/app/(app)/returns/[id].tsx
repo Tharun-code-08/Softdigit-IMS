@@ -55,7 +55,7 @@ export default function CustomerReturnDetailScreen() {
           <ErrorState message="Could not load this return." onRetry={() => query.refetch()} />
         ) : (
           <ScrollView
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
           >
             <Title>{ret.returnNumber}</Title>
             <StatusBadge status={ret.status} />

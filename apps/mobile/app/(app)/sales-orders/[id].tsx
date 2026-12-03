@@ -123,7 +123,7 @@ export default function SalesOrderDetailScreen() {
       <Screen>
         <ScrollView
           refreshControl={
-            <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
+            <RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
           }
         >
           {query.isLoading ? (

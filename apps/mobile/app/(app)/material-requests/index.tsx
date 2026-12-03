@@ -28,7 +28,7 @@ export default function MaterialRequestsScreen() {
           <FlatList
             data={query.data ?? []}
             keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
             ListEmptyComponent={<EmptyState icon="clipboard-outline" message="No material requests yet." />}
             renderItem={({ item }) => (
               <Link href={`/material-requests/${item.id}` as Href} asChild>
