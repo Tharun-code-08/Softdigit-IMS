@@ -74,5 +74,15 @@
     "effect": "3.22.5",
     "ws@^7.5.10": "^7.5.14",
     "terser": "^5.51.4"
+  },
+  "allowScripts": {
+    "@parcel/watcher": true,
+    "@prisma/engines": true,
+    "bcrypt": true,
+    "msgpackr-extract": true,
+    "prisma": true,
+    "puppeteer": true,
+    "unrs-resolver": true,
+    "@scarf/scarf": false
   }
 }
