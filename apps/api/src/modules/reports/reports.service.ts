@@ -1594,18 +1594,23 @@ COALESCE(
   /**
    * Every item sold on a sales invoice dated in the range, one row per line, for the Stock page's
    * download. Drafts and voided invoices are left out. An invoice made from a sales order (a POS
-   * sale included) keeps its lines on the order, so those come from there.
+   * sale included) keeps its lines on the order, so those come from there. With a product, only
+   * that product's lines (the product's sales report on the Products page).
    */
-  async soldItems(user: RequestUser, date_from?: string, date_to?: string, shop_id?: string) {
+  async soldItems(user: RequestUser, date_from?: string, date_to?: string, shop_id?: string, product_id?: string) {
     await this.assertReportsAllowed(user);
     const { from, to } = this.resolveDateRange(date_from, date_to);
+    const productId = product_id?.trim() || undefined;
+    if (productId && !/^[0-9a-f-]{36}$/i.test(productId)) throw new BadRequestException('product_id must be a UUID');
     const product = { select: { productCode: true, description: true } };
+    const lineWhere = productId ? { productId } : undefined;
     const invoices = await this.prisma.invoiceHeader.findMany({
       where: {
         shop: this.shopWhere(user, shop_id),
         ...(shop_id ? { shopId: shop_id } : {}),
         status: { notIn: [InvoiceStatus.DRAFT, InvoiceStatus.VOID] },
         invoiceDate: { gte: from, lte: to },
+        ...(productId ? { OR: [{ items: { some: { productId } } }, { items: { none: {} }, salesOrder: { items: { some: { productId } } } }] } : {}),
       },
       orderBy: [{ invoiceDate: 'asc' }, { invoiceNumber: 'asc' }],
       take: REGISTER_ROW_LIMIT,
@@ -1614,13 +1619,16 @@ COALESCE(
         invoiceDate: true,
         status: true,
         customer: { select: { customerName: true } },
+        _count: { select: { items: true } },
         items: {
+          where: lineWhere,
           orderBy: { lineNo: 'asc' },
           select: { description: true, quantity: true, uom: true, unitPrice: true, discountAmount: true, taxableValue: true, cgstAmount: true, sgstAmount: true, igstAmount: true, cessAmount: true, lineValue: true, product },
         },
         salesOrder: {
           select: {
             items: {
+              where: lineWhere,
               orderBy: { createdAt: 'asc' },
               select: { quantity: true, uom: true, unitPrice: true, discountAmount: true, taxAmount: true, lineValue: true, product },
             },
@@ -1631,7 +1639,8 @@ COALESCE(
     const rows: Array<Record<string, string | number | Date | null>> = [];
     for (const invoice of invoices) {
       const head = { invoice_number: invoice.invoiceNumber, invoice_date: invoice.invoiceDate, customer: invoice.customer?.customerName ?? '', status: invoice.status };
-      if (invoice.items.length > 0) {
+      // An invoice's own lines win; only an invoice without any takes its sales order's lines.
+      if (invoice._count.items > 0) {
         for (const line of invoice.items) {
           const tax = line.cgstAmount.add(line.sgstAmount).add(line.igstAmount).add(line.cessAmount);
           rows.push({ ...head, product_code: line.product?.productCode ?? '', item: line.product?.description ?? line.description, quantity: Number(line.quantity), uom: line.uom, unit_price: Number(line.unitPrice), discount: Number(line.discountAmount), taxable_value: Number(line.taxableValue), tax: Number(tax), line_total: Number(line.lineValue) });

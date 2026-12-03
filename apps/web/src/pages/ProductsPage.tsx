@@ -17,6 +17,7 @@ import {
   Download,
   Upload,
   Eye,
+  BarChart3,
   CheckCircle2,
   Shapes,
   ShoppingCart,
@@ -46,6 +47,7 @@ import { useGstHsnSearch } from '@/hooks/use-gst-hsn-search';
 import { useGstCategoryRules } from '@/hooks/use-gst-category-rules';
 import { gstSuggestionHint, suggestGstRate } from '@/lib/gst-category';
 import { GstCategoryDialog } from '@/components/products/GstCategoryDialog';
+import { ProductSalesReport } from '@/components/products/ProductSalesReport';
 import { resolveHsnSuggestion, type HsnSuggestion } from '@/lib/hsn-suggest';
 import { useAuthStore } from '@/store/authStore';
 import { ProductUnitsPanel } from '@/components/products/ProductUnitsPanel';
@@ -758,7 +760,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   useEffect(() => { setSearch(searchParams.get('search') ?? ''); setPage(1); }, [searchParams]);
   const debouncedSearch = useDebouncedValue(search, 300);
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  // A link such as /products?category=Exide%20Eezy (the dashboard's category list) opens the list filtered.
+  const [categoryFilter, setCategoryFilter] = useState<string>(() => searchParams.get('category') ?? 'all');
+  useEffect(() => { const linked = searchParams.get('category'); if (linked) { setCategoryFilter(linked); setPage(1); } }, [searchParams]);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [sort, setSort] = useState<{ by: ProductSortField; dir: 'asc' | 'desc' } | null>(null);
   // Click cycles a column: ascending, descending, then back to newest first.
@@ -775,6 +779,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   const [gstManual, setGstManual] = useState(false);
   const canEditProducts = hasPermission(user, 'product:write');
   const [viewingProduct, setViewingProduct] = useState<Product | null>(null);
+  // The product whose sales report is open (from its details or the row's chart button).
+  const [salesProduct, setSalesProduct] = useState<Product | null>(null);
+  const canSeeSales = hasPermission(user, 'report:view');
   const linkedProduct = useProduct(createOnly ? '' : searchParams.get('record') ?? '');
   useEffect(() => { if (linkedProduct.data) setViewingProduct(linkedProduct.data); }, [linkedProduct.data]);
   useEffect(() => { if (linkedProduct.isError) toast.error('This product is unavailable or you do not have access.'); }, [linkedProduct.isError]);
@@ -2354,6 +2361,11 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="View product" onClick={() => setViewingProduct(product)}>
             <Eye className="h-4 w-4" />
           </Button>
+          {canSeeSales ? (
+            <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label={`Sales report for ${product.description}`} title="Sales report" onClick={() => setSalesProduct(product)}>
+              <BarChart3 className="h-4 w-4" />
+            </Button>
+          ) : null}
           <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="Edit product" onClick={() => openEdit(product)}>
             <Pencil className="h-4 w-4" />
           </Button>
@@ -2576,6 +2588,10 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                         {c.name}
                       </SelectItem>
                     ))}
+                    {/* A category opened from a link but not in the category list (imported products) still shows. */}
+                    {categoryFilter !== 'all' && !categoryConfig.some((c) => c.name === categoryFilter) && (
+                      <SelectItem value={categoryFilter}>{categoryFilter}</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
                 <Select
@@ -2879,6 +2895,12 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           {viewingProduct && (
             <div className="mt-6 border-t border-border pt-4">
               <div className="flex gap-2">
+                {canSeeSales ? (
+                  <Button variant="outline" className="flex-1" onClick={() => setSalesProduct(viewingProduct)}>
+                    <BarChart3 className="mr-2 h-4 w-4" />
+                    Sales report
+                  </Button>
+                ) : null}
                 <Button
                   variant="outline"
                   className="flex-1"
@@ -2924,6 +2946,13 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           )}
         </DialogContent>
       </Dialog>
+
+      <ProductSalesReport
+        product={salesProduct}
+        open={!!salesProduct}
+        onOpenChange={(open) => { if (!open) setSalesProduct(null); }}
+        shopId={listShopId}
+      />
 
       {/* Product Form Sheet — edit only */}
       <Sheet
