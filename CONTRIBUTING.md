@@ -9,6 +9,7 @@ fixes and pull requests are all welcome. Please follow the [Code of Conduct](COD
 - For anything larger than a small fix, open an issue first so we can agree on the approach.
 - Use Node.js 26 LTS (CI, Docker and Netlify use it; 22.19+ still runs the app).
 - Install dependencies with `npm install` (npm workspaces; commit `package-lock.json` changes).
+- Dependency install scripts are reviewed in `allowScripts` (root `package.json`). If npm 11 warns that a new package's install scripts are "not yet covered by allowScripts", read what the script does, then run `npm install-scripts approve <pkg> --no-allow-scripts-pin` (or `deny <pkg>` if it isn't needed, e.g. install analytics) and commit the change. CI installs with `--strict-allow-scripts`, so an unreviewed one fails the install there.
 - Never commit secrets, `.env` files, generated build output, database dumps, or production data.
 - Read `README.md`, [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/RUNBOOK.md`](docs/RUNBOOK.md) before making infrastructure or production-facing changes.
 

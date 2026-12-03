@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { Product } from '@/hooks/use-products';
-import { BarcodePrintPage, labelProduct } from './BarcodePrintPage';
+import { BarcodePrintPage, labelProduct, PreviewBarcodeLabel } from './BarcodePrintPage';
 
 const widget = { id: 'p1', productCode: 'SKU-1', description: 'Widget', uom: 'pcs', sellingPrice: 50, mrp: 60 } as unknown as Product;
 const generate = vi.fn();
@@ -42,5 +42,26 @@ describe('labels per unit (B3.1d)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'No BOX barcode yet: make one' }));
     expect(generate).toHaveBeenCalledWith({ productId: 'p1', uomId: 'box' }, expect.anything());
     expect(screen.getAllByText('Widget · BOX of 12').length).toBeGreaterThan(0);
+  });
+});
+
+describe('label preview', () => {
+  it('redraws the bars shorter when the MRP line appears, and taller when it goes', () => {
+    const ctx = { scale: vi.fn(), fillRect: vi.fn(), fillText: vi.fn() } as unknown as CanvasRenderingContext2D;
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never);
+    const options = { size: 'medium' as const, showName: true, showBarcode: true, showPrice: true, showMrp: true, showSku: false };
+    const noMrp = { ...widget, mrp: null } as unknown as Product;
+    const { container, rerender } = render(<PreviewBarcodeLabel product={noMrp} options={options} />);
+    const canvas = () => container.querySelector('canvas') as HTMLCanvasElement;
+    const tall = canvas().style.height;
+
+    // Same product code, now with an MRP: the bars make room for the MRP line.
+    rerender(<PreviewBarcodeLabel product={widget} options={options} />);
+    expect(screen.getByText('MRP ₹60.00 (incl. of all taxes)')).toBeInTheDocument();
+    expect(parseFloat(canvas().style.height)).toBeLessThan(parseFloat(tall));
+
+    rerender(<PreviewBarcodeLabel product={noMrp} options={options} />);
+    expect(canvas().style.height).toBe(tall);
+    getContext.mockRestore();
   });
 });

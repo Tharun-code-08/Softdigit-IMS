@@ -73,7 +73,7 @@ jobs:
           node-version: 26
           cache: npm
       # npm ci (not npm install) ensures the lockfile is respected exactly.
-      - run: npm ci
+      - run: npm ci --strict-allow-scripts
 
       - name: Create non-superuser database owner (RLS enforced)
         env:
@@ -182,7 +182,7 @@ jobs:
           node-version: 26
           cache: npm
       # npm ci (not npm install) ensures the lockfile is respected exactly.
-      - run: npm ci
+      - run: npm ci --strict-allow-scripts
 
       - name: Restore Prisma client cache
         id: prisma-cache
