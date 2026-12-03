@@ -27,7 +27,8 @@ jobs:
           node-version: 26
           cache: npm
       - name: Install
-        run: npm ci
+        # --strict-allow-scripts: a dependency whose install scripts aren't reviewed in package.json#allowScripts fails the install (npm 11.21+, bundled with Node 26). See CONTRIBUTING.
+        run: npm ci --strict-allow-scripts
 
       - name: Restore Prisma client cache
         id: prisma-cache

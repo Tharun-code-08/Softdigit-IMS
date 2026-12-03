@@ -41,7 +41,7 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      - run: npm ci
+      - run: npm ci --strict-allow-scripts
       - name: Create RLS-enforced database owner
         env:
           PGPASSWORD: postgres
