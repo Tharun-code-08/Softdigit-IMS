@@ -26,12 +26,14 @@ describe('sold items for the Stock page download', () => {
       {
         ...head,
         invoiceNumber: 'INV-1',
+        _count: { items: 1 },
         items: [{ description: 'Bolt', quantity: d(2), uom: 'pcs', unitPrice: d(50), discountAmount: d(0), taxableValue: d(100), cgstAmount: d(9), sgstAmount: d(9), igstAmount: d(0), cessAmount: d(0), lineValue: d(118), product }],
         salesOrder: null,
       },
       {
         ...head,
         invoiceNumber: 'INV-2',
+        _count: { items: 0 },
         items: [],
         salesOrder: { items: [{ quantity: d(1), uom: 'pcs', unitPrice: d(118), discountAmount: d(0), taxAmount: d(18), lineValue: d(118), product }] },
       },
@@ -41,5 +43,29 @@ describe('sold items for the Stock page download', () => {
       expect.objectContaining({ invoice_number: 'INV-1', customer: 'Acme', product_code: 'PRD-001', item: 'Steel bolt', quantity: 2, taxable_value: 100, tax: 18, line_total: 118 }),
       expect.objectContaining({ invoice_number: 'INV-2', quantity: 1, unit_price: 118, taxable_value: 100, tax: 18, line_total: 118 }),
     ]);
+  });
+
+  it("filters to one product's lines for its sales report", async () => {
+    const productId = '11111111-2222-3333-4444-555555555555';
+    prisma.invoiceHeader.findMany.mockResolvedValue([
+      {
+        invoiceNumber: 'INV-3', invoiceDate: new Date('2026-11-12'), status: InvoiceStatus.PAID, customer: { customerName: 'Acme' },
+        // The invoice has two lines; only the asked product's line comes back from the query.
+        _count: { items: 2 },
+        items: [{ description: 'Bolt', quantity: d(3), uom: 'pcs', unitPrice: d(50), discountAmount: d(0), taxableValue: d(150), cgstAmount: d(13.5), sgstAmount: d(13.5), igstAmount: d(0), cessAmount: d(0), lineValue: d(177), product }],
+        salesOrder: { items: [] },
+      },
+    ]);
+    const rows = await service.soldItems(user, undefined, undefined, undefined, productId);
+    const args = prisma.invoiceHeader.findMany.mock.calls[0][0];
+    expect(args.where.OR).toEqual([{ items: { some: { productId } } }, { items: { none: {} }, salesOrder: { items: { some: { productId } } } }]);
+    expect(args.select.items.where).toEqual({ productId });
+    expect(args.select.salesOrder.select.items.where).toEqual({ productId });
+    expect(rows).toEqual([expect.objectContaining({ invoice_number: 'INV-3', quantity: 3, line_total: 177 })]);
+  });
+
+  it('refuses a product id that is not a UUID', async () => {
+    await expect(service.soldItems(user, undefined, undefined, undefined, 'abc')).rejects.toThrow('product_id must be a UUID');
+    expect(prisma.invoiceHeader.findMany).not.toHaveBeenCalled();
   });
 });

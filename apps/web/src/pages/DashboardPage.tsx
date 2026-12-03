@@ -5,15 +5,12 @@ import { api } from '@/api/client';
 import {
   BarChart,
   Bar,
-  PieChart,
-  Pie,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   Legend,
   ResponsiveContainer,
-  Cell,
 } from 'recharts';
 import {
   Package,
@@ -55,6 +52,7 @@ import { useModuleUsable } from '@/hooks/use-module-config';
 import { DashboardInsightsPanel } from '@/components/dashboard/DashboardInsightsPanel';
 import { DashboardQuickActions } from '@/components/dashboard/DashboardQuickActions';
 import { DashboardRecentDocuments } from '@/components/dashboard/DashboardRecentDocuments';
+import { CategoryMixCard } from '@/components/dashboard/CategoryMixCard';
 import {
   DASHBOARD_PERIODS,
   DASHBOARD_PERIOD_LABELS,
@@ -84,8 +82,6 @@ const CHART_THEME = {
   tooltipFg: '#0f172a',
   legend: '#475569',
 } as const;
-
-const COLORS = ['#153b70', '#2459a6', '#4c83d5', '#92b4dd', '#3e9677', '#d6a23a'];
 
 /** Legend text in the page's foreground colour; the series colour stays on the swatch (light series fail contrast as text). */
 const legendLabel = (value: string) => <span className="text-foreground">{value}</span>;
@@ -418,42 +414,11 @@ export function DashboardPage() {
             </CardHeader>
             <CardContent>
               {isLoading ? (
-                <Skeleton className="h-[300px] w-full" />
+                <Skeleton className="h-[180px] w-full" />
               ) : !dashboard?.categoryBreakdown?.length ? (
                 <div className="chart-empty"><Package /><strong>Your catalog starts here</strong><span>Add products with categories to see your inventory mix.</span><Button variant="outline" size="sm" onClick={() => navigate('/products/new')}>Add product</Button></div>
               ) : (
-                <ResponsiveContainer width="100%" height={300}>
-                  <PieChart>
-                    <Pie
-                      data={dashboard?.categoryBreakdown ?? []}
-                      dataKey="count"
-                      nameKey="category"
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={55}
-                      outerRadius={95}
-                      paddingAngle={2}
-                      isAnimationActive={chartAnimate}
-                      animationDuration={600}
-                    >
-                      {(dashboard?.categoryBreakdown ?? []).map((_, index) => (
-                        <Cell
-                          key={index}
-                          fill={COLORS[index % COLORS.length]}
-                        />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: chart.tooltipBg,
-                        border: `1px solid ${chart.tooltipBorder}`,
-                        borderRadius: 8,
-                        color: chart.tooltipFg,
-                      }}
-                    />
-                    <Legend wrapperStyle={{ color: chart.legend }} formatter={legendLabel} />
-                  </PieChart>
-                </ResponsiveContainer>
+                <CategoryMixCard rows={dashboard.categoryBreakdown} animate={chartAnimate} />
               )}
             </CardContent>
           </Card>}
