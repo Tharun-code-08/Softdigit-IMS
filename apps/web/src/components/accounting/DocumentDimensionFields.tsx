@@ -1,3 +1,4 @@
+import { Field } from '@/components/documents/detail-fields';
 import { type Dimension, useDocumentDimensions } from '@/hooks/accounting/use-dimensions';
 import { cn } from '@/lib/cn';
 
@@ -68,14 +69,19 @@ export function DocumentDimensionFields({
 /** Whether a document names any dimension value. */
 export const hasDimensions = (d: Record<string, string> | null | undefined) => Object.values(d ?? {}).some(Boolean);
 
-/** A document's dimension values as read-only tags ("Project: P-1 · Fit-out"), or nothing when it has none. */
-export function DimensionTags({ dimensions, className }: { dimensions: Record<string, string> | null | undefined; className?: string }) {
+/** A document's dimension values as labels ("Project: P-1 · Fit-out"), for those this user can see. */
+function useDimensionTags(dimensions: Record<string, string> | null | undefined) {
   const { data } = useDocumentDimensions();
-  const tags = Object.entries(dimensions ?? {}).flatMap(([dimensionId, valueId]) => {
+  return Object.entries(dimensions ?? {}).flatMap(([dimensionId, valueId]) => {
     const dimension = data?.find((d) => d.id === dimensionId);
     const value = dimension?.values.find((v) => v.id === valueId);
     return dimension && value ? [{ key: dimensionId, label: `${dimension.name}: ${value.code} · ${value.name}` }] : [];
   });
+}
+
+/** A document's dimension values as read-only tags, or nothing when it has none (or the user cannot read them). */
+export function DimensionTags({ dimensions, className }: { dimensions: Record<string, string> | null | undefined; className?: string }) {
+  const tags = useDimensionTags(dimensions);
   if (!tags.length) return null;
   return (
     <span className={cn('inline-flex flex-wrap gap-1', className)} data-testid="dimension-tags">
@@ -85,5 +91,16 @@ export function DimensionTags({ dimensions, className }: { dimensions: Record<st
         </span>
       ))}
     </span>
+  );
+}
+
+/** A detail page's "Dimensions" field, only when there is a value to show. */
+export function DimensionsField({ dimensions }: { dimensions: Record<string, string> | null | undefined }) {
+  const tags = useDimensionTags(dimensions);
+  if (!tags.length) return null;
+  return (
+    <Field label="Dimensions">
+      <DimensionTags dimensions={dimensions} />
+    </Field>
   );
 }

@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
 import { Field, day, money, num } from '@/components/documents/detail-fields';
-import { DimensionTags, hasDimensions } from '@/components/accounting/DocumentDimensionFields';
+import { DimensionsField } from '@/components/accounting/DocumentDimensionFields';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -86,7 +86,7 @@ function Details({ inv }: { inv: InvoiceDetail }) {
             {inv.placeOfSupply ? <Field label="Place of supply">{formatPlaceOfSupply(inv.placeOfSupply)}</Field> : null}
             {inv.invoiceType && inv.invoiceType !== 'REGULAR' ? <Field label="GST treatment">{invoiceTypeLabel(inv.invoiceType)}</Field> : null}
             {inv.lut ? <Field label="Letter of undertaking">{inv.lut.referenceNumber} ({inv.lut.financialYear})</Field> : null}
-            {hasDimensions(inv.dimensions) ? <Field label="Dimensions"><DimensionTags dimensions={inv.dimensions} /></Field> : null}
+            <DimensionsField dimensions={inv.dimensions} />
             {inv.einvoice ? (
               <Field label="E-invoice">
                 <span className="break-all font-mono text-xs" title={inv.einvoice.irn ?? undefined}>{inv.einvoice.irn ?? inv.einvoice.status.toLowerCase()}</span>
