@@ -28,7 +28,7 @@ in CORS (`apps/api/src/main.ts`).
 
 ## Prerequisites (once per machine)
 
-1. Node 22 and the repo dependencies (`npm install` at the repo root).
+1. Node 26 LTS and the repo dependencies (`npm install` at the repo root).
 2. Rust: install from <https://rustup.rs>.
 3. Platform build tools:
    - **Windows:** Microsoft C++ Build Tools ("Desktop development with C++")

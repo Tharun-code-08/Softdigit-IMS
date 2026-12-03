@@ -160,6 +160,11 @@ if ! node -e '
   echo -e "${RED}✗ Node $(node -v) is older than the required >= ${REQUIRED_NODE}. Upgrade Node on this host, then redeploy. Nothing was changed.${NC}"
   exit 1
 fi
+# CI and the Docker image run Node 26 LTS; Node 22 support ends in April 2027.
+# Older versions still deploy, with this reminder.
+if [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 26 ]; then
+  echo -e "${YELLOW}⚠️  Node $(node -v) still works, but CI tests on Node 26 LTS and Node 22 support ends in April 2027. Upgrade Node on this host when you can.${NC}"
+fi
 
 # Local edits would be lost by the checkout below (the deploy workflow stashes
 # them first); refuse before anything changes.
