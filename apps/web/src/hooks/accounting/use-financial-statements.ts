@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import type { AppliedDimension } from './use-dimensions';
 
 export type Periodicity = 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'YEARLY';
 export const PERIODICITY_LABELS: Record<Periodicity, string> = { YEARLY: 'Whole range', HALF_YEARLY: 'Half-yearly', QUARTERLY: 'Quarterly', MONTHLY: 'Monthly' };
@@ -16,6 +17,7 @@ export type ProfitAndLoss = {
   to: string;
   periodicity: Periodicity;
   shopId: string | null;
+  dimension?: AppliedDimension | null;
   columns: ReportColumn[];
   income: StatementSection;
   expense: StatementSection;
@@ -45,7 +47,7 @@ export type CashFlow = {
   reconciles: boolean;
 };
 
-export type StatementFilters = { from: string; to: string; periodicity: Periodicity; shopId?: string };
+export type StatementFilters = { from: string; to: string; periodicity: Periodicity; shopId?: string; dimensionId?: string; dimensionValue?: string };
 
 const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const blankToUndefined = (params: Record<string, string | undefined>) =>
@@ -55,17 +57,18 @@ function useTenant() {
   return useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 }
 
-export function useProfitAndLoss(filters: StatementFilters) {
+export function useProfitAndLoss(filters: StatementFilters, enabled = true) {
   const tenant = useTenant();
   return useQuery({
     queryKey: [...accountingKeys.all, 'profit-and-loss', tenant, filters],
     queryFn: async () => unwrap<ProfitAndLoss>(await api.get('/accounting/reports/profit-and-loss', { params: blankToUndefined(filters) })),
+    enabled,
   });
 }
 
 export function useBalanceSheet(filters: StatementFilters) {
   const tenant = useTenant();
-  const { shopId: _ignored, ...params } = filters;
+  const { shopId: _ignored, dimensionId: _noDimension, dimensionValue: _noValue, ...params } = filters;
   return useQuery({
     queryKey: [...accountingKeys.all, 'balance-sheet', tenant, params],
     queryFn: async () => unwrap<BalanceSheet>(await api.get('/accounting/reports/balance-sheet', { params: blankToUndefined(params) })),

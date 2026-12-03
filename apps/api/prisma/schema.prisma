@@ -637,6 +637,9 @@ model Company {
   gstr2bDocuments             Gstr2bDocument[]
   gstr3bFilings               Gstr3bFiling[]
   gstr3bFilingLines           Gstr3bFilingLine[]
+  accountingDimensions        AccountingDimension[]
+  accountingDimensionValues   AccountingDimensionValue[]
+  glEntryDimensions           GlEntryDimension[]
   gstLuts                     GstLut[]
   billsOfEntry                BillOfEntry[]
   billOfEntryLines            BillOfEntryLine[]
@@ -6845,6 +6848,69 @@ model CostCenter {
   @@map("cost_centers")
 }
 
+/// A company's own way of slicing the books besides shop and cost center: project, department, region, ...
+/// (accounting roadmap 2, slice 10.1a). At most five per company.
+model AccountingDimension {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  name          String   @db.VarChar(60)
+  /// Journal lines on income and expense accounts must name a value (checked on new entries only).
+  requiredOnPnl Boolean  @default(false) @map("required_on_pnl")
+  isActive      Boolean  @default(true) @map("is_active")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById   String?  @map("created_by") @db.Uuid
+  updatedById   String?  @map("updated_by") @db.Uuid
+
+  company Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  values  AccountingDimensionValue[]
+  entries GlEntryDimension[]
+
+  @@unique([companyId, name])
+  @@map("accounting_dimensions")
+}
+
+model AccountingDimensionValue {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  dimensionId String   @map("dimension_id") @db.Uuid
+  code        String   @db.VarChar(30)
+  name        String   @db.VarChar(120)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?  @map("created_by") @db.Uuid
+  updatedById String?  @map("updated_by") @db.Uuid
+
+  company   Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  dimension AccountingDimension @relation(fields: [dimensionId], references: [id], onDelete: Cascade)
+  entries   GlEntryDimension[]
+
+  @@unique([dimensionId, code])
+  @@unique([id, dimensionId])
+  @@index([companyId])
+  @@map("accounting_dimension_values")
+}
+
+/// A ledger line's value for one dimension. Append-only, as the line: written in the posting transaction.
+model GlEntryDimension {
+  glEntryId   String @map("gl_entry_id") @db.Uuid
+  dimensionId String @map("dimension_id") @db.Uuid
+  companyId   String @map("company_id") @db.Uuid
+  valueId     String @map("value_id") @db.Uuid
+
+  company   Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  entry     GlEntry                  @relation(fields: [glEntryId], references: [id], onDelete: Cascade)
+  dimension AccountingDimension      @relation(fields: [dimensionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  value     AccountingDimensionValue @relation(fields: [valueId, dimensionId], references: [id, dimensionId], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([glEntryId, dimensionId])
+  @@index([companyId, dimensionId, valueId])
+  @@index([valueId, dimensionId])
+  @@map("gl_entry_dimensions")
+}
+
 // ---------------------------------------------------------------------------
 // Accounting: the general ledger (accounting roadmap slice 1.3)
 // Append-only: database triggers refuse UPDATE, DELETE and TRUNCATE, check
@@ -7236,6 +7302,7 @@ model GlEntry {
   shop       Shop?                    @relation(fields: [shopId], references: [id], onDelete: NoAction)
   costCenter CostCenter?              @relation(fields: [costCenterId], references: [id], onDelete: NoAction)
   bankMatch  BankReconciliationMatch?
+  dimensions GlEntryDimension[]
 
   @@index([companyId, accountId, postingDate])
   @@index([companyId, partyType, partyId, postingDate])
@@ -7539,6 +7606,8 @@ model JournalEntryItem {
   debit        Decimal      @default(0) @db.Decimal(16, 2)
   credit       Decimal      @default(0) @db.Decimal(16, 2)
   remarks      String?
+  /// { dimensionId: valueId } (slice 10.1a).
+  dimensions   Json         @default("{}")
 
   company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
@@ -7629,6 +7698,8 @@ model RecurringJournalLine {
   debit              Decimal      @default(0) @db.Decimal(16, 2)
   credit             Decimal      @default(0) @db.Decimal(16, 2)
   remarks            String?
+  /// { dimensionId: valueId } (slice 10.1a).
+  dimensions         Json         @default("{}")
 
   recurringJournal RecurringJournal @relation(fields: [recurringJournalId], references: [id], onDelete: Cascade)
   company          Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)

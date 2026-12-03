@@ -12,6 +12,8 @@ export type PostLine = {
   partyType?: GlPartyType | null;
   partyId?: string | null;
   remarks?: string | null;
+  /** Accounting dimensions (slice 10.1a): { dimensionId: valueId }, at most one value per dimension. */
+  dimensions?: Record<string, string> | null;
 };
 
 export type PostVoucherInput = {
@@ -42,6 +44,25 @@ export type PostedVoucher = Prisma.GlVoucherGetPayload<{ include: typeof voucher
 export type PostResult = { voucher: PostedVoucher; replayed: boolean };
 
 const ZERO = new Prisma.Decimal(0);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** At most this many dimensions per company, so a line carries at most this many values. */
+export const MAX_DIMENSIONS = 5;
+
+/** A line's dimensions as a clean { dimensionId: valueId } map, or a readable refusal. Blank values are dropped. */
+export function normaliseDimensions(raw: unknown, at: string): Record<string, string> {
+  if (raw === null || raw === undefined) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new BadRequestException(`${at}: dimensions must be an object of dimension and value ids`);
+  const out: Record<string, string> = {};
+  for (const [dimensionId, valueId] of Object.entries(raw as Record<string, unknown>)) {
+    if (valueId === null || valueId === undefined || valueId === '') continue;
+    if (!UUID.test(dimensionId) || typeof valueId !== 'string' || !UUID.test(valueId)) {
+      throw new BadRequestException(`${at}: each dimension and value must be an id`);
+    }
+    out[dimensionId.toLowerCase()] = valueId.toLowerCase();
+  }
+  if (Object.keys(out).length > MAX_DIMENSIONS) throw new BadRequestException(`${at}: at most ${MAX_DIMENSIONS} dimensions`);
+  return out;
+}
 
 /** Accounts whose lines must say which shop (branch) they belong to. */
 const SHOP_REQUIRED_TYPES = new Set<GlAccountType>([GlAccountType.STOCK, GlAccountType.RECEIVABLE, GlAccountType.PAYABLE, GlAccountType.TAX]);
@@ -118,6 +139,10 @@ export class LedgerPostingService {
     const already = await tx.glVoucher.findUnique({ where: { reversesVoucherId: original.id }, include: voucherWithEntries });
     if (already) return { voucher: already, replayed: true };
 
+    // The reversal carries the same dimensions, so a filtered report nets the two to nothing.
+    const tagged = await tx.glEntryDimension.findMany({ where: { companyId: input.companyId, glEntryId: { in: original.entries.map((e) => e.id) } } });
+    const dimensionsOf = new Map<string, Record<string, string>>();
+    for (const t of tagged) dimensionsOf.set(t.glEntryId, { ...(dimensionsOf.get(t.glEntryId) ?? {}), [t.dimensionId]: t.valueId });
     const lines = original.entries.map((entry) => ({
       accountId: entry.accountId,
       debit: entry.credit,
@@ -127,6 +152,7 @@ export class LedgerPostingService {
       partyType: entry.partyType,
       partyId: entry.partyId,
       remarks: entry.remarks,
+      dimensions: dimensionsOf.get(entry.id) ?? null,
     }));
     return this.insert(
       tx,
@@ -148,7 +174,7 @@ export class LedgerPostingService {
 
   private async insert(
     tx: Prisma.TransactionClient,
-    input: PostVoucherInput & { lines: NormalisedLine[] },
+    input: Omit<PostVoucherInput, 'lines'> & { lines: NormalisedLine[] },
     reversesVoucherId: string | null,
   ): Promise<PostResult> {
     await this.assertOnOrAfterBooksStart(tx, input.companyId, input.postingDate);
@@ -191,8 +217,11 @@ export class LedgerPostingService {
       return { voucher: winner, replayed: true };
     }
 
+    // Ids are made here so the lines' dimensions can point at them.
+    const entryIds = input.lines.map(() => randomUUID());
     await tx.glEntry.createMany({
-      data: input.lines.map((line) => ({
+      data: input.lines.map((line, index) => ({
+        id: entryIds[index],
         companyId: input.companyId,
         voucherId: id,
         accountId: line.accountId,
@@ -207,6 +236,10 @@ export class LedgerPostingService {
         remarks: line.remarks,
       })),
     });
+    const dimensionRows = input.lines.flatMap((line, index) =>
+      Object.entries(line.dimensions).map(([dimensionId, valueId]) => ({ companyId: input.companyId, glEntryId: entryIds[index], dimensionId, valueId })),
+    );
+    if (dimensionRows.length) await tx.glEntryDimension.createMany({ data: dimensionRows });
     const voucher = await tx.glVoucher.findUniqueOrThrow({ where: { id }, include: voucherWithEntries });
     return { voucher, replayed: false };
   }
@@ -226,6 +259,7 @@ export class LedgerPostingService {
       }
       debits = debits.add(debit);
       credits = credits.add(credit);
+      const dimensions = normaliseDimensions(line.dimensions, `Line ${index + 1}`);
       return {
         accountId: line.accountId,
         debit,
@@ -235,6 +269,7 @@ export class LedgerPostingService {
         partyType: line.partyType ?? null,
         partyId: line.partyId ?? null,
         remarks: line.remarks ?? null,
+        dimensions,
       };
     });
     if (!debits.eq(credits)) {
@@ -272,6 +307,20 @@ export class LedgerPostingService {
         throw new BadRequestException(`${at}: ${label} needs a ${party.toLowerCase()}`);
       }
     });
+    await this.assertDimensionsKnown(tx, companyId, lines);
+  }
+
+  /** Every dimension value is the company's and belongs to the dimension it is given for. Inactive ones may post. */
+  private async assertDimensionsKnown(tx: Prisma.TransactionClient, companyId: string, lines: NormalisedLine[]) {
+    const valueIds = [...new Set(lines.flatMap((line) => Object.values(line.dimensions)))];
+    if (!valueIds.length) return;
+    const values = await tx.accountingDimensionValue.findMany({ where: { companyId, id: { in: valueIds } }, select: { id: true, dimensionId: true } });
+    const dimensionOf = new Map(values.map((v) => [v.id, v.dimensionId]));
+    lines.forEach((line, index) => {
+      for (const [dimensionId, valueId] of Object.entries(line.dimensions)) {
+        if (dimensionOf.get(valueId) !== dimensionId) throw new BadRequestException(`Line ${index + 1}: dimension value not found in this company`);
+      }
+    });
   }
 
   /**
@@ -301,4 +350,5 @@ export type NormalisedLine = {
   partyType: GlPartyType | null;
   partyId: string | null;
   remarks: string | null;
+  dimensions: Record<string, string>;
 };

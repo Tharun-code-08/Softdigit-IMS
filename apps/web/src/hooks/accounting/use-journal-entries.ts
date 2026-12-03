@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys, type GlAccount } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { type AppliedDimension, type DimensionFilter, dimensionParams } from './use-dimensions';
 
 export type JournalEntryStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'POSTED' | 'CANCELLED';
 export type JournalEntryType = 'JOURNAL' | 'CONTRA' | 'OPENING' | 'BANK' | 'CASH' | 'CREDIT_NOTE' | 'DEBIT_NOTE' | 'DEPRECIATION' | 'WRITE_OFF';
@@ -19,6 +20,8 @@ export type JournalEntryItem = {
   debit: string;
   credit: string;
   remarks: string | null;
+  /** Accounting dimensions: { dimensionId: valueId }. */
+  dimensions?: Record<string, string>;
 };
 
 export type JournalEntry = {
@@ -50,6 +53,7 @@ export type JournalLineInput = {
   partyType?: PartyType;
   partyId?: string;
   remarks?: string;
+  dimensions?: Record<string, string>;
 };
 
 export type SaveJournalEntryInput = {
@@ -76,6 +80,8 @@ export type TrialBalanceRow = {
 export type TrialBalance = {
   from: string;
   to: string;
+  /** Only lines with this dimension value; such a trial balance need not balance. */
+  dimension?: AppliedDimension | null;
   rows: TrialBalanceRow[];
   totals: { opening: { debit: string; credit: string }; period: { debit: string; credit: string }; closing: { debit: string; credit: string } };
   balanced: boolean;
@@ -95,11 +101,13 @@ export type GeneralLedgerLine = {
   debit: string;
   credit: string;
   balance: string;
+  dimensions?: { dimensionId: string; valueId: string; code: string; name: string }[];
 };
 export type GeneralLedger = {
   account: { id: string; code: string; name: string; rootType: string };
   from: string;
   to: string;
+  dimension?: AppliedDimension | null;
   openingBalance: string;
   lines: GeneralLedgerLine[];
   totals: { debit: string; credit: string };
@@ -115,8 +123,10 @@ export const journalKeys = {
   list: (tenant: string, status: string) => [...journalKeys.all, 'list', tenant, status] as const,
   detail: (tenant: string, id: string) => [...journalKeys.all, 'detail', tenant, id] as const,
   approvers: (tenant: string) => [...journalKeys.all, 'approvers', tenant] as const,
-  trialBalance: (tenant: string, from: string, to: string) => [...accountingKeys.all, 'trial-balance', tenant, from, to] as const,
-  generalLedger: (tenant: string, accountId: string, from: string, to: string) => [...accountingKeys.all, 'general-ledger', tenant, accountId, from, to] as const,
+  trialBalance: (tenant: string, from: string, to: string, filter?: DimensionFilter) =>
+    [...accountingKeys.all, 'trial-balance', tenant, from, to, filter?.dimensionId ?? '', filter?.dimensionValue ?? ''] as const,
+  generalLedger: (tenant: string, accountId: string, from: string, to: string, filter?: DimensionFilter) =>
+    [...accountingKeys.all, 'general-ledger', tenant, accountId, from, to, filter?.dimensionId ?? '', filter?.dimensionValue ?? ''] as const,
 };
 
 export function useJournalEntries(status?: JournalEntryStatus) {
@@ -184,20 +194,23 @@ export function useDeleteJournalEntry() {
   });
 }
 
-export function useTrialBalance(from: string, to: string) {
+export function useTrialBalance(from: string, to: string, filter?: DimensionFilter) {
   const tenant = useTenant();
   return useQuery({
-    queryKey: journalKeys.trialBalance(tenant, from, to),
-    queryFn: async () => unwrap<TrialBalance>(await api.get('/accounting/reports/trial-balance', { params: { from: from || undefined, to: to || undefined } })),
+    queryKey: journalKeys.trialBalance(tenant, from, to, filter),
+    queryFn: async () =>
+      unwrap<TrialBalance>(await api.get('/accounting/reports/trial-balance', { params: { from: from || undefined, to: to || undefined, ...dimensionParams(filter) } })),
   });
 }
 
-export function useGeneralLedger(accountId: string, from: string, to: string) {
+export function useGeneralLedger(accountId: string, from: string, to: string, filter?: DimensionFilter) {
   const tenant = useTenant();
   return useQuery({
-    queryKey: journalKeys.generalLedger(tenant, accountId, from, to),
+    queryKey: journalKeys.generalLedger(tenant, accountId, from, to, filter),
     queryFn: async () =>
-      unwrap<GeneralLedger>(await api.get('/accounting/reports/general-ledger', { params: { accountId, from: from || undefined, to: to || undefined } })),
+      unwrap<GeneralLedger>(
+        await api.get('/accounting/reports/general-ledger', { params: { accountId, from: from || undefined, to: to || undefined, ...dimensionParams(filter) } }),
+      ),
     enabled: Boolean(accountId),
   });
 }

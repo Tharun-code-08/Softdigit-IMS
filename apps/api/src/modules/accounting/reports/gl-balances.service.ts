@@ -10,6 +10,17 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 export type AccountTotals = { debit: Prisma.Decimal; credit: Prisma.Decimal };
 export const NO_TOTALS: AccountTotals = { debit: ZERO, credit: ZERO };
 
+/** Only ledger lines with this value of a dimension, or (valueId null) with no value for it (slice 10.1a). */
+export type DimensionFilter = { dimensionId: string; valueId: string | null };
+
+/** SQL that keeps a gl_entries row aliased `e` when it matches the filter; empty when there is none. */
+export function dimensionCondition(filter?: DimensionFilter): Prisma.Sql {
+  if (!filter) return Prisma.empty;
+  return filter.valueId
+    ? Prisma.sql`AND EXISTS (SELECT 1 FROM gl_entry_dimensions d WHERE d.gl_entry_id = e.id AND d.dimension_id = ${filter.dimensionId}::uuid AND d.value_id = ${filter.valueId}::uuid)`
+    : Prisma.sql`AND NOT EXISTS (SELECT 1 FROM gl_entry_dimensions d WHERE d.gl_entry_id = e.id AND d.dimension_id = ${filter.dimensionId}::uuid)`;
+}
+
 /**
  * Account balances for reports, read from monthly snapshots plus the ledger
  * lines above the snapshot watermark.
@@ -72,7 +83,7 @@ export class GlBalancesService {
    * The year-end closing vouchers' totals per account dated within the range (6.3): the profit and loss and cash
    * flow take them out, so a closed year still shows its profit and the move to equity is not a cash item.
    */
-  async yearEndTotals(companyId: string, from: Date, to: Date, shopId?: string): Promise<Map<string, AccountTotals>> {
+  async yearEndTotals(companyId: string, from: Date, to: Date, shopId?: string, dimension?: DimensionFilter): Promise<Map<string, AccountTotals>> {
     const shopLine = shopId ? Prisma.sql`AND e.shop_id = ${shopId}::uuid` : Prisma.empty;
     const rows = await this.prisma.$queryRaw<{ account_id: string; debit: Prisma.Decimal; credit: Prisma.Decimal }[]>(Prisma.sql`
       SELECT e.account_id, sum(e.debit) AS debit, sum(e.credit) AS credit
@@ -81,13 +92,15 @@ export class GlBalancesService {
       WHERE e.company_id = ${companyId}::uuid
         AND v.voucher_type = 'PERIOD_CLOSING'
         AND e.posting_date BETWEEN ${iso(from)}::date AND ${iso(to)}::date
-        ${shopLine}
+        ${shopLine} ${dimensionCondition(dimension)}
       GROUP BY e.account_id`);
     return new Map(rows.map((r) => [r.account_id, { debit: new Prisma.Decimal(r.debit), credit: new Prisma.Decimal(r.credit) }]));
   }
 
-  async totalsThrough(companyId: string, through: Date, shopId?: string): Promise<Map<string, AccountTotals>> {
+  async totalsThrough(companyId: string, through: Date, shopId?: string, dimension?: DimensionFilter): Promise<Map<string, AccountTotals>> {
     const date = iso(through);
+    // Snapshots are per account, shop and month, not per dimension: a filtered total reads the ledger lines.
+    if (dimension) return this.ledgerTotalsThrough(companyId, date, shopId, dimension);
     const shopSnap = shopId ? Prisma.sql`AND s.shop_id = ${shopId}::uuid` : Prisma.empty;
     const shopLine = shopId ? Prisma.sql`AND e.shop_id = ${shopId}::uuid` : Prisma.empty;
     const rows = await this.prisma.$queryRaw<{ account_id: string; debit: Prisma.Decimal; credit: Prisma.Decimal }[]>(Prisma.sql`
@@ -107,6 +120,38 @@ export class GlBalancesService {
       ) lines
       GROUP BY account_id`);
     return new Map(rows.map((r) => [r.account_id, { debit: new Prisma.Decimal(r.debit), credit: new Prisma.Decimal(r.credit) }]));
+  }
+
+  private async ledgerTotalsThrough(companyId: string, date: string, shopId: string | undefined, dimension: DimensionFilter): Promise<Map<string, AccountTotals>> {
+    const shopLine = shopId ? Prisma.sql`AND e.shop_id = ${shopId}::uuid` : Prisma.empty;
+    const rows = await this.prisma.$queryRaw<{ account_id: string; debit: Prisma.Decimal; credit: Prisma.Decimal }[]>(Prisma.sql`
+      SELECT e.account_id, sum(e.debit) AS debit, sum(e.credit) AS credit
+      FROM gl_entries e
+      WHERE e.company_id = ${companyId}::uuid AND e.posting_date <= ${date}::date ${shopLine} ${dimensionCondition(dimension)}
+      GROUP BY e.account_id`);
+    return new Map(rows.map((r) => [r.account_id, { debit: new Prisma.Decimal(r.debit), credit: new Prisma.Decimal(r.credit) }]));
+  }
+
+  /**
+   * Profit and loss movement per account and value of one dimension over a range (slice 10.1a): one row per account
+   * and value, value null for lines with none. Year-end closing vouchers (and their reversals) are left out, as the
+   * profit and loss leaves them out.
+   */
+  async movementByDimension(companyId: string, from: Date, to: Date, dimensionId: string, shopId?: string) {
+    const shopLine = shopId ? Prisma.sql`AND e.shop_id = ${shopId}::uuid` : Prisma.empty;
+    const rows = await this.prisma.$queryRaw<{ account_id: string; value_id: string | null; debit: Prisma.Decimal; credit: Prisma.Decimal }[]>(Prisma.sql`
+      SELECT e.account_id, d.value_id, sum(e.debit) AS debit, sum(e.credit) AS credit
+      FROM gl_entries e
+      JOIN gl_vouchers v ON v.id = e.voucher_id
+      JOIN gl_accounts a ON a.id = e.account_id
+      LEFT JOIN gl_entry_dimensions d ON d.gl_entry_id = e.id AND d.dimension_id = ${dimensionId}::uuid
+      WHERE e.company_id = ${companyId}::uuid
+        AND e.posting_date BETWEEN ${iso(from)}::date AND ${iso(to)}::date
+        AND v.voucher_type <> 'PERIOD_CLOSING'
+        AND a.root_type IN ('INCOME', 'EXPENSE')
+        ${shopLine}
+      GROUP BY e.account_id, d.value_id`);
+    return rows.map((r) => ({ accountId: r.account_id, valueId: r.value_id, debit: new Prisma.Decimal(r.debit), credit: new Prisma.Decimal(r.credit) }));
   }
 }
 

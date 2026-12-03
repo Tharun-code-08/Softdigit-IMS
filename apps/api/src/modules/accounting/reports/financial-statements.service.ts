@@ -2,7 +2,8 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { DEFAULT_FISCAL_YEAR_START_MONTH } from '../../../common/utils/business-date';
-import { AccountingReportsService } from './accounting-reports.service';
+import { type AppliedDimension, AccountingReportsService, type DimensionQuery } from './accounting-reports.service';
+import { buildPnlByDimension, MAX_VALUE_COLUMNS, type PnlByDimensionColumn } from './pnl-by-dimension';
 import { type AccountTotals, balanceOf, GlBalancesService, withoutYearEnd } from './gl-balances.service';
 import {
   addDays,
@@ -21,17 +22,31 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 const day = (isoDate: string) => new Date(`${isoDate}T00:00:00.000Z`);
 const sum = (values: Prisma.Decimal[]) => values.reduce((a, b) => a.add(b), ZERO);
 
-export type StatementQuery = { from?: string; to?: string; periodicity?: Periodicity; shopId?: string };
+export type StatementQuery = { from?: string; to?: string; periodicity?: Periodicity; shopId?: string } & DimensionQuery;
 
 export type ProfitAndLoss = {
   from: string;
   to: string;
   periodicity: Periodicity;
   shopId: string | null;
+  /** Only lines with this dimension value (slice 10.1a). */
+  dimension: AppliedDimension | null;
   columns: ReportColumn[];
   income: StatementSection;
   expense: StatementSection;
   /** Income less expenses, per column. */
+  netProfit: string[];
+};
+
+/** Profit and loss with one column per value of a dimension (slice 10.1a). */
+export type ProfitAndLossByDimension = {
+  from: string;
+  to: string;
+  shopId: string | null;
+  dimension: { id: string; name: string };
+  columns: PnlByDimensionColumn[];
+  income: StatementSection;
+  expense: StatementSection;
   netProfit: string[];
 };
 
@@ -97,12 +112,13 @@ export class FinancialStatementsService {
       const shop = await this.prisma.shop.findFirst({ where: { id: query.shopId, companyId }, select: { id: true } });
       if (!shop) throw new BadRequestException('Shop not found');
     }
+    const dimension = await this.reports.dimensionFilter(companyId, query);
     // Totals before the first column, then at the end of each column.
     const ends = [addDays(day(columns[0].from), -1), ...columns.map((c) => day(c.to))];
     const [totals, yearEnd] = await Promise.all([
-      Promise.all(ends.map((end) => this.balances.totalsThrough(companyId, end, query.shopId))),
+      Promise.all(ends.map((end) => this.balances.totalsThrough(companyId, end, query.shopId, dimension?.filter))),
       // Year-end closing vouchers dated in each column are taken out: a closed year still shows its profit.
-      Promise.all(columns.map((c) => this.balances.yearEndTotals(companyId, day(c.from), day(c.to), query.shopId))),
+      Promise.all(columns.map((c) => this.balances.yearEndTotals(companyId, day(c.from), day(c.to), query.shopId, dimension?.filter))),
     ]);
     const movement = (accountId: string, c: number) => balanceOf(totals[c + 1], accountId).sub(balanceOf(totals[c], accountId)).sub(balanceOf(yearEnd[c], accountId));
 
@@ -113,11 +129,38 @@ export class FinancialStatementsService {
       to: iso(to),
       periodicity,
       shopId: query.shopId ?? null,
+      dimension: dimension?.applied ?? null,
       columns,
       income,
       expense,
       netProfit: columns.map((_, c) => new Prisma.Decimal(income.total[c]).sub(expense.total[c]).toFixed(2)),
     };
+  }
+
+  /** Profit and loss over a range with one column per value of a dimension, one for no value, and the total. */
+  async profitAndLossByDimension(companyId: string, query: { from?: string; to?: string; dimensionId: string; shopId?: string }): Promise<ProfitAndLossByDimension> {
+    const [{ from, to }, dimension, accounts] = await Promise.all([
+      this.reports.range(companyId, query.from, query.to),
+      this.prisma.accountingDimension.findFirst({
+        where: { id: query.dimensionId, companyId },
+        select: { id: true, name: true, values: { select: { id: true, code: true, name: true } } },
+      }),
+      this.prisma.glAccount.findMany({
+        where: { companyId },
+        select: { id: true, code: true, name: true, parentId: true, rootType: true, accountType: true, isGroup: true, templateKey: true },
+      }),
+    ]);
+    if (!dimension) throw new BadRequestException('Dimension not found');
+    if (query.shopId) {
+      const shop = await this.prisma.shop.findFirst({ where: { id: query.shopId, companyId }, select: { id: true } });
+      if (!shop) throw new BadRequestException('Shop not found');
+    }
+    const movements = await this.balances.movementByDimension(companyId, from, to, dimension.id, query.shopId);
+    const body = buildPnlByDimension(accounts as ChartAccount[], dimension.name, dimension.values, movements);
+    if (!body) {
+      throw new BadRequestException(`More than ${MAX_VALUE_COLUMNS} values of ${dimension.name} have amounts in this range. Choose a shorter range, or filter the profit and loss by one value`);
+    }
+    return { from: iso(from), to: iso(to), shopId: query.shopId ?? null, dimension: { id: dimension.id, name: dimension.name }, ...body };
   }
 
   async balanceSheet(companyId: string, query: StatementQuery): Promise<BalanceSheet> {

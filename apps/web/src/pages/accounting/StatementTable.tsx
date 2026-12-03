@@ -91,8 +91,8 @@ export function StatementTable({
         <thead className="border-b border-border text-xs text-muted-foreground">
           <tr>
             <th className={cn('px-3 py-2 text-left font-medium', columns.length > 3 ? 'w-64' : columns.length > 1 ? 'w-[40%]' : 'w-[60%] sm:w-[40%]')}>{title}</th>
-            {columns.map((c) => (
-              <th key={c.from} className="px-3 py-2 text-right font-medium">
+            {columns.map((c, i) => (
+              <th key={`${c.from}-${i}`} className="px-3 py-2 text-right font-medium">
                 {columns.length === 1 ? 'Amount' : c.label}
               </th>
             ))}
