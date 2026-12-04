@@ -108,6 +108,7 @@ import { LandedCostModule } from './modules/landed-cost/landed-cost.module';
 import { DispatchModule } from './modules/dispatch/dispatch.module';
 import { SerialsModule } from './modules/serials/serials.module';
 import { SupportAccessModule } from './modules/support-access/support-access.module';
+import { EmailPreferencesModule } from './modules/email-preferences/email-preferences.module';
 import { RegionalSettingsModule } from './modules/regional-settings/regional-settings.module';
 import { DataImportModule } from './modules/data-import/data-import.module';
 import { OnboardingModule } from './modules/onboarding/onboarding.module';
@@ -283,6 +284,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     DispatchModule,
     SerialsModule,
     SupportAccessModule,
+    EmailPreferencesModule,
     RegionalSettingsModule,
     OpeningBalancesModule,
     DataImportModule,

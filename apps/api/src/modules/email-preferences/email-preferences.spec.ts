@@ -1,0 +1,155 @@
+import { BadRequestException } from '@nestjs/common';
+import { signEmailPreferencesToken, verifyEmailPreferencesToken } from '../../common/mail/email-preferences-token';
+import { MailService, SuppressedRecipientError, providerMessageIdOf } from '../../common/mail/mail.service';
+import { mailFromProblem } from '../../common/mail/platform-sender';
+import { PlatformLifecycleMailService } from '../subscription-lifecycle/platform-lifecycle-mail.service';
+import { EmailPreferencesService } from './email-preferences.service';
+
+const USER = '0b6f1d7e-2c1a-4d8e-9f3a-5a6b7c8d9e01';
+const env = (key: string) => (key === 'JWT_SECRET' ? 'test-secret-that-is-long-enough-for-hmac-use' : undefined);
+
+/** Email plan slice 7: product-tip choice, one-click unsubscribe, suppression and the SES API transport. */
+describe('email preferences', () => {
+  describe('unsubscribe token', () => {
+    it('round-trips, and refuses a tampered or foreign token', () => {
+      const token = signEmailPreferencesToken(USER, env);
+      expect(verifyEmailPreferencesToken(token, env)).toBe(USER);
+      const other = signEmailPreferencesToken('1b6f1d7e-2c1a-4d8e-9f3a-5a6b7c8d9e01', env);
+      expect(verifyEmailPreferencesToken(`${token.split('.')[0]}.${other.split('.')[1]}`, env)).toBeNull();
+      expect(verifyEmailPreferencesToken(token, () => 'another-secret-that-is-long-enough-to-use')).toBeNull();
+      expect(verifyEmailPreferencesToken('garbage', env)).toBeNull();
+      expect(verifyEmailPreferencesToken(`${token}.x`, env)).toBeNull();
+    });
+  });
+
+  describe('EmailPreferencesService', () => {
+    function setup(user: { productTipsOptIn: boolean | null; consent?: boolean }) {
+      const row = {
+        id: USER,
+        email: 'priya@example.com',
+        productTipsOptIn: user.productTipsOptIn,
+        deletedAt: null,
+        consents: user.consent === undefined ? [] : [{ marketingOptIn: user.consent }],
+      };
+      const prisma = {
+        user: {
+          findUnique: jest.fn(async () => row),
+          update: jest.fn(async ({ data }: { data: { productTipsOptIn: boolean } }) => {
+            row.productTipsOptIn = data.productTipsOptIn;
+            return row;
+          }),
+        },
+      };
+      const config = { get: (key: string) => (key === 'PUBLIC_WEB_URL' ? 'https://app.example.com' : env(key)) };
+      return { service: new EmailPreferencesService(prisma as never, config as never), prisma, row };
+    }
+
+    it('follows the sign-up consent until the person chooses, then their choice', async () => {
+      expect((await setup({ productTipsOptIn: null }).service.tipsFor('priya@example.com')).wants).toBe(false);
+      expect((await setup({ productTipsOptIn: null, consent: false }).service.tipsFor('priya@example.com')).wants).toBe(false);
+      expect((await setup({ productTipsOptIn: false, consent: true }).service.tipsFor('priya@example.com')).wants).toBe(false);
+      const on = await setup({ productTipsOptIn: null, consent: true }).service.tipsFor('Priya@Example.com');
+      expect(on.wants).toBe(true);
+      expect(on.unsubscribePageUrl).toMatch(/^https:\/\/app\.example\.com\/email-preferences\/unsubscribe\?token=/);
+      expect(on.oneClickUrl).toMatch(/^https:\/\/app\.example\.com\/api\/v1\/email-preferences\/unsubscribe\?token=/);
+    });
+
+    it('shows always-on groups, and switches only product tips', async () => {
+      const { service } = setup({ productTipsOptIn: true });
+      const mine = await service.setMine(USER, false);
+      expect(mine.groups.map((g) => [g.key, g.enabled, g.canTurnOff])).toEqual([
+        ['security', true, false],
+        ['account', true, false],
+        ['billing', true, false],
+        ['tips', false, true],
+      ]);
+    });
+
+    it('unsubscribes and resubscribes with the signed link; opening it changes nothing', async () => {
+      const { service, prisma } = setup({ productTipsOptIn: true });
+      const token = signEmailPreferencesToken(USER, env);
+      await expect(service.preview(token)).resolves.toEqual({ email: 'pr•••@example.com', productTips: true });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      await expect(service.unsubscribe(token)).resolves.toMatchObject({ productTips: false });
+      await expect(service.resubscribe(token)).resolves.toMatchObject({ productTips: true });
+      await expect(service.unsubscribe('nope')).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('product tips in the lifecycle mailer', () => {
+    function setup(wants: boolean) {
+      const mail = { isConfigured: () => true, sendPlatformMail: jest.fn(async () => ({ messageId: 'm' })) };
+      const notifications = { hasDeliveryLog: jest.fn(async () => false), logDelivery: jest.fn(async () => undefined) };
+      const prisma = { lifecycleCampaignEnrollment: { upsert: jest.fn(async () => ({})) } };
+      const preferences = {
+        tipsFor: jest.fn(async () =>
+          wants
+            ? { wants: true, unsubscribePageUrl: 'https://app.example.com/email-preferences/unsubscribe?token=t', oneClickUrl: 'https://app.example.com/api/v1/email-preferences/unsubscribe?token=t' }
+            : { wants: false },
+        ),
+      };
+      const service = new PlatformLifecycleMailService(mail as never, notifications as never, { get: () => 'https://app.example.com' } as never, prisma as never, preferences as never);
+      return { service, mail, prisma };
+    }
+
+    it('skips a tip for someone who does not want tips', async () => {
+      const { service, mail, prisma } = setup(false);
+      await expect(
+        service.sendCampaignEmail({ companyId: 'c1', companyName: 'Ramraj', recipient: 'o@example.com', campaignKey: 'trial_day_3' }),
+      ).resolves.toEqual({ sent: false, reason: 'Product tips off' });
+      expect(mail.sendPlatformMail).not.toHaveBeenCalled();
+      expect(prisma.lifecycleCampaignEnrollment.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ status: 'SKIPPED' }) }));
+    });
+
+    it('sends a tip with the signed unsubscribe link and one-click headers', async () => {
+      const { service, mail } = setup(true);
+      await service.sendCampaignEmail({ companyId: 'c1', companyName: 'Ramraj', recipient: 'o@example.com', campaignKey: 'trial_day_3' });
+      const sent = (mail.sendPlatformMail.mock.calls[0] as unknown[])[0] as { html: string; headers: Record<string, string> };
+      expect(sent.headers).toEqual({
+        'List-Unsubscribe': '<https://app.example.com/api/v1/email-preferences/unsubscribe?token=t>',
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      });
+      expect(sent.html).toContain('https://app.example.com/email-preferences/unsubscribe?token=t');
+    });
+
+    it('does not ask about tips for billing reminders', async () => {
+      const { service, mail } = setup(false);
+      await service.sendCampaignEmail({ companyId: 'c1', companyName: 'Ramraj', recipient: 'o@example.com', campaignKey: 'renewal_monthly_3', context: { endsOn: '7 Dec 2026' } });
+      expect(mail.sendPlatformMail).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('suppression and transport', () => {
+    function mailService(suppressed: boolean) {
+      const prisma = { emailSuppression: { findUnique: jest.fn(async () => (suppressed ? { email: 'x' } : null)) } };
+      const config = { get: (key: string) => (key === 'MAIL_TRANSPORT' ? 'json' : undefined) };
+      return new MailService(config as never, null, prisma as never);
+    }
+    const msg = { to: 'Bounced@Example.com', subject: 's', text: 't', html: '<p>h</p>' };
+
+    it('sends only security mail to a suppressed address', async () => {
+      await expect(mailService(true).sendPlatformMail(msg)).rejects.toBeInstanceOf(SuppressedRecipientError);
+      await expect(mailService(true).sendPlatformMail({ ...msg, sensitive: true })).resolves.toMatchObject({ to: msg.to });
+      await expect(mailService(false).sendPlatformMail(msg)).resolves.toMatchObject({ to: msg.to });
+    });
+
+    it('reads the SES message id from both SMTP and API responses', () => {
+      expect(providerMessageIdOf('250 Ok 0109019a1b2c3d4e-5f6a7b8c-0000')).toBe('0109019a1b2c3d4e-5f6a7b8c-0000');
+      expect(providerMessageIdOf('0109019a1b2c3d4e-5f6a7b8c-0000')).toBe('0109019a1b2c3d4e-5f6a7b8c-0000');
+      expect(providerMessageIdOf('250 2.0.0 OK queued as 12345')).toBeUndefined();
+    });
+
+    it('needs MAIL_FROM in production with the SES API transport', () => {
+      expect(mailFromProblem({ NODE_ENV: 'production', MAIL_TRANSPORT: 'ses' })).toMatch(/MAIL_FROM is required/);
+      expect(mailFromProblem({ NODE_ENV: 'production', MAIL_TRANSPORT: 'ses', MAIL_FROM: 'no-reply@example.com' })).toBeNull();
+    });
+
+    it('builds an SES transport from the region', async () => {
+      const config = { get: (key: string) => ({ MAIL_TRANSPORT: 'ses', SES_REGION: 'ap-south-1' } as Record<string, string>)[key] };
+      const service = new MailService(config as never, null, null);
+      expect(service.isConfigured()).toBe(true);
+      const transport = await (service as unknown as { getTransporter: () => Promise<{ transporter: { name: string } }> }).getTransporter();
+      expect(transport.transporter.name).toBe('SESTransport');
+    });
+  });
+});

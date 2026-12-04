@@ -114,7 +114,7 @@ export class WorkspaceMailService {
 
   private platformMailConfigured(): boolean {
     const read = (key: string) => String(this.config.get<string>(key) ?? process.env[key] ?? '').trim();
-    return read('MAIL_TRANSPORT') === 'json' || Boolean(read('SMTP_HOST'));
+    return ['json', 'ses'].includes(read('MAIL_TRANSPORT')) || Boolean(read('SMTP_HOST'));
   }
 
   private companyId(user: RequestUser): string {

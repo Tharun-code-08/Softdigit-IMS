@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, Logger, OnModuleInit, Optional
 import { assertPublicSmtpTarget } from '../utils/public-host';
 import { EgressBlockedError, resolvePublic } from '../net/safe-egress';
 import { ConfigService } from '@nestjs/config';
+import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import { EmailSenderService } from '../../modules/email-senders/email-sender.service';
@@ -9,6 +10,8 @@ import { NO_VERIFIED_SENDER_MESSAGE } from '../../modules/email-senders/email-se
 import { signSupplierPortalToken, supplierPortalTokenExpiry } from '../crypto/portal-token';
 import type { ResolvedTenantSender, SenderSmtpConfig } from '../../modules/email-senders/email-sender.constants';
 import { DEFAULT_PLATFORM_FROM, isMailboxAddress } from './platform-sender';
+import { isSuppressed } from './email-suppression';
+import { PrismaService } from '../../prisma/prisma.service';
 import {
   buildPasswordResetUrl,
   buildSupplierDeleteConfirmUrl,
@@ -81,6 +84,14 @@ export type RfqInviteDeliverySummary = {
   results: RfqInviteEmailResult[];
 };
 
+/** A platform email was not sent because its address is on the suppression list. */
+export class SuppressedRecipientError extends Error {
+  constructor(readonly recipient: string) {
+    super('This address no longer receives SoftdigitIMS emails (it bounced or reported spam).');
+    this.name = 'SuppressedRecipientError';
+  }
+}
+
 export type EmailDeliveryResult = {
   messageId: string;
   /** The mail provider's own id for the message (Amazon SES), which its delivery events carry. */
@@ -104,9 +115,14 @@ export class MailService implements OnModuleInit {
     @Optional()
     @Inject(forwardRef(() => EmailSenderService))
     private readonly emailSenders: EmailSenderService | null = null,
+    @Optional() @Inject(PrismaService) private readonly prisma: PrismaService | null = null,
   ) {}
 
   onModuleInit(): void {
+    if (this.useSesTransport()) {
+      void this.getTransporter().catch((err) => this.logger.error(`SES startup check failed: ${(err as Error).message}`));
+      return;
+    }
     const host = this.smtpHost();
     if (!host) {
       this.logger.warn('SMTP_HOST is not set — RFQ supplier emails will not send');
@@ -135,8 +151,17 @@ export class MailService implements OnModuleInit {
     return this.env('MAIL_TRANSPORT') === 'json';
   }
 
+  /**
+   * MAIL_TRANSPORT=ses: platform mail goes through the Amazon SES API, signed with the server's
+   * own AWS role (instance profile), so no SMTP password is stored (email plan slice 7). The
+   * region comes from SES_REGION, then AWS_REGION. Workspace mail servers stay SMTP.
+   */
+  private useSesTransport(): boolean {
+    return this.env('MAIL_TRANSPORT') === 'ses';
+  }
+
   isConfigured(): boolean {
-    return this.useJsonTransport() || Boolean(this.smtpHost());
+    return this.useJsonTransport() || this.useSesTransport() || Boolean(this.smtpHost());
   }
 
   private smtpUser(): string | undefined {
@@ -228,6 +253,18 @@ export class MailService implements OnModuleInit {
       if (cached) return cached;
       const t = nodemailer.createTransport({ jsonTransport: true });
       this.senderTransports.set('json', t);
+      return t;
+    }
+
+    if (this.useSesTransport()) {
+      const cached = this.senderTransports.get('ses');
+      if (cached) return cached;
+      const region = this.env('SES_REGION') || this.env('AWS_REGION') || this.env('AWS_DEFAULT_REGION');
+      if (!region) throw new Error('MAIL_TRANSPORT=ses needs SES_REGION (or AWS_REGION).');
+      const sesClient = new SESv2Client({ region });
+      const t = nodemailer.createTransport({ SES: { sesClient, SendEmailCommand } });
+      this.senderTransports.set('ses', t);
+      this.logger.log(`Amazon SES API ready (region ${region})`);
       return t;
     }
 
@@ -369,8 +406,15 @@ export class MailService implements OnModuleInit {
      * backups. The platform's own copy (MAIL_BCC) is never added to it.
      */
     sensitive?: boolean;
+    /** Extra headers, for example List-Unsubscribe on product tips. */
+    headers?: Record<string, string>;
   }): Promise<EmailDeliveryResult> {
     const { sensitive, ...rest } = args;
+    // Email plan slice 7: an address that bounced or complained gets only security mail.
+    if (!sensitive && this.prisma && (await isSuppressed(this.prisma, args.to).catch(() => false))) {
+      this.logger.log(`Platform email not sent: ${args.to} is on the suppression list`);
+      throw new SuppressedRecipientError(args.to);
+    }
     return this.sendMail({
       ...rest,
       ...(sensitive ? { platformBcc: false } : {}),
@@ -1071,7 +1115,9 @@ const TAG_PART = /^[A-Za-z0-9_-]{1,128}$/;
  * (not the Message-ID header we generate) is what its delivery events refer to.
  */
 export function providerMessageIdOf(response: string | undefined): string | undefined {
-  const id = /^250\s+ok\s+([A-Za-z0-9-]{16,128})\s*$/i.exec(String(response ?? '').trim())?.[1];
+  const value = String(response ?? '').trim();
+  // SES over SMTP answers "250 Ok <id>"; the SES API transport gives the bare id.
+  const id = /^250\s+ok\s+([A-Za-z0-9-]{16,128})$/i.exec(value)?.[1] ?? /^([A-Za-z0-9-]{16,128})$/.exec(value)?.[1];
   return id || undefined;
 }
 

@@ -117,6 +117,7 @@ import { AccountingSettingsCard } from '@/components/settings/AccountingSettings
 import { apiData } from '@/lib/api-data';
 import { UserShopAccessCard } from '@/components/settings/UserShopAccessCard';
 import { ChangeEmailDialog } from '@/components/settings/ChangeEmailDialog';
+import { EmailPreferencesCard } from '@/components/settings/EmailPreferencesCard';
 
 const profileSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -418,6 +419,8 @@ function ProfileTab() {
           <ChangeEmailDialog open={changeEmailOpen} onOpenChange={setChangeEmailOpen} currentEmail={user?.email ?? ''} />
         </CardContent>
       </Card>
+
+      <EmailPreferencesCard />
 
       {/* Change password */}
       <Card>
