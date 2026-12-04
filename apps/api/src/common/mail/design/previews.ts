@@ -78,7 +78,7 @@ export type EmailPreview = {
 };
 
 const user = 'Priya Sharma';
-const company = 'Ramraj Traders';
+const company = 'Example Traders';
 const app = 'https://app.softdigitconsulting.com';
 
 /** A security alert as SecurityAlertsService sends it, on a fixed date so snapshots stay stable. */
@@ -175,7 +175,7 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     label: 'Data backup attached',
     kind: 'security',
     render: () => {
-      const c = { companyCode: 'RAMRAJ', fileName: 'ramraj-backup-2026-12-04.json.gz', approxSizeKb: 842 };
+      const c = { companyCode: 'EXAMPLE', fileName: 'example-traders-backup-2026-12-04.json.gz', approxSizeKb: 842 };
       return { subject: backupDeliverySubject(c), text: backupDeliveryText(c), html: backupDeliveryHtml(c) };
     },
   },
@@ -184,7 +184,7 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     label: 'Sender address verification code',
     kind: 'account',
     render: () => {
-      const c = { displayName: 'Ramraj Accounts', email: 'accounts@ramraj.example', otpCode: '620981', expiresMinutes: 15, companyName: company };
+      const c = { displayName: 'Example Traders Accounts', email: 'accounts@example.com', otpCode: '620981', expiresMinutes: 15, companyName: company };
       return { subject: senderVerificationOtpSubject(company), text: senderVerificationOtpText(c), html: senderVerificationOtpHtml(c) };
     },
   },
@@ -450,7 +450,7 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     label: 'Payment request to a customer',
     kind: 'workspace',
     render: () =>
-      paymentRequestEmail({ customerName: 'Kumar Hardware', invoiceNumber: 'INV-2026-1187', amount: '₹28,260.00', dueDate: '2026-12-19', message: 'You can pay by UPI to ramraj@okhdfc.', companyName: company }),
+      paymentRequestEmail({ customerName: 'Kumar Hardware', invoiceNumber: 'INV-2026-1187', amount: '₹28,260.00', dueDate: '2026-12-19', message: 'You can pay by UPI to exampletraders@upi.', companyName: company }),
   },
   {
     id: 'workspace-dunning',
@@ -490,7 +490,7 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     id: 'workspace-sender-test',
     label: 'Test email from a business sender',
     kind: 'workspace',
-    render: () => senderTestEmail({ senderEmail: 'ramraj@mail.softdigitconsulting.com', sentAt: '2026-12-04T06:00:00.000Z', companyName: company }),
+    render: () => senderTestEmail({ senderEmail: 'example-traders@mail.softdigitconsulting.com', sentAt: '2026-12-04T06:00:00.000Z', companyName: company }),
   },
   {
     id: 'account-internal-alert',
@@ -551,19 +551,19 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
   securityAlert('security-alert-api-key', 'Alert: new API key', 'api_key_created', { apiKeyName: 'Tally sync' }),
   securityAlert('security-alert-email-changed-old', 'Alert: sign-in email changed (to the old address)', 'email_changed', {
     oldEmail: 'priya@example.com',
-    newEmail: 'priya.sharma@ramrajtraders.in',
+    newEmail: 'priya.sharma@example.com',
     to: 'priya@example.com',
   }),
   securityAlert('security-alert-email-changed-new', 'Alert: sign-in email changed (to the new address)', 'email_changed', {
     oldEmail: 'priya@example.com',
-    newEmail: 'priya.sharma@ramrajtraders.in',
-    to: 'priya.sharma@ramrajtraders.in',
+    newEmail: 'priya.sharma@example.com',
+    to: 'priya.sharma@example.com',
   }),
   {
     id: 'security-email-change-code',
     label: 'Code to change the sign-in email (to the current address)',
     kind: 'security',
-    render: () => renderNoticeEmail(emailChangeCodeEmail({ name: user, code: '730561', newEmail: 'priya.sharma@ramrajtraders.in', expiresMinutes: 15 })),
+    render: () => renderNoticeEmail(emailChangeCodeEmail({ name: user, code: '730561', newEmail: 'priya.sharma@example.com', expiresMinutes: 15 })),
   },
   {
     id: 'security-email-change-link',
@@ -585,7 +585,7 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
   accountEmail('account-created-by-admin', 'Account created by an administrator', {
     type: 'account_created_by_admin',
     name: 'Arun Kumar',
-    email: 'arun@ramrajtraders.in',
+    email: 'arun@example.com',
     companyName: company,
     adminName: user,
     roleName: 'SALES',
@@ -594,7 +594,7 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     type: 'invitation_accepted',
     name: user,
     memberName: 'Arun Kumar',
-    memberEmail: 'arun@ramrajtraders.in',
+    memberEmail: 'arun@example.com',
     companyName: company,
     roleName: 'INVENTORY_MANAGER',
   }),
@@ -612,13 +612,13 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
   workspaceNotice('workspace-mail-paused', 'Workspace address paused (to owners and admins)', {
     type: 'mail_paused',
     companyName: company,
-    address: 'ramraj@mail.softdigitconsulting.com',
+    address: 'example-traders@mail.softdigitconsulting.com',
     reason: 'too many emails went to addresses that do not exist (9 of 40 in the last 7 days)',
   }),
   workspaceNotice('workspace-mail-resumed', 'Workspace address resumed (to owners and admins)', {
     type: 'mail_resumed',
     companyName: company,
-    address: 'ramraj@mail.softdigitconsulting.com',
+    address: 'example-traders@mail.softdigitconsulting.com',
   }),
   workspaceNotice('workspace-support-requested', 'Support access requested (to owners and admins)', {
     type: 'support_requested',
@@ -647,7 +647,7 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
   workspaceNotice('workspace-smtp-changed', 'Sender mail server changed (to owners and admins)', {
     type: 'smtp_sender_changed',
     companyName: company,
-    senderEmail: 'accounts@ramrajtraders.in',
+    senderEmail: 'accounts@example.com',
     host: 'smtp.zoho.in',
     changedBy: `${user} (priya@example.com)`,
     at: '4 Dec 2026, 3:30 pm IST',
@@ -659,9 +659,9 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     render: () =>
       renderNoticeEmail({
         kind: 'internal',
-        subject: 'Workspace sending paused: ramraj',
-        title: 'Workspace sending paused: ramraj',
-        note: 'Bounce rate 6.2% over the last 48 messages. Sending from ramraj@mail.softdigitconsulting.com is paused.',
+        subject: 'Workspace sending paused: example-traders',
+        title: 'Workspace sending paused: example-traders',
+        note: 'Bounce rate 6.2% over the last 48 messages. Sending from example-traders@mail.softdigitconsulting.com is paused.',
       }),
   },
 ];
