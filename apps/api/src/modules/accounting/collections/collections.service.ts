@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AuditAction, InvoiceStatus, Prisma } from '@prisma/client';
 import { MailService } from '../../../common/mail/mail.service';
-import { escapeHtml } from '../../../common/mail/escape-html';
+import { paymentRequestEmail, statementEmail } from '../../../common/mail/transactional-email.templates';
 import { renderHtmlToPdfBuffer } from '../../../common/pdf/html-to-pdf.service';
 import { buildStatementPdfViewModel, buildSupplierStatementPdfViewModel, renderStatementHtml, statementPdfFilename, type StatementForPdf } from '../../../common/pdf/builders/statement.builder';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -99,13 +99,17 @@ export class CollectionsService {
           items.push({ ...base, status: 'SKIPPED', detail: 'No email address' });
           continue;
         }
-        const subject = `Statement of account, ${iso(period.from)} to ${iso(period.to)}`;
-        const owed = statement.closingBalance >= 0 ? `Balance due: ${money(statement.closingBalance)}` : `In your favour: ${money(-statement.closingBalance)}`;
+        const email = statementEmail({
+          customerName: customer.customerName,
+          periodFrom: iso(period.from),
+          periodTo: iso(period.to),
+          closingBalance: money(Math.abs(statement.closingBalance)),
+          inFavourOfCustomer: statement.closingBalance < 0,
+          companyName: company?.companyName ?? '',
+        });
         await this.mail.sendTenantMail(companyId, {
           to,
-          subject,
-          text: `Dear ${customer.customerName},\n\nPlease find your statement of account for ${iso(period.from)} to ${iso(period.to)} attached.\n${owed}\n\n${company?.companyName ?? ''}`,
-          html: `<p>Dear ${escapeHtml(customer.customerName)},</p><p>Please find your statement of account for ${iso(period.from)} to ${iso(period.to)} attached.</p><p><strong>${escapeHtml(owed)}</strong></p><p>${escapeHtml(company?.companyName ?? '')}</p>`,
+          ...email,
           fromName: company?.companyName,
           attachments: [{ filename: pdf.filename, content: pdf.buffer, contentType: 'application/pdf' }],
         });
@@ -169,14 +173,18 @@ export class CollectionsService {
     const recipient = dto.recipient?.trim() || invoice.customer.email?.trim();
     if (!recipient) throw new BadRequestException(`${invoice.customer.customerName} has no email address; give one`);
     const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { companyName: true } });
-    const due = invoice.dueDate ? `, due ${iso(invoice.dueDate)}` : '';
     const message = dto.message?.trim() || null;
 
     await this.mail.sendTenantMail(companyId, {
       to: recipient,
-      subject: `Payment request: invoice ${invoice.invoiceNumber}`,
-      text: `Dear ${invoice.customer.customerName},\n\nPlease pay ${money(amount)} against invoice ${invoice.invoiceNumber}${due}.${message ? `\n\n${message}` : ''}\n\n${company?.companyName ?? ''}`,
-      html: `<p>Dear ${escapeHtml(invoice.customer.customerName)},</p><p>Please pay <strong>${escapeHtml(money(amount))}</strong> against invoice <strong>${escapeHtml(invoice.invoiceNumber)}</strong>${escapeHtml(due)}.</p>${message ? `<p>${escapeHtml(message)}</p>` : ''}<p>${escapeHtml(company?.companyName ?? '')}</p>`,
+      ...paymentRequestEmail({
+        customerName: invoice.customer.customerName,
+        invoiceNumber: invoice.invoiceNumber,
+        amount: money(amount),
+        dueDate: invoice.dueDate ? iso(invoice.dueDate) : null,
+        message,
+        companyName: company?.companyName ?? '',
+      }),
       fromName: company?.companyName,
     });
     const request = await this.prisma.paymentRequest.create({ data: { companyId, invoiceId: invoice.id, amount, recipient, message, createdById: user.id } });

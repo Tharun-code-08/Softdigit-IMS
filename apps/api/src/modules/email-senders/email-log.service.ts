@@ -6,7 +6,7 @@ import { assertPublicSmtpTarget } from '../../common/utils/public-host';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EmailSenderService } from './email-sender.service';
-import { escapeHtml } from '../../common/mail/escape-html';
+import { senderTestEmail } from '../../common/mail/transactional-email.templates';
 
 export const EMAIL_LOG_LIMIT = 100;
 export const EMAIL_TEST_TEMPLATE = 'email-test';
@@ -83,9 +83,7 @@ export class EmailLogService {
     try {
       await this.mail.sendWithSender(sender, {
         to,
-        subject: 'SoftdigitIMS test email',
-        text: `This test email was sent from ${sender.fromEmail} at ${sentAt.toISOString()}. Your company's email is working.`,
-        html: `<p>This test email was sent from <strong>${escapeHtml(sender.fromEmail)}</strong> at ${sentAt.toISOString()}.</p><p>Your company's email is working.</p>`,
+        ...senderTestEmail({ senderEmail: sender.fromEmail, sentAt: sentAt.toISOString(), companyName: sender.fromName }),
         fromName: sender.fromName,
       });
     } catch (err) {

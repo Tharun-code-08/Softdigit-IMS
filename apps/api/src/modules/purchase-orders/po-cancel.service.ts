@@ -9,7 +9,7 @@ import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { PurchaseOrdersService } from './purchase-orders.service';
-import { escapeHtml } from '../../common/mail/escape-html';
+import { renderNoticeEmail } from '../../common/mail/design/notice';
 
 const OTP_TTL_MINUTES = 10;
 const OTP_MAX_ATTEMPTS = 5;
@@ -60,23 +60,19 @@ export class PoCancelService {
     });
 
     try {
-      const bodyText = [
-        `Hello${account.name ? ` ${account.name}` : ''},`,
-        '',
-        `Use this code to cancel purchase order ${po.poNumber}:`,
-        '',
-        otp,
-        '',
-        `Reason: ${trimmedReason}`,
-        '',
-        `This code expires in ${OTP_TTL_MINUTES} minutes.`,
-      ].join('\n');
-      await this.mail.sendMail({ platformBcc: false,
-        to: account.email,
-        subject: `PO cancellation code — ${po.poNumber}`,
-        text: bodyText,
-        html: `<pre style="font-family: sans-serif; white-space: pre-wrap;">${escapeHtml(bodyText)}</pre>`,
+      const email = renderNoticeEmail({
+        kind: 'security',
+        subject: `Code to cancel purchase order ${po.poNumber} – SoftdigitIMS`,
+        title: 'Confirm cancelling a purchase order',
+        subtitle: po.poNumber,
+        preheader: `Your code to cancel ${po.poNumber} expires in ${OTP_TTL_MINUTES} minutes.`,
+        greetingName: account.name ?? null,
+        paragraphs: [`Use this code to cancel purchase order ${po.poNumber}.`],
+        code: { value: otp, expiresMinutes: OTP_TTL_MINUTES },
+        details: [['Reason given', trimmedReason]],
+        callout: { text: 'If you did not ask to cancel this order, do not use the code and tell your administrator.', tone: 'warning' },
       });
+      await this.mail.sendMail({ platformBcc: false, to: account.email, ...email });
     } catch (err) {
       this.logger.warn(`Failed to send PO cancel OTP: ${String(err)}`);
       throw new BadRequestException('Could not send cancellation code email. Try again.');

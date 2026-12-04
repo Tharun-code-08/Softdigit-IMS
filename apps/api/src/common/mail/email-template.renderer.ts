@@ -1,3 +1,4 @@
+import { emailTextFooter } from './design/layout';
 import { wrapBusinessEmailHtml } from './email-layout.template';
 import { escapeHtml } from './escape-html';
 
@@ -74,9 +75,13 @@ export function mergeTemplateContent(args: {
   const renderedHtml = renderTemplateString(htmlSource, args.context, { html: true });
   const renderedText = renderTemplateString(textSource, args.context);
   const html = finalizeEmailHtml(renderedHtml, layoutTitle, companyName);
+  const text = renderedText || stripHtmlToText(html);
+  // The designed defaults carry their footer already (after a "--" line); a business's own wording gets
+  // the workspace footer here.
+  const footer = emailTextFooter({ kind: 'workspace', workspaceName: companyName || undefined });
   return {
     subject: renderTemplateString(subjectSource, args.context),
-    text: renderedText || stripHtmlToText(html),
+    text: /\n--\n/.test(text) ? text : `${text.replace(/\s*$/, '')}\n${footer}`,
     html,
   };
 }

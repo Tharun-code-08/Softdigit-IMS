@@ -32,6 +32,9 @@ export type EmailLayoutOptions = {
 
 const C = EMAIL_COLORS;
 
+/** Marks the end of the body inside the card, so a later step can add a block there (not after the footer). */
+export const EMAIL_BODY_END = '<!--em-body-end-->';
+
 function footerLines(o: EmailLayoutOptions): string[] {
   const support = `<a href="mailto:${EMAIL_BRAND.supportEmail}" style="color:${C.brand};text-decoration:none;" class="em-link">${EMAIL_BRAND.supportEmail}</a>`;
   const product = EMAIL_BRAND.productName;
@@ -129,7 +132,7 @@ ${preheader}
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:${C.body};" class="em-pad em-text">
-            ${o.bodyHtml}
+            ${o.bodyHtml}${EMAIL_BODY_END}
           </td>
         </tr>
         <tr>

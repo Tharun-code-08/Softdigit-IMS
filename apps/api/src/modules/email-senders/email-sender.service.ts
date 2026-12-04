@@ -1,4 +1,4 @@
-﻿import { createHash, randomInt } from 'crypto';
+import { createHash, randomInt } from 'crypto';
 import { promises as dns } from 'dns';
 import {
   BadRequestException,
@@ -47,7 +47,7 @@ import type {
 } from './dto/email-sender.dto';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { memberOf } from '../../common/auth/company-members';
-import { escapeHtml } from '../../common/mail/escape-html';
+import { senderTestEmail } from '../../common/mail/transactional-email.templates';
 
 @Injectable()
 export class EmailSenderService implements OnApplicationBootstrap {
@@ -674,9 +674,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
 
     await this.mail.sendViaSmtp(smtp, {
       to: sender.email,
-      subject: 'SoftdigitIMS — sender SMTP test',
-      text: `This confirms SMTP for ${sender.email} is working.`,
-      html: `<p>This confirms SMTP for <strong>${escapeHtml(sender.email)}</strong> is working.</p>`,
+      ...senderTestEmail({ senderEmail: sender.email, sentAt: new Date().toISOString(), companyName: sender.displayName }),
       fromName: sender.displayName,
       fromEmail: sender.email,
     });

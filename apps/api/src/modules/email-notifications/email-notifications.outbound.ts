@@ -69,10 +69,11 @@ export async function prepareOutboundTemplate(
 
 /** companyName: the business sending the RFQ (its shop name, as on the RFQ PDF). */
 export function rfqInviteDefaults(content: RfqInviteEmailContent, companyName: string) {
+  const withCompany = { ...content, companyName };
   return {
-    subject: rfqInviteSubject(content),
-    text: rfqInviteText(content),
-    html: rfqInviteHtml(content),
+    subject: rfqInviteSubject(withCompany),
+    text: rfqInviteText(withCompany),
+    html: rfqInviteHtml(withCompany),
     context: {
       supplier_name: content.supplierName,
       rfq_number: content.rfqNumber,

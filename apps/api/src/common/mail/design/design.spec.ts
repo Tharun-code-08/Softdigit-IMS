@@ -14,6 +14,9 @@ import {
 } from './components';
 import { emailTextFooter, renderEmailLayout, type EmailKind } from './layout';
 import { EMAIL_PREVIEWS } from './previews';
+import { renderNoticeEmail } from './notice';
+import { mergeTemplateContent } from '../email-template.renderer';
+import { ensureSalesQuotationPortalCta, salesQuotationHtml } from '../sales-quotation.template';
 
 const HOSTILE = `<script>alert(1)</script>"'&<img src=x onerror=alert(2)>`;
 
@@ -142,6 +145,61 @@ describe('components', () => {
     expect(emailDetails([['Amount', ''], ['Due', null]])).toBe('');
     expect(emailDetails([['Amount', '₹100'], ['Due', undefined]])).not.toContain('Due');
     expect(emailList(['', '  '])).toBe('');
+  });
+});
+
+describe('renderNoticeEmail', () => {
+  it('says the same thing in the HTML and plain-text parts, and escapes every value', () => {
+    const email = renderNoticeEmail({
+      kind: 'security',
+      subject: 'Subject',
+      title: HOSTILE,
+      greetingName: HOSTILE,
+      paragraphs: ['First line'],
+      code: { value: '123456', expiresMinutes: 10 },
+      details: [['Device', HOSTILE], ['Empty', '']],
+      note: `Line one\nLine two ${HOSTILE}`,
+      button: { label: 'Secure my account', url: 'https://app.test/security' },
+      callout: { text: 'Warning text', tone: 'warning' },
+      closing: ['Thank you,', 'Ramraj Traders'],
+    });
+    expect(email.html).not.toContain('<script>');
+    expect(email.html).not.toContain('Empty');
+    for (const part of ['First line', '123456', 'Never share this code', 'Secure my account', 'Warning text', 'Ramraj Traders']) {
+      expect(email.html).toContain(part);
+      expect(email.text).toContain(part);
+    }
+    expect(email.text).toContain('Secure my account: https://app.test/security');
+    expect(email.text).toContain("If this wasn't you, reset your password");
+    expect(email.html).toContain('Line one<br />Line two');
+  });
+});
+
+describe('workspace templates', () => {
+  it('append the workspace footer to a business\'s own wording, once', () => {
+    const custom = mergeTemplateContent({
+      subject: 'S',
+      text: 'Default text\n\n--\nfooter',
+      html: '<p>Default</p>',
+      overrides: { bodyText: 'Our own words', bodyHtml: '<p>Our own words</p>' },
+      context: { company_name: 'Ramraj Traders' },
+      templateId: 'invoice_created',
+    });
+    expect(custom.text).toContain('Our own words');
+    expect(custom.text.match(/Sent by Ramraj Traders using SoftdigitIMS/g)).toHaveLength(1);
+    expect(custom.html).toContain('>Ramraj Traders</p>');
+
+    const untouched = mergeTemplateContent({ subject: 'S', text: 'Default text\n\n--\nfooter', html: '<p>D</p>', context: { company_name: 'R' } });
+    expect(untouched.text).toBe('Default text\n\n--\nfooter');
+  });
+
+  it('put a missing quotation button inside the card, not after the footer', () => {
+    const html = salesQuotationHtml({
+      customerName: 'Kumar', quoteNumber: 'QT-1', quoteDate: '04 Dec 2026', validUntil: null, shopName: 'Main', remarks: null,
+      lines: [], totalValue: '₹1', companyName: 'Ramraj Traders',
+    });
+    const withButton = ensureSalesQuotationPortalCta(html, 'https://app.test/q/1');
+    expect(withButton.indexOf('https://app.test/q/1')).toBeLessThan(withButton.indexOf('Sent by Ramraj Traders'));
   });
 });
 

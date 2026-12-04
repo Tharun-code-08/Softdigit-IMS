@@ -1,4 +1,26 @@
-﻿import { escapeFields } from './escape-html';
+import { emailDetails, emailGreeting, emailMultiline, emailParagraph, emailParagraphHtml, emailStrong } from './design/components';
+import { emailTextFooter, renderEmailLayout } from './design/layout';
+import { renderNoticeEmail, type RenderedEmail } from './design/notice';
+import { escapeHtml } from './escape-html';
+
+/**
+ * Documents a business sends to its own customers and suppliers. Each is sent as that business:
+ * its name heads the email and signs it, and replies go to it.
+ */
+
+function workspaceText(lines: Array<string | null | undefined | false>, companyName: string): string {
+  return [...lines.filter((line): line is string => typeof line === 'string'), emailTextFooter({ kind: 'workspace', workspaceName: companyName })].join('\n');
+}
+
+function workspaceEmail(args: { companyName: string; title: string; preheader: string; body: string[] }): string {
+  return renderEmailLayout({
+    kind: 'workspace',
+    workspaceName: args.companyName,
+    title: args.title,
+    preheader: args.preheader,
+    bodyHtml: args.body.join(''),
+  });
+}
 
 export type InvoiceCreatedEmailContent = {
   customerName: string;
@@ -14,21 +36,36 @@ export function invoiceCreatedSubject(content: InvoiceCreatedEmailContent): stri
 }
 
 export function invoiceCreatedText(content: InvoiceCreatedEmailContent): string {
-  return [
-    `Dear ${content.customerName},`,
-    '',
-    `Invoice ${content.invoiceNumber} dated ${content.invoiceDate} has been raised.`,
-    `Due date: ${content.dueDate}`,
-    `Amount: ${content.totalAmount}`,
-    '',
-    'Thank you,',
+  return workspaceText(
+    [
+      `Dear ${content.customerName},`,
+      '',
+      `Invoice ${content.invoiceNumber} dated ${content.invoiceDate} has been raised.`,
+      `Due date: ${content.dueDate}`,
+      `Amount: ${content.totalAmount}`,
+      '',
+      'Thank you,',
+      content.companyName,
+    ],
     content.companyName,
-  ].join('\n');
+  );
 }
 
 export function invoiceCreatedHtml(content: InvoiceCreatedEmailContent): string {
-  content = escapeFields(content);
-  return `<p>Dear ${content.customerName},</p><p>Invoice <strong>${content.invoiceNumber}</strong> dated ${content.invoiceDate} has been raised.</p><p>Due date: ${content.dueDate}<br/>Amount: ${content.totalAmount}</p><p>Thank you,<br/>${content.companyName}</p>`;
+  return workspaceEmail({
+    companyName: content.companyName,
+    title: `Invoice ${content.invoiceNumber}`,
+    preheader: `${content.totalAmount} due on ${content.dueDate}.`,
+    body: [
+      emailGreeting(content.customerName, 'Dear'),
+      emailParagraphHtml(`Invoice ${emailStrong(content.invoiceNumber)} dated ${escapeHtml(content.invoiceDate)} has been raised.`),
+      emailDetails([
+        ['Amount', content.totalAmount],
+        ['Due date', content.dueDate],
+      ]),
+      emailParagraph(`Thank you, ${content.companyName}`),
+    ],
+  });
 }
 
 export type PaymentReceivedEmailContent = {
@@ -42,25 +79,42 @@ export type PaymentReceivedEmailContent = {
 };
 
 export function paymentReceivedSubject(content: PaymentReceivedEmailContent): string {
-  return `Payment received for invoice ${content.invoiceNumber}`;
+  return `Payment received for invoice ${content.invoiceNumber} – ${content.companyName}`;
 }
 
 export function paymentReceivedText(content: PaymentReceivedEmailContent): string {
-  return [
-    `Dear ${content.customerName},`,
-    '',
-    `We received ${content.paymentType} payment of ${content.amountPaid} against invoice ${content.invoiceNumber}.`,
-    `Receipt: ${content.receiptNumber}`,
-    `Balance due: ${content.balanceDue}`,
-    '',
-    'Thank you,',
+  return workspaceText(
+    [
+      `Dear ${content.customerName},`,
+      '',
+      `We received ${content.paymentType} payment of ${content.amountPaid} against invoice ${content.invoiceNumber}.`,
+      `Receipt: ${content.receiptNumber}`,
+      `Balance due: ${content.balanceDue}`,
+      '',
+      'Thank you,',
+      content.companyName,
+    ],
     content.companyName,
-  ].join('\n');
+  );
 }
 
 export function paymentReceivedHtml(content: PaymentReceivedEmailContent): string {
-  content = escapeFields(content);
-  return `<p>Dear ${content.customerName},</p><p>We received ${content.paymentType} payment of ${content.amountPaid} against invoice ${content.invoiceNumber}.</p><p>Receipt: ${content.receiptNumber}<br/>Balance due: ${content.balanceDue}</p><p>Thank you,<br/>${content.companyName}</p>`;
+  return workspaceEmail({
+    companyName: content.companyName,
+    title: 'Payment received',
+    preheader: `We received ${content.amountPaid} against invoice ${content.invoiceNumber}.`,
+    body: [
+      emailGreeting(content.customerName, 'Dear'),
+      emailParagraph(`We received your ${content.paymentType} payment against invoice ${content.invoiceNumber}. Thank you.`),
+      emailDetails([
+        ['Amount paid', content.amountPaid],
+        ['Receipt', content.receiptNumber],
+        ['Invoice', content.invoiceNumber],
+        ['Balance due', content.balanceDue],
+      ]),
+      emailParagraph(`Thank you, ${content.companyName}`),
+    ],
+  });
 }
 
 export type SalesOrderCustomerEmailContent = {
@@ -74,26 +128,43 @@ export type SalesOrderCustomerEmailContent = {
 };
 
 export function salesOrderCustomerSubject(content: SalesOrderCustomerEmailContent): string {
-  return `Sales Order ${content.soNumber} — ${content.companyName}`;
+  return `Sales order ${content.soNumber} from ${content.companyName}`;
 }
 
 export function salesOrderCustomerText(content: SalesOrderCustomerEmailContent): string {
-  return [
-    `Dear ${content.customerName},`,
-    '',
-    `Please find sales order ${content.soNumber} dated ${content.orderDate}.`,
-    `Expected date: ${content.expectedDate}`,
-    `Plant: ${content.shopName}`,
-    `Total: ${content.totalAmount}`,
-    '',
-    'Thank you,',
+  return workspaceText(
+    [
+      `Dear ${content.customerName},`,
+      '',
+      `Please find sales order ${content.soNumber} dated ${content.orderDate}.`,
+      `Expected date: ${content.expectedDate}`,
+      `Plant: ${content.shopName}`,
+      `Total: ${content.totalAmount}`,
+      '',
+      'Thank you,',
+      content.companyName,
+    ],
     content.companyName,
-  ].join('\n');
+  );
 }
 
 export function salesOrderCustomerHtml(content: SalesOrderCustomerEmailContent): string {
-  content = escapeFields(content);
-  return `<p>Dear ${content.customerName},</p><p>Please find sales order <strong>${content.soNumber}</strong> dated ${content.orderDate}.</p><p>Expected date: ${content.expectedDate}<br/>Plant: ${content.shopName}<br/>Total: ${content.totalAmount}</p><p>Thank you,<br/>${content.companyName}</p>`;
+  return workspaceEmail({
+    companyName: content.companyName,
+    title: `Sales order ${content.soNumber}`,
+    preheader: `Order ${content.soNumber} for ${content.totalAmount}, expected ${content.expectedDate}.`,
+    body: [
+      emailGreeting(content.customerName, 'Dear'),
+      emailParagraph('Thank you for your order. Here are the details.'),
+      emailDetails([
+        ['Order date', content.orderDate],
+        ['Expected date', content.expectedDate],
+        ['Plant', content.shopName],
+        ['Total', content.totalAmount],
+      ]),
+      emailParagraph(`Thank you, ${content.companyName}`),
+    ],
+  });
 }
 
 export type SupplierBillIssuedEmailContent = {
@@ -107,28 +178,41 @@ export type SupplierBillIssuedEmailContent = {
 };
 
 export function supplierBillIssuedSubject(content: SupplierBillIssuedEmailContent): string {
-  return `Supplier Bill ${content.billNumber} — ${content.companyName}`;
+  return `Bill ${content.billNumber} recorded by ${content.companyName}`;
 }
 
 export function supplierBillIssuedText(content: SupplierBillIssuedEmailContent): string {
-  return [
-    `Hello ${content.supplierName},`,
-    '',
-    `Supplier bill ${content.billNumber} dated ${content.billDate} has been issued.`,
-    `Due date: ${content.dueDate}`,
-    content.poNumber ? `Purchase order: ${content.poNumber}` : '',
-    `Amount: ${content.totalAmount}`,
-    '',
+  return workspaceText(
+    [
+      `Hello ${content.supplierName},`,
+      '',
+      `Supplier bill ${content.billNumber} dated ${content.billDate} has been recorded.`,
+      `Due date: ${content.dueDate}`,
+      content.poNumber ? `Purchase order: ${content.poNumber}` : null,
+      `Amount: ${content.totalAmount}`,
+      '',
+      content.companyName,
+    ],
     content.companyName,
-  ]
-    .filter(Boolean)
-    .join('\n');
+  );
 }
 
 export function supplierBillIssuedHtml(content: SupplierBillIssuedEmailContent): string {
-  content = escapeFields(content);
-  const poLine = content.poNumber ? `<br/>Purchase order: ${content.poNumber}` : '';
-  return `<p>Hello ${content.supplierName},</p><p>Supplier bill <strong>${content.billNumber}</strong> dated ${content.billDate} has been issued.</p><p>Due date: ${content.dueDate}${poLine}<br/>Amount: ${content.totalAmount}</p><p>${content.companyName}</p>`;
+  return workspaceEmail({
+    companyName: content.companyName,
+    title: `Bill ${content.billNumber} recorded`,
+    preheader: `${content.totalAmount}, due ${content.dueDate}.`,
+    body: [
+      emailGreeting(content.supplierName),
+      emailParagraph(`We have recorded your bill ${content.billNumber} dated ${content.billDate}.`),
+      emailDetails([
+        ['Amount', content.totalAmount],
+        ['Due date', content.dueDate],
+        ['Purchase order', content.poNumber],
+      ]),
+      emailParagraph(content.companyName),
+    ],
+  });
 }
 
 export type SupplierPaymentRecordedEmailContent = {
@@ -142,24 +226,41 @@ export type SupplierPaymentRecordedEmailContent = {
 };
 
 export function supplierPaymentRecordedSubject(content: SupplierPaymentRecordedEmailContent): string {
-  return `Payment recorded for bill ${content.billNumber}`;
+  return `Payment for bill ${content.billNumber} from ${content.companyName}`;
 }
 
 export function supplierPaymentRecordedText(content: SupplierPaymentRecordedEmailContent): string {
-  return [
-    `Hello ${content.supplierName},`,
-    '',
-    `We recorded ${content.paymentType} payment of ${content.amountPaid} against bill ${content.billNumber}.`,
-    `Payment ref: ${content.paymentNumber}`,
-    `Balance due: ${content.balanceDue}`,
-    '',
+  return workspaceText(
+    [
+      `Hello ${content.supplierName},`,
+      '',
+      `We recorded ${content.paymentType} payment of ${content.amountPaid} against bill ${content.billNumber}.`,
+      `Payment ref: ${content.paymentNumber}`,
+      `Balance due: ${content.balanceDue}`,
+      '',
+      content.companyName,
+    ],
     content.companyName,
-  ].join('\n');
+  );
 }
 
 export function supplierPaymentRecordedHtml(content: SupplierPaymentRecordedEmailContent): string {
-  content = escapeFields(content);
-  return `<p>Hello ${content.supplierName},</p><p>We recorded ${content.paymentType} payment of ${content.amountPaid} against bill ${content.billNumber}.</p><p>Payment ref: ${content.paymentNumber}<br/>Balance due: ${content.balanceDue}</p><p>${content.companyName}</p>`;
+  return workspaceEmail({
+    companyName: content.companyName,
+    title: 'Payment sent',
+    preheader: `${content.amountPaid} paid against bill ${content.billNumber}.`,
+    body: [
+      emailGreeting(content.supplierName),
+      emailParagraph(`We recorded a ${content.paymentType} payment against your bill ${content.billNumber}.`),
+      emailDetails([
+        ['Amount paid', content.amountPaid],
+        ['Payment reference', content.paymentNumber],
+        ['Bill', content.billNumber],
+        ['Balance due', content.balanceDue],
+      ]),
+      emailParagraph(content.companyName),
+    ],
+  });
 }
 
 export type PaymentReminderEmailContent = {
@@ -172,24 +273,41 @@ export type PaymentReminderEmailContent = {
 };
 
 export function paymentReminderSubject(content: PaymentReminderEmailContent): string {
-  return `Reminder: Invoice ${content.invoiceNumber} due on ${content.dueDate}`;
+  return `Reminder: invoice ${content.invoiceNumber} is due on ${content.dueDate}`;
 }
 
 export function paymentReminderText(content: PaymentReminderEmailContent): string {
-  return [
-    `Dear ${content.customerName},`,
-    '',
-    `This is a reminder that invoice ${content.invoiceNumber} is due in ${content.daysUntilDue} day(s) on ${content.dueDate}.`,
-    `Balance due: ${content.balanceDue}`,
-    '',
-    'Thank you,',
+  return workspaceText(
+    [
+      `Dear ${content.customerName},`,
+      '',
+      `This is a reminder that invoice ${content.invoiceNumber} is due in ${content.daysUntilDue} day(s) on ${content.dueDate}.`,
+      `Balance due: ${content.balanceDue}`,
+      '',
+      'Thank you,',
+      content.companyName,
+    ],
     content.companyName,
-  ].join('\n');
+  );
 }
 
 export function paymentReminderHtml(content: PaymentReminderEmailContent): string {
-  content = escapeFields(content);
-  return `<p>Dear ${content.customerName},</p><p>This is a reminder that invoice <strong>${content.invoiceNumber}</strong> is due in ${content.daysUntilDue} day(s) on ${content.dueDate}.</p><p>Balance due: ${content.balanceDue}</p><p>Thank you,<br/>${content.companyName}</p>`;
+  return workspaceEmail({
+    companyName: content.companyName,
+    title: 'Payment reminder',
+    preheader: `Invoice ${content.invoiceNumber}: ${content.balanceDue} due on ${content.dueDate}.`,
+    body: [
+      emailGreeting(content.customerName, 'Dear'),
+      emailParagraph(`This is a friendly reminder that invoice ${content.invoiceNumber} is due in ${content.daysUntilDue} day(s).`),
+      emailDetails([
+        ['Invoice', content.invoiceNumber],
+        ['Due date', content.dueDate],
+        ['Balance due', content.balanceDue],
+      ]),
+      emailParagraph('If you have already paid, thank you, and please ignore this reminder.'),
+      emailParagraph(`Thank you, ${content.companyName}`),
+    ],
+  });
 }
 
 export type InternalAlertEmailContent = {
@@ -209,35 +327,159 @@ export type GoodsReceiptSupplierEmailContent = {
 };
 
 export function goodsReceiptSupplierSubject(content: GoodsReceiptSupplierEmailContent): string {
-  return `Goods Receipt ${content.grNumber} — ${content.companyName}`;
+  return `Goods received: ${content.grNumber} – ${content.companyName}`;
 }
 
 export function goodsReceiptSupplierText(content: GoodsReceiptSupplierEmailContent): string {
-  return [
-    `Hello ${content.supplierName},`,
-    '',
-    `Goods receipt ${content.grNumber} dated ${content.grDate} has been posted for ${content.shopName}.`,
-    `Purchase order: ${content.poNumber}`,
-    `Total: ${content.totalAmount}`,
-    '',
+  return workspaceText(
+    [
+      `Hello ${content.supplierName},`,
+      '',
+      `Goods receipt ${content.grNumber} dated ${content.grDate} has been posted for ${content.shopName}.`,
+      `Purchase order: ${content.poNumber}`,
+      `Total: ${content.totalAmount}`,
+      '',
+      content.companyName,
+    ],
     content.companyName,
-  ].join('\n');
+  );
 }
 
 export function goodsReceiptSupplierHtml(content: GoodsReceiptSupplierEmailContent): string {
-  content = escapeFields(content);
-  return `<p>Hello ${content.supplierName},</p><p>Goods receipt <strong>${content.grNumber}</strong> dated ${content.grDate} has been posted for ${content.shopName}.</p><p>Purchase order: ${content.poNumber}<br/>Total: ${content.totalAmount}</p><p>${content.companyName}</p>`;
+  return workspaceEmail({
+    companyName: content.companyName,
+    title: 'Goods received',
+    preheader: `Goods receipt ${content.grNumber} posted against ${content.poNumber}.`,
+    body: [
+      emailGreeting(content.supplierName),
+      emailParagraph(`We have received your goods and posted goods receipt ${content.grNumber}.`),
+      emailDetails([
+        ['Goods receipt', content.grNumber],
+        ['Date', content.grDate],
+        ['Plant', content.shopName],
+        ['Purchase order', content.poNumber],
+        ['Total', content.totalAmount],
+      ]),
+      emailParagraph(content.companyName),
+    ],
+  });
 }
 
+/** Alerts for the business's own team (low stock, overdue invoices). Sent by SoftdigitIMS, not as the business. */
 export function internalAlertSubject(content: InternalAlertEmailContent): string {
-  return `[SoftdigitIMS] ${content.title}`;
+  return `${content.title} – ${content.companyName}`;
 }
 
 export function internalAlertText(content: InternalAlertEmailContent): string {
-  return `${content.title}\n\n${content.message}\n\n${content.companyName}`;
+  return [content.title, '', content.message, '', content.companyName, emailTextFooter({ kind: 'account' })].join('\n');
 }
 
 export function internalAlertHtml(content: InternalAlertEmailContent): string {
-  content = escapeFields(content);
-  return `<p><strong>${content.title}</strong></p><p>${content.message}</p><p>${content.companyName}</p>`;
+  return renderEmailLayout({
+    kind: 'account',
+    title: content.title,
+    subtitle: content.companyName,
+    preheader: content.message.slice(0, 120),
+    bodyHtml: emailMultiline(content.message),
+  });
+}
+
+export type StatementEmailContent = {
+  customerName: string;
+  periodFrom: string;
+  periodTo: string;
+  /** Positive: the customer owes it; negative: it is in the customer's favour. */
+  closingBalance: string;
+  inFavourOfCustomer: boolean;
+  companyName: string;
+};
+
+export function statementEmail(content: StatementEmailContent): RenderedEmail {
+  const balance: [string, string] = content.inFavourOfCustomer ? ['In your favour', content.closingBalance] : ['Balance due', content.closingBalance];
+  return renderNoticeEmail({
+    kind: 'workspace',
+    workspaceName: content.companyName,
+    subject: `Statement of account from ${content.companyName}, ${content.periodFrom} to ${content.periodTo}`,
+    title: 'Statement of account',
+    subtitle: `${content.periodFrom} to ${content.periodTo}`,
+    preheader: `${balance[0]}: ${balance[1]}. Statement PDF attached.`,
+    greetingName: content.customerName,
+    salutation: 'Dear',
+    paragraphs: [`Please find your statement of account for ${content.periodFrom} to ${content.periodTo} attached.`],
+    details: [balance],
+    closing: ['Thank you,', content.companyName],
+  });
+}
+
+export type PaymentRequestEmailContent = {
+  customerName: string;
+  invoiceNumber: string;
+  amount: string;
+  dueDate?: string | null;
+  message?: string | null;
+  companyName: string;
+};
+
+export function paymentRequestEmail(content: PaymentRequestEmailContent): RenderedEmail {
+  return renderNoticeEmail({
+    kind: 'workspace',
+    workspaceName: content.companyName,
+    subject: `Payment request for invoice ${content.invoiceNumber} from ${content.companyName}`,
+    title: 'Payment request',
+    preheader: `Please pay ${content.amount} against invoice ${content.invoiceNumber}.`,
+    greetingName: content.customerName,
+    salutation: 'Dear',
+    paragraphs: [`Please pay ${content.amount} against invoice ${content.invoiceNumber}.`],
+    details: [
+      ['Invoice', content.invoiceNumber],
+      ['Amount', content.amount],
+      ['Due date', content.dueDate],
+    ],
+    note: content.message,
+    closing: ['Thank you,', content.companyName],
+  });
+}
+
+export type DunningEmailContent = {
+  subjectPrefix: string;
+  leadLine: string;
+  invoiceNumber: string;
+  balanceDue: string;
+  companyName: string;
+};
+
+export function dunningEmail(content: DunningEmailContent): RenderedEmail {
+  return renderNoticeEmail({
+    kind: 'workspace',
+    workspaceName: content.companyName,
+    subject: `${content.subjectPrefix}: invoice ${content.invoiceNumber} from ${content.companyName}`,
+    title: content.subjectPrefix,
+    preheader: `Invoice ${content.invoiceNumber} has ${content.balanceDue} outstanding.`,
+    paragraphs: [
+      content.leadLine,
+      `Invoice ${content.invoiceNumber} has an outstanding balance of ${content.balanceDue}. Please arrange payment at your earliest convenience.`,
+    ],
+    details: [
+      ['Invoice', content.invoiceNumber],
+      ['Balance due', content.balanceDue],
+    ],
+    callout: { text: 'If you have already paid, thank you, and please ignore this message.' },
+    closing: [content.companyName],
+  });
+}
+
+/** "Is my company's email working?": sent from the business's own sender to itself. */
+export function senderTestEmail(content: { senderEmail: string; sentAt: string; companyName?: string | null }): RenderedEmail {
+  return renderNoticeEmail({
+    kind: 'workspace',
+    workspaceName: content.companyName || undefined,
+    subject: 'Test email from SoftdigitIMS',
+    title: 'Your email is working',
+    preheader: `This test came from ${content.senderEmail}.`,
+    paragraphs: ['This test email reached you, so your company can send email from SoftdigitIMS.'],
+    details: [
+      ['Sent from', content.senderEmail],
+      ['Sent at', content.sentAt],
+    ],
+  });
 }

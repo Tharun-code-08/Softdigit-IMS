@@ -1,5 +1,5 @@
 ﻿import { Injectable, Logger, Optional } from '@nestjs/common';
-import { escapeHtml } from '../../common/pdf/document-pdf.formatters';
+import { renderNoticeEmail } from '../../common/mail/design/notice';
 import { ConfigService } from '@nestjs/config';
 import {
   PlatformNotificationCategory,
@@ -134,13 +134,14 @@ export class PlatformNotificationService {
         if (existing) continue;
       }
 
-      await this.mail!.sendMail({
-        to,
+      const email = renderNoticeEmail({
+        kind: 'internal',
         subject: args.title,
-        text: args.message,
-        html: `<p>${escapeHtml(args.message)}</p>`,
-        fromName: 'SoftdigitIMS Platform',
+        title: args.title,
+        preheader: args.message.slice(0, 120),
+        note: args.message,
       });
+      await this.mail!.sendMail({ to, ...email, fromName: 'SoftdigitIMS Platform' });
 
       if (args.dedupe) {
         const dedupe = args.dedupe;

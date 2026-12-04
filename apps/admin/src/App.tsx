@@ -15,6 +15,7 @@ import { TenantDetailPage } from '@/pages/TenantDetailPage';
 import { TenantsPage } from '@/pages/TenantsPage';
 import { UsagePage } from '@/pages/UsagePage';
 import { NoisyTenantsPage } from '@/pages/NoisyTenantsPage';
+import { EmailPreviewsPage } from '@/pages/EmailPreviewsPage';
 import { ApprovalChainPage, PolicyRulesPage } from '@/pages/WorkflowPolicyPage';
 import { FeatureFlagsPage } from '@/pages/FeatureFlagsPage';
 
@@ -27,6 +28,7 @@ export function App() {
         <Route element={<Layout />}>
           <Route path="/tenants" element={<TenantsPage />} />
           <Route path="/usage" element={<NoisyTenantsPage />} />
+          <Route path="/emails" element={<EmailPreviewsPage />} />
           <Route path="/tenants/:companyId" element={<TenantLayout />}>
             <Route index element={<TenantDetailPage />} />
             <Route path="modules" element={<ModulesPage />} />
