@@ -40,6 +40,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'BackupController.googleCallback': 'system',
   'BillingController.verifyPayment': 'system',
   'BillingWebhookController.handleRazorpay': 'system',
+  'EmailChangeController.confirm': 'system',
   'GoogleOnboardingController.appBegin': 'system',
   'GoogleOnboardingController.callback': 'system',
   'GoogleOnboardingController.cancel': 'system',

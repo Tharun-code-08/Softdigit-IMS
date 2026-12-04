@@ -14,6 +14,7 @@ const EXEMPT: Record<string, string> = {
   AuthController: 'sign-in and session',
   GoogleOnboardingController: 'public sign-up before a company exists',
   StepUpController: 'sign-in security: confirming it is you on the phone (mobile A10)',
+  EmailChangeController: 'the person\'s own sign-in email (identity, no business module)',
   WelcomeController: 'first-run plan choice before a company exists (no modules to gate yet)',
   UsersController: 'user admin and /users/me',
   SupportSessionController: 'support access review must stay reachable, like user admin',

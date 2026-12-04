@@ -119,6 +119,7 @@ const SupplierPortalSubmitPage = lazyPage(
   () => import('@/pages/SupplierPortalSubmitPage'),
   'SupplierPortalSubmitPage',
 );
+const ConfirmEmailChangePage = lazyPage(() => import('@/pages/ConfirmEmailChangePage'), 'ConfirmEmailChangePage');
 const SupplierDeleteConfirmPage = lazyPage(
   () => import('@/pages/SupplierDeleteConfirmPage'),
   'SupplierDeleteConfirmPage',
@@ -374,6 +375,7 @@ export function AppRoutes() {
           <Route path="/quotation-portal/review" element={<AuthRoute><QuotationPortalPage /></AuthRoute>} />
           <Route path="/returns/acknowledge"     element={<AuthRoute><ReturnAcknowledgementPage /></AuthRoute>} />
           <Route path="/supplier-delete/confirm" element={<AuthRoute><SupplierDeleteConfirmPage /></AuthRoute>} />
+          <Route path="/confirm-email-change"    element={<AuthRoute><ConfirmEmailChangePage /></AuthRoute>} />
           <Route path="/invite/accept"           element={<AuthRoute><InviteAcceptPage /></AuthRoute>} />
           <Route path="/security-setup"          element={<AuthRoute><SecuritySetupPage /></AuthRoute>} />
           {/* Legal pages are linked from signup, so they must exist on the app host too. */}

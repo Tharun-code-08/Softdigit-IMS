@@ -60,6 +60,7 @@ import {
   supplierPaymentRecordedText,
 } from '../transactional-email.templates';
 import { describeAccountEmail, type AccountEmail } from '../account-email.template';
+import { emailChangeCodeEmail, emailChangeLinkEmail } from '../email-change.template';
 import { describeSecurityAlert, type SecurityAlertExtra, type SecurityAlertKind } from '../security-alert.template';
 import { renderNoticeEmail } from './notice';
 import type { EmailKind } from './layout';
@@ -519,6 +520,19 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     newEmail: 'priya.sharma@ramrajtraders.in',
     to: 'priya.sharma@ramrajtraders.in',
   }),
+  {
+    id: 'security-email-change-code',
+    label: 'Code to change the sign-in email (to the current address)',
+    kind: 'security',
+    render: () => renderNoticeEmail(emailChangeCodeEmail({ name: user, code: '730561', newEmail: 'priya.sharma@ramrajtraders.in', expiresMinutes: 15 })),
+  },
+  {
+    id: 'security-email-change-link',
+    label: 'Confirm the new sign-in email (to the new address)',
+    kind: 'security',
+    render: () =>
+      renderNoticeEmail(emailChangeLinkEmail({ name: user, url: `${app}/confirm-email-change?token=sample-token`, oldEmail: 'priya@example.com', expiresMinutes: 60 })),
+  },
   accountEmail('account-welcome-google', 'Welcome (signed up with Google)', { type: 'welcome', name: user, method: 'google' }),
   accountEmail('account-welcome-phone', 'Welcome (signed up in the phone app)', { type: 'welcome', name: user, method: 'phone' }),
   accountEmail('account-joined-workspace', 'Joined a workspace (from an invitation)', {
