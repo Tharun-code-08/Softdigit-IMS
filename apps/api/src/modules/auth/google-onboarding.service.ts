@@ -9,6 +9,7 @@ import { toBillingCycle, toSubscriptionPlan } from '../../common/plans/plan-conf
 import { AuthService, type LoginContext } from './auth.service';
 import { MfaService } from './mfa.service';
 import { SecurityAlertsService } from './security-alerts.service';
+import { AccountEmailsService } from './account-emails.service';
 import { InviteService } from './invite.service';
 import { GoogleIdentityService, hashOAuthValue, matchesOAuthHash, type VerifiedGoogleIdentity } from './google-identity.service';
 import { tagFlowError } from './google-flow-errors';
@@ -61,7 +62,8 @@ export class GoogleOnboardingService {
   private readonly logger = new Logger(GoogleOnboardingService.name);
   constructor(private readonly prisma: PrismaService, private readonly config: ConfigService,
     private readonly google: GoogleIdentityService, private readonly auth: AuthService, private readonly mfa: MfaService,
-    private readonly invites: InviteService, @Optional() private readonly securityAlerts?: SecurityAlertsService) {}
+    private readonly invites: InviteService, @Optional() private readonly securityAlerts?: SecurityAlertsService,
+    @Optional() private readonly accountEmails?: AccountEmailsService) {}
 
   private signupsEnabled() {
     return !['false', '0'].includes(this.config.get<string>('SIGNUP_ENABLED') ?? '');
@@ -249,7 +251,9 @@ export class GoogleOnboardingService {
       await this.attach(intent.id, await this.invites.acceptWithGoogle(intent.inviteId!, identity, null));
       return 'finish';
     }
-    await this.attach(intent.id, await this.createOwner(identity));
+    const ownerId = await this.createOwner(identity);
+    await this.attach(intent.id, ownerId);
+    void this.accountEmails?.welcome(ownerId, 'google');
     return 'finish';
   }
 

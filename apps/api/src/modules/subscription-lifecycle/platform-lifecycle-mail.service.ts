@@ -120,7 +120,6 @@ export class PlatformLifecycleMailService {
         trialEndsAt,
         loginUrl,
         upgradeUrl,
-        unsubscribeUrl,
       });
     }
 

@@ -180,8 +180,9 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
     } as any;
     const subscriptions = { assertUserLimit: jest.fn() };
     const audit = { log: jest.fn(), logTenant: jest.fn() } as any;
-    const service = new UsersService(prisma, { get: jest.fn() } as any, audit, {} as any, subscriptions as any, {} as any, { del: jest.fn() } as any);
-    return { service, prisma, tx, subscriptions, audit };
+    const accountEmails = { membershipChanged: jest.fn().mockResolvedValue(undefined), createdByAdmin: jest.fn().mockResolvedValue(undefined) };
+    const service = new UsersService(prisma, { get: jest.fn() } as any, audit, {} as any, subscriptions as any, {} as any, { del: jest.fn() } as any, undefined, accountEmails as any);
+    return { service, prisma, tx, subscriptions, audit, accountEmails };
   }
 
   it('removing ends the membership here and their sessions here, never the account', async () => {
@@ -213,6 +214,19 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
     expect(tx.user.update.mock.calls[0][0].data.roleId).toBeUndefined();
     expect(tx.user.update.mock.calls[0][0].data.shopId).toBeUndefined();
     expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { roleId: 'role-viewer', defaultShopId: undefined } });
+  });
+
+  it('tells the person when they are removed or their access is paused here', async () => {
+    const removed = harness();
+    await removed.service.remove(admin, 'staff-1');
+    expect(removed.accountEmails.membershipChanged).toHaveBeenCalledWith('staff-1', 'co-1', admin.id, { type: 'removed' });
+    const paused = harness();
+    await paused.service.update(admin, 'staff-1', { isActive: false } as any);
+    expect(paused.accountEmails.membershipChanged).toHaveBeenCalledWith('staff-1', 'co-1', admin.id, { type: 'paused' });
+    // A name-only edit sends nothing.
+    const renamed = harness();
+    await renamed.service.update(admin, 'staff-1', { name: 'Renamed' } as any);
+    expect(renamed.accountEmails.membershipChanged).not.toHaveBeenCalled();
   });
 
   it('a suspended member is shown as inactive here', async () => {

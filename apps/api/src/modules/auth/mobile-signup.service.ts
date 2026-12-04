@@ -1,6 +1,6 @@
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable,
-  ServiceUnavailableException,
+  Optional, ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, OnboardingStage, Prisma, RoleName } from '@prisma/client';
@@ -13,6 +13,7 @@ import { maskPhone } from '../../common/otp/phone';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { AccountEmailsService } from './account-emails.service';
 import { AuthService, type LoginContext } from './auth.service';
 import { signInPhone } from './phone-number.service';
 import { maskEmail } from './phone-sign-in.service';
@@ -49,6 +50,7 @@ export class MobileSignupService {
     private readonly mail: MailService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
+    @Optional() private readonly accountEmails?: AccountEmailsService,
   ) {}
 
   private signupsEnabled() {
@@ -212,6 +214,7 @@ export class MobileSignupService {
       deviceId: ctx.deviceId ?? null, metadata: { source: 'phone_app_signup', phone: maskPhone(row.phone) }, requestId: ctx.requestId,
     });
     const result = await this.auth.issueSessionForUser(userId, { ...ctx, method: 'phone' });
+    void this.accountEmails?.welcome(userId, 'phone');
     return { ...result, mfaRequired: false as const };
   }
 }

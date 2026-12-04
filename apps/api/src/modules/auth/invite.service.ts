@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
@@ -18,6 +19,7 @@ import { SubscriptionService } from '../billing/subscription.service';
 import { AuthService, type LoginContext } from './auth.service';
 import { InviteAcceptDto } from './dto/invite-accept.dto';
 import { assertNotPlatformAdminEmail } from '../platform/platform-admin.util';
+import { AccountEmailsService } from './account-emails.service';
 
 @Injectable()
 export class InviteService {
@@ -28,6 +30,7 @@ export class InviteService {
     private readonly config: ConfigService,
     private readonly auth: AuthService,
     private readonly subscriptions: SubscriptionService,
+    @Optional() private readonly accountEmails?: AccountEmailsService,
   ) {}
 
   private hashToken(token: string): string {
@@ -129,6 +132,7 @@ export class InviteService {
 
       return created;
     });
+    void this.accountEmails?.invitationAccepted(invite.id, user.id, true);
 
     return this.auth.issueSessionForUser(user.id, ctx);
   }
@@ -152,7 +156,7 @@ export class InviteService {
     identity: { subject: string; email: string; name: string; picture: string | null },
     existingUserId: string | null,
   ): Promise<string> {
-    return this.prisma.$transaction(async (tx) => {
+    const joined = await this.prisma.$transaction(async (tx) => {
       const invite = await tx.userInvitation.findFirst({
         where: { id: inviteId, consumedAt: null, expiresAt: { gt: new Date() } },
         include: { shop: { select: { companyId: true } } },
@@ -168,8 +172,8 @@ export class InviteService {
       if (!existingUserId && invite.shop?.companyId) await this.subscriptions.assertUserLimit(invite.shop.companyId, tx);
 
       if (existingUserId) {
-        await this.joinExisting(tx, invite, existingUserId);
-        return existingUserId;
+        const { changed } = await this.joinExisting(tx, invite, existingUserId);
+        return { inviteId: invite.id, userId: existingUserId, newAccount: false, changed };
       }
 
       const created = await tx.user.create({
@@ -187,8 +191,10 @@ export class InviteService {
         },
       });
       await tx.oAuthAccount.create({ data: { provider: 'google', providerSubject: identity.subject, verifiedEmail: identity.email, userId: created.id } });
-      return created.id;
+      return { inviteId: invite.id, userId: created.id, newAccount: true, changed: true };
     });
+    if (joined.changed) void this.accountEmails?.invitationAccepted(joined.inviteId, joined.userId, joined.newAccount);
+    return joined.userId;
   }
 
   /**
@@ -201,11 +207,12 @@ export class InviteService {
     tx: Prisma.TransactionClient,
     invite: { roleId: string; shopId: string | null; invitedById: string; shop: { companyId: string | null } | null },
     userId: string,
-  ): Promise<string> {
+  ): Promise<{ companyId: string; changed: boolean }> {
     const companyId = invite.shop?.companyId;
     if (!companyId) throw new BadRequestException('This invitation is not linked to a workspace.');
     const current = await tx.companyMembership.findUnique({ where: { userId_companyId: { userId, companyId } } });
-    if (current?.status !== MembershipStatus.ACTIVE) {
+    const changed = current?.status !== MembershipStatus.ACTIVE;
+    if (changed) {
       await this.subscriptions.assertUserLimit(companyId, tx);
       await tx.companyMembership.upsert({
         where: { userId_companyId: { userId, companyId } },
@@ -219,7 +226,7 @@ export class InviteService {
     if (user.onboardingStage === OnboardingStage.PROFILE || user.onboardingStage === OnboardingStage.PLAN) {
       await tx.user.update({ where: { id: userId }, data: { onboardingStage: OnboardingStage.DONE } });
     }
-    return companyId;
+    return { companyId, changed };
   }
 
   /**
@@ -234,11 +241,13 @@ export class InviteService {
         throw new ForbiddenException(`This invitation is for ${found.email}. Sign in with that account to join.`);
       }
       assertNotPlatformAdminEmail(found.email, this.config);
-      return this.prisma.$transaction(async (tx) => {
+      const joined = await this.prisma.$transaction(async (tx) => {
         const claimed = await tx.userInvitation.updateMany({ where: { id: found.id, consumedAt: null }, data: { consumedAt: new Date() } });
         if (claimed.count !== 1) throw new ConflictException('This invitation was already accepted.');
         return this.joinExisting(tx, { roleId: found.roleId, shopId: found.shopId, invitedById: found.invitedById, shop: found.shop ? { companyId: found.shop.companyId } : null }, actor.id);
       });
+      if (joined.changed) void this.accountEmails?.invitationAccepted(found.id, actor.id, false);
+      return joined.companyId;
     });
   }
 }

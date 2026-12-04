@@ -67,7 +67,8 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
     key: 'platform_trial_welcome',
     kind: 'welcome',
     trialOnly: true,
-    marketing: true,
+    // A billing email ("your trial has started"): sent even to workspaces that turned off product tips.
+    transactional: true,
     title: 'Trial welcome',
     paragraphs: [],
   },
