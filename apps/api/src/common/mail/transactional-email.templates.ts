@@ -468,6 +468,22 @@ export function dunningEmail(content: DunningEmailContent): RenderedEmail {
   });
 }
 
+/** "4 Dec 2026, 11:30 am IST"; anything that is not a date is shown as given. */
+function readableSentAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const shown = date.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Kolkata',
+  });
+  return `${shown} IST`;
+}
+
 /** "Is my company's email working?": sent from the business's own sender to itself. */
 export function senderTestEmail(content: { senderEmail: string; sentAt: string; companyName?: string | null }): RenderedEmail {
   return renderNoticeEmail({
@@ -479,7 +495,7 @@ export function senderTestEmail(content: { senderEmail: string; sentAt: string; 
     paragraphs: ['This test email reached you, so your company can send email from SoftdigitIMS.'],
     details: [
       ['Sent from', content.senderEmail],
-      ['Sent at', content.sentAt],
+      ['Sent at', readableSentAt(content.sentAt)],
     ],
   });
 }
