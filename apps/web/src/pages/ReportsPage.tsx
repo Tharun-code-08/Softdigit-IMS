@@ -15,7 +15,9 @@ import {
 } from 'recharts';
 import {
   Download,
+  ArrowLeft,
   ChevronRight,
+  RefreshCw,
   Package,
   Store,
 } from '@/components/ui/icons';
@@ -33,15 +35,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  Tabs,
-  TabsContent,
-} from '@/components/ui/tabs';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
@@ -73,11 +73,10 @@ import { hasPermission } from '@/lib/permissions';
 import { AppLayout } from '@/components/AppLayout';
 import { exportReportCsv } from '@/lib/report-csv-export';
 import type { CsvColumn } from '@/lib/csv';
-import { ReportsPageHeader } from '@/components/reports/ReportsPageHeader';
 import { ReportsDateRangeBar, type ReportsDatePreset } from '@/components/reports/ReportsDateRangeBar';
 import { ReportsSavedFiltersBar } from '@/components/reports/ReportsSavedFiltersBar';
-import { ReportsNavigator } from '@/components/reports/ReportsNavigator';
-import { REPORT_CATALOG, isReportTab, reportGroupLabel, type ReportTab } from '@/components/reports/report-catalog';
+import { ReportsHome } from '@/components/reports/ReportsHome';
+import { REPORT_CATALOG, REPORT_GROUPS, isReportTab, type ReportTab } from '@/components/reports/report-catalog';
 import { computePeriodTrend } from '@/lib/kpi-trend';
 import ActionCenterReport from '@/components/reports/ActionCenterReport';
 import DeadStockReport from '@/components/reports/DeadStockReport';
@@ -1530,15 +1529,14 @@ export function ReportsPage() {
   const tabParam = searchParams.get('tab');
   const activeTab: ReportTab = isReportTab(tabParam) ? tabParam : 'executive-summary';
   const shopIdParam = searchParams.get('shopId') ?? undefined;
+  const onHome = !isReportTab(tabParam);
   const activeInfo = REPORT_CATALOG[activeTab];
-  const ActiveIcon = activeInfo.icon;
 
   const [datePreset, setDatePreset] = useState<ReportsDatePreset>('30d');
   const [filters, setFilters] = useState<ReportFilters>(() => ({
     ...(shopIdParam ? { shopId: shopIdParam } : {}),
     ...defaultDateRange(),
   }));
-  const [lastUpdated, setLastUpdated] = useState<Date | undefined>(new Date());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { data: shopsData } = useShops();
   const { categories } = useProductCategories();
@@ -1588,7 +1586,6 @@ export function ReportsPage() {
     if (isRefreshing) return;
     setIsRefreshing(true);
     await queryClient.invalidateQueries({ queryKey: reportKeys.all });
-    setLastUpdated(new Date());
     setIsRefreshing(false);
   }, [isRefreshing, queryClient]);
 
@@ -1602,6 +1599,14 @@ export function ReportsPage() {
     },
     [setSearchParams],
   );
+
+  const openReportsHome = useCallback(() => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('tab');
+      return next;
+    });
+  }, [setSearchParams]);
 
   // One store filter for every tab (several tabs had none of their own). The API
   // re-checks the store against the user's scope and answers 403 for any other.
@@ -1717,171 +1722,119 @@ export function ReportsPage() {
     categoryOptions,
   };
 
-  return (
-    <AppLayout active="Reports">
-      <div className="space-y-5">
-        <ReportsPageHeader
-          title="Reports"
-          description="Sales, stock and buying, for any period and store."
-          lastUpdated={lastUpdated}
-          onRefresh={handleRefresh}
-          isRefreshing={isRefreshing}
-        />
-
-        <Tabs
-          value={activeTab}
-          onValueChange={handleTabChange}
-          orientation="vertical"
-          className="grid items-start gap-5 lg:grid-cols-[232px_minmax(0,1fr)]"
-        >
-          <ReportsNavigator activeTab={activeTab} />
-
-          <div className="min-w-0 space-y-4">
-            {/* The open report: what it is, then the filters that apply to it, in one place. */}
-            <section className="rounded-xl border border-border bg-card" aria-labelledby="report-title">
-              <div className="px-4 pb-3 pt-4">
-                <div className="flex min-w-0 items-start gap-3">
-                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary" aria-hidden="true">
-                    <ActiveIcon className="h-[18px] w-[18px]" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{reportGroupLabel(activeTab)}</p>
-                    <h2 id="report-title" className="text-lg font-semibold leading-tight text-foreground">{activeInfo.label}</h2>
-                    <p className="mt-0.5 text-sm text-muted-foreground">{activeInfo.description}</p>
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-muted/30 px-4 py-2.5">
-                {activeInfo.dated ? (
-                  <ReportsDateRangeBar
-                    preset={datePreset}
-                    dateFrom={filters.dateFrom}
-                    dateTo={filters.dateTo}
-                    onPresetChange={handlePresetChange}
-                    onCustomChange={handleCustomChange}
-                  />
-                ) : (
-                  <p className="text-xs text-muted-foreground">Shows stock as it stands today; the period does not apply.</p>
-                )}
-                {isAdmin && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">Store</span>
-                    {shops.length === 0 ? <Skeleton className="h-8 w-[200px]" /> : (
-                      <Select value={filters.shopId ?? ALL} onValueChange={handleStoreChange}>
-                        <SelectTrigger className="h-8 w-[200px] text-xs" aria-label="Store filter for all reports">
-                          <SelectValue placeholder="All stores" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={ALL}>All stores</SelectItem>
-                          {shops.map((shop) => (
-                            <SelectItem key={shop.id} value={shop.id}>
-                              {shop.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  </div>
-                )}
-                <div className="sm:ml-auto">
-                  <ReportsSavedFiltersBar
-                    filters={savedFilters}
-                    selectedId={selectedFilterId}
-                    onSelect={handleSelectSavedFilter}
-                    onSave={handleSaveFilter}
-                    onDelete={handleDeleteFilter}
-                    isSaving={createSavedFilter.isPending}
-                    isDeleting={deleteSavedFilter.isPending}
-                  />
-                </div>
-              </div>
-            </section>
-
-          <TabsContent value="executive-summary">
+  function renderReport(tab: ReportTab) {
+    switch (tab) {
+      case 'executive-summary':
+        return (
+          <>
             <ExecutiveSummaryTab filters={filters} onOpenReport={handleTabChange} />
-          </TabsContent>
-
-          <TabsContent value="purchase-orders">
+          </>
+        );
+      case 'purchase-orders':
+        return (
+          <>
             <Card>
               <CardContent className="pt-6">
                 <PurchaseOrdersTab filters={filters} onChange={updateFilters} />
               </CardContent>
             </Card>
-          </TabsContent>
-
-          <TabsContent value="sales-orders">
+          </>
+        );
+      case 'sales-orders':
+        return (
+          <>
             <Card>
               <CardContent className="pt-6">
                 <SalesOrdersTab filters={filters} onChange={updateFilters} />
               </CardContent>
             </Card>
-          </TabsContent>
-
-          <TabsContent value="low-stock">
+          </>
+        );
+      case 'low-stock':
+        return (
+          <>
             <Card>
               <CardContent className="pt-6">
                 <LowStockTab {...tabProps} />
               </CardContent>
             </Card>
-          </TabsContent>
-
-          <TabsContent value="stock-ledger">
+          </>
+        );
+      case 'stock-ledger':
+        return (
+          <>
             <Card>
               <CardContent className="pt-6">
                 <StockLedgerTab {...tabProps} />
               </CardContent>
             </Card>
-          </TabsContent>
-
-          <TabsContent value="gr-register">
+          </>
+        );
+      case 'gr-register':
+        return (
+          <>
             <Card>
               <CardContent className="pt-6">
                 <GrRegisterTab {...tabProps} />
               </CardContent>
             </Card>
-          </TabsContent>
-
-          <TabsContent value="gi-register">
+          </>
+        );
+      case 'gi-register':
+        return (
+          <>
             <Card>
               <CardContent className="pt-6">
                 <GiRegisterTab {...tabProps} />
               </CardContent>
             </Card>
-          </TabsContent>
-
-          <TabsContent value="shop-summary">
+          </>
+        );
+      case 'shop-summary':
+        return (
+          <>
             <Card>
               <CardContent className="pt-6">
                 <ShopSummaryTab {...tabProps} />
               </CardContent>
             </Card>
-          </TabsContent>
-
-          <TabsContent value="inventory-aging">
+          </>
+        );
+      case 'inventory-aging':
+        return (
+          <>
             <Card>
               <CardContent className="pt-6">
                 <InventoryAgingTab filters={filters} onChange={updateFilters} />
               </CardContent>
             </Card>
-          </TabsContent>
-
-          <TabsContent value="rfq-analytics">
+          </>
+        );
+      case 'rfq-analytics':
+        return (
+          <>
             <Card>
               <CardContent className="pt-6">
                 <RfqAnalyticsTab filters={filters} />
               </CardContent>
             </Card>
-          </TabsContent>
-
-          <TabsContent value="action-center">
+          </>
+        );
+      case 'action-center':
+        return (
+          <>
             <ActionCenterReport shopId={filters.shopId} onOpenReport={(tab) => handleTabChange(tab)} />
-          </TabsContent>
-
-          <TabsContent value="dead-stock">
+          </>
+        );
+      case 'dead-stock':
+        return (
+          <>
             <DeadStockReport shopId={filters.shopId} />
-          </TabsContent>
-
-          <TabsContent value="reorder-intelligence">
+          </>
+        );
+      case 'reorder-intelligence':
+        return (
+          <>
             {filters.shopId ? (
               <ReorderIntelligenceReport shopId={filters.shopId} />
             ) : (
@@ -1892,18 +1845,119 @@ export function ReportsPage() {
                 </CardContent>
               </Card>
             )}
-          </TabsContent>
-
-          <TabsContent value="product-profitability">
+          </>
+        );
+      case 'product-profitability':
+        return (
+          <>
             <div className="mb-4">
               <AcrossLink module="accounting" to="/accounting/reports/profit-and-loss">
                 Profit and loss from the books (Accounting) →
               </AcrossLink>
             </div>
             <ProductProfitabilityReport shopId={filters.shopId} />
-          </TabsContent>
-          </div>
-        </Tabs>
+          </>
+        );
+      default:
+        return null;
+    }
+  }
+
+  return (
+    <AppLayout active="Reports">
+      <div className="mx-auto max-w-6xl space-y-5">
+        {onHome ? (
+          <>
+            <div>
+              <h1 className="text-2xl font-semibold text-foreground">Reports</h1>
+              <p className="mt-1 text-sm text-muted-foreground">Pick a report to see your sales, stock and buying for any period and store.</p>
+            </div>
+            <ReportsHome onOpen={handleTabChange} />
+          </>
+        ) : (
+          <>
+            {/* One report at a time: back to the list, what it is, switch to another. */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={openReportsHome}
+                  className="mb-2 inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" /> All reports
+                </button>
+                <h1 className="text-2xl font-semibold text-foreground">{activeInfo.label}</h1>
+                <p className="mt-1 text-sm text-muted-foreground">{activeInfo.description}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <Select value={activeTab} onValueChange={handleTabChange}>
+                  <SelectTrigger className="h-9 w-[210px]" aria-label="Switch report">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {REPORT_GROUPS.map((group) => (
+                      <SelectGroup key={group.label}>
+                        <SelectLabel>{group.label}</SelectLabel>
+                        {group.tabs.map((tab) => (
+                          <SelectItem key={tab} value={tab}>{REPORT_CATALOG[tab].label}</SelectItem>
+                        ))}
+                      </SelectGroup>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button variant="outline" size="icon" className="h-9 w-9" onClick={handleRefresh} disabled={isRefreshing} aria-label="Refresh report" title="Refresh">
+                  <RefreshCw className={isRefreshing ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-4 py-3">
+              {activeInfo.dated ? (
+                <ReportsDateRangeBar
+                  preset={datePreset}
+                  dateFrom={filters.dateFrom}
+                  dateTo={filters.dateTo}
+                  onPresetChange={handlePresetChange}
+                  onCustomChange={handleCustomChange}
+                />
+              ) : activeTab === 'product-profitability' ? null : (
+                <p className="text-sm text-muted-foreground">
+                  {activeTab === 'action-center' ? 'Shows what needs attention today.' : 'Shows stock as it stands today.'}
+                </p>
+              )}
+              {isAdmin && (
+                shops.length === 0 ? <Skeleton className="h-9 w-[200px]" /> : (
+                  <Select value={filters.shopId ?? ALL} onValueChange={handleStoreChange}>
+                    <SelectTrigger className="h-9 w-[200px]" aria-label="Store filter for all reports">
+                      <SelectValue placeholder="All stores" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>All stores</SelectItem>
+                      {shops.map((shop) => (
+                        <SelectItem key={shop.id} value={shop.id}>
+                          {shop.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )
+              )}
+              <div className="sm:ml-auto">
+                <ReportsSavedFiltersBar
+                  filters={savedFilters}
+                  selectedId={selectedFilterId}
+                  onSelect={handleSelectSavedFilter}
+                  onSave={handleSaveFilter}
+                  onDelete={handleDeleteFilter}
+                  isSaving={createSavedFilter.isPending}
+                  isDeleting={deleteSavedFilter.isPending}
+                />
+              </div>
+            </div>
+
+            {renderReport(activeTab)}
+          </>
+        )}
       </div>
     </AppLayout>
   );

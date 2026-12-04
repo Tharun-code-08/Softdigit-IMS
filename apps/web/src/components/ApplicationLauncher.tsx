@@ -8,7 +8,8 @@ import { useActiveApp } from '@/lib/apps/use-active-app';
 
 /**
  * The app launcher (apps plan S3): one tile per app this user may open (Inventory,
- * Accounting, Compliance, Admin), the current one marked. A tile opens the app's
+ * Accounting, Compliance, Reports), the current one marked. Admin is not a tile: its
+ * pages open from Settings. A tile opens the app's
  * home: its first page the user can open.
  */
 export function ApplicationLauncher() {
@@ -20,7 +21,7 @@ export function ApplicationLauncher() {
     <button className="erp-launcher-trigger" type="button" aria-label="Open application launcher" onClick={() => setOpen(true)} aria-haspopup="dialog"><AppLauncher size={20} aria-hidden="true" /></button>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="erp-launcher-dialog sm:max-w-3xl">
       <div><DialogTitle>Your applications</DialogTitle><DialogDescription>Choose an app to work in.</DialogDescription></div>
-      <div className="erp-launcher-list" data-testid="app-launcher">{apps.map(app => {
+      <div className="erp-launcher-list" data-testid="app-launcher">{apps.filter(app => app.inLauncher !== false).map(app => {
         const Icon = menuIcons[app.icon];
         const isCurrent = app.id === current?.id;
         return <button key={app.id} type="button" className={cn(isCurrent && 'launcher-current')} aria-current={isCurrent ? 'true' : undefined}

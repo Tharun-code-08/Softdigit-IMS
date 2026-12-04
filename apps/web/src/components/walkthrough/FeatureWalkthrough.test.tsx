@@ -59,7 +59,7 @@ describe('FeatureWalkthrough', () => {
       if (i === WALKTHROUGH_STEPS.length - 1) expect(screen.getByRole('button', { name: 'Finish' })).toBeInTheDocument();
       next();
     }
-    expect(titles).toEqual(['Welcome to SoftdigitIMS', 'Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools', 'Help and Settings', 'Ask AI']);
+    expect(titles).toEqual(['Welcome to SoftdigitIMS', 'Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports and other apps', 'More tools', 'Help and Settings', 'Ask AI']);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(walkthroughSeen('u1')).toBe(true);
   });
@@ -104,7 +104,7 @@ describe('FeatureWalkthrough', () => {
   });
 
   it('leaves out the areas the user cannot open', () => {
-    expect(stepsFor(['selling', 'people', 'more']).map((s) => s.id)).toEqual(['welcome', 'selling', 'people', 'more', 'help-settings', 'ai']);
+    expect(stepsFor(['selling', 'people', 'more']).map((s) => s.id)).toEqual(['welcome', 'selling', 'people', 'reports', 'more', 'help-settings', 'ai']);
   });
 
   it('starts again from the first step when asked', () => {

@@ -132,13 +132,22 @@ describe('ReportsPage', () => {
     expect(lowStockArgs).toHaveBeenLastCalledWith(expect.objectContaining({ shopId: 'shop-1' }));
   });
 
-  it('groups the reports by job, with related pages linked in their group', () => {
+  it('opens on a list of reports by area, with related pages linked in their area', () => {
     renderAt('/reports');
-    const tablist = screen.getByRole('tablist');
-    for (const group of ['Overview', 'Stock', 'Buying', 'Selling']) expect(tablist).toHaveTextContent(group);
-    expect(screen.getByRole('tab', { name: 'GR Register' })).toBeInTheDocument();
+    for (const area of ['Overview', 'Sales', 'Stock', 'Buying']) expect(screen.getByRole('heading', { name: area })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /GR Register/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Customer aging/ })).toHaveAttribute('href', '/aging');
     expect(screen.getByRole('link', { name: /Enterprise reports/ })).toHaveAttribute('href', '/reports/enterprise');
+    // No report is loaded until one is picked.
+    expect(poArgs).not.toHaveBeenCalled();
+  });
+
+  it('opens a report from the list and goes back to it', () => {
+    renderAt('/reports');
+    fireEvent.click(screen.getByRole('button', { name: /Purchase orders/ }));
+    expect(screen.getByRole('heading', { name: 'Purchase orders', level: 1 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All reports' }));
+    expect(screen.getByRole('heading', { name: 'Stock' })).toBeInTheDocument();
   });
 
   it('links the GR Register to the Purchase register for tax on receipts, when Accounting is on', () => {
@@ -154,21 +163,22 @@ describe('ReportsPage', () => {
 
   it('finds a report by name or purpose from the search box', () => {
     renderAt('/reports');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Find a report' }), { target: { value: 'received' } });
-    expect(screen.getByRole('tab', { name: 'GR Register' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Low Stock' })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Find a report' }), { target: { value: 'zzz' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search reports' }), { target: { value: 'received' } });
+    expect(screen.getByRole('button', { name: /GR Register/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Low Stock/ })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search reports' }), { target: { value: 'zzz' } });
     expect(screen.getByText(/No report matches/)).toBeInTheDocument();
   });
 
-  it('titles the open report and shows the period only where it applies', () => {
+  it('titles the open report and offers the period only where it applies', () => {
     const { unmount } = renderAt('/reports?tab=purchase-orders');
-    expect(screen.getByRole('heading', { name: 'PO Reports' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Period' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Purchase orders', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Period' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Switch report' })).toBeInTheDocument();
     unmount();
     renderAt('/reports?tab=low-stock');
-    expect(screen.getByRole('heading', { name: 'Low Stock' })).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Low Stock', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Period' })).not.toBeInTheDocument();
     expect(screen.getByText(/stock as it stands today/)).toBeInTheDocument();
   });
 });

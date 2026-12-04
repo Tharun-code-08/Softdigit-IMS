@@ -17,7 +17,7 @@ import { useSidebarApp } from '@/lib/apps/sidebar-app';
 import { AppSidebarNav } from '@/components/navigation/AppSidebarNav';
 
 /** Entries left out of the mini sidebar. */
-const MINI_HIDDEN = new Set(['people', 'reports', 'more']);
+const MINI_HIDDEN = new Set(['people', 'more']);
 
 type SidebarProps = {
   /** Desktop: true shows the mini sidebar (icon with a short name under it), false the full one. */
@@ -26,8 +26,8 @@ type SidebarProps = {
 };
 
 /**
- * The fixed, simple sidebar: Home, Products, Stock, Buying, Selling, People, Reports
- * and More tools, then Help, Settings and the account menu. Entries the user may not
+ * The fixed, simple sidebar: Home, Products, Stock, Buying, Selling, People and More
+ * tools (Reports is its own app, opened from the launcher), then Help, Settings and the account menu. Entries the user may not
  * open are left out. Every other page is one click away under More tools or the
  * header launcher.
  *
@@ -47,12 +47,12 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
   const profileRef = useRef<HTMLDivElement>(null);
   const mini = collapsed && !isMobile;
   const hidden = isMobile && !mobileOpen;
-  // The mini sidebar keeps the everyday entries; People, Reports and More tools show when it is
+  // The mini sidebar keeps the everyday entries; People and More tools show when it is
   // opened, and while the tour runs, since it points at each of them.
   const tourOpen = useWalkthroughStore(s => s.open);
   const items = sidebarItems(user, meConfig).filter(item => !mini || tourOpen || !MINI_HIDDEN.has(item.id));
   const activeItem = activeSidebarItem(location.pathname, location.search);
-  // Accounting, Compliance and Admin pages show their own app's sidebar instead of the Inventory one.
+  // Accounting, Compliance, Reports and Admin pages show their own app's sidebar instead of the Inventory one.
   const sidebarApp = useSidebarApp();
   const otherApp = sidebarApp && sidebarApp.id !== 'inventory' ? sidebarApp : null;
   const initials = (user?.name ?? 'User').split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase();
