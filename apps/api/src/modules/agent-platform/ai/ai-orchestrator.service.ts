@@ -48,7 +48,7 @@ export function allowanceReachedReply(resetsAt: Date): string {
 }
 
 /** Who and what a turn's usage rows belong to. */
-type TurnScope = { companyId: string; userId: string; conversationId: string | null; turnId: string; model: string };
+type TurnScope = { companyId: string; userId: string; conversationId: string | null; turnId: string; model: string; promptVersion?: string };
 
 /** Bills each provider call of a turn as it happens, and keeps the turn inside the person's allowance. */
 type TurnMeter = { onUsage: (usage: AiCallUsage) => void; finish: (stats: TurnStats) => Promise<void> };
@@ -91,6 +91,12 @@ const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp ERP assistant for SoftDigit 
 - GR and stock transfers remain ERP drafts until a human posts them.
 
 *Clarification*: Ask ONE short question when a request is ambiguous. Never bombard with multiple questions.`;
+
+/**
+ * The version of the in-app prompts below. Bump it whenever they change: usage rows record it, so reply feedback can be
+ * compared before and after a prompt change.
+ */
+export const IN_APP_PROMPT_VERSION = '2026-12a';
 
 /** Prompt for the assistant panel inside the web app (read-only; no drafting). */
 const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an inventory, purchasing and sales app for retail businesses.
@@ -475,7 +481,7 @@ export class AiOrchestratorService {
     conversationId?: string,
     stream?: InAppStream,
   ): Promise<InAppReply> {
-    const meter = this.startMeter({ companyId, userId: user.id, conversationId: conversationId ?? null, turnId, model }, hold);
+    const meter = this.startMeter({ companyId, userId: user.id, conversationId: conversationId ?? null, turnId, model, promptVersion: IN_APP_PROMPT_VERSION }, hold);
     const guard = stream ? new StreamGuard(IN_APP_PROMPT_CANARY, IN_APP_PROMPT_MARKERS, stream.onText, stream.progressive && provider.supportsStreaming === true) : null;
     const voidText = () => {
       guard?.reset();
@@ -699,6 +705,7 @@ Today's date: ${businessToday()}.`,
             conversationId: scope.conversationId,
             turnId: scope.turnId,
             model: usage.model,
+            promptVersion: scope.promptVersion ?? null,
             provider: usage.provider,
             attempt: usage.attempt,
             round: usage.round,

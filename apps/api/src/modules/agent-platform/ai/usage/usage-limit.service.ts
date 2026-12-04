@@ -31,6 +31,8 @@ export type UsageEntry = {
   attempt?: number;
   round?: number;
   provider?: string | null;
+  /** The built-in prompt version the call ran with (in-app turns). */
+  promptVersion?: string | null;
   costMicros?: number;
   cacheReadTokens?: number;
   cacheWrite5mTokens?: number;
@@ -145,6 +147,7 @@ export class UsageLimitService implements OnModuleInit {
         provider: entry.provider ?? null,
         costMicros: BigInt(entry.costMicros ?? 0),
         pricingVersion: entry.costMicros === undefined ? null : PRICING_VERSION,
+        promptVersion: entry.promptVersion ?? null,
         cacheReadTokens: entry.cacheReadTokens ?? 0,
         cacheWrite5mTokens: entry.cacheWrite5mTokens ?? 0,
         cacheWrite1hTokens: entry.cacheWrite1hTokens ?? 0,

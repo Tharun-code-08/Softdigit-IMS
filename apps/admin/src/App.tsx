@@ -18,6 +18,7 @@ import { NoisyTenantsPage } from '@/pages/NoisyTenantsPage';
 import { EmailPreviewsPage } from '@/pages/EmailPreviewsPage';
 import { ApprovalChainPage, PolicyRulesPage } from '@/pages/WorkflowPolicyPage';
 import { FeatureFlagsPage } from '@/pages/FeatureFlagsPage';
+import { AssistantFeedbackPage } from '@/pages/AssistantFeedbackPage';
 
 export function App() {
   return (
@@ -29,6 +30,7 @@ export function App() {
           <Route path="/tenants" element={<TenantsPage />} />
           <Route path="/usage" element={<NoisyTenantsPage />} />
           <Route path="/emails" element={<EmailPreviewsPage />} />
+          <Route path="/assistant-feedback" element={<AssistantFeedbackPage />} />
           <Route path="/tenants/:companyId" element={<TenantLayout />}>
             <Route index element={<TenantDetailPage />} />
             <Route path="modules" element={<ModulesPage />} />

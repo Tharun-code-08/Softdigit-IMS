@@ -15,6 +15,7 @@ import type { AiHistoryTurn } from '../ai/provider/ai-provider.interface';
 import { IN_APP_HISTORY_LIMIT } from '../ai/ai-orchestrator.service';
 import { AssistantFilesService } from './assistant-files.service';
 import { InAppDraftsService } from './in-app-drafts.service';
+import { toFeedbackView, type FeedbackView } from './assistant-feedback.service';
 
 export const CHAT_TITLE_LENGTH = 60;
 export const CHAT_PAGE_SIZE = 30;
@@ -36,6 +37,8 @@ export type ChatMessageView = {
   outcome: 'pending' | 'complete' | 'blocked' | 'failed' | 'stopped';
   turnId: string | null;
   createdAt: string;
+  /** The person's thumbs up or down on an assistant reply. */
+  feedback?: FeedbackView | null;
 };
 
 /** A chat this user owns, as the checks found it. */
@@ -55,6 +58,7 @@ const MESSAGE_SELECT = {
   outcome: true,
   turnId: true,
   createdAt: true,
+  feedback: { select: { value: true, reason: true } },
 } satisfies Prisma.MessageSelect;
 type MessageRow = Prisma.MessageGetPayload<{ select: typeof MESSAGE_SELECT }>;
 
@@ -84,6 +88,7 @@ export function toMessageView(row: MessageRow): ChatMessageView {
     outcome: (row.outcome ?? AssistantOutcome.COMPLETE).toLowerCase() as ChatMessageView['outcome'],
     turnId: row.turnId,
     createdAt: row.createdAt.toISOString(),
+    ...(row.direction === MessageDirection.OUT ? { feedback: toFeedbackView(row.feedback) } : {}),
   };
 }
 

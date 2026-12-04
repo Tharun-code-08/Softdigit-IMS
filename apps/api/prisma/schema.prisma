@@ -523,6 +523,7 @@ model Company {
   aiSettings             AiSettings?
   aiPromptHistory        AiPromptHistory[]
   aiUsageLogs            AiUsageLog[]
+  assistantFeedback      AssistantFeedback[]
   agentTasks             AgentTask[]
   storeClosingSessions   StoreClosingSession[]
   supportSessions        SupportSession[]
@@ -1442,6 +1443,7 @@ model User {
   webhookEndpointsCreated  WebhookEndpoint[]
   aiUsageLogs              AiUsageLog[]
   aiUsageReservations      AiUsageReservation[]
+  assistantFeedback        AssistantFeedback[]
 
   @@index([deletedAt])
   @@map("users")
@@ -5319,7 +5321,8 @@ model Message {
   turnId         String?               @map("turn_id") @db.Uuid
   createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation Conversation       @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  feedback     AssistantFeedback?
 
   @@unique([waMessageId])
   @@unique([conversationId, clientKey])
@@ -5397,6 +5400,8 @@ model AiUsageLog {
   /// Cost in micro-USD, priced when the call was made (PRICING_VERSION). 0 on rows written before.
   costMicros         BigInt      @default(0) @map("cost_micros")
   pricingVersion     String?     @map("pricing_version") @db.VarChar(16)
+  /// Which version of the built-in assistant prompt the call ran with (in-app turns), for feedback by prompt.
+  promptVersion      String?     @map("prompt_version") @db.VarChar(16)
   cacheReadTokens    Int         @default(0) @map("cache_read_tokens")
   cacheWrite5mTokens Int         @default(0) @map("cache_write_5m_tokens")
   cacheWrite1hTokens Int         @default(0) @map("cache_write_1h_tokens")
@@ -10953,4 +10958,40 @@ model WebhookDelivery {
   @@index([status, nextAttemptAt])
   @@index([companyId, createdAt])
   @@map("webhook_deliveries")
+}
+
+enum AssistantFeedbackValue {
+  UP
+  DOWN
+}
+
+/// Why a reply was not helpful: a fixed list, no free text (nothing the person types is kept with feedback).
+enum AssistantFeedbackReason {
+  WRONG_NUMBERS
+  DIDNT_ANSWER
+  TOO_LONG
+  OTHER
+}
+
+/// A person's thumbs up or down on one assistant reply. Platform admins see totals only, never the reply.
+model AssistantFeedback {
+  id            String                   @id @default(uuid()) @db.Uuid
+  companyId     String                   @map("company_id") @db.Uuid
+  messageId     String                   @unique @map("message_id") @db.Uuid
+  userId        String                   @map("user_id") @db.Uuid
+  value         AssistantFeedbackValue
+  reason        AssistantFeedbackReason?
+  /// The model that wrote the reply and the prompt version it ran with, copied from the turn's usage, for totals.
+  model         String?                  @db.VarChar(64)
+  promptVersion String?                  @map("prompt_version") @db.VarChar(16)
+  createdAt     DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@index([createdAt])
+  @@map("assistant_feedback")
 }
