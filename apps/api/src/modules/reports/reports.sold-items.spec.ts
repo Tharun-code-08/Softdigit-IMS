@@ -5,7 +5,7 @@ const d = (value: number) => new Prisma.Decimal(value);
 const product = { productCode: 'PRD-001', description: 'Steel bolt' };
 
 describe('sold items for the Stock page download', () => {
-  const prisma = { invoiceHeader: { findMany: jest.fn() } };
+  const prisma = { tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) }, invoiceHeader: { findMany: jest.fn() } };
   const subscription = { assertFeature: jest.fn() };
   const service = new ReportsService(prisma as any, subscription as any, {} as any);
   const user = { companyId: 'tenant', role: RoleName.OWNER, shopId: null, tenantShopIds: [] } as any;
@@ -18,6 +18,27 @@ describe('sold items for the Stock page download', () => {
     expect(where.status).toEqual({ notIn: [InvoiceStatus.DRAFT, InvoiceStatus.VOID] });
     expect(where.invoiceDate).toEqual({ gte: new Date('2026-11-01T00:00:00.000Z'), lte: new Date('2026-11-30T23:59:59.999Z') });
     expect(subscription.assertFeature).toHaveBeenCalledWith('tenant', 'reports');
+  });
+
+  it("defaults to the 30 days up to the company's today, which in India is already tomorrow after 18:30 UTC", async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-03T20:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      prisma.invoiceHeader.findMany.mockResolvedValue([]);
+      await service.soldItems(user);
+      expect(prisma.tenantRegionalSettings.findUnique).toHaveBeenCalledWith({ where: { companyId: 'tenant' }, select: { timeZone: true } });
+      expect(prisma.invoiceHeader.findMany.mock.calls[0][0].where.invoiceDate).toEqual({
+        gte: new Date('2026-11-04T00:00:00.000Z'),
+        lte: new Date('2026-12-04T23:59:59.999Z'),
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reads no settings when both dates are given', async () => {
+    prisma.invoiceHeader.findMany.mockResolvedValue([]);
+    await service.soldItems(user, '2026-11-01', '2026-11-30');
+    expect(prisma.tenantRegionalSettings.findUnique).not.toHaveBeenCalled();
   });
 
   it('gives one row per line, from the invoice or, when it has none, its sales order', async () => {

@@ -3,6 +3,7 @@ import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from './business-dat
 
 /** The lookups need only these two delegates of a Prisma client or transaction. */
 type ShopZoneDb = Pick<Prisma.TransactionClient, 'shop'>;
+type CompanyZoneDb = Pick<Prisma.TransactionClient, 'tenantRegionalSettings'>;
 
 /**
  * Today in the calendar of the company that owns `shopId` (its `tenant_regional_settings.time_zone`, else
@@ -19,5 +20,18 @@ export async function shopToday(db: ShopZoneDb, shopId: string, now: Date = new 
     select: { company: { select: { regionalSettings: { select: { timeZone: true } } } } },
   });
   const timeZone = shop?.company?.regionalSettings?.timeZone;
+  return businessDate(now, isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE);
+}
+
+/**
+ * Today in the calendar of `companyId` (its `tenant_regional_settings.time_zone`, else India's), for a report or
+ * a closing run without dates of its own. The server's clock is UTC: between 18:30 and 24:00 UTC its date is
+ * still yesterday in India, and a default range ending "today" would leave out what was sold since midnight IST.
+ *
+ * Returns the UTC-midnight `Date` a `@db.Date` column takes. A missing company falls back to India's calendar.
+ */
+export async function companyToday(db: CompanyZoneDb, companyId: string | null | undefined, now: Date = new Date()): Promise<Date> {
+  const settings = companyId ? await db.tenantRegionalSettings.findUnique({ where: { companyId }, select: { timeZone: true } }) : null;
+  const timeZone = settings?.timeZone;
   return businessDate(now, isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE);
 }

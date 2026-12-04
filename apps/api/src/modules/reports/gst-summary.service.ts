@@ -5,6 +5,7 @@ import { isValidGstin } from '../../common/utils/gstin';
 import { roundMoney } from '../../common/utils/money';
 import { assertShopScope, isShopScopedRole, shopListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
+import { companyToday } from '../../common/utils/tenant-today';
 
 type Tax = { taxable: number; cgst: number; sgst: number; igst: number; cess: number };
 const zero = (): Tax => ({ taxable: 0, cgst: 0, sgst: 0, igst: 0, cess: 0 });
@@ -56,6 +57,13 @@ export function splitLineTax(line: {
 @Injectable()
 export class GstSummaryService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** The 30 days up to the company's today (its time zone, not the server's UTC date), as YYYY-MM-DD. */
+  async defaultRange(user: RequestUser): Promise<{ from: string; to: string }> {
+    const today = await companyToday(this.prisma, user.companyId);
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    return { from: iso(new Date(today.getTime() - 29 * 86_400_000)), to: iso(today) };
+  }
 
   async summary(user: RequestUser, from: string, to: string, shopId?: string) {
     // Calendar dates only: `new Date('2026-02-30')` silently rolls into March.

@@ -3,7 +3,7 @@ import { RoleName } from '@prisma/client';
 import { ReportsService } from './reports.service';
 
 describe('invoice-based product sales boundaries', () => {
-  const prisma = { $queryRaw: jest.fn().mockResolvedValue([]) };
+  const prisma = { tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) }, $queryRaw: jest.fn().mockResolvedValue([]) };
   const subscription = { assertFeature: jest.fn() };
   const service = new ReportsService(prisma as any, subscription as any, {} as any);
   const user = { companyId: 'tenant', role: RoleName.SHOP_USER, shopId: 'store', tenantShopIds: ['store', 'other'] } as any;

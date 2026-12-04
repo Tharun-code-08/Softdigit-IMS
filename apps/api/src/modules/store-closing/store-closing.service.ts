@@ -3,6 +3,7 @@ import { PosShiftStatus, Prisma, StoreClosingStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
+import { shopToday } from '../../common/utils/tenant-today';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -10,7 +11,7 @@ import { DocumentVoucherService } from '../accounting/posting/document-voucher.s
 import type { CreateClosingDto, RejectClosingDto, SubmitClosingDto } from './dto/store-closing.dto';
 import { shopTakings } from './day-takings';
 
-function day(value?: string) { const date = value ? new Date(value) : new Date(); date.setUTCHours(0, 0, 0, 0); return date; }
+function day(value: string) { const date = new Date(value); date.setUTCHours(0, 0, 0, 0); return date; }
 function nextDay(date: Date) { const end = new Date(date); end.setUTCDate(end.getUTCDate() + 1); return end; }
 
 @Injectable()
@@ -26,7 +27,9 @@ export class StoreClosingService {
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId || !user.companyId) throw new BadRequestException('A company-linked shop is required');
     await verifyShopInTenant(this.prisma, user, shopId);
-    const closingDate = day(dto.closingDate);
+    // No date given: the shop's today in its company's time zone. Sales are dated that way, and the UTC date is
+    // still yesterday in India from 18:30 to 24:00 UTC, which would close the wrong day.
+    const closingDate = dto.closingDate ? day(dto.closingDate) : await shopToday(this.prisma, shopId);
     const existing = await this.prisma.storeClosingSession.findUnique({ where: { shopId_closingDate: { shopId, closingDate } } });
     if (existing) return existing;
     const previous = await this.prisma.storeClosingSession.findFirst({ where: { shopId, status: StoreClosingStatus.COMPLETED, closingDate: { lt: closingDate }, actualCash: { not: null } }, orderBy: { closingDate: 'desc' }, select: { actualCash: true } });

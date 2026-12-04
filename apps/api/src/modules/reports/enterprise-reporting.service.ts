@@ -93,11 +93,11 @@ export class EnterpriseReportingService {
       case 'daily-sales':
         return { type, data: { rows: await this.reports.dailySales(user, { ...common, page: filters.page, limit: filters.limit }) } };
       case 'gst-summary': {
-        const today = new Date().toISOString().slice(0, 10);
-        const thirtyDaysAgo = new Date(Date.now() - 29 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        // Missing dates default to the 30 days up to the company's today, not the server's UTC date.
+        const fallback = filters.date_from && filters.date_to ? null : await this.gstSummary.defaultRange(user);
         return {
           type,
-          data: await this.gstSummary.summary(user, filters.date_from ?? thirtyDaysAgo, filters.date_to ?? today, filters.shop_id),
+          data: await this.gstSummary.summary(user, filters.date_from ?? fallback!.from, filters.date_to ?? fallback!.to, filters.shop_id),
         };
       }
       case 'overview':

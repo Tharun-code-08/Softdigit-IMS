@@ -171,6 +171,8 @@ export class DeliveryNotesService {
     if (!unique.length || unique.length > 50) throw new BadRequestException('Pick from 1 to 50 delivery notes');
     const notes = await this.prisma.deliveryNote.findMany({
       where: { id: { in: unique } },
+      // By number, so each line lists its notes in a fixed order whatever order the rows are stored in.
+      orderBy: { dnNumber: 'asc' },
       select: { id: true, dnNumber: true, shopId: true, status: true, customer: { select: { customerName: true } }, shop: { select: { id: true, shopName: true } }, items: { select: { productId: true, quantity: true, uom: true, product: { select: { productCode: true, description: true } } } } },
     });
     if (notes.length !== unique.length) throw new NotFoundException('Delivery note not found');

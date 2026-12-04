@@ -20,4 +20,24 @@ describe('StoreClosingService', () => {
     const service = new StoreClosingService({} as any, {} as any, { post: jest.fn().mockResolvedValue(null) } as never);
     await expect(service.approve(user, 'close1')).rejects.toThrow('Only an owner or admin');
   });
+
+  it("opens the shop's today in its company's time zone when no date is given", async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-03T20:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      const prisma: any = {
+        shop: {
+          findFirst: jest.fn().mockResolvedValue({ id: 'shop1' }),
+          findUnique: jest.fn().mockResolvedValue({ company: { regionalSettings: { timeZone: 'Asia/Kolkata' } } }),
+        },
+        storeClosingSession: { findUnique: jest.fn().mockResolvedValue({ id: 'existing' }) },
+      };
+      const service = new StoreClosingService(prisma, {} as any, { post: jest.fn() } as never);
+      await expect(service.create(user, {} as any)).resolves.toEqual({ id: 'existing' });
+      expect(prisma.storeClosingSession.findUnique).toHaveBeenCalledWith({
+        where: { shopId_closingDate: { shopId: 'shop1', closingDate: new Date('2026-12-04T00:00:00Z') } },
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
