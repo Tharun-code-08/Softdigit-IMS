@@ -56,6 +56,14 @@ const paths: Record<string, string> = {
   pushpin: 'M9 3h6 M10 3v5l-3 3v2h10v-2l-3-3V3 M12 13v8',
   pushpinOff: 'M9 3h6 M10 3v5l-3 3v2h10v-2l-3-3V3 M12 13v8 M4 4l16 16',
   tag: 'M3 3h8l10 10-8 8L3 11z M7.5 6.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2',
+  paperclip: 'M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6',
+  maximize: 'M15 3h6v6 M21 3l-7 7 M9 21H3v-6 M3 21l7-7',
+  minimize: 'M4 14h6v6 M10 14l-7 7 M20 10h-6V4 M14 10l7-7',
+  stop: 'M7 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z',
+  panelLeft: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M9 4v16',
+  squarePen: 'M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6 M18.4 2.6a2 2 0 0 1 2.9 2.9L12.5 14.3 9 15l.7-3.5z',
+  history: 'M3 12a9 9 0 1 0 2.6-6.4 M3 4v4.5h4.5 M12 7.5V12l3 2',
+  arrowUp: 'M12 19V5 M6 11l6-6 6 6',
   network: 'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M5 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M19 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M12 9v3 M12 12l-5 3 M12 12l5 3',
 };
 function makeIcon(name: string, glyph = 'file', rotation = 0) {
@@ -89,6 +97,7 @@ export const Menu=makeIcon('Menu','menu'), RefreshCw=makeIcon('Refresh','refresh
 export const Edit=makeIcon('Edit','edit'), Pencil=makeIcon('Pencil','edit'), Paintbrush=makeIcon('Appearance','edit'), Lock=makeIcon('Lock','lock'), LockKeyhole=makeIcon('Lock','lock'), KeyRound=makeIcon('Key','lock'), Shield=makeIcon('Shield','lock'), Eye=makeIcon('Show','eye'), EyeOff=makeIcon('Hide','eyeOff');
 export const FileText=makeIcon('Document'), FileCheck=makeIcon('Approved document'), FileCheck2=makeIcon('Verified document'), FileDown=makeIcon('Export'), FileSpreadsheet=makeIcon('Spreadsheet'), FileSignature=makeIcon('Contract'), FileSearch=makeIcon('Find document'), ScrollText=makeIcon('Quote'), ClipboardList=makeIcon('Orders'), ClipboardCheck=makeIcon('Approved order'), Receipt=makeIcon('Receipt'), ReceiptText=makeIcon('Invoice'), Copy=makeIcon('Copy','copy'), Save=makeIcon('Save'), Printer=makeIcon('Print','printer');
 export const ShoppingCart=makeIcon('Sales','cart'), Truck=makeIcon('Delivery','cart'), Route=makeIcon('Route','arrow'), GitBranch=makeIcon('Workflow','arrow'), Link2=makeIcon('Link','arrow'), CornerDownLeft=makeIcon('Return','arrow',180);
-export const Barcode=makeIcon('Barcode','grid'), ScanBarcode=makeIcon('Scan barcode','grid'), ScanLine=makeIcon('Scan','grid'), ImageIcon=makeIcon('Image','grid'), ImagePlus=makeIcon('Add image','grid'), Maximize2=makeIcon('Fullscreen','grid'), Minimize2=makeIcon('Exit fullscreen','grid'), DatabaseBackup=makeIcon('Database','building');
+export const Barcode=makeIcon('Barcode','grid'), ScanBarcode=makeIcon('Scan barcode','grid'), ScanLine=makeIcon('Scan','grid'), ImageIcon=makeIcon('Image','grid'), ImagePlus=makeIcon('Add image','grid'), Maximize2=makeIcon('Fullscreen','maximize'), Minimize2=makeIcon('Exit fullscreen','minimize'), DatabaseBackup=makeIcon('Database','building');
 export const Star=makeIcon('Star','star'), Award=makeIcon('Award','star'), Trophy=makeIcon('Achievement','check'), Crown=makeIcon('Plan','check'), Sparkles=makeIcon('Assistant','sparkle'), Zap=makeIcon('Action','chart'), Bot=makeIcon('Assistant','grid'), Brain=makeIcon('Intelligence','chart');
-export const Circle=makeIcon('Circle','circle'), Cookie=makeIcon('Cookies','settings'), Command=makeIcon('Command','grid'), Keyboard=makeIcon('Keyboard','grid'), Moon=makeIcon('Dark mode','moon'), Sun=makeIcon('Light mode','sun'), Smartphone=makeIcon('Mobile','smartphone'), Phone=makeIcon('Phone','phone'), MapPin=makeIcon('Location','pin'), MoreHorizontal=makeIcon('More','more'), Paperclip=makeIcon('Attachment','file'), Pin=makeIcon('Pin','pushpin'), PinOff=makeIcon('Unpin','pushpinOff'), Play=makeIcon('Play','play'), PlayCircle=makeIcon('Run','play'), ToggleLeft=makeIcon('Toggle','settings');
+export const Circle=makeIcon('Circle','circle'), Cookie=makeIcon('Cookies','settings'), Command=makeIcon('Command','grid'), Keyboard=makeIcon('Keyboard','grid'), Moon=makeIcon('Dark mode','moon'), Sun=makeIcon('Light mode','sun'), Smartphone=makeIcon('Mobile','smartphone'), Phone=makeIcon('Phone','phone'), MapPin=makeIcon('Location','pin'), MoreHorizontal=makeIcon('More','more'), Paperclip=makeIcon('Attachment','paperclip'), Pin=makeIcon('Pin','pushpin'), PinOff=makeIcon('Unpin','pushpinOff'), Play=makeIcon('Play','play'), PlayCircle=makeIcon('Run','play'), ToggleLeft=makeIcon('Toggle','settings');
+export const StopSquare=makeIcon('Stop','stop'), PanelLeft=makeIcon('Sidebar','panelLeft'), SquarePen=makeIcon('New','squarePen'), History=makeIcon('History','history'), ArrowUp=makeIcon('Up','arrowUp');

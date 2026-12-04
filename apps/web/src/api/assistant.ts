@@ -42,13 +42,18 @@ export const ASSISTANT_HISTORY_LIMIT = 12;
 export const assistantApi = {
   status: async (): Promise<{ available: boolean; readsDocuments?: boolean }> =>
     apiData<{ available: boolean; readsDocuments?: boolean }>(await api.get('/assistant/status')),
-  ask: async (message: string, history: AssistantTurn[]): Promise<AssistantReply> =>
+  /** A signal lets the user stop waiting (Stop); the server may still finish the answer. */
+  ask: async (message: string, history: AssistantTurn[], signal?: AbortSignal): Promise<AssistantReply> =>
     apiData<AssistantReply>(
-      await api.post('/assistant/chat', {
-        message,
-        // Only the fields the API takes.
-        history: history.slice(-ASSISTANT_HISTORY_LIMIT).map(({ role, text, sig }) => ({ role, text, ...(sig ? { sig } : {}) })),
-      }),
+      await api.post(
+        '/assistant/chat',
+        {
+          message,
+          // Only the fields the API takes.
+          history: history.slice(-ASSISTANT_HISTORY_LIMIT).map(({ role, text, sig }) => ({ role, text, ...(sig ? { sig } : {}) })),
+        },
+        signal ? { signal } : undefined,
+      ),
     ),
   draft: async (): Promise<AssistantDraft | null> => apiData<{ draft: AssistantDraft | null }>(await api.get('/assistant/draft')).draft,
   approve: async (id: string): Promise<AssistantDecision> => apiData<AssistantDecision>(await api.post(`/assistant/drafts/${id}/approve`)),
