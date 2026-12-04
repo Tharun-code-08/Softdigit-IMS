@@ -2717,6 +2717,171 @@ This concerns the security of your SoftdigitIMS account. If this wasn't you, res
 }
 `;
 
+exports[`every email, with sample data security-email-change-code matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Confirm it’s you</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Use this code to move your account to priya.sharma@ramrajtraders.in.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Confirm it’s you</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">You asked to change the email address you sign in with to priya.sharma@ramrajtraders.in. Enter this code in SoftdigitIMS to continue.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td align="center" style="padding:18px 12px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel">
+    <span style="font-family:Consolas,'Courier New',monospace;font-size:30px;font-weight:700;letter-spacing:8px;color:#0F172A;" class="em-title">730561</span>
+  </td></tr>
+</table>
+<p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;" class="em-muted">It expires in 15 minutes and works once. Never share this code with anyone. SoftdigitIMS staff will never ask for it.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t ask for this, don&#39;t share the code and reset your password: someone may be signed in to your account.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your code to change your sign-in email – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+You asked to change the email address you sign in with to priya.sharma@ramrajtraders.in. Enter this code in SoftdigitIMS to continue.
+
+Your code: 730561
+It expires in 15 minutes and works once.
+Never share this code with anyone. SoftdigitIMS staff will never ask for it.
+
+If you didn't ask for this, don't share the code and reset your password: someone may be signed in to your account.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-email-change-link matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Confirm your new email address</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">One click to finish moving your SoftdigitIMS account to this address.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Confirm your new email address</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Confirm this address to finish moving your SoftdigitIMS account here from priya@example.com. After that you sign in with this address, and emails about your account come here.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">The link works once, for 1 hour.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">If you didn&#39;t ask for this, ignore this email: nothing changes unless the link is used.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/confirm-email-change?token=sample-token" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Confirm new email</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/confirm-email-change?token=sample-token" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/confirm-email-change?token=sample-token</a></p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Confirm your new sign-in email – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Confirm this address to finish moving your SoftdigitIMS account here from priya@example.com. After that you sign in with this address, and emails about your account come here.
+
+The link works once, for 1 hour.
+
+If you didn't ask for this, ignore this email: nothing changes unless the link is used.
+
+Confirm new email: https://app.softdigitconsulting.com/confirm-email-change?token=sample-token
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
 exports[`every email, with sample data security-new-phone-code matches its snapshot 1`] = `
 {
   "html": "<!DOCTYPE html>

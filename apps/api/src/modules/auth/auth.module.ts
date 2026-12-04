@@ -24,11 +24,13 @@ import { DeviceTrustService } from './device-trust.service';
 import { MobileSignupService } from './mobile-signup.service';
 import { SecurityAlertsService } from './security-alerts.service';
 import { AccountEmailsService } from './account-emails.service';
+import { EmailChangeController } from './email-change.controller';
+import { EmailChangeService } from './email-change.service';
 
 @Module({
   imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule],
-  controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService, SecurityAlertsService, AccountEmailsService],
+  controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController, EmailChangeController],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService],
   exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService, AccountEmailsService],
 })
 export class AuthModule {}

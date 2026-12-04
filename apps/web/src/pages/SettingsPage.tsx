@@ -116,6 +116,7 @@ import { passwordProblem } from '@/lib/password-policy';
 import { AccountingSettingsCard } from '@/components/settings/AccountingSettingsCard';
 import { apiData } from '@/lib/api-data';
 import { UserShopAccessCard } from '@/components/settings/UserShopAccessCard';
+import { ChangeEmailDialog } from '@/components/settings/ChangeEmailDialog';
 
 const profileSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -200,6 +201,7 @@ function ProfileTab() {
     defaultValues: { currentPassword: '', newPassword: '', confirmPassword: '' },
   });
 
+  const [changeEmailOpen, setChangeEmailOpen] = useState(false);
   const [showCurrentPw, setShowCurrentPw] = useState(false);
   const [showNewPw, setShowNewPw] = useState(false);
 
@@ -379,7 +381,12 @@ function ProfileTab() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="profile-email">Email</Label>
-              <Input id="profile-email" value={user?.email ?? ''} readOnly className={READ_ONLY_FIELD} />
+              <div className="flex gap-2">
+                <Input id="profile-email" value={user?.email ?? ''} readOnly className={READ_ONLY_FIELD} />
+                <Button type="button" variant="outline" onClick={() => setChangeEmailOpen(true)}>
+                  Change
+                </Button>
+              </div>
             </div>
             <div className="space-y-2">
               <Label htmlFor="profile-role">Role</Label>
@@ -407,6 +414,8 @@ function ProfileTab() {
               {saveProfile.isPending ? 'Saving...' : 'Save Changes'}
             </Button>
           </form>
+          {/* Outside the profile form: React events bubble through the dialog's portal. */}
+          <ChangeEmailDialog open={changeEmailOpen} onOpenChange={setChangeEmailOpen} currentEmail={user?.email ?? ''} />
         </CardContent>
       </Card>
 
