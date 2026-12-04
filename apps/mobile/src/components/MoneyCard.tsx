@@ -23,7 +23,7 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
   const canPay = useCanRecordPayment(side);
   const f = query.data;
 
-  const statementButton = access.statements ? (
+  const statementButton = access.statementsFor(partyType) ? (
     <Button
       label="Statement"
       icon="document-text-outline"

@@ -38,8 +38,13 @@ export function useAccountingAccess() {
   const config = useMobileConfig();
   const user = useAuthStore((s) => s.user);
   const usable = (key: string) => config.data?.modules[key]?.usable !== false;
+  const reportsOn = usable('reports') && hasPermission(user, 'report:view');
   return {
-    statements: usable('reports') && hasPermission(user, 'report:view'),
+    /** Any statement at all; use `statementsFor` for one party type. */
+    statements: reportsOn && (hasPermission(user, 'customer_payment:read') || (hasPermission(user, 'supplier_bill:read') && hasPermission(user, 'supplier_payment:read'))),
+    /** A statement lists the party's payments (ASVS V8.2.1), so each side needs its payment permissions. */
+    statementsFor: (type: PartyType) =>
+      reportsOn && (type === 'CUSTOMER' ? hasPermission(user, 'customer_payment:read') : hasPermission(user, 'supplier_bill:read') && hasPermission(user, 'supplier_payment:read')),
     statementPdf: usable('accounting') && hasPermission(user, 'accounting:read'),
     reports: usable('accounting') && hasPermission(user, 'accounting:report'),
     accountingRead: usable('accounting') && hasPermission(user, 'accounting:read'),

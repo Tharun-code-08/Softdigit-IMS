@@ -70,14 +70,16 @@ export class FinanceOverviewService {
     if (!companyId) throw new ForbiddenException('Company context is required');
     const on = (key: 'invoices' | 'supplier-bills' | 'payments' | 'supplier-payments' | 'accounting') => this.modules.isEnabled(companyId, user.shopId, key);
     // Payables are supplier bills and payments, which need their own read permissions (ASVS V8.2.1); shop:read alone
-    // (EMPLOYEE, SALES, VIEWER) sees receivables only. Checked before the module so nothing is queried for them.
+    // (EMPLOYEE, SALES, VIEWER) sees open receivables only. Checked before the module so nothing is queried for them.
     const held = user.permissions ?? [];
     const readsBills = holdsPermission(held, 'supplier_bill:read');
     const readsSupplierPayments = holdsPermission(held, 'supplier_payment:read');
+    // Money received this month sums customer payments: customer_payment:read (invoices themselves stay shop:read).
+    const readsCustomerPayments = holdsPermission(held, 'customer_payment:read');
     const [invoicesOn, billsOn, paymentsOn, supplierPaymentsOn, accountingOn] = await Promise.all([
       on('invoices'),
       readsBills ? on('supplier-bills') : false,
-      on('payments'),
+      readsCustomerPayments ? on('payments') : false,
       readsSupplierPayments ? on('supplier-payments') : false,
       on('accounting'),
     ]);
@@ -90,12 +92,13 @@ export class FinanceOverviewService {
     // Shops where a role-in-shop takes supplier_bill:read / supplier_payment:read away drop out of payables.
     const billShopIds = shopIds && shopIdsHolding(user, shopIds, 'supplier_bill:read');
     const supplierPaymentWhere = shopIds ? { shopId: { in: shopIdsHolding(user, shopIds, 'supplier_payment:read') } } : shopWhere;
+    const customerPaymentWhere = shopIds ? { shopId: { in: shopIdsHolding(user, shopIds, 'customer_payment:read') } } : shopWhere;
 
     const [receivables, payables, books] = await Promise.all([
       invoicesOn
         ? Promise.all([
             openReceivables(this.prisma, companyId, { shopIds }),
-            paymentsOn ? this.prisma.paymentReceipt.aggregate({ where: { ...shopWhere, receiptDate: { gte: monthStart, lte: today } }, _sum: { amount: true } }) : null,
+            paymentsOn ? this.prisma.paymentReceipt.aggregate({ where: { ...customerPaymentWhere, receiptDate: { gte: monthStart, lte: today } }, _sum: { amount: true } }) : null,
           ]).then(async ([docs, paid]) => ({ ...summarizeOpen(docs, today), settledThisMonth: paid ? (paid._sum.amount ?? ZERO).toFixed(2) : null, mostOverdue: await this.overdueList(docs, today, 'customer') }))
         : null,
       billsOn

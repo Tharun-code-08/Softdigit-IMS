@@ -54,6 +54,16 @@ describe('Invoice page', () => {
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Details', 'Payments', 'Emails']);
   });
 
+  it('has no Payments tab when the API leaves the payments out (no customer_payment:read)', async () => {
+    modules = ['invoices'];
+    const { payments: _payments, ...withoutPayments } = invoice;
+    show(withoutPayments);
+    expect(await screen.findByRole('heading', { name: 'INV-00015' })).toBeInTheDocument();
+    // The invoice and what is still owed show; only the payment records are left out.
+    expect(screen.getByTestId('invoice-open')).toHaveTextContent('600.00');
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Details', 'Emails']);
+  });
+
   it('lists receipts, and with Accounting shows the ledger postings', async () => {
     modules = ['invoices', 'accounting'];
     const user = show();

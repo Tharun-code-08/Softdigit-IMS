@@ -13,6 +13,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
 import {
   assertShopScope,
+  holdsInShop,
   assertSupplierInTenant,
   requireCompanyId,
   shopListWhere,
@@ -222,6 +223,11 @@ export class SupplierBillsService {
     });
     if (!bill) throw new NotFoundException('Supplier bill not found');
     assertShopScope(user, bill.shopId);
+    // ASVS V8.2.1: the payments on a bill need supplier_payment:read (a company can give a role bills without payments).
+    if (!holdsInShop(user, bill.shopId, 'supplier_payment:read')) {
+      const { payments: _payments, ...withoutPayments } = bill;
+      return withoutPayments;
+    }
     return bill;
   }
 

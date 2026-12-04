@@ -205,7 +205,7 @@ function ExportCard({ inv }: { inv: InvoiceDetail }) {
   );
 }
 
-function Payments({ inv }: { inv: InvoiceDetail }) {
+function Payments({ inv }: { inv: InvoiceDetail & { payments: NonNullable<InvoiceDetail['payments']> } }) {
   return (
     <Card>
       <CardContent className="overflow-x-auto p-0">
@@ -256,7 +256,8 @@ export function InvoiceDetailPage() {
           actions={<DocumentDetailActions kind="invoice" id={inv.id} showHistory={false} canSend={inv.status !== 'VOID'} />}
           back={{ to: '/invoices', label: 'Customer bills' }}
           details={<Details inv={inv} />}
-          payments={<Payments inv={inv} />}
+          // No Payments tab when the API leaves the payments out (no customer_payment:read).
+          payments={inv.payments ? <Payments inv={{ ...inv, payments: inv.payments }} /> : undefined}
           emails={{ kind: 'invoice', id: inv.id }}
           ledger={{ sourceType: 'INVOICE', sourceId: inv.id }}
         />

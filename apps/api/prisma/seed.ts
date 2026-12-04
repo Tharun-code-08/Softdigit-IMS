@@ -85,6 +85,8 @@ const ALL_PERMISSIONS = [
   // Kept apart from shop:read so EMPLOYEE, SALES and VIEWER do not see it.
   'supplier_bill:read',
   'supplier_payment:read',
+  // Reading customer payments (receipts), apart from shop:read for the same reason. Invoices stay on shop:read.
+  'customer_payment:read',
 ];
 
 const OWNER_PERMISSIONS = [...ALL_PERMISSIONS];
@@ -128,6 +130,7 @@ const WAREHOUSE_STAFF_PERMISSIONS = [
   EWAY_BILL_WRITE,
   'supplier_bill:read',
   'supplier_payment:read',
+  'customer_payment:read',
 ];
 
 const VIEWER_PERMISSIONS = [
@@ -167,6 +170,7 @@ const PURCHASE_MANAGER_PERMISSIONS = [
   'report:export',
   'supplier_bill:read',
   'supplier_payment:read',
+  'customer_payment:read',
 ];
 
 const SALES_PERMISSIONS = [
@@ -181,7 +185,7 @@ const SALES_PERMISSIONS = [
   EWAY_BILL_WRITE,
 ];
 
-/** EMPLOYEE, SALES and VIEWER hold shop:read but not supplier_bill:read or supplier_payment:read (ASVS V8.2.1). */
+/** EMPLOYEE, SALES and VIEWER hold shop:read but not supplier_bill:read, supplier_payment:read or customer_payment:read (ASVS V8.2.1). */
 const EMPLOYEE_PERMISSIONS = ['shop:read', 'company:read', 'product:read'];
 
 /** Company-wide finance role: the books plus read access to the documents they come from. */
@@ -206,6 +210,7 @@ const ACCOUNTANT_PERMISSIONS = [
   'audit_log:read',
   'supplier_bill:read',
   'supplier_payment:read',
+  'customer_payment:read',
 ];
 
 const ROLE_DEFINITIONS: Array<{ name: RoleName; permissions: string[] }> = [

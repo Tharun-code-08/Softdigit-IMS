@@ -128,7 +128,7 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
   );
 }
 
-function Payments({ bill }: { bill: SupplierBillDetail }) {
+function Payments({ bill }: { bill: SupplierBillDetail & { payments: NonNullable<SupplierBillDetail['payments']> } }) {
   return (
     <Card>
       <CardContent className="relative overflow-x-auto p-0">
@@ -178,7 +178,8 @@ export function SupplierBillDetailPage() {
           actions={<DocumentDetailActions kind="supplier-bill" id={bill.id} showHistory={false} canSend={bill.status !== 'VOID'} />}
           back={{ to: '/supplier-bills', label: 'Supplier bills' }}
           details={<Details bill={bill} />}
-          payments={<Payments bill={bill} />}
+          // No Payments tab when the API leaves the payments out (no supplier_payment:read).
+          payments={bill.payments ? <Payments bill={{ ...bill, payments: bill.payments }} /> : undefined}
           emails={{ kind: 'supplier-bill', id: bill.id }}
           ledger={{ sourceType: 'SUPPLIER_BILL', sourceId: bill.id }}
         />

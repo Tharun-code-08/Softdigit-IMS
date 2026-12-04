@@ -127,8 +127,9 @@ export default function InvoiceDetailScreen() {
               </>
             ) : null}
 
-            <Subtitle>Payments</Subtitle>
-            {invoice.payments && invoice.payments.length > 0 ? (
+            {/* No payments section when the API leaves them out (no customer_payment:read). */}
+            {invoice.payments ? <Subtitle>Payments</Subtitle> : null}
+            {!invoice.payments ? null : invoice.payments.length > 0 ? (
               invoice.payments.map((payment) => (
                 <Card key={payment.id}>
                   <DetailField label={formatDate(payment.paymentDate)} value={money(payment.amount)} />

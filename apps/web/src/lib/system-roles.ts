@@ -196,6 +196,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
       { label: 'Edit anything', level: 'none' },
       { label: 'Export data', level: 'partial' },
       { label: 'Supplier bills & payments', level: 'none' },
+      { label: 'Customer payments', level: 'none' },
     ],
   },
   {
@@ -402,6 +403,23 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
     },
   },
   {
+    // ASVS V8.2.1: customer_payment:read, apart from shop:read (invoices stay on shop:read).
+    id: 'customer_payments',
+    label: 'See customer payments',
+    levels: {
+      OWNER: 'full',
+      ADMIN: 'full',
+      INVENTORY_MANAGER: 'full',
+      PURCHASE_MANAGER: 'full',
+      SALES: 'none',
+      EMPLOYEE: 'none',
+      ACCOUNTANT: 'full',
+      WAREHOUSE_STAFF: 'full',
+      VIEWER: 'none',
+      VENDOR: 'none',
+    },
+  },
+  {
     id: 'billing',
     label: 'Billing & subscription',
     levels: {
@@ -492,6 +510,7 @@ export const PERMISSION_OPTIONS = [
   'pricing:override',
   'supplier_bill:read',
   'supplier_payment:read',
+  'customer_payment:read',
 ];
 
 /**
@@ -514,6 +533,7 @@ export const PERMISSION_TITLES: Record<string, string> = {
   'pricing:override': 'Change a price the price lists and pricing rules suggested on a quotation, order or invoice',
   'supplier_bill:read': 'See supplier bills: what the business owes each supplier (also payables, supplier statements and supplier outstanding)',
   'supplier_payment:read': 'See payments made to suppliers',
+  'customer_payment:read': 'See payments received from customers (also on invoices, customer statements and the finance overview); invoices themselves need shop:read',
 };
 
 export function accessLevelLabel(level: AccessLevel): string {

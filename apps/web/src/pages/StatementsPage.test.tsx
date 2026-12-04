@@ -43,7 +43,7 @@ const renderAt = (url: string) =>
     </QueryClientProvider>,
   );
 
-const accountant: AuthUser = { id: 'u1', email: 'a@example.com', name: 'A', role: 'ACCOUNTANT', shopId: null, companyId: 'c1', permissions: ['report:view', 'supplier_bill:read', 'supplier_payment:read'] };
+const accountant: AuthUser = { id: 'u1', email: 'a@example.com', name: 'A', role: 'ACCOUNTANT', shopId: null, companyId: 'c1', permissions: ['report:view', 'customer_payment:read', 'supplier_bill:read', 'supplier_payment:read'] };
 
 describe('StatementsPage', () => {
   beforeEach(() => {
@@ -94,11 +94,19 @@ describe('StatementsPage', () => {
   });
 
   it('offers no supplier statements without supplier bill and payment permissions (ASVS V8.2.1)', async () => {
-    useAuthStore.setState({ user: { ...accountant, role: 'SALES', permissions: ['shop:read', 'report:view'] } });
+    useAuthStore.setState({ user: { ...accountant, permissions: ['report:view', 'customer_payment:read'] } });
     renderAt('/statements?supplier=s-1');
     // A supplier link falls back to a customer statement, and Supplier is not offered.
     expect(screen.getByText('Choose a customer to see their statement.')).toBeInTheDocument();
     expect(within(screen.getByLabelText('Statement of a')).queryByRole('option', { name: 'Supplier' })).not.toBeInTheDocument();
     expect(get).not.toHaveBeenCalledWith('/statements/suppliers/s-1', expect.anything());
+  });
+
+  it('offers no statements at all to shop:read and report:view alone (SALES, VIEWER)', () => {
+    useAuthStore.setState({ user: { ...accountant, role: 'SALES', permissions: ['shop:read', 'report:view'] } });
+    renderAt('/statements?customer=c-1');
+    expect(screen.getByText(/Statements list payments, which your role does not include/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Statement of a')).not.toBeInTheDocument();
+    expect(get).not.toHaveBeenCalled();
   });
 });

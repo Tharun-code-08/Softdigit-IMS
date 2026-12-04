@@ -56,7 +56,7 @@ function setup(opts: { modules: string[]; role?: RoleName; permissions?: string[
     yearEndTotals: jest.fn().mockResolvedValue(new Map()),
   };
   const modules = { isEnabled: jest.fn(async (_c: string, _s: string | null, key: string) => opts.modules.includes(key)) };
-  const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: opts.role ?? RoleName.ACCOUNTANT, ...(opts.shopPermissions ? { shopPermissions: opts.shopPermissions } : {}), permissions: opts.permissions ?? ['shop:read', 'accounting:read', 'supplier_bill:read', 'supplier_payment:read'] } as RequestUser;
+  const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: opts.role ?? RoleName.ACCOUNTANT, ...(opts.shopPermissions ? { shopPermissions: opts.shopPermissions } : {}), permissions: opts.permissions ?? ['shop:read', 'accounting:read', 'supplier_bill:read', 'supplier_payment:read', 'customer_payment:read'] } as RequestUser;
   return { svc: new FinanceOverviewService(prisma as never, modules as never, balances as never), prisma, user };
 }
 
@@ -104,6 +104,14 @@ describe('FinanceOverviewService', () => {
     expect(prisma.supplierPayment.aggregate).not.toHaveBeenCalled();
     // Only the receivables query ran: no supplier_bill_header.
     for (const [sql] of prisma.$queryRaw.mock.calls as [Prisma.Sql][]) expect(sql.sql).not.toContain('supplier_bill_header');
+  });
+
+  it('shows open invoices but not the money received this month without customer_payment:read', async () => {
+    const { svc, prisma, user } = setup({ modules: ALL, role: RoleName.SALES, permissions: ['shop:read'] });
+    const r = await svc.overview(user);
+    expect(r.receivables).not.toBeNull();
+    expect(r.receivables!.settledThisMonth).toBeNull();
+    expect(prisma.paymentReceipt.aggregate).not.toHaveBeenCalled();
   });
 
   it('shows open bills without the month\'s payments for supplier_bill:read alone', async () => {

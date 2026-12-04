@@ -186,11 +186,12 @@ function toInvoice(r: Record<string, unknown>): Invoice {
       ? (r.payments as Record<string, unknown>[]).map((p) => ({
           id: String(p.id ?? ''),
           amount: num(p.amount),
-          paymentDate: (p.paymentDate as string) ?? undefined,
+          paymentDate: ((p.paymentDate ?? p.receiptDate) as string) ?? undefined,
           method: (p.method as string) ?? null,
           reference: (p.reference as string) ?? null,
         }))
-      : [],
+      : // Left out by the API without customer_payment:read: unknown, not "none".
+        undefined,
   };
 }
 

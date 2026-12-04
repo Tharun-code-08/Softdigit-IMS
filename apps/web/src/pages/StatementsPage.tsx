@@ -43,9 +43,13 @@ function shortDate(iso: string): string {
 export function StatementsPage() {
   const [params, setParams] = useSearchParams();
   const user = useAuthStore((s) => s.user);
-  // A supplier statement lists supplier bills and payments (ASVS V8.2.1): only for those who may read both.
+  // A statement lists the party's documents and payments (ASVS V8.2.1): a customer statement needs
+  // customer_payment:read, a supplier statement supplier_bill:read and supplier_payment:read.
+  const canCustomer = hasPermission(user, 'customer_payment:read');
   const canSupplier = hasPermission(user, 'supplier_bill:read') && hasPermission(user, 'supplier_payment:read');
-  const kind: Kind = canSupplier && (params.get('supplier') || params.get('kind') === 'supplier') ? 'supplier' : 'customer';
+  const wantsSupplier = Boolean(params.get('supplier')) || params.get('kind') === 'supplier';
+  const kind: Kind = canSupplier && (wantsSupplier || !canCustomer) ? 'supplier' : 'customer';
+  const allowed = kind === 'customer' ? canCustomer : canSupplier;
   const partyId = params.get(kind) ?? '';
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
@@ -60,7 +64,7 @@ export function StatementsPage() {
 
   const statement = useQuery({
     queryKey: ['statements', kind, partyId, from, to],
-    enabled: Boolean(partyId),
+    enabled: allowed && Boolean(partyId),
     queryFn: async (): Promise<Statement> => {
       const res = await api.get(`/statements/${kind === 'customer' ? 'customers' : 'suppliers'}/${partyId}`, {
         params: { date_from: from || undefined, date_to: to || undefined },
@@ -86,6 +90,15 @@ export function StatementsPage() {
   const data = statement.data;
   const partyName = data?.party?.customerName ?? data?.party?.supplierName ?? 'Statement';
 
+  if (!canCustomer && !canSupplier) {
+    return (
+      <AppLayout active="Reports">
+        <PageHeader title="Account statements" description="A customer's or supplier's documents in a period, with opening, running and closing balances" />
+        <p className="text-sm text-muted-foreground">Statements list payments, which your role does not include. Ask an administrator if you need them.</p>
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout active="Reports">
       <div className="space-y-6">
@@ -102,7 +115,7 @@ export function StatementsPage() {
           <div className="space-y-2">
             <Label htmlFor="statement-kind">Statement of a</Label>
             <select id="statement-kind" className={selectClass} value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
-              <option value="customer">Customer</option>
+              {canCustomer ? <option value="customer">Customer</option> : null}
               {canSupplier ? <option value="supplier">Supplier</option> : null}
             </select>
           </div>

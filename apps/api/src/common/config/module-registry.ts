@@ -473,6 +473,8 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarPath: '/payments',
     sidebarIcon: 'payments',
     planGate: 'payments',
+    // Stays shop:read: store closing (cash counts) is gated by this module too. Customer payment records need
+    // customer_payment:read on their own routes, PDFs and pages (ASVS V8.2.1).
     requiredPermission: 'shop:read',
     dependsOn: ['invoices'],
   }),

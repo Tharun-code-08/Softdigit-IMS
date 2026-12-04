@@ -65,6 +65,8 @@ export const SYSTEM_PERMISSIONS = [
   // Reading supplier bills and supplier payments, apart from shop:read (ASVS V8.2.1).
   'supplier_bill:read',
   'supplier_payment:read',
+  // Reading customer payments (receipts), apart from shop:read (ASVS V8.2.1); invoices stay on shop:read.
+  'customer_payment:read',
 ] as const;
 
 /**

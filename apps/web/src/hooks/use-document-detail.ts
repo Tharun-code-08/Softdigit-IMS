@@ -12,7 +12,8 @@ import { apiData } from '@/lib/api-data';
 export type InvoiceDetail = Invoice & {
   customer?: { id: string; customerName: string; email?: string | null; gstin?: string | null };
   salesOrder?: { id: string; soNumber: string } | null;
-  payments: { id: string; receiptNumber: string; receiptDate: string; amount: string; method: string | null; reference?: string | null }[];
+  /** Left out by the API without customer_payment:read (ASVS V8.2.1). */
+  payments?: { id: string; receiptNumber: string; receiptDate: string; amount: string; method: string | null; reference?: string | null }[];
   creditNotes: { id: string; creditNumber: string; creditDate: string; amount: string; appliedAmt: string; status: string }[];
   ewayBills: { id: string; ewayBillNumber: string; status: string; validUpto: string | null }[];
   debitNotes: { id: string; invoiceNumber: string; invoiceDate: string; totalValue: string; status: string }[];
@@ -56,7 +57,8 @@ export type SupplierBillDetail = SupplierBill & {
     account?: { id: string; code: string; name: string } | null;
     dimensions?: Record<string, string> | null;
   }[];
-  payments: { id: string; paymentNumber: string; paymentDate: string; amount: string | number; method?: string | null; currency?: string | null }[];
+  /** Left out by the API without supplier_payment:read (ASVS V8.2.1). */
+  payments?: { id: string; paymentNumber: string; paymentDate: string; amount: string | number; method?: string | null; currency?: string | null }[];
   /** An import of goods (accounting 9.4): the bills of entry its goods cleared customs on. */
   billsOfEntry?: { id: string; number: string; date: string; portCode: string; customsDuty: string | number; igst: string | number; cess: string | number; totalAmount: string | number; status: 'POSTED' | 'VOID' }[];
 };

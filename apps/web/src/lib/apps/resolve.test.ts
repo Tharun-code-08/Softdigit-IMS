@@ -186,7 +186,7 @@ describe('documentPath', () => {
   });
 });
 
-describe('supplier bills and payments links (ASVS V8.2.1)', () => {
+describe('supplier bills, supplier and customer payments links (ASVS V8.2.1)', () => {
   const link = (id: string) => APP_MANIFEST.flatMap((a) => a.sections.flatMap((sec) => sec.links)).find((l) => l.id === id)!;
 
   it('are hidden for shop:read alone and shown with the supplier read permissions', () => {
@@ -194,6 +194,14 @@ describe('supplier bills and payments links (ASVS V8.2.1)', () => {
       expect(linkState(link('supplier-bills'), user(role, ['shop:read', 'report:view']))).toBe('hide');
       expect(linkState(link('supplier-payments'), user(role, ['shop:read', 'report:view']))).toBe('hide');
     }
+    for (const role of ['SALES', 'EMPLOYEE', 'VIEWER']) {
+      expect(linkState(link('payments'), user(role, ['shop:read', 'report:view']))).toBe('hide');
+      expect(linkState(link('statements'), user(role, ['shop:read', 'report:view']))).toBe('hide');
+      // Invoices stay on shop:read.
+      expect(linkState(link('invoices'), user(role, ['shop:read', 'report:view']))).not.toBe('hide');
+    }
+    expect(linkState(link('payments'), user('ACCOUNTANT', ['shop:read', 'customer_payment:read']))).toBe('show');
+    expect(linkState(link('statements'), user('ACCOUNTANT', ['report:view', 'customer_payment:read']))).toBe('show');
     const staff = user('WAREHOUSE_STAFF', ['shop:read', 'supplier_bill:read', 'supplier_payment:read']);
     expect(linkState(link('supplier-bills'), staff)).toBe('show');
     expect(linkState(link('supplier-payments'), staff)).toBe('show');

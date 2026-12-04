@@ -9,7 +9,7 @@ import { LinePricingService } from '../pricing/line-pricing.service';
 import { AuditAction, CreditNoteStatus, DeferredKind, DocumentEmailTrigger, EinvoiceDocumentType, EwayBillStatus, GlPartyType, GstInvoiceType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus, DeliveryNoteStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { assertShopScope, holdsInShop, shopListWhere } from '../../common/utils/shop-scope';
 import { asMoney, assertNonNegativeMoney, roundMoney } from '../../common/utils/money';
 import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
 import { toBase } from '../accounting/fx/exchange-rates';
@@ -830,6 +830,12 @@ export class InvoicesService {
       where: { documentType_documentId: { documentType: invoiceEinvoiceType(invoice.kind), documentId: invoice.id } },
       select: EINVOICE_SUMMARY_SELECT,
     });
+    // ASVS V8.2.1: invoices are shop:read, but the payment records on them need customer_payment:read. The invoice's
+    // own paid total and status stay (they are part of the invoice).
+    if (!holdsInShop(user, invoice.shopId, 'customer_payment:read')) {
+      const { payments: _payments, ...withoutPayments } = invoice;
+      return { ...withoutPayments, einvoice };
+    }
     return { ...invoice, einvoice };
   }
 

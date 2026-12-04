@@ -633,7 +633,10 @@ export function AppRoutes() {
             element={
               <Protected>
                 <TrialFeatureGate subscription={subscription} feature="payments">
-                  <PaymentsPage />
+                  {/* ASVS V8.2.1: customer payment records need customer_payment:read, not shop:read. */}
+                  <PermissionOnly permission="customer_payment:read">
+                    <PaymentsPage />
+                  </PermissionOnly>
                 </TrialFeatureGate>
               </Protected>
             }
@@ -644,7 +647,10 @@ export function AppRoutes() {
             element={
               <Protected>
                 <TrialFeatureGate subscription={subscription} feature="payments">
-                  <PaymentDetailPage />
+                  {/* ASVS V8.2.1: customer payment records need customer_payment:read, not shop:read. */}
+                  <PermissionOnly permission="customer_payment:read">
+                    <PaymentDetailPage />
+                  </PermissionOnly>
                 </TrialFeatureGate>
               </Protected>
             }

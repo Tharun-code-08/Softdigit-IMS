@@ -46,18 +46,26 @@ Done on 4 December 2026:
   (owner, admin, inventory manager, purchase manager, warehouse staff, accountant). The migration
   `20270215000000_supplier_bill_payment_read` grants the new permissions to those roles, to companies' edited copies
   of those roles, and to existing API keys that hold `shop:read` (a key still never exceeds its creator's role).
+- Customer payments (receipts) have their own read permission, `customer_payment:read`, held by the same roles
+  (V8.2.1, partly). EMPLOYEE, SALES and VIEWER no longer see the payment list and detail pages, payment PDFs and
+  email history, the payments on an invoice's page, customer statements, or the money received this month on the
+  finance overview; the dashboard's cash-available figure now needs both payment permissions. Migration
+  `20270216000000_customer_payment_read`, same pattern as above. A supplier bill's page likewise leaves out its
+  payments without `supplier_payment:read`.
+- Decided to stay on `shop:read`: invoices and sales orders (sales staff raise and look them up). Invoice status and
+  paid total still show to those roles; only the payment records are left out.
+- Not changed: till and cash-count totals (store closing, POS shift takings, the daily-sales report's cash/UPI/card
+  columns) stay on `shop:read` / `report:view`. They sum payments by method for counter work, not individual
+  payment records; narrow them too if that is wanted.
 
 Still to do, in this order:
 
 1. **Cloudflare (you):** SSL/TLS > Edge Certificates > Minimum TLS Version = 1.2 (SSL Labs B to A). Align the HSTS
    setting there with the repo (two years, `includeSubDomains`).
-2. **Decide whether customer payments and sales orders should stay on `shop:read`** (V8.2.1). Invoices stay on
-   `shop:read` by decision (4 December 2026: sales staff need them). Customer payments and sales orders are also
-   still readable by every role holding `shop:read`, EMPLOYEE, SALES and VIEWER included; not yet decided.
-3. **Ship a build artefact instead of a git checkout** for the API (V13.4.1): `.git` is still on the server and
+2. **Ship a build artefact instead of a git checkout** for the API (V13.4.1): `.git` is still on the server and
    readable by the API process. The web and admin roots are already build copies.
-4. **A real CSP** with `script-src` for the SPA (needs browser testing with Google sign-in, Turnstile, Razorpay, GA).
-5. **Staging check of the cookie change:** after deploying, sign in on staging over HTTPS and confirm the browser
+3. **A real CSP** with `script-src` for the SPA (needs browser testing with Google sign-in, Turnstile, Razorpay, GA).
+4. **Staging check of the cookie change:** after deploying, sign in on staging over HTTPS and confirm the browser
    holds `__Host-csrf_token` and `__Secure-session_id`, and that a session from before the deploy keeps working.
 
 ## Notes from the restore drill
