@@ -111,6 +111,7 @@ import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { mapPoFormToCreatePayload } from '@/lib/payload-mappers';
 import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { parsePoRemarks } from '@/lib/po-document';
+import { isPoServiceLine, poLineDisplay } from '@/lib/po-service-line';
 import { resolvePoDeliveryAddress } from '@/lib/po-document-defaults';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
 import { DEPARTMENT_OPTIONS } from '@/lib/po-form-options';
@@ -933,10 +934,12 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             savedTaxPercent,
             productMap,
           );
+          // A service line comes back on its placeholder product: edit it as a service line again.
+          const service = isPoServiceLine(it);
           return {
-            productId: it.productId,
-          lineDescription: it.lineDescription ?? it.product?.description ?? '',
-          lineCategory: it.lineCategory ?? it.product?.category ?? '',
+            productId: service ? '' : it.productId,
+            lineDescription: service ? (it.lineDescription ?? '') : it.lineDescription ?? it.product?.description ?? '',
+            lineCategory: service ? 'Service' : it.lineCategory ?? it.product?.category ?? '',
             rfqItemId: (it as { rfqItemId?: string | null }).rfqItemId ?? undefined,
             currentStock: it.currentStock,
             minStock: it.minStock,
@@ -1871,17 +1874,17 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
         {/* Items table */}
         <div className="relative overflow-x-auto rounded-md border">
-          <Table className="table-fixed w-full min-w-[760px] [&_td]:align-top">
+          <Table className="table-fixed w-full min-w-[860px] [&_td]:align-top">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[24%]">Product</TableHead>
-                <TableHead className="w-[7%] text-right">Stock</TableHead>
-                <TableHead className="w-[20%]">Description</TableHead>
-                <TableHead className="w-[10%] text-right">Order Qty</TableHead>
-                <TableHead className="w-[8%]">UOM</TableHead>
+                <TableHead className="w-[22%]">Product</TableHead>
+                <TableHead className="w-[6%] text-right">Stock</TableHead>
+                <TableHead className="w-[19%]">Description</TableHead>
+                <TableHead className="w-[9%] text-right">Order Qty</TableHead>
+                <TableHead className="w-[9%]">UOM</TableHead>
                 <TableHead className="w-[11%] text-right">Rate</TableHead>
-                <TableHead className="w-[7%] text-right">Tax %</TableHead>
-                <TableHead className="w-[13%] text-right">Line Total</TableHead>
+                <TableHead className="w-[9%] text-right">GST %</TableHead>
+                <TableHead className="w-[12%] text-right">Line Total</TableHead>
                 <TableHead className="w-10"><span className="sr-only">Remove</span></TableHead>
               </TableRow>
             </TableHeader>
@@ -1917,7 +1920,11 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                             value={f.value}
                             price="purchase"
                             ariaLabel={`Product, line ${idx + 1}`}
-                            placeholder="Type product name or code (optional)…"
+                            placeholder={
+                              !f.value && row.lineCategory === 'Service'
+                                ? 'Service line (type to pick a product instead)'
+                                : 'Type product name or code (optional)…'
+                            }
                             className={cn('w-full max-w-full', PO_CELL_FIELD)}
                             leadingOption={{
                               label: 'Service line',
@@ -2050,7 +2057,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         max={100}
                         step={0.01}
                         aria-label={`Tax percent, line ${idx + 1}`}
-                        className="h-9 w-full text-right"
+                        className="h-9 w-full px-2 text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                         placeholder={isNonTaxable ? 'Fixed at 0' : '0'}
                         value={
                           isNonTaxable
@@ -2677,8 +2684,20 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                       <TableRow key={item.id}>
                         <TableCell className="text-muted-foreground">{i + 1}</TableCell>
                         <TableCell>
-                          <span className="font-medium">{item.product?.productCode}</span>
-                          <span className="ml-2 text-sm text-muted-foreground">{item.product?.description}</span>
+                          {(() => {
+                            const shown = poLineDisplay(item);
+                            return shown.service ? (
+                              <>
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">Service</span>
+                                <span className="ml-2 text-sm">{shown.description}</span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="font-medium">{shown.code}</span>
+                                <span className="ml-2 text-sm text-muted-foreground">{shown.description}</span>
+                              </>
+                            );
+                          })()}
                         </TableCell>
                         <TableCell className="text-right">{item.currentStock}</TableCell>
                         <TableCell className="text-right font-medium">
@@ -2742,10 +2761,15 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         <TableBody>
                           {(() => {
                             const codeByProductId = new Map(
-                              detailPO.items.map((item) => [item.productId, item.product?.productCode]),
+                              detailPO.items.map((item) => [
+                                item.productId,
+                                isPoServiceLine(item) ? 'Service lines' : item.product?.productCode,
+                              ]),
                             );
                             return (detailPO as PurchaseOrder).receiptProgress!.map((row) => {
-                              const productCode = row.productCode ?? codeByProductId.get(row.productId);
+                              const productCode = codeByProductId.get(row.productId) === 'Service lines'
+                                ? 'Service lines'
+                                : row.productCode ?? codeByProductId.get(row.productId);
                               return (
                                 <TableRow key={row.productId}>
                                   <TableCell className="font-mono text-xs">

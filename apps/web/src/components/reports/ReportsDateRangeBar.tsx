@@ -59,21 +59,23 @@ export function ReportsDateRangeBar({
 }: ReportsDateRangeBarProps) {
   const presets: Array<{ key: ReportsDatePreset; label: string }> = [
     { key: 'today', label: 'Today' },
-    { key: '7d', label: '7d' },
-    { key: '30d', label: '30d' },
-    { key: '90d', label: '90d' },
-    { key: 'this-month', label: 'This Month' },
-    { key: 'last-month', label: 'Last Month' },
+    { key: '7d', label: '7 days' },
+    { key: '30d', label: '30 days' },
+    { key: '90d', label: '90 days' },
+    { key: 'this-month', label: 'This month' },
+    { key: 'last-month', label: 'Last month' },
     { key: 'custom', label: 'Custom' },
   ];
 
+  const dateInput = 'h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground';
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-card p-4">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-center gap-1 rounded-lg bg-muted p-0.5" role="group" aria-label="Period">
         {presets.map((item) => (
           <button
             key={item.key}
             type="button"
+            aria-pressed={preset === item.key}
             onClick={() => {
               if (item.key === 'custom') {
                 onPresetChange('custom', { from: dateFrom, to: dateTo });
@@ -82,35 +84,34 @@ export function ReportsDateRangeBar({
               onPresetChange(item.key, rangeForPreset(item.key));
             }}
             className={cn(
-              'rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] transition',
+              'h-7 rounded-md px-2.5 text-xs font-medium transition',
               preset === item.key
-                ? 'border-primary/70 bg-primary/10 text-primary'
-                : 'border-border/60 text-muted-foreground hover:border-primary/30 hover:text-foreground',
+                ? 'bg-card text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground',
             )}
           >
             {item.label}
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="text-xs font-medium text-muted-foreground">
-          From
-          <input
-            type="date"
-            className="ml-2 h-9 rounded-lg border border-border/70 bg-background px-2 text-sm"
-            value={dateFrom ?? ''}
-            onChange={(e) => onCustomChange(e.target.value || undefined, dateTo)}
-          />
-        </label>
-        <label className="text-xs font-medium text-muted-foreground">
-          To
-          <input
-            type="date"
-            className="ml-2 h-9 rounded-lg border border-border/70 bg-background px-2 text-sm"
-            value={dateTo ?? ''}
-            onChange={(e) => onCustomChange(dateFrom, e.target.value || undefined)}
-          />
-        </label>
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <input
+          type="date"
+          aria-label="From date"
+          className={dateInput}
+          value={dateFrom ?? ''}
+          max={dateTo || undefined}
+          onChange={(e) => onCustomChange(e.target.value || undefined, dateTo)}
+        />
+        <span aria-hidden="true">to</span>
+        <input
+          type="date"
+          aria-label="To date"
+          className={dateInput}
+          value={dateTo ?? ''}
+          min={dateFrom || undefined}
+          onChange={(e) => onCustomChange(dateFrom, e.target.value || undefined)}
+        />
       </div>
     </div>
   );

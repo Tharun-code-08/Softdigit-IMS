@@ -151,4 +151,24 @@ describe('ReportsPage', () => {
     renderAt('/reports?tab=gr-register');
     expect(screen.queryByRole('link', { name: /Purchase register/ })).not.toBeInTheDocument();
   });
+
+  it('finds a report by name or purpose from the search box', () => {
+    renderAt('/reports');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Find a report' }), { target: { value: 'received' } });
+    expect(screen.getByRole('tab', { name: 'GR Register' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Low Stock' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Find a report' }), { target: { value: 'zzz' } });
+    expect(screen.getByText(/No report matches/)).toBeInTheDocument();
+  });
+
+  it('titles the open report and shows the period only where it applies', () => {
+    const { unmount } = renderAt('/reports?tab=purchase-orders');
+    expect(screen.getByRole('heading', { name: 'PO Reports' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Period' })).toBeInTheDocument();
+    unmount();
+    renderAt('/reports?tab=low-stock');
+    expect(screen.getByRole('heading', { name: 'Low Stock' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument();
+    expect(screen.getByText(/stock as it stands today/)).toBeInTheDocument();
+  });
 });
