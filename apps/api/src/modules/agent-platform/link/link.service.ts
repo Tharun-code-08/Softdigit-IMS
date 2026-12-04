@@ -31,6 +31,7 @@ import { MailService } from '@/common/mail/mail.service';
 import { AuditService } from '../../audit/audit.service';
 import { resolveRequestUser } from '../../../common/auth/membership-resolver';
 import { NotificationService } from '../../notifications/services/notification.service';
+import { escapeHtml } from '../../../common/mail/escape-html';
 
 /** Unambiguous charset — no I/L/O/0/1 lookalikes; users type this by hand. */
 const TOKEN_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -487,7 +488,7 @@ export class LinkService {
       device.companyId,
     );
 
-    await this.mail.sendPlatformMail({
+    await this.mail.sendPlatformMail({ sensitive: true,
       to: user.email,
       subject: 'New WhatsApp device linked to your account',
       text:
@@ -495,8 +496,8 @@ export class LinkService {
         `Phone: ${masked}\nTime: ${when}\n\n` +
         `If this wasn't you, remove the device immediately from Settings → WhatsApp AI.`,
       html:
-        `<p>Hi ${user.name ?? ''},</p><p>A new WhatsApp device was linked to your account.</p>` +
-        `<p><strong>Phone:</strong> ${masked}<br/><strong>Time:</strong> ${when}</p>` +
+        `<p>Hi ${escapeHtml(user.name ?? '')},</p><p>A new WhatsApp device was linked to your account.</p>` +
+        `<p><strong>Phone:</strong> ${escapeHtml(masked)}<br/><strong>Time:</strong> ${escapeHtml(when)}</p>` +
         `<p>If this wasn't you, remove the device immediately from <strong>Settings → WhatsApp AI</strong>.</p>`,
     });
   }

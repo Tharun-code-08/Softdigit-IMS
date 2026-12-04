@@ -152,7 +152,7 @@ export class PhoneSignInService {
     if (this.mail.isConfigured()) {
       const content = { userName: user.name, code, deviceName: ctx.deviceName || 'a phone', expiresMinutes: EMAIL_CODE_TTL_MS / 60_000 };
       try {
-        await this.mail.sendPlatformMail({ to: user.email, subject: newPhoneCodeSubject(), text: newPhoneCodeText(content), html: newPhoneCodeHtml(content) });
+        await this.mail.sendPlatformMail({ sensitive: true, to: user.email, subject: newPhoneCodeSubject(), text: newPhoneCodeText(content), html: newPhoneCodeHtml(content) });
       } catch {
         if (!testCode) throw new ServiceUnavailableException('We could not email your sign-in code. Sign in with Google or your email and password.');
       }
@@ -176,7 +176,7 @@ export class PhoneSignInService {
       when: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }),
       via,
     };
-    await this.mail.sendPlatformMail({ to: user.email, subject: newPhoneSignInSubject(), text: newPhoneSignInText(content), html: newPhoneSignInHtml(content) })
+    await this.mail.sendPlatformMail({ sensitive: true, to: user.email, subject: newPhoneSignInSubject(), text: newPhoneSignInText(content), html: newPhoneSignInHtml(content) })
       .catch(() => this.logger.warn('The new sign-in notice could not be sent.'));
   }
 }

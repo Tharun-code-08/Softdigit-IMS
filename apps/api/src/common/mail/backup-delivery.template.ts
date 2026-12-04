@@ -1,4 +1,7 @@
-﻿type BackupEmailParams = {
+﻿import { emailCallout, emailDetails, emailParagraph } from './design/components';
+import { emailTextFooter, renderEmailLayout } from './design/layout';
+
+type BackupEmailParams = {
   companyCode: string | null;
   fileName: string;
   approxSizeKb: number;
@@ -6,28 +9,38 @@
 
 export function backupDeliverySubject(params: BackupEmailParams) {
   const code = params.companyCode ? ` (${params.companyCode})` : '';
-  return `SoftdigitIMS Backup${code}`;
+  return `Your data backup${code} – SoftdigitIMS`;
 }
 
 export function backupDeliveryText(params: BackupEmailParams) {
   return [
-    'A new company backup is attached.',
+    'Your company backup is attached to this email.',
     params.companyCode ? `Company: ${params.companyCode}` : null,
-    `File: ${params.fileName} (~${params.approxSizeKb} KB)`,
+    `File: ${params.fileName} (about ${params.approxSizeKb} KB)`,
     '',
-    'If you did not request this backup, rotate credentials and audit access immediately.',
+    'Keep this file somewhere safe: it holds your business data.',
+    'If you did not ask for this backup, change your password and check who has access to your workspace.',
+    emailTextFooter({ kind: 'security' }),
   ]
-    .filter(Boolean)
+    .filter((line) => line !== null)
     .join('\n');
 }
 
+/** A backup file holds the whole business's data, so it is sent as a security email. */
 export function backupDeliveryHtml(params: BackupEmailParams) {
-  return `
-    <p>A new company backup is attached.</p>
-    <ul>
-      ${params.companyCode ? `<li><strong>Company:</strong> ${params.companyCode}</li>` : ''}
-      <li><strong>File:</strong> ${params.fileName} (~${params.approxSizeKb} KB)</li>
-    </ul>
-    <p style="color:#b91c1c;"><strong>Security note:</strong> If you did not request this backup, rotate credentials and audit access immediately.</p>
-  `;
+  return renderEmailLayout({
+    kind: 'security',
+    title: 'Your data backup is ready',
+    preheader: 'Your SoftdigitIMS company backup is attached.',
+    bodyHtml: [
+      emailParagraph('Your company backup is attached to this email.'),
+      emailDetails([
+        ['Company', params.companyCode],
+        ['File', params.fileName],
+        ['Size', `About ${params.approxSizeKb} KB`],
+      ]),
+      emailParagraph('Keep this file somewhere safe: it holds your business data.'),
+      emailCallout('If you did not ask for this backup, change your password and check who has access to your workspace.', 'warning'),
+    ].join(''),
+  });
 }

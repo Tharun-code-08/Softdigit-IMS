@@ -47,6 +47,7 @@ import type {
 } from './dto/email-sender.dto';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { memberOf } from '../../common/auth/company-members';
+import { escapeHtml } from '../../common/mail/escape-html';
 
 @Injectable()
 export class EmailSenderService implements OnApplicationBootstrap {
@@ -540,7 +541,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
       },
     });
 
-    await this.mail.sendPlatformMail({
+    await this.mail.sendPlatformMail({ sensitive: true,
       to: sender.email,
       subject: senderVerificationOtpSubject(sender.company.companyName),
       text: senderVerificationOtpText({
@@ -675,7 +676,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
       to: sender.email,
       subject: 'SoftdigitIMS — sender SMTP test',
       text: `This confirms SMTP for ${sender.email} is working.`,
-      html: `<p>This confirms SMTP for <strong>${sender.email}</strong> is working.</p>`,
+      html: `<p>This confirms SMTP for <strong>${escapeHtml(sender.email)}</strong> is working.</p>`,
       fromName: sender.displayName,
       fromEmail: sender.email,
     });

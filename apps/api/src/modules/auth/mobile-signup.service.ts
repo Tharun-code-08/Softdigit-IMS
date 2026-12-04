@@ -103,7 +103,7 @@ export class MobileSignupService {
     if (this.mail.isConfigured()) {
       const content = { userName: name, code, expiresMinutes: SIGNUP_EMAIL_CODE_TTL_MS / 60_000 };
       try {
-        await this.mail.sendPlatformMail({ to: email, subject: signupCodeSubject(), text: signupCodeText(content), html: signupCodeHtml(content) });
+        await this.mail.sendPlatformMail({ sensitive: true, to: email, subject: signupCodeSubject(), text: signupCodeText(content), html: signupCodeHtml(content) });
       } catch {
         if (!testCode) throw new ServiceUnavailableException('We could not send email right now. Try again later.');
       }

@@ -392,7 +392,11 @@ export class MailInboundService {
     const left = attachments.length - included.length;
     const note = left > 0 ? ` ${left} larger attachment${left === 1 ? ' is' : 's are'} kept in the app and not included here.` : '';
     const body = parsed.text ?? '';
-    const html = `<div style="margin:0 0 16px;padding:10px 12px;background:#f1f5f9;border-radius:6px;font:13px sans-serif;color:#334155">${escapeHtml(intro + note)}</div>${parsed.html || parsed.textAsHtml || `<pre>${escapeHtml(body)}</pre>`}`;
+    const html = `<div style="margin:0 0 16px;padding:10px 12px;background:#f1f5f9;border-radius:6px;font:13px sans-serif;color:#334155">${escapeHtml(intro + note)}</div>${
+      // The sender's own HTML is never passed on: it could carry scripts, tracking or look-alike links.
+      // The plain-text part, made safe by the mail parser, goes in its place.
+      parsed.textAsHtml || `<pre style="white-space:pre-wrap;font:14px sans-serif">${escapeHtml(body)}</pre>`
+    }`;
 
     try {
       await this.mail.sendMail({
@@ -400,7 +404,7 @@ export class MailInboundService {
         subject: String(parsed.subject ?? '').trim().slice(0, 300) || '(no subject)',
         text: `${intro}${note}\n\n${body}`.slice(0, MAX_TEXT_CHARS),
         html: html.slice(0, MAX_HTML_CHARS + 2_000),
-        fromName: `${(sender.name || sender.address || 'Customer').slice(0, 80)} via Softdigit`,
+        fromName: `${(sender.name || sender.address || 'Customer').slice(0, 80)} via SoftdigitIMS`,
         fromEmail: workspace.email,
         replyTo,
         attachments: included.map((attachment) => ({ filename: attachment.filename, content: attachment.content, contentType: attachment.contentType })),

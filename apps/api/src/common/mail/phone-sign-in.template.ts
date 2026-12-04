@@ -24,6 +24,7 @@ export function newPhoneCodeText(c: NewPhoneCodeEmail): string {
 
 export function newPhoneCodeHtml(c: NewPhoneCodeEmail): string {
   return wrapBusinessEmailHtml({
+    kind: 'security',
     title: 'Sign-in code',
     subtitle: 'A new phone is signing in with your number',
     bodyHtml: `
@@ -59,6 +60,7 @@ export function newPhoneSignInText(c: NewPhoneSignInEmail): string {
 
 export function newPhoneSignInHtml(c: NewPhoneSignInEmail): string {
   return wrapBusinessEmailHtml({
+    kind: 'security',
     title: 'New sign-in',
     subtitle: c.deviceName,
     bodyHtml: `
@@ -92,6 +94,7 @@ export function signupCodeText(c: SignupCodeEmail): string {
 
 export function signupCodeHtml(c: SignupCodeEmail): string {
   return wrapBusinessEmailHtml({
+    kind: 'security',
     title: 'Confirm your email',
     subtitle: 'Creating your SoftdigitIMS account',
     bodyHtml: `
@@ -124,6 +127,7 @@ export function stepUpCodeText(c: StepUpCodeEmail): string {
 
 export function stepUpCodeHtml(c: StepUpCodeEmail): string {
   return wrapBusinessEmailHtml({
+    kind: 'security',
     title: 'Confirm it’s you',
     subtitle: c.deviceName,
     bodyHtml: `
@@ -162,6 +166,7 @@ export function phoneChangeText(c: PhoneChangeEmail): string {
 
 export function phoneChangeHtml(c: PhoneChangeEmail): string {
   return wrapBusinessEmailHtml({
+    kind: 'security',
     title: c.kind === 'moved-away' ? 'Your number moved to another account' : 'Your mobile number changed',
     subtitle: c.phoneMasked,
     bodyHtml: `

@@ -1,0 +1,1430 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`every email, with sample data account-sender-verification matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Segoe UI,Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table width="100%" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(15,23,42,0.08);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#312e81,#4338ca);padding:24px 28px;">
+              <p style="margin:0;font-size:12px;color:#c7d2fe;letter-spacing:0.08em;text-transform:uppercase;">SoftdigitIMS</p>
+              <h2 style="margin:4px 0 0;font-size:22px;color:#eef2ff;">Verify sender email</h2>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px 28px;">
+              <p style="margin:0 0 12px;font-size:14px;color:#1e293b;line-height:1.6;">
+                Confirm <strong>accounts@ramraj.example</strong> for <strong>Ramraj Traders</strong>.
+              </p>
+              <p style="margin:0 0 8px;font-size:28px;font-weight:700;letter-spacing:0.2em;color:#111827;">620981</p>
+              <p style="margin:0;font-size:12px;color:#64748b;">Expires in 15 minutes.</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>",
+  "subject": "Verify your sender email for Ramraj Traders",
+  "text": "Hello Ramraj Accounts,
+
+Use this verification code to confirm accounts@ramraj.example as a sender address for Ramraj Traders on SoftdigitIMS:
+
+620981
+
+This code expires in 15 minutes.
+
+If you did not request this, you can ignore this email.
+
+Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data account-supplier-deletion matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Segoe UI,Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px;">
+    <tr><td align="center">
+      <table style="max-width:520px;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(15,23,42,0.08);">
+        <tr><td style="background:#b91c1c;padding:20px 24px;">
+          <p style="margin:0;font-size:12px;color:#fecaca;text-transform:uppercase;">SoftdigitIMS</p>
+          <h1 style="margin:8px 0 0;font-size:20px;color:#fff;">Confirm supplier deletion</h1>
+        </td></tr>
+        <tr><td style="padding:24px;">
+          <p style="margin:0 0 12px;color:#334155;"><strong>Sri Lakshmi Steels</strong> (SUP-0042)</p>
+          <p style="margin:0 0 16px;color:#64748b;font-size:14px;">Requested by Priya Sharma</p>
+          <p style="margin:0 0 8px;font-size:13px;color:#475569;">Historical RFQs, quotations, contracts, and POs stay in the system; the supplier will be removed from active lists.</p>
+          <table width="100%" style="margin:16px 0;background:#f8fafc;border-radius:8px;font-size:13px;">
+            <tr><td style="padding:8px 12px;">RFQ invitations</td><td style="padding:8px 12px;text-align:right;font-weight:600;">3</td></tr>
+            <tr><td style="padding:8px 12px;">Quotations</td><td style="padding:8px 12px;text-align:right;font-weight:600;">2</td></tr>
+            <tr><td style="padding:8px 12px;">Contracts</td><td style="padding:8px 12px;text-align:right;font-weight:600;">1</td></tr>
+            <tr><td style="padding:8px 12px;">Purchase orders</td><td style="padding:8px 12px;text-align:right;font-weight:600;">7</td></tr>
+          </table>
+          <p style="text-align:center;margin:20px 0;">
+            <a href="https://app.softdigitconsulting.com/suppliers/confirm-delete?token=sample" style="display:inline-block;background:#b91c1c;color:#fff;text-decoration:none;font-weight:600;padding:12px 24px;border-radius:8px;">Confirm deletion</a>
+          </p>
+          <p style="margin:0;font-size:12px;color:#94a3b8;word-break:break-all;">https://app.softdigitconsulting.com/suppliers/confirm-delete?token=sample</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>",
+  "subject": "Confirm supplier deletion: Sri Lakshmi Steels",
+  "text": "Supplier deletion requires your confirmation.
+
+Supplier: Sri Lakshmi Steels (SUP-0042)
+Requested by: Priya Sharma
+
+Linked records (will remain in history after deletion):
+  RFQ invitations: 3
+  Supplier quotations: 2
+  Contracts: 1
+  Purchase orders (by name): 7
+
+Confirm deletion:
+https://app.softdigitconsulting.com/suppliers/confirm-delete?token=sample
+
+This link expires in 48 hours.",
+}
+`;
+
+exports[`every email, with sample data billing-subscription-welcome matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Welcome to Pro</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your Pro subscription is active. Your invoice is attached.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Welcome to Pro</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Your subscription is active</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you for subscribing to SoftdigitIMS Pro (Monthly). Your payment of ₹1,499.00 was successful.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your invoice SDC-2026-0412 is attached to this email.</p><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">Full inventory and warehouse management</li><li style="margin:0 0 6px;">Purchase orders, RFQs, and supplier portal</li><li style="margin:0 0 6px;">Sales orders, invoices, and payments</li><li style="margin:0 0 6px;">Reports, backups, and team collaboration</li></ul><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Go to SoftdigitIMS</a>
+  </td></tr>
+</table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Welcome to SoftdigitIMS Pro — your subscription is active",
+  "text": "Hi Ramraj Traders,
+Thank you for subscribing to SoftdigitIMS Pro (Monthly).
+Amount paid: ₹1,499.00
+Invoice: SDC-2026-0412
+Your subscription is now active. Sign in to get started:
+https://app.softdigitconsulting.com
+— Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data billing-trial-ending matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Your trial ends in 3 days</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Your trial ends in 3 days</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS trial ends on 7 Dec 2026. Choose a plan to keep your data and continue without interruption.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/upgrade" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Choose a plan</a>
+  </td></tr>
+</table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your trial ends in 3 days — Ramraj Traders",
+  "text": "Hi Ramraj Traders,
+
+Your SoftdigitIMS trial ends on 7 Dec 2026. Choose a plan to keep your data and continue without interruption.
+
+Choose a plan
+https://app.softdigitconsulting.com/upgrade
+
+— Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-backup-ready matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Your data backup is ready</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your SoftdigitIMS company backup is attached.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Your data backup is ready</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your company backup is attached to this email.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Company</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">RAMRAJ</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">File</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">ramraj-backup-2026-12-04.json.gz</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Size</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">About 842 KB</td>
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Keep this file somewhere safe: it holds your business data.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you did not ask for this backup, change your password and check who has access to your workspace.</td></tr>
+</table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your data backup (RAMRAJ) – SoftdigitIMS",
+  "text": "Your company backup is attached to this email.
+Company: RAMRAJ
+File: ramraj-backup-2026-12-04.json.gz (about 842 KB)
+
+Keep this file somewhere safe: it holds your business data.
+If you did not ask for this backup, change your password and check who has access to your workspace.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-new-phone-code matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Sign-in code</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Sign-in code</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">A new phone is signing in with your number</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            
+      <p style="margin:0 0 12px;">Hello Priya Sharma,</p>
+      <p style="margin:0 0 16px;">Your mobile number is being used to sign in to the SoftdigitIMS app on a new phone (Samsung Galaxy A54).</p>
+      <p style="margin:0 0 8px;">Your code is:</p>
+      <p style="margin:0 0 16px;font-size:28px;font-weight:700;letter-spacing:6px;">771240</p>
+      <p style="margin:0 0 12px;">It expires in 10 minutes and works once. After this, that phone is remembered.</p>
+      <p style="margin:0;color:#64748b;">If this was not you, do not share the code. Change your password and sign the phone out in Settings › Sessions on the website.</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your sign-in code - SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Your mobile number is being used to sign in to the SoftdigitIMS app on a new phone (Samsung Galaxy A54).
+
+Your code is: 771240
+
+It expires in 10 minutes and works once. After this, that phone is remembered.
+
+If this was not you, do not share the code. Change your password and sign the phone out in Settings › Sessions on the website.",
+}
+`;
+
+exports[`every email, with sample data security-new-phone-sign-in matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>New sign-in</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">New sign-in</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Samsung Galaxy A54</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            
+      <p style="margin:0 0 12px;">Hello Priya Sharma,</p>
+      <p style="margin:0 0 12px;">Your mobile number was used to sign in to the SoftdigitIMS app on <strong>Samsung Galaxy A54</strong> (4 Dec 2026, 4:12 pm IST).</p>
+      <p style="margin:0 0 12px;">If this was you, there is nothing to do.</p>
+      <p style="margin:0;color:#64748b;">If not, change your password and sign that phone out in Settings › Sessions on the website.</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "New sign-in to your SoftdigitIMS account",
+  "text": "Hello Priya Sharma,
+
+Your mobile number was used to sign in to the SoftdigitIMS app on Samsung Galaxy A54 (4 Dec 2026, 4:12 pm IST).
+
+If this was you, there is nothing to do.
+If not, change your password and sign that phone out in Settings › Sessions on the website.",
+}
+`;
+
+exports[`every email, with sample data security-password-reset-code matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Segoe UI,Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table width="100%" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(15,23,42,0.08);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#0f172a,#312e81);padding:24px 28px;">
+              <p style="margin:0;font-size:12px;color:#c7d2fe;letter-spacing:0.08em;text-transform:uppercase;">SoftdigitIMS</p>
+              <h1 style="margin:8px 0 0;font-size:22px;color:#ffffff;font-weight:700;">Reset your password</h1>
+              <p style="margin:6px 0 0;font-size:14px;color:#e0e7ff;">Use this one-time code to continue</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px;">
+              <p style="margin:0 0 16px;font-size:15px;color:#334155;">Hello <strong>Priya Sharma</strong>,</p>
+              <p style="margin:0 0 20px;font-size:15px;color:#475569;line-height:1.5;">
+                Enter the verification code below in the forgot-password page to set a new password.
+              </p>
+              <div style="text-align:center;margin:24px 0;">
+                <span style="display:inline-block;letter-spacing:0.35em;font-size:28px;font-weight:700;color:#312e81;background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:16px 24px;">
+                  482913
+                </span>
+              </div>
+              <p style="margin:0 0 8px;font-size:13px;color:#64748b;text-align:center;">
+                Expires in <strong>15 minutes</strong>
+              </p>
+              <p style="margin:20px 0 0;font-size:13px;color:#94a3b8;line-height:1.5;">
+                Sent to priya@example.com. This code is single-use, and requesting a new code will invalidate the old one.
+                If you did not request this, you can safely ignore this message.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>",
+  "subject": "Reset your password - SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+We received a request to reset your SoftdigitIMS password.
+
+Your reset code is: 482913
+
+This code expires in 15 minutes and can only be used once.
+If you request another code, this one will stop working immediately.
+
+If you did not request this, you can ignore this email.
+
+Softdigit Consulting
+office@softdigitconsulting.com",
+}
+`;
+
+exports[`every email, with sample data security-password-reset-link matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Segoe UI,Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table width="100%" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(15,23,42,0.08);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#0f172a,#312e81);padding:24px 28px;">
+              <p style="margin:0;font-size:12px;color:#c7d2fe;letter-spacing:0.08em;text-transform:uppercase;">SoftdigitIMS</p>
+              <h1 style="margin:8px 0 0;font-size:22px;color:#ffffff;font-weight:700;">Reset your password</h1>
+              <p style="margin:6px 0 0;font-size:14px;color:#e0e7ff;">Secure magic link for your account</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px;">
+              <p style="margin:0 0 16px;font-size:15px;color:#334155;">Hello <strong>Priya Sharma</strong>,</p>
+              <p style="margin:0 0 20px;font-size:15px;color:#475569;line-height:1.5;">
+                Click the button below to choose a new password for your SoftdigitIMS account.
+              </p>
+              <div style="text-align:center;margin:24px 0;">
+                <a href="https://app.softdigitconsulting.com/reset-password?token=sample" style="display:inline-block;background:#312e81;color:#ffffff;text-decoration:none;font-weight:600;padding:14px 22px;border-radius:10px;">
+                  Reset password
+                </a>
+              </div>
+              <p style="margin:0 0 8px;font-size:13px;color:#64748b;text-align:center;">
+                Expires in <strong>30 minutes</strong>
+              </p>
+              <p style="margin:20px 0 0;font-size:13px;color:#94a3b8;line-height:1.5;">
+                Sent to priya@example.com. This link is single-use, and requesting a new one will invalidate the old link.
+                If you did not request this, you can safely ignore this message.
+              </p>
+              <p style="margin:20px 0 0;font-size:12px;color:#64748b;line-height:1.5;">
+                If the button does not work, copy and paste this URL into your browser:<br />
+                <span style="word-break:break-all;">https://app.softdigitconsulting.com/reset-password?token=sample</span>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>",
+  "subject": "Password reset link - SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+We received a request to reset your SoftdigitIMS password.
+
+Open the secure link below to choose a new password:
+https://app.softdigitconsulting.com/reset-password?token=sample
+
+This link expires in 30 minutes and works only once.
+If you request another reset link, older links will stop working immediately.
+
+If you did not request this, you can ignore this email.
+
+Softdigit Consulting
+office@softdigitconsulting.com",
+}
+`;
+
+exports[`every email, with sample data security-phone-changed matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Your mobile number changed</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Your mobile number changed</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">+91 ••••• •9318</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            
+      <p style="margin:0 0 12px;">Hello Priya Sharma,</p>
+      <p style="margin:0 0 12px;">Your mobile number was changed to +91 ••••• •9318 in the SoftdigitIMS app on Samsung Galaxy A54 (4 Dec 2026, 4:12 pm IST).</p>
+      <p style="margin:0 0 12px;">If this was you, there is nothing to do.</p>
+      <p style="margin:0;color:#64748b;">If not, change your password and sign out the other devices in Settings › Sessions on the website.</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your mobile number changed - SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Your mobile number was changed to +91 ••••• •9318 in the SoftdigitIMS app on Samsung Galaxy A54 (4 Dec 2026, 4:12 pm IST).
+
+If this was you, there is nothing to do.
+If not, change your password and sign out the other devices in Settings › Sessions on the website.",
+}
+`;
+
+exports[`every email, with sample data security-signup-code matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Confirm your email</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Confirm your email</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Creating your SoftdigitIMS account</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            
+      <p style="margin:0 0 12px;">Hello Priya Sharma,</p>
+      <p style="margin:0 0 16px;">You are creating a SoftdigitIMS account in the phone app with this email address.</p>
+      <p style="margin:0 0 8px;">Your code is:</p>
+      <p style="margin:0 0 16px;font-size:28px;font-weight:700;letter-spacing:6px;">305174</p>
+      <p style="margin:0 0 12px;">It expires in 10 minutes and works once.</p>
+      <p style="margin:0;color:#64748b;">If this was not you, ignore this email. No account is created without this code.</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Confirm your email - SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+You are creating a SoftdigitIMS account in the phone app with this email address.
+
+Your code is: 305174
+
+It expires in 10 minutes and works once.
+
+If this was not you, ignore this email. No account is created without this code.",
+}
+`;
+
+exports[`every email, with sample data security-step-up-code matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Confirm it’s you</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Confirm it’s you</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Samsung Galaxy A54</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            
+      <p style="margin:0 0 12px;">Hello Priya Sharma,</p>
+      <p style="margin:0 0 12px;">Your code to confirm a change in the SoftdigitIMS app on <strong>Samsung Galaxy A54</strong> is:</p>
+      <p style="margin:0 0 12px;font-size:28px;font-weight:700;letter-spacing:6px;">118402</p>
+      <p style="margin:0 0 12px;">It works for 10 minutes.</p>
+      <p style="margin:0;color:#64748b;">If you did not ask for it, someone may have your phone: sign it out in Settings › Sessions on the website and change your password.</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your confirmation code - SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Your code to confirm a change in the SoftdigitIMS app on Samsung Galaxy A54 is 118402.
+It works for 10 minutes.
+
+If you did not ask for it, someone may have your phone: sign it out in Settings › Sessions on the website and change your password.",
+}
+`;
+
+exports[`every email, with sample data tips-lifecycle-education matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Track stock across warehouses</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Track stock across warehouses</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Move stock between warehouses with a transfer, and every location stays accurate.</p><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">Create a transfer from Inventory</li><li style="margin:0 0 6px;">Pick the source and destination</li><li style="margin:0 0 6px;">Receive it at the other end</li></ul><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/inventory" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Open Inventory</a>
+  </td></tr>
+</table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You get these tips because you use SoftdigitIMS. <a href="https://app.softdigitconsulting.com/upgrade?unsubscribe=1" style="color:#64748B;text-decoration:underline;">Unsubscribe from tips</a>.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Track stock across warehouses — Ramraj Traders",
+  "text": "Hi Ramraj Traders,
+
+Move stock between warehouses with a transfer, and every location stays accurate.
+
+• Create a transfer from Inventory
+• Pick the source and destination
+• Receive it at the other end
+
+Open Inventory
+https://app.softdigitconsulting.com/inventory
+
+— Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data tips-trial-welcome matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Your trial has started</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You have 14 days of full SoftdigitIMS access. Here is how to get started.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Your trial has started</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">14 days of full access</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Welcome to SoftdigitIMS! Your free trial is active for 14 days and ends on 18 Dec 2026.</p><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">Set up products and track stock across warehouses</li><li style="margin:0 0 6px;">Create purchase orders and receive goods</li><li style="margin:0 0 6px;">Run sales orders and issue invoices</li><li style="margin:0 0 6px;">Invite your team and explore reports</li></ul><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Start using SoftdigitIMS</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Ready to commit? Upgrade anytime from your billing settings.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/upgrade" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">View plans</a>
+  </td></tr>
+</table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You get these tips because you use SoftdigitIMS. <a href="https://app.softdigitconsulting.com/upgrade?unsubscribe=1" style="color:#64748B;text-decoration:underline;">Unsubscribe from tips</a>.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Welcome to SoftdigitIMS — your 14-day trial starts now",
+  "text": "Hi Ramraj Traders,
+
+Your SoftdigitIMS trial is active for 14 days (ends 18 Dec 2026).
+
+Sign in:
+https://app.softdigitconsulting.com
+
+Upgrade anytime:
+https://app.softdigitconsulting.com/upgrade
+
+— Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data workspace-invoice matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Invoice</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Invoice</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p>Dear Kumar Hardware,</p><p>Invoice <strong>INV-2026-1187</strong> dated 04 Dec 2026 has been raised.</p><p>Due date: 19 Dec 2026<br/>Amount: ₹48,260.00</p><p>Thank you,<br/>Ramraj Traders</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Invoice INV-2026-1187 from Ramraj Traders",
+  "text": "Dear Kumar Hardware,
+
+Invoice INV-2026-1187 dated 04 Dec 2026 has been raised.
+Due date: 19 Dec 2026
+Amount: ₹48,260.00
+
+Thank you,
+Ramraj Traders",
+}
+`;
+
+exports[`every email, with sample data workspace-purchase-order matches its snapshot 1`] = `
+{
+  "html": "<!doctype html>
+  <html>
+    <head>
+      <meta charset="utf-8" />
+      <title>Purchase Order PO-2026-0331</title>
+    </head>
+    <body style="font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:#0f172a;">
+      <h2 style="margin:0 0 4px;">Purchase Order PO-2026-0331</h2>
+      <p style="margin:0 0 12px;color:#475569;">Ramraj Traders</p>
+      <p style="margin:0 0 8px;">Date: <strong>04 Dec 2026</strong> &nbsp; | &nbsp; Plant: <strong>Main Warehouse</strong></p>
+      <p style="margin:0 0 12px;padding:10px 12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;font-size:14px;color:#166534;">
+        The official purchase order PDF (<strong>PO-2026-0331.pdf</strong>) is attached to this email.
+      </p>
+      <table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;margin:12px 0;">
+        <thead>
+          <tr style="background:#f8fafc;">
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:left;">Code</th>
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:left;">Description</th>
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:right;">Qty</th>
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:left;">UOM</th>
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:right;">Rate</th>
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:right;">Value</th>
+          </tr>
+        </thead>
+        <tbody>
+      <tr>
+        <td style="padding:8px;border:1px solid #e2e8f0;">MS-ROD-12</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;">MS rod 12 mm</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;text-align:right;">200</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;">kg</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;text-align:right;">₹62.00</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;text-align:right;">₹12,400.00</td>
+      </tr>
+    
+      <tr>
+        <td style="padding:8px;border:1px solid #e2e8f0;">GI-SHEET-08</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;">GI sheet 0.8 mm</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;text-align:right;">40</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;">nos</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;text-align:right;">₹2,500.00</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;text-align:right;">₹1,00,000.00</td>
+      </tr>
+    </tbody>
+      </table>
+      <p style="margin:8px 0;font-size:14px;color:#0f172a;"><strong>Total:</strong> ₹1,12,400.00</p>
+      <p style="margin:8px 0;font-size:13px;color:#475569;">Notes: Deliver before 15 Dec, gate 2.</p>
+      <p style="margin:16px 0 4px;">Thank you,</p>
+      <p style="margin:0;">Ramraj Traders</p>
+    </body>
+  </html>",
+  "subject": "Purchase Order PO-2026-0331 — Ramraj Traders",
+  "text": "Hello Sri Lakshmi Steels,
+
+Please find our purchase order PO-2026-0331 dated 04 Dec 2026 attached as a PDF.
+Plant: Main Warehouse
+
+A summary of line items is included below for your reference.
+
+• MS-ROD-12 — MS rod 12 mm — 200 kg @ ₹62.00
+• GI-SHEET-08 — GI sheet 0.8 mm — 40 nos @ ₹2,500.00
+
+Total: ₹1,12,400.00
+
+Notes: Deliver before 15 Dec, gate 2.
+
+Thank you,
+Ramraj Traders",
+}
+`;
+
+exports[`every email, with sample data workspace-return-notice matches its snapshot 1`] = `
+{
+  "html": "<!doctype html>
+  <html>
+    <head>
+      <meta charset="utf-8" />
+      <title>RET-2026-0019</title>
+    </head>
+    <body style="font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:#0f172a;">
+      <h2 style="margin:0 0 4px;">Return Notice RET-2026-0019</h2>
+      <p style="margin:0 0 12px;color:#475569;">Ramraj Traders</p>
+      <p style="margin:0 0 4px;">Plant: <strong>Main Warehouse</strong></p>
+      <p style="margin:0 0 4px;">Goods receipt: <strong>GRN-2026-0450</strong></p>
+      <p style="margin:0 0 12px;">Date: <strong>04 Dec 2026</strong></p>
+      <p style="margin:0 0 12px;">Supplier reference: <strong>INV-SLS-881</strong></p>
+      <table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;margin:12px 0;">
+        <thead>
+          <tr style="background:#f8fafc;">
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:left;">Code</th>
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:left;">Description</th>
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:right;">GRN Qty</th>
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:right;">Return Qty</th>
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:left;">Reason</th>
+            <th style="padding:8px;border:1px solid #e2e8f0;text-align:center;">Images</th>
+          </tr>
+        </thead>
+        <tbody>
+      <tr>
+        <td style="padding:8px;border:1px solid #e2e8f0;">GI-SHEET-08</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;">GI sheet 0.8 mm</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;text-align:right;">40</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;text-align:right;">2</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;">Damaged in transit</td>
+        <td style="padding:8px;border:1px solid #e2e8f0;text-align:center;">2</td>
+      </tr>
+    </tbody>
+      </table>
+      <p style="margin:8px 0;font-size:13px;color:#475569;">Notes: Two sheets arrived bent.</p>
+      <p style="margin:16px 0 10px;">
+        Please acknowledge this return notice so we can complete the stock adjustment.
+      </p>
+      <p style="margin:0 0 16px;">
+        <a
+          href="https://app.softdigitconsulting.com/supplier-portal/return/sample"
+          style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;"
+        >
+          Acknowledge Return Notice
+        </a>
+      </p>
+      <p style="margin:0;">Thank you,</p>
+      <p style="margin:4px 0 0;">Ramraj Traders</p>
+    </body>
+  </html>",
+  "subject": "Return Notice - RET-2026-0019 | Ramraj Traders",
+  "text": "Hello Sri Lakshmi Steels,
+Please review return notice RET-2026-0019 raised against goods receipt GRN-2026-0450.
+Plant: Main Warehouse
+Date: 04 Dec 2026
+Supplier reference: INV-SLS-881
+Returned items:
+- GI-SHEET-08 (GI sheet 0.8 mm) | GRN Qty: 40 | Return Qty: 2 | Reason: Damaged in transit | Images: 2
+Acknowledge the return notice: https://app.softdigitconsulting.com/supplier-portal/return/sample
+Notes: Two sheets arrived bent.
+Thank you,
+Ramraj Traders",
+}
+`;
+
+exports[`every email, with sample data workspace-rfq-invite matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Segoe UI,Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table width="100%" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(15,23,42,0.08);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#312e81,#4338ca);padding:24px 28px;">
+              <p style="margin:0;font-size:12px;color:#c7d2fe;letter-spacing:0.08em;text-transform:uppercase;">SoftdigitIMS</p>
+              <h1 style="margin:8px 0 0;font-size:22px;color:#ffffff;font-weight:700;">Supplier Portal</h1>
+              <p style="margin:6px 0 0;font-size:14px;color:#e0e7ff;">Request for quotation</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px;">
+              <p style="margin:0 0 16px;font-size:15px;color:#334155;">Hello <strong>Sri Lakshmi Steels</strong>,</p>
+              <p style="margin:0 0 20px;font-size:15px;color:#475569;line-height:1.5;">
+                You have been invited to review an RFQ and submit your quotation through our secure supplier portal.
+              </p>
+              <table width="100%" style="margin:0 0 24px;background:#f8fafc;border-radius:8px;padding:12px 16px;">
+                <tr><td style="padding:8px 0;color:#64748b;font-size:14px;">RFQ</td><td style="padding:8px 0;font-size:14px;font-weight:600;">RFQ-2026-0098</td></tr>
+                <tr><td style="padding:8px 0;color:#64748b;font-size:14px;">Title</td><td style="padding:8px 0;font-size:14px;font-weight:600;">Steel for Q1</td></tr>
+                <tr><td style="padding:8px 0;color:#64748b;font-size:14px;">Deadline</td><td style="padding:8px 0;font-size:14px;font-weight:600;">12 Dec 2026</td></tr>
+              </table>
+              <p style="margin:0 0 20px;text-align:center;">
+                <a href="https://app.softdigitconsulting.com/supplier-portal/rfq/sample" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:14px 28px;border-radius:8px;">
+                  Open Supplier Portal
+                </a>
+              </p>
+              <p style="margin:0 0 8px;font-size:13px;color:#64748b;">Or copy this link:</p>
+              <p style="margin:0 0 20px;font-size:13px;word-break:break-all;"><a href="https://app.softdigitconsulting.com/supplier-portal/rfq/sample" style="color:#4338ca;">https://app.softdigitconsulting.com/supplier-portal/rfq/sample</a></p>
+              <p style="margin:0;font-size:12px;color:#94a3b8;">RFQ reference: <code style="background:#f1f5f9;padding:2px 6px;border-radius:4px;">K7Q2-M9P4</code></p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 28px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+              <p style="margin:0;font-size:11px;color:#94a3b8;text-align:center;">Powered by SoftdigitIMS · Supplier Portal</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>",
+  "subject": "RFQ RFQ-2026-0098 — Steel for Q1",
+  "text": "Hello Sri Lakshmi Steels,
+
+You have been invited to submit a quotation for:
+  RFQ-2026-0098 — Steel for Q1
+  Response deadline: 12 Dec 2026
+
+Open the Supplier Portal to verify your identity and submit your quote:
+https://app.softdigitconsulting.com/supplier-portal/rfq/sample
+
+RFQ reference: K7Q2-M9P4
+
+Thank you,
+SoftdigitIMS Procurement",
+}
+`;
+
+exports[`every email, with sample data workspace-sales-quotation matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Segoe UI,Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table width="100%" style="max-width:640px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(15,23,42,0.08);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#1e3a8a,#4338ca);padding:28px 32px;">
+              <p style="margin:0;font-size:11px;color:#c7d2fe;letter-spacing:0.1em;text-transform:uppercase;">Ramraj Traders</p>
+              <h1 style="margin:10px 0 0;font-size:26px;color:#ffffff;font-weight:700;">Sales Quotation</h1>
+              <p style="margin:8px 0 0;font-size:15px;color:#e0e7ff;">QT-2026-0217</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;">
+              <p style="margin:0 0 8px;font-size:15px;color:#334155;">Dear <strong>Kumar Hardware</strong>,</p>
+              <p style="margin:0 0 24px;font-size:15px;color:#475569;line-height:1.55;">
+                Thank you for your interest. Please review the quotation details below.
+              </p>
+              <p style="margin:0 0 24px;text-align:center;">
+        <a href="https://app.softdigitconsulting.com/customer-portal/quotation/sample" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:14px 32px;border-radius:8px;">
+          Review &amp; respond to quotation
+        </a>
+      </p>
+      <p style="margin:0 0 20px;text-align:center;font-size:13px;color:#64748b;">
+        Accept the quote or submit your target price — no login required.
+      </p>
+              <table width="100%" style="margin:0 0 24px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;">
+                <tr><td style="padding:14px 16px;">
+                  <table width="100%">
+                    <tr><td style="padding:6px 0;color:#64748b;font-size:13px;">Quote date</td><td style="padding:6px 0;font-size:13px;font-weight:600;text-align:right;">04 Dec 2026</td></tr>
+                    <tr><td style="padding:6px 0;color:#64748b;font-size:13px;">Valid until</td><td style="padding:6px 0;font-size:13px;font-weight:600;text-align:right;">18 Dec 2026</td></tr>
+                    <tr><td style="padding:6px 0;color:#64748b;font-size:13px;">Plant</td><td style="padding:6px 0;font-size:13px;font-weight:600;text-align:right;">Main Warehouse</td></tr>
+                  </table>
+                </td></tr>
+              </table>
+              <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
+                <thead>
+                  <tr style="background:#0f172a;">
+                    <th style="padding:10px 12px;text-align:left;font-size:11px;color:#e2e8f0;text-transform:uppercase;letter-spacing:0.05em;">Product</th>
+                    <th style="padding:10px 12px;text-align:right;font-size:11px;color:#e2e8f0;text-transform:uppercase;">Qty</th>
+                    <th style="padding:10px 12px;text-align:left;font-size:11px;color:#e2e8f0;text-transform:uppercase;">UoM</th>
+                    <th style="padding:10px 12px;text-align:right;font-size:11px;color:#e2e8f0;text-transform:uppercase;">Unit price</th>
+                    <th style="padding:10px 12px;text-align:right;font-size:11px;color:#e2e8f0;text-transform:uppercase;">Amount</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+                <tfoot>
+                  <tr style="background:#f1f5f9;">
+                    <td colspan="4" style="padding:14px 12px;text-align:right;font-size:14px;font-weight:600;color:#334155;">Grand total</td>
+                    <td style="padding:14px 12px;text-align:right;font-size:16px;font-weight:700;color:#1e3a8a;">₹36,800.00</td>
+                  </tr>
+                </tfoot>
+              </table>
+              
+              <p style="margin:28px 0 0;font-size:14px;color:#475569;line-height:1.5;">
+                Use the button above to accept this quotation or request revised pricing.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:18px 32px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+              <p style="margin:0;font-size:12px;color:#94a3b8;text-align:center;">Ramraj Traders · SoftdigitIMS</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>",
+  "subject": "Sales Quotation QT-2026-0217 — Ramraj Traders",
+  "text": "Dear Kumar Hardware,
+Please find below our quotation QT-2026-0217 dated 04 Dec 2026.
+Valid until: 18 Dec 2026
+Plant: Main Warehouse
+Line items:
+Grand total: ₹36,800.00
+Review and respond online:
+https://app.softdigitconsulting.com/customer-portal/quotation/sample
+
+Thank you for your business.
+Ramraj Traders
+SoftdigitIMS",
+}
+`;
+
+exports[`every email, with sample data workspace-team-invitation matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Segoe UI,Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table width="100%" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(15,23,42,0.08);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#312e81,#4338ca);padding:24px 28px;">
+              <p style="margin:0;font-size:12px;color:#c7d2fe;letter-spacing:0.08em;text-transform:uppercase;">SoftdigitIMS</p>
+              <h2 style="margin:4px 0 0;font-size:22px;color:#eef2ff;">You're invited</h2>
+              <p style="margin:6px 0 0;font-size:14px;color:#c7d2fe;">Ramraj Traders</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px 28px 8px;">
+              <p style="margin:0 0 12px;font-size:16px;color:#0f172a;">
+                Hello Karthik,
+              </p>
+              <p style="margin:0 0 12px;font-size:14px;color:#1e293b;line-height:1.6;">
+                Priya Sharma invited you to join <strong>Ramraj Traders</strong> on SoftdigitIMS.
+              </p>
+              <p style="margin:0 0 12px;font-size:14px;color:#1e293b;line-height:1.6;">
+                Role: <strong>Store Keeper</strong> · Main Warehouse<br/>
+                Link expires in 72 hours.
+              </p>
+              <p style="margin:16px 0;">
+                <a href="https://app.softdigitconsulting.com/invite/accept?token=sample" style="display:inline-block;padding:12px 18px;background:#111827;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:600;">
+                  Accept invitation
+                </a>
+              </p>
+              <p style="margin:0 0 12px;font-size:12px;color:#475569;line-height:1.5;">
+                If the button doesn't work, copy and paste this link into your browser:<br/>
+                <a href="https://app.softdigitconsulting.com/invite/accept?token=sample" style="color:#4338ca;text-decoration:none;word-break:break-all;">https://app.softdigitconsulting.com/invite/accept?token=sample</a>
+              </p>
+              <p style="margin:0;font-size:12px;color:#94a3b8;">If you weren't expecting this invitation, you can ignore this email.</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>",
+  "subject": "You're invited to Ramraj Traders on SoftdigitIMS",
+  "text": "Hello Karthik,
+
+Priya Sharma invited you to join Ramraj Traders on SoftdigitIMS.
+Role: Store Keeper · Main Warehouse
+
+Accept your invitation: https://app.softdigitconsulting.com/invite/accept?token=sample
+
+This link expires in 72 hours.
+
+If you were not expecting this, you can ignore the email.
+
+Softdigit Consulting
+office@softdigitconsulting.com",
+}
+`;

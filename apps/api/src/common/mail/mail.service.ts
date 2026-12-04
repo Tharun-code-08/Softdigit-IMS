@@ -302,7 +302,7 @@ export class MailService implements OnModuleInit {
     const replyTo = args.replyTo ?? this.getReplyToAddress();
     const bcc = args.platformBcc === false ? undefined : this.getBccAddress();
     const authUser = args.envelopeFrom ?? this.smtpUser();
-    const displayName = args.fromName ?? 'Softdigit Consulting';
+    const displayName = args.fromName ?? 'SoftdigitIMS';
 
     const useEnvelopeFrom = authUser && authUser.toLowerCase() === from.toLowerCase();
     const info = await transport.sendMail({
@@ -364,10 +364,17 @@ export class MailService implements OnModuleInit {
     /** Where replies go; MAIL_REPLY_TO (or the sender) when not given. */
     replyTo?: string;
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    /**
+     * True for mail that must reach only its recipient: codes, reset links, security notices and
+     * backups. The platform's own copy (MAIL_BCC) is never added to it.
+     */
+    sensitive?: boolean;
   }): Promise<EmailDeliveryResult> {
+    const { sensitive, ...rest } = args;
     return this.sendMail({
-      ...args,
-      fromName: args.fromName ?? 'Softdigit Consulting',
+      ...rest,
+      ...(sensitive ? { platformBcc: false } : {}),
+      fromName: args.fromName ?? 'SoftdigitIMS',
       fromEmail: this.getFromAddress(),
       replyTo: args.replyTo ?? this.getReplyToAddress(),
       tags: { kind: 'platform' },
@@ -400,6 +407,8 @@ export class MailService implements OnModuleInit {
       transport,
       envelopeFrom: smtp.user,
       replyTo: args.replyTo ?? args.fromEmail,
+      // A business's mail to its own customers, over its own server: the platform never takes a copy.
+      platformBcc: false,
     });
   }
 
@@ -521,7 +530,7 @@ export class MailService implements OnModuleInit {
     }
     return this.sendPlatformMail({
       ...mail,
-      fromName: mail.fromName ? `${mail.fromName} via Softdigit` : undefined,
+      fromName: mail.fromName ? `${mail.fromName} via SoftdigitIMS`: undefined,
       replyTo: isMailboxAddress(platformReplyTo) ? platformReplyTo : undefined,
     });
   }
@@ -729,7 +738,8 @@ export class MailService implements OnModuleInit {
       validUntil: args.validUntil ? formatDate(args.validUntil) : null,
       shopName: args.shopName,
       remarks: args.remarks ?? null,
-      companyName: args.companyName ?? 'Softdigit Consulting',
+      // The quotation is the workspace's, never the platform's: fall back to the shop's own name.
+      companyName: args.companyName ?? args.shopName,
       portalUrl: args.portalUrl ?? null,
       isRevision: args.isRevision ?? false,
       totalValue: formatMoney(args.totalValue),
@@ -832,7 +842,8 @@ export class MailService implements OnModuleInit {
       subject: passwordResetOtpSubject(),
       text: passwordResetOtpText(content),
       html: passwordResetOtpHtml(content),
-      fromName: 'Softdigit Consulting',
+      fromName: 'SoftdigitIMS',
+      sensitive: true,
     });
   }
 
@@ -860,7 +871,8 @@ export class MailService implements OnModuleInit {
       subject: passwordResetLinkSubject(),
       text: passwordResetLinkText(content),
       html: passwordResetLinkHtml(content),
-      fromName: 'Softdigit Consulting',
+      fromName: 'SoftdigitIMS',
+      sensitive: true,
     });
   }
 

@@ -61,3 +61,6 @@ desktop-build/
 
 # Local validation builds (never deployed)
 apps/api/.validation-build/
+
+# Email previews (npm run mail:preview --workspace=api)
+apps/api/tmp/
