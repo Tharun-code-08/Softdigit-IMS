@@ -376,7 +376,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarSection: 'procurement',
     sidebarPath: '/supplier-bills',
     sidebarIcon: 'supplierBills',
-    requiredPermission: 'shop:read',
+    requiredPermission: 'supplier_bill:read',
     dependsOn: ['suppliers'],
   }),
   'supplier-payments': defineModule('supplier-payments', {
@@ -386,7 +386,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarSection: 'procurement',
     sidebarPath: '/supplier-payments',
     sidebarIcon: 'supplierPayments',
-    requiredPermission: 'shop:read',
+    requiredPermission: 'supplier_payment:read',
     dependsOn: ['supplier-bills'],
   }),
   'sales-quotations': defineModule('sales-quotations', {

@@ -96,14 +96,14 @@
         "label": "Supplier Bills",
         "path": "/supplier-bills",
         "icon": "supplierBills",
-        "permission": "shop:read",
+        "permission": "supplier_bill:read",
         "requireOrgAdmin": false
       },
       {
         "label": "Supplier Payments",
         "path": "/supplier-payments",
         "icon": "supplierPayments",
-        "permission": "shop:read",
+        "permission": "supplier_payment:read",
         "requireOrgAdmin": false
       }
     ]

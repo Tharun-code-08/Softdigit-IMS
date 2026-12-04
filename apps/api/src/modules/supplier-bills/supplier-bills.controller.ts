@@ -19,7 +19,8 @@ import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decor
 export class SupplierBillsController {
   constructor(private readonly supplierBills: SupplierBillsService) {}
 
-  @RequirePermission('shop:read')
+  // ASVS V8.2.1: reading supplier bills needs its own permission, not shop:read (EMPLOYEE, SALES and VIEWER lack it).
+  @RequirePermission('supplier_bill:read')
   @Get()
   @ApiOperation({ summary: 'List supplier bills (paginated, shop-scoped, filterable)' })
   list(@CurrentUser() user: RequestUser, @Query() query: ListSupplierBillsDto) {
@@ -50,7 +51,7 @@ export class SupplierBillsController {
     return this.supplierBills.create(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
-  @RequirePermission('shop:read')
+  @RequirePermission('supplier_bill:read')
   @Post('from-gr/:grId/preview')
   @ApiOperation({ summary: 'Work out a bill from a posted goods receipt without saving it: its lines with GST, totals and variance' })
   @ApiResponse({ status: 409, description: 'Goods receipt has already been billed.' })
@@ -76,7 +77,7 @@ export class SupplierBillsController {
     return this.supplierBills.createFromGoodsReceipt(user, grId, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
   }
 
-  @RequirePermission('shop:read')
+  @RequirePermission('supplier_bill:read')
   @Get(':id')
   @ApiOperation({ summary: 'Get a supplier bill by id' })
   get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {

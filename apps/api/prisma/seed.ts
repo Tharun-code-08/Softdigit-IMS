@@ -81,6 +81,10 @@ const ALL_PERMISSIONS = [
   'eway_bill:write',
   // B2.1c: change a rate the price lists and rules suggested (checked only with the pricing module on).
   'pricing:override',
+  // Reading supplier bills and supplier payments (ASVS V8.2.1): what the business owes and has paid suppliers.
+  // Kept apart from shop:read so EMPLOYEE, SALES and VIEWER do not see it.
+  'supplier_bill:read',
+  'supplier_payment:read',
 ];
 
 const OWNER_PERMISSIONS = [...ALL_PERMISSIONS];
@@ -122,6 +126,8 @@ const WAREHOUSE_STAFF_PERMISSIONS = [
   'damage:create',
   'report:view',
   EWAY_BILL_WRITE,
+  'supplier_bill:read',
+  'supplier_payment:read',
 ];
 
 const VIEWER_PERMISSIONS = [
@@ -159,6 +165,8 @@ const PURCHASE_MANAGER_PERMISSIONS = [
   'goods_receipt:read',
   'report:view',
   'report:export',
+  'supplier_bill:read',
+  'supplier_payment:read',
 ];
 
 const SALES_PERMISSIONS = [
@@ -173,6 +181,7 @@ const SALES_PERMISSIONS = [
   EWAY_BILL_WRITE,
 ];
 
+/** EMPLOYEE, SALES and VIEWER hold shop:read but not supplier_bill:read or supplier_payment:read (ASVS V8.2.1). */
 const EMPLOYEE_PERMISSIONS = ['shop:read', 'company:read', 'product:read'];
 
 /** Company-wide finance role: the books plus read access to the documents they come from. */
@@ -195,6 +204,8 @@ const ACCOUNTANT_PERMISSIONS = [
   'report:view',
   'report:export',
   'audit_log:read',
+  'supplier_bill:read',
+  'supplier_payment:read',
 ];
 
 const ROLE_DEFINITIONS: Array<{ name: RoleName; permissions: string[] }> = [

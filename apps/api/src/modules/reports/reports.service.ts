@@ -8,8 +8,9 @@ import {
   SalesOrderStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 import type { RequestUser } from '../../common/types/request-user';
-import { accessibleShopIds, assertShopScope, requireCompanyId, isShopScopedRole, shopIdsForUser, shopListWhere } from '../../common/utils/shop-scope';
+import { accessibleShopIds, assertShopScope, requireCompanyId, isShopScopedRole, shopIdsForUser, shopIdsHolding, shopListWhere } from '../../common/utils/shop-scope';
 import { SubscriptionService } from '../billing/subscription.service';
 import { StockService } from '../stock/stock.service';
 import { effectiveCurrentStockExpr } from '../stock/effective-current-stock';
@@ -219,9 +220,13 @@ export class ReportsService {
 
   /** Posted invoice facts only; currencies remain separate and credits count once. */
   async outstanding(user: RequestUser, party: 'customer' | 'supplier', shopId?: string, page = 1, limit = 50) {
+    // Supplier outstanding totals what supplier bills say is owed, so it needs supplier_bill:read (ASVS V8.2.1).
+    if (party === 'supplier' && !holdsPermission(user.permissions ?? [], 'supplier_bill:read')) throw new ForbiddenException('Missing permission');
     await this.assertReportsAllowed(user);
     if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 500) throw new BadRequestException('Invalid pagination');
-    const ids = await this.resolveShopIds(user, shopId);
+    // A shop where a role-in-shop does not allow supplier_bill:read is left out of supplier outstanding.
+    const ids = party === 'supplier' ? shopIdsHolding(user, await this.resolveShopIds(user, shopId), 'supplier_bill:read') : await this.resolveShopIds(user, shopId);
+    if (ids.length === 0) return [];
     const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
     if (party === 'customer') {
       return this.prisma.$queryRaw(Prisma.sql`
@@ -493,7 +498,8 @@ export class ReportsService {
         ORDER BY sales_value DESC LIMIT 10
       `),
       this.prismOutstandingSafely(user, 'customer', filters.shop_id),
-      this.prismOutstandingSafely(user, 'supplier', filters.shop_id),
+      // What is owed to each supplier is a summary of supplier bills: only for those who may read them (ASVS V8.2.1).
+      holdsPermission(user.permissions ?? [], 'supplier_bill:read') ? this.prismOutstandingSafely(user, 'supplier', filters.shop_id) : Promise.resolve([]),
       this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
         SELECT shop_id, status, COUNT(*)::int sessions,
           SUM(opening_cash) opening_cash, SUM(cash_sales) cash_sales, SUM(cash_refunds) cash_refunds,

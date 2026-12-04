@@ -28,7 +28,7 @@ describe('mostOverdue', () => {
   });
 });
 
-function setup(opts: { modules: string[]; role?: RoleName; permissions?: string[]; books?: AccountingBooksStatus }) {
+function setup(opts: { modules: string[]; role?: RoleName; permissions?: string[]; books?: AccountingBooksStatus; shopPermissions?: Record<string, string[]> }) {
   const prisma = {
     $queryRaw: jest.fn().mockResolvedValue([{ id: 'i1', number: 'INV-1', kind: 'INVOICE', party_id: 'c1', document_date: new Date(), due_date: new Date('2020-01-01T00:00:00Z'), total: '100', open: '60' }]),
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
@@ -56,7 +56,7 @@ function setup(opts: { modules: string[]; role?: RoleName; permissions?: string[
     yearEndTotals: jest.fn().mockResolvedValue(new Map()),
   };
   const modules = { isEnabled: jest.fn(async (_c: string, _s: string | null, key: string) => opts.modules.includes(key)) };
-  const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: opts.role ?? RoleName.ACCOUNTANT, permissions: opts.permissions ?? ['shop:read', 'accounting:read'] } as RequestUser;
+  const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: opts.role ?? RoleName.ACCOUNTANT, ...(opts.shopPermissions ? { shopPermissions: opts.shopPermissions } : {}), permissions: opts.permissions ?? ['shop:read', 'accounting:read', 'supplier_bill:read', 'supplier_payment:read'] } as RequestUser;
   return { svc: new FinanceOverviewService(prisma as never, modules as never, balances as never), prisma, user };
 }
 
@@ -91,5 +91,34 @@ describe('FinanceOverviewService', () => {
     expect(prisma.shop.findMany).toHaveBeenCalled();
     const sql = prisma.$queryRaw.mock.calls[0][0] as Prisma.Sql;
     expect(sql.values).toContainEqual(['s1']);
+  });
+
+  // ASVS V8.2.1: supplier bills and payments are not part of shop:read.
+  const ALL = ['invoices', 'payments', 'supplier-bills', 'supplier-payments'];
+
+  it('leaves payables out, without querying them, for shop:read alone (EMPLOYEE, SALES, VIEWER)', async () => {
+    const { svc, prisma, user } = setup({ modules: ALL, role: RoleName.SALES, permissions: ['shop:read', 'report:view'] });
+    const r = await svc.overview(user);
+    expect(r.receivables).not.toBeNull();
+    expect(r.payables).toBeNull();
+    expect(prisma.supplierPayment.aggregate).not.toHaveBeenCalled();
+    // Only the receivables query ran: no supplier_bill_header.
+    for (const [sql] of prisma.$queryRaw.mock.calls as [Prisma.Sql][]) expect(sql.sql).not.toContain('supplier_bill_header');
+  });
+
+  it('shows open bills without the month\'s payments for supplier_bill:read alone', async () => {
+    const { svc, prisma, user } = setup({ modules: ALL, permissions: ['shop:read', 'supplier_bill:read'] });
+    const r = await svc.overview(user);
+    expect(r.payables).not.toBeNull();
+    expect(r.payables!.settledThisMonth).toBeNull();
+    expect(prisma.supplierPayment.aggregate).not.toHaveBeenCalled();
+  });
+
+  it('leaves out shops where a role-in-shop takes supplier_bill:read away', async () => {
+    const { svc, prisma, user } = setup({ modules: ['supplier-bills'], role: RoleName.WAREHOUSE_STAFF, permissions: ['shop:read', 'supplier_bill:read'], shopPermissions: { s1: ['shop:read'] } });
+    await svc.overview(user);
+    const bills = (prisma.$queryRaw.mock.calls as [Prisma.Sql][]).map(([sql]) => sql).find((sql) => sql.sql.includes('supplier_bill_header'))!;
+    expect(bills.values).toContainEqual([]);
+    expect(bills.values).not.toContainEqual(['s1']);
   });
 });

@@ -13,6 +13,8 @@ import { useModuleUsable } from '@/hooks/use-module-config';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { apiData } from '@/lib/api-data';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 
 type Kind = 'customer' | 'supplier';
 
@@ -40,7 +42,10 @@ function shortDate(iso: string): string {
  */
 export function StatementsPage() {
   const [params, setParams] = useSearchParams();
-  const kind: Kind = params.get('supplier') || params.get('kind') === 'supplier' ? 'supplier' : 'customer';
+  const user = useAuthStore((s) => s.user);
+  // A supplier statement lists supplier bills and payments (ASVS V8.2.1): only for those who may read both.
+  const canSupplier = hasPermission(user, 'supplier_bill:read') && hasPermission(user, 'supplier_payment:read');
+  const kind: Kind = canSupplier && (params.get('supplier') || params.get('kind') === 'supplier') ? 'supplier' : 'customer';
   const partyId = params.get(kind) ?? '';
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
@@ -98,7 +103,7 @@ export function StatementsPage() {
             <Label htmlFor="statement-kind">Statement of a</Label>
             <select id="statement-kind" className={selectClass} value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
               <option value="customer">Customer</option>
-              <option value="supplier">Supplier</option>
+              {canSupplier ? <option value="supplier">Supplier</option> : null}
             </select>
           </div>
           <div className="space-y-2">

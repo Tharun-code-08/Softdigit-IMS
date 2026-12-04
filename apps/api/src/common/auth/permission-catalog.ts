@@ -62,6 +62,9 @@ export const SYSTEM_PERMISSIONS = [
   'billing:write',
   'eway_bill:write',
   'pricing:override',
+  // Reading supplier bills and supplier payments, apart from shop:read (ASVS V8.2.1).
+  'supplier_bill:read',
+  'supplier_payment:read',
 ] as const;
 
 /**

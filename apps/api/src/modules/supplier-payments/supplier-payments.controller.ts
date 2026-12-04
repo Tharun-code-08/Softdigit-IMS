@@ -24,14 +24,15 @@ export class SupplierPaymentsController {
     private readonly prisma: PrismaService,
   ) {}
 
-  @RequirePermission('shop:read')
+  // ASVS V8.2.1: reading supplier payments needs its own permission, not shop:read (EMPLOYEE, SALES and VIEWER lack it).
+  @RequirePermission('supplier_payment:read')
   @Get()
   @ApiOperation({ summary: 'List supplier payments (paginated, shop-scoped)' })
   list(@CurrentUser() user: RequestUser, @Query() query: ListSupplierPaymentsDto) {
     return this.supplierPayments.list(user, query);
   }
 
-  /** Apps plan S15: the books' modes of payment for the method picker (empty until the books are active). Before :id. */
+  /** Apps plan S15: the books' modes of payment for the method picker (empty until the books are active). Before :id. Configuration, not payments, so shop:read. */
   @RequirePermission('shop:read')
   @Get('modes-of-payment')
   @ApiOperation({ summary: "The books' modes of payment, for choosing a payment method" })
@@ -39,7 +40,7 @@ export class SupplierPaymentsController {
     return listPaymentModes(this.prisma, user.companyId);
   }
 
-  @RequirePermission('shop:read')
+  @RequirePermission('supplier_payment:read')
   @Get(':id')
   @ApiOperation({ summary: 'One supplier payment, with its bill and supplier (apps plan S10)' })
   get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {

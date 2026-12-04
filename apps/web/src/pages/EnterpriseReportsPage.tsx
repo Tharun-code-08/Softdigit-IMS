@@ -112,6 +112,8 @@ export function EnterpriseReportsPage() {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<SortState>(null);
   const canExport = useAuthStore((s) => hasPermission(s.user, 'report:export'));
+  // Supplier outstanding sums supplier bills (ASVS V8.2.1): the API refuses it without supplier_bill:read.
+  const canSupplierBills = useAuthStore((s) => hasPermission(s.user, 'supplier_bill:read'));
   useEffect(() => {
     void api.get('/shops').then((response) => {
       const value = apiData(response);
@@ -269,6 +271,7 @@ export function EnterpriseReportsPage() {
       cards.push({ label: 'Inventory valuation (all stores)', value: currencyLabel(round(total)) });
     }
     for (const group of [['customerOutstanding', 'Customer outstanding'], ['supplierOutstanding', 'Supplier outstanding']] as const) {
+      if (group[0] === 'supplierOutstanding' && !canSupplierBills) continue;
       const sections = data[group[0]];
       if (Array.isArray(sections)) {
         let total = 0;
@@ -282,7 +285,7 @@ export function EnterpriseReportsPage() {
       cards.push({ label: 'Closing cash variance', value: currencyLabel(round(variance)) });
     }
     return cards;
-  }, [type, data]);
+  }, [type, data, canSupplierBills]);
 
   return <AppLayout active="Enterprise reports"><div className="space-y-6">
     <PageHeader title="Enterprise reports" description="One governed view across sales, stock, purchasing and stores.">
@@ -298,7 +301,7 @@ export function EnterpriseReportsPage() {
       <CardContent className="flex flex-wrap items-end gap-3 p-4">
         <label className="grid w-full gap-1 text-sm font-medium sm:w-auto">Report
           <select className={fieldClass} value={type} onChange={(e) => { setType(e.target.value as ReportType); setPage(1); setSort(null); }}>
-            {types.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}
+            {types.filter((item) => item !== 'supplier-outstanding' || canSupplierBills).map((item) => <option key={item} value={item}>{humanize(item)}</option>)}
           </select>
         </label>
         <label className="grid gap-1 text-sm font-medium">From<input className={fieldClass} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>

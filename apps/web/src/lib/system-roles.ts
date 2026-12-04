@@ -195,6 +195,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
       { label: 'View reports', level: 'full' },
       { label: 'Edit anything', level: 'none' },
       { label: 'Export data', level: 'partial' },
+      { label: 'Supplier bills & payments', level: 'none' },
     ],
   },
   {
@@ -384,6 +385,23 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
     },
   },
   {
+    // ASVS V8.2.1: supplier_bill:read and supplier_payment:read, apart from shop:read.
+    id: 'supplier_finance',
+    label: 'See supplier bills & payments',
+    levels: {
+      OWNER: 'full',
+      ADMIN: 'full',
+      INVENTORY_MANAGER: 'full',
+      PURCHASE_MANAGER: 'full',
+      SALES: 'none',
+      EMPLOYEE: 'none',
+      ACCOUNTANT: 'full',
+      WAREHOUSE_STAFF: 'full',
+      VIEWER: 'none',
+      VENDOR: 'none',
+    },
+  },
+  {
     id: 'billing',
     label: 'Billing & subscription',
     levels: {
@@ -472,6 +490,8 @@ export const PERMISSION_OPTIONS = [
   'billing:write',
   'eway_bill:write',
   'pricing:override',
+  'supplier_bill:read',
+  'supplier_payment:read',
 ];
 
 /**
@@ -492,6 +512,8 @@ export const PERMISSION_TITLES: Record<string, string> = {
   'billing:write': 'Create and change invoices, credit notes, receipts, supplier bills and payments (without shop:write)',
   'eway_bill:write': 'Create, generate and cancel e-way bills (without shop:write)',
   'pricing:override': 'Change a price the price lists and pricing rules suggested on a quotation, order or invoice',
+  'supplier_bill:read': 'See supplier bills: what the business owes each supplier (also payables, supplier statements and supplier outstanding)',
+  'supplier_payment:read': 'See payments made to suppliers',
 };
 
 export function accessLevelLabel(level: AccessLevel): string {

@@ -11,7 +11,7 @@ jest.mock('../../common/utils/shop-access', () => ({ verifyShopInTenant: jest.fn
 const D = (n: number) => new Prisma.Decimal(n);
 const doc = (id: string, open: number, due: string | null): OpenDocument => ({ id, number: id.toUpperCase(), kind: 'INVOICE', partyId: 'c1', documentDate: new Date('2026-11-01T00:00:00Z'), dueDate: due ? new Date(`${due}T00:00:00Z`) : null, total: D(open), open: D(open) });
 
-function setup(modules: string[], companyId: string | null = 'co-1') {
+function setup(modules: string[], companyId: string | null = 'co-1', permissions: string[] = ['shop:read', 'supplier_bill:read']) {
   const prisma = {
     $queryRaw: jest.fn().mockResolvedValue([
       { id: 'i1', number: 'INV-1', kind: 'INVOICE', party_id: 'c1', document_date: new Date('2026-10-01T00:00:00Z'), due_date: new Date('2020-01-01T00:00:00Z'), total: '100', open: '60' },
@@ -23,7 +23,7 @@ function setup(modules: string[], companyId: string | null = 'co-1') {
     supplier: { findUnique: jest.fn().mockResolvedValue({ supplierName: 'Kaveri Mills', companyId, paymentTerms: 'Net 30', taxId: null, vatNumber: 'ABCDE1234F', tdsSection: { id: 't1', code: '194C', name: 'Payment to contractors' } }) },
   };
   const isEnabled = jest.fn(async (_c: string, _s: string | null, key: string) => modules.includes(key));
-  const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.ACCOUNTANT, permissions: ['shop:read'] } as RequestUser;
+  const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.ACCOUNTANT, permissions } as RequestUser;
   return { svc: new FinanceOverviewService(prisma as never, { isEnabled } as never, {} as never), prisma, user };
 }
 
@@ -51,6 +51,17 @@ describe('party finance panel', () => {
     const { svc, user } = setup(['supplier-bills']);
     const r = await svc.party(user, 'SUPPLIER', 's1');
     expect(r).toMatchObject({ partyName: 'Kaveri Mills', pan: 'ABCDE1234F', tdsSection: { code: '194C' }, creditLimit: null });
+  });
+
+  it("shows a supplier's open bills only with supplier_bill:read (ASVS V8.2.1), keeping its terms and tax identity", async () => {
+    const withRead = setup(['supplier-bills']);
+    expect((await withRead.svc.party(withRead.user, 'SUPPLIER', 's1')).open).not.toBeNull();
+    const { svc, user, prisma } = setup(['supplier-bills'], 'co-1', ['shop:read']);
+    const r = await svc.party(user, 'SUPPLIER', 's1');
+    expect(r.open).toBeNull();
+    expect(r.documents).toEqual([]);
+    expect(r).toMatchObject({ paymentTerms: 'Net 30', pan: 'ABCDE1234F', tdsSection: { code: '194C' } });
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it("refuses another company's supplier", async () => {

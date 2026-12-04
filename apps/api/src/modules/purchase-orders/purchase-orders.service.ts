@@ -7,7 +7,7 @@ import { DocumentEmailService } from '../document-email/document-email.service';
 import { DocumentEmailTrigger } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
-import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { assertShopScope, holdsInShop, shopListWhere } from '../../common/utils/shop-scope';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { auditRequestMetadata } from '../../common/utils/audit-context';
 import { assertPoAction } from '../../common/state-machines/assert-action';
@@ -815,6 +815,11 @@ export class PurchaseOrdersService {
     });
     if (!po) throw new NotFoundException('Not found');
     await verifyShopInTenant(this.prisma, user, po.shopId);
+    // ASVS V8.2.1: the bills (with what was paid on them) are supplier bill data, not purchase_order:read.
+    if (!holdsInShop(user, po.shopId, 'supplier_bill:read')) {
+      const { supplierBills: _bills, ...withoutBills } = po;
+      return this.serialize(this.withLifecycle(withoutBills as any));
+    }
     return this.serialize(this.withLifecycle(po as any));
   }
 

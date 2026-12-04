@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { Prisma, RoleName, MembershipStatus } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
 import { memberOf } from '../auth/company-members';
+import { holdsPermission } from '../auth/permission-catalog';
 import { satisfiesRoute } from '../auth/shop-permissions';
 
 const SHOP_SCOPED_ROLES = new Set<RoleName>([
@@ -44,6 +45,23 @@ function allowedInShop(user: RequestUser, shopId: string): boolean {
   const narrowed = user.shopPermissions?.[shopId];
   if (!narrowed || !user.routePermissions) return true;
   return satisfiesRoute(narrowed, user.routePermissions);
+}
+
+/**
+ * Of `shopIds`, those where a role-in-shop (if any) still holds `permission`. For data a route's own permission does
+ * not cover (supplier bills on the finance overview, which asks for shop:read), so a narrowed shop drops out just as
+ * accessibleShopIds() drops it for the route. Shops with no role-in-shop use the company role, checked by the caller.
+ */
+export function shopIdsHolding(user: RequestUser, shopIds: readonly string[], permission: string): string[] {
+  return shopIds.filter((shopId) => {
+    const narrowed = user.shopPermissions?.[shopId];
+    return !narrowed || satisfiesRoute(narrowed, { all: [permission], any: [] });
+  });
+}
+
+/** Whether the person holds `permission` in this shop: in their company role, and in a role-in-shop if one narrows it. */
+export function holdsInShop(user: RequestUser, shopId: string, permission: string): boolean {
+  return holdsPermission(user.permissions ?? [], permission) && shopIdsHolding(user, [shopId], permission).length === 1;
 }
 
 /** The refusal for a shop a shop-scoped person may not use for this request. */

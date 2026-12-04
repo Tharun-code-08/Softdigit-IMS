@@ -130,8 +130,8 @@ export const APP_MANIFEST: AppManifest[] = [
         title: 'Payables',
         icon: 'supplierBills',
         links: [
-          { id: 'supplier-bills', label: 'Supplier bills', hint: 'Track the money you owe suppliers', path: '/supplier-bills', module: 'supplier-bills', keywords: ['purchase invoice'] },
-          { id: 'supplier-payments', label: 'Pay suppliers', hint: 'Record payments made to suppliers', path: '/supplier-payments', module: 'supplier-payments' },
+          { id: 'supplier-bills', label: 'Supplier bills', hint: 'Track the money you owe suppliers', path: '/supplier-bills', module: 'supplier-bills', permission: 'supplier_bill:read', keywords: ['purchase invoice'] },
+          { id: 'supplier-payments', label: 'Pay suppliers', hint: 'Record payments made to suppliers', path: '/supplier-payments', module: 'supplier-payments', permission: 'supplier_payment:read' },
           { id: 'acc-suppliers', label: 'Suppliers', hint: 'People and businesses you buy from', path: '/suppliers', module: 'suppliers', permission: 'supplier:read' },
           { id: 'payment-orders', label: 'Payment orders', hint: 'Pay several suppliers in one batch', path: '/accounting/payment-orders', module: 'accounting' },
         ],

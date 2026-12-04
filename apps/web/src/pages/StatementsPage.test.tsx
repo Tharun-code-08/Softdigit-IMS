@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { StatementsPage } from './StatementsPage';
 
 const get = vi.fn();
@@ -42,10 +43,13 @@ const renderAt = (url: string) =>
     </QueryClientProvider>,
   );
 
+const accountant: AuthUser = { id: 'u1', email: 'a@example.com', name: 'A', role: 'ACCOUNTANT', shopId: null, companyId: 'c1', permissions: ['report:view', 'supplier_bill:read', 'supplier_payment:read'] };
+
 describe('StatementsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     accounting.on = true;
+    useAuthStore.setState({ user: accountant });
     get.mockResolvedValue({
       data: {
         data: {
@@ -87,5 +91,14 @@ describe('StatementsPage', () => {
     fireEvent.change(screen.getByLabelText('Statement of a'), { target: { value: 'supplier' } });
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('?kind=supplier'));
     expect(screen.getByText('Choose a supplier to see their statement.')).toBeInTheDocument();
+  });
+
+  it('offers no supplier statements without supplier bill and payment permissions (ASVS V8.2.1)', async () => {
+    useAuthStore.setState({ user: { ...accountant, role: 'SALES', permissions: ['shop:read', 'report:view'] } });
+    renderAt('/statements?supplier=s-1');
+    // A supplier link falls back to a customer statement, and Supplier is not offered.
+    expect(screen.getByText('Choose a customer to see their statement.')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Statement of a')).queryByRole('option', { name: 'Supplier' })).not.toBeInTheDocument();
+    expect(get).not.toHaveBeenCalledWith('/statements/suppliers/s-1', expect.anything());
   });
 });

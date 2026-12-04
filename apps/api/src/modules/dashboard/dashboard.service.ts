@@ -7,6 +7,7 @@ import {
   SalesOrderStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, isShopScopedRole, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { baseCurrencyFor } from '../../common/utils/base-currency';
@@ -437,7 +438,7 @@ export class DashboardService {
       inventory,
       attention,
     ] = await Promise.all([
-      this.fetchFinancialCard(shopIds),
+      this.fetchFinancialCard(shopIds, holdsPermission(user.permissions ?? [], 'supplier_payment:read')),
       this.fetchInventoryCard(shopIds),
       this.fetchAttentionCard(shopIds, user.companyId, isShopScopedRole(user.role) ? user.id : undefined),
     ]);
@@ -457,8 +458,12 @@ export class DashboardService {
     return { today, monthStart };
   }
 
-  /** Revenue is billed invoice value; profit is sales value less average cost. */
-  private async fetchFinancialCard(shopIds: string[]) {
+  /**
+   * Revenue is billed invoice value; profit is sales value less average cost. Cash available subtracts what was paid
+   * to suppliers, so it is null for those who may not read supplier payments (ASVS V8.2.1): with receipts visible,
+   * the figure would give away the total paid out.
+   */
+  private async fetchFinancialCard(shopIds: string[], readsSupplierPayments: boolean) {
     const { today, monthStart } = this.dashboardPeriods();
     const billed = [InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.PAID];
     const [todayAgg, monthAgg, profitRows, receiptsAgg, supplierPaidAgg, entryAgg] = await Promise.all([
@@ -485,7 +490,9 @@ export class DashboardService {
       `),
       // Rows written by payment-entry allocations are counted through their entries (whole amounts, advances included).
       this.prisma.paymentReceipt.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, paymentEntryId: null } }),
-      this.prisma.supplierPayment.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, reversedAt: null, paymentEntryId: null } }),
+      readsSupplierPayments
+        ? this.prisma.supplierPayment.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, reversedAt: null, paymentEntryId: null } })
+        : null,
       this.prisma.paymentEntry.groupBy({ by: ['paymentType'], _sum: { amount: true, tdsAmount: true }, where: { shopId: { in: shopIds }, status: 'SUBMITTED' } }),
     ]);
     // Money that moved: TDS deducted on an advance goes to the government later, not to the supplier now.
@@ -494,13 +501,13 @@ export class DashboardService {
       return Number(sums?.amount ?? 0) - Number(sums?.tdsAmount ?? 0);
     };
     const received = Number(receiptsAgg._sum.amount ?? 0) + entryTotal('RECEIVE');
-    const paidOut = Number(supplierPaidAgg._sum.amount ?? 0) + entryTotal('PAY');
+    const paidOut = supplierPaidAgg ? Number(supplierPaidAgg._sum.amount ?? 0) + entryTotal('PAY') : null;
     return {
       revenueToday: Math.round(Number(todayAgg._sum.totalValue ?? 0)),
       revenueThisMonth: Math.round(Number(monthAgg._sum.totalValue ?? 0)),
       netProfitMonth: Math.round(Number(profitRows[0]?.profit ?? 0)),
       // Money collected from customers less money paid to suppliers.
-      cashAvailable: Math.round(received - paidOut),
+      cashAvailable: paidOut === null ? null : Math.round(received - paidOut),
     };
   }
 

@@ -43,7 +43,7 @@ function SearchContent({ open, close }: { open: boolean; close: () => void }) {
     { path: '/customers', module: 'customers', permission: 'shop:read', name: 'Customer', label: 'customerName', code: 'customerCode', icon: Users },
     { path: '/suppliers', module: 'suppliers', permission: 'supplier:read', name: 'Supplier', label: 'supplierName', code: 'supplierCode', icon: Truck },
     { path: '/invoices', module: 'invoices', permission: 'shop:read', name: 'Invoice', label: 'invoiceNumber', code: 'invoiceNumber', icon: ReceiptText, document: 'INVOICE' },
-    { path: '/supplier-bills', module: 'supplier-bills', permission: 'shop:read', name: 'Supplier bill', label: 'billNumber', code: 'supplierInvoiceNumber', icon: Receipt, document: 'SUPPLIER_BILL' },
+    { path: '/supplier-bills', module: 'supplier-bills', permission: 'supplier_bill:read', name: 'Supplier bill', label: 'billNumber', code: 'supplierInvoiceNumber', icon: Receipt, document: 'SUPPLIER_BILL' },
     { path: '/purchase-orders', module: 'purchase-orders', permission: 'purchase_order:read', name: 'Purchase order', label: 'poNumber', code: 'supplier', icon: ClipboardList, document: 'PURCHASE_ORDER' },
   ].filter(source => moduleOn(source.module) && can(source.permission));
   const recordQuery = useQuery({

@@ -9,7 +9,7 @@ import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
-import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { assertShopScope, holdsInShop, shopListWhere } from '../../common/utils/shop-scope';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -430,6 +430,11 @@ export class GoodsReceiptsService {
     });
     if (!gr) throw new NotFoundException('Goods receipt not found');
     assertShopScope(user, gr.shopId);
+    // ASVS V8.2.1: the bills are supplier bill data, so only for those who may read them (not goods_receipt:read alone).
+    if (!holdsInShop(user, gr.shopId, 'supplier_bill:read')) {
+      const { supplierBills: _bills, ...withoutBills } = gr;
+      return withoutBills;
+    }
     return gr;
   }
 

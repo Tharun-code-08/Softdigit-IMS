@@ -137,9 +137,9 @@ const READ_PERMISSION_BY_KIND: Record<DocumentPdfKind, string> = {
 
   'sales-order': 'shop:read',
 
-  'supplier-bill': 'shop:read',
+  'supplier-bill': 'supplier_bill:read',
 
-  'supplier-payment': 'shop:read',
+  'supplier-payment': 'supplier_payment:read',
 
   payment: 'shop:read',
 

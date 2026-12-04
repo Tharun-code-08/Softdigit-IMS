@@ -663,10 +663,11 @@ export function AppRoutes() {
           <Route path="/delivery-notes" element={<Protected><DeliveryNotesPage /></Protected>} />
           <Route path="/delivery-notes/pick-list" element={<Protected><PickListPage /></Protected>} />
           <Route path="/serial-numbers" element={<Protected><SerialNumbersPage /></Protected>} />
-          <Route path="/supplier-bills" element={<Protected><SupplierBillsPage /></Protected>} />
-          <Route path="/supplier-payments" element={<Protected><SupplierPaymentsPage /></Protected>} />
-          <Route path="/supplier-bills/:id" element={<Protected><SupplierBillDetailPage /></Protected>} />
-          <Route path="/supplier-payments/:id" element={<Protected><SupplierPaymentDetailPage /></Protected>} />
+          {/* ASVS V8.2.1: supplier bills and payments need their own read permission, not shop:read. */}
+          <Route path="/supplier-bills" element={<Protected><PermissionOnly permission="supplier_bill:read"><SupplierBillsPage /></PermissionOnly></Protected>} />
+          <Route path="/supplier-payments" element={<Protected><PermissionOnly permission="supplier_payment:read"><SupplierPaymentsPage /></PermissionOnly></Protected>} />
+          <Route path="/supplier-bills/:id" element={<Protected><PermissionOnly permission="supplier_bill:read"><SupplierBillDetailPage /></PermissionOnly></Protected>} />
+          <Route path="/supplier-payments/:id" element={<Protected><PermissionOnly permission="supplier_payment:read"><SupplierPaymentDetailPage /></PermissionOnly></Protected>} />
           <Route path="/stock-transfers" element={<Protected><StockTransfersPage /></Protected>} />
           <Route
             path="/stock-transfers/new"

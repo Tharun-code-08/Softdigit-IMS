@@ -4,7 +4,7 @@ import type { AuthUser } from '@/store/authStore';
 import { MODULE_ALSO_IN, MODULE_APP, MODULE_BY_SEGMENT_VALUES } from '@/lib/module-routes';
 import { documentPath } from './document-links';
 import { APP_MANIFEST, SHARED_PATHS } from './manifest';
-import { appForPath, homeAppFor, resolveActiveApp, visibleApps } from './resolve';
+import { appForPath, homeAppFor, linkState, resolveActiveApp, visibleApps } from './resolve';
 
 const user = (role: string, permissions: string[] = []) => ({ id: 'u', role, permissions }) as unknown as AuthUser;
 const owner = user('OWNER');
@@ -183,5 +183,19 @@ describe('documentPath', () => {
     expect(documentPath('BILL', 'b2')).toBe('/supplier-bills/b2');
     expect(documentPath('PERIOD_CLOSING', 'x')).toBeNull();
     expect(documentPath(null, 'x')).toBeNull();
+  });
+});
+
+describe('supplier bills and payments links (ASVS V8.2.1)', () => {
+  const link = (id: string) => APP_MANIFEST.flatMap((a) => a.sections.flatMap((sec) => sec.links)).find((l) => l.id === id)!;
+
+  it('are hidden for shop:read alone and shown with the supplier read permissions', () => {
+    for (const role of ['SALES', 'EMPLOYEE', 'VIEWER']) {
+      expect(linkState(link('supplier-bills'), user(role, ['shop:read', 'report:view']))).toBe('hide');
+      expect(linkState(link('supplier-payments'), user(role, ['shop:read', 'report:view']))).toBe('hide');
+    }
+    const staff = user('WAREHOUSE_STAFF', ['shop:read', 'supplier_bill:read', 'supplier_payment:read']);
+    expect(linkState(link('supplier-bills'), staff)).toBe('show');
+    expect(linkState(link('supplier-payments'), staff)).toBe('show');
   });
 });

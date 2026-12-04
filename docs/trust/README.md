@@ -36,12 +36,25 @@ Done on 3 December 2026 (details and tests in `asvs-l1-self-assessment.md`, "Fix
 - Change-password counts toward the lockout; CSRF Origin check fails closed in production; API CSP
   `default-src 'none'`; nginx refuses dotfiles; dependency policy and `npm audit` gate; anti-automation doc.
 
+Done on 4 December 2026:
+
+- Supplier bills and supplier payments have their own read permissions, `supplier_bill:read` and
+  `supplier_payment:read` (V8.2.1, partly). EMPLOYEE, SALES and VIEWER no longer see them: not the lists, detail
+  pages, PDFs or email history, the payables part of the finance overview, supplier statements, the
+  supplier-outstanding report, the bills embedded in goods receipt and purchase order details, or the dashboard's
+  cash-available figure (receipts less supplier payments). Every other role that could read them still can
+  (owner, admin, inventory manager, purchase manager, warehouse staff, accountant). The migration
+  `20270215000000_supplier_bill_payment_read` grants the new permissions to those roles, to companies' edited copies
+  of those roles, and to existing API keys that hold `shop:read` (a key still never exceeds its creator's role).
+
 Still to do, in this order:
 
 1. **Cloudflare (you):** SSL/TLS > Edge Certificates > Minimum TLS Version = 1.2 (SSL Labs B to A). Align the HSTS
    setting there with the repo (two years, `includeSubDomains`).
-2. **Decide who may read supplier bills and payments** (V8.2.1). Today `shop:read` covers them, and EMPLOYEE, SALES
-   and VIEWER hold it. Narrowing it changes what those roles see, so it needs a product decision first.
+2. **Decide whether invoices, customer payments and sales orders should stay on `shop:read`** (V8.2.1). Supplier
+   bills and payments are now separate; these customer-side documents are still readable by every role holding
+   `shop:read`, EMPLOYEE, SALES and VIEWER included. That may be intended (sales staff need invoices), but it is a
+   product decision.
 3. **Ship a build artefact instead of a git checkout** for the API (V13.4.1): `.git` is still on the server and
    readable by the API process. The web and admin roots are already build copies.
 4. **A real CSP** with `script-src` for the SPA (needs browser testing with Google sign-in, Turnstile, Razorpay, GA).

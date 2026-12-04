@@ -6,7 +6,7 @@ import { mostOverdue, openPayables, openReceivables, summarizeOpen, type OpenDoc
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../common/utils/business-date';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
-import { assertSupplierInTenant, isShopScopedRole, shopListWhere } from '../../common/utils/shop-scope';
+import { assertSupplierInTenant, isShopScopedRole, shopIdsHolding, shopListWhere } from '../../common/utils/shop-scope';
 import { supplierPan } from '../accounting/tax/tds';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GlBalancesService, withoutYearEnd } from '../accounting/reports/gl-balances.service';
@@ -28,7 +28,7 @@ export type PartyFinance = {
   partyId: string;
   partyName: string;
   asOf: string;
-  /** Open, overdue and due-soon totals; null when invoices (customers) or supplier bills (suppliers) are not usable. */
+  /** Open, overdue and due-soon totals; null when invoices (customers) or supplier bills (suppliers) are not usable, or the user may not read supplier bills. */
   open: OpenSummary | null;
   /** Up to ten open documents, most overdue first. */
   documents: PartyOpenDocument[];
@@ -46,7 +46,7 @@ export type FinanceOverview = {
   asOf: string;
   /** Null when invoices are not usable. */
   receivables: SideOverview | null;
-  /** Null when supplier bills are not usable. */
+  /** Null when supplier bills are not usable or the user may not read them (supplier_bill:read). */
   payables: SideOverview | null;
   /** Null unless accounting is on, the books are active and the user may read them. */
   books: BooksOverview | null;
@@ -69,13 +69,27 @@ export class FinanceOverviewService {
     const companyId = user.companyId;
     if (!companyId) throw new ForbiddenException('Company context is required');
     const on = (key: 'invoices' | 'supplier-bills' | 'payments' | 'supplier-payments' | 'accounting') => this.modules.isEnabled(companyId, user.shopId, key);
-    const [invoicesOn, billsOn, paymentsOn, supplierPaymentsOn, accountingOn] = await Promise.all([on('invoices'), on('supplier-bills'), on('payments'), on('supplier-payments'), on('accounting')]);
+    // Payables are supplier bills and payments, which need their own read permissions (ASVS V8.2.1); shop:read alone
+    // (EMPLOYEE, SALES, VIEWER) sees receivables only. Checked before the module so nothing is queried for them.
+    const held = user.permissions ?? [];
+    const readsBills = holdsPermission(held, 'supplier_bill:read');
+    const readsSupplierPayments = holdsPermission(held, 'supplier_payment:read');
+    const [invoicesOn, billsOn, paymentsOn, supplierPaymentsOn, accountingOn] = await Promise.all([
+      on('invoices'),
+      readsBills ? on('supplier-bills') : false,
+      on('payments'),
+      readsSupplierPayments ? on('supplier-payments') : false,
+      on('accounting'),
+    ]);
     const today = await this.today(companyId);
     const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
 
     // Company-wide roles see every shop; shop-scoped roles only theirs.
     const shopIds = !isShopScopedRole(user.role) ? undefined : (await this.prisma.shop.findMany({ where: shopListWhere(user), select: { id: true } })).map((s) => s.id);
     const shopWhere = shopIds ? { shopId: { in: shopIds } } : { shop: { companyId } };
+    // Shops where a role-in-shop takes supplier_bill:read / supplier_payment:read away drop out of payables.
+    const billShopIds = shopIds && shopIdsHolding(user, shopIds, 'supplier_bill:read');
+    const supplierPaymentWhere = shopIds ? { shopId: { in: shopIdsHolding(user, shopIds, 'supplier_payment:read') } } : shopWhere;
 
     const [receivables, payables, books] = await Promise.all([
       invoicesOn
@@ -86,8 +100,8 @@ export class FinanceOverviewService {
         : null,
       billsOn
         ? Promise.all([
-            openPayables(this.prisma, companyId, { shopIds }),
-            supplierPaymentsOn ? this.prisma.supplierPayment.aggregate({ where: { ...shopWhere, paymentDate: { gte: monthStart, lte: today } }, _sum: { amount: true } }) : null,
+            openPayables(this.prisma, companyId, { shopIds: billShopIds }),
+            supplierPaymentsOn ? this.prisma.supplierPayment.aggregate({ where: { ...supplierPaymentWhere, paymentDate: { gte: monthStart, lte: today } }, _sum: { amount: true } }) : null,
           ]).then(async ([docs, paid]) => ({ ...summarizeOpen(docs, today), settledThisMonth: paid ? (paid._sum.amount ?? ZERO).toFixed(2) : null, mostOverdue: await this.overdueList(docs, today, 'supplier') }))
         : null,
       accountingOn && holdsPermission(user.permissions ?? [], 'accounting:read') ? this.books(companyId, today, monthStart) : null,
@@ -132,7 +146,11 @@ export class FinanceOverviewService {
     });
     if (!s) throw new NotFoundException('Supplier not found');
     assertSupplierInTenant(user, s.companyId);
-    const docs = (await this.modules.isEnabled(companyId, user.shopId, 'supplier-bills')) ? await openPayables(this.prisma, companyId, { shopIds, partyId }) : null;
+    // A supplier's open bills only for those who may read supplier bills (ASVS V8.2.1); the rest of the panel
+    // (terms, GSTIN, PAN, TDS section) is supplier master data and stays.
+    const readsBills = holdsPermission(user.permissions ?? [], 'supplier_bill:read');
+    const billShopIds = shopIds && shopIdsHolding(user, shopIds, 'supplier_bill:read');
+    const docs = readsBills && (await this.modules.isEnabled(companyId, user.shopId, 'supplier-bills')) ? await openPayables(this.prisma, companyId, { shopIds: billShopIds, partyId }) : null;
     return {
       ...base,
       partyName: s.supplierName,
