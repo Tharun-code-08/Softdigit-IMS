@@ -35,7 +35,7 @@ function trialWelcome(ctx: TrialWelcomeContext): NoticeEmail {
       'Invite your team and explore reports',
     ],
     button: { label: 'Start using SoftdigitIMS', url: ctx.loginUrl },
-    note: 'To keep using SoftdigitIMS after the trial, choose a plan any time in Settings › Billing. We will remind you before the trial ends.',
+    note: 'To keep using SoftdigitIMS after the trial, choose a plan any time from Upgrade in the app. We will remind you before the trial ends.',
   };
 }
 

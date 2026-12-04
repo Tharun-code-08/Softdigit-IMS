@@ -1,16 +1,15 @@
 ﻿import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { LifecycleCampaignStatus } from '@prisma/client';
+import { LifecycleCampaignStatus, Prisma } from '@prisma/client';
 import {
   lifecycleEmailHtml,
   lifecycleEmailSubject,
   lifecycleEmailText,
 } from '../../common/mail/platform/lifecycle-email.template';
 import {
-  subscriptionWelcomeHtml,
-  subscriptionWelcomeSubject,
-  subscriptionWelcomeText,
-} from '../../common/mail/platform/subscription-welcome.template';
+  renderPaymentReceipt,
+  type PaymentReceiptContext,
+} from '../../common/mail/platform/payment-receipt.template';
 import {
   trialWelcomeHtml,
   trialWelcomeSubject,
@@ -29,7 +28,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 /** Campaigns that repeat every billing period get a per-month dedupe key. */
 function recurringCycle(campaignKey: string): string | undefined {
   const key = campaignKey.replace(/^platform_/, '');
-  if (key.startsWith('renewal_') || key === 'paid_monthly_update' || key.startsWith('dunning_')) {
+  if (key.startsWith('renewal_') || key === 'paid_monthly_update' || key === 'paid_ended' || key.startsWith('dunning_')) {
     return new Date().toISOString().slice(0, 7);
   }
   return undefined;
@@ -163,60 +162,69 @@ export class PlatformLifecycleMailService {
     return { sent: true };
   }
 
-  async sendSubscriptionWelcome(args: {
+  /**
+   * Receipt for one subscription payment, with its invoice attached (email plan slice 5). Sent once
+   * per payment: the browser's verify call, the in-app upgrade and Razorpay's webhook can each
+   * report the same payment, so the first caller claims it.
+   */
+  async sendPaymentReceipt(args: {
     companyId: string;
-    companyName: string;
     recipient: string;
-    planName: string;
-    billingCycle: string;
-    amountDisplay: string;
-    invoiceNumber?: string;
+    /** The subscription payment row id; without one the receipt is keyed on the invoice number. */
+    paymentId?: string;
+    receipt: Omit<PaymentReceiptContext, 'billingUrl'>;
     invoicePdf?: Buffer;
-  }) {
-    const templateId = 'platform_subscription_welcome';
-    const alreadySent = await this.emailNotifications.hasDeliveryLog({
-      templateId,
-      entityType: 'company',
-      entityId: args.companyId,
-      recipient: args.recipient,
-    });
-    if (alreadySent || !this.mail.isConfigured()) return { sent: false };
+  }): Promise<{ sent: boolean; reason?: string }> {
+    if (!this.mail.isConfigured()) return { sent: false, reason: 'SMTP not configured' };
+    const ref = args.paymentId ?? args.receipt.invoiceNumber;
+    if (!ref) return { sent: false, reason: 'No payment reference' };
 
-    const loginUrl = `${this.webBase()}/login`;
-    const ctx = {
-      companyName: args.companyName,
-      planName: args.planName,
-      billingCycle: args.billingCycle,
-      amountDisplay: args.amountDisplay,
-      loginUrl,
-      invoiceNumber: args.invoiceNumber,
-    };
+    const claimKey = `mail:payment-receipt:${ref}`;
+    try {
+      await this.prisma.idempotencyKey.create({
+        data: { key: claimKey, scope: 'billing-mail', result: { companyId: args.companyId } },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        return { sent: false, reason: 'Already sent' };
+      }
+      throw err;
+    }
 
-    await this.mail.sendPlatformMail({
-      to: args.recipient,
-      subject: subscriptionWelcomeSubject(ctx),
-      text: subscriptionWelcomeText(ctx),
-      html: subscriptionWelcomeHtml(ctx),
-      attachments: args.invoicePdf
-        ? [
-            {
-              filename: args.invoiceNumber ? `${args.invoiceNumber}.pdf` : 'subscription-invoice.pdf',
-              content: args.invoicePdf,
-              contentType: 'application/pdf',
-            },
-          ]
-        : undefined,
-    });
+    const rendered = renderPaymentReceipt({ ...args.receipt, billingUrl: `${this.webBase()}/upgrade` });
+    try {
+      await this.mail.sendPlatformMail({
+        to: args.recipient,
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+        attachments: args.invoicePdf
+          ? [
+              {
+                filename: args.receipt.invoiceNumber ? `${args.receipt.invoiceNumber}.pdf` : 'subscription-invoice.pdf',
+                content: args.invoicePdf,
+                contentType: 'application/pdf',
+              },
+            ]
+          : undefined,
+      });
+    } catch (err) {
+      // Free the claim so a later report of the same payment can try again.
+      await this.prisma.idempotencyKey.deleteMany({ where: { key: claimKey } }).catch(() => undefined);
+      throw err;
+    }
 
     await this.emailNotifications.logDelivery({
-      templateId,
-      entityType: 'company',
-      entityId: args.companyId,
+      templateId: 'platform_payment_receipt',
+      entityType: 'subscription_payment',
+      entityId: ref,
       recipient: args.recipient,
       companyId: args.companyId,
     });
 
-    await this.markEnrollment(args.companyId, 'platform_subscription_welcome', LifecycleCampaignStatus.SENT);
+    if (args.receipt.variant === 'first') {
+      await this.markEnrollment(args.companyId, 'platform_subscription_welcome', LifecycleCampaignStatus.SENT);
+    }
     return { sent: true };
   }
 

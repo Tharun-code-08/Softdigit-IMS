@@ -18,6 +18,7 @@ export type LifecycleCampaignKind =
   | 'welcome'
   | 'paid_engagement'
   | 'renewal'
+  | 'paid_ended'
   | 'dunning'
   | 'trial_nurture'
   | 'trial_inactive'
@@ -32,6 +33,8 @@ export type LifecycleCampaignDefinition = {
   dayOffset?: number;
   /** Days before expiry (trial or subscription end) */
   daysBeforeExpiry?: number;
+  /** Days after the paid subscription's end date */
+  daysAfterExpiry?: number;
   /** Days after failed payment */
   daysAfterFailure?: number;
   /** Days after trial expiry */
@@ -148,7 +151,8 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
     ctaPath: '/dashboard',
     ctaLabel: 'Go to app',
   },
-  // Renewal reminders
+  // Renewal reminders. Plans do not renew by themselves (payments are one-off), so the wording
+  // says when the plan ends and asks for a renewal.
   ...([3, 1, 0] as const).flatMap((days) => [
     {
       key: `renewal_monthly_${days}`,
@@ -156,8 +160,8 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
       daysBeforeExpiry: days,
       paidOnly: true,
       transactional: true,
-      title: days === 0 ? 'Your subscription renews today' : `Renewal in ${days} day${days === 1 ? '' : 's'}`,
-      paragraphs: ['Your SoftdigitIMS subscription is coming up for renewal.'],
+      title: days === 0 ? 'Your plan ends today' : `Your plan ends in ${days} day${days === 1 ? '' : 's'}`,
+      paragraphs: ['Your SoftdigitIMS plan is paid until {{endsOn}}. Renew before then to keep full access for your team.'],
       ctaPath: '/upgrade?renew=1',
       ctaLabel: 'Renew now',
     },
@@ -169,12 +173,26 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
       daysBeforeExpiry: days,
       paidOnly: true,
       transactional: true,
-      title: days === 0 ? 'Your yearly subscription renews today' : `Yearly renewal in ${days} days`,
-      paragraphs: ['Your yearly SoftdigitIMS plan is due for renewal soon.'],
+      title: days === 0 ? 'Your yearly plan ends today' : `Your yearly plan ends in ${days} day${days === 1 ? '' : 's'}`,
+      paragraphs: ['Your yearly SoftdigitIMS plan is paid until {{endsOn}}. Renew before then to keep full access for your team.'],
       ctaPath: '/upgrade?renew=1',
       ctaLabel: 'Renew subscription',
     },
   ]),
+  {
+    key: 'paid_ended',
+    kind: 'paid_ended',
+    daysAfterExpiry: 1,
+    paidOnly: true,
+    transactional: true,
+    title: 'Your plan has ended',
+    paragraphs: [
+      'Your SoftdigitIMS plan ended on {{endsOn}}. Your team can keep working for a few more days; after that the workspace becomes read-only: everyone can still sign in and see everything, but nothing new can be added until you renew.',
+      'Your data is kept. Renew any time to carry on where you left off.',
+    ],
+    ctaPath: '/upgrade?renew=1',
+    ctaLabel: 'Renew plan',
+  },
   // Dunning
   {
     key: 'dunning_immediate',
