@@ -97,6 +97,8 @@ export default defineConfig(({ mode }) => ({
             { name: 'vendor-router', test: /node_modules[\\/]react-router/, priority: 20 },
             { name: 'vendor-query', test: /node_modules[\\/]@tanstack[\\/]react-query/, priority: 20 },
             { name: 'vendor-radix', test: /node_modules[\\/]@radix-ui[\\/]/, priority: 20 },
+            // Shared form runtime; keep react-hook-form and zod out of the products app chunk.
+            { name: 'vendor-forms', test: /node_modules[\\/](react-hook-form|zod)[\\/]/, priority: 20 },
             // cn()'s helpers, above the heavy groups: recharts depends on clsx too, and its
             // group used to swallow it, so every page (and index.html's preloads) pulled the
             // 450KB charts chunk for a 400-byte helper.
