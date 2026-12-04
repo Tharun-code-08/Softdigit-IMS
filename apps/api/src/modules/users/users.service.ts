@@ -38,6 +38,7 @@ import { userInviteDefaults } from '../email-notifications/email-notifications.o
 import { lastUsedCompanyId, memberOf } from '../../common/auth/company-members';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { SecurityAlertsService } from '../auth/security-alerts.service';
+import { AccountEmailsService } from '../auth/account-emails.service';
 
 const NO_COMPANY = '00000000-0000-0000-0000-000000000000';
 
@@ -59,6 +60,7 @@ export class UsersService {
     private readonly emailNotifications: EmailNotificationsService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Optional() private readonly securityAlerts?: SecurityAlertsService,
+    @Optional() private readonly accountEmails?: AccountEmailsService,
   ) {}
 
   /**
@@ -339,6 +341,7 @@ export class UsersService {
         isActive: created.isActive,
       },
     });
+    if (created.isActive) void this.accountEmails?.createdByAdmin(created.id, actor.id, companyId ?? null);
     return created;
   }
 
@@ -664,6 +667,17 @@ export class UsersService {
       void this.securityAlerts?.notify(id, 'email_changed', {}, { ...extra, to: existing.email });
       void this.securityAlerts?.notify(id, 'email_changed', {}, { ...extra, to: updated.email });
     }
+    // Account emails about this company's membership (not sent when someone changes themself).
+    if (actor.companyId) {
+      if (dto.isActive === false && existing.isActive) {
+        void this.accountEmails?.membershipChanged(id, actor.companyId, actor.id, { type: 'paused' });
+      } else if (dto.isActive === true && !existing.isActive && updated.isActive) {
+        void this.accountEmails?.membershipChanged(id, actor.companyId, actor.id, { type: 'restored' });
+      }
+      if (updated.roleId && updated.roleId !== existing.roleId && updated.isActive) {
+        void this.accountEmails?.membershipChanged(id, actor.companyId, actor.id, { type: 'role', oldRoleId: existing.roleId ?? null, newRoleId: updated.roleId });
+      }
+    }
 
     await this.audit.log({
       userId: actor.id,
@@ -725,6 +739,7 @@ export class UsersService {
       oldValues: { membership: existing.isActive ? 'ACTIVE' : 'SUSPENDED' },
       newValues: { membership: 'REMOVED' },
     });
+    void this.accountEmails?.membershipChanged(id, companyId, actor.id, { type: 'removed' });
 
     return { ok: true };
   }

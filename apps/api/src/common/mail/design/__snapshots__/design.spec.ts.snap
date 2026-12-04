@@ -1,5 +1,253 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
+exports[`every email, with sample data account-access-paused matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Access paused</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You can no longer open Ramraj Traders until an administrator turns your access back on.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Access paused</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma paused your access to Ramraj Traders. You were signed out of it and cannot open it until your access is turned back on.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your account and any other workspaces you belong to are not affected.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">If you think this is a mistake, ask your administrator.</p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your access to Ramraj Traders was paused – SoftdigitIMS",
+  "text": "Hello Arun Kumar,
+
+Priya Sharma paused your access to Ramraj Traders. You were signed out of it and cannot open it until your access is turned back on.
+
+Your account and any other workspaces you belong to are not affected.
+
+If you think this is a mistake, ask your administrator.
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data account-access-restored matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Access restored</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You can open Ramraj Traders again.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Access restored</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma turned your access to Ramraj Traders back on. You can sign in and open it again.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/login" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Sign in to SoftdigitIMS</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/login" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/login</a></p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your access to Ramraj Traders is back – SoftdigitIMS",
+  "text": "Hello Arun Kumar,
+
+Priya Sharma turned your access to Ramraj Traders back on. You can sign in and open it again.
+
+Sign in to SoftdigitIMS: https://app.softdigitconsulting.com/login
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data account-created-by-admin matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Your account is ready</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Priya Sharma created a SoftdigitIMS account for you.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Your account is ready</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma created a SoftdigitIMS account for you at Ramraj Traders.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Ask them for the password they set, or use &quot;Forgot password&quot; on the sign-in page to choose your own.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Sign-in email</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">arun@ramrajtraders.in</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Workspace</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Ramraj Traders</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Your role</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Sales</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/login" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Sign in to SoftdigitIMS</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/login" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/login</a></p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#EEF2FF;border:1px solid #C7D2FE;border-radius:8px;font-size:14px;line-height:1.5;color:#334155;" class="em-panel">If you weren&#39;t expecting this, you can ignore this email or tell the business that added you.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "An account was created for you at Ramraj Traders – SoftdigitIMS",
+  "text": "Hello Arun Kumar,
+
+Priya Sharma created a SoftdigitIMS account for you at Ramraj Traders.
+
+Ask them for the password they set, or use "Forgot password" on the sign-in page to choose your own.
+
+Sign-in email: arun@ramrajtraders.in
+Workspace: Ramraj Traders
+Your role: Sales
+
+Sign in to SoftdigitIMS: https://app.softdigitconsulting.com/login
+
+If you weren't expecting this, you can ignore this email or tell the business that added you.
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
 exports[`every email, with sample data account-internal-alert matches its snapshot 1`] = `
 {
   "html": "<!DOCTYPE html>
@@ -66,6 +314,345 @@ exports[`every email, with sample data account-internal-alert matches its snapsh
 MS rod 12 mm is at 40 kg in Main Warehouse, below its reorder level of 100 kg.
 
 Ramraj Traders
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data account-invitation-accepted matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Invitation accepted</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Arun Kumar accepted your invitation to Ramraj Traders.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Invitation accepted</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Arun Kumar accepted your invitation and is now a member of Ramraj Traders.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Name</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Arun Kumar</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Email</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">arun@ramrajtraders.in</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Role</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Inventory manager</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/settings?tab=users" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Open team settings</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/settings?tab=users" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/settings?tab=users</a></p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Arun Kumar joined Ramraj Traders – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Arun Kumar accepted your invitation and is now a member of Ramraj Traders.
+
+Name: Arun Kumar
+Email: arun@ramrajtraders.in
+Role: Inventory manager
+
+Open team settings: https://app.softdigitconsulting.com/settings?tab=users
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data account-joined-workspace matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Welcome to Ramraj Traders</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You are now a member of Ramraj Traders on SoftdigitIMS.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Welcome to Ramraj Traders</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma invited you, and you are now a member of Ramraj Traders on SoftdigitIMS.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Sign in with this email address on the website, the desktop app or the phone app.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Workspace</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Ramraj Traders</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Your role</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Inventory manager</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/login" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Sign in to SoftdigitIMS</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/login" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/login</a></p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "You've joined Ramraj Traders on SoftdigitIMS",
+  "text": "Hello Arun Kumar,
+
+Priya Sharma invited you, and you are now a member of Ramraj Traders on SoftdigitIMS.
+
+Sign in with this email address on the website, the desktop app or the phone app.
+
+Workspace: Ramraj Traders
+Your role: Inventory manager
+
+Sign in to SoftdigitIMS: https://app.softdigitconsulting.com/login
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data account-removed matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Removed from a workspace</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You are no longer a member of Ramraj Traders.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Removed from a workspace</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma removed you from Ramraj Traders. You were signed out of it.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS account itself is not deleted: you can still sign in to any other workspace you belong to.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">If you think this is a mistake, contact the business directly.</p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "You were removed from Ramraj Traders – SoftdigitIMS",
+  "text": "Hello Arun Kumar,
+
+Priya Sharma removed you from Ramraj Traders. You were signed out of it.
+
+Your SoftdigitIMS account itself is not deleted: you can still sign in to any other workspace you belong to.
+
+If you think this is a mistake, contact the business directly.
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data account-role-changed matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Your role changed</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You are now Inventory manager at Ramraj Traders.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Your role changed</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma changed your role at Ramraj Traders. What you can see and do there changes with it the next time you open the app.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Workspace</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Ramraj Traders</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Previous role</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Sales</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">New role</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Inventory manager</td>
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">If you think this is a mistake, ask your administrator.</p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your role at Ramraj Traders changed – SoftdigitIMS",
+  "text": "Hello Arun Kumar,
+
+Priya Sharma changed your role at Ramraj Traders. What you can see and do there changes with it the next time you open the app.
+
+Workspace: Ramraj Traders
+Previous role: Sales
+New role: Inventory manager
+
+If you think this is a mistake, ask your administrator.
 
 --
 Questions? Reply to this email or write to office@softdigitconsulting.com.
@@ -256,6 +843,176 @@ Questions? Reply to this email or write to office@softdigitconsulting.com.
 }
 `;
 
+exports[`every email, with sample data account-welcome-google matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Welcome to SoftdigitIMS</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your account is ready. Here is how to sign in and what to do next.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Welcome to SoftdigitIMS</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS account is ready. SoftdigitIMS keeps your stock, purchases, sales and accounts in one place, on the web, the desktop app and your phone.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">You sign in with your Google account. To also sign in with a password, use &quot;Forgot password&quot; on the sign-in page to set one.</p><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">Choose a plan or start your free trial</li><li style="margin:0 0 6px;">Add your products and opening stock</li><li style="margin:0 0 6px;">Invite your team</li></ul><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Questions? Reply to this email or write to office@softdigitconsulting.com.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/login" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Continue setting up</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/login" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/login</a></p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Welcome to SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Your SoftdigitIMS account is ready. SoftdigitIMS keeps your stock, purchases, sales and accounts in one place, on the web, the desktop app and your phone.
+
+You sign in with your Google account. To also sign in with a password, use "Forgot password" on the sign-in page to set one.
+
+- Choose a plan or start your free trial
+- Add your products and opening stock
+- Invite your team
+
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+
+Continue setting up: https://app.softdigitconsulting.com/login
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data account-welcome-phone matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Welcome to SoftdigitIMS</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your account is ready. Here is how to sign in and what to do next.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Welcome to SoftdigitIMS</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS account is ready. SoftdigitIMS keeps your stock, purchases, sales and accounts in one place, on the web, the desktop app and your phone.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">You sign in on the phone app with your mobile number. To use the website or desktop app with a password, use &quot;Forgot password&quot; on the sign-in page to set one.</p><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">Choose a plan or start your free trial</li><li style="margin:0 0 6px;">Add your products and opening stock</li><li style="margin:0 0 6px;">Invite your team</li></ul><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Questions? Reply to this email or write to office@softdigitconsulting.com.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/login" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Continue setting up</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/login" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/login</a></p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Welcome to SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Your SoftdigitIMS account is ready. SoftdigitIMS keeps your stock, purchases, sales and accounts in one place, on the web, the desktop app and your phone.
+
+You sign in on the phone app with your mobile number. To use the website or desktop app with a password, use "Forgot password" on the sign-in page to set one.
+
+- Choose a plan or start your free trial
+- Add your products and opening stock
+- Invite your team
+
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+
+Continue setting up: https://app.softdigitconsulting.com/login
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
 exports[`every email, with sample data billing-subscription-welcome matches its snapshot 1`] = `
 {
   "html": "<!DOCTYPE html>
@@ -404,6 +1161,99 @@ Choose a plan
 https://app.softdigitconsulting.com/upgrade
 
 — Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data billing-trial-welcome matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Your free trial has started</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You have 14 days of full SoftdigitIMS access, until 18 Dec 2026.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Your free trial has started</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your Ramraj Traders workspace is ready, with full access to SoftdigitIMS for 14 days.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Plan</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Free trial</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Trial ends</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">18 Dec 2026</td>
+  </tr></table><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">Set up products and track stock across warehouses</li><li style="margin:0 0 6px;">Create purchase orders and receive goods</li><li style="margin:0 0 6px;">Run sales orders and issue invoices</li><li style="margin:0 0 6px;">Invite your team and explore reports</li></ul><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">To keep using SoftdigitIMS after the trial, choose a plan any time in Settings › Billing. We will remind you before the trial ends.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Start using SoftdigitIMS</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com</a></p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your 14-day free trial has started – SoftdigitIMS",
+  "text": "Hi Ramraj Traders,
+
+Your Ramraj Traders workspace is ready, with full access to SoftdigitIMS for 14 days.
+
+Plan: Free trial
+Trial ends: 18 Dec 2026
+
+- Set up products and track stock across warehouses
+- Create purchase orders and receive goods
+- Run sales orders and issue invoices
+- Invite your team and explore reports
+
+To keep using SoftdigitIMS after the trial, choose a plan any time in Settings › Billing. We will remind you before the trial ends.
+
+Start using SoftdigitIMS: https://app.softdigitconsulting.com
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
 }
 `;
 
@@ -2661,89 +3511,6 @@ Move stock between warehouses with a transfer, and every location stays accurate
 
 Open Inventory
 https://app.softdigitconsulting.com/inventory
-
-— Softdigit Consulting",
-}
-`;
-
-exports[`every email, with sample data tips-trial-welcome matches its snapshot 1`] = `
-{
-  "html": "<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="color-scheme" content="light dark" />
-<meta name="supported-color-schemes" content="light dark" />
-<title>Your trial has started</title>
-<style>
-  @media (prefers-color-scheme: dark) {
-    .em-page { background:#0F172A !important; }
-    .em-card { background:#1E293B !important; }
-    .em-title { color:#F8FAFC !important; }
-    .em-text { color:#CBD5E1 !important; }
-    .em-muted { color:#94A3B8 !important; }
-    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
-    .em-footer { border-color:#334155 !important; }
-    .em-logo { background:#FFFFFF !important; }
-    .em-link { color:#A5B4FC !important; }
-  }
-  @media only screen and (max-width:620px) {
-    .em-pad { padding-left:20px !important; padding-right:20px !important; }
-  }
-</style>
-</head>
-<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You have 14 days of full SoftdigitIMS access. Here is how to get started.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
-  <tr>
-    <td align="center" style="padding:28px 12px;">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
-        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
-        <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
-        </tr>
-        <tr>
-          <td style="padding:16px 32px 0;" class="em-pad">
-            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Your trial has started</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">14 days of full access</p>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Welcome to SoftdigitIMS! Your free trial is active for 14 days and ends on 18 Dec 2026.</p><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">Set up products and track stock across warehouses</li><li style="margin:0 0 6px;">Create purchase orders and receive goods</li><li style="margin:0 0 6px;">Run sales orders and issue invoices</li><li style="margin:0 0 6px;">Invite your team and explore reports</li></ul><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
-  <tr><td style="border-radius:8px;background:#2D2BB8;">
-    <a href="https://app.softdigitconsulting.com" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Start using SoftdigitIMS</a>
-  </td></tr>
-</table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Ready to commit? Upgrade anytime from your billing settings.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
-  <tr><td style="border-radius:8px;background:#2D2BB8;">
-    <a href="https://app.softdigitconsulting.com/upgrade" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">View plans</a>
-  </td></tr>
-</table><!--em-body-end-->
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You get these tips because you use SoftdigitIMS. <a href="https://app.softdigitconsulting.com/upgrade?unsubscribe=1" style="color:#64748B;text-decoration:underline;">Unsubscribe from tips</a>.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
-            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
-          </td>
-        </tr>
-      </table>
-    </td>
-  </tr>
-</table>
-</body>
-</html>",
-  "subject": "Welcome to SoftdigitIMS — your 14-day trial starts now",
-  "text": "Hi Ramraj Traders,
-
-Your SoftdigitIMS trial is active for 14 days (ends 18 Dec 2026).
-
-Sign in:
-https://app.softdigitconsulting.com
-
-Upgrade anytime:
-https://app.softdigitconsulting.com/upgrade
 
 — Softdigit Consulting",
 }

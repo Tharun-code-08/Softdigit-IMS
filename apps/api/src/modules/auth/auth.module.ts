@@ -23,11 +23,12 @@ import { PhoneSignInService } from './phone-sign-in.service';
 import { DeviceTrustService } from './device-trust.service';
 import { MobileSignupService } from './mobile-signup.service';
 import { SecurityAlertsService } from './security-alerts.service';
+import { AccountEmailsService } from './account-emails.service';
 
 @Module({
   imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule],
   controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService, SecurityAlertsService],
-  exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService, SecurityAlertsService, AccountEmailsService],
+  exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService, AccountEmailsService],
 })
 export class AuthModule {}

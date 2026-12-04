@@ -59,6 +59,7 @@ import {
   supplierPaymentRecordedSubject,
   supplierPaymentRecordedText,
 } from '../transactional-email.templates';
+import { describeAccountEmail, type AccountEmail } from '../account-email.template';
 import { describeSecurityAlert, type SecurityAlertExtra, type SecurityAlertKind } from '../security-alert.template';
 import { renderNoticeEmail } from './notice';
 import type { EmailKind } from './layout';
@@ -86,6 +87,11 @@ function securityAlert(id: string, label: string, kind: SecurityAlertKind, extra
   };
   const at = new Date('2026-12-04T06:00:00Z');
   return { id, label, kind: 'security', render: () => renderNoticeEmail(describeSecurityAlert(kind, user, ctx, extra, app, at)) };
+}
+
+/** An account email as AccountEmailsService sends it. */
+function accountEmail(id: string, label: string, email: AccountEmail): EmailPreview {
+  return { id, label, kind: 'account', render: () => renderNoticeEmail(describeAccountEmail(email, app)) };
 }
 
 /** A workspace template as it goes out when the business never edited it. */
@@ -218,11 +224,11 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     },
   },
   {
-    id: 'tips-trial-welcome',
+    id: 'billing-trial-welcome',
     label: 'Trial started',
-    kind: 'tips',
+    kind: 'billing',
     render: () => {
-      const c = { companyName: company, trialDays: 14, trialEndsAt: '18 Dec 2026', loginUrl: app, upgradeUrl: `${app}/upgrade`, unsubscribeUrl: `${app}/upgrade?unsubscribe=1` };
+      const c = { companyName: company, trialDays: 14, trialEndsAt: '18 Dec 2026', loginUrl: app, upgradeUrl: `${app}/upgrade` };
       return { subject: trialWelcomeSubject(c), text: trialWelcomeText(c), html: trialWelcomeHtml(c) };
     },
   },
@@ -513,6 +519,43 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     newEmail: 'priya.sharma@ramrajtraders.in',
     to: 'priya.sharma@ramrajtraders.in',
   }),
+  accountEmail('account-welcome-google', 'Welcome (signed up with Google)', { type: 'welcome', name: user, method: 'google' }),
+  accountEmail('account-welcome-phone', 'Welcome (signed up in the phone app)', { type: 'welcome', name: user, method: 'phone' }),
+  accountEmail('account-joined-workspace', 'Joined a workspace (from an invitation)', {
+    type: 'joined_workspace',
+    name: 'Arun Kumar',
+    companyName: company,
+    roleName: 'INVENTORY_MANAGER',
+    inviterName: user,
+    newAccount: true,
+  }),
+  accountEmail('account-created-by-admin', 'Account created by an administrator', {
+    type: 'account_created_by_admin',
+    name: 'Arun Kumar',
+    email: 'arun@ramrajtraders.in',
+    companyName: company,
+    adminName: user,
+    roleName: 'SALES',
+  }),
+  accountEmail('account-invitation-accepted', 'Invitation accepted (to the inviter)', {
+    type: 'invitation_accepted',
+    name: user,
+    memberName: 'Arun Kumar',
+    memberEmail: 'arun@ramrajtraders.in',
+    companyName: company,
+    roleName: 'INVENTORY_MANAGER',
+  }),
+  accountEmail('account-role-changed', 'Role changed', {
+    type: 'role_changed',
+    name: 'Arun Kumar',
+    companyName: company,
+    oldRole: 'SALES',
+    newRole: 'INVENTORY_MANAGER',
+    changedBy: user,
+  }),
+  accountEmail('account-access-paused', 'Access to a workspace paused', { type: 'access_paused', name: 'Arun Kumar', companyName: company, changedBy: user }),
+  accountEmail('account-access-restored', 'Access to a workspace restored', { type: 'access_restored', name: 'Arun Kumar', companyName: company, changedBy: user }),
+  accountEmail('account-removed', 'Removed from a workspace', { type: 'removed_from_workspace', name: 'Arun Kumar', companyName: company, changedBy: user }),
   {
     id: 'internal-platform-alert',
     label: 'Platform alert to the SoftdigitIMS team',
