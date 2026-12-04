@@ -51,10 +51,9 @@ Still to do, in this order:
 
 1. **Cloudflare (you):** SSL/TLS > Edge Certificates > Minimum TLS Version = 1.2 (SSL Labs B to A). Align the HSTS
    setting there with the repo (two years, `includeSubDomains`).
-2. **Decide whether invoices, customer payments and sales orders should stay on `shop:read`** (V8.2.1). Supplier
-   bills and payments are now separate; these customer-side documents are still readable by every role holding
-   `shop:read`, EMPLOYEE, SALES and VIEWER included. That may be intended (sales staff need invoices), but it is a
-   product decision.
+2. **Decide whether customer payments and sales orders should stay on `shop:read`** (V8.2.1). Invoices stay on
+   `shop:read` by decision (4 December 2026: sales staff need them). Customer payments and sales orders are also
+   still readable by every role holding `shop:read`, EMPLOYEE, SALES and VIEWER included; not yet decided.
 3. **Ship a build artefact instead of a git checkout** for the API (V13.4.1): `.git` is still on the server and
    readable by the API process. The web and admin roots are already build copies.
 4. **A real CSP** with `script-src` for the SPA (needs browser testing with Google sign-in, Turnstile, Razorpay, GA).
