@@ -11,6 +11,11 @@ type LineLike = {
   product?: { productCode?: string | null; description?: string | null; category?: string | null } | null;
 };
 
+/** The per-shop placeholder product service lines are booked against: never offered as a product to pick. */
+export function isServiceLinePlaceholder(product: { description?: string | null }): boolean {
+  return product.description === SERVICE_LINE_PRODUCT_DESCRIPTION;
+}
+
 export function isPoServiceLine(line: LineLike): boolean {
   if (line.lineCategory?.trim().toLowerCase() === 'service' && line.lineDescription?.trim()) return true;
   return line.product?.description === SERVICE_LINE_PRODUCT_DESCRIPTION;
