@@ -1,3 +1,24 @@
+export type PoLineTax = { productId?: string; lineDescription?: string; lineIndex?: number; taxPercent: number };
+
+/**
+ * Tax % for one PO line, as the web works it out: the entry at the line's position when it is
+ * the same line, else the first entry for its product (or, for a service line, its description).
+ */
+export function taxPercentForPoLine(
+  lineItemTaxes: PoLineTax[] | undefined,
+  line: { productId?: string | null; lineDescription?: string | null },
+  lineIndex: number,
+): number {
+  if (!lineItemTaxes?.length) return 0;
+  const same = (entry: PoLineTax) =>
+    entry.productId
+      ? entry.productId === line.productId
+      : Boolean(entry.lineDescription) && entry.lineDescription === (line.lineDescription ?? '').trim();
+  const row = lineItemTaxes.find((t) => t.lineIndex === lineIndex && same(t)) ?? lineItemTaxes.find(same);
+  const pct = Number(row?.taxPercent ?? 0);
+  return Number.isFinite(pct) && pct > 0 ? pct : 0;
+}
+
 /** Mirrors web `po-document` marker parsing for server-side PDF generation. */
 export type PoDocumentMeta = {
   buyerCompanyName?: string;
@@ -18,7 +39,8 @@ export type PoDocumentMeta = {
   paymentTerms?: string;
   shippingAmount?: number;
   taxAmount?: number;
-  lineItemTaxes?: Array<{ productId: string; taxPercent: number }>;
+  /** One entry per line: matched by position, then by product (or a service line's description). */
+  lineItemTaxes?: PoLineTax[];
   /** MRP pricing: the line rates include GST. */
   pricesIncludeTax?: boolean;
 };

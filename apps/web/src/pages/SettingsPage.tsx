@@ -1193,7 +1193,7 @@ function BrandingTab() {
   // Query shop branding
   const [companyForm, setCompanyForm] = useState({
     companyName: companyBranding.data?.profile?.companyName || '',
-    gstNumber: companyBranding.data?.profile?.gstNumber || '',
+    gstNumber: companyBranding.data?.profile?.gstNumber || companyBranding.data?.profile?.taxId || '',
     address: companyBranding.data?.profile?.address || '',
     phone: companyBranding.data?.profile?.phone || '',
     email: companyBranding.data?.profile?.email || '',
@@ -1213,7 +1213,7 @@ function BrandingTab() {
     if (companyBranding.data?.profile) {
       setCompanyForm({
         companyName: companyBranding.data.profile.companyName || '',
-        gstNumber: companyBranding.data.profile.gstNumber || '',
+        gstNumber: companyBranding.data.profile.gstNumber || companyBranding.data.profile.taxId || '',
         address: companyBranding.data.profile.address || '',
         phone: companyBranding.data.profile.phone || '',
         email: companyBranding.data.profile.email || '',

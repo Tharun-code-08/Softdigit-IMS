@@ -51,6 +51,8 @@ export type AppManifest = {
   icon: MenuIconKey;
   /** Only org admins may open it. */
   requireOrgAdmin?: boolean;
+  /** `false`: left out of the launcher (Admin opens from Settings instead). */
+  inLauncher?: boolean;
   /** Holding any of these opens the app (mirrors APP_ACCESS in the API registry). */
   anyPermission?: string[];
   sections: AppSection[];

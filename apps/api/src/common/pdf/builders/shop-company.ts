@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { splitAddressLines } from '../document-pdf.formatters';
+import { BRANDING_IDENTITY_SELECT, resolveBrandingIdentity } from '../../branding/branding-identity';
 
 export type ShopCompanyContext = {
   companyId: string;
@@ -24,17 +25,25 @@ export async function loadShopCompanyContext(
       email: true,
       taxId: true,
       companyId: true,
-      company: { select: { companyName: true, address: true } },
+      brandingProfile: { select: BRANDING_IDENTITY_SELECT },
+      company: { select: { companyName: true, address: true, brandingProfile: { select: BRANDING_IDENTITY_SELECT } } },
     },
   });
   if (!shop?.companyId) {
     throw new BadRequestException('Shop not linked to a company');
   }
 
-  const companyName = shop.company?.companyName ?? shop.shopName ?? 'Company';
+  // The name, address and GSTIN saved under Settings → Branding win over the bare records.
+  const identity = resolveBrandingIdentity({
+    company: shop.company,
+    companyProfile: shop.company?.brandingProfile,
+    shop,
+    shopProfile: shop.brandingProfile,
+  });
+  const companyName = identity.companyName;
   const companyLines = buildCompanyPartyLines({
-    address: shop.company?.address ?? shop.address,
-    gstin: shop.taxId,
+    address: identity.address,
+    gstin: identity.gstin,
     email: shop.email,
   });
 
@@ -45,7 +54,7 @@ export async function loadShopCompanyContext(
     shopName: shop.shopName,
     shopLines: splitAddressLines(shop.address),
     shopEmail: shop.email,
-    shopGstin: shop.taxId,
+    shopGstin: identity.gstin,
   };
 }
 

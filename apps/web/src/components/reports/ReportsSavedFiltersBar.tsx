@@ -35,7 +35,7 @@ export function ReportsSavedFiltersBar({
   isDeleting,
 }: ReportsSavedFiltersBarProps) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-wrap items-center gap-1.5">
       <Select
         value={selectedId ?? NONE}
         onValueChange={(value) => {
@@ -47,7 +47,7 @@ export function ReportsSavedFiltersBar({
           onSelect(match);
         }}
       >
-        <SelectTrigger className="h-9 w-full sm:w-[220px]" aria-label="Saved filters">
+        <SelectTrigger className="h-8 w-[170px] text-xs" aria-label="Saved filters">
           <SelectValue placeholder="Saved filters" />
         </SelectTrigger>
         <SelectContent>
@@ -59,12 +59,13 @@ export function ReportsSavedFiltersBar({
           ))}
         </SelectContent>
       </Select>
-      <Button variant="outline" size="sm" onClick={onSave} disabled={isSaving}>
-        Save Filter
+      <Button variant="outline" size="sm" className="h-8 text-xs" onClick={onSave} disabled={isSaving}>
+        Save view
       </Button>
       <Button
         variant="ghost"
         size="sm"
+        className="h-8 text-xs"
         onClick={() => selectedId && onDelete(selectedId)}
         disabled={!selectedId || isDeleting}
       >
