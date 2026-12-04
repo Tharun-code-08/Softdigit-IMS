@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   askInChat: vi.fn(),
   deleteChat: vi.fn(),
   renameChat: vi.fn(),
+  usage: vi.fn(),
+  feedback: vi.fn(),
   approve: vi.fn(),
   cancel: vi.fn(),
   attachFile: vi.fn(),
@@ -89,11 +91,16 @@ function resetAll() {
   useAssistantStore.setState({ open: false, mode: 'panel', activeId: null });
   useAuthStore.setState({ user: { id: 'u1', name: 'Asha Rao', companyId: 'c1' } } as never);
   mocks.status.mockResolvedValue({ available: true });
-  streamTurn.mockImplementation((input: unknown, _handlers: unknown, signal: AbortSignal) => mocks.askInChat(input, signal));
-  mocks.chats.mockImplementation(async () => ({
-    chats: [...server.values()].reverse().map((c) => ({ id: c.chat.id, title: c.chat.title, updatedAt: new Date().toISOString() })),
+  mocks.usage.mockResolvedValue({ percentUsed: 12, state: 'ok', resetsAt: '2026-12-31T18:30:00.000Z' });
+  mocks.feedback.mockImplementation(async (_id: string, value: string | null, reason?: string) => (value ? { value, reason: reason ?? null } : null));
+  mocks.chats.mockImplementation(async ({ q }: { q?: string } = {}) => ({
+    chats: [...server.values()]
+      .reverse()
+      .filter((c) => !q || c.chat.title.toLowerCase().includes(q.toLowerCase()))
+      .map((c) => ({ id: c.chat.id, title: c.chat.title, updatedAt: new Date().toISOString() })),
     nextCursor: null,
   }));
+  streamTurn.mockImplementation((input: unknown, _handlers: unknown, signal: AbortSignal) => mocks.askInChat(input, signal));
   mocks.chat.mockImplementation(async (chatId: string) => {
     const found = server.get(chatId);
     if (!found) throw Object.assign(new Error('Not found'), { response: { status: 404, data: { code: 'CHAT_NOT_FOUND' } } });
@@ -345,6 +352,147 @@ describe('AiAssistant', () => {
     await act(async () => answer());
     expect(panel().queryByText('The first answer.')).not.toBeInTheDocument();
     expect(useAssistantStore.getState().activeId).toBe(other);
+  });
+
+  describe('monthly allowance', () => {
+    const meter = () => panel().getByRole('progressbar', { name: 'AI allowance used this month' });
+
+    it('shows the share used in the header, and the latest share after each reply', async () => {
+      mocks.askInChat.mockImplementationOnce(async (input: { chatId: string | null; clientKey: string; message: string }) => ({
+        ...(await answerWith('Fine.')(input)),
+        usage: { percentUsed: 40, state: 'ok', resetsAt: '2026-12-31T18:30:00.000Z' },
+      }));
+      renderAssistant();
+      openPanel();
+      await waitFor(() => expect(meter()).toHaveAttribute('aria-valuenow', '12'));
+      expect(meter()).toHaveAttribute('aria-valuetext', '12% of this month’s AI allowance used · resets 1 Jan');
+      expect(panel().queryByRole('status', { name: /allowance/ })).not.toBeInTheDocument();
+      type('Hello');
+      fireEvent.click(panel().getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(meter()).toHaveAttribute('aria-valuenow', '40'));
+    });
+
+    it('warns from 80%', async () => {
+      mocks.usage.mockResolvedValue({ percentUsed: 85, state: 'near', resetsAt: '2026-12-31T18:30:00.000Z' });
+      renderAssistant();
+      openPanel();
+      expect(await panel().findByText('You’ve used 85% of this month’s AI allowance. It resets on 1 Jan.')).toBeInTheDocument();
+      expect(meter()).toHaveAttribute('data-state', 'near');
+      expect(box()).toBeEnabled();
+    });
+
+    it('stops questions at 100% until it resets, and still takes spreadsheets', async () => {
+      mocks.usage.mockResolvedValue({ percentUsed: 100, state: 'reached', resetsAt: '2026-12-31T18:30:00.000Z' });
+      renderAssistant();
+      openPanel();
+      expect(await panel().findByRole('alert')).toHaveTextContent('The assistant is back on 1 Jan. You can still attach a spreadsheet to import.');
+      expect(box()).toBeDisabled();
+      expect(box()).toHaveAttribute('placeholder', 'AI allowance used up until 1 Jan');
+      expect(panel().getByRole('button', { name: 'Send' })).toBeDisabled();
+      expect(panel().getByRole('button', { name: 'Which products are low on stock?' })).toBeDisabled();
+      expect(panel().getByRole('button', { name: 'Attach an Excel or CSV file' })).toBeEnabled();
+    });
+
+    it('shows a bar in the full-screen sidebar', async () => {
+      act(() => useAssistantStore.getState().setMode('fullscreen'));
+      renderAssistant();
+      openPanel();
+      const bars = await panel().findAllByRole('progressbar', { name: 'AI allowance used this month' });
+      expect(bars.some((el) => el.closest('aside'))).toBe(true);
+      expect(within(bars.find((el) => el.closest('aside'))!.closest('aside')!).getByText('Resets 1 Jan')).toBeInTheDocument();
+    });
+  });
+
+  describe('feedback', () => {
+    it('rates a reply up, takes it back, and asks why on a thumbs down', async () => {
+      const chatId = seedChat('Sales', [['Sales today?', 'Sales are ₹12,400.']]);
+      act(() => useAssistantStore.getState().selectChat(chatId));
+      renderAssistant();
+      openPanel();
+      await panel().findByText('Sales are ₹12,400.');
+      const replyId = server.get(chatId)!.messages[1].id;
+
+      fireEvent.click(panel().getByRole('button', { name: 'Helpful' }));
+      await waitFor(() => expect(panel().getByRole('button', { name: 'Helpful' })).toHaveAttribute('aria-pressed', 'true'));
+      expect(panel().getByText('Thanks for the feedback')).toBeInTheDocument();
+      await waitFor(() => expect(mocks.feedback).toHaveBeenLastCalledWith(replyId, 'up', undefined));
+
+      fireEvent.click(panel().getByRole('button', { name: 'Helpful' }));
+      await waitFor(() => expect(panel().getByRole('button', { name: 'Helpful' })).toHaveAttribute('aria-pressed', 'false'));
+      await waitFor(() => expect(mocks.feedback).toHaveBeenLastCalledWith(replyId, null, undefined));
+
+      fireEvent.click(panel().getByRole('button', { name: 'Not helpful' }));
+      const why = within(panel().getByRole('group', { name: 'What went wrong?' }));
+      fireEvent.click(why.getByRole('button', { name: 'Wrong numbers' }));
+      await waitFor(() => expect(mocks.feedback).toHaveBeenLastCalledWith(replyId, 'down', 'wrong_numbers'));
+      expect(panel().queryByRole('group', { name: 'What went wrong?' })).not.toBeInTheDocument();
+      await waitFor(() => expect(panel().getByRole('button', { name: 'Not helpful' })).toHaveAttribute('aria-pressed', 'true'));
+    });
+
+    it('shows the saved rating, offers none on replies that were not answered, and puts it back if saving fails', async () => {
+      const chatId = seedChat('Mixed', [['First', 'An answer.']]);
+      const saved = server.get(chatId)!;
+      saved.messages[1].feedback = { value: 'down', reason: 'too_long' };
+      saved.messages.push(msg('user', 'Second', 'turn-x'), msg('assistant', 'I can only help with your business data.', 'turn-x', { outcome: 'blocked' }));
+      act(() => useAssistantStore.getState().selectChat(chatId));
+      renderAssistant();
+      openPanel();
+      await panel().findByText('An answer.');
+      expect(panel().getAllByRole('button', { name: 'Not helpful' })).toHaveLength(1);
+      expect(panel().getByRole('button', { name: 'Not helpful' })).toHaveAttribute('aria-pressed', 'true');
+
+      mocks.feedback.mockRejectedValueOnce(new Error('Network Error'));
+      fireEvent.click(panel().getByRole('button', { name: 'Helpful' }));
+      await waitFor(() => expect(panel().getByRole('button', { name: 'Not helpful' })).toHaveAttribute('aria-pressed', 'true'));
+      expect(panel().getByRole('button', { name: 'Helpful' })).toHaveAttribute('aria-pressed', 'false');
+    });
+  });
+
+  describe('chat list', () => {
+    it('renames a chat in place: Enter saves, Escape leaves it', async () => {
+      const chatId = seedChat('Stock of rice', [['Stock of rice', 'Rice: 40 bags.']]);
+      mocks.renameChat.mockImplementation(async (id: string, title: string) => {
+        server.get(id)!.chat.title = title;
+        return { id, title, updatedAt: new Date().toISOString() };
+      });
+      act(() => {
+        useAssistantStore.getState().setMode('fullscreen');
+        useAssistantStore.getState().selectChat(chatId);
+      });
+      renderAssistant();
+      openPanel();
+      fireEvent.click(await history().findByRole('button', { name: 'Rename chat: Stock of rice' }));
+      const field = history().getByRole('textbox', { name: 'Chat name' });
+      fireEvent.change(field, { target: { value: 'Never saved' } });
+      fireEvent.keyDown(field, { key: 'Escape' });
+      expect(mocks.renameChat).not.toHaveBeenCalled();
+      expect(screen.getByTestId('ai-assistant-panel')).toBeInTheDocument();
+
+      fireEvent.click(history().getByRole('button', { name: 'Rename chat: Stock of rice' }));
+      fireEvent.change(history().getByRole('textbox', { name: 'Chat name' }), { target: { value: '  Rice   stock  ' } });
+      fireEvent.keyDown(history().getByRole('textbox', { name: 'Chat name' }), { key: 'Enter' });
+      await waitFor(() => expect(mocks.renameChat).toHaveBeenCalledWith(chatId, 'Rice stock'));
+      expect(await history().findByRole('button', { name: 'Rice stock' })).toBeInTheDocument();
+      expect(panel().getByRole('heading', { name: 'Rice stock' })).toBeInTheDocument();
+    });
+
+    it('searches chat titles on the server as you type', async () => {
+      seedChat('Stock of rice', [['Stock of rice', 'Rice: 40 bags.']]);
+      seedChat('Unpaid invoices', [['Unpaid invoices', 'Two are unpaid.']]);
+      act(() => useAssistantStore.getState().setMode('fullscreen'));
+      renderAssistant();
+      openPanel();
+      await history().findByRole('button', { name: 'Unpaid invoices' });
+      fireEvent.change(history().getByRole('searchbox', { name: 'Search chats' }), { target: { value: 'rice' } });
+      await waitFor(() => expect(mocks.chats).toHaveBeenLastCalledWith({ cursor: undefined, q: 'rice' }));
+      await waitFor(() => expect(history().queryByRole('button', { name: 'Unpaid invoices' })).not.toBeInTheDocument());
+      expect(history().getByRole('button', { name: 'Stock of rice' })).toBeInTheDocument();
+
+      fireEvent.change(history().getByRole('searchbox', { name: 'Search chats' }), { target: { value: 'tea' } });
+      expect(await history().findByText('No chats match “tea”.')).toBeInTheDocument();
+      fireEvent.click(history().getByRole('button', { name: 'Clear search' }));
+      expect(await history().findByRole('button', { name: 'Unpaid invoices' })).toBeInTheDocument();
+    });
   });
 
   describe('streamed replies', () => {

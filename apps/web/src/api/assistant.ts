@@ -29,7 +29,11 @@ export type ChatMessage = {
   outcome: ChatOutcome;
   turnId: string | null;
   createdAt: string;
+  /** Your thumbs up or down, on assistant replies. */
+  feedback?: ReplyFeedback | null;
 };
+export type FeedbackReason = 'wrong_numbers' | 'didnt_answer' | 'too_long' | 'other';
+export type ReplyFeedback = { value: 'up' | 'down'; reason: FeedbackReason | null };
 export type ChatDetail = { chat: { id: string; title: string }; messages: ChatMessage[]; draft: AssistantDraft | null };
 /** The person's own monthly AI allowance: a share and the day it starts again (the 1st, India time). Never money. */
 export type AssistantUsage = { percentUsed: number; state: 'ok' | 'near' | 'reached'; resetsAt: string };
@@ -103,6 +107,11 @@ export const assistantApi = {
         signal ? { signal } : undefined,
       ),
     ),
+  /** Rates a reply; null removes the rating. A reason goes with a thumbs down only. */
+  feedback: async (messageId: string, value: ReplyFeedback['value'] | null, reason?: FeedbackReason | null): Promise<ReplyFeedback | null> =>
+    apiData<{ feedback: ReplyFeedback | null }>(
+      await api.put(`/assistant/messages/${messageId}/feedback`, { value, ...(reason ? { reason } : {}) }),
+    ).feedback,
   renameChat: async (id: string, title: string): Promise<ChatSummary> => apiData<ChatSummary>(await api.patch(`/assistant/chats/${id}`, { title })),
   deleteChat: async (id: string): Promise<void> => {
     await api.delete(`/assistant/chats/${id}`);

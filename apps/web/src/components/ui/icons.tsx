@@ -64,6 +64,7 @@ const paths: Record<string, string> = {
   squarePen: 'M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6 M18.4 2.6a2 2 0 0 1 2.9 2.9L12.5 14.3 9 15l.7-3.5z',
   history: 'M3 12a9 9 0 1 0 2.6-6.4 M3 4v4.5h4.5 M12 7.5V12l3 2',
   arrowUp: 'M12 19V5 M6 11l6-6 6 6',
+  thumbUp: 'M7 10v11 M15 5.9L14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z',
   network: 'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M5 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M19 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M12 9v3 M12 12l-5 3 M12 12l5 3',
 };
 function makeIcon(name: string, glyph = 'file', rotation = 0) {
@@ -100,4 +101,4 @@ export const ShoppingCart=makeIcon('Sales','cart'), Truck=makeIcon('Delivery','c
 export const Barcode=makeIcon('Barcode','grid'), ScanBarcode=makeIcon('Scan barcode','grid'), ScanLine=makeIcon('Scan','grid'), ImageIcon=makeIcon('Image','grid'), ImagePlus=makeIcon('Add image','grid'), Maximize2=makeIcon('Fullscreen','maximize'), Minimize2=makeIcon('Exit fullscreen','minimize'), DatabaseBackup=makeIcon('Database','building');
 export const Star=makeIcon('Star','star'), Award=makeIcon('Award','star'), Trophy=makeIcon('Achievement','check'), Crown=makeIcon('Plan','check'), Sparkles=makeIcon('Assistant','sparkle'), Zap=makeIcon('Action','chart'), Bot=makeIcon('Assistant','grid'), Brain=makeIcon('Intelligence','chart');
 export const Circle=makeIcon('Circle','circle'), Cookie=makeIcon('Cookies','settings'), Command=makeIcon('Command','grid'), Keyboard=makeIcon('Keyboard','grid'), Moon=makeIcon('Dark mode','moon'), Sun=makeIcon('Light mode','sun'), Smartphone=makeIcon('Mobile','smartphone'), Phone=makeIcon('Phone','phone'), MapPin=makeIcon('Location','pin'), MoreHorizontal=makeIcon('More','more'), Paperclip=makeIcon('Attachment','paperclip'), Pin=makeIcon('Pin','pushpin'), PinOff=makeIcon('Unpin','pushpinOff'), Play=makeIcon('Play','play'), PlayCircle=makeIcon('Run','play'), ToggleLeft=makeIcon('Toggle','settings');
-export const StopSquare=makeIcon('Stop','stop'), PanelLeft=makeIcon('Sidebar','panelLeft'), SquarePen=makeIcon('New','squarePen'), History=makeIcon('History','history'), ArrowUp=makeIcon('Up','arrowUp');
+export const StopSquare=makeIcon('Stop','stop'), PanelLeft=makeIcon('Sidebar','panelLeft'), SquarePen=makeIcon('New','squarePen'), History=makeIcon('History','history'), ArrowUp=makeIcon('Up','arrowUp'), ThumbsUp=makeIcon('Helpful','thumbUp'), ThumbsDown=makeIcon('Not helpful','thumbUp',180);

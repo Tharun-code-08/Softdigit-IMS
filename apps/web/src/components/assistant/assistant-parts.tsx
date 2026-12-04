@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { toast } from 'sonner';
-import type { AssistantDraft, ChatMessage, ChatSummary } from '@/api/assistant';
+import type { AssistantDraft, AssistantUsage, ChatMessage, ChatSummary, FeedbackReason, ReplyFeedback } from '@/api/assistant';
 import { Button } from '@/components/ui/button';
-import { ArrowUp, Check, Copy, Loader2, Paperclip, StopSquare, Trash2 } from '@/components/ui/icons';
+import { ArrowUp, Check, Copy, Loader2, Paperclip, Pencil, Search, StopSquare, ThumbsDown, ThumbsUp, Trash2, X } from '@/components/ui/icons';
 import { cn } from '@/lib/cn';
 import { AssistantAvatar, AssistantMark } from './AssistantMark';
 
@@ -80,6 +80,102 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+export const FEEDBACK_REASONS: Array<[FeedbackReason, string]> = [
+  ['wrong_numbers', 'Wrong numbers'],
+  ['didnt_answer', 'Didn’t answer'],
+  ['too_long', 'Too long'],
+  ['other', 'Something else'],
+];
+
+const actionButton =
+  'inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+/**
+ * Thumbs up or down on a reply. Pressing the chosen one again takes it back. A thumbs down asks why, with a few fixed
+ * choices (nothing typed is kept); answering is optional.
+ */
+function FeedbackButtons({ feedback, onFeedback }: { feedback: ReplyFeedback | null; onFeedback: (value: ReplyFeedback['value'] | null, reason?: FeedbackReason) => void }) {
+  const [askWhy, setAskWhy] = useState(false);
+  const [thanks, setThanks] = useState(false);
+  const whyRef = useRef<HTMLDivElement>(null);
+  // The choices open under the reply: bring them into view when that is the bottom of the chat.
+  useEffect(() => {
+    if (askWhy) whyRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [askWhy]);
+  useEffect(() => {
+    if (!thanks) return;
+    const timer = window.setTimeout(() => setThanks(false), 2500);
+    return () => window.clearTimeout(timer);
+  }, [thanks]);
+  const value = feedback?.value ?? null;
+  const press = (next: ReplyFeedback['value']) => {
+    if (value === next) {
+      onFeedback(null);
+      setAskWhy(false);
+      setThanks(false);
+      return;
+    }
+    onFeedback(next);
+    setAskWhy(next === 'down');
+    setThanks(next === 'up');
+  };
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => press('up')}
+        aria-pressed={value === 'up'}
+        aria-label="Helpful"
+        title={value === 'up' ? 'You found this helpful (press to undo)' : 'Helpful'}
+        className={cn(actionButton, value === 'up' && 'text-primary hover:text-primary')}
+      >
+        <ThumbsUp className="h-3.5 w-3.5" fill={value === 'up' ? 'currentColor' : 'none'} fillOpacity={0.15} />
+      </button>
+      <button
+        type="button"
+        onClick={() => press('down')}
+        aria-pressed={value === 'down'}
+        aria-label="Not helpful"
+        title={value === 'down' ? 'You found this not helpful (press to undo)' : 'Not helpful'}
+        className={cn(actionButton, value === 'down' && 'text-foreground')}
+      >
+        <ThumbsDown className="h-3.5 w-3.5" fill={value === 'down' ? 'currentColor' : 'none'} fillOpacity={0.15} />
+      </button>
+      {thanks && !askWhy && (
+        <span role="status" className="self-center pl-1 text-xs text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0">
+          Thanks for the feedback
+        </span>
+      )}
+      {askWhy && value !== 'up' && (
+        <div ref={whyRef} role="group" aria-label="What went wrong?" className="flex basis-full flex-wrap items-center gap-1.5 pt-1.5 pl-1.5 motion-safe:animate-in motion-safe:fade-in-0">
+          <span className="text-xs text-muted-foreground">What went wrong?</span>
+          {FEEDBACK_REASONS.map(([reason, label]) => (
+            <button
+              key={reason}
+              type="button"
+              aria-pressed={feedback?.reason === reason}
+              onClick={() => {
+                onFeedback('down', reason);
+                setAskWhy(false);
+                setThanks(true);
+              }}
+              className={cn(
+                'rounded-full border px-2.5 py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                feedback?.reason === reason ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+          <button type="button" onClick={() => setAskWhy(false)} className={cn(actionButton, 'h-6')} aria-label="Skip">
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** What a message on screen needs: a saved message, or the question still on its way. */
 export type MessageLike = Pick<ChatMessage, 'role' | 'text'> & Partial<Pick<ChatMessage, 'kind' | 'outcome'>>;
 
@@ -99,7 +195,18 @@ function OutcomeTag({ label }: { label: string }) {
 }
 
 /** One message: the user's in a bubble on the right, the assistant's beside its mark with a Copy action. */
-export function MessageRow({ turn, last }: { turn: MessageLike; last: boolean }) {
+export function MessageRow({
+  turn,
+  last,
+  feedback = null,
+  onFeedback,
+}: {
+  turn: MessageLike;
+  last: boolean;
+  feedback?: ReplyFeedback | null;
+  /** Given for replies that can be rated (saved, answered in full). */
+  onFeedback?: (value: ReplyFeedback['value'] | null, reason?: FeedbackReason) => void;
+}) {
   const label = turn.outcome ? OUTCOME_LABEL[turn.outcome] : undefined;
   if (turn.role === 'user') {
     return (
@@ -136,11 +243,12 @@ export function MessageRow({ turn, last }: { turn: MessageLike; last: boolean })
         {!label && (
           <div
             className={cn(
-              'mt-1 -ml-1.5 flex gap-1 transition-opacity',
-              last ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100',
+              'mt-1 -ml-1.5 flex flex-wrap gap-1 transition-opacity',
+              last || feedback ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100',
             )}
           >
             <CopyButton text={turn.text} />
+            {onFeedback && <FeedbackButtons feedback={feedback} onFeedback={onFeedback} />}
           </div>
         )}
       </div>
@@ -163,6 +271,99 @@ export function WritingRow({ text }: { text: string }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The day the allowance starts again, as people in India see it ("1 Jan"). */
+export function resetDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+}
+export function allowanceText(usage: AssistantUsage): string {
+  return `${usage.percentUsed}% of this month’s AI allowance used · resets ${resetDay(usage.resetsAt)}`;
+}
+const meterColor = (usage: AssistantUsage) =>
+  usage.state === 'reached' ? 'text-destructive' : usage.state === 'near' ? 'text-amber-500 dark:text-amber-400' : 'text-primary';
+
+/** A small ring for the panel's header: the share of the month's allowance used. Hover or focus for the words. */
+export function UsageRing({ usage, className }: { usage: AssistantUsage; className?: string }) {
+  const r = 8;
+  const length = 2 * Math.PI * r;
+  const text = allowanceText(usage);
+  return (
+    <span
+      role="progressbar"
+      tabIndex={0}
+      aria-label="AI allowance used this month"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={usage.percentUsed}
+      aria-valuetext={text}
+      title={text}
+      data-state={usage.state}
+      className={cn('inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
+    >
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" className={meterColor(usage)}>
+        <circle cx="10" cy="10" r={r} fill="none" stroke="currentColor" strokeOpacity={0.18} strokeWidth="2.5" />
+        <circle
+          cx="10"
+          cy="10"
+          r={r}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeDasharray={length}
+          strokeDashoffset={length * (1 - Math.min(100, usage.percentUsed) / 100)}
+          transform="rotate(-90 10 10)"
+          className="transition-[stroke-dashoffset] duration-500 motion-reduce:transition-none"
+        />
+      </svg>
+    </span>
+  );
+}
+
+/** The allowance as a bar with its words, for the full-screen sidebar. */
+export function UsageBar({ usage }: { usage: AssistantUsage }) {
+  return (
+    <div className="px-4 pt-3" data-state={usage.state}>
+      <div className="flex items-baseline justify-between gap-2 text-[11px] text-muted-foreground">
+        <span>AI allowance this month</span>
+        <span className="tabular-nums text-foreground">{usage.percentUsed}%</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="AI allowance used this month"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={usage.percentUsed}
+        aria-valuetext={allowanceText(usage)}
+        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
+      >
+        <div className={cn('h-full rounded-full bg-current transition-[width] duration-500 motion-reduce:transition-none', meterColor(usage))} style={{ width: `${usage.percentUsed}%` }} />
+      </div>
+      <p className="mt-1 text-[11px] text-muted-foreground">Resets {resetDay(usage.resetsAt)}</p>
+    </div>
+  );
+}
+
+/** Said above the message box once the allowance is nearly or fully used. */
+export function UsageNotice({ usage }: { usage: AssistantUsage }) {
+  if (usage.state === 'ok') return null;
+  const reached = usage.state === 'reached';
+  return (
+    <p
+      role={reached ? 'alert' : 'status'}
+      className={cn(
+        'mb-2 rounded-lg border px-3 py-2 text-xs',
+        reached
+          ? 'border-destructive/30 bg-destructive/5 text-destructive'
+          : 'border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200',
+      )}
+    >
+      {reached
+        ? `You’ve used this month’s AI allowance. The assistant is back on ${resetDay(usage.resetsAt)}. You can still attach a spreadsheet to import.`
+        : `You’ve used ${usage.percentUsed}% of this month’s AI allowance. It resets on ${resetDay(usage.resetsAt)}.`}
+    </p>
   );
 }
 
@@ -349,6 +550,9 @@ export function ChatHistory({
   activeId,
   onSelect,
   onDelete,
+  onRename,
+  query = '',
+  onQueryChange,
   loading = false,
   error = false,
   onRetry,
@@ -360,6 +564,10 @@ export function ChatHistory({
   activeId: string | null;
   onSelect: (id: string) => void;
   onDelete: (chat: ChatSummary) => void;
+  /** Resolves when saved; rejects to keep the field open. */
+  onRename?: (chat: ChatSummary, title: string) => Promise<unknown>;
+  query?: string;
+  onQueryChange?: (q: string) => void;
   loading?: boolean;
   error?: boolean;
   onRetry?: () => void;
@@ -367,8 +575,77 @@ export function ChatHistory({
   loadingMore?: boolean;
   onLoadMore?: () => void;
 }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+
+  // Older chats load as the end of the list scrolls into view (the button stays for keyboards and old browsers).
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore || loadingMore || !onLoadMore || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) onLoadMore();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, onLoadMore]);
+
+  const startRename = (chat: ChatSummary) => {
+    setEditing(chat.id);
+    setDraft(chat.title);
+  };
+  const finishRename = async (chat: ChatSummary) => {
+    const title = draft.replace(/\s+/g, ' ').trim();
+    if (!onRename || saving) return;
+    if (!title || title === chat.title) return setEditing(null);
+    setSaving(true);
+    try {
+      await onRename(chat, title);
+      setEditing(null);
+    } catch {
+      // The caller says what went wrong; the field stays open to try again.
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const searching = query.trim().length > 0;
   return (
     <nav aria-label="Chat history" className="flex min-h-0 flex-1 flex-col">
+      {onQueryChange && (
+        <div className="px-2 pt-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => onQueryChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && query) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onQueryChange('');
+                }
+              }}
+              placeholder="Search chats"
+              aria-label="Search chats"
+              maxLength={100}
+              className="h-8 w-full rounded-lg border border-input bg-background pl-8 pr-7 text-sm outline-none placeholder:text-muted-foreground focus:border-primary/40 focus:ring-2 focus:ring-primary/15 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => onQueryChange('')}
+                aria-label="Clear search"
+                className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-2" aria-busy={loading || undefined}>
         {loading && (
           <div className="space-y-2 px-2 py-2" aria-hidden="true">
@@ -383,38 +660,86 @@ export function ChatHistory({
             {onRetry && <button type="button" className="font-medium text-primary underline underline-offset-2" onClick={onRetry}>Try again</button>}
           </div>
         )}
-        {!loading && !error && !chats.length && <p className="px-2 py-6 text-center text-sm text-muted-foreground">Your chats will appear here.</p>}
+        {!loading && !error && !chats.length && (
+          <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+            {searching ? `No chats match “${query.trim()}”.` : 'Your chats will appear here.'}
+          </p>
+        )}
         {groupChats(chats).map((group) => (
           <div key={group.label}>
             <p className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{group.label}</p>
             <ul className="space-y-0.5">
               {group.chats.map((chat) => {
                 const active = chat.id === activeId;
+                if (editing === chat.id) {
+                  return (
+                    <li key={chat.id}>
+                      <input
+                        autoFocus
+                        value={draft}
+                        maxLength={60}
+                        disabled={saving}
+                        aria-label="Chat name"
+                        onChange={(event) => setDraft(event.target.value)}
+                        onFocus={(event) => event.currentTarget.select()}
+                        onBlur={() => void finishRename(chat)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            void finishRename(chat);
+                          } else if (event.key === 'Escape') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setEditing(null);
+                          }
+                        }}
+                        className="h-9 w-full rounded-lg border border-primary/40 bg-background px-2.5 text-sm outline-none ring-2 ring-primary/15"
+                      />
+                    </li>
+                  );
+                }
                 return (
                   <li key={chat.id} className="group/c relative">
                     <button
                       type="button"
                       onClick={() => onSelect(chat.id)}
+                      onDoubleClick={() => onRename && startRename(chat)}
                       aria-current={active ? 'true' : undefined}
                       className={cn(
-                        'w-full truncate rounded-lg py-2 pl-2.5 pr-9 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        'w-full truncate rounded-lg py-2 pl-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        onRename ? 'pr-16' : 'pr-9',
                         active ? 'bg-accent font-medium text-foreground' : 'text-foreground/80 hover:bg-accent/60 hover:text-foreground',
                       )}
                     >
                       {chat.title}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onDelete(chat)}
-                      aria-label={`Delete chat: ${chat.title}`}
-                      title="Delete chat"
+                    <span
                       className={cn(
-                        'absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-opacity hover:bg-background hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        'absolute right-1 top-1/2 flex -translate-y-1/2 gap-0.5 transition-opacity focus-within:opacity-100',
                         active ? 'opacity-100' : 'opacity-0 group-hover/c:opacity-100 pointer-coarse:opacity-100',
                       )}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                      {onRename && (
+                        <button
+                          type="button"
+                          onClick={() => startRename(chat)}
+                          aria-label={`Rename chat: ${chat.title}`}
+                          title="Rename"
+                          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onDelete(chat)}
+                        aria-label={`Delete chat: ${chat.title}`}
+                        title="Delete chat"
+                        className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </span>
                   </li>
                 );
               })}
@@ -422,7 +747,7 @@ export function ChatHistory({
           </div>
         ))}
         {hasMore && (
-          <div className="px-2 pb-2">
+          <div ref={sentinelRef} className="px-2 pb-2">
             <Button type="button" variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={onLoadMore} disabled={loadingMore}>
               {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Show older chats
             </Button>
@@ -436,7 +761,6 @@ export function ChatHistory({
   );
 }
 
-/** The message box: grows with the text, Enter sends, Shift+Enter adds a line; Stop while waiting. */
 export function Composer({
   inputRef,
   fileRef,
@@ -452,6 +776,7 @@ export function Composer({
   unavailable,
   readsDocuments,
   wide,
+  blocked,
 }: {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   fileRef: RefObject<HTMLInputElement | null>;
@@ -467,7 +792,10 @@ export function Composer({
   unavailable: boolean;
   readsDocuments: boolean;
   wide: boolean;
+  /** Why questions cannot be asked right now (the allowance is used up); files can still be attached. */
+  blocked?: string | null;
 }) {
+  const noQuestions = unavailable || !!blocked;
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
@@ -485,7 +813,7 @@ export function Composer({
       <div
         className={cn(
           'rounded-2xl border border-input bg-background shadow-sm transition-shadow focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15',
-          unavailable && 'bg-muted/40',
+          noQuestions && 'bg-muted/40',
         )}
       >
         <label htmlFor="ai-assistant-input" className="sr-only">Ask the AI assistant</label>
@@ -495,7 +823,7 @@ export function Composer({
           rows={1}
           value={value}
           maxLength={2000}
-          disabled={unavailable}
+          disabled={noQuestions}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             // Not while an input method (Hindi, Tamil…) is still composing a word.
@@ -511,7 +839,7 @@ export function Composer({
               onPasteFile(file);
             }
           }}
-          placeholder={unavailable ? 'The assistant is not set up yet' : 'Ask about stock, sales, purchases…'}
+          placeholder={unavailable ? 'The assistant is not set up yet' : (blocked ?? 'Ask about stock, sales, purchases…')}
           className={cn(
             'block w-full resize-none bg-transparent px-3.5 pt-3 text-sm leading-relaxed outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed',
             wide ? 'min-h-14 text-[15px]' : 'min-h-11',
@@ -545,7 +873,7 @@ export function Composer({
                 <StopSquare className="h-3.5 w-3.5" fill="currentColor" />
               </Button>
             ) : (
-              <Button type="submit" size="icon" className="h-8 w-8 rounded-full" disabled={!value.trim() || busy || unavailable} aria-label="Send" title="Send (Enter)">
+              <Button type="submit" size="icon" className="h-8 w-8 rounded-full" disabled={!value.trim() || busy || noQuestions} aria-label="Send" title="Send (Enter)">
                 <ArrowUp className="h-4 w-4" strokeWidth={2.2} />
               </Button>
             )}

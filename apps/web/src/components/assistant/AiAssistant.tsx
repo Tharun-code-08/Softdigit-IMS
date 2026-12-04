@@ -5,6 +5,9 @@ import { toast } from 'sonner';
 import {
   assistantApi,
   type AssistantDraft,
+  type AssistantUsage,
+  type FeedbackReason,
+  type ReplyFeedback,
   type AssistantFileReply,
   type ChatDetail,
   type ChatMessage,
@@ -14,12 +17,13 @@ import {
 import { streamChatTurn, type StreamedChat } from '@/api/assistant-stream';
 import { Button } from '@/components/ui/button';
 import { ArrowDown, ChevronLeft, History as HistoryIcon, Maximize2, Minimize2, PanelLeft, SquarePen, X } from '@/components/ui/icons';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAssistantStore } from '@/lib/assistant-store';
 import { cn } from '@/lib/cn';
 import { useAuthStore } from '@/store/authStore';
 import { AssistantMark } from './AssistantMark';
-import { ChatHistory, ChatSkeleton, Composer, ConfirmDialog, DraftCard, Greeting, MessageRow, ThinkingRow, WritingRow, type MessageLike } from './assistant-parts';
+import { ChatHistory, ChatSkeleton, Composer, ConfirmDialog, DraftCard, Greeting, MessageRow, ThinkingRow, UsageBar, UsageNotice, UsageRing, WritingRow, resetDay, type MessageLike } from './assistant-parts';
 
 export { FormattedReply, fromWhatsApp } from './assistant-parts';
 
@@ -47,6 +51,10 @@ const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input
 
 export const chatsKey = (companyId: string | null | undefined) => ['assistant', 'chats', companyId ?? null] as const;
 export const chatKey = (companyId: string | null | undefined, id: string | null) => ['assistant', 'chat', companyId ?? null, id] as const;
+/** A search of the chat list: under the list's key, so refreshing the list refreshes searches too. */
+const searchKey = (companyId: string | null | undefined, q: string) => (q ? ([...chatsKey(companyId), q] as const) : chatsKey(companyId));
+/** The person's allowance does not depend on the company, but the cache is cleared per session anyway. */
+export const usageKey = ['assistant', 'usage'] as const;
 
 /** The question on its way, shown until the saved one replaces it. `chatId` null: it starts a new chat. */
 type Inflight = {
@@ -100,6 +108,8 @@ export function AiAssistant() {
   const [mobileSidebar, setMobileSidebar] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
+  const [search, setSearch] = useState('');
+  const q = useDebouncedValue(search.trim(), 250);
 
   const sectionRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -113,9 +123,13 @@ export function AiAssistant() {
   const unavailable = status.data?.available === false;
   const readsDocuments = status.data?.readsDocuments === true;
 
+  const usage = useQuery({ queryKey: usageKey, queryFn: assistantApi.usage, enabled: open && !unavailable, staleTime: 30_000, retry: false });
+  const allowance: AssistantUsage | undefined = usage.data;
+  const allowanceUsed = allowance?.state === 'reached';
+
   const chatList = useInfiniteQuery({
-    queryKey: chatsKey(companyId),
-    queryFn: ({ pageParam }) => assistantApi.chats({ cursor: pageParam }),
+    queryKey: searchKey(companyId, q),
+    queryFn: ({ pageParam }) => assistantApi.chats({ cursor: pageParam, q: q || undefined }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: ChatPage) => last.nextCursor ?? undefined,
     enabled: open,
@@ -145,6 +159,8 @@ export function AiAssistant() {
   const title = activeId ? (chat.data?.chat.title ?? chats.find((c) => c.id === activeId)?.title ?? '') : 'New chat';
 
   const busy = !!inflight;
+  /** Questions wait for next month once the allowance is used; files can still be imported. */
+  const blocked = allowanceUsed && allowance ? `AI allowance used up until ${resetDay(allowance.resetsAt)}` : null;
   const linkHere = link && link.chatId === activeId ? link.href : null;
   const failedHere = failed && failed.chatId === activeId ? failed : null;
   const accept = readsDocuments ? `${ATTACH_ACCEPT},${DOCUMENT_ACCEPT}` : ATTACH_ACCEPT;
@@ -235,6 +251,35 @@ export function AiAssistant() {
     onError: (err) => toast.error(getApiErrorMessage(err, 'The chat could not be deleted. Try again.')),
   });
 
+  const rename = useMutation({
+    mutationFn: ({ chat, title }: { chat: ChatSummary; title: string }) => assistantApi.renameChat(chat.id, title),
+    onSuccess: (saved) => {
+      queryClient.setQueryData<ChatDetail>(chatKey(companyId, saved.id), (old) => (old ? { ...old, chat: { ...old.chat, title: saved.title } } : old));
+      queryClient.setQueriesData<InfiniteData<ChatPage, string | undefined>>({ queryKey: chatsKey(companyId) }, (old) =>
+        old ? { ...old, pages: old.pages.map((page) => ({ ...page, chats: page.chats.map((c) => (c.id === saved.id ? { ...c, title: saved.title } : c)) })) } : old,
+      );
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'The chat could not be renamed. Try again.')),
+  });
+
+  /** A thumbs up or down, shown at once; put back if the server says no. */
+  const rate = useMutation({
+    mutationFn: ({ messageId, value, reason }: { chatId: string; messageId: string; value: ReplyFeedback['value'] | null; reason?: FeedbackReason }) =>
+      assistantApi.feedback(messageId, value, reason),
+    onMutate: ({ chatId, messageId, value, reason }) => {
+      const key = chatKey(companyId, chatId);
+      const before = queryClient.getQueryData<ChatDetail>(key)?.messages.find((m) => m.id === messageId)?.feedback ?? null;
+      const set = (feedback: ReplyFeedback | null) =>
+        queryClient.setQueryData<ChatDetail>(key, (old) => (old ? { ...old, messages: old.messages.map((m) => (m.id === messageId ? { ...m, feedback } : m)) } : old));
+      set(value ? { value, reason: reason ?? null } : null);
+      return { restore: () => set(before) };
+    },
+    onError: (err, _vars, context) => {
+      context?.restore();
+      toast.error(getApiErrorMessage(err, 'Your feedback could not be saved. Try again.'));
+    },
+  });
+
   function close() {
     setOpen(false);
     setMobileSidebar(false);
@@ -260,7 +305,7 @@ export function AiAssistant() {
   /** Asks in the open chat (or `retryOf`'s chat, with its key). */
   async function send(question: string, retryOf?: Failure) {
     const text = question.trim();
-    if (!text || busy || unavailable) return;
+    if (!text || busy || unavailable || blocked) return;
     const chatId = retryOf ? retryOf.chatId : activeId;
     const key = retryOf?.key ?? newKey();
     const controller = new AbortController();
@@ -294,8 +339,11 @@ export function AiAssistant() {
         controller.signal,
       );
       putTurn(result.chat.id, result.chat, [result.userMessage, result.message], result.draft);
+      if (result.usage) queryClient.setQueryData(usageKey, result.usage);
       settleInto(chatId, result.chat.id);
     } catch (err) {
+      // What the turn used is counted either way.
+      void queryClient.invalidateQueries({ queryKey: usageKey });
       if (controller.signal.aborted) {
         if (saved) {
           // Stopped while writing: the server keeps what was shown as a stopped reply. Show it now; the saved copy
@@ -382,6 +430,8 @@ export function AiAssistant() {
     } catch (err) {
       setFailed({ message: getApiErrorMessage(err, 'The file could not be sent. Check your connection and try again.'), question: '', key: null, chatId });
     } finally {
+      // A photo or PDF is read by the AI, which counts towards the allowance.
+      if (!isSpreadsheet(file.name)) void queryClient.invalidateQueries({ queryKey: usageKey });
       setInflight(null);
     }
   }
@@ -441,6 +491,9 @@ export function AiAssistant() {
     activeId,
     onSelect: openChat,
     onDelete: setConfirmDelete,
+    onRename: (target: ChatSummary, newTitle: string) => rename.mutateAsync({ chat: target, title: newTitle }),
+    query: search,
+    onQueryChange: setSearch,
     loading: chatList.isLoading,
     error: chatList.isError,
     onRetry: () => void chatList.refetch(),
@@ -479,7 +532,7 @@ export function AiAssistant() {
               wide={fullscreen}
               suggestions={ASSISTANT_SUGGESTIONS}
               readsDocuments={readsDocuments}
-              disabled={unavailable || busy}
+              disabled={unavailable || busy || !!blocked}
               onPick={(s) => void send(s)}
             />
           )}
@@ -490,9 +543,19 @@ export function AiAssistant() {
               <button type="button" className="font-medium underline" onClick={() => void chat.refetch()}>Try again</button>
             </div>
           )}
-          {shown.map((turn, i) => (
-            <MessageRow key={'id' in turn && typeof turn.id === 'string' ? turn.id : `inflight-${i}`} turn={turn} last={i === shown.length - 1} />
-          ))}
+          {shown.map((turn, i) => {
+            const savedReply = 'id' in turn && typeof turn.id === 'string' ? (turn as ChatMessage) : null;
+            const ratable = !!savedReply && !!activeId && savedReply.role === 'assistant' && savedReply.kind === 'text' && savedReply.outcome === 'complete' && !savedReply.id.startsWith('stopped-');
+            return (
+              <MessageRow
+                key={savedReply ? savedReply.id : `inflight-${i}`}
+                turn={turn}
+                last={i === shown.length - 1}
+                feedback={savedReply?.feedback ?? null}
+                onFeedback={ratable ? (value, reason) => rate.mutate({ chatId: activeId!, messageId: savedReply!.id, value, reason }) : undefined}
+              />
+            );
+          })}
           {draftCard && activeId && (
             <DraftCard
               draft={draftCard}
@@ -534,6 +597,7 @@ export function AiAssistant() {
   const composer = (
     <div className={cn(fullscreen ? 'px-4 pb-4 sm:px-6' : 'border-t border-border p-3')}>
       <div className={cn(fullscreen && 'mx-auto max-w-3xl')}>
+        {allowance && <UsageNotice usage={allowance} />}
         <Composer
           inputRef={inputRef}
           fileRef={fileRef}
@@ -549,6 +613,7 @@ export function AiAssistant() {
           unavailable={unavailable}
           readsDocuments={readsDocuments}
           wide={fullscreen}
+          blocked={blocked}
         />
         <p className={cn('mt-2 text-[11px] text-muted-foreground', fullscreen && 'text-center')}>
           AI can make mistakes. It drafts changes for you to check; nothing changes until you press Approve.
@@ -602,6 +667,11 @@ export function AiAssistant() {
                   </Button>
                 </div>
                 <ChatHistory {...historyProps} />
+                {allowance && (
+                  <div className="border-t border-border pb-1">
+                    <UsageBar usage={allowance} />
+                  </div>
+                )}
               </aside>
             </>
           )}
@@ -644,6 +714,8 @@ export function AiAssistant() {
                   </div>
                 </>
               )}
+              {/* The full-screen sidebar shows the allowance as a bar; the ring stands in when the sidebar is hidden. */}
+              {allowance && <UsageRing usage={allowance} className={cn(fullscreen && !sidebarHidden && 'md:hidden')} />}
               {!fullscreen && view === 'chat' && (
                 <Button type="button" variant="ghost" size="icon" className={iconButton} onClick={() => setView('history')} aria-label="Your chats" title="Your chats">
                   <HistoryIcon className="h-4 w-4" />
