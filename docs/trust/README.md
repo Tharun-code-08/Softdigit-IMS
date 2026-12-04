@@ -46,8 +46,9 @@ Done on 4 December 2026:
   (owner, admin, inventory manager, purchase manager, warehouse staff, accountant). The migration
   `20270215000000_supplier_bill_payment_read` grants the new permissions to those roles, to companies' edited copies
   of those roles, and to existing API keys that hold `shop:read` (a key still never exceeds its creator's role).
-- Customer payments (receipts) have their own read permission, `customer_payment:read`, held by the same roles
-  (V8.2.1, partly). EMPLOYEE, SALES and VIEWER no longer see the payment list and detail pages, payment PDFs and
+- Customer payments (receipts) have their own read permission, `customer_payment:read` (V8.2.1, partly), held by
+  owner, admin, inventory manager, purchase manager and accountant. EMPLOYEE, SALES, VIEWER and WAREHOUSE_STAFF
+  (warehouse staff keep supplier bills and payments) no longer see the payment list and detail pages, payment PDFs and
   email history, the payments on an invoice's page, customer statements, or the money received this month on the
   finance overview; the dashboard's cash-available figure now needs both payment permissions. Migration
   `20270216000000_customer_payment_read`, same pattern as above. A supplier bill's page likewise leaves out its

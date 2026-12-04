@@ -108,6 +108,7 @@ const INVENTORY_MANAGER_PERMISSIONS = ALL_PERMISSIONS.filter(
     p !== 'data_import:rollback',
 );
 
+/** Supplier bills and payments for receiving, but not customer_payment:read (ASVS V8.2.1). */
 const WAREHOUSE_STAFF_PERMISSIONS = [
   'shop:read',
   'company:read',
@@ -130,7 +131,6 @@ const WAREHOUSE_STAFF_PERMISSIONS = [
   EWAY_BILL_WRITE,
   'supplier_bill:read',
   'supplier_payment:read',
-  'customer_payment:read',
 ];
 
 const VIEWER_PERMISSIONS = [

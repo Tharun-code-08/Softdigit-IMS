@@ -180,6 +180,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
       { label: 'Dispatch orders', level: 'full' },
       { label: 'Edit product data', level: 'none' },
       { label: 'Reports & analytics', level: 'none' },
+      { label: 'Customer payments', level: 'none' },
     ],
   },
   {
@@ -414,7 +415,7 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
       SALES: 'none',
       EMPLOYEE: 'none',
       ACCOUNTANT: 'full',
-      WAREHOUSE_STAFF: 'full',
+      WAREHOUSE_STAFF: 'none',
       VIEWER: 'none',
       VENDOR: 'none',
     },

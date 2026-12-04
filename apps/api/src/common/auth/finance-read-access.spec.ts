@@ -216,11 +216,11 @@ describe('supplier bills and payments: who may read them (ASVS V8.2.1)', () => {
     const sales = { id: 'u', companyId: 'co', shopId: 's1', role: RoleName.SALES, permissions: ['shop:read', 'report:view'] } as RequestUser;
     const accountant = { ...sales, role: RoleName.ACCOUNTANT, permissions: ['shop:read', 'report:view', CUSTOMER, ...READS] } as RequestUser;
 
-    it.each(['EMPLOYEE_PERMISSIONS', 'SALES_PERMISSIONS', 'VIEWER_PERMISSIONS'])('%s cannot read customer payments', (list) => {
+    it.each(['EMPLOYEE_PERMISSIONS', 'SALES_PERMISSIONS', 'VIEWER_PERMISSIONS', 'WAREHOUSE_STAFF_PERMISSIONS'])('%s cannot read customer payments', (list) => {
       expect(seedList(list)).not.toContain(CUSTOMER);
     });
 
-    it.each(['WAREHOUSE_STAFF_PERMISSIONS', 'PURCHASE_MANAGER_PERMISSIONS', 'ACCOUNTANT_PERMISSIONS', 'ALL_PERMISSIONS'])('%s can', (list) => {
+    it.each(['PURCHASE_MANAGER_PERMISSIONS', 'ACCOUNTANT_PERMISSIONS', 'ALL_PERMISSIONS'])('%s can', (list) => {
       expect(seedList(list)).toContain(CUSTOMER);
     });
 
@@ -229,8 +229,8 @@ describe('supplier bills and payments: who may read them (ASVS V8.2.1)', () => {
       expect(dir).toBeDefined();
       const sql = readFileSync(join(PRISMA_DIR, 'migrations', dir!, 'migration.sql'), 'utf8');
       const granted = [...(/r\.name::text IN \(([^)]*)\)/.exec(sql)?.[1] ?? '').matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort();
-      expect(granted).toEqual(['ACCOUNTANT', 'ADMIN', 'INVENTORY_MANAGER', 'OWNER', 'PURCHASE_MANAGER', 'SHOP_USER', 'WAREHOUSE_STAFF']);
-      expect(/WHEN e\.role_name IN \(([^)]*)\)/.exec(sql)?.[1] ?? '').not.toMatch(/EMPLOYEE|SALES|VIEWER/);
+      expect(granted).toEqual(['ACCOUNTANT', 'ADMIN', 'INVENTORY_MANAGER', 'OWNER', 'PURCHASE_MANAGER']);
+      expect(/WHEN e\.role_name IN \(([^)]*)\)/.exec(sql)?.[1] ?? '').not.toMatch(/EMPLOYEE|SALES|VIEWER|WAREHOUSE_STAFF|SHOP_USER/);
     });
 
     it('asks for customer_payment:read to list or open a payment and for a customer statement; invoices stay shop:read', () => {

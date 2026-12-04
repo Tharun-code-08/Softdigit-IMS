@@ -3,11 +3,12 @@
 --
 -- Until now any role holding shop:read could list and open customer payments, their PDFs and email history, the
 -- payments on an invoice's page, customer statements and the money received this month on the finance overview.
--- That included EMPLOYEE, SALES and VIEWER. Reading them now needs customer_payment:read. Invoices themselves stay
+-- That included EMPLOYEE, SALES, VIEWER and WAREHOUSE_STAFF. Reading them now needs customer_payment:read. Invoices themselves stay
 -- on shop:read (a product decision: sales staff need them).
 --
--- Mirrors prisma/seed.ts: every role that holds shop:read today keeps access, except EMPLOYEE, SALES and VIEWER.
--- SHOP_USER is the legacy name for WAREHOUSE_STAFF, so it is treated the same. Writes are unchanged.
+-- Mirrors prisma/seed.ts: every role that holds shop:read today keeps access, except EMPLOYEE, SALES, VIEWER and
+-- WAREHOUSE_STAFF (and SHOP_USER, its legacy name). Warehouse staff keep supplier bills and payments for receiving.
+-- Writes are unchanged.
 --
 -- Idempotent: each step only appends the permission where it is missing.
 -- Rollback: remove customer_payment:read from roles, role overrides and api_keys, together with the code.
@@ -16,7 +17,7 @@
 UPDATE roles r
 SET permissions = r.permissions || '["customer_payment:read"]'::jsonb,
     updated_at = now()
-WHERE r.name::text IN ('OWNER', 'ADMIN', 'INVENTORY_MANAGER', 'PURCHASE_MANAGER', 'WAREHOUSE_STAFF', 'SHOP_USER', 'ACCOUNTANT')
+WHERE r.name::text IN ('OWNER', 'ADMIN', 'INVENTORY_MANAGER', 'PURCHASE_MANAGER', 'ACCOUNTANT')
   AND jsonb_typeof(r.permissions) = 'array'
   AND (r.permissions ? 'shop:read' OR r.name::text IN ('OWNER', 'ADMIN'))
   AND NOT r.permissions ? 'customer_payment:read';
@@ -30,7 +31,7 @@ FROM (
          jsonb_object_agg(
            e.role_name,
            CASE
-             WHEN e.role_name IN ('INVENTORY_MANAGER', 'PURCHASE_MANAGER', 'WAREHOUSE_STAFF', 'SHOP_USER', 'ACCOUNTANT')
+             WHEN e.role_name IN ('INVENTORY_MANAGER', 'PURCHASE_MANAGER', 'ACCOUNTANT')
                AND jsonb_typeof(e.perms) = 'array'
                AND e.perms ? 'shop:read'
                AND NOT e.perms ? 'customer_payment:read'
@@ -48,7 +49,7 @@ WHERE s.id = rebuilt.id
   AND s.value IS DISTINCT FROM rebuilt.value;
 
 -- 3. Existing API keys that hold shop:read, so integrations keep working. A key never does more than its creator's
--- role allows on each request, so a key made by a SALES user still cannot read customer payments.
+-- role allows on each request, so a key made by a SALES or warehouse user still cannot read customer payments.
 SELECT set_config('app.allow_unscoped_access', 'true', false);
 
 UPDATE api_keys k
