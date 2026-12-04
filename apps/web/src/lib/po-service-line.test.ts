@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPoServiceLine, poLineDisplay } from './po-service-line';
+import { isPoServiceLine, isServiceLinePlaceholder, poLineDisplay } from './po-service-line';
 
 const placeholder = { productCode: 'SVC-HQ', description: 'Service line (PO)', category: 'Service' };
 
@@ -24,5 +24,10 @@ describe('PO service lines', () => {
       description: 'Battery 35Ah',
       service: false,
     });
+  });
+
+  it('spots the placeholder product so it is never offered as a product to pick', () => {
+    expect(isServiceLinePlaceholder(placeholder)).toBe(true);
+    expect(isServiceLinePlaceholder({ description: 'Battery 35Ah' })).toBe(false);
   });
 });

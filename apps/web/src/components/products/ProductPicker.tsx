@@ -52,7 +52,17 @@ export function searchProducts<T extends PickableProduct>(products: T[], query: 
 
 export const productLabel = (product: PickableProduct) => `${product.productCode} — ${product.description}`;
 
-type LeadingOption = { label: string; onSelect: () => void };
+type LeadingOption = {
+  label: string;
+  /** Gets what was typed when picked from the typed entry, '' from the entry above the products. */
+  onSelect: (typed: string) => void;
+  /**
+   * Also offer it after the matches once something is typed, e.g. "Add “Fitting” as a service line",
+   * so typed text that is not a product is kept instead of thrown away. Enter or Tab picks it when
+   * nothing matches.
+   */
+  typedLabel?: (typed: string) => string;
+};
 
 /**
  * Type-to-search product box for item lines, like a billing counter: type part
@@ -99,8 +109,12 @@ export function ProductPicker<T extends PickableProduct>({
 
   const selected = useMemo(() => (value ? products.find((p) => p.id === value) : undefined), [products, value]);
   const matches = useMemo(() => (open ? searchProducts(products, query ?? '') : []), [open, products, query]);
-  const showLeading = Boolean(leadingOption) && !query?.trim();
-  const optionCount = matches.length + (showLeading ? 1 : 0);
+  const typed = query?.trim() ?? '';
+  const showLeading = Boolean(leadingOption) && !typed;
+  const showTyped = Boolean(leadingOption?.typedLabel) && Boolean(typed);
+  /** Where the typed entry sits: after the matches, so a scanned code still picks its product first. */
+  const typedIndex = matches.length;
+  const optionCount = matches.length + (showLeading || showTyped ? 1 : 0);
 
   useEffect(() => {
     if (!open) return;
@@ -116,7 +130,9 @@ export function ProductPicker<T extends PickableProduct>({
 
   const pickAt = (index: number) => {
     if (showLeading && index === 0) {
-      leadingOption!.onSelect();
+      leadingOption!.onSelect('');
+    } else if (showTyped && index === typedIndex) {
+      leadingOption!.onSelect(typed);
     } else {
       const product = matches[index - (showLeading ? 1 : 0)];
       if (!product) return;
@@ -155,7 +171,9 @@ export function ProductPicker<T extends PickableProduct>({
         }
         break;
       case 'Tab':
-        close();
+        // Typed text that matches no product becomes the typed entry rather than being lost.
+        if (open && showTyped && matches.length === 0) pickAt(typedIndex);
+        else close();
         break;
       default:
         break;
@@ -266,8 +284,24 @@ export function ProductPicker<T extends PickableProduct>({
           })}
           {matches.length === 0 ? (
             <p className="px-2.5 py-3 text-center text-sm text-muted-foreground">
-              {products.length === 0 ? 'No products yet' : `No products match “${(query ?? '').trim()}”`}
+              {products.length === 0 ? 'No products yet' : `No products match “${typed}”`}
             </p>
+          ) : null}
+          {showTyped ? (
+            <div
+              id={`${listId}-${typedIndex}`}
+              data-index={typedIndex}
+              role="option"
+              aria-selected={active === typedIndex}
+              className={cn(
+                'cursor-pointer rounded-sm border-t border-border px-2.5 py-2 text-sm font-medium text-primary',
+                active === typedIndex && 'bg-accent text-accent-foreground',
+              )}
+              onMouseEnter={() => setActive(typedIndex)}
+              onClick={() => pickAt(typedIndex)}
+            >
+              {leadingOption!.typedLabel!(typed)}
+            </div>
           ) : null}
         </div>
       </PopoverContent>
