@@ -199,6 +199,7 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'cash-flow', label: 'Cash flow', hint: 'Where the cash came from and went', path: '/accounting/reports/cash-flow', module: 'accounting' },
           { id: 'analysis', label: 'Financial analysis', hint: 'Ratios, profitability and gross profit', path: '/accounting/reports/analysis', module: 'accounting', keywords: ['ratios', 'gross profit'] },
           { id: 'custom-statements', label: 'Custom statements', hint: 'Statements laid out row by row', path: '/accounting/reports/custom-statements', module: 'accounting' },
+          { id: 'group-reports', label: 'Group reports', hint: 'Profit and loss and balance sheet of your companies together', path: '/accounting/reports/group', module: 'accounting', keywords: ['consolidated', 'consolidation', 'subsidiary', 'holding'] },
           { id: 'ledger-health', label: 'Ledger health', hint: 'Whether the books agree with stock and documents', path: '/accounting/health', module: 'accounting' },
         ],
       },
@@ -209,6 +210,7 @@ export const APP_MANIFEST: AppManifest[] = [
         links: [
           { id: 'fiscal-years', label: 'Fiscal years', hint: 'Years, periods, locks and year-end close', path: '/accounting/fiscal-years', module: 'accounting' },
           { id: 'dimensions', label: 'Dimensions', hint: 'Project, department and other ways to slice the books', path: '/accounting/dimensions', module: 'accounting', keywords: ['project', 'department', 'cost centre', 'tracking'] },
+          { id: 'company-group', label: 'Company group', hint: 'The companies whose books are reported together', path: '/accounting/group', module: 'accounting', keywords: ['consolidation', 'subsidiary', 'holding', 'parent company'] },
           { id: 'payment-terms', label: 'Payment terms', hint: 'When invoices and bills fall due', path: '/accounting/payment-terms', module: 'accounting' },
           { id: 'modes-of-payment', label: 'Modes of payment', hint: 'The account each payment method uses', path: '/accounting/modes-of-payment', module: 'accounting' },
           { id: 'exchange-rates', label: 'Exchange rates', hint: 'Currency rates and revaluation', path: '/accounting/exchange-rates', module: 'accounting', keywords: ['currency', 'forex'] },

@@ -1,0 +1,180 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import type { GroupCandidate, GroupState } from '@/hooks/accounting/use-company-group';
+import { CompanyGroupPage } from './CompanyGroupPage';
+import { GroupReportsPage } from './GroupReportsPage';
+
+const perms = { close: true };
+const state: { value: GroupState } = { value: { group: null, memberOf: null } };
+const candidates: { list: GroupCandidate[] } = { list: [] };
+const mutate = { create: vi.fn(), rename: vi.fn(), remove: vi.fn(), add: vi.fn(), removeMember: vi.fn() };
+const report = vi.fn();
+
+vi.mock('@/hooks/accounting/use-company-group', async (importActual) => ({
+  ...(await importActual<typeof import('@/hooks/accounting/use-company-group')>()),
+  useCompanyGroup: () => ({ data: state.value, isLoading: false, isError: false }),
+  useGroupCandidates: () => ({ data: candidates.list, isLoading: false }),
+  useCreateCompanyGroup: () => ({ mutate: mutate.create, isPending: false }),
+  useRenameCompanyGroup: () => ({ mutate: mutate.rename, isPending: false }),
+  useDeleteCompanyGroup: () => ({ mutate: mutate.remove, isPending: false }),
+  useAddGroupMember: () => ({ mutate: mutate.add, isPending: false }),
+  useRemoveGroupMember: () => ({ mutate: mutate.removeMember, isPending: false }),
+  useGroupReport: (kind: string, range: unknown) => report(kind, range),
+}));
+vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
+vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
+vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', companyId: 'c-a' } }) }));
+vi.mock('@/lib/permissions', () => ({ hasPermission: () => perms.close }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+const company = (id: string, code: string, name: string) => ({ companyId: id, code, name, baseCurrency: 'INR' });
+const withGroup = (): GroupState => ({
+  group: {
+    id: 'g-1',
+    name: 'Acme group',
+    baseCurrency: 'INR',
+    parent: company('c-a', 'CO-A', 'Acme'),
+    members: [
+      { ...company('c-a', 'CO-A', 'Acme'), isParent: true, addedAt: '2026-12-01T00:00:00Z' },
+      { ...company('c-b', 'CO-B', 'Beta Traders'), isParent: false, addedAt: '2026-12-02T00:00:00Z' },
+    ],
+  },
+  memberOf: null,
+});
+const renderAt = (ui: React.ReactElement, path = '/') => render(<MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>);
+
+describe('CompanyGroupPage', () => {
+  beforeEach(() => {
+    perms.close = true;
+    state.value = { group: null, memberOf: null };
+    candidates.list = [];
+    Object.values(mutate).forEach((m) => m.mockReset());
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  });
+
+  it('makes a group named as typed', () => {
+    renderAt(<CompanyGroupPage />);
+    const make = screen.getByRole('button', { name: 'Make group' });
+    expect(make).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Group name'), { target: { value: '  Acme group ' } });
+    fireEvent.click(make);
+    expect(mutate.create).toHaveBeenCalledWith('Acme group', expect.anything());
+  });
+
+  it('says so, without a form, when the company is in another company’s group', () => {
+    state.value = { group: null, memberOf: { name: 'Acme group', parent: { code: 'CO-A', name: 'Acme' } } };
+    renderAt(<CompanyGroupPage />);
+    expect(screen.getByTestId('group-member-of')).toHaveTextContent('This company is in Acme group, the group of CO-A Acme');
+    expect(screen.queryByRole('button', { name: 'Make group' })).toBeNull();
+  });
+
+  it('lists the companies, the parent marked and staying, and takes another out', () => {
+    state.value = withGroup();
+    renderAt(<CompanyGroupPage />);
+    const list = screen.getByRole('list', { name: 'Companies in the group' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(list).getByText('Parent')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Take CO-A Acme out' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Take CO-B Beta Traders out' }));
+    expect(mutate.removeMember).toHaveBeenCalledWith('c-b', expect.anything());
+  });
+
+  it('offers only companies that can join, saying why the others cannot', () => {
+    state.value = withGroup();
+    candidates.list = [
+      { ...company('c-b', 'CO-B', 'Beta Traders'), reason: 'Already in this group' },
+      { ...company('c-c', 'CO-C', 'Gamma'), reason: null },
+      { ...company('c-d', 'CO-D', 'Delta'), reason: 'Its books are in USD; the group’s are in INR' },
+    ];
+    renderAt(<CompanyGroupPage />);
+    const select = screen.getByLabelText('Company to add');
+    const options = within(select).getAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['Choose a company', 'CO-C Gamma', 'CO-D Delta (its books are in usd; the group’s are in inr)']);
+    expect(options[2]).toBeDisabled();
+    fireEvent.change(select, { target: { value: 'c-c' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add to group' }));
+    expect(mutate.add).toHaveBeenCalledWith('c-c', expect.anything());
+  });
+
+  it('shows the group but no changes to someone who cannot close the books', () => {
+    perms.close = false;
+    state.value = withGroup();
+    renderAt(<CompanyGroupPage />);
+    expect(screen.getByText('Acme group')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'End group' })).toBeNull();
+    expect(screen.queryByTestId('add-company')).toBeNull();
+  });
+});
+
+describe('GroupReportsPage', () => {
+  const header = {
+    group: { id: 'g-1', name: 'Acme group', baseCurrency: 'INR' },
+    from: '2026-04-01',
+    to: '2026-12-03',
+    companies: [company('c-a', 'CO-A', 'Acme'), company('c-b', 'CO-B', 'Beta Traders')],
+    unmatched: [{ companyId: 'c-b', companyCode: 'CO-B', accountId: 'a-fuel', code: '5301', name: 'Fuel' }],
+    eliminations: false,
+  };
+  const columns = [
+    { companyId: 'c-a', code: 'CO-A', label: 'Acme' },
+    { companyId: 'c-b', code: 'CO-B', label: 'Beta Traders' },
+    { companyId: null, code: null, label: 'Group total' },
+  ];
+
+  beforeEach(() => report.mockReset());
+
+  it('shows the profit and loss with a column per company and the group total, and the notes', () => {
+    report.mockReturnValue({
+      isLoading: false,
+      error: null,
+      data: {
+        ...header,
+        columns,
+        income: { rows: [], total: ['0.00', '0.00', '0.00'] },
+        expense: {
+          rows: [
+            { accountId: 'p-rent', code: '5202', name: 'Office Rent', depth: 0, isGroup: false, amounts: ['1000.00', '500.00', '1500.00'] },
+            { accountId: 'c-b:a-fuel', code: '5301', name: 'Fuel (CO-B)', depth: 0, isGroup: false, amounts: ['0.00', '200.00', '200.00'] },
+          ],
+          total: ['1000.00', '700.00', '1700.00'],
+        },
+        netProfit: ['-1000.00', '-700.00', '-1700.00'],
+      },
+    });
+    renderAt(<GroupReportsPage />, '/accounting/reports/group');
+    expect(report).toHaveBeenCalledWith('profit-and-loss', { from: '', to: '' });
+    const expenses = screen.getByTestId('group-pnl-expense');
+    expect(within(expenses).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Expenses', 'Acme', 'Beta Traders', 'Group total']);
+    // Group rows are not one company's accounts: no general ledger links.
+    expect(within(expenses).queryByRole('link')).toBeNull();
+    expect(within(expenses).getByText('Fuel (CO-B)')).toBeInTheDocument();
+    const note = screen.getByTestId('group-note');
+    expect(note).toHaveTextContent('Acme group, 2 companies. Amounts between companies of the group, such as sales from one to another, are still included.');
+    expect(note).toHaveTextContent('5301 Fuel (CO-B)');
+  });
+
+  it('switches to the balance sheet and the trial balance', () => {
+    report.mockReturnValue({ isLoading: true, error: null, data: undefined });
+    renderAt(<GroupReportsPage />, '/accounting/reports/group');
+    fireEvent.click(screen.getByRole('tab', { name: 'Balance sheet' }));
+    expect(report).toHaveBeenLastCalledWith('balance-sheet', { from: '', to: '' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Trial balance' }));
+    expect(report).toHaveBeenLastCalledWith('trial-balance', { from: '', to: '' });
+  });
+
+  it('points to making a group when the company has none, and shows a refusal as the server words it', () => {
+    report.mockReturnValue({ isLoading: false, data: undefined, error: { response: { status: 404, data: { error: { message: 'This company has no group yet' } } } } });
+    const { unmount } = renderAt(<GroupReportsPage />, '/accounting/reports/group');
+    expect(screen.getByRole('link', { name: 'Make a company group' })).toHaveAttribute('href', '/accounting/group');
+    unmount();
+
+    report.mockReturnValue({
+      isLoading: false,
+      data: undefined,
+      error: { response: { status: 403, data: { error: { code: 'GROUP_REPORT_ACCESS', message: 'You need the right to read accounting reports in every company of the group. Missing: CO-B Beta Traders' } } } },
+    });
+    renderAt(<GroupReportsPage />, '/accounting/reports/group?view=trial-balance');
+    expect(screen.getByRole('alert')).toHaveTextContent('Missing: CO-B Beta Traders');
+  });
+});

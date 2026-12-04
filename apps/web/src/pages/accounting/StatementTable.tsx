@@ -75,6 +75,7 @@ export function StatementTable({
   totalLabel,
   testId,
   footer,
+  linkAccounts = true,
 }: {
   title: string;
   section: StatementSection;
@@ -82,6 +83,8 @@ export function StatementTable({
   totalLabel: string;
   testId: string;
   footer?: ReactNode;
+  /** Link each account to its general ledger; off where rows are not this company's accounts (group reports). */
+  linkAccounts?: boolean;
 }) {
   const last = columns[columns.length - 1];
   return (
@@ -109,7 +112,7 @@ export function StatementTable({
             section.rows.map((row) => (
               <tr key={row.accountId} className={cn('border-b border-border/60 last:border-0', row.isGroup && 'font-medium')}>
                 <td className="py-1.5 pr-3" style={{ paddingLeft: `${0.75 + row.depth * 1.25}rem` }}>
-                  {row.isGroup ? (
+                  {row.isGroup || !linkAccounts ? (
                     row.name
                   ) : (
                     <Link to={`/accounting/reports/general-ledger?accountId=${row.accountId}&from=${columns[0].from}&to=${last.to}`} className="hover:underline">

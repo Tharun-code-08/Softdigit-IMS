@@ -95,6 +95,8 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/chart': { page: 'Chart of accounts', module: 'Accounting' },
   '/accounting/fiscal-years': { page: 'Fiscal years', module: 'Accounting' },
   '/accounting/dimensions': { page: 'Dimensions', module: 'Accounting' },
+  '/accounting/group': { page: 'Company group', module: 'Accounting' },
+  '/accounting/reports/group': { page: 'Group reports', module: 'Accounting' },
   '/accounting/journals': { page: 'Journal entries', module: 'Accounting' },
   '/accounting/recurring-journals': { page: 'Recurring journals', module: 'Accounting' },
   '/accounting/assets': { page: 'Fixed assets', module: 'Accounting' },

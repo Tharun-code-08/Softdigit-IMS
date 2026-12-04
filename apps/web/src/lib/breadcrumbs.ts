@@ -494,6 +494,16 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Expense budgets per cost center and year, and how they are spread over the months.',
   },
   {
+    path: '/accounting/group',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Company group' }],
+    subtitle: () => 'The companies whose books are reported together.',
+  },
+  {
+    path: '/accounting/reports/group',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Company group', href: '/accounting/group' }, { label: 'Group reports' }],
+    subtitle: () => 'Profit and loss, balance sheet and trial balance of the group.',
+  },
+  {
     path: '/accounting/reports/budget-variance',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Budgets', href: '/accounting/budgets' }, { label: 'Budget variance' }],
     subtitle: () => 'Budget against actual, per cost center and account.',
