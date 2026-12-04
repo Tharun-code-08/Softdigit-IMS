@@ -1,0 +1,42 @@
+import { createHmac, timingSafeEqual } from 'crypto';
+
+/**
+ * The token in a product-tip email's unsubscribe link (email plan slice 7). It names the person
+ * and is signed, so the link works without signing in and cannot be made up for someone else.
+ * It does not expire: an unsubscribe link must keep working for as long as the email is around.
+ * It can only switch product tips off or back on, nothing else.
+ */
+const PURPOSE = 'email-preferences:v1:tips';
+
+function secretFrom(env: (key: string) => string | undefined): string {
+  const secret = env('EMAIL_PREFERENCES_SECRET') || env('JWT_SECRET');
+  if (!secret) throw new Error('EMAIL_PREFERENCES_SECRET (or JWT_SECRET) is required to sign unsubscribe links.');
+  return secret;
+}
+
+function mac(secret: string, userId: string): Buffer {
+  return createHmac('sha256', secret).update(`${PURPOSE}:${userId}`).digest();
+}
+
+export function signEmailPreferencesToken(userId: string, env: (key: string) => string | undefined): string {
+  const secret = secretFrom(env);
+  return `${Buffer.from(userId, 'utf8').toString('base64url')}.${mac(secret, userId).toString('base64url')}`;
+}
+
+/** The user id the token was made for, or null when it is not a token we signed. */
+export function verifyEmailPreferencesToken(token: string, env: (key: string) => string | undefined): string | null {
+  const [idPart, sigPart, extra] = String(token ?? '').split('.');
+  if (!idPart || !sigPart || extra !== undefined || idPart.length > 64 || sigPart.length > 64) return null;
+  let userId: string;
+  let given: Buffer;
+  try {
+    userId = Buffer.from(idPart, 'base64url').toString('utf8');
+    given = Buffer.from(sigPart, 'base64url');
+  } catch {
+    return null;
+  }
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return null;
+  const expected = mac(secretFrom(env), userId);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  return userId;
+}

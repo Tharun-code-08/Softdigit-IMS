@@ -40,8 +40,15 @@ export const envValidationSchema = Joi.object({
   SMTP_SECURE: Joi.boolean().truthy('true', '1').falsy('false', '0').default(false),
   SMTP_USER: Joi.string().optional(),
   SMTP_PASS: Joi.string().optional(),
-  /** `json` captures mail instead of sending it (tests and CI); unset or `smtp` sends. */
-  MAIL_TRANSPORT: Joi.string().trim().lowercase().valid('smtp', 'json').empty('').optional(),
+  /**
+   * `json` captures mail instead of sending it (tests and CI); unset or `smtp` sends over SMTP;
+   * `ses` sends through the Amazon SES API with the server's AWS role (no SMTP password).
+   */
+  MAIL_TRANSPORT: Joi.string().trim().lowercase().valid('smtp', 'json', 'ses').empty('').optional(),
+  /** Region of the SES account for MAIL_TRANSPORT=ses; AWS_REGION when unset. */
+  SES_REGION: Joi.string().trim().optional(),
+  /** Signs the unsubscribe links in product tips; JWT_SECRET when unset. */
+  EMAIL_PREFERENCES_SECRET: Joi.string().min(32).optional(),
   /**
    * The address mail is sent from. Unset: SMTP_USER when that is a mailbox (Zoho needs the
    * two to match). Required in production when SMTP_USER is not an address (Amazon SES);

@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { DocumentEmailStatus, PlatformNotificationCategory, PlatformNotificationSeverity } from '@prisma/client';
+import { recordSuppression } from '../../common/mail/email-suppression';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformNotificationService } from '../platform-notifications/platform-notification.service';
@@ -104,7 +105,13 @@ export class SesEventsService {
           await this.workspaceMail.addStats(companyId, day, { bounced: recipients(bounce.bouncedRecipients?.length) });
           await this.pauseIfUnhealthy(companyId);
         }
-        if (!companyId && counts) this.logger.warn(`Platform mail bounced (${providerMessageId}): ${detail}`);
+        if (!companyId && counts) {
+          this.logger.warn(`Platform mail bounced (${providerMessageId}): ${detail}`);
+          // Email plan slice 7: the address gets no more platform mail except security mail.
+          for (const r of bounce.bouncedRecipients ?? []) {
+            if (r.emailAddress) await recordSuppression(this.prisma, r.emailAddress, 'BOUNCE', r.diagnosticCode || detail, providerMessageId);
+          }
+        }
         return 'bounce';
       }
       case 'Complaint': {
@@ -117,6 +124,14 @@ export class SesEventsService {
           await this.pauseIfUnhealthy(companyId);
         } else {
           this.logger.warn(`Platform mail marked as spam (${providerMessageId})`);
+          // A complaint stops all but security mail, and counts as unsubscribing from product tips.
+          for (const r of event.complaint?.complainedRecipients ?? []) {
+            if (!r.emailAddress) continue;
+            await recordSuppression(this.prisma, r.emailAddress, 'COMPLAINT', event.complaint?.complaintFeedbackType ?? null, providerMessageId);
+            await this.prisma.user
+              .updateMany({ where: { email: r.emailAddress.trim().toLowerCase() }, data: { productTipsOptIn: false, productTipsUpdatedAt: new Date() } })
+              .catch(() => undefined);
+          }
         }
         return 'complaint';
       }

@@ -21,5 +21,9 @@ export function mailFromProblem(env: Record<string, unknown>): string | null {
   if (host && user && !isMailboxAddress(user) && !from) {
     return 'MAIL_FROM is required when SMTP_USER is not an email address (for example Amazon SES): set it to the address mail is sent from, such as no-reply@your-domain.';
   }
+  const transport = typeof env.MAIL_TRANSPORT === 'string' ? env.MAIL_TRANSPORT.trim().toLowerCase() : '';
+  if (transport === 'ses' && !from) {
+    return 'MAIL_FROM is required with MAIL_TRANSPORT=ses: set it to the verified address mail is sent from, such as no-reply@your-domain.';
+  }
   return null;
 }

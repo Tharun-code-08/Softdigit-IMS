@@ -30,6 +30,8 @@ function setup(opts: { topic?: string; paused?: string | null; redis?: boolean }
   const prisma = {
     documentEmailOutbox: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Ramraj Cotton' }) },
+    emailSuppression: { upsert: jest.fn().mockResolvedValue({}) },
+    user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
   };
   const workspaceMail = { addStats: jest.fn().mockResolvedValue(undefined), pauseIfUnhealthy: jest.fn().mockResolvedValue(opts.paused ?? null) };
   const notifications = { dispatch: jest.fn().mockResolvedValue({ notificationId: 'n1' }) };
@@ -146,10 +148,24 @@ describe('what an event does', () => {
     await platform.svc.handle(JSON.stringify(event({ eventType: 'Bounce', bounce }, false)));
     expect(platform.prisma.documentEmailOutbox.updateMany).toHaveBeenCalled();
     expect(platform.workspaceMail.addStats).not.toHaveBeenCalled();
+    // Email plan slice 7: the bounced address goes on the platform's suppression list.
+    expect(platform.prisma.emailSuppression.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { email: 'gone@acme.test' }, create: expect.objectContaining({ reason: 'BOUNCE' }) }),
+    );
 
     const odd = setup();
     await odd.svc.handle(JSON.stringify(sns({ Message: JSON.stringify({ eventType: 'Bounce', bounce, mail: { messageId: 'ses-msg-0003', tags: { company: ["x'; drop table"] } } }) })));
     expect(odd.workspaceMail.addStats).not.toHaveBeenCalled();
+  });
+
+  it('suppresses an address that marked platform mail as spam and turns its product tips off', async () => {
+    const platform = setup();
+    const complaint = { complainedRecipients: [{ emailAddress: 'Annoyed@Acme.test' }], complaintFeedbackType: 'abuse' };
+    await platform.svc.handle(JSON.stringify(event({ eventType: 'Complaint', complaint }, false)));
+    expect(platform.prisma.emailSuppression.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { email: 'annoyed@acme.test' }, create: expect.objectContaining({ reason: 'COMPLAINT', detail: 'abuse' }) }),
+    );
+    expect(platform.prisma.user.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'annoyed@acme.test' }, data: expect.objectContaining({ productTipsOptIn: false }) }));
   });
 
   it('marks a message the provider rejected as failed', async () => {

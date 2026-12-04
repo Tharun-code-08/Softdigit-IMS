@@ -1,4 +1,5 @@
-﻿import { Injectable, Logger } from '@nestjs/common';
+﻿import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { EmailPreferencesService } from '../email-preferences/email-preferences.service';
 import { ConfigService } from '@nestjs/config';
 import { LifecycleCampaignStatus, Prisma } from '@prisma/client';
 import {
@@ -43,6 +44,7 @@ export class PlatformLifecycleMailService {
     private readonly emailNotifications: EmailNotificationsService,
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
+    @Optional() @Inject(EmailPreferencesService) private readonly preferences: EmailPreferencesService | null = null,
   ) {}
 
   private webBase(): string {
@@ -89,7 +91,22 @@ export class PlatformLifecycleMailService {
     const baseUrl = this.webBase();
     const loginUrl = `${baseUrl}/login`;
     const upgradeUrl = `${baseUrl}${campaign.ctaPath ?? '/upgrade'}`;
-    const unsubscribeUrl = marketingUnsubscribeUrl(baseUrl, args.companyId);
+
+    // Product tips go only to people who want them (email plan slice 7), with a signed
+    // one-click unsubscribe link and the List-Unsubscribe headers mail providers show.
+    let unsubscribeUrl = marketingUnsubscribeUrl(baseUrl, args.companyId);
+    let headers: Record<string, string> | undefined;
+    if (campaign.marketing && this.preferences) {
+      const tips = await this.preferences.tipsFor(args.recipient);
+      if (!tips.wants) {
+        await this.markEnrollment(args.companyId, args.campaignKey, LifecycleCampaignStatus.SKIPPED);
+        return { sent: false, reason: 'Product tips off' };
+      }
+      if (tips.unsubscribePageUrl) unsubscribeUrl = tips.unsubscribePageUrl;
+      if (tips.oneClickUrl) {
+        headers = { 'List-Unsubscribe': `<${tips.oneClickUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
+      }
+    }
 
     const content = {
       title: args.context?.title?.toString() ?? campaign.title,
@@ -145,6 +162,7 @@ export class PlatformLifecycleMailService {
             })
           : text,
       html,
+      headers,
     });
 
     void delivery;

@@ -17,6 +17,7 @@ const ALWAYS_WRITABLE = [
   '/api/v1/notifications',
   '/api/v1/devices',
   '/api/v1/users/me',
+  '/api/v1/email-preferences',
   '/api/v1/backups',
   '/api/v1/export',
   '/api/v1/pdf',
