@@ -3,7 +3,6 @@ import {
   platformBenefitsList,
   platformCtaButton,
   platformParagraph,
-  platformSupportFooter,
 } from './platform-email.shared';
 
 export type SubscriptionWelcomeContext = {
@@ -52,13 +51,13 @@ export function subscriptionWelcomeHtml(ctx: SubscriptionWelcomeContext): string
       'Reports, backups, and team collaboration',
     ]),
     platformCtaButton({ label: 'Go to SoftdigitIMS', url: ctx.loginUrl }),
-    platformSupportFooter(),
   ].join('');
 
   return wrapBusinessEmailHtml({
-    brandLabel: 'Softdigit Consulting',
+    kind: 'billing',
     title: `Welcome to ${ctx.planName}`,
     subtitle: 'Your subscription is active',
+    preheader: `Your ${ctx.planName} subscription is active. Your invoice is attached.`,
     bodyHtml,
   });
 }

@@ -8,6 +8,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   buildDefaultEmailNotificationsConfig,
+  customizedTemplateParts,
   EMAIL_NOTIFICATIONS_CONFIG_PREFIX,
   EMAIL_TEMPLATE_DEFINITIONS,
   EMAIL_TEMPLATE_IDS,
@@ -246,7 +247,7 @@ export class EmailNotificationsService {
       inviter_name: 'Admin User',
       role_name: 'Store Keeper',
       invite_url: 'https://example.com/invite/accept',
-      company_name: 'Softdigit Consulting',
+      company_name: 'Your Company',
       ...sample,
     };
     const overrides: Partial<EmailTemplateConfig> = dto.template ?? {};
@@ -314,11 +315,7 @@ export class EmailNotificationsService {
       subject: defaults.subject,
       text: defaults.text,
       html: defaults.html,
-      overrides: {
-        subject: template.subject,
-        bodyText: template.bodyText,
-        bodyHtml: template.bodyHtml,
-      },
+      overrides: customizedTemplateParts(templateId, template),
       context,
       templateId,
     });

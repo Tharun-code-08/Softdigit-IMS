@@ -6,6 +6,7 @@ import {
   CustomerSendRequest,
   CustomerSendResult,
 } from './customer-message-sender';
+import { escapeHtml } from '../../mail/escape-html';
 
 /**
  * Real Email transport for customer dunning (Plan §2/§11 adapters). Sends from
@@ -67,7 +68,7 @@ export class EmailCustomerSender implements CustomerMessageSender {
     const lead = this.leadLine(request.tone);
     const subject = `${this.subjectPrefix(request.tone)} — Invoice ${request.invoiceNumber}`;
     const text = `${lead}\n\nInvoice ${request.invoiceNumber} has an outstanding balance of ${amount}. Please arrange payment at your earliest convenience.\n\nIf you have already paid, kindly ignore this message.`;
-    const html = `<p>${lead}</p><p>Invoice <strong>${request.invoiceNumber}</strong> has an outstanding balance of <strong>${amount}</strong>. Please arrange payment at your earliest convenience.</p><p>If you have already paid, kindly ignore this message.</p>`;
+    const html = `<p>${escapeHtml(lead)}</p><p>Invoice <strong>${escapeHtml(request.invoiceNumber)}</strong> has an outstanding balance of <strong>${escapeHtml(amount)}</strong>. Please arrange payment at your earliest convenience.</p><p>If you have already paid, kindly ignore this message.</p>`;
     return { subject, text, html };
   }
 

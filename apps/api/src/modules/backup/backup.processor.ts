@@ -132,7 +132,7 @@ export class BackupProcessor extends WorkerHost {
           throw new Error('Backup file too large to email (limit 20MB)');
         }
         const approxSizeKb = Math.max(1, Math.round(buffer.length / 1024));
-        await this.mail.sendMail({
+        await this.mail.sendMail({ platformBcc: false,
           to: recipient,
           subject: backupDeliverySubject({
             companyCode: company?.companyCode ?? null,

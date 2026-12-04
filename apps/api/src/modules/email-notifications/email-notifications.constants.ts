@@ -254,3 +254,25 @@ export function getTemplateDefinition(templateId: EmailTemplateId) {
   if (!def) throw new Error(`Unknown template: ${templateId}`);
   return def;
 }
+
+const sameText = (a: string | undefined, b: string | undefined) =>
+  (a ?? '').replace(/\r\n/g, '\n').trim() === (b ?? '').replace(/\r\n/g, '\n').trim();
+
+/**
+ * The parts of a saved template that the business actually changed. Saved settings always hold the
+ * short default snippets (they fill the editor), so passing them on as overrides replaced the full
+ * designed email with the snippet for every business that never edited anything. A part left as its
+ * default is dropped here, so the designed email is used; the text and HTML bodies count as one change,
+ * so a custom body never goes out next to a default plain-text part.
+ */
+export function customizedTemplateParts(
+  templateId: EmailTemplateId,
+  template: Pick<EmailTemplateConfig, 'subject' | 'bodyText' | 'bodyHtml'>,
+): { subject?: string; bodyText?: string; bodyHtml?: string } {
+  const def = getTemplateDefinition(templateId);
+  const subject = template.subject?.trim() && !sameText(template.subject, def.defaultSubject) ? template.subject : undefined;
+  const bodyChanged =
+    (template.bodyHtml?.trim() && !sameText(template.bodyHtml, def.defaultBodyHtml)) ||
+    (template.bodyText?.trim() && !sameText(template.bodyText, def.defaultBodyText));
+  return bodyChanged ? { subject, bodyText: template.bodyText, bodyHtml: template.bodyHtml } : { subject };
+}

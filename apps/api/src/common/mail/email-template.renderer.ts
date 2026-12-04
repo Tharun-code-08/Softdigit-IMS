@@ -32,9 +32,12 @@ export function finalizeEmailHtml(bodyHtml: string, title: string, companyName: 
   if (/^\s*<!doctype/i.test(bodyHtml) || /^\s*<html/i.test(bodyHtml)) {
     return bodyHtml;
   }
+  // Editable workspace templates go to the business's own customers and suppliers: the business is the
+  // sender, so its name heads the email and the footer points replies to it, not to SoftdigitIMS.
   return wrapBusinessEmailHtml({
+    kind: 'workspace',
+    workspaceName: companyName || undefined,
     title,
-    subtitle: companyName || undefined,
     bodyHtml,
   });
 }

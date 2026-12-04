@@ -359,7 +359,7 @@ export class RfqsService {
       shopId: existing.shopId,
       attachments,
       prepareInvite: (content) => {
-        const defaults = rfqInviteDefaults(content);
+        const defaults = rfqInviteDefaults(content, existing.shop.shopName);
         return this.emailNotifications.prepareTemplate(
           config,
           'rfq_invite',
@@ -468,7 +468,7 @@ export class RfqsService {
       shopId: existing.shopId,
       attachments,
       prepareInvite: (content) => {
-        const defaults = rfqInviteDefaults(content);
+        const defaults = rfqInviteDefaults(content, existing.shop.shopName);
         return this.emailNotifications.prepareTemplate(
           config,
           'rfq_invite',

@@ -67,7 +67,8 @@ export async function prepareOutboundTemplate(
   return service.prepareTemplateForShop(shopId, templateId, defaults, context);
 }
 
-export function rfqInviteDefaults(content: RfqInviteEmailContent) {
+/** companyName: the business sending the RFQ (its shop name, as on the RFQ PDF). */
+export function rfqInviteDefaults(content: RfqInviteEmailContent, companyName: string) {
   return {
     subject: rfqInviteSubject(content),
     text: rfqInviteText(content),
@@ -79,7 +80,7 @@ export function rfqInviteDefaults(content: RfqInviteEmailContent) {
       deadline: content.deadline ?? '',
       portal_url: content.portalUrl,
       access_code: content.accessCode,
-      company_name: 'Softdigit Consulting',
+      company_name: companyName,
     },
   };
 }

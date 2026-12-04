@@ -41,7 +41,7 @@ async function main() {
 
   if (sendTo) {
     const info = await transport.sendMail({
-      from: `"Softdigit Consulting" <${from}>`,
+      from: `"SoftdigitIMS" <${from}>`,
       replyTo,
       to: sendTo,
       subject: 'SoftdigitIMS: SMTP test',

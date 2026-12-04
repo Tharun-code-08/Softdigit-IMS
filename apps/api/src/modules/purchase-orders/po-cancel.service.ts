@@ -9,6 +9,7 @@ import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { PurchaseOrdersService } from './purchase-orders.service';
+import { escapeHtml } from '../../common/mail/escape-html';
 
 const OTP_TTL_MINUTES = 10;
 const OTP_MAX_ATTEMPTS = 5;
@@ -70,11 +71,11 @@ export class PoCancelService {
         '',
         `This code expires in ${OTP_TTL_MINUTES} minutes.`,
       ].join('\n');
-      await this.mail.sendMail({
+      await this.mail.sendMail({ platformBcc: false,
         to: account.email,
         subject: `PO cancellation code — ${po.poNumber}`,
         text: bodyText,
-        html: `<pre style="font-family: sans-serif; white-space: pre-wrap;">${bodyText}</pre>`,
+        html: `<pre style="font-family: sans-serif; white-space: pre-wrap;">${escapeHtml(bodyText)}</pre>`,
       });
     } catch (err) {
       this.logger.warn(`Failed to send PO cancel OTP: ${String(err)}`);

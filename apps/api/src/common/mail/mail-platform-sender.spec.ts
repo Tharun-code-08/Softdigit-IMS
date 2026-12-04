@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import type { EmailSenderService } from '../../modules/email-senders/email-sender.service';
 import { NO_VERIFIED_SENDER_MESSAGE } from '../../modules/email-senders/email-sender.constants';
+import * as publicHost from '../utils/public-host';
 import { MailService } from './mail.service';
 import { DEFAULT_PLATFORM_FROM, isMailboxAddress, mailFromProblem } from './platform-sender';
 
@@ -52,7 +53,7 @@ describe('platform sender address', () => {
   it('sends from MAIL_FROM with replies to MAIL_REPLY_TO when the SMTP login is an access key', async () => {
     const service = buildService({ ...SES, MAIL_FROM: 'no-reply@softdigitconsulting.com', MAIL_REPLY_TO: 'office@softdigitconsulting.com' });
     const result = await service.sendPlatformMail(message);
-    expect(sentMail().from).toBe('"Softdigit Consulting" <no-reply@softdigitconsulting.com>');
+    expect(sentMail().from).toBe('"SoftdigitIMS" <no-reply@softdigitconsulting.com>');
     expect(sentMail().replyTo).toBe('office@softdigitconsulting.com');
     // The login is not an address, so it must not become the envelope sender either.
     expect(sentMail().envelope).toBeUndefined();
@@ -62,14 +63,14 @@ describe('platform sender address', () => {
   it('never uses an access-key login as the sender: falls back to the no-reply default', async () => {
     const service = buildService(SES);
     await service.sendPlatformMail(message);
-    expect(sentMail().from).toBe(`"Softdigit Consulting" <${DEFAULT_PLATFORM_FROM}>`);
+    expect(sentMail().from).toBe(`"SoftdigitIMS" <${DEFAULT_PLATFORM_FROM}>`);
     expect(sentMail().from).not.toContain(SES.SMTP_USER);
   });
 
   it('still sends from the mailbox login when MAIL_FROM is unset (Zoho)', async () => {
     const service = buildService({ SMTP_HOST: 'smtp.zoho.in', SMTP_USER: 'office@softdigitconsulting.com', SMTP_PASS: 'pw' });
     await service.sendPlatformMail(message);
-    expect(sentMail().from).toBe('"Softdigit Consulting" <office@softdigitconsulting.com>');
+    expect(sentMail().from).toBe('"SoftdigitIMS" <office@softdigitconsulting.com>');
     expect(sentMail().envelope?.from).toBe('office@softdigitconsulting.com');
   });
 
@@ -77,6 +78,31 @@ describe('platform sender address', () => {
     const service = buildService({ ...SES, MAIL_FROM: 'no-reply@softdigitconsulting.com', MAIL_REPLY_TO: 'office@softdigitconsulting.com' });
     await service.sendPlatformMail({ ...message, replyTo: 'owner@acme.test' });
     expect(sentMail().replyTo).toBe('owner@acme.test');
+  });
+});
+
+describe('platform copy (MAIL_BCC)', () => {
+  const env = { ...SES, MAIL_FROM: 'no-reply@softdigitconsulting.com', MAIL_BCC: 'copies@softdigitconsulting.com' };
+  const sentBcc = () => (transport.sendMail.mock.calls[0][0] as { bcc?: string }).bcc;
+
+  it('copies ordinary platform mail', async () => {
+    await buildService(env).sendPlatformMail(message);
+    expect(sentBcc()).toBe('copies@softdigitconsulting.com');
+  });
+
+  it('never copies codes, reset links and other sensitive mail', async () => {
+    const result = await buildService(env).sendPlatformMail({ ...message, sensitive: true });
+    expect(sentBcc()).toBeUndefined();
+    expect(result.bcc).toBeUndefined();
+    expect(transport.sendMail.mock.calls[0][0]).not.toHaveProperty('sensitive');
+  });
+
+  it("never copies a workspace's mail sent over its own server", async () => {
+    const service = buildService(env);
+    jest.spyOn(service as unknown as { getSenderTransport: () => Promise<unknown> }, 'getSenderTransport').mockResolvedValue(transport);
+    jest.spyOn(publicHost, 'assertPublicSmtpTarget').mockResolvedValue(undefined);
+    await service.sendViaSmtp(tenantSender.smtp, { ...message, fromEmail: tenantSender.fromEmail });
+    expect(sentBcc()).toBeUndefined();
   });
 });
 
@@ -96,7 +122,7 @@ describe('sendTenantMailOrPlatform (team invitations)', () => {
   it('falls back to no-reply under the workspace name, with replies to the inviter', async () => {
     const service = buildService(env, { resolveTenantSender: noSender() });
     const result = await service.sendTenantMailOrPlatform('company-1', { ...message, fromName: 'Acme', platformReplyTo: 'owner@acme.test' });
-    expect(sentMail().from).toBe('"Acme via Softdigit" <no-reply@softdigitconsulting.com>');
+    expect(sentMail().from).toBe('"Acme via SoftdigitIMS" <no-reply@softdigitconsulting.com>');
     expect(sentMail().replyTo).toBe('owner@acme.test');
     expect(result.from).toBe('no-reply@softdigitconsulting.com');
   });

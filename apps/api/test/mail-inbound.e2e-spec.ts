@@ -159,9 +159,12 @@ describe('Received mail (e2e)', () => {
     // The copy comes from the workspace's own address and a reply to it goes to the customer.
     expect(sendMail).toHaveBeenCalledTimes(1);
     expect(sendMail.mock.calls[0][0]).toMatchObject({
-      to: a.owner, fromEmail: a.email, replyTo: 'buyer@acme.example', subject: 'Re: Quotation SQ-E2E-0007', fromName: 'Priya Buyer via Softdigit', platformBcc: false,
+      to: a.owner, fromEmail: a.email, replyTo: 'buyer@acme.example', subject: 'Re: Quotation SQ-E2E-0007', fromName: 'Priya Buyer via SoftdigitIMS', platformBcc: false,
       text: expect.stringContaining('wrote to'), headers: expect.objectContaining({ 'Auto-Submitted': 'auto-forwarded' }),
     });
+    // The customer's own HTML is not passed on; the copy shows their words as plain text.
+    expect(sendMail.mock.calls[0][0].html).not.toContain('<b>5% off</b>');
+    expect(sendMail.mock.calls[0][0].html).toContain('5% off');
     expect(sendMail.mock.calls[0][0].text).toContain('about SQ-E2E-0007');
   });
 

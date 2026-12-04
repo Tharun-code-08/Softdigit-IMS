@@ -3,7 +3,6 @@ import {
   platformBenefitsList,
   platformCtaButton,
   platformParagraph,
-  platformSupportFooter,
   type PlatformEmailCta,
 } from './platform-email.shared';
 
@@ -42,11 +41,11 @@ export function lifecycleEmailHtml(content: LifecycleEmailContent): string {
     content.bullets?.length ? platformBenefitsList(content.bullets) : '',
     content.cta ? platformCtaButton(content.cta) : '',
     content.secondaryCta ? platformCtaButton(content.secondaryCta) : '',
-    platformSupportFooter(content.transactional ? undefined : content.unsubscribeUrl),
   ].join('');
 
   return wrapBusinessEmailHtml({
-    brandLabel: 'Softdigit Consulting',
+    kind: content.transactional ? 'billing' : 'tips',
+    unsubscribeUrl: content.transactional ? undefined : content.unsubscribeUrl,
     title: content.title,
     subtitle: content.subtitle,
     bodyHtml,

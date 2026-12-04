@@ -3,7 +3,6 @@ import {
   platformBenefitsList,
   platformCtaButton,
   platformParagraph,
-  platformSupportFooter,
 } from './platform-email.shared';
 
 export type TrialWelcomeContext = {
@@ -50,13 +49,14 @@ export function trialWelcomeHtml(ctx: TrialWelcomeContext): string {
     platformCtaButton({ label: 'Start using SoftdigitIMS', url: ctx.loginUrl }),
     platformParagraph('Ready to commit? Upgrade anytime from your billing settings.'),
     platformCtaButton({ label: 'View plans', url: ctx.upgradeUrl }),
-    platformSupportFooter(ctx.unsubscribeUrl),
   ].join('');
 
   return wrapBusinessEmailHtml({
-    brandLabel: 'Softdigit Consulting',
+    kind: 'tips',
+    unsubscribeUrl: ctx.unsubscribeUrl,
     title: 'Your trial has started',
     subtitle: `${ctx.trialDays} days of full access`,
+    preheader: `You have ${ctx.trialDays} days of full SoftdigitIMS access. Here is how to get started.`,
     bodyHtml,
   });
 }

@@ -163,7 +163,7 @@ export class StepUpService {
     if (this.mail.isConfigured()) {
       const content = { userName: account.name, code, deviceName: ctx.deviceName || 'a phone', expiresMinutes: EMAIL_CODE_TTL_MS / 60_000 };
       try {
-        await this.mail.sendPlatformMail({ to: account.email, subject: stepUpCodeSubject(), text: stepUpCodeText(content), html: stepUpCodeHtml(content) });
+        await this.mail.sendPlatformMail({ sensitive: true, to: account.email, subject: stepUpCodeSubject(), text: stepUpCodeText(content), html: stepUpCodeHtml(content) });
       } catch {
         if (!testCode) throw new ServiceUnavailableException('We could not email a code right now. Try again later.');
       }
