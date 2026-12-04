@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
@@ -7,7 +7,8 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 import { CompanyGroupsService } from './company-groups.service';
-import { AddGroupMemberDto, GroupReportQueryDto, SaveCompanyGroupDto } from './dto/company-group.dto';
+import { AddGroupMemberDto, GroupReportQueryDto, LinkGroupPartyDto, SaveCompanyGroupDto } from './dto/company-group.dto';
+import { GroupPartiesService } from './group-parties.service';
 import { GroupReportsService } from './group-reports.service';
 
 /**
@@ -70,6 +71,34 @@ export class CompanyGroupsController {
   @ApiOperation({ summary: 'Takes a company out of the group' })
   removeMember(@CurrentUser() user: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string) {
     return this.groups.removeMember(user, requireCompanyId(user), companyId);
+  }
+}
+
+/**
+ * Customers and suppliers that are other companies of the group (slice 10.2b), for group reports to take out what is
+ * between them. Each company of the group, its parent or not, links its own. No plan gate: links stay readable and
+ * can be cleared after a downgrade, and they post nothing. Seeing them needs accounting:read; changing them,
+ * accounting:close.
+ */
+@ApiTags('accounting')
+@ApiBearerAuth()
+@RequiresModule('accounting')
+@Controller('accounting/group/parties')
+export class GroupPartiesController {
+  constructor(private readonly parties: GroupPartiesService) {}
+
+  @RequirePermission('accounting:read')
+  @Get()
+  @ApiOperation({ summary: "This company's customers and suppliers linked to other companies of its group" })
+  list(@CurrentUser() user: RequestUser) {
+    return this.parties.list(requireCompanyId(user));
+  }
+
+  @RequirePermission('accounting:close')
+  @Put()
+  @ApiOperation({ summary: 'Links a customer or supplier to another company of the group, or unlinks it' })
+  link(@CurrentUser() user: RequestUser, @Body() dto: LinkGroupPartyDto) {
+    return this.parties.link(user, requireCompanyId(user), dto);
   }
 }
 

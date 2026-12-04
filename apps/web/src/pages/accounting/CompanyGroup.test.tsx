@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { GroupCandidate, GroupState } from '@/hooks/accounting/use-company-group';
+import type { GroupCandidate, GroupParties, GroupState } from '@/hooks/accounting/use-company-group';
 import { CompanyGroupPage } from './CompanyGroupPage';
 import { GroupReportsPage } from './GroupReportsPage';
 
 const perms = { close: true };
 const state: { value: GroupState } = { value: { group: null, memberOf: null } };
 const candidates: { list: GroupCandidate[] } = { list: [] };
-const mutate = { create: vi.fn(), rename: vi.fn(), remove: vi.fn(), add: vi.fn(), removeMember: vi.fn() };
+const mutate = { create: vi.fn(), rename: vi.fn(), remove: vi.fn(), add: vi.fn(), removeMember: vi.fn(), link: vi.fn() };
 const report = vi.fn();
+const parties: { value: GroupParties } = { value: { group: null, companies: [], links: [] } };
 
 vi.mock('@/hooks/accounting/use-company-group', async (importActual) => ({
   ...(await importActual<typeof import('@/hooks/accounting/use-company-group')>()),
@@ -20,8 +21,14 @@ vi.mock('@/hooks/accounting/use-company-group', async (importActual) => ({
   useDeleteCompanyGroup: () => ({ mutate: mutate.remove, isPending: false }),
   useAddGroupMember: () => ({ mutate: mutate.add, isPending: false }),
   useRemoveGroupMember: () => ({ mutate: mutate.removeMember, isPending: false }),
-  useGroupReport: (kind: string, range: unknown) => report(kind, range),
+  useGroupReport: (kind: string, range: unknown, eliminate?: boolean) => report(kind, range, eliminate),
+  useGroupParties: () => ({ data: parties.value, isLoading: false, isError: false }),
+  useLinkGroupParty: () => ({ mutate: mutate.link, isPending: false }),
 }));
+vi.mock('@/hooks/use-customers', () => ({
+  useCustomerSearch: () => ({ data: [{ id: 'cu-b', customerCode: 'CUST-9', customerName: 'Beta Traders (as customer)' }] }),
+}));
+vi.mock('@/hooks/use-suppliers', () => ({ useSuppliers: () => ({ data: [{ id: 'su-b', supplierCode: 'SUP-4', supplierName: 'Beta Traders (as supplier)' }] }) }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', companyId: 'c-a' } }) }));
@@ -49,6 +56,7 @@ describe('CompanyGroupPage', () => {
     perms.close = true;
     state.value = { group: null, memberOf: null };
     candidates.list = [];
+    parties.value = { group: null, companies: [], links: [] };
     Object.values(mutate).forEach((m) => m.mockReset());
     vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
@@ -97,6 +105,45 @@ describe('CompanyGroupPage', () => {
     expect(mutate.add).toHaveBeenCalledWith('c-c', expect.anything());
   });
 
+  it('lists linked customers and suppliers, links another to a group company, and unlinks', () => {
+    state.value = withGroup();
+    parties.value = {
+      group: { name: 'Acme group' },
+      companies: [{ companyId: 'c-b', code: 'CO-B', name: 'Beta Traders' }],
+      links: [{ partyType: 'SUPPLIER', partyId: 'su-b', code: 'SUP-4', name: 'Beta Traders (as supplier)', groupCompanyId: 'c-b', company: { code: 'CO-B', name: 'Beta Traders' } }],
+    };
+    renderAt(<CompanyGroupPage />);
+    const list = screen.getByRole('list', { name: 'Linked customers and suppliers' });
+    expect(list).toHaveTextContent('Supplier SUP-4 Beta Traders (as supplier) is CO-B Beta Traders');
+
+    // One other company: chosen already. The customer record for it, then Link.
+    expect(screen.getByLabelText('Group company')).toHaveValue('c-b');
+    const link = screen.getByRole('button', { name: 'Link' });
+    expect(link).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Customer to link'), { target: { value: 'cu-b' } });
+    fireEvent.click(link);
+    expect(mutate.link).toHaveBeenCalledWith({ partyType: 'CUSTOMER', partyId: 'cu-b', groupCompanyId: 'c-b' }, expect.anything());
+
+    // A supplier already linked is not offered again.
+    fireEvent.change(screen.getByLabelText('Customer or supplier'), { target: { value: 'SUPPLIER' } });
+    expect(within(screen.getByLabelText('Supplier to link')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink SUP-4 Beta Traders (as supplier)' }));
+    expect(mutate.link).toHaveBeenLastCalledWith({ partyType: 'SUPPLIER', partyId: 'su-b', groupCompanyId: null }, expect.anything());
+  });
+
+  it('lets a company in another company’s group link its own parties, and marks a link to a company that left', () => {
+    state.value = { group: null, memberOf: { name: 'Acme group', parent: { code: 'CO-A', name: 'Acme' } } };
+    parties.value = {
+      group: { name: 'Acme group' },
+      companies: [{ companyId: 'c-a', code: 'CO-A', name: 'Acme' }],
+      links: [{ partyType: 'CUSTOMER', partyId: 'cu-x', code: 'CUST-1', name: 'Old sister', groupCompanyId: 'c-x', company: null }],
+    };
+    renderAt(<CompanyGroupPage />);
+    expect(screen.getByTestId('group-parties')).toHaveTextContent('a company no longer in the group (ignored)');
+    expect(screen.getByTestId('link-party')).toBeInTheDocument();
+  });
+
   it('shows the group but no changes to someone who cannot close the books', () => {
     perms.close = false;
     state.value = withGroup();
@@ -104,6 +151,7 @@ describe('CompanyGroupPage', () => {
     expect(screen.getByText('Acme group')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'End group' })).toBeNull();
     expect(screen.queryByTestId('add-company')).toBeNull();
+    expect(screen.queryByTestId('link-party')).toBeNull();
   });
 });
 
@@ -114,12 +162,14 @@ describe('GroupReportsPage', () => {
     to: '2026-12-03',
     companies: [company('c-a', 'CO-A', 'Acme'), company('c-b', 'CO-B', 'Beta Traders')],
     unmatched: [{ companyId: 'c-b', companyCode: 'CO-B', accountId: 'a-fuel', code: '5301', name: 'Fuel' }],
-    eliminations: false,
+    eliminations: true,
+    linkedParties: 0,
+    matching: [],
   };
   const columns = [
-    { companyId: 'c-a', code: 'CO-A', label: 'Acme' },
-    { companyId: 'c-b', code: 'CO-B', label: 'Beta Traders' },
-    { companyId: null, code: null, label: 'Group total' },
+    { kind: 'company', companyId: 'c-a', code: 'CO-A', label: 'Acme' },
+    { kind: 'company', companyId: 'c-b', code: 'CO-B', label: 'Beta Traders' },
+    { kind: 'total', companyId: null, code: null, label: 'Group total' },
   ];
 
   beforeEach(() => report.mockReset());
@@ -139,18 +189,20 @@ describe('GroupReportsPage', () => {
           ],
           total: ['1000.00', '700.00', '1700.00'],
         },
+        differenceBetweenCompanies: null,
         netProfit: ['-1000.00', '-700.00', '-1700.00'],
       },
     });
     renderAt(<GroupReportsPage />, '/accounting/reports/group');
-    expect(report).toHaveBeenCalledWith('profit-and-loss', { from: '', to: '' });
+    expect(report).toHaveBeenCalledWith('profit-and-loss', { from: '', to: '' }, true);
     const expenses = screen.getByTestId('group-pnl-expense');
     expect(within(expenses).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Expenses', 'Acme', 'Beta Traders', 'Group total']);
     // Group rows are not one company's accounts: no general ledger links.
     expect(within(expenses).queryByRole('link')).toBeNull();
     expect(within(expenses).getByText('Fuel (CO-B)')).toBeInTheDocument();
     const note = screen.getByTestId('group-note');
-    expect(note).toHaveTextContent('Acme group, 2 companies. Amounts between companies of the group, such as sales from one to another, are still included.');
+    expect(note).toHaveTextContent('Acme group, 2 companies. Amounts between companies of the group are still included: no customer or supplier is linked to a group company yet.');
+    expect(within(note).getByRole('link', { name: 'Link them on the company group page' })).toHaveAttribute('href', '/accounting/group');
     expect(note).toHaveTextContent('5301 Fuel (CO-B)');
   });
 
@@ -158,9 +210,39 @@ describe('GroupReportsPage', () => {
     report.mockReturnValue({ isLoading: true, error: null, data: undefined });
     renderAt(<GroupReportsPage />, '/accounting/reports/group');
     fireEvent.click(screen.getByRole('tab', { name: 'Balance sheet' }));
-    expect(report).toHaveBeenLastCalledWith('balance-sheet', { from: '', to: '' });
+    expect(report).toHaveBeenLastCalledWith('balance-sheet', { from: '', to: '' }, true);
     fireEvent.click(screen.getByRole('tab', { name: 'Trial balance' }));
-    expect(report).toHaveBeenLastCalledWith('trial-balance', { from: '', to: '' });
+    expect(report).toHaveBeenLastCalledWith('trial-balance', { from: '', to: '' }, true);
+    // Asked to leave the amounts between the companies in.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Take out amounts between group companies' }));
+    expect(report).toHaveBeenLastCalledWith('trial-balance', { from: '', to: '' }, false);
+  });
+
+  it('shows what is taken out between the companies, the difference that keeps the totals, and whether the companies agree', () => {
+    report.mockReturnValue({
+      isLoading: false,
+      error: null,
+      data: {
+        ...header,
+        linkedParties: 2,
+        columns: [...columns.slice(0, 2), { kind: 'removed', companyId: null, code: null, label: 'Between group companies' }, columns[2]],
+        asset: { rows: [{ accountId: 'p-debtors', code: '1111', name: 'Debtors', depth: 0, isGroup: false, amounts: ['1000.00', '0.00', '-1000.00', '0.00'] }], total: ['1000.00', '0.00', '-1000.00', '0.00'] },
+        liability: { rows: [{ accountId: 'p-creditors', code: '2111', name: 'Creditors', depth: 0, isGroup: false, amounts: ['0.00', '700.00', '-700.00', '0.00'] }], total: ['0.00', '700.00', '-700.00', '0.00'] },
+        equity: { rows: [], total: ['0.00', '0.00', '0.00', '0.00'] },
+        provisionalProfit: ['1000.00', '-700.00', '0.00', '300.00'],
+        differenceBetweenCompanies: ['0.00', '0.00', '-300.00', '-300.00'],
+        totalLiabilitiesAndEquity: ['1000.00', '0.00', '-1000.00', '0.00'],
+        difference: ['0.00', '0.00', '0.00', '0.00'],
+        matching: [{ a: { companyId: 'c-a', code: 'CO-A', name: 'Acme' }, b: { companyId: 'c-b', code: 'CO-B', name: 'Beta Traders' }, aShows: '1000.00', bShows: '700.00', difference: '300.00' }],
+      },
+    });
+    renderAt(<GroupReportsPage />, '/accounting/reports/group?view=balance-sheet');
+    expect(within(screen.getByTestId('group-bs-asset')).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Assets', 'Acme', 'Beta Traders', 'Between group companies', 'Group total']);
+    expect(screen.getByTestId('group-bs-between')).toHaveTextContent('Difference between group companies');
+    expect(screen.getByTestId('group-note')).toHaveTextContent('taken out, through 2 linked customers and suppliers. Nothing is posted');
+    const matching = screen.getByTestId('group-matching');
+    expect(within(matching).getAllByRole('row')[1]).toHaveTextContent('Acme and Beta Traders');
+    expect(within(matching).getAllByRole('row')[1].lastElementChild).toHaveTextContent('300');
   });
 
   it('points to making a group when the company has none, and shows a refusal as the server words it', () => {
