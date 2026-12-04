@@ -6,6 +6,8 @@ import type {
   AiProvider,
   AiToolResult,
 } from './ai-provider.interface';
+import { turnAborted } from './ai-provider.interface';
+import { readCompletionStream, type StreamedCompletion } from './openai-stream';
 
 /** OpenAI-compatible chat-completions wire types (the subset DeepSeek uses). */
 type WireToolCall = {
@@ -44,6 +46,7 @@ type WireResponse = {
 @Injectable()
 export class DeepSeekProvider implements AiProvider {
   readonly name = 'deepseek';
+  readonly supportsStreaming = true;
 
   private readonly logger = new Logger(DeepSeekProvider.name);
 
@@ -84,12 +87,16 @@ ${request.operatorNote}` : request.system,
     ];
 
     for (;;) {
-      const response = await this.chatCompletion({
+      if (request.signal?.aborted) throw turnAborted();
+      const body = {
         model: request.model,
         max_tokens: request.maxTokens,
         messages,
         ...(tools.length ? { tools } : {}),
-      });
+      };
+      const response = request.onText
+        ? await this.streamedCompletion(body, request, rounds)
+        : await this.chatCompletion(body, request.signal);
       const choice = response.choices?.[0];
       const toolCalls = choice?.message?.tool_calls ?? [];
       const call = this.callUsage(response, messages, choice?.message);
@@ -115,7 +122,10 @@ ${request.operatorNote}` : request.system,
         tool_calls: toolCalls,
       });
 
+      request.onRoundEnd?.({ toolNames: toolCalls.map((call) => call.function.name) });
       for (const call of toolCalls) {
+        // Stop means no new tool starts.
+        if (request.signal?.aborted) throw turnAborted();
         toolCallCount += 1;
         const result = await this.executeToolCall(request, call);
         if (result.isError) toolErrorCount += 1;
@@ -161,13 +171,63 @@ ${request.operatorNote}` : request.system,
     return request.executeTool({ id: call.id, name: call.function.name, input });
   }
 
-  private async chatCompletion(body: Record<string, unknown>): Promise<WireResponse> {
+  /**
+   * One streamed call, returned in the shape of a whole response. Usage comes in the last chunk only when asked for
+   * with `stream_options.include_usage`, which is sent only to DeepSeek (not every compatible endpoint accepts it);
+   * elsewhere, and when a stream is stopped part way, usage is estimated and marked so.
+   */
+  private async streamedCompletion(body: Record<string, unknown>, request: AiConversationRequest, round: number): Promise<WireResponse> {
+    const askUsage = this.config.get<string>('AI_PROVIDER') === 'deepseek';
+    const state: StreamedCompletion = { content: '', toolCalls: [], finishReason: null };
+    const { res, done } = await this.post({ ...body, stream: true, ...(askUsage ? { stream_options: { include_usage: true } } : {}) }, request.signal);
+    try {
+      if (!res.ok || !res.body) {
+        const payload = (await res.json().catch(() => ({}))) as WireResponse;
+        throw new Error(`DeepSeek request failed (${res.status}): ${payload.error?.message ?? 'unknown error'}`);
+      }
+      await readCompletionStream(res.body as unknown as AsyncIterable<Uint8Array>, request.onText!, state);
+    } catch (error) {
+      if (state.content || state.toolCalls.length) {
+        // Stopped or broken part way: bill an estimate of what was used.
+        const message = { content: state.content, tool_calls: state.toolCalls };
+        request.onUsage?.({ model: request.model, provider: this.name, attempt: 1, round, ...this.callUsage({}, body.messages as WireMessage[], message), estimated: true });
+      }
+      throw error;
+    } finally {
+      done();
+    }
+    return {
+      choices: [{ message: { content: state.content, ...(state.toolCalls.length ? { tool_calls: state.toolCalls } : {}) }, finish_reason: state.finishReason }],
+      ...(state.usage ? { usage: state.usage } : {}),
+    };
+  }
+
+  /** POSTs to chat/completions with the request timeout, and the turn's stop signal when there is one. */
+  private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<{ res: Response; done: () => void }> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs());
+    const res = await fetch(`${this.baseUrl()}/chat/completions`, {
+      method: 'POST',
+      signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${this.apiKey()}`,
+      },
+      body: JSON.stringify(body),
+    }).catch((error: unknown) => {
+      clearTimeout(timeout);
+      throw error;
+    });
+    return { res, done: () => clearTimeout(timeout) };
+  }
+
+  private async chatCompletion(body: Record<string, unknown>, signal?: AbortSignal): Promise<WireResponse> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs());
     try {
       const res = await fetch(`${this.baseUrl()}/chat/completions`, {
         method: 'POST',
-        signal: controller.signal,
+        signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${this.apiKey()}`,

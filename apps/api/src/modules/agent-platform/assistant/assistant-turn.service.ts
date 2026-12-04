@@ -1,10 +1,10 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { AssistantMessageKind, AssistantOutcome } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
-import { AiOrchestratorService, REPLIES, type InAppReply } from '../ai/ai-orchestrator.service';
+import { AiOrchestratorService, REPLIES, type InAppReply, type InAppStream } from '../ai/ai-orchestrator.service';
 import type { AiAttachment } from '../ai/provider/ai-provider.interface';
 import { AssistantGuardService, GUARD_COOLDOWN_REPLY, GUARD_REFUSAL, detectInjection, normalizeUserText } from './assistant-guard';
-import { AssistantChatsService, type ChatMessageView } from './assistant-chats.service';
+import { AssistantChatsService, type BegunTurn, type ChatMessageView } from './assistant-chats.service';
 import { InAppDraftsService, type DraftCard } from './in-app-drafts.service';
 import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allowance.service';
 
@@ -39,6 +39,8 @@ export function outcomeOf(status: TurnStatus): AssistantOutcome {
       return AssistantOutcome.COMPLETE;
     case 'blocked':
       return AssistantOutcome.BLOCKED;
+    case 'stopped':
+      return AssistantOutcome.STOPPED;
     default:
       return AssistantOutcome.FAILED;
   }
@@ -47,8 +49,12 @@ export function outcomeOf(status: TurnStatus): AssistantOutcome {
 function statusOf(outcome: ChatMessageView['outcome'] | undefined): TurnStatus {
   if (outcome === 'complete') return 'ok';
   if (outcome === 'blocked') return 'blocked';
+  if (outcome === 'stopped') return 'stopped';
   return 'failure';
 }
+
+/** A question saved and ready to answer (or already answered, for a retry of a finished one). */
+export type BegunChatTurn = { turn: Exclude<BegunTurn, { state: 'in_progress' }>; chat: { id: string; title: string }; text: string };
 
 /**
  * Runs one question of a saved chat (Assistant v2): saves the question under its key, screens it, asks the model with
@@ -68,6 +74,14 @@ export class AssistantTurnService {
   ) {}
 
   async ask(user: RequestUser, input: ChatTurnInput): Promise<ChatTurnReply> {
+    return this.complete(user, await this.begin(user, input));
+  }
+
+  /**
+   * Checks and saves the question (400 for a bad one, 409 while the same key is still being answered). Separate from
+   * `complete` so a streamed reply can fail with a normal HTTP error before its stream starts.
+   */
+  async begin(user: RequestUser, input: ChatTurnInput): Promise<BegunChatTurn> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
     if (!UUID.test(input.clientKey)) throw new BadRequestException({ code: 'CLIENT_KEY_REQUIRED', message: 'Send a clientKey (a UUID) with each question.' });
     const text = normalizeUserText(input.message);
@@ -78,6 +92,12 @@ export class AssistantTurnService {
     if (turn.state === 'in_progress') {
       throw new ConflictException({ code: 'TURN_IN_PROGRESS', message: 'That question is still being answered.', chatId: chat.id });
     }
+    return { turn, chat, text };
+  }
+
+  /** Answers a begun question (streaming its progress when `stream` is given) and saves the reply with how it ended. */
+  async complete(user: RequestUser, begun: BegunChatTurn, stream?: InAppStream): Promise<ChatTurnReply> {
+    const { turn, chat, text } = begun;
     if (turn.state === 'done') {
       return {
         status: statusOf(turn.reply?.outcome),
@@ -90,7 +110,7 @@ export class AssistantTurnService {
       };
     }
 
-    const result = await this.answer(user, chat.id, turn.turnId, text, new Date(turn.userMessage.createdAt));
+    const result = await this.answer(user, chat.id, turn.turnId, text, new Date(turn.userMessage.createdAt), [], text, stream);
     const message = await this.chats.finishTurn(user, { chatId: chat.id, turnId: turn.turnId, text: result.reply, outcome: outcomeOf(result.status) });
     return {
       status: result.status,
@@ -140,6 +160,7 @@ export class AssistantTurnService {
     askedAt: Date,
     attachments: AiAttachment[] = [],
     screened: string = text,
+    stream?: InAppStream,
   ): Promise<InAppReply> {
     const companyId = user.companyId!;
     if (this.guard.inCooldown(user.id)) return { status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
@@ -150,7 +171,7 @@ export class AssistantTurnService {
     }
     try {
       const history = await this.chats.history(chatId, askedAt);
-      const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments, { turnId });
+      const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments, { turnId, ...(stream ? { stream } : {}) });
       if (result.status === 'blocked') this.guard.strike(user.id, companyId, 'model-declined');
       return result;
     } catch (err) {

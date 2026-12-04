@@ -16,6 +16,8 @@ import { effortFrom, runClaudeConversation } from './claude-messages';
 @Injectable()
 export class BedrockProvider implements AiProvider {
   readonly name = 'bedrock';
+  /** The Mantle endpoint serves the Messages API, streaming included; to be confirmed on AWS at staging. */
+  readonly supportsStreaming = true;
   readonly supportsAttachments = true;
 
   private readonly logger = new Logger(BedrockProvider.name);

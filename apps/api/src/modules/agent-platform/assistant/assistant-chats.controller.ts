@@ -1,10 +1,14 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Logger, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
+import { SkipEnvelope } from '@/common/decorators/skip-envelope.decorator';
+import { FeatureFlagsService } from '@/common/workflow-engine/ops/feature-flags.service';
 import { AssistantChatsService, CHAT_TITLE_LENGTH, type ChatPage, type ChatSummary } from './assistant-chats.service';
 import { AssistantTurnService, type ChatTurnReply } from './assistant-turn.service';
 
@@ -57,9 +61,13 @@ export class RenameChatDto {
 @Controller('assistant/chats')
 @AuthenticatedOnly("Any signed-in user, for their own chats only; every tool re-checks the user's own permissions and company scope")
 export class AssistantChatsController {
+  private readonly logger = new Logger(AssistantChatsController.name);
+
   constructor(
     private readonly chats: AssistantChatsService,
     private readonly turns: AssistantTurnService,
+    private readonly flags: FeatureFlagsService,
+    private readonly config: ConfigService,
   ) {}
 
   @Get()
@@ -83,6 +91,67 @@ export class AssistantChatsController {
   ask(@CurrentUser() user: RequestUser, @Body() dto: ChatMessageDto): Promise<ChatTurnReply> {
     requireCompany(user);
     return this.turns.ask(user, dto);
+  }
+
+  @Post('stream')
+  @HttpCode(200)
+  @SkipEnvelope()
+  @Throttle({ global: { ttl: 60_000, limit: 20 } })
+  @ApiOperation({
+    summary:
+      'Ask the assistant in a chat and receive the reply as server-sent events: chat, then status / delta / reset as it ' +
+      'works, then done (the saved reply, which replaces any text shown) or error. Closing the connection stops the turn; ' +
+      'what was shown is saved as a stopped reply. Errors before the stream starts (400, 404, 409) are plain JSON',
+  })
+  async stream(@CurrentUser() user: RequestUser, @Body() dto: ChatMessageDto, @Res() res: Response): Promise<void> {
+    requireCompany(user);
+    // Everything that can be refused is refused here, before the stream starts, as a normal JSON error.
+    const begun = await this.turns.begin(user, dto);
+    const progressive =
+      this.config.get<string>('AI_STREAM_MODE') !== 'buffered' && (await this.flags.isEnabled(user.companyId!, 'assistant-streaming'));
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    // no-transform: proxies must not compress or buffer the stream.
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+
+    const send = (event: string, data: unknown) => {
+      if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    // A comment line now and then keeps proxies from closing a quiet stream (a long tool call).
+    const ping = setInterval(() => {
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 15_000);
+    const stop = new AbortController();
+    let finished = false;
+    // The client went away (Stop, closed tab, lost network) while the turn ran: stop it.
+    res.on('close', () => {
+      if (!finished) stop.abort();
+    });
+
+    try {
+      send('chat', { chatId: begun.chat.id, title: begun.chat.title, turnId: begun.turn.turnId, userMessageId: begun.turn.userMessage.id });
+      const reply = await this.turns.complete(user, begun, {
+        onText: (text) => send('delta', { text }),
+        onStatus: (label) => send('status', { label }),
+        onReset: () => send('reset', {}),
+        signal: stop.signal,
+        progressive,
+      });
+      finished = true;
+      send('done', reply);
+    } catch (err) {
+      finished = true;
+      // Never the error's text: it can carry provider or database details.
+      this.logger.error(`Streamed assistant turn failed: ${err instanceof Error ? err.name : 'unknown'}`);
+      send('error', { message: 'The assistant could not answer. Try again.' });
+    } finally {
+      clearInterval(ping);
+      if (!res.writableEnded) res.end();
+    }
   }
 
   @Patch(':id')

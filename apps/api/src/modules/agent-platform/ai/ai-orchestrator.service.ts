@@ -14,7 +14,7 @@ import { LinkService } from '../link/link.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
 import type { AgentTaskWithSteps } from '../tasks/agent-task.service';
 import type { RequestUser } from '@/common/types/request-user';
-import { TurnBudgetExceeded, type AiAttachment, type AiCallUsage, type AiHistoryTurn, type AiProvider, type AiToolCall, type AiToolResult } from './provider/ai-provider.interface';
+import { TurnBudgetExceeded, isAbort, turnAborted, type AiAttachment, type AiCallUsage, type AiHistoryTurn, type AiProvider, type AiToolCall, type AiToolResult } from './provider/ai-provider.interface';
 import type { VisionAi } from './provider/ai-provider.factory';
 import { AI_PROVIDER, AI_VISION } from './provider/ai-provider.token';
 import { ToolRegistry, type AgentTool, type AgentToolContext } from './tools/tool-registry';
@@ -23,7 +23,7 @@ import { UsageLimitService, type TurnStats } from './usage/usage-limit.service';
 import { ALLOWANCE_TZ, UserAllowanceService, type TurnHold } from './usage/user-allowance.service';
 import { PlatformHealthService } from './platform-health.service';
 import { businessToday } from './tools/business-date';
-import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, capReply, leaksPrompt } from '../assistant/assistant-guard';
+import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
 
 export const REPLIES = {
   notConfigured:
@@ -176,9 +176,48 @@ const OPERATOR_NOTE =
 export const IN_APP_HISTORY_LIMIT = 12;
 
 export type InAppReply = {
-  status: 'ok' | 'blocked' | 'not_configured' | 'quota_reached' | 'failure';
+  /** `stopped` only on a streamed turn the user stopped; the reply is what they had seen. */
+  status: 'ok' | 'blocked' | 'not_configured' | 'quota_reached' | 'failure' | 'stopped';
   reply: string;
 };
+
+/** Where a streamed turn's progress goes (Assistant v2). Never the prompt, tool input or tool results. */
+export type InAppStream = {
+  /** Text of the reply as it is written, after StreamGuard's checks. */
+  onText: (delta: string) => void;
+  /** What the assistant is doing now ("Checking stock levels…"). */
+  onStatus: (label: string) => void;
+  /** Text sent so far is void. */
+  onReset: () => void;
+  signal: AbortSignal;
+  /** False: show nothing until the end (AI_STREAM_MODE=buffered, the feature flag off, or a provider that cannot stream). */
+  progressive: boolean;
+};
+
+/** What the panel shows while a tool runs: plain words, never the tool's input. */
+const TOOL_STATUS: Record<string, string> = {
+  check_stock: 'Checking stock levels…',
+  low_stock: 'Looking for low stock…',
+  reorder_advice: 'Working out what to reorder…',
+  search_products: 'Searching products…',
+  product_details: 'Looking up the product…',
+  barcode_lookup: 'Looking up the barcode…',
+  warehouses: 'Checking your storage areas…',
+  sales_overview: 'Adding up sales…',
+  top_selling: 'Finding your best sellers…',
+  list_invoices: 'Checking invoices…',
+  list_sales_orders: 'Checking sales orders…',
+  list_purchase_orders: 'Checking purchase orders…',
+  list_customers: 'Looking up customers…',
+  list_suppliers: 'Looking up suppliers…',
+  get_business_profile: 'Checking your business details…',
+};
+
+export function toolStatus(toolNames: string[]): string {
+  const known = toolNames.map((name) => TOOL_STATUS[name]).find(Boolean);
+  if (known) return known;
+  return toolNames.some((name) => /^(create|update|remove|record|receive|write_off)_/.test(name)) ? 'Preparing a draft for you…' : 'Looking that up…';
+}
 
 class ToolTimeoutError extends Error {
   constructor(name: string, ms: number) {
@@ -380,7 +419,7 @@ export class AiOrchestratorService {
     userMessage: string,
     conversationId?: string,
     attachments: AiAttachment[] = [],
-    options: { turnId?: string } = {},
+    options: { turnId?: string; stream?: InAppStream } = {},
   ): Promise<InAppReply> {
     // Photos and PDFs go to the provider that reads them (AI_VISION_PROVIDER: Bedrock in production), not the chat one.
     const reading = attachments.length > 0;
@@ -415,7 +454,7 @@ export class AiOrchestratorService {
         : { status: 'quota_reached', reply: allowanceReachedReply(new Date(reserved.view.resetsAt)) };
     }
     try {
-      return await this.respondInAppHeld(user, companyId, resolved, history, userMessage, model, reading, provider, attachments, reserved.hold, turnId, conversationId);
+      return await this.respondInAppHeld(user, companyId, resolved, history, userMessage, model, reading, provider, attachments, reserved.hold, turnId, conversationId, options.stream);
     } finally {
       await this.allowance.settle(reserved.hold.reservationId);
     }
@@ -434,8 +473,14 @@ export class AiOrchestratorService {
     hold: TurnHold,
     turnId: string,
     conversationId?: string,
+    stream?: InAppStream,
   ): Promise<InAppReply> {
     const meter = this.startMeter({ companyId, userId: user.id, conversationId: conversationId ?? null, turnId, model }, hold);
+    const guard = stream ? new StreamGuard(IN_APP_PROMPT_CANARY, IN_APP_PROMPT_MARKERS, stream.onText, stream.progressive && provider.supportsStreaming === true) : null;
+    const voidText = () => {
+      guard?.reset();
+      stream?.onReset();
+    };
 
     // With the user's in-app conversation, write tools draft for approval on a card (AI-1); without one, reads only.
     const tools = this.registry.listFor(user, resolved.featureFlags).filter((tool) => conversationId || !tool.confirmationRequired);
@@ -444,6 +489,7 @@ export class AiOrchestratorService {
     let toolDurationMs = 0;
     const turnStartedAt = Date.now();
     const executeTool = async (call: AiToolCall): Promise<AiToolResult> => {
+      if (stream?.signal.aborted) throw turnAborted();
       const startedAt = Date.now();
       try {
         return await this.dispatchTool(ctx, call, offered);
@@ -467,6 +513,17 @@ Today's date: ${businessToday()}.`,
         operatorNote: OPERATOR_NOTE,
         ...(reading ? { attachments } : {}),
         onUsage: meter.onUsage,
+        ...(stream
+          ? {
+              signal: stream.signal,
+              ...(provider.supportsStreaming ? { onText: (delta: string) => guard!.push(delta) } : {}),
+              onRoundEnd: ({ toolNames }: { toolNames: string[] }) => {
+                voidText();
+                stream.onStatus(toolStatus(toolNames));
+              },
+              onReset: voidText,
+            }
+          : {}),
       });
       if (!reading) this.health.recordSuccess('ai_provider');
       await meter.finish({
@@ -487,6 +544,11 @@ Today's date: ${businessToday()}.`,
       if (err instanceof TurnBudgetExceeded) {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt });
         return { status: 'quota_reached', reply: allowanceReachedReply(new Date((await this.allowance.view(user.id)).resetsAt)) };
+      }
+      if (stream?.signal.aborted && isAbort(err)) {
+        // The user stopped it: not a provider failure. What they saw is kept, marked stopped.
+        await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt, timedOut: false });
+        return { status: 'stopped', reply: guard?.shownText().trim() ?? '' };
       }
       if (!reading) this.health.recordFailure('ai_provider');
       this.logger.error(`In-app AI turn${reading ? ' (attachment)' : ''} failed for company ${companyId}: ${err instanceof Error ? err.message : String(err)}`);

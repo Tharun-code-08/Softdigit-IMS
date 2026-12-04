@@ -20,7 +20,7 @@ export const fromWhatsApp = (text: string) => text.replace(/(^|[\s(])\*([^*\n]+)
 export const plainText = (text: string) => text.replace(/\*\*([^*]+)\*\*/g, '$1');
 
 /** The reply's light formatting: paragraphs, "- " and "1. " lists and **bold**. Text nodes only, never HTML. */
-export function FormattedReply({ text }: { text: string }) {
+export function FormattedReply({ text, writing = false }: { text: string; writing?: boolean }) {
   const blocks: ReactNode[] = [];
   // A cast, not an annotation: flush() resets it from a closure, which narrowing cannot see.
   let list = null as { ordered: boolean; items: string[] } | null;
@@ -49,7 +49,7 @@ export function FormattedReply({ text }: { text: string }) {
     if (line.trim()) blocks.push(<p key={`p-${blocks.length}`}>{inline(line)}</p>);
   }
   flush();
-  return <div className="space-y-2 break-words">{blocks}</div>;
+  return <div className={cn('space-y-2 break-words', writing && 'assistant-caret')}>{blocks}</div>;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -143,6 +143,24 @@ export function MessageRow({ turn, last }: { turn: MessageLike; last: boolean })
             <CopyButton text={turn.text} />
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The reply as it is being written: the text so far with a caret, and no actions until it is saved. Screen readers
+ * hear the saved reply once, not every word: this row is hidden from the live region and the status says it is writing.
+ */
+export function WritingRow({ text }: { text: string }) {
+  return (
+    <div className="flex gap-3" data-role="assistant" data-writing="true">
+      <AssistantAvatar size={28} className="mt-0.5" />
+      <div className="min-w-0 flex-1 leading-relaxed text-foreground">
+        <span className="sr-only" role="status">Writing a reply…</span>
+        <div aria-hidden="true">
+          <FormattedReply text={text} writing />
+        </div>
       </div>
     </div>
   );

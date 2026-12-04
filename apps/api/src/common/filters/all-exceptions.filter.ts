@@ -138,6 +138,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       RequestContextStore.getRequestId() ??
       String(request.headers['x-request-id'] ?? '');
 
+    // A streamed response (server-sent events) has already sent its status and headers: the handler reports errors as
+    // an event, so all that is left is to close the stream.
+    if (response.headersSent) {
+      this.logger.warn(`Error after the response started (request ${requestId}): ${exception instanceof Error ? exception.name : 'unknown'}`);
+      if (!response.writableEnded) response.end();
+      return;
+    }
+
     // body-parser errors (too large, bad JSON) are plain errors with a status.
     const parserError = exception as { type?: string; status?: number } | null;
     if (parserError?.type === 'entity.too.large') {

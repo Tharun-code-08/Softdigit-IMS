@@ -64,7 +64,30 @@ export type AiConversationRequest = {
    * turn: the provider must let that error through.
    */
   onUsage?: (usage: AiCallUsage) => void;
+  /**
+   * Streaming (Assistant v2). Given `onText`, a provider with `supportsStreaming` streams each call and sends text as it
+   * arrives; without it, or on a provider that cannot stream, nothing changes (WhatsApp, summaries).
+   */
+  onText?: (delta: string) => void;
+  /** A call ended in tool calls: the text it streamed is not the reply. Tool names only, never their input. */
+  onRoundEnd?: (round: { toolNames: string[] }) => void;
+  /** Text already streamed is void (a backup provider is starting the turn again). */
+  onReset?: () => void;
+  /** Stops the turn: in-flight provider calls are aborted, and no new tool or call starts. */
+  signal?: AbortSignal;
 };
+
+/** The error a stopped turn ends with. */
+export function turnAborted(): Error {
+  const error = new Error('The turn was stopped');
+  error.name = 'AbortError';
+  return error;
+}
+
+/** Whether an error is a stop (ours, fetch's, or the Anthropic SDK's) rather than a failure. */
+export function isAbort(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'AbortError' || error.name === 'APIUserAbortError');
+}
 
 /** What one provider call used. `inputTokens` is the uncached remainder only; cache tokens are counted apart. */
 export type AiCallUsage = {
@@ -106,6 +129,8 @@ export interface AiProvider {
   readonly name: string;
   /** Can read photos and PDFs (`request.attachments`). */
   readonly supportsAttachments?: boolean;
+  /** Streams text through `request.onText`. */
+  readonly supportsStreaming?: boolean;
   isConfigured(): boolean;
   runConversation(request: AiConversationRequest): Promise<AiConversationResult>;
 }

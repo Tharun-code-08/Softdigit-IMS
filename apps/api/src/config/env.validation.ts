@@ -207,6 +207,11 @@ export const envValidationSchema = Joi.object({
   /** enforce: refuse at 100%. shadow: count and log, refuse nothing (to check real costs before enforcing). */
   AI_USER_ALLOWANCE_MODE: Joi.string().trim().lowercase().valid('enforce', 'shadow').default('enforce'),
   /** Held for each question while it is answered, in micro-USD (150000 = USD 0.15, a heavy turn); also how far a turn may run past the allowance. */
+  /**
+   * progressive: assistant replies appear as they are written (where the assistant-streaming flag is on). buffered:
+   * the reply appears whole once every check has passed; the panel still shows what the assistant is doing.
+   */
+  AI_STREAM_MODE: Joi.string().trim().lowercase().valid('progressive', 'buffered').default('progressive'),
   AI_TURN_RESERVE_MICROS: Joi.number().integer().min(1_000).max(10_000_000).default(150_000),
   /**
    * Prices for models the built-in table lacks, or corrections to it: JSON of model id to rates in micro-USD per

@@ -190,3 +190,34 @@
 .dark .recharts-legend-item-text {
   color: hsl(var(--foreground)) !important;
 }
+
+/*
+  The assistant writing a reply: a thin caret after the last word, wherever the
+  text ends (a paragraph or the last item of a list). Still, without motion.
+*/
+@layer components {
+  .assistant-caret > :last-child:is(p)::after,
+  .assistant-caret > :last-child:is(ul, ol) > li:last-child::after {
+    content: '';
+    display: inline-block;
+    width: 2px;
+    height: 1.05em;
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    border-radius: 1px;
+    background: currentColor;
+    opacity: 0.6;
+    animation: assistant-caret 1s steps(2, jump-none) infinite;
+  }
+  @keyframes assistant-caret {
+    50% {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .assistant-caret > :last-child:is(p)::after,
+    .assistant-caret > :last-child:is(ul, ol) > li:last-child::after {
+      animation: none;
+    }
+  }
+}

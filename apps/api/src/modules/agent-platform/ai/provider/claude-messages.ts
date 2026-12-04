@@ -1,6 +1,6 @@
 import type { Logger } from '@nestjs/common';
 import type Anthropic from '@anthropic-ai/sdk';
-import type { AiAttachment, AiCallUsage, AiConversationRequest, AiConversationResult, AiToolResult } from './ai-provider.interface';
+import { turnAborted, type AiAttachment, type AiCallUsage, type AiConversationRequest, type AiConversationResult, type AiToolResult } from './ai-provider.interface';
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -17,7 +17,7 @@ export function baseModelId(model: string): string {
 }
 
 /** The Messages endpoint of an Anthropic client: the first-party API, or Claude in Amazon Bedrock. */
-export type ClaudeMessages = Pick<Anthropic['beta']['messages'], 'create'>;
+export type ClaudeMessages = Pick<Anthropic['beta']['messages'], 'create' | 'stream'>;
 
 export type ClaudeLoopOptions = {
   /** The provider's name, for usage rows ("anthropic", "bedrock"). */
@@ -74,20 +74,45 @@ export async function runClaudeConversation(messagesApi: ClaudeMessages, request
 
   const fallback = options.serverFallback && FALLBACK_MODELS.test(model);
 
+  const report = (call: ReturnType<typeof callUsage>, estimated: boolean) => {
+    usage.inputTokens += call.inputTokens + call.cacheReadTokens + call.cacheWrite5mTokens + call.cacheWrite1hTokens;
+    usage.outputTokens += call.outputTokens;
+    request.onUsage?.({ model: request.model, provider: options.provider, attempt: 1, round: rounds, ...call, estimated });
+  };
+
   for (;;) {
-    const response = await messagesApi.create({
+    if (request.signal?.aborted) throw turnAborted();
+    const params = {
       model: request.model,
       max_tokens: request.maxTokens,
-      system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+      system: [{ type: 'text' as const, text: system, cache_control: { type: 'ephemeral' as const } }],
       messages,
       ...(tools.length ? { tools } : {}),
       ...(options.effort ? { output_config: { effort: options.effort } } : {}),
       ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: 'default' as const } : {}),
-    });
-    const call = callUsage(response.usage);
-    usage.inputTokens += call.inputTokens + call.cacheReadTokens + call.cacheWrite5mTokens + call.cacheWrite1hTokens;
-    usage.outputTokens += call.outputTokens;
-    request.onUsage?.({ model: request.model, provider: options.provider, attempt: 1, round: rounds, ...call, estimated: false });
+    };
+    const requestOptions = request.signal ? { signal: request.signal } : undefined;
+    let response: Anthropic.Beta.BetaMessage;
+    if (request.onText) {
+      const stream = messagesApi.stream(params, requestOptions);
+      let streamed = '';
+      stream.on('text', (delta) => {
+        streamed += delta;
+        request.onText!(delta);
+      });
+      try {
+        response = await stream.finalMessage();
+      } catch (error) {
+        // Stopped or broken mid-reply: bill what the stream reported. Input and cache counts come with the first event;
+        // output is counted only at the end, so it is estimated from the text received (4 characters a token).
+        const partial = stream.currentMessage?.usage;
+        if (partial) report({ ...callUsage(partial), outputTokens: Math.max(partial.output_tokens, Math.ceil(streamed.length / 4)) }, true);
+        throw error;
+      }
+    } else {
+      response = await messagesApi.create(params, requestOptions);
+    }
+    report(callUsage(response.usage), false);
 
     const stopReason = response.stop_reason;
     const text = response.content
@@ -114,8 +139,11 @@ export async function runClaudeConversation(messagesApi: ClaudeMessages, request
 
     // The whole assistant content goes back, thinking blocks included, unchanged.
     messages.push({ role: 'assistant', content: response.content });
+    request.onRoundEnd?.({ toolNames: toolUses.map((use) => use.name) });
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
     for (const call of toolUses) {
+      // Stop means no new tool starts (a running database query cannot be cancelled).
+      if (request.signal?.aborted) throw turnAborted();
       toolCallCount += 1;
       const result = await runTool(request, call);
       if (result.isError) toolErrorCount += 1;

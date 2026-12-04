@@ -126,6 +126,79 @@ export function capReply(reply: string): string {
   return `${cut.slice(0, at > MAX_REPLY_CHARS * 0.8 ? at : MAX_REPLY_CHARS).trimEnd()}…`;
 }
 
+/**
+ * What may be shown of a reply while it is still being written (Assistant v2 streaming). The checks that need the
+ * whole reply (refusal, the final leak check, the length cut, an empty reply) run at the end, and their result
+ * replaces what was shown.
+ *
+ * - Progressive: text is passed on as it arrives, except a tail that could still be the start of the canary or of a
+ *   prompt section marker: that is held back until it is clearly not one, so neither is ever shown, even in part.
+ * - As soon as the canary or a single section marker appears (the final check needs two markers to call it a leak),
+ *   nothing more is shown: the rest waits for the final check.
+ * - Nothing past MAX_REPLY_CHARS is shown.
+ * - Buffered (or a provider that cannot stream): nothing is shown until the end.
+ *
+ * Known limit: when the model refuses part way, what it streamed before refusing has been shown until the final reply
+ * replaces it. That is model output, never prompt text; AI_STREAM_MODE=buffered avoids it.
+ */
+export class StreamGuard {
+  private text = '';
+  private shown = 0;
+  private holding: boolean;
+  private readonly secrets: readonly string[];
+
+  constructor(
+    private readonly canary: string,
+    private readonly markers: readonly string[],
+    private readonly emit: (delta: string) => void,
+    private readonly progressive: boolean,
+  ) {
+    this.holding = !progressive;
+    this.secrets = [canary, ...markers];
+  }
+
+  /** Length of the longest end of the text that is the beginning of the canary or a marker. */
+  private suspectTail(): number {
+    let longest = 0;
+    for (const secret of this.secrets) {
+      for (let k = Math.min(secret.length - 1, this.text.length); k > longest; k -= 1) {
+        if (this.text.endsWith(secret.slice(0, k))) {
+          longest = k;
+          break;
+        }
+      }
+    }
+    return longest;
+  }
+
+  /** Text from the model. */
+  push(delta: string): void {
+    this.text += delta;
+    if (this.holding) return;
+    if (this.text.includes(this.canary) || this.markers.some((marker) => this.text.includes(marker))) {
+      this.holding = true;
+      return;
+    }
+    const safeEnd = Math.min(this.text.length - this.suspectTail(), MAX_REPLY_CHARS);
+    if (safeEnd > this.shown) {
+      this.emit(this.text.slice(this.shown, safeEnd));
+      this.shown = safeEnd;
+    }
+  }
+
+  /** The text so far is not the reply (a tool round, or a backup provider starting over). */
+  reset(): void {
+    this.text = '';
+    this.shown = 0;
+    this.holding = !this.progressive;
+  }
+
+  /** What the user has seen: kept as the reply of a stopped turn. */
+  shownText(): string {
+    return this.text.slice(0, this.shown);
+  }
+}
+
 export type SignedTurn = AiHistoryTurn & { sig?: string };
 
 const STRIKE_LIMIT = 5;

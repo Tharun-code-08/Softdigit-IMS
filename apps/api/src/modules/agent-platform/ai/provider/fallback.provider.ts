@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { TurnBudgetExceeded, type AiConversationRequest, type AiConversationResult, type AiProvider } from './ai-provider.interface';
+import { TurnBudgetExceeded, isAbort, type AiConversationRequest, type AiConversationResult, type AiProvider } from './ai-provider.interface';
 
 /**
  * Runs a turn on the main provider and, when that fails before any tool has run, once more
@@ -21,6 +21,11 @@ export class FallbackAiProvider implements AiProvider {
     this.name = `${primary.name}+${backup.name}`;
   }
 
+  /** Streams when the provider that will answer can; the orchestrator buffers otherwise. */
+  get supportsStreaming(): boolean {
+    return Boolean(this.primary.supportsStreaming && this.backup.supportsStreaming);
+  }
+
   isConfigured(): boolean {
     return this.primary.isConfigured() || this.backup.isConfigured();
   }
@@ -29,6 +34,8 @@ export class FallbackAiProvider implements AiProvider {
     if (!this.primary.isConfigured()) return this.runBackup(request);
 
     let toolRan = false;
+    let streamed = false;
+    const onText = request.onText;
     try {
       return await this.primary.runConversation({
         ...request,
@@ -36,10 +43,20 @@ export class FallbackAiProvider implements AiProvider {
           toolRan = true;
           return request.executeTool(call);
         },
+        ...(onText
+          ? {
+              onText: (delta: string) => {
+                streamed = true;
+                onText(delta);
+              },
+            }
+          : {}),
       });
     } catch (error) {
-      // A turn stopped for spending the allowance is not handed to the backup.
-      if (toolRan || error instanceof TurnBudgetExceeded || !this.backup.isConfigured()) throw error;
+      // A turn stopped for spending the allowance, or by the user, is not handed to the backup.
+      if (toolRan || error instanceof TurnBudgetExceeded || isAbort(error) || !this.backup.isConfigured()) throw error;
+      // What the main provider streamed is void: the backup answers from the start.
+      if (streamed) request.onReset?.();
       this.logger.warn(
         `AI provider "${this.primary.name}" failed (${error instanceof Error ? error.message : String(error)}); ` +
           `answering this turn with "${this.backup.name}" (${this.backupModel})`,

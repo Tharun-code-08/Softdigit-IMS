@@ -47,6 +47,7 @@ import { TaskExecutorService } from './tasks/task-executor.service';
 import { TaskFlowService } from './tasks/task-flow.service';
 import { UsageLimitService } from './ai/usage/usage-limit.service';
 import { UserAllowanceService } from './ai/usage/user-allowance.service';
+import { WorkflowEngineModule } from '@/common/workflow-engine/workflow-engine.module';
 import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.controller';
 import { AiSettingsController } from './settings/ai-settings.controller';
 import { AssistantController } from './assistant/assistant.controller';
@@ -89,6 +90,7 @@ import { SummarizationService } from './ai/summarization.service';
  */
 @Module({
   imports: [
+    WorkflowEngineModule,
     BullModule.registerQueue({ name: 'whatsapp' }),
     BullModule.registerQueue({ name: 'agent-notifications' }),
     CacheModule,

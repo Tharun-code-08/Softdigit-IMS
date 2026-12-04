@@ -28,6 +28,8 @@ export const WORKFLOW_FEATURES = [
   'graph-execution',
   // Lets the tenant's workflows run connector actions (webhook, ...) (#190). Platform-only.
   'connectors',
+  // Assistant replies appear as they are written (Assistant v2). Off: the reply appears whole when ready. Platform-only.
+  'assistant-streaming',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -44,6 +46,8 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   'channel-routing': false,
   'graph-execution': false,
   connectors: false,
+  // Staged rollout: on for one company first (Feature flags page), or for all with WORKFLOW_FLAG_ASSISTANT_STREAMING=true.
+  'assistant-streaming': false,
 };
 
 /**

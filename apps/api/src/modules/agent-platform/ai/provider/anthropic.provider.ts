@@ -18,6 +18,7 @@ import { effortFrom, runClaudeConversation } from './claude-messages';
 @Injectable()
 export class AnthropicProvider implements AiProvider {
   readonly name = 'anthropic';
+  readonly supportsStreaming = true;
   readonly supportsAttachments = true;
 
   private readonly logger = new Logger(AnthropicProvider.name);

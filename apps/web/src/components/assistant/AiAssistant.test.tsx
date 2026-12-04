@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => ({
   fileProgress: vi.fn(),
 }));
 vi.mock('@/api/assistant', () => ({ assistantApi: mocks, ASSISTANT_HISTORY_LIMIT: 12 }));
+// Without a stream, a question goes to the plain endpoint, as the real client does when it cannot stream.
+const streamTurn = vi.hoisted(() => vi.fn());
+vi.mock('@/api/assistant-stream', () => ({ streamChatTurn: streamTurn }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 /** A small stand-in for the server: saved chats, as GET /assistant/chats and /assistant/chats/:id return them. */
@@ -86,6 +89,7 @@ function resetAll() {
   useAssistantStore.setState({ open: false, mode: 'panel', activeId: null });
   useAuthStore.setState({ user: { id: 'u1', name: 'Asha Rao', companyId: 'c1' } } as never);
   mocks.status.mockResolvedValue({ available: true });
+  streamTurn.mockImplementation((input: unknown, _handlers: unknown, signal: AbortSignal) => mocks.askInChat(input, signal));
   mocks.chats.mockImplementation(async () => ({
     chats: [...server.values()].reverse().map((c) => ({ id: c.chat.id, title: c.chat.title, updatedAt: new Date().toISOString() })),
     nextCursor: null,
@@ -341,6 +345,128 @@ describe('AiAssistant', () => {
     await act(async () => answer());
     expect(panel().queryByText('The first answer.')).not.toBeInTheDocument();
     expect(useAssistantStore.getState().activeId).toBe(other);
+  });
+
+  describe('streamed replies', () => {
+    type Handlers = { onChat: (c: object) => void; onDelta: (t: string) => void; onStatus: (l: string) => void; onReset: () => void };
+    /** A stream the test drives: `handlers` are the panel's, `finish` resolves with the saved reply. */
+    function controlledStream() {
+      const ctl = {
+        handlers: null as Handlers | null,
+        input: null as { chatId: string | null; clientKey: string; message: string } | null,
+        signal: null as AbortSignal | null,
+        finish: (_reply: string, _options?: Parameters<typeof answerWith>[1]) => {},
+        fail: (_err: Error) => {},
+      };
+      streamTurn.mockImplementationOnce(
+        (input: { chatId: string | null; clientKey: string; message: string }, handlers: Handlers, signal: AbortSignal) =>
+          new Promise((resolve, reject) => {
+            Object.assign(ctl, { handlers, input, signal });
+            ctl.finish = (reply, options) => void answerWith(reply, options)(input).then(resolve);
+            ctl.fail = reject;
+            signal.addEventListener('abort', () => reject(Object.assign(new Error('canceled'), { name: 'CanceledError' })));
+          }),
+      );
+      return ctl;
+    }
+    const writing = () => screen.getByTestId('ai-assistant-panel').querySelector('[data-writing="true"]');
+
+    it('shows what the assistant is doing, then the reply as it is written, then the saved reply', async () => {
+      const ctl = controlledStream();
+      renderAssistant();
+      openPanel();
+      type('What is low?');
+      fireEvent.click(panel().getByRole('button', { name: 'Send' }));
+      expect(await panel().findByText('Thinking…')).toBeInTheDocument();
+
+      act(() => ctl.handlers!.onDelta('Let me check.'));
+      expect(writing()).toHaveTextContent('Let me check.');
+      expect(writing()!.querySelector('.assistant-caret')).not.toBeNull();
+      // A lookup: the text so far goes, and the status says what is happening.
+      act(() => {
+        ctl.handlers!.onReset();
+        ctl.handlers!.onStatus('Looking for low stock…');
+      });
+      expect(writing()).toBeNull();
+      expect(panel().getByText('Looking for low stock…')).toBeInTheDocument();
+      act(() => {
+        ctl.handlers!.onDelta('Sugar and tea ');
+        ctl.handlers!.onDelta('are low.');
+      });
+      expect(writing()).toHaveTextContent('Sugar and tea are low.');
+      // No Copy while it is still being written.
+      expect(panel().queryByRole('button', { name: /copy/i })).not.toBeInTheDocument();
+
+      await act(async () => ctl.finish('Sugar and tea are low.'));
+      expect(writing()).toBeNull();
+      expect(panel().getByText('Sugar and tea are low.')).toBeInTheDocument();
+      expect(panel().getByRole('button', { name: /copy/i })).toBeInTheDocument();
+      expect(useAssistantStore.getState().activeId).toBeTruthy();
+    });
+
+    it('replaces the written text with the saved reply when the final check withholds it', async () => {
+      const ctl = controlledStream();
+      renderAssistant();
+      openPanel();
+      type('Hello');
+      fireEvent.click(panel().getByRole('button', { name: 'Send' }));
+      await panel().findByText('Thinking…');
+      act(() => ctl.handlers!.onDelta('Partial words'));
+      await act(async () => ctl.finish('I can only help with your business data.', { outcome: 'blocked', status: 'blocked' }));
+      expect(panel().queryByText('Partial words')).not.toBeInTheDocument();
+      expect(panel().getByText('Declined')).toBeInTheDocument();
+    });
+
+    it('keeps what was written as a stopped reply on Stop, without putting the question back', async () => {
+      const ctl = controlledStream();
+      renderAssistant();
+      openPanel();
+      type('Sales this week?');
+      fireEvent.click(panel().getByRole('button', { name: 'Send' }));
+      await panel().findByText('Thinking…');
+      act(() => {
+        ctl.handlers!.onChat({ chatId: 'chat-new', title: 'Sales this week?', turnId: ctl.input!.clientKey, userMessageId: 'msg-q' });
+        ctl.handlers!.onDelta('Checking your sales for this week');
+      });
+      // What the server will have saved once it notices the stop.
+      server.set('chat-new', {
+        chat: { id: 'chat-new', title: 'Sales this week?' },
+        messages: [
+          msg('user', 'Sales this week?', ctl.input!.clientKey, { id: 'msg-q' }),
+          msg('assistant', 'Checking your sales for this week', ctl.input!.clientKey, { outcome: 'stopped' }),
+        ],
+        draft: null,
+      });
+      fireEvent.click(panel().getByRole('button', { name: 'Stop' }));
+      // Shown at once, then replaced by the saved copy.
+      await waitFor(() => expect(panel().getByText('Stopped')).toBeInTheDocument());
+      await waitFor(() => expect(mocks.chat).toHaveBeenCalledWith('chat-new'));
+      expect(panel().getByText('Checking your sales for this week')).toBeInTheDocument();
+      expect(useAssistantStore.getState().activeId).toBe('chat-new');
+      expect(box()).toHaveValue('');
+      expect(userBubbles()).toEqual(['Sales this week?']);
+      expect(panel().queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows a failure after the question was saved in its chat, and Try again asks there with the same key', async () => {
+      const ctl = controlledStream();
+      mocks.askInChat.mockImplementationOnce(answerWith('Here it is.'));
+      renderAssistant();
+      openPanel();
+      type('Unpaid invoices?');
+      fireEvent.click(panel().getByRole('button', { name: 'Send' }));
+      await panel().findByText('Thinking…');
+      server.set('chat-saved', { chat: { id: 'chat-saved', title: 'Unpaid invoices?' }, messages: [], draft: null });
+      act(() => ctl.handlers!.onChat({ chatId: 'chat-saved', title: 'Unpaid invoices?', turnId: ctl.input!.clientKey, userMessageId: null }));
+      await act(async () => ctl.fail(new Error('The connection was lost before the answer finished. Try again to see it.')));
+      expect(useAssistantStore.getState().activeId).toBe('chat-saved');
+      expect(await panel().findByRole('alert')).toHaveTextContent('The connection was lost');
+
+      fireEvent.click(panel().getByRole('button', { name: 'Try again' }));
+      expect(await panel().findByText('Here it is.')).toBeInTheDocument();
+      // The same question, in the chat it was saved in: the server returns its answer instead of asking twice.
+      expect(streamTurn.mock.calls[1][0]).toEqual({ chatId: 'chat-saved', clientKey: ctl.input!.clientKey, message: 'Unpaid invoices?' });
+    });
   });
 });
 

@@ -11,6 +11,7 @@ import {
   type ChatPage,
   type ChatSummary,
 } from '@/api/assistant';
+import { streamChatTurn, type StreamedChat } from '@/api/assistant-stream';
 import { Button } from '@/components/ui/button';
 import { ArrowDown, ChevronLeft, History as HistoryIcon, Maximize2, Minimize2, PanelLeft, SquarePen, X } from '@/components/ui/icons';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -18,7 +19,7 @@ import { useAssistantStore } from '@/lib/assistant-store';
 import { cn } from '@/lib/cn';
 import { useAuthStore } from '@/store/authStore';
 import { AssistantMark } from './AssistantMark';
-import { ChatHistory, ChatSkeleton, Composer, ConfirmDialog, DraftCard, Greeting, MessageRow, ThinkingRow, type MessageLike } from './assistant-parts';
+import { ChatHistory, ChatSkeleton, Composer, ConfirmDialog, DraftCard, Greeting, MessageRow, ThinkingRow, WritingRow, type MessageLike } from './assistant-parts';
 
 export { FormattedReply, fromWhatsApp } from './assistant-parts';
 
@@ -48,7 +49,19 @@ export const chatsKey = (companyId: string | null | undefined) => ['assistant', 
 export const chatKey = (companyId: string | null | undefined, id: string | null) => ['assistant', 'chat', companyId ?? null, id] as const;
 
 /** The question on its way, shown until the saved one replaces it. `chatId` null: it starts a new chat. */
-type Inflight = { key: string; chatId: string | null; text: string; kind: 'text' | 'attachment'; label: string; controller?: AbortController };
+type Inflight = {
+  key: string;
+  chatId: string | null;
+  text: string;
+  kind: 'text' | 'attachment';
+  /** What the assistant is doing, while no reply text is showing. */
+  label: string;
+  controller?: AbortController;
+  /** The reply so far, as it streams. */
+  reply?: string;
+  /** Where the server saved the question (from the stream's first event). */
+  saved?: StreamedChat;
+};
 /** A question that got no answer: Try again sends it with the same key, so it is never asked twice. */
 type Failure = { message: string; question: string; key: string | null; chatId: string | null };
 
@@ -178,9 +191,10 @@ export function AiAssistant() {
   }, [activeId, open, mode, view]);
 
   const waiting = !!inflightHere;
+  const writtenSoFar = inflightHere?.reply?.length ?? 0;
   useEffect(() => {
     if (stickRef.current) scrollToBottom();
-  }, [shown.length, waiting, draftCard?.id, failedHere, activeId, open, mode, view, chat.isSuccess, scrollToBottom]);
+  }, [shown.length, waiting, writtenSoFar, draftCard?.id, failedHere, activeId, open, mode, view, chat.isSuccess, scrollToBottom]);
 
   useEffect(() => {
     if (open && view === 'chat' && !confirmDelete) inputRef.current?.focus();
@@ -253,22 +267,69 @@ export function AiAssistant() {
     setFailed(null);
     setLink(null);
     setInput('');
-    setInflight({ key, chatId, text, kind: 'text', label: 'Thinking…', controller });
+    setInflight({ key, chatId, text, kind: 'text', label: 'Thinking…', controller, reply: '' });
     stickRef.current = true;
+    // Only this question's updates: a later question replaces the inflight entry.
+    const update = (change: (current: Inflight) => Inflight) => setInflight((current) => (current?.key === key ? change(current) : current));
+    let saved: StreamedChat | undefined;
+    let shownText = '';
     try {
-      const result = await assistantApi.askInChat({ chatId, clientKey: key, message: text }, controller.signal);
+      const result = await streamChatTurn(
+        { chatId, clientKey: key, message: text },
+        {
+          onChat: (info) => {
+            saved = info;
+            update((current) => ({ ...current, saved: info }));
+          },
+          onDelta: (delta) => {
+            shownText += delta;
+            update((current) => ({ ...current, reply: (current.reply ?? '') + delta }));
+          },
+          onStatus: (label) => update((current) => ({ ...current, label })),
+          onReset: () => {
+            shownText = '';
+            update((current) => ({ ...current, reply: '' }));
+          },
+        },
+        controller.signal,
+      );
       putTurn(result.chat.id, result.chat, [result.userMessage, result.message], result.draft);
       settleInto(chatId, result.chat.id);
     } catch (err) {
       if (controller.signal.aborted) {
-        // Stopped waiting: the question goes back in the box. The server may still save an answer; the chat shows it.
-        setInput((current) => current || text);
+        if (saved) {
+          // Stopped while writing: the server keeps what was shown as a stopped reply. Show it now; the saved copy
+          // replaces it once the server has written it.
+          const stoppedIn = saved;
+          const now = new Date().toISOString();
+          const message = (role: 'user' | 'assistant', id: string, body: string): ChatMessage => ({
+            id,
+            role,
+            kind: 'text',
+            text: body,
+            outcome: role === 'user' ? 'complete' : 'stopped',
+            turnId: stoppedIn.turnId,
+            createdAt: now,
+          });
+          putTurn(stoppedIn.chatId, { id: stoppedIn.chatId, title: stoppedIn.title }, [
+            message('user', stoppedIn.userMessageId ?? `local-${key}`, text),
+            shownText.trim() ? message('assistant', `stopped-${key}`, shownText.trim()) : null,
+          ]);
+          settleInto(chatId, stoppedIn.chatId);
+          window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: chatKey(companyId, stoppedIn.chatId) }), 1500);
+        }
+        // Nothing written yet: the question goes back in the box.
+        if (!shownText.trim()) setInput((current) => current || text);
         if (chatId) void queryClient.invalidateQueries({ queryKey: chatKey(companyId, chatId) });
         void queryClient.invalidateQueries({ queryKey: chatsKey(companyId) });
       } else if (statusOf(err) === 409 && errorCode(err) === 'TURN_IN_PROGRESS') {
         setFailed({ message: 'That question is still being answered. Try again in a moment to see the answer.', question: text, key, chatId });
       } else {
-        setFailed({ message: getApiErrorMessage(err, 'The assistant could not answer. Check your connection and try again.'), question: text, key, chatId });
+        // A failure after the question was saved belongs to the chat it was saved in.
+        const failedIn = chatId ?? saved?.chatId ?? null;
+        if (saved && failedIn !== chatId) settleInto(chatId, failedIn!);
+        if (saved) void queryClient.invalidateQueries({ queryKey: chatKey(companyId, saved.chatId) });
+        setFailed({ message: getApiErrorMessage(err, 'The assistant could not answer. Check your connection and try again.'), question: text, key, chatId: failedIn });
       }
     } finally {
       setInflight(null);
@@ -445,7 +506,7 @@ export function AiAssistant() {
               {linkHere.startsWith('/imports/') ? 'Open this import' : 'Open Data import'}
             </Link>
           )}
-          {inflightHere && <ThinkingRow label={inflightHere.label} />}
+          {inflightHere?.reply ? <WritingRow text={inflightHere.reply} /> : inflightHere && <ThinkingRow label={inflightHere.label} />}
           {failedHere && (
             <div role="alert" className="ml-10 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
               {failedHere.message}{' '}
