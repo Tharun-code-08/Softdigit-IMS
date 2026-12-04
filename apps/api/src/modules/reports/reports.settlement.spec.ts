@@ -5,7 +5,7 @@ import { ReportsService } from './reports.service';
 describe('settlement and closing report authorization', () => {
   const prisma = { $queryRaw: jest.fn().mockResolvedValue([]), storeClosingSession: { findMany: jest.fn().mockResolvedValue([]) } };
   const service = new ReportsService(prisma as any, { assertFeature: jest.fn() } as any, {} as any);
-  const user = { companyId: 'tenant', role: RoleName.SHOP_USER, shopId: 'one', tenantShopIds: ['one', 'two'] } as any;
+  const user = { companyId: 'tenant', role: RoleName.SHOP_USER, shopId: 'one', tenantShopIds: ['one', 'two'], permissions: ['report:view', 'customer_payment:read'] } as any;
   beforeEach(() => jest.clearAllMocks());
 
   it.each(['customer', 'supplier'] as const)('denies unauthorized %s report stores before aggregation', async (party) => {

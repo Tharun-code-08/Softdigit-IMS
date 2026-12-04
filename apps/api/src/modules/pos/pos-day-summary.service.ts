@@ -8,6 +8,7 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GstRegistersService } from '../accounting/tax/gst-registers.service';
 import { shopTakings } from '../store-closing/day-takings';
+import { closingWithoutTotals, readsTillTotals } from '../store-closing/till-totals-access';
 import { PosShiftsService } from './pos-shifts.service';
 
 function day(value: string) {
@@ -51,7 +52,10 @@ export class PosDaySummaryService {
       _count: { _all: true },
       _sum: { amount: true },
     });
-    const takings = await shopTakings(this.prisma, companyId, shopId, date, next);
+    // The money taken by method and the store day's counts need customer_payment:read (ASVS V8.2.1); the shifts
+    // come back without their money from the shifts service.
+    const readsTotals = readsTillTotals(user, shopId);
+    const takings = readsTotals ? await shopTakings(this.prisma, companyId, shopId, date, next) : null;
     const gstr1 = await this.gst.gstr1(companyId, { from: iso, to: iso, shopId });
     const shifts = await this.shifts.list(user, { shopId, date: iso });
     const closing = await this.prisma.storeClosingSession.findUnique({
@@ -76,7 +80,7 @@ export class PosDaySummaryService {
       gst: { sections: gstr1.summary, b2cs: gstr1.b2cs, warnings: gstr1.warnings },
       takings,
       shifts,
-      closing,
+      closing: closing && !readsTotals ? closingWithoutTotals(closing) : closing,
     };
   }
 }

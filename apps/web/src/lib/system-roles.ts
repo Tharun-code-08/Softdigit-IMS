@@ -534,7 +534,7 @@ export const PERMISSION_TITLES: Record<string, string> = {
   'pricing:override': 'Change a price the price lists and pricing rules suggested on a quotation, order or invoice',
   'supplier_bill:read': 'See supplier bills: what the business owes each supplier (also payables, supplier statements and supplier outstanding)',
   'supplier_payment:read': 'See payments made to suppliers',
-  'customer_payment:read': 'See payments received from customers (also on invoices, customer statements and the finance overview); invoices themselves need shop:read',
+  'customer_payment:read': 'See payments received from customers (also on invoices, customer statements, the finance overview and till and store-closing totals); invoices themselves need shop:read',
 };
 
 export function accessLevelLabel(level: AccessLevel): string {

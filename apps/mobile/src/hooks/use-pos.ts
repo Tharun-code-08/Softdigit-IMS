@@ -23,11 +23,12 @@ export type Shift = {
   businessDate: string;
   openingCash: string;
   salesCount: number;
-  paymentTotals: Record<string, number>;
-  cashSales: string;
-  expectedCash: string;
-  actualCash: string | null;
-  variance: string;
+  /** The money: left out without customer_payment:read (a blind count). */
+  paymentTotals?: Record<string, number>;
+  cashSales?: string;
+  expectedCash?: string;
+  actualCash?: string | null;
+  variance?: string;
   varianceReason?: string | null;
   openedAt: string;
   closedAt: string | null;

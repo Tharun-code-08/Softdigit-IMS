@@ -9,6 +9,7 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { cashMethods, tally } from '../store-closing/day-takings';
+import { readsTillTotals, shiftWithoutTotals } from '../store-closing/till-totals-access';
 import type { ClosePosShiftDto, OpenPosShiftDto } from './dto/pos-shift.dto';
 import { PosProfilesService } from './pos-profiles.service';
 
@@ -56,11 +57,11 @@ export class PosShiftsService {
       orderBy: { openedAt: 'desc' },
       take: 100,
     });
-    return this.present(shifts);
+    return this.present(user, shifts);
   }
 
   async detail(user: RequestUser, id: string) {
-    const [shift] = await this.present([await this.get(user, id)]);
+    const [shift] = await this.present(user, [await this.get(user, id)]);
     return shift;
   }
 
@@ -87,7 +88,7 @@ export class PosShiftsService {
       throw error;
     }
     await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'POS_SHIFT', entityId: shift.id, newValues: { shopId, till: profile?.name ?? null, openingCash: openingCash.toString() } });
-    return (await this.present([shift]))[0];
+    return (await this.present(user, [shift]))[0];
   }
 
   async close(user: RequestUser, id: string, dto: ClosePosShiftDto) {
@@ -103,7 +104,12 @@ export class PosShiftsService {
       const variance = roundMoney(actualCash.sub(totals.expectedCash));
       const varianceReason = dto.varianceReason?.trim() || null;
       if (!variance.eq(0) && !varianceReason) {
-        throw new BadRequestException(`The counted cash is ${variance.gt(0) ? 'over' : 'short'} by ${variance.abs().toFixed(2)}; give a reason`);
+        // A blind count (no customer_payment:read) is not told by how much it is out.
+        throw new BadRequestException(
+          readsTillTotals(user, shift.shopId)
+            ? `The counted cash is ${variance.gt(0) ? 'over' : 'short'} by ${variance.abs().toFixed(2)}; give a reason`
+            : 'The counted cash does not match what the till should hold; give a reason',
+        );
       }
       return tx.posShift.update({
         where: { id },
@@ -118,7 +124,7 @@ export class PosShiftsService {
       oldValues: { status: PosShiftStatus.OPEN },
       newValues: { status: PosShiftStatus.CLOSED, expectedCash: closed.expectedCash.toString(), actualCash: closed.actualCash?.toString() ?? null, variance: closed.variance.toString() },
     });
-    return (await this.present([closed]))[0];
+    return (await this.present(user, [closed]))[0];
   }
 
   /** The till's open shift, for a sale (inside the sale's transaction). */
@@ -148,18 +154,21 @@ export class PosShiftsService {
     return shift;
   }
 
-  /** Who opened and closed each shift, and the running totals of an open one. */
-  private async present(shifts: ShiftRow[]) {
+  /** Who opened and closed each shift, and the running totals of an open one (money only with customer_payment:read). */
+  private async present(user: RequestUser, shifts: ShiftRow[]) {
     const ids = [...new Set(shifts.flatMap((shift) => [shift.openedById, shift.closedById]).filter((id): id is string => !!id))];
     const users = ids.length ? await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
     const names = new Map(users.map((u) => [u.id, u.name]));
     return Promise.all(
-      shifts.map(async (shift) => ({
-        ...shift,
-        ...(shift.status === PosShiftStatus.OPEN ? await this.totals(this.prisma, shift) : {}),
-        openedByName: names.get(shift.openedById) ?? null,
-        closedByName: shift.closedById ? (names.get(shift.closedById) ?? null) : null,
-      })),
+      shifts.map(async (shift) => {
+        const row = {
+          ...shift,
+          ...(shift.status === PosShiftStatus.OPEN ? await this.totals(this.prisma, shift) : {}),
+          openedByName: names.get(shift.openedById) ?? null,
+          closedByName: shift.closedById ? (names.get(shift.closedById) ?? null) : null,
+        };
+        return readsTillTotals(user, shift.shopId) ? row : shiftWithoutTotals(row);
+      }),
     );
   }
 }

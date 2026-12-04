@@ -53,8 +53,11 @@ export function ShiftPanel({ shopId, profile, shift, canEdit }: { shopId?: strin
     );
   }
 
+  // Without customer_payment:read the API leaves the money out: the count is blind, and the server asks for a
+  // reason only if it does not match.
+  const blind = shift.expectedCash === undefined;
   const expected = Number(shift.expectedCash);
-  const differs = counted !== '' && Math.abs(Number(counted) - expected) >= 0.005;
+  const differs = !blind && counted !== '' && Math.abs(Number(counted) - expected) >= 0.005;
   const methods = Object.entries(shift.paymentTotals ?? {});
   return (
     <div className="space-y-3 rounded-lg border p-3" data-testid="pos-shift">
@@ -62,7 +65,7 @@ export function ShiftPanel({ shopId, profile, shift, canEdit }: { shopId?: strin
         <span className="font-medium">Shift open since {time(shift.openedAt)}{shift.openedByName ? ` · ${shift.openedByName}` : ''}</span>
         <span className="text-muted-foreground">Float {money(shift.openingCash)}</span>
         <span className="text-muted-foreground">{shift.salesCount} {shift.salesCount === 1 ? 'sale' : 'sales'} · {money(shift.salesTotal)}</span>
-        <span className="text-muted-foreground">Cash expected {money(shift.expectedCash)}</span>
+        {blind ? null : <span className="text-muted-foreground">Cash expected {money(shift.expectedCash)}</span>}
         {canEdit && !closing ? <Button size="sm" variant="outline" className="ml-auto" onClick={() => setClosing(true)}>Close shift</Button> : null}
       </div>
       {closing ? (
@@ -72,11 +75,11 @@ export function ShiftPanel({ shopId, profile, shift, canEdit }: { shopId?: strin
           onSubmit={(event) => {
             event.preventDefault();
             closeShift.mutate(
-              { id: shift.id, actualCash: Number(counted), ...(differs ? { varianceReason: reason.trim() } : {}) },
+              { id: shift.id, actualCash: Number(counted), ...(differs || (blind && reason.trim()) ? { varianceReason: reason.trim() } : {}) },
               {
                 onSuccess: (closed) => {
                   const variance = Number(closed.variance);
-                  toast.success(`Shift closed: counted ${money(closed.actualCash)}${variance ? `, ${variance > 0 ? 'over' : 'short'} by ${money(Math.abs(variance))}` : ', as expected'}`);
+                  toast.success(closed.variance === undefined ? 'Shift closed' : `Shift closed: counted ${money(closed.actualCash)}${variance ? `, ${variance > 0 ? 'over' : 'short'} by ${money(Math.abs(variance))}` : ', as expected'}`);
                   setClosing(false); setCounted(''); setReason('');
                 },
                 onError: (error) => toast.error(errorText(error, 'Could not close the shift')),
@@ -84,7 +87,7 @@ export function ShiftPanel({ shopId, profile, shift, canEdit }: { shopId?: strin
             );
           }}
         >
-          {methods.length ? (
+          {blind ? null : methods.length ? (
             <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4" data-testid="shift-takings">
               {methods.map(([method, amount]) => (
                 <div key={method} className="flex justify-between gap-2"><dt className="text-muted-foreground">{paymentMethodLabel(method)}</dt><dd className="tabular-nums">{money(amount)}</dd></div>
@@ -96,7 +99,12 @@ export function ShiftPanel({ shopId, profile, shift, canEdit }: { shopId?: strin
               <Label htmlFor="shift-counted">Counted cash</Label>
               <Input id="shift-counted" className="w-36" type="number" inputMode="decimal" min="0" step="0.01" required value={counted} onChange={(event) => setCounted(event.target.value)} />
             </div>
-            {differs ? (
+            {blind ? (
+              <div className="min-w-48 flex-1 space-y-1">
+                <Label htmlFor="shift-reason">Reason, if the cash is over or short</Label>
+                <Input id="shift-reason" maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} />
+              </div>
+            ) : differs ? (
               <div className="min-w-48 flex-1 space-y-1">
                 <Label htmlFor="shift-reason">Why it is {Number(counted) > expected ? 'over' : 'short'} by {money(Math.abs(Number(counted) - expected))}</Label>
                 <Input id="shift-reason" required maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} />

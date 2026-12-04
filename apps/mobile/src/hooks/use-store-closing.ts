@@ -5,19 +5,22 @@ import { posKeys, type Shift } from '@/hooks/use-pos';
 
 export type ClosingStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'COMPLETED';
 
-/** A store day. Before it is submitted the takings and expected cash are the server's live figures (A15). */
+/**
+ * A store day. Before it is submitted the takings and expected cash are the server's live figures (A15). The money
+ * fields are left out without customer_payment:read: the count is blind.
+ */
 export type Closing = {
   id: string;
   shopId: string;
   closingDate: string;
   status: ClosingStatus;
-  openingCash: string;
-  cashSales: string;
-  expectedCash: string;
-  actualCash: string | null;
-  variance: string;
-  varianceReason: string | null;
-  paymentTotals: Record<string, number> | null;
+  openingCash?: string;
+  cashSales?: string;
+  expectedCash?: string;
+  actualCash?: string | null;
+  variance?: string;
+  varianceReason?: string | null;
+  paymentTotals?: Record<string, number> | null;
   submittedById: string | null;
   rejectionReason: string | null;
   shifts: Shift[];
@@ -26,7 +29,8 @@ export type Closing = {
 export type DaySummary = {
   date: string;
   sales: { invoices: number; total: string; tax: string; creditNotes: number; credited: string; net: string };
-  takings: { byMethod: Record<string, number>; cash: string; total: string };
+  /** Null without customer_payment:read. */
+  takings: { byMethod: Record<string, number>; cash: string; total: string } | null;
 };
 
 export const closingKeys = {

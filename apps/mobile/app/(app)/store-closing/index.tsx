@@ -83,7 +83,7 @@ export default function StoreClosingScreen() {
                 <DetailField label="Sales" value={`${summary.data.sales.invoices} · ${formatMoney(n(summary.data.sales.total))}`} />
                 {summary.data.sales.creditNotes ? <DetailField label="Credit given" value={formatMoney(n(summary.data.sales.credited))} /> : null}
                 <DetailField label="Net" value={formatMoney(n(summary.data.sales.net))} />
-                {Object.entries(summary.data.takings.byMethod).map(([method, amount]) => (
+                {Object.entries(summary.data.takings?.byMethod ?? {}).map(([method, amount]) => (
                   <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={formatMoney(amount)} />
                 ))}
               </Card>
@@ -118,7 +118,7 @@ export default function StoreClosingScreen() {
 
           {past.length ? <Subtitle>Earlier days</Subtitle> : null}
           {past.map((c) => (
-            <ListRow key={c.id} title={formatDate(c.closingDate)} subtitle={c.actualCash !== null ? `Counted ${formatMoney(n(c.actualCash))} · ${n(c.variance) === 0 ? 'matched' : `${n(c.variance) > 0 ? 'over' : 'short'} ${formatMoney(Math.abs(n(c.variance)))}`}` : CLOSING_STATUS_TEXT[c.status]} right={<StatusBadge status={c.status} />} />
+            <ListRow key={c.id} title={formatDate(c.closingDate)} subtitle={c.actualCash != null ? `Counted ${formatMoney(n(c.actualCash))} · ${n(c.variance) === 0 ? 'matched' : `${n(c.variance) > 0 ? 'over' : 'short'} ${formatMoney(Math.abs(n(c.variance)))}`}` : CLOSING_STATUS_TEXT[c.status]} right={<StatusBadge status={c.status} />} />
           ))}
         </ScrollView>
       </KeyboardAvoider>
@@ -150,7 +150,11 @@ function CurrentDay({
   run: (action: Parameters<ReturnType<typeof useClosingAction>['mutateAsync']>[0], done: string) => Promise<void>;
 }) {
   const can = closingActions(closing, me);
-  const difference = cashDifference(closing.expectedCash, counted);
+  // Without customer_payment:read the money is left out: a blind count, with an optional reason the server asks
+  // for only when the count does not match.
+  const blind = closing.expectedCash === undefined;
+  const difference = blind ? null : cashDifference(closing.expectedCash ?? 0, counted);
+  const countValid = cashDifference(0, counted) !== null;
   const needsReason = difference !== null && difference !== 0;
 
   return (
@@ -160,13 +164,13 @@ function CurrentDay({
         <StatusBadge status={closing.status} />
         <Muted>{CLOSING_STATUS_TEXT[closing.status]}</Muted>
         {closing.status === 'REJECTED' && closing.rejectionReason ? <Muted style={styles.problem}>{`Sent back: ${closing.rejectionReason}`}</Muted> : null}
-        <DetailField label="Cash at opening" value={formatMoney(n(closing.openingCash))} />
+        {blind ? null : <DetailField label="Cash at opening" value={formatMoney(n(closing.openingCash))} />}
         {Object.entries(closing.paymentTotals ?? {}).map(([method, amount]) => (
           <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={formatMoney(amount)} />
         ))}
-        <DetailField label="Cash expected in the drawer" value={formatMoney(n(closing.expectedCash))} />
-        {closing.actualCash !== null ? <DetailField label="Counted" value={formatMoney(n(closing.actualCash))} /> : null}
-        {closing.actualCash !== null && n(closing.variance) !== 0 ? <DetailField label={n(closing.variance) > 0 ? 'Over' : 'Short'} value={formatMoney(Math.abs(n(closing.variance)))} /> : null}
+        {blind ? null : <DetailField label="Cash expected in the drawer" value={formatMoney(n(closing.expectedCash))} />}
+        {closing.actualCash != null ? <DetailField label="Counted" value={formatMoney(n(closing.actualCash))} /> : null}
+        {closing.actualCash != null && n(closing.variance) !== 0 ? <DetailField label={n(closing.variance) > 0 ? 'Over' : 'Short'} value={formatMoney(Math.abs(n(closing.variance)))} /> : null}
         {closing.varianceReason ? <Muted>{`Reason: ${closing.varianceReason}`}</Muted> : null}
       </Card>
 
@@ -175,7 +179,7 @@ function CurrentDay({
         <ListRow
           key={s.id}
           title={s.posProfile?.name ?? 'Shop counter'}
-          subtitle={s.status === 'OPEN' ? 'Still open: close it from the till' : `Counted ${formatMoney(n(s.actualCash))}${n(s.variance) ? ` · ${n(s.variance) > 0 ? 'over' : 'short'} ${formatMoney(Math.abs(n(s.variance)))}` : ''}`}
+          subtitle={s.status === 'OPEN' ? 'Still open: close it from the till' : s.actualCash === undefined ? 'Closed' : `Counted ${formatMoney(n(s.actualCash))}${n(s.variance) ? ` · ${n(s.variance) > 0 ? 'over' : 'short'} ${formatMoney(Math.abs(n(s.variance)))}` : ''}`}
           right={<StatusBadge status={s.status} />}
         />
       ))}
@@ -189,11 +193,12 @@ function CurrentDay({
             <Input label="Cash counted in the drawer" keyboardType="decimal-pad" value={counted} onChangeText={setCounted} />
             {difference !== null ? <Muted style={difference ? styles.problem : undefined}>{difference === 0 ? 'Matches the expected cash.' : `${difference > 0 ? 'Over' : 'Short'} by ${formatMoney(Math.abs(difference))}.`}</Muted> : null}
             {needsReason ? <Input label="Why it differs" value={reason} onChangeText={setReason} maxLength={300} /> : null}
+            {blind ? <Input label="Reason, if the cash is over or short" value={reason} onChangeText={setReason} maxLength={300} /> : null}
             <Button
               label="Submit for approval"
               loading={busy}
-              disabled={difference === null || (needsReason && !reason.trim()) || busy}
-              onPress={() => run({ kind: 'submit', id: closing.id, actualCash: Number(counted), ...(needsReason ? { varianceReason: reason.trim() } : {}) }, 'Submitted for approval')}
+              disabled={(blind ? !countValid : difference === null) || (needsReason && !reason.trim()) || busy}
+              onPress={() => run({ kind: 'submit', id: closing.id, actualCash: Number(counted), ...(needsReason || (blind && reason.trim()) ? { varianceReason: reason.trim() } : {}) }, 'Submitted for approval')}
             />
           </>
         )

@@ -19,6 +19,14 @@ describe('DayShifts (B4b)', () => {
     expect(list).toHaveTextContent('Still open: close it on the till before submitting');
   });
 
+  it("shows a blind count's shifts (no customer_payment:read) without money", () => {
+    render(<DayShifts shifts={[{ id: 's1', status: 'CLOSED', posProfile: { name: 'Counter 1' }, openingCash: '500', openedAt: '2026-11-23T03:30:00.000Z', closedAt: '2026-11-23T08:30:00.000Z' }]} />);
+    const list = screen.getByTestId('closing-shifts');
+    expect(list).toHaveTextContent('Float ₹500.00 · closed');
+    expect(list).not.toHaveTextContent('expected');
+    expect(list).not.toHaveTextContent('counted');
+  });
+
   it('shows nothing for a day without shifts', () => {
     const { container } = render(<DayShifts shifts={[]} />);
     expect(container).toBeEmptyDOMElement();

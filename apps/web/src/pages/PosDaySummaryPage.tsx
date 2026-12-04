@@ -79,7 +79,7 @@ export function PosDaySummaryPage() {
 }
 
 export function DayReport({ day }: { day: DaySummary }) {
-  const methods = Object.entries(day.takings.byMethod);
+  const methods = day.takings ? Object.entries(day.takings.byMethod) : [];
   const sections = day.gst.sections.filter((s) => s.documents > 0);
   const variance = day.closing ? Number(day.closing.variance) : 0;
   return (
@@ -100,11 +100,15 @@ export function DayReport({ day }: { day: DaySummary }) {
         </section>
         <section className={section} aria-label="Money taken">
           <h2 className="text-sm font-semibold">Money taken</h2>
-          <div className="space-y-1 text-sm">
-            {methods.length ? methods.map(([method, amount]) => <Row key={method} label={paymentMethodLabel(method)} value={money(amount)} />) : <p className="text-muted-foreground">Nothing taken this day.</p>}
-            <Row label="Of which cash" value={money(day.takings.cash)} testId="day-cash" />
-            <Row label="Total taken" value={money(day.takings.total)} strong />
-          </div>
+          {day.takings ? (
+            <div className="space-y-1 text-sm">
+              {methods.length ? methods.map(([method, amount]) => <Row key={method} label={paymentMethodLabel(method)} value={money(amount)} />) : <p className="text-muted-foreground">Nothing taken this day.</p>}
+              <Row label="Of which cash" value={money(day.takings.cash)} testId="day-cash" />
+              <Row label="Total taken" value={money(day.takings.total)} strong />
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground" data-testid="day-takings-hidden">Payments received are not part of your role.</p>
+          )}
         </section>
         <section className={section} aria-label="Tills and closing">
           <h2 className="text-sm font-semibold">Tills and closing</h2>
@@ -115,7 +119,9 @@ export function DayReport({ day }: { day: DaySummary }) {
                   <li key={shift.id} className="flex flex-wrap justify-between gap-2">
                     <span>{shift.posProfile?.name ?? 'Shop till'} · {clock(shift.openedAt)}{shift.closedAt ? `–${clock(shift.closedAt)}` : ''}</span>
                     <span className="tabular-nums text-muted-foreground">
-                      {shift.status === 'OPEN' ? `Open · cash expected ${money(shift.expectedCash)}` : `Counted ${money(shift.actualCash)}${Number(shift.variance) ? ` · ${Number(shift.variance) > 0 ? 'over' : 'short'} ${money(Math.abs(Number(shift.variance)))}` : ''}`}
+                      {shift.expectedCash === undefined
+                        ? (shift.status === 'OPEN' ? 'Open' : 'Closed')
+                        : shift.status === 'OPEN' ? `Open · cash expected ${money(shift.expectedCash)}` : `Counted ${money(shift.actualCash)}${Number(shift.variance) ? ` · ${Number(shift.variance) > 0 ? 'over' : 'short'} ${money(Math.abs(Number(shift.variance)))}` : ''}`}
                     </span>
                   </li>
                 ))}
@@ -125,7 +131,7 @@ export function DayReport({ day }: { day: DaySummary }) {
               {day.closing ? (
                 <>
                   <p>Store closing: {CLOSING_LABELS[day.closing.status] ?? day.closing.status}</p>
-                  {day.closing.actualCash !== null ? <p className="tabular-nums text-muted-foreground">Counted {money(day.closing.actualCash)} · expected {money(day.closing.expectedCash)}{variance ? ` · ${variance > 0 ? 'over' : 'short'} ${money(Math.abs(variance))}` : ''}</p> : null}
+                  {day.closing.actualCash !== null && day.closing.actualCash !== undefined ? <p className="tabular-nums text-muted-foreground">Counted {money(day.closing.actualCash)} · expected {money(day.closing.expectedCash)}{variance ? ` · ${variance > 0 ? 'over' : 'short'} ${money(Math.abs(variance))}` : ''}</p> : null}
                 </>
               ) : (
                 <p className="text-muted-foreground">The store day isn’t open yet. <Link className="underline print:no-underline" to="/store-closing">Store closing</Link></p>

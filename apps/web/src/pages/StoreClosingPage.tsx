@@ -14,8 +14,9 @@ import { apiData } from '@/lib/api-data';
 import { formatRegionalDate } from '@/lib/format-money';
 
 /** B4b: a till shift that opened on the store day. */
-type DayShift = { id: string; status: 'OPEN' | 'CLOSED'; posProfile: { name: string } | null; openingCash: string | number; openedAt: string; closedAt: string | null; expectedCash: string | number; actualCash: string | number | null; variance: string | number; varianceReason: string | null };
-type Closing = { id: string; closingDate: string; status: string; expectedCash: number; actualCash?: number | null; shifts?: DayShift[] };
+/** The money fields are left out by the API without customer_payment:read (a blind count). */
+type DayShift = { id: string; status: 'OPEN' | 'CLOSED'; posProfile: { name: string } | null; openingCash: string | number; openedAt: string; closedAt: string | null; expectedCash?: string | number; actualCash?: string | number | null; variance?: string | number; varianceReason?: string | null };
+type Closing = { id: string; closingDate: string; status: string; expectedCash?: number | string; actualCash?: number | null; shifts?: DayShift[] };
 const rupees = (value: string | number | null | undefined) => `₹${Number(value ?? 0).toFixed(2)}`;
 const clock = (value: string) => new Date(value).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 
@@ -33,6 +34,8 @@ export function DayShifts({ shifts }: { shifts: DayShift[] }) {
               <span>{shift.posProfile?.name ?? 'Shop till'} · {clock(shift.openedAt)}{shift.closedAt ? `–${clock(shift.closedAt)}` : ''}</span>
               {shift.status === 'OPEN' ? (
                 <span className="text-amber-700 dark:text-amber-400">Still open: close it on the till before submitting</span>
+              ) : shift.expectedCash === undefined ? (
+                <span className="tabular-nums text-muted-foreground">Float {rupees(shift.openingCash)} · closed</span>
               ) : (
                 <span className="tabular-nums text-muted-foreground">
                   Float {rupees(shift.openingCash)} · expected {rupees(shift.expectedCash)} · counted {rupees(shift.actualCash)}
@@ -52,7 +55,7 @@ export function StoreClosingPage() {
   async function load() { const response = await api.get('/store-closings'); setRows(apiData(response) ?? []); }
   useEffect(() => { void load(); }, []);
   async function open() { setBusy(true); try { const response = await api.post('/store-closings', {}); setSelected(apiData(response)); await load(); } catch (error: any) { toast.error(error?.response?.data?.message ?? 'Could not open store day'); } finally { setBusy(false); } }
-  async function submit() { if (!selected) return; setBusy(true); try { await api.post(`/store-closings/${selected.id}/submit`, { actualCash: Number(actual), varianceReason: Number(actual) === Number(selected.expectedCash) ? undefined : 'Counted cash differs from expected' }); toast.success('Closing submitted for approval'); await load(); } catch (error: any) { toast.error(error?.response?.data?.message ?? 'Could not submit closing'); } finally { setBusy(false); } }
+  async function submit() { if (!selected) return; setBusy(true); try { await api.post(`/store-closings/${selected.id}/submit`, { actualCash: Number(actual), varianceReason: selected.expectedCash === undefined || Number(actual) !== Number(selected.expectedCash) ? 'Counted cash differs from expected' : undefined }); toast.success('Closing submitted for approval'); await load(); } catch (error: any) { toast.error(error?.response?.data?.message ?? 'Could not submit closing'); } finally { setBusy(false); } }
   async function action(path: string) { if (!selected) return; setBusy(true); try { await api.post(`/store-closings/${selected.id}/${path}`); toast.success(`Closing ${ACTION_DONE[path] ?? path}`); await load(); } catch (error: any) { toast.error(error?.response?.data?.message ?? `Could not ${path} closing`); } finally { setBusy(false); } }
   return (
     <AppLayout>
@@ -71,7 +74,7 @@ export function StoreClosingPage() {
         {selected && <Card>
           <CardHeader><CardTitle className="flex flex-wrap items-center gap-2">Store day · {formatRegionalDate(selected.closingDate)} <StatusBadge status={selected.status} compact /></CardTitle></CardHeader>
           <CardContent className="space-y-4">
-            <p>Expected cash: <strong className="tabular-nums">₹{Number(selected.expectedCash ?? 0).toFixed(2)}</strong></p>
+            {selected.expectedCash === undefined ? null : <p>Expected cash: <strong className="tabular-nums">₹{Number(selected.expectedCash).toFixed(2)}</strong></p>}
             <DayShifts shifts={rows.find((row) => row.id === selected.id)?.shifts ?? selected.shifts ?? []} />
             <div className="max-w-xs space-y-2"><Label htmlFor="actual-cash">Actual counted cash</Label><Input id="actual-cash" type="number" inputMode="decimal" min="0" step="0.01" value={actual} onChange={(event) => setActual(event.target.value)} /></div>
             <div className="flex flex-wrap gap-2">{['DRAFT', 'REJECTED'].includes(selected.status) && <Button disabled={busy || !actual} onClick={() => void submit()}>Submit closing</Button>}{selected.status === 'PENDING_APPROVAL' && <><Button disabled={busy} onClick={() => void action('approve')}>Approve</Button><Button variant="outline" disabled={busy} onClick={() => void action('reject')}>Reject</Button></>}{selected.status === 'APPROVED' && <Button disabled={busy} onClick={() => void action('complete')}>Finalize closing</Button>}</div>

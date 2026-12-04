@@ -61,11 +61,15 @@ export default function ShiftScreen() {
     );
   }
 
-  const difference = shift ? cashDifference(shift.expectedCash, counted) : null;
+  // Without customer_payment:read the money is left out: a blind count, with an optional reason the server asks
+  // for only when the count does not match.
+  const blind = !!shift && shift.expectedCash === undefined;
+  const difference = shift && !blind ? cashDifference(shift.expectedCash ?? 0, counted) : null;
+  const countValid = cashDifference(0, counted) !== null;
   const needsReason = difference !== null && difference !== 0;
 
   function confirmClose() {
-    if (!shift || difference === null) return;
+    if (!shift || (blind ? !countValid : difference === null)) return;
     if (!isOnline()) return void Alert.alert('You’re offline', 'Shifts are closed only while connected.');
     Alert.alert('Close the shift?', `Counted ${formatMoney(Number(counted))}${difference ? ` (${difference > 0 ? 'over' : 'short'} by ${formatMoney(Math.abs(difference))})` : ''}.`, [
       { text: 'Cancel', style: 'cancel' },
@@ -90,15 +94,15 @@ export default function ShiftScreen() {
                 {Object.entries(shift.paymentTotals ?? {}).map(([method, amount]) => (
                   <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={formatMoney(Number(amount))} />
                 ))}
-                <DetailField label="Cash expected in the drawer" value={formatMoney(Number(shift.expectedCash))} />
+                {blind ? null : <DetailField label="Cash expected in the drawer" value={formatMoney(Number(shift.expectedCash))} />}
               </Card>
               <Subtitle>Close the shift</Subtitle>
               <Input label="Cash counted in the drawer" keyboardType="decimal-pad" value={counted} onChangeText={setCounted} />
               {difference !== null ? (
                 <Muted style={difference ? styles.problem : undefined}>{difference === 0 ? 'Matches the expected cash.' : `${difference > 0 ? 'Over' : 'Short'} by ${formatMoney(Math.abs(difference))}.`}</Muted>
               ) : null}
-              {needsReason ? <Input label="Why it differs" value={reason} onChangeText={setReason} placeholder="e.g. Change given wrongly" maxLength={300} /> : null}
-              <Button label="Close shift" onPress={confirmClose} loading={close.isPending} disabled={difference === null || (needsReason && !reason.trim()) || close.isPending} />
+              {needsReason || blind ? <Input label={blind ? 'Reason, if the cash is over or short' : 'Why it differs'} value={reason} onChangeText={setReason} placeholder="e.g. Change given wrongly" maxLength={300} /> : null}
+              <Button label="Close shift" onPress={confirmClose} loading={close.isPending} disabled={(blind ? !countValid : difference === null) || (needsReason && !reason.trim()) || close.isPending} />
             </>
           ) : (
             <>

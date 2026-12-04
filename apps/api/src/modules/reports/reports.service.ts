@@ -14,6 +14,7 @@ import { accessibleShopIds, assertShopScope, requireCompanyId, isShopScopedRole,
 import { SubscriptionService } from '../billing/subscription.service';
 import { StockService } from '../stock/stock.service';
 import { effectiveCurrentStockExpr } from '../stock/effective-current-stock';
+import { shopsReadingTillTotals } from '../store-closing/till-totals-access';
 
 /** Upper bound on rows a single register request loads into memory. */
 const REGISTER_ROW_LIMIT = 5000;
@@ -257,7 +258,9 @@ export class ReportsService {
 
   async closingHistory(user: RequestUser, filters: { shop_id?: string; date_from?: string; date_to?: string; page?: number; limit?: number }) {
     await this.assertReportsAllowed(user);
-    const ids = await this.resolveShopIds(user, filters.shop_id);
+    // Every column is a till total, so the shops are those where the person holds customer_payment:read (ASVS V8.2.1).
+    const ids = shopsReadingTillTotals(user, await this.resolveShopIds(user, filters.shop_id));
+    if (!ids.length) throw new ForbiddenException('Cash closing history shows till totals, which your role does not include');
     const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
     const page = filters.page ?? 1; const limit = filters.limit ?? 50;
     if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 500) throw new BadRequestException('Invalid pagination');
@@ -284,6 +287,14 @@ export class ReportsService {
     const ids = await this.resolveShopIds(user, filters.shop_id);
     const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
     const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
+    // Money received by method is a till total: only for shops where the person holds customer_payment:read, and
+    // null (not 0) elsewhere, so a hidden figure never reads as nothing taken (ASVS V8.2.1).
+    const paymentIds = shopsReadingTillTotals(user, ids);
+    const paymentScope = paymentIds.length
+      ? Prisma.sql`ARRAY[${Prisma.join(paymentIds.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`
+      : Prisma.sql`ARRAY[]::uuid[]`;
+    const received = (column: string) =>
+      Prisma.sql`CASE WHEN k.shop_id = ANY(${paymentScope}) THEN COALESCE(${Prisma.raw(`p.${column}`)},0) END`;
     return this.prisma.$queryRaw(Prisma.sql`
       WITH sales AS (
         SELECT shop_id, invoice_date AS day, currency,
@@ -309,7 +320,7 @@ export class ReportsService {
           SUM(p.amount) FILTER (WHERE UPPER(TRIM(COALESCE(p.method,'')))='CARD') AS card,
           SUM(p.amount) FILTER (WHERE UPPER(TRIM(COALESCE(p.method,''))) NOT IN ('CASH','UPI','CARD')) AS other
         FROM payment_receipts p JOIN invoice_header i ON i.id=p.invoice_id AND i.shop_id=p.shop_id
-        WHERE p.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
+        WHERE p.shop_id=ANY(${paymentScope}) AND i.status NOT IN ('DRAFT','VOID')
           AND p.receipt_date BETWEEN ${from} AND ${to}
         GROUP BY p.shop_id,p.receipt_date,p.currency
       ), keys AS (
@@ -321,8 +332,8 @@ export class ReportsService {
         COALESCE(s.gross_sales,0) AS gross_sales,
         COALESCE(s.discounts,0) AS discounts, COALESCE(s.tax,0) AS tax,
         COALESCE(c.returns,0) AS returns,
-        COALESCE(p.cash,0) AS cash_received, COALESCE(p.upi,0) AS upi_received,
-        COALESCE(p.card,0) AS card_received, COALESCE(p.other,0) AS other_received,
+        ${received('cash')} AS cash_received, ${received('upi')} AS upi_received,
+        ${received('card')} AS card_received, ${received('other')} AS other_received,
         COALESCE(s.invoice_total,0)-COALESCE(c.returns,0) AS net_sales,
         CASE WHEN s.transactions > 0 THEN s.invoice_total/s.transactions ELSE 0 END AS average_bill
       FROM keys k LEFT JOIN sales s USING(shop_id,day,currency)
@@ -464,6 +475,8 @@ export class ReportsService {
     const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
     const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
     const stockQty = Prisma.raw(`(${effectiveCurrentStockExpr('ss')})`);
+    const cashShopIds = shopsReadingTillTotals(user, ids);
+    const cashScope = Prisma.sql`ARRAY[${Prisma.join((cashShopIds.length ? cashShopIds : ids).map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
 
     const [comparison, trend, productRows, customerOutstanding, supplierOutstanding, cashRows, returnRows, inventoryByCategory] = await Promise.all([
       this.storeComparison(user, { date_from: filters.date_from, date_to: filters.date_to }),
@@ -500,13 +513,14 @@ export class ReportsService {
       this.prismOutstandingSafely(user, 'customer', filters.shop_id),
       // What is owed to each supplier is a summary of supplier bills: only for those who may read them (ASVS V8.2.1).
       holdsPermission(user.permissions ?? [], 'supplier_bill:read') ? this.prismOutstandingSafely(user, 'supplier', filters.shop_id) : Promise.resolve([]),
-      this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+      // Store closing cash is a till total: only shops where the person holds customer_payment:read (ASVS V8.2.1).
+      cashShopIds.length === 0 ? Promise.resolve([] as Record<string, unknown>[]) : this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
         SELECT shop_id, status, COUNT(*)::int sessions,
           SUM(opening_cash) opening_cash, SUM(cash_sales) cash_sales, SUM(cash_refunds) cash_refunds,
           SUM(cash_expenses) cash_expenses, SUM(expected_cash) expected_cash, SUM(actual_cash) actual_cash,
           SUM(variance) variance
         FROM store_closing_sessions
-        WHERE shop_id=ANY(${scope}) AND closing_date BETWEEN ${from} AND ${to}
+        WHERE shop_id=ANY(${cashScope}) AND closing_date BETWEEN ${from} AND ${to}
         GROUP BY shop_id,status ORDER BY shop_id,status
       `),
       this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`

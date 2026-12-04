@@ -114,6 +114,8 @@ export function EnterpriseReportsPage() {
   const canExport = useAuthStore((s) => hasPermission(s.user, 'report:export'));
   // Supplier outstanding sums supplier bills (ASVS V8.2.1): the API refuses it without supplier_bill:read.
   const canSupplierBills = useAuthStore((s) => hasPermission(s.user, 'supplier_bill:read'));
+  // Till totals (cash closing, closing cash variance) are customer payments added up (ASVS V8.2.1).
+  const canTillTotals = useAuthStore((s) => hasPermission(s.user, 'customer_payment:read'));
   useEffect(() => {
     void api.get('/shops').then((response) => {
       const value = apiData(response);
@@ -279,13 +281,13 @@ export function EnterpriseReportsPage() {
         cards.push({ label: group[1], value: currencyLabel(round(total)) });
       }
     }
-    if (Array.isArray(data.cashSummary)) {
+    if (Array.isArray(data.cashSummary) && canTillTotals) {
       let variance = 0;
       for (const row of data.cashSummary as Record<string, unknown>[]) variance += Number(row.variance ?? 0);
       cards.push({ label: 'Closing cash variance', value: currencyLabel(round(variance)) });
     }
     return cards;
-  }, [type, data, canSupplierBills]);
+  }, [type, data, canSupplierBills, canTillTotals]);
 
   return <AppLayout active="Enterprise reports"><div className="space-y-6">
     <PageHeader title="Enterprise reports" description="One governed view across sales, stock, purchasing and stores.">
@@ -301,7 +303,7 @@ export function EnterpriseReportsPage() {
       <CardContent className="flex flex-wrap items-end gap-3 p-4">
         <label className="grid w-full gap-1 text-sm font-medium sm:w-auto">Report
           <select className={fieldClass} value={type} onChange={(e) => { setType(e.target.value as ReportType); setPage(1); setSort(null); }}>
-            {types.filter((item) => item !== 'supplier-outstanding' || canSupplierBills).map((item) => <option key={item} value={item}>{humanize(item)}</option>)}
+            {types.filter((item) => (item !== 'supplier-outstanding' || canSupplierBills) && (item !== 'cash-closing' || canTillTotals)).map((item) => <option key={item} value={item}>{humanize(item)}</option>)}
           </select>
         </label>
         <label className="grid gap-1 text-sm font-medium">From<input className={fieldClass} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>

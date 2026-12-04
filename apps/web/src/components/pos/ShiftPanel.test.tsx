@@ -78,4 +78,21 @@ describe('ShiftPanel', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Close shift' }));
     expect(close).toHaveBeenLastCalledWith({ id: 'sh1', actualCash: 736 }, expect.anything());
   });
+
+  it('closes a blind shift (no customer_payment:read): no takings or expected cash, an optional reason', () => {
+    const blind: PosShift = { ...shift, paymentTotals: undefined, cashSales: undefined, expectedCash: undefined, actualCash: undefined, variance: undefined, varianceReason: undefined };
+    render(<ShiftPanel shopId="s-1" profile={till} shift={blind} canEdit />);
+    const panel = screen.getByTestId('pos-shift');
+    expect(panel).not.toHaveTextContent('Cash expected');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close shift' }));
+    expect(screen.queryByTestId('shift-takings')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Counted cash'), { target: { value: '700' } });
+    const submit = within(screen.getByRole('form', { name: 'Close shift' })).getByRole('button', { name: 'Close shift' });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    expect(close).toHaveBeenLastCalledWith({ id: 'sh1', actualCash: 700 }, expect.anything());
+    fireEvent.change(screen.getByLabelText('Reason, if the cash is over or short'), { target: { value: 'Change given twice' } });
+    fireEvent.click(submit);
+    expect(close).toHaveBeenLastCalledWith({ id: 'sh1', actualCash: 700, varianceReason: 'Change given twice' }, expect.anything());
+  });
 });

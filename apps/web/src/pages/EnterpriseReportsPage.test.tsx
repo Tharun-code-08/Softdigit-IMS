@@ -51,6 +51,18 @@ describe('EnterpriseReportsPage', () => {
     expect(screen.queryByRole('button', { name: 'PDF' })).not.toBeInTheDocument();
   });
 
+  it('offers the cash closing report only with customer_payment:read (till totals)', async () => {
+    const { unmount } = render(page());
+    await screen.findAllByRole('table');
+    expect(screen.queryByRole('option', { name: 'Cash closing' })).not.toBeInTheDocument();
+    unmount();
+
+    permissions = ['report:view', 'customer_payment:read'];
+    render(page());
+    await screen.findAllByRole('table');
+    expect(screen.getByRole('option', { name: 'Cash closing' })).toBeInTheDocument();
+  });
+
   it('searches and sorts the detail table', async () => {
     render(page());
     const [table] = await screen.findAllByRole('table');

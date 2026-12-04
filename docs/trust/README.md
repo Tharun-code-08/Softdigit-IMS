@@ -55,9 +55,12 @@ Done on 4 December 2026:
   payments without `supplier_payment:read`.
 - Decided to stay on `shop:read`: invoices and sales orders (sales staff raise and look them up). Invoice status and
   paid total still show to those roles; only the payment records are left out.
-- Not changed: till and cash-count totals (store closing, POS shift takings, the daily-sales report's cash/UPI/card
-  columns) stay on `shop:read` / `report:view`. They sum payments by method for counter work, not individual
-  payment records; narrow them too if that is wanted.
+- Till and cash-count totals also need `customer_payment:read`, since they are customer payments added up: the money
+  on till shifts and store days (takings by method, expected cash, the count and the difference), the POS day
+  summary's money taken, the daily-sales report's cash/UPI/card/other columns (empty, not zero), the cash closing
+  report and the consolidated dashboard's cash summary. Shifts and store days still open, close and list without
+  it: the count is blind, and the server asks for a reason without saying by how much the cash is out. No
+  migration: the permission already exists.
 
 Still to do, in this order:
 

@@ -67,4 +67,16 @@ describe('DayReport (B4c)', () => {
     expect(screen.getByTestId('day-closing')).toHaveTextContent('Store closing: Counted, awaiting approval');
     expect(screen.getByTestId('day-closing')).toHaveTextContent('Counted ₹740.00 · expected ₹736.00 · over ₹4.00');
   });
+
+  it('leaves out the money for a role without customer_payment:read, and still shows the sales', () => {
+    const blindShift = { ...day.shifts[0], paymentTotals: undefined, cashSales: undefined, expectedCash: undefined, actualCash: undefined, variance: undefined, varianceReason: undefined };
+    renderReport({ ...day, takings: null, shifts: [blindShift], closing: { id: 'c1', status: 'DRAFT' } });
+    expect(screen.getByTestId('day-net')).toHaveTextContent('₹236.00');
+    expect(screen.getByTestId('day-takings-hidden')).toHaveTextContent('Payments received are not part of your role.');
+    expect(screen.queryByTestId('day-cash')).toBeNull();
+    const tills = screen.getByRole('region', { name: 'Tills and closing' });
+    expect(tills).toHaveTextContent('Closed');
+    expect(tills).not.toHaveTextContent('Counted');
+    expect(tills).not.toHaveTextContent('₹');
+  });
 });

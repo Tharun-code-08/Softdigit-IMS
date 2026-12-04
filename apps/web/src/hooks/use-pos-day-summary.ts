@@ -18,9 +18,10 @@ export type DaySummary = {
     b2cs: { supplyType: 'INTRA' | 'INTER'; placeOfSupply: string | null; rate: Money; taxable: Money; igst: Money; cgst: Money; sgst: Money; cess: Money }[];
     warnings: string[];
   };
-  takings: { byMethod: Record<string, number>; cash: Money; total: Money };
+  /** Null without customer_payment:read, as are the closing's money fields (left out). */
+  takings: { byMethod: Record<string, number>; cash: Money; total: Money } | null;
   shifts: PosShift[];
-  closing: { id: string; status: string; openingCash: Money; expectedCash: Money; actualCash: Money | null; variance: Money; varianceReason: string | null } | null;
+  closing: { id: string; status: string; openingCash?: Money; expectedCash?: Money; actualCash?: Money | null; variance?: Money; varianceReason?: string | null } | null;
 };
 
 export function usePosDaySummary(shopId?: string, date?: string) {

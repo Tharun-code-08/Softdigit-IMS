@@ -18,12 +18,13 @@ export type PosShift = {
   /** Running totals while open; the counted figures once closed. */
   salesCount: number;
   salesTotal: string | number;
-  paymentTotals: Record<string, number> | null;
-  cashSales: string | number;
-  expectedCash: string | number;
-  actualCash: string | number | null;
-  variance: string | number;
-  varianceReason: string | null;
+  /** The money: left out by the API without customer_payment:read (a blind count). */
+  paymentTotals?: Record<string, number> | null;
+  cashSales?: string | number;
+  expectedCash?: string | number;
+  actualCash?: string | number | null;
+  variance?: string | number;
+  varianceReason?: string | null;
   closedAt: string | null;
   closedByName: string | null;
 };
