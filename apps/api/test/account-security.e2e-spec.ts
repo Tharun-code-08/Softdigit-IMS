@@ -60,6 +60,11 @@ describe('Phone app: account security (e2e)', () => {
     return p.auth({ 'X-Step-Up': pass.token });
   }
   const sentTo = (email: string) => mailed.filter((m) => m.to === email);
+  /** Security alerts go out after the response (fire and forget): wait briefly for one. */
+  async function alertSent(email: string, subject: string) {
+    for (let i = 0; i < 40 && !sentTo(email).some((m) => m.subject === subject); i++) await new Promise((r) => setTimeout(r, 50));
+    return sentTo(email).some((m) => m.subject === subject);
+  }
 
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
@@ -170,6 +175,7 @@ describe('Phone app: account security (e2e)', () => {
     await http().get('/api/v1/me/step-up').set(here.auth()).expect(200);
     expect((await http().post('/api/v1/auth/mobile/refresh').set(phoneHeaders(there.deviceId)).send({ refreshToken: there.refreshToken })).status).toBe(401);
     expect(web.accessToken).toBeTruthy();
+    expect(await alertSent(who.email, 'You were signed out on other devices – SoftdigitIMS')).toBe(true);
   });
 
   async function linkGoogle(p: Phone, who: VerifiedGoogleIdentity) {
@@ -192,6 +198,7 @@ describe('Phone app: account security (e2e)', () => {
     expect(link.searchParams.get('code')).toBeNull();
     expect(await prisma.oAuthAccount.count({ where: { userId: who.id, provider: 'google', providerSubject: `sub-link-${tag}` } })).toBe(1);
     expect((await http().post('/api/v1/auth/mobile/google/link/start').set(await stepUp(phone)).send({ returnUrl: RETURN })).status).toBe(409);
+    expect(await alertSent(who.email, 'Google sign-in added to your account – SoftdigitIMS')).toBe(true);
     // Another person tries to connect the same Google account.
     const second = await person('google2');
     const p2 = await phoneSignIn(second.email);
@@ -210,6 +217,7 @@ describe('Phone app: account security (e2e)', () => {
     await http().post('/api/v1/auth/password-reset/otp/complete').send({ email: who.email, otp: '482913', newPassword: `Rs-${randomBytes(4).toString('hex')}-2026!` }).expect((res) => expect(res.status).toBeLessThan(300));
     otp.mockRestore();
     expect(await prisma.stepUpDevice.count({ where: { userId: who.id } })).toBe(0);
+    expect(await alertSent(who.email, 'Your password was reset – SoftdigitIMS')).toBe(true);
     expect(createHash).toBeDefined();
   });
 });

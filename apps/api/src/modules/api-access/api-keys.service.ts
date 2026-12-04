@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { AuditAction } from '@prisma/client';
 import { resolveRequestUser } from '../../common/auth/membership-resolver';
 import { holdsPermission, isSystemPermission } from '../../common/auth/permission-catalog';
@@ -9,6 +9,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { SecurityAlertsService } from '../auth/security-alerts.service';
 import { withWorkingShop } from '../auth/strategies/jwt.strategy';
 import { generateApiKey, hashApiKey, looksLikeApiKey } from './api-key-format';
 
@@ -102,6 +103,7 @@ export class ApiKeysService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly modules: ModuleAccessService,
+    @Optional() private readonly securityAlerts?: SecurityAlertsService,
   ) {}
 
   async list(actor: RequestUser): Promise<ApiKeyView[]> {
@@ -140,6 +142,8 @@ export class ApiKeysService {
     const { key, prefix, hash } = generateApiKey();
     const row = await this.prisma.apiKey.create({ data: { companyId, name: name.slice(0, 80), prefix, keyHash: hash, permissions, createdById: actor.id, expiresAt }, select: VIEW_SELECT });
     await this.audit.logRequired({ companyId, userId: actor.id, action: AuditAction.API_KEY_CREATED, entityType: 'ApiKey', entityId: row.id, newValues: { name: row.name, prefix, permissions, expiresAt: expiresAt?.toISOString() ?? null } });
+    // A key acts as its creator, so the creator hears about every new one (a stolen session could make one).
+    void this.securityAlerts?.notify(actor.id, 'api_key_created', {}, { apiKeyName: row.name });
     return { ...view(row, now), key };
   }
 

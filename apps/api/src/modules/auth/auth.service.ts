@@ -3,9 +3,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SecurityAlertsService, type SecurityAlertExtra, type SecurityAlertKind } from './security-alerts.service';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
@@ -103,7 +105,36 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly avatarStorage: AvatarStorageService,
     private readonly audit: AuditService,
+    @Optional() private readonly securityAlerts?: SecurityAlertsService,
   ) {}
+
+  /** Security email about a change to this account; never awaited, never fails the request. */
+  private alert(userId: string, kind: SecurityAlertKind, ctx: LoginContext = {}, extra: SecurityAlertExtra = {}) {
+    void this.securityAlerts?.notify(
+      userId,
+      kind,
+      { ip: ctx.ip, userAgent: ctx.userAgent, deviceName: ctx.deviceName, deviceKey: ctx.deviceId ?? ctx.userAgent ?? null },
+      extra,
+    );
+  }
+
+  /**
+   * Whether this sign-in comes from a device the person used in the last 90 days: the same phone
+   * (device id), or the same browser (user agent). The very first sign-in of an account is not
+   * "new" either: there is nothing to compare it with, and a welcome email covers it.
+   */
+  private async isFamiliarDevice(userId: string, ctx: LoginContext): Promise<boolean> {
+    const since = new Date(Date.now() - 90 * 24 * 3600_000);
+    const any = await this.prisma.session.findFirst({ where: { userId }, select: { id: true } });
+    if (!any) return true;
+    const where = ctx.deviceId
+      ? { userId, deviceId: ctx.deviceId, createdAt: { gte: since } }
+      : ctx.userAgent
+        ? { userId, userAgent: ctx.userAgent.slice(0, 512), createdAt: { gte: since } }
+        : null;
+    if (!where) return true;
+    return !!(await this.prisma.session.findFirst({ where, select: { id: true } }));
+  }
 
   private bcryptRounds() {
     const value = Number(this.config.get<string | number>('BCRYPT_ROUNDS') ?? 12);
@@ -418,21 +449,23 @@ export class AuthService {
       // Use the persisted post-increment counter inside one transaction so
       // lockout escalation reflects true concurrent failure volume.
       const threshold = this.lockoutThreshold();
-      await this.prisma.$transaction(async (tx) => {
+      const lockedUntil = await this.prisma.$transaction(async (tx) => {
         const afterIncrement = await tx.user.update({
           where: { id: user.id },
           data: { failedLoginCount: { increment: 1 } },
           select: { failedLoginCount: true },
         });
         if (afterIncrement.failedLoginCount >= threshold) {
+          const until = this.lockoutUntilForFailures(afterIncrement.failedLoginCount);
           await tx.user.update({
             where: { id: user.id },
-            data: {
-              lockedUntil: this.lockoutUntilForFailures(afterIncrement.failedLoginCount),
-            },
+            data: { lockedUntil: until },
           });
+          return until;
         }
+        return null;
       });
+      if (lockedUntil) this.alert(user.id, 'account_locked', ctx, { lockedUntil });
       // Log failed login with user identified but invalid password
       const companyId = await this.lastUsedCompany(user.id);
       if (companyId) {
@@ -507,6 +540,7 @@ export class AuthService {
         lockedUntil,
       },
     });
+    this.alert(userId, 'account_locked', {}, { lockedUntil });
     return lockedUntil;
   }
 
@@ -546,6 +580,7 @@ export class AuthService {
         data: { revokedAt: new Date() },
       });
       await this.forgetPhones(session.userId);
+      this.alert(session.userId, 'token_reuse', ctx);
       throw new UnauthorizedException('Invalid refresh token');
     }
 
@@ -733,7 +768,7 @@ export class AuthService {
    * their other remembered phones and step-up keys, trusted two-step devices, and the other devices'
    * notification registrations. This phone stays signed in.
    */
-  async signOutEverywhereElse(userId: string, keepSessionId: string, keepDeviceId: string) {
+  async signOutEverywhereElse(userId: string, keepSessionId: string, keepDeviceId: string, ctx: LoginContext = {}) {
     const now = new Date();
     const keep = await this.prisma.session.findFirst({ where: { id: keepSessionId, userId, revokedAt: null }, select: { id: true } });
     if (!keep) throw new UnauthorizedException('Sign in again on this phone, then try again.');
@@ -744,6 +779,7 @@ export class AuthService {
       await this.prisma.trustedMfaDevice.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
       await this.prisma.deviceRegistration.deleteMany({ where: { userId, deviceId: { not: keepDeviceId } } });
     });
+    if (sessions.count > 0) this.alert(userId, 'sessions_revoked', ctx);
     return { signedOut: sessions.count };
   }
 
@@ -947,7 +983,7 @@ export class AuthService {
     return await this.toSessionUser(updated as SessionUserRecord, at.companyId);
   }
 
-  async updatePassword(userId: string, dto: UpdatePasswordDto) {
+  async updatePassword(userId: string, dto: UpdatePasswordDto, ctx: LoginContext = {}) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || !user.isActive) {
       throw new UnauthorizedException();
@@ -957,6 +993,7 @@ export class AuthService {
       throw new UnauthorizedException('Current password is incorrect');
     }
     await this.forceResetPassword(userId, dto.newPassword);
+    this.alert(userId, 'password_changed', ctx);
     return { ok: true };
   }
 
@@ -1066,6 +1103,10 @@ export class AuthService {
       deviceId: ctx.client === MOBILE_APP_CLIENT ? ctx.deviceId : null,
     });
 
+    // Phone-number and Google sign-ins on the phone app have their own new-phone notice.
+    const checkDevice = ctx.client !== MOBILE_APP_CLIENT || (ctx.method ?? 'password') === 'password';
+    const familiar = checkDevice && this.securityAlerts ? await this.isFamiliarDevice(user.id, ctx).catch(() => true) : true;
+
     // Create session and log LOGIN in same transaction
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -1104,6 +1145,7 @@ export class AuthService {
         companyId,
       }),
     );
+    if (!familiar) this.alert(user.id, 'new_sign_in', ctx, { method: ctx.method ?? 'password' });
 
     return {
       accessToken,

@@ -476,6 +476,1312 @@ Platform alert from SoftdigitIMS.
 }
 `;
 
+exports[`every email, with sample data security-alert-account-locked matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Sign-in temporarily locked</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Too many wrong passwords or codes were tried on your account.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Sign-in temporarily locked</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Too many wrong passwords or codes were tried on your account, so signing in is locked for a while to keep it safe.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Locked until</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:45 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Device</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Chrome on Windows</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/forgot-password" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Reset my password</a>
+  </td></tr>
+</table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If this wasn&#39;t you, someone may know your email address. Reset your password to be safe.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Sign-in locked after failed attempts – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Too many wrong passwords or codes were tried on your account, so signing in is locked for a while to keep it safe.
+
+When: 4 Dec 2026, 11:30 am IST
+Locked until: 4 Dec 2026, 11:45 am IST
+Device: Chrome on Windows
+IP address: 49.37.12.84
+
+Reset my password: https://app.softdigitconsulting.com/forgot-password
+
+If this wasn't you, someone may know your email address. Reset your password to be safe.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-api-key matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>New API key</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">API key &quot;Tally sync&quot; was created by your account.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">New API key</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">A new API key was created by your account. Programs that hold it can reach your workspace data with the permissions it was given.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Key name</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Tally sync</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Device</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Chrome on Windows</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t do this, delete the key in Settings › API access and reset your password.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "A new API key was created – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+A new API key was created by your account. Programs that hold it can reach your workspace data with the permissions it was given.
+
+Key name: Tally sync
+When: 4 Dec 2026, 11:30 am IST
+Device: Chrome on Windows
+IP address: 49.37.12.84
+
+If you didn't do this, delete the key in Settings › API access and reset your password.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-backup-code-used matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Backup code used</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Someone signed in with one of your backup codes.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Backup code used</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">One of your backup codes was used to sign in. Each code works once.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Device</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Chrome on Windows</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Codes left</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">7</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/forgot-password" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Reset my password</a>
+  </td></tr>
+</table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t do this, reset your password now and create new backup codes.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "A backup code was used to sign in – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+One of your backup codes was used to sign in. Each code works once.
+
+When: 4 Dec 2026, 11:30 am IST
+Device: Chrome on Windows
+IP address: 49.37.12.84
+Codes left: 7
+
+Reset my password: https://app.softdigitconsulting.com/forgot-password
+
+If you didn't do this, reset your password now and create new backup codes.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-backup-codes matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>New backup codes</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your old backup codes no longer work.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">New backup codes</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">New backup codes were created for your account. Your old backup codes no longer work.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Device</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Chrome on Windows</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/forgot-password" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Reset my password</a>
+  </td></tr>
+</table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t do this, reset your password now.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "New backup codes created – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+New backup codes were created for your account. Your old backup codes no longer work.
+
+When: 4 Dec 2026, 11:30 am IST
+Device: Chrome on Windows
+IP address: 49.37.12.84
+
+Reset my password: https://app.softdigitconsulting.com/forgot-password
+
+If you didn't do this, reset your password now.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-email-changed-new matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Sign-in email changed</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your account now signs in with priya.sharma@ramrajtraders.in.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Sign-in email changed</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS account now signs in with this address instead of priya@example.com.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">New address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">priya.sharma@ramrajtraders.in</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Old address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">priya@example.com</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t ask for this, contact your administrator or write to office@softdigitconsulting.com straight away.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your sign-in email was changed – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Your SoftdigitIMS account now signs in with this address instead of priya@example.com.
+
+When: 4 Dec 2026, 11:30 am IST
+New address: priya.sharma@ramrajtraders.in
+Old address: priya@example.com
+
+If you didn't ask for this, contact your administrator or write to office@softdigitconsulting.com straight away.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-email-changed-old matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Sign-in email changed</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your account now signs in with priya.sharma@ramrajtraders.in.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Sign-in email changed</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">The email address for your SoftdigitIMS account was changed from this address to priya.sharma@ramrajtraders.in. Emails about your account now go there.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">New address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">priya.sharma@ramrajtraders.in</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Old address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">priya@example.com</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t ask for this, contact your administrator or write to office@softdigitconsulting.com straight away.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your sign-in email was changed – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+The email address for your SoftdigitIMS account was changed from this address to priya.sharma@ramrajtraders.in. Emails about your account now go there.
+
+When: 4 Dec 2026, 11:30 am IST
+New address: priya.sharma@ramrajtraders.in
+Old address: priya@example.com
+
+If you didn't ask for this, contact your administrator or write to office@softdigitconsulting.com straight away.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-google-linked matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Google sign-in added</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You can now sign in to SoftdigitIMS with Google.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Google sign-in added</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS account can now be signed in to with Google, as well as with your password.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Device</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Chrome on Windows</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/forgot-password" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Reset my password</a>
+  </td></tr>
+</table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t do this, reset your password now and tell your administrator.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Google sign-in added to your account – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Your SoftdigitIMS account can now be signed in to with Google, as well as with your password.
+
+When: 4 Dec 2026, 11:30 am IST
+Device: Chrome on Windows
+IP address: 49.37.12.84
+
+Reset my password: https://app.softdigitconsulting.com/forgot-password
+
+If you didn't do this, reset your password now and tell your administrator.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-mfa-disabled matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Two-step sign-in is off</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your account now signs in with a password only.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Two-step sign-in is off</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Two-step sign-in was turned off for your account. Signing in now needs only your password.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Device</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Chrome on Windows</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/forgot-password" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Reset my password</a>
+  </td></tr>
+</table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t do this, reset your password now and turn two-step sign-in back on.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Two-step sign-in turned off – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Two-step sign-in was turned off for your account. Signing in now needs only your password.
+
+When: 4 Dec 2026, 11:30 am IST
+Device: Chrome on Windows
+IP address: 49.37.12.84
+
+Reset my password: https://app.softdigitconsulting.com/forgot-password
+
+If you didn't do this, reset your password now and turn two-step sign-in back on.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-mfa-enabled matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Two-step sign-in is on</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Signing in now also needs a code from your authenticator app.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Two-step sign-in is on</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Two-step sign-in is now on for your account: signing in also needs a code from your authenticator app. Keep your backup codes somewhere safe.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Device</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Chrome on Windows</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t do this, reset your password now and tell your administrator.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Two-step sign-in turned on – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Two-step sign-in is now on for your account: signing in also needs a code from your authenticator app. Keep your backup codes somewhere safe.
+
+When: 4 Dec 2026, 11:30 am IST
+Device: Chrome on Windows
+IP address: 49.37.12.84
+
+If you didn't do this, reset your password now and tell your administrator.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-new-sign-in matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>New sign-in</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your account was signed in to from Chrome on Windows.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">New sign-in</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS account was just signed in to from a device we have not seen recently.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Device</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Chrome on Windows</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Signed in with</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Password</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/forgot-password" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Reset my password</a>
+  </td></tr>
+</table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If this was you, there is nothing to do. If it wasn&#39;t, reset your password now: that signs out every other device.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "New sign-in to your account – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Your SoftdigitIMS account was just signed in to from a device we have not seen recently.
+
+When: 4 Dec 2026, 11:30 am IST
+Device: Chrome on Windows
+IP address: 49.37.12.84
+Signed in with: Password
+
+Reset my password: https://app.softdigitconsulting.com/forgot-password
+
+If this was you, there is nothing to do. If it wasn't, reset your password now: that signs out every other device.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-password-changed matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Your password was changed</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">The password for your SoftdigitIMS account was just changed.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Your password was changed</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">The password for your SoftdigitIMS account was just changed. Other devices were signed out.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Device</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Chrome on Windows</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/forgot-password" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Reset my password</a>
+  </td></tr>
+</table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t do this, reset your password now and tell your administrator.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your password was changed – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+The password for your SoftdigitIMS account was just changed. Other devices were signed out.
+
+When: 4 Dec 2026, 11:30 am IST
+Device: Chrome on Windows
+IP address: 49.37.12.84
+
+Reset my password: https://app.softdigitconsulting.com/forgot-password
+
+If you didn't do this, reset your password now and tell your administrator.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-password-reset matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Your password was reset</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your SoftdigitIMS password was reset with a code or link sent to this address.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Your password was reset</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your password was reset with a code or link sent to this email address. You are signed out on other devices.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Device</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Chrome on Windows</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/forgot-password" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Reset my password</a>
+  </td></tr>
+</table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t do this, someone may have access to your email. Secure your email account first, then reset your password again.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your password was reset – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Your password was reset with a code or link sent to this email address. You are signed out on other devices.
+
+When: 4 Dec 2026, 11:30 am IST
+Device: Chrome on Windows
+IP address: 49.37.12.84
+
+Reset my password: https://app.softdigitconsulting.com/forgot-password
+
+If you didn't do this, someone may have access to your email. Secure your email account first, then reset your password again.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-sessions-revoked matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Signed out on other devices</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Every other device signed in to your account was signed out.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Signed out on other devices</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Every other device signed in to your SoftdigitIMS account was signed out.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Device</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Chrome on Windows</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/forgot-password" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Reset my password</a>
+  </td></tr>
+</table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you didn&#39;t do this, reset your password now.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "You were signed out on other devices – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+Every other device signed in to your SoftdigitIMS account was signed out.
+
+When: 4 Dec 2026, 11:30 am IST
+Device: Chrome on Windows
+IP address: 49.37.12.84
+
+Reset my password: https://app.softdigitconsulting.com/forgot-password
+
+If you didn't do this, reset your password now.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data security-alert-token-reuse matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Signed out everywhere</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">An old sign-in was used again, so we signed out every device.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Signed out everywhere</h1>
+            
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">A sign-in that had already been replaced was used again. This can mean a copy of it was taken from one of your devices, so we signed out every device to be safe.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Sign in again on the devices you use.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">IP address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">49.37.12.84</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/forgot-password" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Reset my password</a>
+  </td></tr>
+</table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If this keeps happening, reset your password and check the devices and browser extensions you use.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">You are receiving this because it concerns the security of your SoftdigitIMS account.</p><p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">If this wasn't you, reset your password straight away and tell us at <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "We signed you out everywhere to protect your account – SoftdigitIMS",
+  "text": "Hello Priya Sharma,
+
+A sign-in that had already been replaced was used again. This can mean a copy of it was taken from one of your devices, so we signed out every device to be safe.
+
+Sign in again on the devices you use.
+
+When: 4 Dec 2026, 11:30 am IST
+IP address: 49.37.12.84
+
+Reset my password: https://app.softdigitconsulting.com/forgot-password
+
+If this keeps happening, reset your password and check the devices and browser extensions you use.
+
+--
+This concerns the security of your SoftdigitIMS account. If this wasn't you, reset your password straight away and tell us at office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
 exports[`every email, with sample data security-backup-ready matches its snapshot 1`] = `
 {
   "html": "<!DOCTYPE html>

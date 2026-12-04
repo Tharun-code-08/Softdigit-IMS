@@ -743,11 +743,11 @@ export class AuthController {
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
   @Post('mobile/sessions/sign-out-everywhere')
   @ApiOperation({ summary: 'Phone app: sign out every other device (step-up); also forgets their remembered-phone and step-up keys, trusted two-step devices and notification registrations' })
-  async mobileSignOutEverywhere(@CurrentUser() user: RequestUser, @Body() dto: MobileLogoutDto) {
+  async mobileSignOutEverywhere(@CurrentUser() user: RequestUser, @Body() dto: MobileLogoutDto, @Req() req: Request) {
     if (!user.appDeviceId) throw new BadRequestException('This works in the SoftdigitIMS phone app.');
     const sessionId = await this.auth.getSessionIdFromRefreshToken(dto.refreshToken);
     if (!sessionId) throw new BadRequestException('Sign in again on this phone, then try again.');
-    return this.auth.signOutEverywhereElse(user.id, sessionId, user.appDeviceId);
+    return this.auth.signOutEverywhereElse(user.id, sessionId, user.appDeviceId, this.mobileCtx(req));
   }
 
   @ApiBearerAuth()
@@ -803,8 +803,9 @@ export class AuthController {
   async mfaSettingsRegenerateBackupCodes(
     @CurrentUser() user: RequestUser,
     @Body() dto: MfaSettingsVerifyDto,
+    @Req() req: Request,
   ) {
-    return this.mfa.regenerateBackupCodes(user.id, dto);
+    return this.mfa.regenerateBackupCodes(user.id, dto, this.loginCtx(req));
   }
 
   @ApiBearerAuth()
@@ -815,8 +816,9 @@ export class AuthController {
     @CurrentUser() user: RequestUser,
     @Body() dto: MfaSettingsVerifyDto,
     @Res({ passthrough: true }) res: Response,
+    @Req() req: Request,
   ) {
-    const result = await this.mfa.disableAccountMfa(user.id, dto);
+    const result = await this.mfa.disableAccountMfa(user.id, dto, this.loginCtx(req));
     this.clearTrustedMfaCookie(res);
     return result;
   }
@@ -837,8 +839,8 @@ export class AuthController {
   @RequireStepUp()
   @Patch('password')
   @ApiOperation({ summary: 'Change current user password (revokes any active refresh tokens)' })
-  async updatePassword(@CurrentUser() user: RequestUser, @Body() dto: UpdatePasswordDto) {
-    return this.auth.updatePassword(user.id, dto);
+  async updatePassword(@CurrentUser() user: RequestUser, @Body() dto: UpdatePasswordDto, @Req() req: Request) {
+    return this.auth.updatePassword(user.id, dto, this.loginCtx(req));
   }
 
   @ApiBearerAuth()
