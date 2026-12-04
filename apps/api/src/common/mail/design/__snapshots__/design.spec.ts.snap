@@ -4245,6 +4245,190 @@ Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj T
 }
 `;
 
+exports[`every email, with sample data workspace-mail-paused matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Workspace email paused</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Emails from ramraj@mail.softdigitconsulting.com are paused until the cause is fixed.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Workspace email paused</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">We paused sending from ramraj@mail.softdigitconsulting.com so that it does not hurt delivery for you and everyone else.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Until it is resumed, invoices, quotations and other documents you email go from your own mail server if one is set up; otherwise they are not sent.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Workspace</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Ramraj Traders</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">ramraj@mail.softdigitconsulting.com</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Reason</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">too many emails went to addresses that do not exist (9 of 40 in the last 7 days)</td>
+  </tr></table><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">Check the customer and supplier email addresses you send to; remove the ones that bounce.</li><li style="margin:0 0 6px;">Only email people who expect to hear from you.</li><li style="margin:0 0 6px;">Reply to this email when it is fixed and we will review and resume the address.</li></ul><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/settings?tab=customization" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Open email settings</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/settings?tab=customization" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/settings?tab=customization</a></p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Sending from your workspace address is paused – SoftdigitIMS",
+  "text": "Hello,
+
+We paused sending from ramraj@mail.softdigitconsulting.com so that it does not hurt delivery for you and everyone else.
+
+Until it is resumed, invoices, quotations and other documents you email go from your own mail server if one is set up; otherwise they are not sent.
+
+Workspace: Ramraj Traders
+Address: ramraj@mail.softdigitconsulting.com
+Reason: too many emails went to addresses that do not exist (9 of 40 in the last 7 days)
+
+- Check the customer and supplier email addresses you send to; remove the ones that bounce.
+- Only email people who expect to hear from you.
+- Reply to this email when it is fixed and we will review and resume the address.
+
+Open email settings: https://app.softdigitconsulting.com/settings?tab=customization
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data workspace-mail-resumed matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Workspace email resumed</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Emails from ramraj@mail.softdigitconsulting.com are being sent again.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Workspace email resumed</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Sending from ramraj@mail.softdigitconsulting.com is back on. Documents you email go from it again.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Its delivery counts start afresh. If many emails bounce or are marked as spam again, it will be paused again.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Workspace</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Ramraj Traders</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">ramraj@mail.softdigitconsulting.com</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/settings?tab=customization" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Open email settings</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/settings?tab=customization" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/settings?tab=customization</a></p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Your workspace address can send again – SoftdigitIMS",
+  "text": "Hello,
+
+Sending from ramraj@mail.softdigitconsulting.com is back on. Documents you email go from it again.
+
+Its delivery counts start afresh. If many emails bounce or are marked as spam again, it will be paused again.
+
+Workspace: Ramraj Traders
+Address: ramraj@mail.softdigitconsulting.com
+
+Open email settings: https://app.softdigitconsulting.com/settings?tab=customization
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
 exports[`every email, with sample data workspace-payment-received matches its snapshot 1`] = `
 {
   "html": "<!DOCTYPE html>
@@ -5058,6 +5242,104 @@ Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj T
 }
 `;
 
+exports[`every email, with sample data workspace-smtp-changed matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Sending mail server changed</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Priya Sharma (priya@example.com) changed the mail server used to send from accounts@ramrajtraders.in.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Sending mail server changed</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma (priya@example.com) set the mail server that Ramraj Traders uses to send email from accounts@ramrajtraders.in. Documents emailed from this address now go through it.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Sender address</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">accounts@ramrajtraders.in</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Mail server</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">smtp.zoho.in</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Changed by</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Priya Sharma (priya@example.com)</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 3:30 pm IST</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/settings?tab=customization" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Open email settings</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/settings?tab=customization" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/settings?tab=customization</a></p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you did not expect this change, sign in, check the sender settings and change your password.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Mail server changed for accounts@ramrajtraders.in – SoftdigitIMS",
+  "text": "Hello,
+
+Priya Sharma (priya@example.com) set the mail server that Ramraj Traders uses to send email from accounts@ramrajtraders.in. Documents emailed from this address now go through it.
+
+Sender address: accounts@ramrajtraders.in
+Mail server: smtp.zoho.in
+Changed by: Priya Sharma (priya@example.com)
+When: 4 Dec 2026, 3:30 pm IST
+
+Open email settings: https://app.softdigitconsulting.com/settings?tab=customization
+
+If you did not expect this change, sign in, check the sender settings and change your password.
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
 exports[`every email, with sample data workspace-statement matches its snapshot 1`] = `
 {
   "html": "<!DOCTYPE html>
@@ -5305,6 +5587,279 @@ Ramraj Traders
 
 --
 Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data workspace-support-approved matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Support access approved</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Priya Sharma approved access for Karthik (Softdigit support) until 4 Dec 2026, 5:00 pm IST.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Support access approved</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma approved time-limited access for Karthik (Softdigit support) from Softdigit support. Everything support does in the workspace is recorded in the support access history.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Support person</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Karthik (Softdigit support)</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Approved by</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Priya Sharma</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">From</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 3:00 pm IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Until</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 5:00 pm IST</td>
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">You can end the access early from the support access page.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/settings/support-access" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Review support access</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/settings/support-access" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/settings/support-access</a></p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Support access to Ramraj Traders approved",
+  "text": "Hello,
+
+Priya Sharma approved time-limited access for Karthik (Softdigit support) from Softdigit support. Everything support does in the workspace is recorded in the support access history.
+
+Support person: Karthik (Softdigit support)
+Approved by: Priya Sharma
+From: 4 Dec 2026, 3:00 pm IST
+Until: 4 Dec 2026, 5:00 pm IST
+
+You can end the access early from the support access page.
+
+Review support access: https://app.softdigitconsulting.com/settings/support-access
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data workspace-support-ended matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Support access ended</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Priya Sharma ended support access.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Support access ended</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma ended the access that Karthik (Softdigit support) from Softdigit support had to Ramraj Traders.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Support can no longer see the workspace. What they did is in the support access history.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/settings/support-access" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Review support access</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/settings/support-access" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/settings/support-access</a></p><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Support access to Ramraj Traders has ended",
+  "text": "Hello,
+
+Priya Sharma ended the access that Karthik (Softdigit support) from Softdigit support had to Ramraj Traders.
+
+Support can no longer see the workspace. What they did is in the support access history.
+
+Review support access: https://app.softdigitconsulting.com/settings/support-access
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
+(c) 2026 Softdigit Consulting",
+}
+`;
+
+exports[`every email, with sample data workspace-support-requested matches its snapshot 1`] = `
+{
+  "html": "<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>Support access requested</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .em-page { background:#0F172A !important; }
+    .em-card { background:#1E293B !important; }
+    .em-title { color:#F8FAFC !important; }
+    .em-text { color:#CBD5E1 !important; }
+    .em-muted { color:#94A3B8 !important; }
+    .em-panel { background:#0F172A !important; border-color:#334155 !important; }
+    .em-footer { border-color:#334155 !important; }
+    .em-logo { background:#FFFFFF !important; }
+    .em-link { color:#A5B4FC !important; }
+  }
+  @media only screen and (max-width:620px) {
+    .em-pad { padding-left:20px !important; padding-right:20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Karthik (Softdigit support) asks for time-limited access. Nothing happens until an administrator approves it.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
+  <tr>
+    <td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
+        <tr>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#FFFFFF;border-radius:8px;padding:6px 8px;" class="em-logo"><img src="https://app.softdigitconsulting.com/email/logo.png" width="120" height="72" alt="SoftdigitIMS" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:120px;" /></td></tr></table></td>
+        </tr>
+        <tr>
+          <td style="padding:16px 32px 0;" class="em-pad">
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Support access requested</h1>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Karthik (Softdigit support) from Softdigit support asks for time-limited access to Ramraj Traders. Support cannot see anything until an administrator approves the request, and access ends by itself at the end of the window.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Purpose</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Check stock figures</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Reason given</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">The customer reported that the stock report shows a negative balance for two products.</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">From</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 3:00 pm IST</td>
+  </tr><tr>
+    <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Until</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 5:00 pm IST</td>
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+  <tr><td style="border-radius:8px;background:#2D2BB8;">
+    <a href="https://app.softdigitconsulting.com/settings/support-access" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Review support access</a>
+  </td></tr>
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/settings/support-access" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/settings/support-access</a></p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+  <tr><td style="padding:12px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;font-size:14px;line-height:1.5;color:#92400E;" class="em-panel">If you did not expect this, do not approve it. Reply to this email and tell us.</td></tr>
+</table><!--em-body-end-->
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Questions? Reply to this email or write to <a href="mailto:office@softdigitconsulting.com" style="color:#2D2BB8;text-decoration:none;" class="em-link">office@softdigitconsulting.com</a>.</p>
+            <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>",
+  "subject": "Softdigit support asks for access to Ramraj Traders",
+  "text": "Hello,
+
+Karthik (Softdigit support) from Softdigit support asks for time-limited access to Ramraj Traders. Support cannot see anything until an administrator approves the request, and access ends by itself at the end of the window.
+
+Purpose: Check stock figures
+Reason given: The customer reported that the stock report shows a negative balance for two products.
+From: 4 Dec 2026, 3:00 pm IST
+Until: 4 Dec 2026, 5:00 pm IST
+
+Review support access: https://app.softdigitconsulting.com/settings/support-access
+
+If you did not expect this, do not approve it. Reply to this email and tell us.
+
+--
+Questions? Reply to this email or write to office@softdigitconsulting.com.
 (c) 2026 Softdigit Consulting",
 }
 `;

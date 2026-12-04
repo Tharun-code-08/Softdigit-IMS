@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { AuditAction, SupportSessionStatus } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import type { RequestUser } from '../../common/types/request-user';
@@ -6,6 +6,7 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import { auditRequestMetadata } from '../../common/utils/audit-context';
 import { assertValidPermissions } from '../../common/auth/role-permissions';
 import { AuditService } from '../audit/audit.service';
+import { WorkspaceNoticesService, formatNoticeTime } from '../email-senders/workspace-notices.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateSupportSessionDto } from './dto/support-session.dto';
 
@@ -23,7 +24,30 @@ export class SupportSessionService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
+    @Optional() @Inject(WorkspaceNoticesService) private readonly notices: WorkspaceNoticesService | null = null,
   ) {}
+
+  /** Email plan slice 6: owners and admins hear when support asks for, gets or loses access. Never fails the action. */
+  private tell(
+    companyId: string,
+    build: (names: Record<string, string>) => Parameters<WorkspaceNoticesService['notify']>[1],
+    people: Record<string, string | null | undefined>,
+  ): void {
+    const notices = this.notices;
+    if (!notices) return;
+    void (async () => {
+      const ids = [...new Set(Object.values(people).filter((id): id is string => !!id))];
+      const rows = await TenantContext.runWithSystemAccess(() =>
+        this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true } }),
+      );
+      const names: Record<string, string> = {};
+      for (const [key, id] of Object.entries(people)) {
+        const row = rows.find((r) => r.id === id);
+        names[key] = row?.name?.trim() || row?.email || 'Someone';
+      }
+      await notices.notify(companyId, build(names));
+    })().catch(() => undefined);
+  }
 
   private allowedPermissions() {
     const configured = this.config.get<string>('SUPPORT_SESSION_ALLOWED_PERMISSIONS');
@@ -49,6 +73,14 @@ export class SupportSessionService {
       startsAt, expiresAt, status: SupportSessionStatus.PENDING_APPROVAL,
     } }));
     await this.audit.logRequired({ companyId: dto.companyId, userId: operator.id, action: AuditAction.SUPPORT_SESSION_REQUESTED, entityType: 'SupportSession', entityId: session.id, reason: dto.justification.trim(), metadata: { purpose: dto.purpose.trim(), requestedPermissions: dto.requestedPermissions, requestedResources: dto.requestedResources, window: { startsAt, expiresAt }, ...auditRequestMetadata() } });
+    this.tell(dto.companyId, (n) => ({
+      type: 'support_requested',
+      operatorName: n.operator,
+      purpose: dto.purpose.trim(),
+      justification: dto.justification.trim(),
+      startsAt: formatNoticeTime(startsAt),
+      expiresAt: formatNoticeTime(expiresAt),
+    }), { operator: operator.id });
     return session;
   }
 
@@ -84,6 +116,13 @@ export class SupportSessionService {
     const grantedPermissions = (session.requestedPermissions as string[]).filter((permission) => this.allowedPermissions().has(permission));
     const updated = await this.prisma.supportSession.update({ where: { id }, data: { status: SupportSessionStatus.APPROVED, approvedAt: new Date(), approvedById: tenantAdmin.id, grantedPermissions } });
     await this.audit.logRequired({ companyId: tenantAdmin.companyId, userId: tenantAdmin.id, action: AuditAction.SUPPORT_SESSION_APPROVED, entityType: 'SupportSession', entityId: id, metadata: { operatorId: session.operatorId, grantedPermissions, ...auditRequestMetadata() } });
+    this.tell(tenantAdmin.companyId, (n) => ({
+      type: 'support_approved',
+      operatorName: n.operator,
+      approvedBy: n.approver,
+      startsAt: formatNoticeTime(session.startsAt),
+      expiresAt: formatNoticeTime(session.expiresAt),
+    }), { operator: session.operatorId, approver: tenantAdmin.id });
     return updated;
   }
 
@@ -104,6 +143,12 @@ export class SupportSessionService {
     if (!([SupportSessionStatus.APPROVED, SupportSessionStatus.ACTIVE] as SupportSessionStatus[]).includes(session.status)) throw new BadRequestException('Only approved or active sessions can be revoked');
     const updated = await this.prisma.supportSession.update({ where: { id }, data: { status: SupportSessionStatus.REVOKED, revokedAt: new Date(), revokedById: tenantAdmin.id, revocationReason: reason?.trim() ?? null } });
     await this.audit.logRequired({ companyId: tenantAdmin.companyId, userId: tenantAdmin.id, action: AuditAction.SUPPORT_SESSION_REVOKED, entityType: 'SupportSession', entityId: id, reason, metadata: { operatorId: session.operatorId, ...auditRequestMetadata() } });
+    this.tell(tenantAdmin.companyId, (n) => ({
+      type: 'support_ended',
+      operatorName: n.operator,
+      endedBy: n.revoker,
+      byWorkspace: true,
+    }), { operator: session.operatorId, revoker: tenantAdmin.id });
     return updated;
   }
 
@@ -121,6 +166,12 @@ export class SupportSessionService {
     }));
     if (result.count !== 1) throw new ForbiddenException('Support session cannot be ended');
     await this.audit.logRequired({ companyId: session.companyId, userId: operator.id, action: AuditAction.SUPPORT_SESSION_REVOKED, entityType: 'SupportSession', entityId: id, reason: 'Ended by support operator', metadata: auditRequestMetadata() });
+    this.tell(session.companyId, (n) => ({
+      type: 'support_ended',
+      operatorName: n.operator,
+      endedBy: n.operator,
+      byWorkspace: false,
+    }), { operator: operator.id });
     return { id, status: SupportSessionStatus.REVOKED };
   }
 

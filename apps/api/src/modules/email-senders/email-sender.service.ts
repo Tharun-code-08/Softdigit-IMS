@@ -40,6 +40,7 @@ import {
   type SenderSmtpConfig,
 } from './email-sender.constants';
 import { WorkspaceMailService } from './workspace-mail.service';
+import { WorkspaceNoticesService, formatNoticeTime } from './workspace-notices.service';
 import type {
   ConfigureSenderSmtpDto,
   CreateEmailSenderDto,
@@ -60,6 +61,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
     private readonly config: ConfigService,
     // Named explicitly: a `Service | null` parameter has no injectable type of its own.
     @Optional() @Inject(WorkspaceMailService) private readonly workspaceMail: WorkspaceMailService | null = null,
+    @Optional() @Inject(WorkspaceNoticesService) private readonly workspaceNotices: WorkspaceNoticesService | null = null,
   ) {}
 
   onApplicationBootstrap() {
@@ -641,7 +643,28 @@ export class EmailSenderService implements OnApplicationBootstrap {
       },
     });
 
+    // Email plan slice 6: changing where a sender's mail goes is worth telling every owner and admin.
+    const notices = this.workspaceNotices;
+    if (notices) {
+      void this.personName(user).then((changedBy) =>
+        notices.notify(companyId, {
+          type: 'smtp_sender_changed',
+          senderEmail: sender.email,
+          host: dto.host.trim(),
+          changedBy,
+          at: formatNoticeTime(now),
+        }),
+      );
+    }
+
     return this.toSenderDto(updated);
+  }
+
+  private async personName(user: RequestUser): Promise<string> {
+    const row = await this.prisma.user
+      .findUnique({ where: { id: user.id }, select: { name: true } })
+      .catch(() => null);
+    return row?.name?.trim() ? `${row.name.trim()} (${user.email})` : user.email;
   }
 
   async testSenderSmtp(user: RequestUser, senderId: string, dto?: ConfigureSenderSmtpDto) {
