@@ -1,6 +1,7 @@
 import { mailFromProblem } from '../common/mail/platform-sender';
 import { readAwsSmsConfig } from '../common/otp/aws-sms-config';
 import * as Joi from 'joi';
+import { parseModelPrices } from '../modules/agent-platform/ai/usage/model-cost';
 
 export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'production', 'staging', 'test').default('development'),
@@ -201,6 +202,24 @@ export const envValidationSchema = Joi.object({
   AI_TOOL_TIMEOUT_MS: Joi.number().integer().min(1_000).max(60_000).default(5_000),
   AI_DAILY_REQUEST_LIMIT: Joi.number().integer().min(1).default(500),
   AI_MONTHLY_TOKEN_LIMIT: Joi.number().integer().min(1).default(5_000_000),
+  /** Each person's monthly AI allowance in US cents, across every channel and company (500 = USD 5). */
+  AI_USER_MONTHLY_COST_CENTS: Joi.number().integer().min(1).max(1_000_000).default(500),
+  /** enforce: refuse at 100%. shadow: count and log, refuse nothing (to check real costs before enforcing). */
+  AI_USER_ALLOWANCE_MODE: Joi.string().trim().lowercase().valid('enforce', 'shadow').default('enforce'),
+  /** Held for each question while it is answered, in micro-USD (150000 = USD 0.15, a heavy turn); also how far a turn may run past the allowance. */
+  AI_TURN_RESERVE_MICROS: Joi.number().integer().min(1_000).max(10_000_000).default(150_000),
+  /**
+   * Prices for models the built-in table lacks, or corrections to it: JSON of model id to rates in micro-USD per
+   * million tokens, e.g. {"deepseek.v3.2":{"input":620000,"output":1850000}}. A model without a price is not used.
+   */
+  AI_MODEL_PRICES: Joi.string()
+    .trim()
+    .empty('')
+    .optional()
+    .custom((value: string) => {
+      parseModelPrices(value);
+      return value;
+    }, 'AI model prices'),
 
   RAZORPAY_KEY_ID: Joi.string().optional(),
   RAZORPAY_KEY_SECRET: Joi.string().optional(),

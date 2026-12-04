@@ -6,7 +6,9 @@ import { AI_PROVIDER } from './provider/ai-provider.token';
 import { AiSettingsService } from '../settings/ai-settings.service';
 import { PlatformHealthService } from './platform-health.service';
 import { UsageLimitService } from './usage/usage-limit.service';
-import { estimateCostCents } from './usage/model-cost';
+import { callCostMicros, isPriced, microsToCents } from './usage/model-cost';
+import { UserAllowanceService } from './usage/user-allowance.service';
+import type { AiCallUsage } from './provider/ai-provider.interface';
 
 const SUMMARIZE_AFTER = 14; // trigger when history reaches this many messages
 const SUMMARIZE_SYSTEM = `You are a conversation summarizer for an ERP WhatsApp assistant.
@@ -27,6 +29,7 @@ export class SummarizationService {
     private readonly settings: AiSettingsService,
     private readonly usage: UsageLimitService,
     private readonly health: PlatformHealthService,
+    private readonly allowance: UserAllowanceService,
   ) {}
 
   /**
@@ -59,7 +62,14 @@ export class SummarizationService {
       if (this.health.isOpen('ai_provider')) return;
       const quota = await this.usage.check(companyId, resolved);
       if (!quota.allowed) return;
+      const model = resolved.models.reasoning;
+      if (!isPriced(model)) return;
+      // Billed to the person whose conversation it is; skipped (not refused) once their allowance is used up.
+      const owner = await this.prisma.conversation.findUnique({ where: { id: conversationId }, select: { userChannelLink: { select: { userId: true } } } });
+      const userId = owner?.userChannelLink?.userId ?? null;
+      if (userId && !(await this.allowance.hasRoom(userId))) return;
       const startedAt = Date.now();
+      const calls: AiCallUsage[] = [];
       const result = await this.provider.runConversation({
         model: resolved.models.reasoning,
         system: SUMMARIZE_SYSTEM,
@@ -69,19 +79,33 @@ export class SummarizationService {
         tools: [],
         executeTool: async () => ({ content: '' }),
         maxToolRounds: 0,
+        onUsage: (usage) => calls.push(usage),
       });
-      await this.usage.record({
-        companyId,
-        conversationId,
-        model: resolved.models.reasoning,
-        role: AiModelRole.REASONING,
-        inputTokens: result.usage.inputTokens,
-        outputTokens: result.usage.outputTokens,
-        costCents: estimateCostCents(resolved.models.reasoning, result.usage.inputTokens, result.usage.outputTokens),
-        toolDurationMs: null,
-        toolErrors: 0,
-        durationMs: Date.now() - startedAt,
-      });
+      // One row per call, as for questions (a backup provider's call included).
+      for (const [i, usage] of calls.entries()) {
+        const cost = callCostMicros(usage.model, usage);
+        await this.usage.record({
+          companyId,
+          conversationId,
+          userId,
+          model: usage.model,
+          provider: usage.provider,
+          attempt: usage.attempt,
+          round: usage.round,
+          role: AiModelRole.REASONING,
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          cacheReadTokens: usage.cacheReadTokens,
+          cacheWrite5mTokens: usage.cacheWrite5mTokens,
+          cacheWrite1hTokens: usage.cacheWrite1hTokens,
+          costMicros: cost.micros,
+          costCents: microsToCents(cost.micros),
+          estimated: usage.estimated || cost.estimated,
+          toolDurationMs: null,
+          toolErrors: 0,
+          durationMs: i === 0 ? Date.now() - startedAt : null,
+        });
+      }
 
       if (result.text?.trim()) {
         await this.prisma.conversation.update({

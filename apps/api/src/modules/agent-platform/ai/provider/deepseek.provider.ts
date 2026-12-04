@@ -90,11 +90,12 @@ ${request.operatorNote}` : request.system,
         messages,
         ...(tools.length ? { tools } : {}),
       });
-      usage.inputTokens += response.usage?.prompt_tokens ?? 0;
-      usage.outputTokens += response.usage?.completion_tokens ?? 0;
-
       const choice = response.choices?.[0];
       const toolCalls = choice?.message?.tool_calls ?? [];
+      const call = this.callUsage(response, messages, choice?.message);
+      usage.inputTokens += call.inputTokens;
+      usage.outputTokens += call.outputTokens;
+      request.onUsage?.({ model: request.model, provider: this.name, attempt: 1, round: rounds, ...call });
 
       if (toolCalls.length === 0 || rounds >= request.maxToolRounds) {
         return {
@@ -122,6 +123,25 @@ ${request.operatorNote}` : request.system,
       }
       rounds += 1;
     }
+  }
+
+  /**
+   * What one call used. Every prompt token is counted as uncached input: the cache-hit discount is not applied, so the
+   * cost is never under the real one. A response without usage is estimated from its length (4 characters a token).
+   */
+  private callUsage(response: WireResponse, messages: WireMessage[], reply: { content?: string | null; tool_calls?: WireToolCall[] } | undefined) {
+    const prompt = response.usage?.prompt_tokens;
+    const completion = response.usage?.completion_tokens;
+    const estimated = typeof prompt !== 'number' || typeof completion !== 'number';
+    const guess = (text: string) => Math.ceil(text.length / 4);
+    return {
+      inputTokens: typeof prompt === 'number' ? prompt : guess(JSON.stringify(messages)),
+      outputTokens: typeof completion === 'number' ? completion : guess((reply?.content ?? '') + JSON.stringify(reply?.tool_calls ?? [])),
+      cacheReadTokens: 0,
+      cacheWrite5mTokens: 0,
+      cacheWrite1hTokens: 0,
+      estimated,
+    };
   }
 
   private async executeToolCall(

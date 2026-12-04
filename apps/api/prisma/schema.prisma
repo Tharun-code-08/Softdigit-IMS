@@ -453,9 +453,9 @@ model Company {
   ownedBrandingProfiles     BrandingProfile[]             @relation("BrandingProfileCompany")
   emailDeliveryLogs         EmailDeliveryLog[]
   shops                     Shop[]
-  suppliers                 Supplier[]                @relation("SupplierCompany")
-  groupSuppliers            Supplier[]                @relation("SupplierGroupCompany")
-  groupCustomers            Customer[]                @relation("CustomerGroupCompany")
+  suppliers                 Supplier[]                    @relation("SupplierCompany")
+  groupSuppliers            Supplier[]                    @relation("SupplierGroupCompany")
+  groupCustomers            Customer[]                    @relation("CustomerGroupCompany")
   products                  Product[]
   subscriptionPayments      SubscriptionPayment[]
   subscriptionInvoices      SubscriptionInvoice[]
@@ -1440,6 +1440,8 @@ model User {
   apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
   webhookEndpointsCreated  WebhookEndpoint[]
+  aiUsageLogs              AiUsageLog[]
+  aiUsageReservations      AiUsageReservation[]
 
   @@index([deletedAt])
   @@map("users")
@@ -2060,38 +2062,38 @@ model ProductSpecification {
 }
 
 model Supplier {
-  id            String   @id @default(uuid()) @db.Uuid
+  id             String   @id @default(uuid()) @db.Uuid
   /// Values of published custom fields (spec §4.5). Null until a field is set.
-  customFields  Json?    @map("custom_fields")
-  supplierCode  String   @map("supplier_code")
-  supplierName  String   @map("supplier_name")
-  companyId     String?  @map("company_id") @db.Uuid
+  customFields   Json?    @map("custom_fields")
+  supplierCode   String   @map("supplier_code")
+  supplierName   String   @map("supplier_name")
+  companyId      String?  @map("company_id") @db.Uuid
   /// Slice 10.2b: the company of the same group this supplier is, for group reports to take out what is between them.
-  groupCompanyId String? @map("group_company_id") @db.Uuid
-  taxId         String?  @map("tax_id")
-  vatNumber     String?  @map("vat_number")
+  groupCompanyId String?  @map("group_company_id") @db.Uuid
+  taxId          String?  @map("tax_id")
+  vatNumber      String?  @map("vat_number")
   /// The TDS section its bills deduct under by default. (Its PAN, for TDS, is vatNumber, else the one inside its GSTIN.)
-  tdsSectionId  String?  @map("tds_section_id") @db.Uuid
-  rating        Int      @default(0)
-  categories    String[] @default([])
-  contactPerson String?  @map("contact_person")
-  email         String?
-  phone         String?
-  street        String?
-  city          String?
-  state         String?
-  postalCode    String?  @map("postal_code")
-  country       String?
-  paymentTerms  String?  @map("payment_terms")
-  bankName      String?  @map("bank_name")
-  accountNumber String?  @map("account_number")
-  routingNumber String?  @map("routing_number")
-  iban          String?
-  isActive      Boolean  @default(true) @map("is_active")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-  createdById   String?  @map("created_by") @db.Uuid
-  updatedById   String?  @map("updated_by") @db.Uuid
+  tdsSectionId   String?  @map("tds_section_id") @db.Uuid
+  rating         Int      @default(0)
+  categories     String[] @default([])
+  contactPerson  String?  @map("contact_person")
+  email          String?
+  phone          String?
+  street         String?
+  city           String?
+  state          String?
+  postalCode     String?  @map("postal_code")
+  country        String?
+  paymentTerms   String?  @map("payment_terms")
+  bankName       String?  @map("bank_name")
+  accountNumber  String?  @map("account_number")
+  routingNumber  String?  @map("routing_number")
+  iban           String?
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById    String?  @map("created_by") @db.Uuid
+  updatedById    String?  @map("updated_by") @db.Uuid
 
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
@@ -5297,25 +5299,25 @@ model Conversation {
 }
 
 model Message {
-  id             String            @id @default(uuid()) @db.Uuid
-  conversationId String            @map("conversation_id") @db.Uuid
+  id             String                @id @default(uuid()) @db.Uuid
+  conversationId String                @map("conversation_id") @db.Uuid
   direction      MessageDirection
   /// Provider message id (Meta `wamid...`) for dedupe + delivery status.
-  waMessageId    String?           @map("wa_message_id")
-  type           String            @default("text")
-  body           String?           @db.Text
+  waMessageId    String?               @map("wa_message_id")
+  type           String                @default("text")
+  body           String?               @db.Text
   /// Raw provider payload (inbound) or send request/response (outbound).
   payload        Json?
-  status         ChatMessageStatus @default(RECEIVED)
+  status         ChatMessageStatus     @default(RECEIVED)
   error          String?
   /// In-app assistant chats only (null on WhatsApp): what the message is, and how its turn ended.
   kind           AssistantMessageKind?
   outcome        AssistantOutcome?
   /// The id the app gave the question it sent, so a retry finds the same turn instead of asking twice.
-  clientKey      String?           @map("client_key") @db.Uuid
+  clientKey      String?               @map("client_key") @db.Uuid
   /// Links a question, its reply and the usage rows of that turn.
-  turnId         String?           @map("turn_id") @db.Uuid
-  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  turnId         String?               @map("turn_id") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
@@ -5366,29 +5368,68 @@ model AiPromptHistory {
 /// One row per AI provider call: metering (tokens/cost) + observability
 /// (tool timing, failures, escalation/handoff) — drives limits and metrics.
 model AiUsageLog {
-  id             String      @id @default(uuid()) @db.Uuid
-  companyId      String      @map("company_id") @db.Uuid
-  conversationId String?     @map("conversation_id") @db.Uuid
-  model          String
-  role           AiModelRole
-  inputTokens    Int         @default(0) @map("input_tokens")
-  outputTokens   Int         @default(0) @map("output_tokens")
-  costCents      Int         @default(0) @map("cost_cents")
-  toolDurationMs Int?        @map("tool_duration_ms")
-  toolErrors     Int         @default(0) @map("tool_errors")
-  toolCallCount  Int         @default(0) @map("tool_call_count")
-  toolRounds     Int         @default(0) @map("tool_rounds")
-  durationMs     Int?        @map("duration_ms")
-  timedOut       Boolean     @default(false) @map("timed_out")
-  escalated      Boolean     @default(false)
-  humanHandoff   Boolean     @default(false) @map("human_handoff")
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                 String      @id @default(uuid()) @db.Uuid
+  companyId          String      @map("company_id") @db.Uuid
+  conversationId     String?     @map("conversation_id") @db.Uuid
+  model              String
+  role               AiModelRole
+  inputTokens        Int         @default(0) @map("input_tokens")
+  outputTokens       Int         @default(0) @map("output_tokens")
+  costCents          Int         @default(0) @map("cost_cents")
+  toolDurationMs     Int?        @map("tool_duration_ms")
+  toolErrors         Int         @default(0) @map("tool_errors")
+  toolCallCount      Int         @default(0) @map("tool_call_count")
+  toolRounds         Int         @default(0) @map("tool_rounds")
+  durationMs         Int?        @map("duration_ms")
+  timedOut           Boolean     @default(false) @map("timed_out")
+  escalated          Boolean     @default(false)
+  humanHandoff       Boolean     @default(false) @map("human_handoff")
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// The person the call was for (their monthly allowance). Null on rows written before it was recorded.
+  userId             String?     @map("user_id") @db.Uuid
+  /// The question this call answered: every call of one turn (tool rounds, a backup's attempt) shares it.
+  turnId             String?     @map("turn_id") @db.Uuid
+  /// 1 for the main provider, 2 for a backup that took over the turn.
+  attempt            Int         @default(1) @db.SmallInt
+  /// The tool round the call opened; 0 is the turn's first call (one per turn: daily request counts use it).
+  round              Int         @default(0) @db.SmallInt
+  provider           String?     @db.VarChar(32)
+  /// Cost in micro-USD, priced when the call was made (PRICING_VERSION). 0 on rows written before.
+  costMicros         BigInt      @default(0) @map("cost_micros")
+  pricingVersion     String?     @map("pricing_version") @db.VarChar(16)
+  cacheReadTokens    Int         @default(0) @map("cache_read_tokens")
+  cacheWrite5mTokens Int         @default(0) @map("cache_write_5m_tokens")
+  cacheWrite1hTokens Int         @default(0) @map("cache_write_1h_tokens")
+  /// Token counts or the price were estimated (no usage from the provider, or a model without a price).
+  estimated          Boolean     @default(false)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([companyId, createdAt])
   @@index([conversationId])
+  @@index([userId, createdAt])
+  @@index([turnId])
   @@map("ai_usage_logs")
+}
+
+/// A question being answered, held against its person's monthly AI allowance until it ends (Assistant v2). At most one
+/// is active per person; one left behind by a crash simply expires. Per person, not per company: the allowance covers
+/// all of a person's companies.
+model AiUsageReservation {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  turnId         String    @map("turn_id") @db.Uuid
+  reservedMicros BigInt    @map("reserved_micros")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  settledAt      DateTime? @map("settled_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, settledAt, expiresAt])
+  @@index([turnId])
+  @@map("ai_usage_reservations")
 }
 
 enum AgentTaskStatus {

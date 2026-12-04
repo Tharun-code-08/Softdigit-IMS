@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -13,12 +14,13 @@ import { LinkService } from '../link/link.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
 import type { AgentTaskWithSteps } from '../tasks/agent-task.service';
 import type { RequestUser } from '@/common/types/request-user';
-import type { AiAttachment, AiHistoryTurn, AiProvider, AiToolCall, AiToolResult } from './provider/ai-provider.interface';
+import { TurnBudgetExceeded, type AiAttachment, type AiCallUsage, type AiHistoryTurn, type AiProvider, type AiToolCall, type AiToolResult } from './provider/ai-provider.interface';
 import type { VisionAi } from './provider/ai-provider.factory';
 import { AI_PROVIDER, AI_VISION } from './provider/ai-provider.token';
 import { ToolRegistry, type AgentTool, type AgentToolContext } from './tools/tool-registry';
-import { estimateCostCents } from './usage/model-cost';
-import { UsageLimitService } from './usage/usage-limit.service';
+import { callCostMicros, isPriced, microsToCents } from './usage/model-cost';
+import { UsageLimitService, type TurnStats } from './usage/usage-limit.service';
+import { ALLOWANCE_TZ, UserAllowanceService, type TurnHold } from './usage/user-allowance.service';
 import { PlatformHealthService } from './platform-health.service';
 import { businessToday } from './tools/business-date';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, capReply, leaksPrompt } from '../assistant/assistant-guard';
@@ -35,7 +37,21 @@ export const REPLIES = {
   empty: 'Sorry, I could not come up with an answer for that. Try rephrasing your question.',
   visionNotConfigured:
     'Reading photos and PDFs isn’t set up yet. You can attach an Excel or CSV file instead, or type what the document says.',
+  unpriced: 'The AI assistant is not available right now. Ask your administrator to finish the setup.',
+  turnInProgress: 'Your previous question is still being answered. Try again in a moment.',
 } as const;
+
+/** The person's own monthly AI allowance is used up, with the day it starts again (India time). */
+export function allowanceReachedReply(resetsAt: Date): string {
+  const day = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'long', timeZone: ALLOWANCE_TZ }).format(resetsAt);
+  return `You have used this month's AI allowance. It starts again on ${day}. Attaching a spreadsheet to import still works.`;
+}
+
+/** Who and what a turn's usage rows belong to. */
+type TurnScope = { companyId: string; userId: string; conversationId: string | null; turnId: string; model: string };
+
+/** Bills each provider call of a turn as it happens, and keeps the turn inside the person's allowance. */
+type TurnMeter = { onUsage: (usage: AiCallUsage) => void; finish: (stats: TurnStats) => Promise<void> };
 
 /**
  * Added to the in-app prompt when the user attached a photo or PDF (AI-3). The operator note (a system message after
@@ -210,6 +226,7 @@ export class AiOrchestratorService {
     private readonly usage: UsageLimitService,
     private readonly links: LinkService,
     private readonly health: PlatformHealthService,
+    private readonly allowance: UserAllowanceService,
     @Optional() @Inject(AI_VISION) private readonly vision: VisionAi | null = null,
   ) {}
 
@@ -235,11 +252,44 @@ export class AiOrchestratorService {
     if (!user) return REPLIES.accountInactive;
 
     const resolved = await this.settings.forCompany(link.companyId);
+    const model = reading ? this.vision!.model : resolved.models.reasoning;
+    if (!isPriced(model)) {
+      this.logger.warn(`AI model has no price, so it is not used: ${model} (set AI_MODEL_PRICES)`);
+      return REPLIES.unpriced;
+    }
     const quota = await this.usage.check(link.companyId, resolved);
     if (!quota.allowed) {
       this.logger.warn(`AI quota reached for company ${link.companyId}: ${quota.reason}`);
       return REPLIES.quotaReached;
     }
+    const turnId = randomUUID();
+    const reserved = await this.allowance.reserve(link.userId, turnId);
+    if (!reserved.allowed) {
+      return reserved.reason === 'turn_in_progress' ? REPLIES.turnInProgress : allowanceReachedReply(new Date(reserved.view.resetsAt));
+    }
+    try {
+      return await this.respondHeld(link, conversation, user, resolved, userMessage, model, reading, provider, attachments, reserved.hold, turnId, excludeMessageId, pendingTask);
+    } finally {
+      await this.allowance.settle(reserved.hold.reservationId);
+    }
+  }
+
+  private async respondHeld(
+    link: UserChannelLink,
+    conversation: Conversation,
+    user: RequestUser,
+    resolved: Awaited<ReturnType<AiSettingsService['forCompany']>>,
+    userMessage: string,
+    model: string,
+    reading: boolean,
+    provider: AiProvider,
+    attachments: AiAttachment[],
+    hold: TurnHold,
+    turnId: string,
+    excludeMessageId?: string,
+    pendingTask?: AgentTaskWithSteps,
+  ): Promise<string> {
+    const meter = this.startMeter({ companyId: link.companyId, userId: link.userId, conversationId: conversation.id, turnId, model }, hold);
 
     const history = await this.loadHistory(conversation.id, excludeMessageId);
     // Money tools need a fingerprint in the app (AI-4): WhatsApp is never offered them.
@@ -267,7 +317,6 @@ export class AiOrchestratorService {
       }
     };
 
-    const model = reading ? this.vision!.model : resolved.models.reasoning;
     try {
       const system = this.buildSystemPrompt(resolved.systemPrompt, conversation.summary, pendingTask);
       const result = await provider.runConversation({
@@ -281,17 +330,13 @@ export class AiOrchestratorService {
         maxToolRounds: this.maxToolRounds(),
         operatorNote: OPERATOR_NOTE,
         ...(reading ? { attachments } : {}),
+        onUsage: meter.onUsage,
       });
 
       if (!reading) this.health.recordSuccess('ai_provider');
 
-      await this.recordUsage({
-        companyId: link.companyId,
-        conversationId: conversation.id,
-        model: result.model ?? model,
-        inputTokens: result.usage.inputTokens,
-        outputTokens: result.usage.outputTokens,
-        toolDurationMs,
+      await meter.finish({
+        toolDurationMs: toolDurationMs || null,
         toolErrors: result.toolErrorCount,
         toolCallCount: result.toolCallCount,
         toolRounds: result.toolRounds,
@@ -301,6 +346,10 @@ export class AiOrchestratorService {
 
       return await this.withDraftSummary(conversation.id, turnStartedAt, result.text || REPLIES.empty);
     } catch (err) {
+      if (err instanceof TurnBudgetExceeded) {
+        await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt });
+        return allowanceReachedReply(new Date((await this.allowance.view(link.userId)).resetsAt));
+      }
       if (!reading) this.health.recordFailure('ai_provider');
       this.logger.error(
         `AI turn${reading ? ' (attachment)' : ''} failed for conversation ${conversation.id}: ${
@@ -308,16 +357,9 @@ export class AiOrchestratorService {
         }`,
       );
       const isAbort = err instanceof Error && err.name === 'AbortError';
-      await this.recordUsage({
-        companyId: link.companyId,
-        conversationId: conversation.id,
-        model,
-        inputTokens: 0,
-        outputTokens: 0,
-        toolDurationMs,
+      await meter.finish({
+        toolDurationMs: toolDurationMs || null,
         toolErrors: 1,
-        toolCallCount: 0,
-        toolRounds: 0,
         durationMs: Date.now() - turnStartedAt,
         timedOut: isAbort,
         humanHandoff: true,
@@ -338,6 +380,7 @@ export class AiOrchestratorService {
     userMessage: string,
     conversationId?: string,
     attachments: AiAttachment[] = [],
+    options: { turnId?: string } = {},
   ): Promise<InAppReply> {
     // Photos and PDFs go to the provider that reads them (AI_VISION_PROVIDER: Bedrock in production), not the chat one.
     const reading = attachments.length > 0;
@@ -354,11 +397,45 @@ export class AiOrchestratorService {
     if (!companyId) return { status: 'failure', reply: REPLIES.accountInactive };
 
     const resolved = await this.settings.forCompany(companyId);
+    const model = reading ? this.vision!.model : resolved.models.reasoning;
+    if (!isPriced(model)) {
+      this.logger.warn(`AI model has no price, so it is not used: ${model} (set AI_MODEL_PRICES)`);
+      return { status: 'not_configured', reply: REPLIES.unpriced };
+    }
     const quota = await this.usage.check(companyId, resolved);
     if (!quota.allowed) {
       this.logger.warn(`AI quota reached for company ${companyId}: ${quota.reason}`);
       return { status: 'quota_reached', reply: REPLIES.quotaReached };
     }
+    const turnId = options.turnId ?? randomUUID();
+    const reserved = await this.allowance.reserve(user.id, turnId);
+    if (!reserved.allowed) {
+      return reserved.reason === 'turn_in_progress'
+        ? { status: 'failure', reply: REPLIES.turnInProgress }
+        : { status: 'quota_reached', reply: allowanceReachedReply(new Date(reserved.view.resetsAt)) };
+    }
+    try {
+      return await this.respondInAppHeld(user, companyId, resolved, history, userMessage, model, reading, provider, attachments, reserved.hold, turnId, conversationId);
+    } finally {
+      await this.allowance.settle(reserved.hold.reservationId);
+    }
+  }
+
+  private async respondInAppHeld(
+    user: RequestUser,
+    companyId: string,
+    resolved: Awaited<ReturnType<AiSettingsService['forCompany']>>,
+    history: AiHistoryTurn[],
+    userMessage: string,
+    model: string,
+    reading: boolean,
+    provider: AiProvider,
+    attachments: AiAttachment[],
+    hold: TurnHold,
+    turnId: string,
+    conversationId?: string,
+  ): Promise<InAppReply> {
+    const meter = this.startMeter({ companyId, userId: user.id, conversationId: conversationId ?? null, turnId, model }, hold);
 
     // With the user's in-app conversation, write tools draft for approval on a card (AI-1); without one, reads only.
     const tools = this.registry.listFor(user, resolved.featureFlags).filter((tool) => conversationId || !tool.confirmationRequired);
@@ -375,7 +452,6 @@ export class AiOrchestratorService {
       }
     };
 
-    const model = reading ? this.vision!.model : resolved.models.reasoning;
     try {
       const result = await provider.runConversation({
         model,
@@ -390,15 +466,11 @@ Today's date: ${businessToday()}.`,
         maxToolRounds: this.maxToolRounds(),
         operatorNote: OPERATOR_NOTE,
         ...(reading ? { attachments } : {}),
+        onUsage: meter.onUsage,
       });
       if (!reading) this.health.recordSuccess('ai_provider');
-      await this.recordUsage({
-        companyId,
-        conversationId: null,
-        model: result.model ?? model,
-        inputTokens: result.usage.inputTokens,
-        outputTokens: result.usage.outputTokens,
-        toolDurationMs,
+      await meter.finish({
+        toolDurationMs: toolDurationMs || null,
         toolErrors: result.toolErrorCount,
         toolCallCount: result.toolCallCount,
         toolRounds: result.toolRounds,
@@ -412,18 +484,15 @@ Today's date: ${businessToday()}.`,
       }
       return { status: 'ok', reply: capReply(result.text) || REPLIES.empty };
     } catch (err) {
+      if (err instanceof TurnBudgetExceeded) {
+        await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt });
+        return { status: 'quota_reached', reply: allowanceReachedReply(new Date((await this.allowance.view(user.id)).resetsAt)) };
+      }
       if (!reading) this.health.recordFailure('ai_provider');
       this.logger.error(`In-app AI turn${reading ? ' (attachment)' : ''} failed for company ${companyId}: ${err instanceof Error ? err.message : String(err)}`);
-      await this.recordUsage({
-        companyId,
-        conversationId: null,
-        model,
-        inputTokens: 0,
-        outputTokens: 0,
-        toolDurationMs,
+      await meter.finish({
+        toolDurationMs: toolDurationMs || null,
         toolErrors: 1,
-        toolCallCount: 0,
-        toolRounds: 0,
         durationMs: Date.now() - turnStartedAt,
         timedOut: err instanceof Error && err.name === 'AbortError',
       });
@@ -544,41 +613,75 @@ Today's date: ${businessToday()}.`,
     return parts.join('\n\n');
   }
 
-  private async recordUsage(entry: {
-    companyId: string;
-    conversationId: string | null;
-    model: string;
-    inputTokens: number;
-    outputTokens: number;
-    toolDurationMs: number;
-    toolErrors: number;
-    toolCallCount: number;
-    toolRounds: number;
-    durationMs: number;
-    timedOut: boolean;
-    humanHandoff?: boolean;
-  }): Promise<void> {
-    try {
-      await this.usage.record({
-        companyId: entry.companyId,
-        conversationId: entry.conversationId,
-        model: entry.model,
-        role: AiModelRole.REASONING,
-        inputTokens: entry.inputTokens,
-        outputTokens: entry.outputTokens,
-        costCents: estimateCostCents(entry.model, entry.inputTokens, entry.outputTokens),
-        toolDurationMs: entry.toolDurationMs || null,
-        toolErrors: entry.toolErrors,
-        toolCallCount: entry.toolCallCount,
-        toolRounds: entry.toolRounds,
-        durationMs: entry.durationMs || null,
-        timedOut: entry.timedOut,
-        humanHandoff: entry.humanHandoff ?? false,
+  /**
+   * Bills each provider call of a turn the moment it returns: a row per call with its own cost, so nothing is lost when
+   * a later round fails. The turn's own figures (tool time, rounds, duration) go on its first row at the end; a turn
+   * that failed before any call returned gets one row with no tokens. Metering never breaks a reply, but spending past
+   * the allowance stops the turn (TurnBudgetExceeded, from `hold.spend`).
+   */
+  private startMeter(scope: TurnScope, hold: TurnHold | null): TurnMeter {
+    const writes: Array<Promise<string | null>> = [];
+    const write = (entry: Parameters<UsageLimitService['record']>[0]) =>
+      this.usage.record(entry).catch((err: unknown) => {
+        this.logger.error(`Failed to record AI usage: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
       });
-    } catch (err) {
-      // Metering must never break a reply.
-      this.logger.error(`Failed to record AI usage: ${(err as Error).message}`);
-    }
+    return {
+      onUsage: (usage) => {
+        const cost = callCostMicros(usage.model, usage);
+        if (cost.estimated) this.logger.warn(`AI call on a model with no price, billed at the dearest known rate: ${usage.model}`);
+        writes.push(
+          write({
+            companyId: scope.companyId,
+            userId: scope.userId,
+            conversationId: scope.conversationId,
+            turnId: scope.turnId,
+            model: usage.model,
+            provider: usage.provider,
+            attempt: usage.attempt,
+            round: usage.round,
+            role: AiModelRole.REASONING,
+            inputTokens: usage.inputTokens,
+            outputTokens: usage.outputTokens,
+            cacheReadTokens: usage.cacheReadTokens,
+            cacheWrite5mTokens: usage.cacheWrite5mTokens,
+            cacheWrite1hTokens: usage.cacheWrite1hTokens,
+            costMicros: cost.micros,
+            costCents: microsToCents(cost.micros),
+            estimated: usage.estimated || cost.estimated,
+            toolDurationMs: null,
+            toolErrors: 0,
+          }),
+        );
+        hold?.spend(cost.micros);
+      },
+      finish: async (stats) => {
+        const ids = await Promise.all(writes);
+        const first = ids.find((id): id is string => Boolean(id));
+        try {
+          if (first) await this.usage.recordTurnStats(first, stats);
+          else if (!writes.length) {
+            await this.usage.record({
+              companyId: scope.companyId,
+              userId: scope.userId,
+              conversationId: scope.conversationId,
+              turnId: scope.turnId,
+              model: scope.model,
+              role: AiModelRole.REASONING,
+              inputTokens: 0,
+              outputTokens: 0,
+              costMicros: 0,
+              costCents: 0,
+              ...stats,
+              toolDurationMs: stats.toolDurationMs ?? null,
+              toolErrors: stats.toolErrors ?? 0,
+            });
+          }
+        } catch (err) {
+          this.logger.error(`Failed to record AI usage: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      },
+    };
   }
 
   private maxTokens(): number {

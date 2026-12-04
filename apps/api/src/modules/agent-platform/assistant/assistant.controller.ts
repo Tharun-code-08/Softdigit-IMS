@@ -35,6 +35,7 @@ import { AssistantFilesService, type FileReply } from './assistant-files.service
 import { READ_DOCUMENT, assistantAttachmentMulterOptions, inspectDocument, isSpreadsheet } from './attachment-inspection';
 import { InAppDraftsService, type DraftCard, type DraftDecision } from './in-app-drafts.service';
 import { AssistantChatsService, type ChatMessageView } from './assistant-chats.service';
+import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allowance.service';
 import { AssistantTurnService, type ChatTurnReply } from './assistant-turn.service';
 
 export class AssistantTurnDto {
@@ -127,12 +128,23 @@ export class AssistantController {
     private readonly files: AssistantFilesService,
     private readonly chats: AssistantChatsService,
     private readonly turns: AssistantTurnService,
+    private readonly allowance: UserAllowanceService,
   ) {}
 
   @Get('status')
   @ApiOperation({ summary: 'Whether the AI assistant is set up and answering, and whether it can read photos and PDFs' })
   status(): { available: boolean; readsDocuments: boolean } {
     return { available: this.orchestrator.inAppAvailable(), readsDocuments: this.orchestrator.visionAvailable() };
+  }
+
+  @Get('usage')
+  @ApiOperation({
+    summary:
+      "How much of your own monthly AI allowance is used, as a whole percent, and when it starts again (the 1st, India time). " +
+      'Covers every channel and company; no money amounts are sent',
+  })
+  usage(@CurrentUser() user: RequestUser): Promise<AllowanceView> {
+    return this.allowance.view(user.id);
   }
 
   @Post('chat')

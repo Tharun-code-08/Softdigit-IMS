@@ -31,6 +31,9 @@ export type ChatMessage = {
   createdAt: string;
 };
 export type ChatDetail = { chat: { id: string; title: string }; messages: ChatMessage[]; draft: AssistantDraft | null };
+/** The person's own monthly AI allowance: a share and the day it starts again (the 1st, India time). Never money. */
+export type AssistantUsage = { percentUsed: number; state: 'ok' | 'near' | 'reached'; resetsAt: string };
+
 /** One question of a saved chat, answered (or refused), as the server saved it. */
 export type ChatTurnReply = {
   status: AssistantReply['status'];
@@ -39,6 +42,7 @@ export type ChatTurnReply = {
   userMessage: ChatMessage | null;
   message: ChatMessage | null;
   draft: AssistantDraft | null;
+  usage?: AssistantUsage;
 };
 /** Where a file attached in a saved chat was saved. */
 export type ChatFileFields = Partial<Pick<ChatTurnReply, 'chat' | 'turnId' | 'userMessage'>> & { message?: ChatMessage | null };
@@ -83,6 +87,7 @@ export const assistantApi = {
       ),
     ),
   /** Saved chats, newest first; `q` searches titles. */
+  usage: async (): Promise<AssistantUsage> => apiData<AssistantUsage>(await api.get('/assistant/usage')),
   chats: async (params: { cursor?: string; q?: string } = {}): Promise<ChatPage> =>
     apiData<ChatPage>(await api.get('/assistant/chats', { params: { ...(params.cursor ? { cursor: params.cursor } : {}), ...(params.q ? { q: params.q } : {}) } })),
   chat: async (id: string): Promise<ChatDetail> => apiData<ChatDetail>(await api.get(`/assistant/chats/${id}`)),

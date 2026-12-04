@@ -1,6 +1,6 @@
 import type { Logger } from '@nestjs/common';
 import type Anthropic from '@anthropic-ai/sdk';
-import type { AiAttachment, AiConversationRequest, AiConversationResult, AiToolResult } from './ai-provider.interface';
+import type { AiAttachment, AiCallUsage, AiConversationRequest, AiConversationResult, AiToolResult } from './ai-provider.interface';
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -20,6 +20,8 @@ export function baseModelId(model: string): string {
 export type ClaudeMessages = Pick<Anthropic['beta']['messages'], 'create'>;
 
 export type ClaudeLoopOptions = {
+  /** The provider's name, for usage rows ("anthropic", "bedrock"). */
+  provider: string;
   effort: Effort | null;
   /** The server-side refusal fallback: first-party API only (not on Bedrock). */
   serverFallback: boolean;
@@ -82,9 +84,10 @@ export async function runClaudeConversation(messagesApi: ClaudeMessages, request
       ...(options.effort ? { output_config: { effort: options.effort } } : {}),
       ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: 'default' as const } : {}),
     });
-    usage.inputTokens +=
-      response.usage.input_tokens + (response.usage.cache_creation_input_tokens ?? 0) + (response.usage.cache_read_input_tokens ?? 0);
-    usage.outputTokens += response.usage.output_tokens;
+    const call = callUsage(response.usage);
+    usage.inputTokens += call.inputTokens + call.cacheReadTokens + call.cacheWrite5mTokens + call.cacheWrite1hTokens;
+    usage.outputTokens += call.outputTokens;
+    request.onUsage?.({ model: request.model, provider: options.provider, attempt: 1, round: rounds, ...call, estimated: false });
 
     const stopReason = response.stop_reason;
     const text = response.content
@@ -122,6 +125,24 @@ export async function runClaudeConversation(messagesApi: ClaudeMessages, request
     messages.push({ role: 'user', content: results });
     rounds += 1;
   }
+}
+
+/**
+ * Tokens of one Messages API response, split the way they are billed. `cache_creation` gives the writes by lifetime;
+ * without it (older API shapes, some platforms) every write is counted at the 5-minute rate.
+ */
+export function callUsage(usage: Anthropic.Beta.BetaUsage): Pick<AiCallUsage, 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWrite5mTokens' | 'cacheWrite1hTokens'> {
+  const writes = usage.cache_creation_input_tokens ?? 0;
+  const byTtl = usage.cache_creation as { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number } | null | undefined;
+  const write1h = byTtl?.ephemeral_1h_input_tokens ?? 0;
+  const write5m = byTtl ? (byTtl.ephemeral_5m_input_tokens ?? Math.max(0, writes - write1h)) : writes;
+  return {
+    inputTokens: usage.input_tokens,
+    outputTokens: usage.output_tokens,
+    cacheReadTokens: usage.cache_read_input_tokens ?? 0,
+    cacheWrite5mTokens: write5m,
+    cacheWrite1hTokens: write1h,
+  };
 }
 
 async function runTool(request: AiConversationRequest, call: Anthropic.Beta.BetaToolUseBlock): Promise<AiToolResult> {

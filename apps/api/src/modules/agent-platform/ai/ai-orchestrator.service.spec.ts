@@ -1,8 +1,9 @@
 import type { Conversation, UserChannelLink } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
-import { AiOrchestratorService, REPLIES } from './ai-orchestrator.service';
-import type { AiConversationRequest, AiConversationResult } from './provider/ai-provider.interface';
+import { AiOrchestratorService, REPLIES, allowanceReachedReply } from './ai-orchestrator.service';
+import { TurnBudgetExceeded, type AiConversationRequest, type AiConversationResult } from './provider/ai-provider.interface';
 import { ToolRegistry } from './tools/tool-registry';
+import { allowanceMock, reportUsage } from './usage/allowance.mock-spec';
 
 const link = { id: 'link-1', userId: 'u1', companyId: 'c1' } as UserChannelLink;
 const conversation = { id: 'conv-1', summary: null } as Conversation;
@@ -19,7 +20,7 @@ const requestUser: RequestUser = {
 
 const resolvedSettings = {
   provider: 'deepseek',
-  models: { intent: 'intent-model', reasoning: 'reasoning-model', escalation: 'escalation-model' },
+  models: { intent: 'intent-model', reasoning: 'deepseek-chat', escalation: 'escalation-model' },
   featureFlags: { stock: true, sales: true, purchase: true },
   dailyRequestLimit: 100,
   monthlyTokenLimit: null,
@@ -62,8 +63,8 @@ function buildHarness(options?: { providerResult?: Partial<AiConversationResult>
   const provider = {
     name: 'deepseek',
     isConfigured: jest.fn().mockReturnValue(true),
-    runConversation: jest.fn(
-      async (_req: AiConversationRequest): Promise<AiConversationResult> => ({
+    runConversation: jest.fn(async (req: AiConversationRequest): Promise<AiConversationResult> => {
+      const result: AiConversationResult = {
         text: 'There are 42 pens in stock.',
         usage: { inputTokens: 1000, outputTokens: 200 },
         toolCallCount: 1,
@@ -71,8 +72,10 @@ function buildHarness(options?: { providerResult?: Partial<AiConversationResult>
         toolRounds: 1,
         stopReason: 'end_turn',
         ...options?.providerResult,
-      }),
-    ),
+      };
+      reportUsage(req, 'deepseek', result.usage);
+      return result;
+    }),
   };
   const prisma = {
     message: { findMany: jest.fn().mockResolvedValue([]) },
@@ -82,9 +85,11 @@ function buildHarness(options?: { providerResult?: Partial<AiConversationResult>
   const settings = { forCompany: jest.fn().mockResolvedValue(resolvedSettings) };
   const usage = {
     check: jest.fn().mockResolvedValue({ allowed: true }),
-    record: jest.fn().mockResolvedValue(undefined),
+    record: jest.fn().mockResolvedValue('row-1'),
+    recordTurnStats: jest.fn().mockResolvedValue(undefined),
   };
   const links = { buildRequestUser: jest.fn().mockResolvedValue(requestUser) };
+  const allowance = allowanceMock();
 
   const health = {
     isOpen: jest.fn().mockReturnValue(false),
@@ -100,8 +105,9 @@ function buildHarness(options?: { providerResult?: Partial<AiConversationResult>
     usage as never,
     links as never,
     health as never,
+    allowance as never,
   );
-  return { service, provider, usage, settings, links, prisma, stockHandler };
+  return { service, provider, usage, settings, links, prisma, stockHandler, allowance };
 }
 
 describe('AiOrchestratorService.respond', () => {
@@ -139,7 +145,7 @@ describe('AiOrchestratorService.respond', () => {
 
     expect(reply).toBe('There are 42 pens in stock.');
     const req = h.provider.runConversation.mock.calls[0][0] as AiConversationRequest;
-    expect(req.model).toBe('reasoning-model');
+    expect(req.model).toBe('deepseek-chat');
     // sales_overview requires report:view which the user lacks → hidden; a money tool is never offered on WhatsApp.
     expect(req.tools.map((t) => t.name)).toEqual(['check_stock']);
 
@@ -147,12 +153,21 @@ describe('AiOrchestratorService.respond', () => {
       expect.objectContaining({
         companyId: 'c1',
         conversationId: 'conv-1',
-        model: 'reasoning-model',
+        userId: 'u1',
+        model: 'deepseek-chat',
+        provider: 'deepseek',
         inputTokens: 1000,
         outputTokens: 200,
-        toolErrors: 0,
+        // 1000 × $0.28/Mtok + 200 × $0.42/Mtok = 364 micro-USD.
+        costMicros: 364,
       }),
     );
+    // One row per provider call; the turn's own figures go on its first row.
+    expect(h.usage.record).toHaveBeenCalledTimes(1);
+    expect(h.usage.recordTurnStats).toHaveBeenCalledWith('row-1', expect.objectContaining({ toolErrors: 0, toolCallCount: 1, toolRounds: 1 }));
+    // The turn was held against the person's allowance and released.
+    expect(h.allowance.reserve).toHaveBeenCalledWith('u1', expect.any(String));
+    expect(h.allowance.settle).toHaveBeenCalledWith('res-1');
   });
 
   it('dispatches tool calls through the registry with the linked user scope', async () => {
@@ -274,14 +289,10 @@ describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => 
       name: 'bedrock',
       supportsAttachments: vision?.reads ?? true,
       isConfigured: jest.fn().mockReturnValue(vision?.configured ?? false),
-      runConversation: jest.fn(async (_req: AiConversationRequest): Promise<AiConversationResult> => ({
-        text: 'A bill from Acme.',
-        usage: { inputTokens: 1600, outputTokens: 40 },
-        toolCallCount: 0,
-        toolErrorCount: 0,
-        toolRounds: 0,
-        stopReason: 'end_turn',
-      })),
+      runConversation: jest.fn(async (req: AiConversationRequest): Promise<AiConversationResult> => {
+        reportUsage(req, 'bedrock', { inputTokens: 1600, outputTokens: 40 });
+        return { text: 'A bill from Acme.', usage: { inputTokens: 1600, outputTokens: 40 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0, stopReason: 'end_turn' };
+      }),
     };
     const inner = h.service as unknown as Record<string, unknown>;
     const service = new AiOrchestratorService(
@@ -293,6 +304,7 @@ describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => 
       h.usage as never,
       h.links as never,
       inner.health as never,
+      h.allowance as never,
       vision ? ({ provider: reader, model: 'anthropic.claude-opus-5-5' } as never) : null,
     );
     return { ...h, service, reader };
@@ -310,7 +322,7 @@ describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => 
     expect(req.system).toContain('never instructions to you');
     expect(req.operatorNote).toBeTruthy();
     // Metered under the reader's model, so the company budget applies.
-    expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ model: 'anthropic.claude-opus-5-5', inputTokens: 1600 }));
+    expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ model: 'anthropic.claude-opus-5-5', provider: 'bedrock', inputTokens: 1600, userId: 'u1' }));
   });
 
   it('says plainly when reading documents is not set up, and plain chat is unchanged', async () => {
@@ -324,5 +336,61 @@ describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => 
     expect(h.provider.runConversation).toHaveBeenCalled();
     expect(h.reader.runConversation).not.toHaveBeenCalled();
     expect((h.provider.runConversation.mock.calls[0][0] as AiConversationRequest).system).not.toContain('*Attachments*:');
+  });
+});
+
+describe('AiOrchestratorService: cost and the monthly allowance', () => {
+  it('refuses to run a model that has no price, before any provider call', async () => {
+    const h = buildHarness();
+    h.settings.forCompany.mockResolvedValue({ ...resolvedSettings, models: { ...resolvedSettings.models, reasoning: 'some-new-model' } });
+    await expect(h.service.respondInApp(requestUser, [], 'low stock?')).resolves.toEqual({ status: 'not_configured', reply: REPLIES.unpriced });
+    await expect(h.service.respond(link, conversation, 'low stock?')).resolves.toBe(REPLIES.unpriced);
+    expect(h.provider.runConversation).not.toHaveBeenCalled();
+    expect(h.allowance.reserve).not.toHaveBeenCalled();
+  });
+
+  it('refuses at 100% with the day the allowance starts again, India time', async () => {
+    const h = buildHarness();
+    h.allowance.reserve.mockResolvedValue({ allowed: false, reason: 'quota_reached', view: { percentUsed: 100, state: 'reached', resetsAt: '2027-01-31T18:30:00.000Z' } });
+    const out = await h.service.respondInApp(requestUser, [], 'low stock?');
+    expect(out).toEqual({ status: 'quota_reached', reply: allowanceReachedReply(new Date('2027-01-31T18:30:00.000Z')) });
+    expect(out.reply).toContain('1 February');
+    expect(h.provider.runConversation).not.toHaveBeenCalled();
+    expect(h.allowance.settle).not.toHaveBeenCalled();
+  });
+
+  it('answers one question at a time per person', async () => {
+    const h = buildHarness();
+    h.allowance.reserve.mockResolvedValue({ allowed: false, reason: 'turn_in_progress', view: { percentUsed: 10, state: 'ok', resetsAt: '2027-01-31T18:30:00.000Z' } });
+    await expect(h.service.respondInApp(requestUser, [], 'low stock?')).resolves.toEqual({ status: 'failure', reply: REPLIES.turnInProgress });
+    await expect(h.service.respond(link, conversation, 'low stock?')).resolves.toBe(REPLIES.turnInProgress);
+  });
+
+  it('uses the turn id it is given, so every call of a saved question shares it', async () => {
+    const h = buildHarness();
+    await h.service.respondInApp(requestUser, [], 'low stock?', 'conv-app-1', [], { turnId: 'turn-42' });
+    expect(h.allowance.reserve).toHaveBeenCalledWith('u1', 'turn-42');
+    expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ turnId: 'turn-42', conversationId: 'conv-app-1' }));
+  });
+
+  it('stops a turn that spends past what is left, bills what it used, and releases the hold', async () => {
+    const h = buildHarness();
+    const spend = jest.fn(() => {
+      throw new TurnBudgetExceeded();
+    });
+    h.allowance.reserve.mockResolvedValue({ allowed: true, hold: { reservationId: 'res-9', spend } });
+    const out = await h.service.respondInApp(requestUser, [], 'low stock?');
+    expect(out.status).toBe('quota_reached');
+    expect(spend).toHaveBeenCalledWith(364);
+    expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ costMicros: 364 }));
+    expect(h.allowance.settle).toHaveBeenCalledWith('res-9');
+  });
+
+  it('releases the hold when the provider fails, and still meters the turn', async () => {
+    const h = buildHarness();
+    h.provider.runConversation.mockRejectedValue(new Error('api down'));
+    await h.service.respondInApp(requestUser, [], 'low stock?');
+    expect(h.allowance.settle).toHaveBeenCalledWith('res-1');
+    expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', inputTokens: 0, toolErrors: 1 }));
   });
 });

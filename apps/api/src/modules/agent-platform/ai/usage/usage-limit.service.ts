@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { AiModelRole } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { ResolvedAiSettings } from '../../settings/ai-settings.service';
-import { exactCostCents } from './model-cost';
+import { exactCostCents, isPriced, parseModelPrices, PRICING_VERSION, setModelPriceOverrides } from './model-cost';
 
 export type QuotaCheck =
   | { allowed: true }
@@ -24,7 +25,21 @@ export type UsageEntry = {
   timedOut?: boolean;
   escalated?: boolean;
   humanHandoff?: boolean;
+  /** The person the call was for; their monthly allowance counts it. */
+  userId?: string | null;
+  turnId?: string | null;
+  attempt?: number;
+  round?: number;
+  provider?: string | null;
+  costMicros?: number;
+  cacheReadTokens?: number;
+  cacheWrite5mTokens?: number;
+  cacheWrite1hTokens?: number;
+  estimated?: boolean;
 };
+
+/** How a whole turn went, kept on its first usage row. */
+export type TurnStats = Partial<Pick<UsageEntry, 'toolDurationMs' | 'toolErrors' | 'toolCallCount' | 'toolRounds' | 'durationMs' | 'timedOut' | 'humanHandoff'>>;
 
 /**
  * Per-tenant AI quota enforcement + metering. Counters are derived from
@@ -32,30 +47,51 @@ export type UsageEntry = {
  * tenant's resolved AiSettings. Checked BEFORE any provider call.
  */
 @Injectable()
-export class UsageLimitService {
-  constructor(private readonly prisma: PrismaService) {}
+export class UsageLimitService implements OnModuleInit {
+  private readonly logger = new Logger(UsageLimitService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+  ) {}
+
+  /** Applies AI_MODEL_PRICES and says which configured models have no price (they are refused, not run for free). */
+  onModuleInit(): void {
+    setModelPriceOverrides(parseModelPrices(this.config.get<string>('AI_MODEL_PRICES')));
+    for (const key of ['AI_MODEL', 'AI_FALLBACK_MODEL', 'AI_VISION_MODEL']) {
+      const model = this.config.get<string>(key)?.trim();
+      if (model && !isPriced(model)) this.logger.warn(`${key}=${model} has no price: the assistant will not use it until AI_MODEL_PRICES sets one`);
+    }
+  }
 
   async check(companyId: string, settings: ResolvedAiSettings): Promise<QuotaCheck> {
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-    const [todayCount, monthAgg, monthByModel] = await Promise.all([
+    // Each provider call has a row; a turn's first call is round 0 of attempt 1 (rows from before have those values too).
+    const [todayCount, monthAgg, priced, legacyByModel] = await Promise.all([
       settings.dailyRequestLimit
         ? this.prisma.aiUsageLog.count({
-            where: { companyId, createdAt: { gte: startOfDay } },
+            where: { companyId, createdAt: { gte: startOfDay }, round: 0, attempt: 1 },
           })
         : Promise.resolve(0),
-      settings.monthlyTokenLimit || settings.monthlyCostCentsLimit
+      settings.monthlyTokenLimit
         ? this.prisma.aiUsageLog.aggregate({
             where: { companyId, createdAt: { gte: startOfMonth } },
-            _sum: { inputTokens: true, outputTokens: true, costCents: true },
+            _sum: { inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWrite5mTokens: true, cacheWrite1hTokens: true },
+          })
+        : Promise.resolve(null),
+      settings.monthlyCostCentsLimit
+        ? this.prisma.aiUsageLog.aggregate({
+            where: { companyId, createdAt: { gte: startOfMonth }, pricingVersion: { not: null } },
+            _sum: { costMicros: true },
           })
         : Promise.resolve(null),
       settings.monthlyCostCentsLimit
         ? this.prisma.aiUsageLog.groupBy({
             by: ['model'],
-            where: { companyId, createdAt: { gte: startOfMonth } },
+            where: { companyId, createdAt: { gte: startOfMonth }, pricingVersion: null },
             _sum: { inputTokens: true, outputTokens: true },
           })
         : Promise.resolve([] as Array<{ model: string; _sum: { inputTokens: number | null; outputTokens: number | null } }>),
@@ -64,26 +100,28 @@ export class UsageLimitService {
     if (settings.dailyRequestLimit && todayCount >= settings.dailyRequestLimit) {
       return { allowed: false, reason: 'daily_requests' };
     }
-    if (monthAgg) {
-      const tokens = (monthAgg._sum.inputTokens ?? 0) + (monthAgg._sum.outputTokens ?? 0);
-      if (settings.monthlyTokenLimit && tokens >= settings.monthlyTokenLimit) {
-        return { allowed: false, reason: 'monthly_tokens' };
-      }
-      // Re-price from token totals: per-turn costs are stored rounded to whole
-      // cents, which records most turns as 0.
-      const cost = monthByModel.reduce<number>(
+    if (monthAgg && settings.monthlyTokenLimit) {
+      const sum = monthAgg._sum;
+      const tokens =
+        (sum.inputTokens ?? 0) + (sum.outputTokens ?? 0) + (sum.cacheReadTokens ?? 0) + (sum.cacheWrite5mTokens ?? 0) + (sum.cacheWrite1hTokens ?? 0);
+      if (tokens >= settings.monthlyTokenLimit) return { allowed: false, reason: 'monthly_tokens' };
+    }
+    if (settings.monthlyCostCentsLimit) {
+      // Rows priced when they were written carry their cost; older rows are re-priced from their token totals.
+      const legacy = legacyByModel.reduce<number>(
         (sum, row) => sum + exactCostCents(row.model, row._sum.inputTokens ?? 0, row._sum.outputTokens ?? 0),
         0,
       );
-      if (settings.monthlyCostCentsLimit && cost >= settings.monthlyCostCentsLimit) {
-        return { allowed: false, reason: 'monthly_cost' };
-      }
+      const cost = Number(priced?._sum.costMicros ?? 0n) / 10_000 + legacy;
+      if (cost >= settings.monthlyCostCentsLimit) return { allowed: false, reason: 'monthly_cost' };
     }
     return { allowed: true };
   }
 
-  async record(entry: UsageEntry): Promise<void> {
-    await this.prisma.aiUsageLog.create({
+  /** Writes one usage row and returns its id. */
+  async record(entry: UsageEntry): Promise<string> {
+    const row = await this.prisma.aiUsageLog.create({
+      select: { id: true },
       data: {
         companyId: entry.companyId,
         conversationId: entry.conversationId,
@@ -100,6 +138,34 @@ export class UsageLimitService {
         timedOut: entry.timedOut ?? false,
         escalated: entry.escalated ?? false,
         humanHandoff: entry.humanHandoff ?? false,
+        userId: entry.userId ?? null,
+        turnId: entry.turnId ?? null,
+        attempt: entry.attempt ?? 1,
+        round: entry.round ?? 0,
+        provider: entry.provider ?? null,
+        costMicros: BigInt(entry.costMicros ?? 0),
+        pricingVersion: entry.costMicros === undefined ? null : PRICING_VERSION,
+        cacheReadTokens: entry.cacheReadTokens ?? 0,
+        cacheWrite5mTokens: entry.cacheWrite5mTokens ?? 0,
+        cacheWrite1hTokens: entry.cacheWrite1hTokens ?? 0,
+        estimated: entry.estimated ?? false,
+      },
+    });
+    return row.id;
+  }
+
+  /** Puts how the whole turn went on its first row (tool time, rounds, duration), once the turn is over. */
+  async recordTurnStats(rowId: string, stats: TurnStats): Promise<void> {
+    await this.prisma.aiUsageLog.update({
+      where: { id: rowId },
+      data: {
+        toolDurationMs: stats.toolDurationMs ?? null,
+        toolErrors: stats.toolErrors ?? 0,
+        toolCallCount: stats.toolCallCount ?? 0,
+        toolRounds: stats.toolRounds ?? 0,
+        durationMs: stats.durationMs ?? null,
+        timedOut: stats.timedOut ?? false,
+        humanHandoff: stats.humanHandoff ?? false,
       },
     });
   }

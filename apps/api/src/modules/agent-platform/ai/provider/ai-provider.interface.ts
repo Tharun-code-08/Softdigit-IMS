@@ -58,7 +58,38 @@ export type AiConversationRequest = {
   operatorNote?: string;
   /** Photos and PDFs sent with the user's message; only to providers with `supportsAttachments`. */
   attachments?: AiAttachment[];
+  /**
+   * Called after every provider call that returned (each tool round, and a failed main provider's calls before a
+   * backup takes over), so each is billed even when a later one fails. It may throw `TurnBudgetExceeded` to stop the
+   * turn: the provider must let that error through.
+   */
+  onUsage?: (usage: AiCallUsage) => void;
 };
+
+/** What one provider call used. `inputTokens` is the uncached remainder only; cache tokens are counted apart. */
+export type AiCallUsage = {
+  model: string;
+  provider: string;
+  /** 1 for the main provider, 2 for the backup that took over the turn. */
+  attempt: number;
+  /** The tool round this call opened (0 = the first call of the turn). */
+  round: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWrite5mTokens: number;
+  cacheWrite1hTokens: number;
+  /** Token counts are guesses (the provider sent none). */
+  estimated: boolean;
+};
+
+/** Thrown from `onUsage` when a turn has spent what the user's allowance leaves: the turn stops, and is not retried. */
+export class TurnBudgetExceeded extends Error {
+  constructor() {
+    super('This turn has used the rest of the AI allowance');
+    this.name = 'TurnBudgetExceeded';
+  }
+}
 
 export type AiConversationResult = {
   text: string;

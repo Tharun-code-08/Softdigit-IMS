@@ -1,4 +1,4 @@
-import type { AiConversationRequest, AiConversationResult, AiProvider } from './ai-provider.interface';
+import { TurnBudgetExceeded, type AiCallUsage, type AiConversationRequest, type AiConversationResult, type AiProvider } from './ai-provider.interface';
 import { selectAiProvider } from './ai-provider.factory';
 import { FallbackAiProvider } from './fallback.provider';
 
@@ -29,7 +29,39 @@ function request(overrides: Partial<AiConversationRequest> = {}): AiConversation
   };
 }
 
+const used = (req: AiConversationRequest, provider: string): void =>
+  req.onUsage?.({ model: req.model, provider, attempt: 1, round: 0, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, estimated: false });
+
 describe('FallbackAiProvider', () => {
+  it('bills both attempts: the main provider’s calls before it failed, and the backup’s as attempt 2', async () => {
+    const main = provider('openai', async (req) => {
+      used(req, 'openai');
+      throw new Error('DeepSeek request failed (503): unavailable');
+    });
+    const backup = provider('anthropic', async (req) => {
+      used(req, 'anthropic');
+      return answer('from backup');
+    });
+    const calls: AiCallUsage[] = [];
+
+    await new FallbackAiProvider(main, backup, 'backup-model').runConversation(request({ onUsage: (u) => calls.push(u) }));
+
+    expect(calls.map((c) => [c.provider, c.model, c.attempt])).toEqual([
+      ['openai', 'main-model', 1],
+      ['anthropic', 'backup-model', 2],
+    ]);
+  });
+
+  it('does not hand a turn stopped for its allowance to the backup', async () => {
+    const main = provider('openai', async () => {
+      throw new TurnBudgetExceeded();
+    });
+    const backup = provider('anthropic', async () => answer('from backup'));
+
+    await expect(new FallbackAiProvider(main, backup, 'backup-model').runConversation(request())).rejects.toBeInstanceOf(TurnBudgetExceeded);
+    expect(backup.runConversation).not.toHaveBeenCalled();
+  });
+
   it('answers with the main provider and leaves the backup alone', async () => {
     const main = provider('openai', async () => answer('from main'));
     const backup = provider('anthropic', async () => answer('from backup'));

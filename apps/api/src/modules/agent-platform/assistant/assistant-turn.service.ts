@@ -6,6 +6,7 @@ import type { AiAttachment } from '../ai/provider/ai-provider.interface';
 import { AssistantGuardService, GUARD_COOLDOWN_REPLY, GUARD_REFUSAL, detectInjection, normalizeUserText } from './assistant-guard';
 import { AssistantChatsService, type ChatMessageView } from './assistant-chats.service';
 import { InAppDraftsService, type DraftCard } from './in-app-drafts.service';
+import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allowance.service';
 
 export type TurnStatus = InAppReply['status'];
 
@@ -18,6 +19,8 @@ export type ChatTurnReply = {
   /** The reply as saved; null when the chat was deleted while it was being answered. */
   message: ChatMessageView | null;
   draft: DraftCard | null;
+  /** The person's monthly AI allowance after this question. */
+  usage: AllowanceView;
 };
 
 export type ChatTurnInput = {
@@ -61,6 +64,7 @@ export class AssistantTurnService {
     private readonly orchestrator: AiOrchestratorService,
     private readonly guard: AssistantGuardService,
     private readonly drafts: InAppDraftsService,
+    private readonly allowance: UserAllowanceService,
   ) {}
 
   async ask(user: RequestUser, input: ChatTurnInput): Promise<ChatTurnReply> {
@@ -82,10 +86,11 @@ export class AssistantTurnService {
         userMessage: turn.userMessage,
         message: turn.reply,
         draft: await this.drafts.pending(user, chat.id),
+        usage: await this.allowance.view(user.id),
       };
     }
 
-    const result = await this.answer(user, chat.id, text, new Date(turn.userMessage.createdAt));
+    const result = await this.answer(user, chat.id, turn.turnId, text, new Date(turn.userMessage.createdAt));
     const message = await this.chats.finishTurn(user, { chatId: chat.id, turnId: turn.turnId, text: result.reply, outcome: outcomeOf(result.status) });
     return {
       status: result.status,
@@ -94,6 +99,7 @@ export class AssistantTurnService {
       userMessage: { ...turn.userMessage, outcome: outcomeOf(result.status).toLowerCase() as ChatMessageView['outcome'] },
       message,
       draft: message ? await this.drafts.pending(user, chat.id) : null,
+      usage: await this.allowance.view(user.id),
     };
   }
 
@@ -118,17 +124,18 @@ export class AssistantTurnService {
       throw new ConflictException({ code: 'TURN_IN_PROGRESS', message: 'That file is still being read.', chatId: chat.id });
     }
     if (turn.state === 'done') {
-      return { status: statusOf(turn.reply?.outcome), chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.reply, draft: await this.drafts.pending(user, chat.id) };
+      return { status: statusOf(turn.reply?.outcome), chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.reply, draft: await this.drafts.pending(user, chat.id), usage: await this.allowance.view(user.id) };
     }
-    const result = await this.answer(user, chat.id, input.prompt, new Date(turn.userMessage.createdAt), [input.attachment], input.note);
+    const result = await this.answer(user, chat.id, turn.turnId, input.prompt, new Date(turn.userMessage.createdAt), [input.attachment], input.note);
     const message = await this.chats.finishTurn(user, { chatId: chat.id, turnId: turn.turnId, text: result.reply, outcome: outcomeOf(result.status) });
-    return { status: result.status, chat, turnId: turn.turnId, userMessage: turn.userMessage, message, draft: message ? await this.drafts.pending(user, chat.id) : null };
+    return { status: result.status, chat, turnId: turn.turnId, userMessage: turn.userMessage, message, draft: message ? await this.drafts.pending(user, chat.id) : null, usage: await this.allowance.view(user.id) };
   }
 
   /** Screens the question, then asks the model with the chat's saved history. Never throws for a model failure. */
   private async answer(
     user: RequestUser,
     chatId: string,
+    turnId: string,
     text: string,
     askedAt: Date,
     attachments: AiAttachment[] = [],
@@ -143,7 +150,7 @@ export class AssistantTurnService {
     }
     try {
       const history = await this.chats.history(chatId, askedAt);
-      const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments);
+      const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments, { turnId });
       if (result.status === 'blocked') this.guard.strike(user.id, companyId, 'model-declined');
       return result;
     } catch (err) {

@@ -32,6 +32,7 @@ export class AnthropicProvider implements AiProvider {
 
   async runConversation(request: AiConversationRequest): Promise<AiConversationResult> {
     return runClaudeConversation(this.getClient().beta.messages, request, {
+      provider: this.name,
       effort: effortFrom(this.config.get<string>('AI_EFFORT')),
       serverFallback: true,
       logger: this.logger,

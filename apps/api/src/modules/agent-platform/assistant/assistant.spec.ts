@@ -6,6 +6,7 @@ import { AiOrchestratorService, IN_APP_HISTORY_LIMIT, IN_APP_PROMPT_CANARY, REPL
 import type { AiConversationRequest, AiConversationResult } from '../ai/provider/ai-provider.interface';
 import { ToolRegistry } from '../ai/tools/tool-registry';
 import { AssistantChatDto, AssistantController } from './assistant.controller';
+import { allowanceMock, reportUsage } from '../ai/usage/allowance.mock-spec';
 import {
   AssistantGuardService,
   GUARD_COOLDOWN_REPLY,
@@ -29,7 +30,7 @@ const user: RequestUser = {
 
 const settings = {
   provider: 'deepseek',
-  models: { intent: 'intent-model', reasoning: 'reasoning-model', escalation: 'escalation-model' },
+  models: { intent: 'intent-model', reasoning: 'deepseek-chat', escalation: 'escalation-model' },
   featureFlags: { stock: true, sales: true, purchase: true },
   dailyRequestLimit: 100,
   monthlyTokenLimit: null,
@@ -56,10 +57,11 @@ function harness(options?: { configured?: boolean; allowed?: boolean; fail?: boo
       }
       const tool = await req.executeTool({ id: 't1', name: 'check_stock', input: {} });
       const refused = await req.executeTool({ id: 't2', name: 'create_purchase_order', input: {} });
+      reportUsage(req, 'deepseek', { inputTokens: 100, outputTokens: 20 });
       return { text: `Stock: ${tool.content} / ${refused.isError ? 'refused' : 'ran'}`, usage: { inputTokens: 100, outputTokens: 20 }, toolCallCount: 2, toolErrorCount: 1, toolRounds: 1, stopReason: 'end_turn' };
     }),
   };
-  const usage = { check: jest.fn().mockResolvedValue({ allowed: options?.allowed ?? true, reason: 'daily' }), record: jest.fn().mockResolvedValue(undefined) };
+  const usage = { check: jest.fn().mockResolvedValue({ allowed: options?.allowed ?? true, reason: 'daily' }), record: jest.fn().mockResolvedValue('row-1'), recordTurnStats: jest.fn().mockResolvedValue(undefined) };
   const health = { isOpen: jest.fn().mockReturnValue(false), recordSuccess: jest.fn(), recordFailure: jest.fn() };
   const service = new AiOrchestratorService(
     {} as never,
@@ -70,6 +72,7 @@ function harness(options?: { configured?: boolean; allowed?: boolean; fail?: boo
     usage as never,
     {} as never,
     health as never,
+    allowanceMock() as never,
   );
   return { service, provider, usage, stock, draft, health };
 }
@@ -275,7 +278,7 @@ describe('AssistantController', () => {
       files,
       chats,
       guard: g,
-      controller: new AssistantController(orchestrator as never, g, drafts as never, files as never, chats as never, {} as never),
+      controller: new AssistantController(orchestrator as never, g, drafts as never, files as never, chats as never, {} as never, {} as never),
     };
   }
 

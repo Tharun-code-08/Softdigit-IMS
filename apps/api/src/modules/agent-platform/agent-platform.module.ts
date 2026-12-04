@@ -46,6 +46,7 @@ import { AgentTaskService } from './tasks/agent-task.service';
 import { TaskExecutorService } from './tasks/task-executor.service';
 import { TaskFlowService } from './tasks/task-flow.service';
 import { UsageLimitService } from './ai/usage/usage-limit.service';
+import { UserAllowanceService } from './ai/usage/user-allowance.service';
 import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.controller';
 import { AiSettingsController } from './settings/ai-settings.controller';
 import { AssistantController } from './assistant/assistant.controller';
@@ -158,6 +159,7 @@ import { SummarizationService } from './ai/summarization.service';
     },
     AiSettingsService,
     UsageLimitService,
+    UserAllowanceService,
     AiOrchestratorService,
     AssistantGuardService,
     InAppDraftsService,

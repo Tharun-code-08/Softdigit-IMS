@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import type { AiConversationRequest, AiConversationResult, AiProvider } from './ai-provider.interface';
+import { TurnBudgetExceeded, type AiConversationRequest, type AiConversationResult, type AiProvider } from './ai-provider.interface';
 
 /**
  * Runs a turn on the main provider and, when that fails before any tool has run, once more
@@ -38,7 +38,8 @@ export class FallbackAiProvider implements AiProvider {
         },
       });
     } catch (error) {
-      if (toolRan || !this.backup.isConfigured()) throw error;
+      // A turn stopped for spending the allowance is not handed to the backup.
+      if (toolRan || error instanceof TurnBudgetExceeded || !this.backup.isConfigured()) throw error;
       this.logger.warn(
         `AI provider "${this.primary.name}" failed (${error instanceof Error ? error.message : String(error)}); ` +
           `answering this turn with "${this.backup.name}" (${this.backupModel})`,
@@ -48,7 +49,13 @@ export class FallbackAiProvider implements AiProvider {
   }
 
   private async runBackup(request: AiConversationRequest): Promise<AiConversationResult> {
-    const result = await this.backup.runConversation({ ...request, model: this.backupModel });
+    // The backup's calls are billed as a second attempt; the main provider's calls before it failed stay billed.
+    const onUsage = request.onUsage;
+    const result = await this.backup.runConversation({
+      ...request,
+      model: this.backupModel,
+      ...(onUsage ? { onUsage: (usage) => onUsage({ ...usage, attempt: 2 }) } : {}),
+    });
     return { ...result, model: this.backupModel };
   }
 }
