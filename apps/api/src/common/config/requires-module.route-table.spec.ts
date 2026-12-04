@@ -25,6 +25,7 @@ const EXEMPT: Record<string, string> = {
   SesEventsController: 'mail provider webhook (delivery events)',
   MailInboundController: 'mail provider webhook (received mail)',
   PlatformWorkspaceMailController: 'platform admin (workspace mail addresses)',
+  PlatformEmailPreviewsController: 'platform admin (email design previews)',
   PlatformSubscriptionsController: 'platform admin',
   PlatformNotificationController: 'platform admin',
   ConfigAdminController: 'platform admin (tenant config)',

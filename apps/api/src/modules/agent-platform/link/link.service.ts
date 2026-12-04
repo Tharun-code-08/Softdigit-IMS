@@ -31,7 +31,7 @@ import { MailService } from '@/common/mail/mail.service';
 import { AuditService } from '../../audit/audit.service';
 import { resolveRequestUser } from '../../../common/auth/membership-resolver';
 import { NotificationService } from '../../notifications/services/notification.service';
-import { escapeHtml } from '../../../common/mail/escape-html';
+import { renderNoticeEmail } from '../../../common/mail/design/notice';
 
 /** Unambiguous charset — no I/L/O/0/1 lookalikes; users type this by hand. */
 const TOKEN_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -488,18 +488,21 @@ export class LinkService {
       device.companyId,
     );
 
-    await this.mail.sendPlatformMail({ sensitive: true,
-      to: user.email,
-      subject: 'New WhatsApp device linked to your account',
-      text:
-        `Hi ${user.name ?? ''},\n\nA new WhatsApp device was linked to your account.\n\n` +
-        `Phone: ${masked}\nTime: ${when}\n\n` +
-        `If this wasn't you, remove the device immediately from Settings → WhatsApp AI.`,
-      html:
-        `<p>Hi ${escapeHtml(user.name ?? '')},</p><p>A new WhatsApp device was linked to your account.</p>` +
-        `<p><strong>Phone:</strong> ${escapeHtml(masked)}<br/><strong>Time:</strong> ${escapeHtml(when)}</p>` +
-        `<p>If this wasn't you, remove the device immediately from <strong>Settings → WhatsApp AI</strong>.</p>`,
+    const email = renderNoticeEmail({
+      kind: 'security',
+      subject: 'A WhatsApp number was linked to your account – SoftdigitIMS',
+      title: 'WhatsApp number linked',
+      preheader: `WhatsApp number ${masked} can now use the AI assistant on your account.`,
+      greetingName: user.name ?? null,
+      salutation: 'Hi',
+      paragraphs: ['A WhatsApp number was linked to your account and can now use the AI assistant.'],
+      details: [
+        ['Phone', masked],
+        ['Time', when],
+      ],
+      callout: { text: "If this wasn't you, remove the number straight away in Settings › WhatsApp AI and change your password.", tone: 'warning' },
     });
+    await this.mail.sendPlatformMail({ sensitive: true, to: user.email, ...email });
   }
 
   /** "V1-ABCD2345" — versioned so a future format change stays redeemable. */

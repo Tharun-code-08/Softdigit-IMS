@@ -32,6 +32,34 @@ import {
   salesQuotationDefaults,
   userInviteDefaults,
 } from '../../../modules/email-notifications/email-notifications.outbound';
+import {
+  dunningEmail,
+  goodsReceiptSupplierHtml,
+  goodsReceiptSupplierSubject,
+  goodsReceiptSupplierText,
+  internalAlertHtml,
+  internalAlertSubject,
+  internalAlertText,
+  paymentReceivedHtml,
+  paymentReceivedSubject,
+  paymentReceivedText,
+  paymentReminderHtml,
+  paymentReminderSubject,
+  paymentReminderText,
+  paymentRequestEmail,
+  salesOrderCustomerHtml,
+  salesOrderCustomerSubject,
+  salesOrderCustomerText,
+  senderTestEmail,
+  statementEmail,
+  supplierBillIssuedHtml,
+  supplierBillIssuedSubject,
+  supplierBillIssuedText,
+  supplierPaymentRecordedHtml,
+  supplierPaymentRecordedSubject,
+  supplierPaymentRecordedText,
+} from '../transactional-email.templates';
+import { renderNoticeEmail } from './notice';
 import type { EmailKind } from './layout';
 
 /**
@@ -294,8 +322,11 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
           quoteDate: '04 Dec 2026',
           validUntil: '18 Dec 2026',
           shopName: 'Main Warehouse',
-          remarks: null,
-          lines: [],
+          remarks: 'Prices include GST. Delivery in 5 working days.',
+          lines: [
+            { code: 'PVC-PIPE-1', description: 'PVC pipe 1 inch', quantity: '100', uom: 'nos', unitPrice: '₹180.00', lineValue: '₹18,000.00' },
+            { code: 'BALL-VLV-1', description: 'Ball valve 1 inch', quantity: '40', uom: 'nos', unitPrice: '₹470.00', lineValue: '₹18,800.00' },
+          ],
           totalValue: '₹36,800.00',
           companyName: company,
           portalUrl: `${app}/customer-portal/quotation/sample`,
@@ -322,5 +353,143 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
           lines: [{ code: 'GI-SHEET-08', description: 'GI sheet 0.8 mm', grnQuantity: '40', returnQuantity: '2', reason: 'Damaged in transit', imageCount: 2 }],
         }),
       ),
+  },
+  {
+    id: 'workspace-payment-received',
+    label: 'Payment received, to a customer',
+    kind: 'workspace',
+    render: () => {
+      const c = { customerName: 'Kumar Hardware', invoiceNumber: 'INV-2026-1187', receiptNumber: 'RCPT-2026-0402', amountPaid: '₹20,000.00', balanceDue: '₹28,260.00', paymentType: 'UPI', companyName: company };
+      return { subject: paymentReceivedSubject(c), text: paymentReceivedText(c), html: paymentReceivedHtml(c) };
+    },
+  },
+  {
+    id: 'workspace-sales-order',
+    label: 'Sales order to a customer',
+    kind: 'workspace',
+    render: () => {
+      const c = { customerName: 'Kumar Hardware', soNumber: 'SO-2026-0611', orderDate: '04 Dec 2026', expectedDate: '09 Dec 2026', totalAmount: '₹36,800.00', shopName: 'Main Warehouse', companyName: company };
+      return { subject: salesOrderCustomerSubject(c), text: salesOrderCustomerText(c), html: salesOrderCustomerHtml(c) };
+    },
+  },
+  {
+    id: 'workspace-payment-reminder',
+    label: 'Payment reminder to a customer',
+    kind: 'workspace',
+    render: () => {
+      const c = { customerName: 'Kumar Hardware', invoiceNumber: 'INV-2026-1187', dueDate: '19 Dec 2026', daysUntilDue: '3', balanceDue: '₹28,260.00', companyName: company };
+      return { subject: paymentReminderSubject(c), text: paymentReminderText(c), html: paymentReminderHtml(c) };
+    },
+  },
+  {
+    id: 'workspace-statement',
+    label: 'Statement of account to a customer',
+    kind: 'workspace',
+    render: () =>
+      statementEmail({ customerName: 'Kumar Hardware', periodFrom: '2026-11-01', periodTo: '2026-11-30', closingBalance: '₹28,260.00', inFavourOfCustomer: false, companyName: company }),
+  },
+  {
+    id: 'workspace-payment-request',
+    label: 'Payment request to a customer',
+    kind: 'workspace',
+    render: () =>
+      paymentRequestEmail({ customerName: 'Kumar Hardware', invoiceNumber: 'INV-2026-1187', amount: '₹28,260.00', dueDate: '2026-12-19', message: 'You can pay by UPI to ramraj@okhdfc.', companyName: company }),
+  },
+  {
+    id: 'workspace-dunning',
+    label: 'Overdue payment notice (workflow)',
+    kind: 'workspace',
+    render: () =>
+      dunningEmail({ subjectPrefix: 'Payment reminder', leadLine: 'We hope you are well. This is a gentle reminder about an open invoice.', invoiceNumber: 'INV-2026-1101', balanceDue: '₹12,400', companyName: company }),
+  },
+  {
+    id: 'workspace-supplier-bill',
+    label: 'Bill recorded, to a supplier',
+    kind: 'workspace',
+    render: () => {
+      const c = { supplierName: 'Sri Lakshmi Steels', billNumber: 'SLS-881', billDate: '02 Dec 2026', dueDate: '01 Jan 2027', totalAmount: '₹1,12,400.00', poNumber: 'PO-2026-0331', companyName: company };
+      return { subject: supplierBillIssuedSubject(c), text: supplierBillIssuedText(c), html: supplierBillIssuedHtml(c) };
+    },
+  },
+  {
+    id: 'workspace-supplier-payment',
+    label: 'Payment sent, to a supplier',
+    kind: 'workspace',
+    render: () => {
+      const c = { supplierName: 'Sri Lakshmi Steels', billNumber: 'SLS-881', paymentNumber: 'PAY-2026-0077', amountPaid: '₹50,000.00', balanceDue: '₹62,400.00', paymentType: 'NEFT', companyName: company };
+      return { subject: supplierPaymentRecordedSubject(c), text: supplierPaymentRecordedText(c), html: supplierPaymentRecordedHtml(c) };
+    },
+  },
+  {
+    id: 'workspace-goods-receipt',
+    label: 'Goods received, to a supplier',
+    kind: 'workspace',
+    render: () => {
+      const c = { supplierName: 'Sri Lakshmi Steels', grNumber: 'GRN-2026-0450', grDate: '03 Dec 2026', shopName: 'Main Warehouse', totalAmount: '₹1,12,400.00', poNumber: 'PO-2026-0331', companyName: company };
+      return { subject: goodsReceiptSupplierSubject(c), text: goodsReceiptSupplierText(c), html: goodsReceiptSupplierHtml(c) };
+    },
+  },
+  {
+    id: 'workspace-sender-test',
+    label: 'Test email from a business sender',
+    kind: 'workspace',
+    render: () => senderTestEmail({ senderEmail: 'ramraj@mail.softdigitconsulting.com', sentAt: '2026-12-04T06:00:00.000Z', companyName: company }),
+  },
+  {
+    id: 'account-internal-alert',
+    label: 'Alert for the business team (low stock)',
+    kind: 'account',
+    render: () => {
+      const c = { title: 'Low stock: MS rod 12 mm', message: 'MS rod 12 mm is at 40 kg in Main Warehouse, below its reorder level of 100 kg.', companyName: company };
+      return { subject: internalAlertSubject(c), text: internalAlertText(c), html: internalAlertHtml(c) };
+    },
+  },
+  {
+    id: 'security-po-cancel-code',
+    label: 'Code to cancel a purchase order',
+    kind: 'security',
+    render: () =>
+      renderNoticeEmail({
+        kind: 'security',
+        subject: 'Code to cancel purchase order PO-2026-0331 – SoftdigitIMS',
+        title: 'Confirm cancelling a purchase order',
+        subtitle: 'PO-2026-0331',
+        greetingName: user,
+        paragraphs: ['Use this code to cancel purchase order PO-2026-0331.'],
+        code: { value: '640218', expiresMinutes: 10 },
+        details: [['Reason given', 'Supplier cannot deliver this month']],
+        callout: { text: 'If you did not ask to cancel this order, do not use the code and tell your administrator.', tone: 'warning' },
+      }),
+  },
+  {
+    id: 'security-whatsapp-linked',
+    label: 'WhatsApp number linked',
+    kind: 'security',
+    render: () =>
+      renderNoticeEmail({
+        kind: 'security',
+        subject: 'A WhatsApp number was linked to your account – SoftdigitIMS',
+        title: 'WhatsApp number linked',
+        greetingName: user,
+        salutation: 'Hi',
+        paragraphs: ['A WhatsApp number was linked to your account and can now use the AI assistant.'],
+        details: [
+          ['Phone', '+91 ••••• •9318'],
+          ['Time', '04 Dec 2026, 11:30 am IST'],
+        ],
+        callout: { text: "If this wasn't you, remove the number straight away in Settings › WhatsApp AI and change your password.", tone: 'warning' },
+      }),
+  },
+  {
+    id: 'internal-platform-alert',
+    label: 'Platform alert to the SoftdigitIMS team',
+    kind: 'internal',
+    render: () =>
+      renderNoticeEmail({
+        kind: 'internal',
+        subject: 'Workspace sending paused: ramraj',
+        title: 'Workspace sending paused: ramraj',
+        note: 'Bounce rate 6.2% over the last 48 messages. Sending from ramraj@mail.softdigitconsulting.com is paused.',
+      }),
   },
 ];

@@ -547,6 +547,8 @@ export class MailService implements OnModuleInit {
     deadline?: Date | null;
     supplierId: string;
     supplierName: string;
+    /** The business sending the RFQ (its shop name). */
+    companyName?: string | null;
   }): RfqInviteEmailContent {
     const token = signSupplierPortalToken({
       rfqId: args.rfqId,
@@ -569,6 +571,7 @@ export class MailService implements OnModuleInit {
       deadline,
       portalUrl,
       accessCode: this.rfqPortalAccessCode(args.rfqId),
+      companyName: args.companyName ?? null,
     };
   }
 
@@ -578,6 +581,8 @@ export class MailService implements OnModuleInit {
     rfqNumber: string;
     rfqTitle: string;
     deadline?: Date | null;
+    /** The business sending the RFQ: heads and signs the invitation. */
+    companyName?: string | null;
     recipients: RfqInviteRecipient[];
     shopId?: string | null;
     prepareInvite?: (content: RfqInviteEmailContent) =>
@@ -648,6 +653,7 @@ export class MailService implements OnModuleInit {
         deadline: args.deadline,
         supplierId: recipient.supplierId,
         supplierName: recipient.supplierName,
+        companyName: args.companyName,
       });
 
       const prepared = args.prepareInvite?.(content);

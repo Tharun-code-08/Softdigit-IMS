@@ -6,7 +6,7 @@ import {
   CustomerSendRequest,
   CustomerSendResult,
 } from './customer-message-sender';
-import { escapeHtml } from '../../mail/escape-html';
+import { dunningEmail } from '../../mail/transactional-email.templates';
 
 /**
  * Real Email transport for customer dunning (Plan §2/§11 adapters). Sends from
@@ -45,7 +45,7 @@ export class EmailCustomerSender implements CustomerMessageSender {
       return { sent: false, providerMessageId: null, detail: `email sender: ${(err as Error).message}` };
     }
 
-    const { subject, text, html } = this.renderDunning(request);
+    const { subject, text, html } = this.renderDunning(request, sender.fromName);
     try {
       const result = await this.mail.sendWithSender(sender, {
         to: request.address,
@@ -62,14 +62,15 @@ export class EmailCustomerSender implements CustomerMessageSender {
     }
   }
 
-  /** Minimal tone-aware dunning copy. Real templates/branding layer on later. */
-  private renderDunning(request: CustomerSendRequest): { subject: string; text: string; html: string } {
-    const amount = `₹${request.balanceDue.toLocaleString('en-IN')}`;
-    const lead = this.leadLine(request.tone);
-    const subject = `${this.subjectPrefix(request.tone)} — Invoice ${request.invoiceNumber}`;
-    const text = `${lead}\n\nInvoice ${request.invoiceNumber} has an outstanding balance of ${amount}. Please arrange payment at your earliest convenience.\n\nIf you have already paid, kindly ignore this message.`;
-    const html = `<p>${escapeHtml(lead)}</p><p>Invoice <strong>${escapeHtml(request.invoiceNumber)}</strong> has an outstanding balance of <strong>${escapeHtml(amount)}</strong>. Please arrange payment at your earliest convenience.</p><p>If you have already paid, kindly ignore this message.</p>`;
-    return { subject, text, html };
+  /** Tone-aware dunning copy, sent as the business. */
+  private renderDunning(request: CustomerSendRequest, companyName: string): { subject: string; text: string; html: string } {
+    return dunningEmail({
+      subjectPrefix: this.subjectPrefix(request.tone),
+      leadLine: this.leadLine(request.tone),
+      invoiceNumber: request.invoiceNumber,
+      balanceDue: `₹${request.balanceDue.toLocaleString('en-IN')}`,
+      companyName,
+    });
   }
 
   private subjectPrefix(tone: string): string {

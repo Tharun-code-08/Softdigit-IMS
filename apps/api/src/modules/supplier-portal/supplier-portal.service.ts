@@ -64,7 +64,7 @@ export class SupplierPortalService {
           suppliers: { some: { supplierId: supplier.id } },
         },
         orderBy: { postedAt: 'desc' },
-        select: { id: true, rfqNumber: true, title: true, deadline: true, shopId: true },
+        select: { id: true, rfqNumber: true, title: true, deadline: true, shopId: true, shop: { select: { shopName: true } } },
         take: 10,
       });
       for (const rfq of rfqs) {
@@ -78,6 +78,7 @@ export class SupplierPortalService {
           deadline: rfq.deadline,
           supplierId: supplier.id,
           supplierName: supplier.supplierName,
+          companyName: rfq.shop?.shopName,
         });
         await this.mail
           .sendTenantMail(supplier.companyId, {

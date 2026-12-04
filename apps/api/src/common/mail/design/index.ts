@@ -1,5 +1,6 @@
 export { EMAIL_BRAND, EMAIL_COLORS, emailLogoUrl } from './brand';
-export { renderEmailLayout, emailTextFooter, type EmailKind, type EmailLayoutOptions } from './layout';
+export { renderEmailLayout, emailTextFooter, EMAIL_BODY_END, type EmailKind, type EmailLayoutOptions } from './layout';
+export { renderNoticeEmail, type NoticeEmail, type RenderedEmail } from './notice';
 export {
   emailButton,
   emailCallout,
@@ -8,10 +9,13 @@ export {
   emailDivider,
   emailGreeting,
   emailLinkFallback,
+  emailItemsTable,
   emailList,
+  emailMultiline,
   emailParagraph,
   emailParagraphHtml,
   emailStrong,
   safeUrl,
   type EmailButton,
+  type EmailTableColumn,
 } from './components';

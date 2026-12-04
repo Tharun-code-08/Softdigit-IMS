@@ -21,9 +21,9 @@ export function emailStrong(text: string): string {
   return `<strong style="color:${C.text};" class="em-title">${escapeHtml(text)}</strong>`;
 }
 
-export function emailGreeting(name: string | null | undefined): string {
+export function emailGreeting(name: string | null | undefined, salutation: 'Hello' | 'Dear' | 'Hi' = 'Hello'): string {
   const who = name?.trim();
-  return emailParagraph(who ? `Hello ${who},` : 'Hello,');
+  return emailParagraph(who ? `${salutation} ${who},` : `${salutation},`);
 }
 
 export type EmailButton = { label: string; url: string };
@@ -70,6 +70,39 @@ export function emailDetails(rows: Array<[label: string, value: string | number 
     )
     .join('');
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:${C.panel};border:1px solid ${C.border};border-radius:10px;" class="em-panel">${body}</table>`;
+}
+
+export type EmailTableColumn = { label: string; align?: 'left' | 'right' | 'center' };
+
+/**
+ * Line items (products on a quotation, PO or return). `total` adds a bold last row: label and value.
+ * Cells are plain values and are escaped here.
+ */
+export function emailItemsTable(
+  columns: EmailTableColumn[],
+  rows: Array<Array<string | number | null | undefined>>,
+  total?: [label: string, value: string],
+): string {
+  if (!rows.length) return '';
+  const cell = (value: string | number | null | undefined, i: number, tag: 'td' | 'th') => {
+    const align = columns[i]?.align ?? 'left';
+    const style =
+      tag === 'th'
+        ? `padding:8px 10px;text-align:${align};font-size:11px;font-weight:600;color:${C.muted};text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid ${C.border};`
+        : `padding:8px 10px;text-align:${align};font-size:13px;color:${C.body};border-bottom:1px solid ${C.border};vertical-align:top;`;
+    return `<${tag} style="${style}" class="${tag === 'th' ? 'em-muted' : 'em-text'}">${escapeHtml(value ?? '')}</${tag}>`;
+  };
+  const head = `<tr>${columns.map((c, i) => cell(c.label, i, 'th')).join('')}</tr>`;
+  const body = rows.map((row) => `<tr>${columns.map((_, i) => cell(row[i], i, 'td')).join('')}</tr>`).join('');
+  const foot = total
+    ? `<tr><td colspan="${columns.length - 1}" style="padding:10px;text-align:right;font-size:14px;font-weight:600;color:${C.text};" class="em-title">${escapeHtml(total[0])}</td><td style="padding:10px;text-align:right;font-size:15px;font-weight:700;color:${C.text};" class="em-title">${escapeHtml(total[1])}</td></tr>`
+    : '';
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;border:1px solid ${C.border};border-radius:10px;border-collapse:separate;overflow:hidden;" class="em-panel">${head}${body}${foot}</table>`;
+}
+
+/** Text with line breaks kept (notes and remarks typed by a person). */
+export function emailMultiline(text: string): string {
+  return `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:${C.body};" class="em-text">${escapeHtml(text).replace(/\r?\n/g, '<br />')}</p>`;
 }
 
 export function emailList(items: string[]): string {
