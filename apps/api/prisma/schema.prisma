@@ -453,7 +453,9 @@ model Company {
   ownedBrandingProfiles     BrandingProfile[]             @relation("BrandingProfileCompany")
   emailDeliveryLogs         EmailDeliveryLog[]
   shops                     Shop[]
-  suppliers                 Supplier[]
+  suppliers                 Supplier[]                @relation("SupplierCompany")
+  groupSuppliers            Supplier[]                @relation("SupplierGroupCompany")
+  groupCustomers            Customer[]                @relation("CustomerGroupCompany")
   products                  Product[]
   subscriptionPayments      SubscriptionPayment[]
   subscriptionInvoices      SubscriptionInvoice[]
@@ -2064,6 +2066,8 @@ model Supplier {
   supplierCode  String   @map("supplier_code")
   supplierName  String   @map("supplier_name")
   companyId     String?  @map("company_id") @db.Uuid
+  /// Slice 10.2b: the company of the same group this supplier is, for group reports to take out what is between them.
+  groupCompanyId String? @map("group_company_id") @db.Uuid
   taxId         String?  @map("tax_id")
   vatNumber     String?  @map("vat_number")
   /// The TDS section its bills deduct under by default. (Its PAN, for TDS, is vatNumber, else the one inside its GSTIN.)
@@ -2091,7 +2095,8 @@ model Supplier {
 
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
-  company             Company?                    @relation(fields: [companyId], references: [id])
+  company             Company?                    @relation("SupplierCompany", fields: [companyId], references: [id])
+  groupCompany        Company?                    @relation("SupplierGroupCompany", fields: [groupCompanyId], references: [id], onDelete: SetNull)
   tdsSection          TdsSection?                 @relation(fields: [tdsSectionId], references: [id], onDelete: SetNull)
   tdsCertificates     LowerDeductionCertificate[]
   rfqLinks            RfqSupplier[]
@@ -2112,6 +2117,7 @@ model Supplier {
 
   @@unique([companyId, supplierCode])
   @@index([companyId])
+  @@index([groupCompanyId])
   @@index([supplierName])
   @@index([deletedAt])
   @@index([customFields(ops: JsonbPathOps)], map: "suppliers_custom_fields_idx", type: Gin)
@@ -3222,6 +3228,8 @@ model Customer {
   territoryId     String?  @map("territory_id") @db.Uuid
   salesPersonId   String?  @map("sales_person_id") @db.Uuid
   shopId          String   @map("shop_id") @db.Uuid
+  /// Slice 10.2b: the company of the same group this customer is, for group reports to take out what is between them.
+  groupCompanyId  String?  @map("group_company_id") @db.Uuid
   isActive        Boolean  @default(true) @map("is_active")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3232,6 +3240,7 @@ model Customer {
   customerGroup       CustomerGroup?         @relation(fields: [customerGroupId], references: [id], onDelete: SetNull)
   territory           Territory?             @relation(fields: [territoryId], references: [id], onDelete: SetNull)
   salesPerson         SalesPerson?           @relation(fields: [salesPersonId], references: [id], onDelete: SetNull)
+  groupCompany        Company?               @relation("CustomerGroupCompany", fields: [groupCompanyId], references: [id], onDelete: SetNull)
   salesOrders         SalesOrderHeader[]
   salesQuotations     SalesQuotationHeader[]
   invoices            InvoiceHeader[]
@@ -3250,6 +3259,7 @@ model Customer {
 
   @@unique([shopId, customerCode])
   @@index([shopId, customerName])
+  @@index([groupCompanyId])
   @@index([customFields(ops: JsonbPathOps)], map: "customers_custom_fields_idx", type: Gin)
   @@map("customers")
 }

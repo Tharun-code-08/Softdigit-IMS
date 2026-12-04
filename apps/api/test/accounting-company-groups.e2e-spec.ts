@@ -13,11 +13,20 @@ type State = { group: { id: string; name: string; baseCurrency: string; members:
 type Candidate = { companyId: string; code: string; reason: string | null };
 type Row = { accountId: string; code: string; name: string; amounts: string[] };
 type Section = { rows: Row[]; total: string[] };
-type Column = { companyId: string | null; code: string | null; label: string };
-type Header = { group: { name: string; baseCurrency: string }; companies: { companyId: string }[]; unmatched: { companyCode: string; code: string; name: string }[]; eliminations: boolean };
-type Pnl = Header & { columns: Column[]; income: Section; expense: Section; netProfit: string[] };
-type BalanceSheet = Header & { columns: Column[]; asset: Section; difference: string[]; provisionalProfit: string[] };
-type TrialBalance = Header & { rows: { code: string; name: string; closing: { debit: string; credit: string } }[]; balanced: boolean };
+type Column = { kind: string; companyId: string | null; code: string | null; label: string };
+type Match = { a: { companyId: string }; b: { companyId: string }; aShows: string; bShows: string; difference: string };
+type Header = {
+  group: { name: string; baseCurrency: string };
+  companies: { companyId: string }[];
+  unmatched: { companyCode: string; code: string; name: string }[];
+  eliminations: boolean;
+  linkedParties: number;
+  matching: Match[];
+};
+type Pnl = Header & { columns: Column[]; income: Section; expense: Section; differenceBetweenCompanies: string[] | null; netProfit: string[] };
+type BalanceSheet = Header & { columns: Column[]; asset: Section; liability: Section; difference: string[]; provisionalProfit: string[]; differenceBetweenCompanies: string[] | null; totalLiabilitiesAndEquity: string[] };
+type TrialBalance = Header & { rows: { kind?: string; accountId: string; code: string; name: string; closing: { debit: string; credit: string } }[]; balanced: boolean };
+type Parties = { group: { name: string } | null; companies: { companyId: string }[]; links: { partyType: string; partyId: string; groupCompanyId: string; company: { code: string } | null }[] };
 
 /**
  * Company groups (accounting roadmap 2, slice 10.2a): a parent company groups companies whose books its people can
@@ -120,7 +129,10 @@ describe('Company groups and consolidated reports (e2e)', () => {
     // Profit and loss: a column for A, for B and the group. Rent joins on the template; B's fuel is its own row.
     const pnl = ok<Pnl>(await apiA.get('/api/v1/accounting/group/reports/profit-and-loss'));
     expect(pnl.columns.map((x) => x.companyId)).toEqual([a.companyId, b.companyId, null]);
-    expect(pnl.eliminations).toBe(false);
+    // Nothing linked between them yet: nothing taken out, no column for it.
+    expect(pnl.eliminations).toBe(true);
+    expect(pnl.linkedParties).toBe(0);
+    expect(pnl.differenceBetweenCompanies).toBeNull();
     const rent = pnl.expense.rows.find((r) => r.code === '5202')!;
     expect(rent.amounts).toEqual(['1000.00', '500.00', '1500.00']);
     expect(pnl.expense.rows.find((r) => r.code === '5301')).toMatchObject({ name: `Fuel (${coB.companyCode})`, amounts: ['0.00', '200.00', '200.00'] });
@@ -177,5 +189,87 @@ describe('Company groups and consolidated reports (e2e)', () => {
     expect(ok<State>(await apiA.patch('/api/v1/accounting/group').send({ name: 'Acme holdings' })).group?.name).toBe('Acme holdings');
     expect(ok<State>(await apiA.delete('/api/v1/accounting/group'))).toEqual({ group: null, memberOf: null });
     expect(coC.companyCode).toBeTruthy();
+  });
+
+  /** A journal posted at once; party lines name the customer or supplier. */
+  const post = async (ctx: WorkflowContext, lines: { accountId: string; debit?: number; credit?: number; partyType?: 'CUSTOMER' | 'SUPPLIER'; partyId?: string }[]) => {
+    const api = authed(app, ctx.token);
+    const draft = ok<{ id: string }>(await api.post('/api/v1/accounting/journal-entries').send({ remarks: 'Between group companies', lines: lines.map((l) => ({ ...l, shopId: ctx.shopId })) }));
+    ok(await api.post(`/api/v1/accounting/journal-entries/${draft.id}/submit`).send({}));
+  };
+
+  it('takes out what is between the group companies through linked customers and suppliers, and shows where they disagree (10.2b)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const booksA = await activateBooks(app, a);
+    const booksB = await activateBooks(app, b);
+    const apiA = authed(app, a.token);
+    const apiB = authed(app, b.token);
+    const owner = await system(() => prisma.role.findFirstOrThrow({ where: { name: RoleName.OWNER } }));
+    await system(() => prisma.companyMembership.create({ data: { userId: a.user.id, companyId: b.companyId, roleId: owner.id, defaultShopId: b.shopId } }));
+    ok(await apiA.post('/api/v1/accounting/group').send({ name: 'Linked group' }));
+    ok(await apiA.post('/api/v1/accounting/group/members').send({ companyId: b.companyId }));
+
+    // A bills B 1,000 for rent; B enters the bill, then pays 300 that A has not entered yet.
+    const acc = booksA.accounts;
+    await post(a, [{ accountId: acc.debtors, debit: 1000, partyType: 'CUSTOMER', partyId: a.customerId }, { accountId: acc.sales, credit: 1000 }]);
+    await post(b, [{ accountId: booksB.accounts.office_rent, debit: 1000 }, { accountId: booksB.accounts.creditors, credit: 1000, partyType: 'SUPPLIER', partyId: b.supplierId }]);
+    await post(b, [{ accountId: booksB.accounts.creditors, debit: 300, partyType: 'SUPPLIER', partyId: b.supplierId }, { accountId: booksB.accounts.cash, credit: 300 }]);
+
+    // Links: each company links its own party to the other; never to itself, a company outside the group or another's party.
+    const self = await apiA.put('/api/v1/accounting/group/parties').send({ partyType: 'CUSTOMER', partyId: a.customerId, groupCompanyId: a.companyId });
+    expect(self.status).toBe(400);
+    expect(messageOf(self)).toBe('A customer or supplier cannot be this company itself');
+    const outside = await apiA.put('/api/v1/accounting/group/parties').send({ partyType: 'CUSTOMER', partyId: a.customerId, groupCompanyId: '00000000-0000-4000-8000-000000000000' });
+    expect(outside.status).toBe(400);
+    expect((await apiB.put('/api/v1/accounting/group/parties').send({ partyType: 'CUSTOMER', partyId: a.customerId, groupCompanyId: a.companyId })).status).toBe(404);
+    const linkedA = ok<Parties>(await apiA.put('/api/v1/accounting/group/parties').send({ partyType: 'CUSTOMER', partyId: a.customerId, groupCompanyId: b.companyId }));
+    expect(linkedA.companies.map((x) => x.companyId)).toEqual([b.companyId]);
+    expect(linkedA.links).toEqual([expect.objectContaining({ partyType: 'CUSTOMER', partyId: a.customerId, groupCompanyId: b.companyId })]);
+    const linkedB = ok<Parties>(await apiB.put('/api/v1/accounting/group/parties').send({ partyType: 'SUPPLIER', partyId: b.supplierId, groupCompanyId: a.companyId }));
+    expect(linkedB.group).toEqual({ name: 'Linked group' });
+    expect(linkedB.links).toEqual([expect.objectContaining({ partyType: 'SUPPLIER', partyId: b.supplierId, groupCompanyId: a.companyId })]);
+    // Saving the same link again changes and audits nothing more.
+    ok(await apiA.put('/api/v1/accounting/group/parties').send({ partyType: 'CUSTOMER', partyId: a.customerId, groupCompanyId: b.companyId }));
+    expect(await system(() => prisma.auditLog.count({ where: { companyId: a.companyId, entityType: 'CUSTOMER_GROUP_COMPANY', entityId: a.customerId } }))).toBe(1);
+
+    // Profit and loss: A's rent income and B's rent expense come out; they agree, so net profit is unchanged.
+    const pnl = ok<Pnl>(await apiA.get('/api/v1/accounting/group/reports/profit-and-loss'));
+    expect(pnl.columns.map((x) => x.kind)).toEqual(['company', 'company', 'removed', 'total']);
+    expect(pnl.linkedParties).toBe(2);
+    expect(pnl.income.rows.find((r) => r.accountId === acc.sales)?.amounts).toEqual(['1000.00', '0.00', '-1000.00', '0.00']);
+    expect(pnl.expense.rows.find((r) => r.accountId === acc.office_rent)?.amounts).toEqual(['0.00', '1000.00', '-1000.00', '0.00']);
+    expect(pnl.differenceBetweenCompanies).toEqual(['0.00', '0.00', '0.00', '0.00']);
+    expect(pnl.netProfit).toEqual(['1000.00', '-1000.00', '0.00', '0.00']);
+    expect(pnl.matching).toEqual([expect.objectContaining({ a: expect.objectContaining({ companyId: a.companyId }), aShows: '1000.00', bShows: '1000.00', difference: '0.00' })]);
+
+    // Balance sheet: A's 1,000 receivable and B's 700 payable come out; the 300 they disagree on shows, and it still balances.
+    const bs = ok<BalanceSheet>(await apiA.get('/api/v1/accounting/group/reports/balance-sheet'));
+    expect(bs.asset.rows.find((r) => r.accountId === acc.debtors)?.amounts).toEqual(['1000.00', '0.00', '-1000.00', '0.00']);
+    expect(bs.liability.rows.find((r) => r.accountId === acc.creditors)?.amounts).toEqual(['0.00', '700.00', '-700.00', '0.00']);
+    expect(bs.differenceBetweenCompanies).toEqual(['0.00', '0.00', '-300.00', '-300.00']);
+    expect(bs.difference).toEqual(['0.00', '0.00', '0.00', '0.00']);
+    expect(bs.matching).toEqual([expect.objectContaining({ aShows: '1000.00', bShows: '700.00', difference: '300.00' })]);
+
+    // Trial balance: the receivable and payable are gone, the 300 is on a row of its own, and it balances.
+    const tb = ok<TrialBalance>(await apiA.get('/api/v1/accounting/group/reports/trial-balance'));
+    expect(tb.balanced).toBe(true);
+    expect(tb.rows.find((r) => r.accountId === acc.debtors)).toBeUndefined();
+    expect(tb.rows.find((r) => r.kind === 'difference')).toMatchObject({ name: 'Difference between group companies', closing: { debit: '300.00', credit: '0.00' } });
+
+    // Asked to leave them in: as 10.2a showed it.
+    const asIs = ok<Pnl>(await apiA.get('/api/v1/accounting/group/reports/profit-and-loss?eliminate=false'));
+    expect(asIs.eliminations).toBe(false);
+    expect(asIs.columns.map((x) => x.kind)).toEqual(['company', 'company', 'total']);
+    expect(asIs.income.rows.find((r) => r.accountId === acc.sales)?.amounts).toEqual(['1000.00', '0.00', '1000.00']);
+
+    // B leaves the group: its link is ignored, and A's link to it no longer counts either.
+    ok(await apiA.delete(`/api/v1/accounting/group/members/${b.companyId}`));
+    const alone = ok<Pnl>(await apiA.get('/api/v1/accounting/group/reports/profit-and-loss'));
+    expect(alone.linkedParties).toBe(0);
+    expect(alone.columns.map((x) => x.kind)).toEqual(['company', 'total']);
+    expect(ok<Parties>(await apiA.get('/api/v1/accounting/group/parties')).links).toEqual([expect.objectContaining({ partyId: a.customerId, company: null })]);
+    expect(ok<Parties>(await apiA.put('/api/v1/accounting/group/parties').send({ partyType: 'CUSTOMER', partyId: a.customerId, groupCompanyId: null })).links).toEqual([]);
   });
 });

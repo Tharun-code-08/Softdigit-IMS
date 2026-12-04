@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import {
   type GroupBalanceSheet,
   type GroupColumn,
+  type GroupMatch,
   type GroupProfitAndLoss,
   type GroupReportKind,
   type GroupTrialBalance,
@@ -25,15 +26,18 @@ const VIEWS: { key: GroupReportKind; label: string }[] = [
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 
 /**
- * Group reports (accounting roadmap 2, slice 10.2a): the profit and loss and balance sheet of every company in the
- * group side by side with the group total, and one trial balance over all of them.
+ * Group reports (accounting roadmap 2, slices 10.2a and 10.2b): the profit and loss and balance sheet of every company
+ * in the group side by side with the group total, and one trial balance over all of them. Amounts between the
+ * companies come out through customers and suppliers linked to group companies, unless asked to leave them in.
  */
 export function GroupReportsPage() {
   const [params, setParams] = useSearchParams();
   const view = VIEWS.find((v) => v.key === params.get('view'))?.key ?? 'profit-and-loss';
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [eliminate, setEliminate] = useState(true);
   const range = { from, to };
+  const props = { range, onFrom: setFrom, onTo: setTo, eliminate };
 
   return (
     <div>
@@ -52,20 +56,25 @@ export function GroupReportsPage() {
           </button>
         ))}
       </div>
-      {view === 'profit-and-loss' ? <GroupPnl range={range} onFrom={setFrom} onTo={setTo} /> : null}
-      {view === 'balance-sheet' ? <GroupBalance range={range} onFrom={setFrom} onTo={setTo} /> : null}
-      {view === 'trial-balance' ? <GroupTrial range={range} onFrom={setFrom} onTo={setTo} /> : null}
+      <label className="mb-3 flex items-center gap-2 text-sm">
+        <input type="checkbox" className="h-4 w-4" checked={eliminate} onChange={(e) => setEliminate(e.target.checked)} />
+        Take out amounts between group companies
+      </label>
+      {view === 'profit-and-loss' ? <GroupPnl {...props} /> : null}
+      {view === 'balance-sheet' ? <GroupBalance {...props} /> : null}
+      {view === 'trial-balance' ? <GroupTrial {...props} /> : null}
     </div>
   );
 }
 
-type ViewProps = { range: { from: string; to: string }; onFrom: (v: string) => void; onTo: (v: string) => void };
+type ViewProps = { range: { from: string; to: string }; onFrom: (v: string) => void; onTo: (v: string) => void; eliminate: boolean };
+const BETWEEN = 'Difference between group companies';
 
 /** Group columns as the statement table reads them, each over the report's dates. */
 const tableColumns = (columns: GroupColumn[], from: string, to: string): ReportColumn[] => columns.map((c) => ({ label: c.label, from, to }));
 
-function GroupPnl({ range, onFrom, onTo }: ViewProps) {
-  const { data, isLoading, error } = useGroupReport<GroupProfitAndLoss>('profit-and-loss', range);
+function GroupPnl({ range, onFrom, onTo, eliminate }: ViewProps) {
+  const { data, isLoading, error } = useGroupReport<GroupProfitAndLoss>('profit-and-loss', range, eliminate);
   return (
     <>
       <StatementFilterBar from={range.from} to={range.to} onFrom={onFrom} onTo={onTo} range={data} />
@@ -82,7 +91,16 @@ function GroupPnl({ range, onFrom, onTo }: ViewProps) {
                 totalLabel="Total expenses"
                 testId="group-pnl-expense"
                 linkAccounts={false}
-                footer={<AmountRow label="Net profit" amounts={pnl.netProfit} strong testId="group-pnl-net" />}
+                footer={
+                  <>
+                    {pnl.differenceBetweenCompanies ? <AmountRow label={BETWEEN} amounts={pnl.differenceBetweenCompanies} testId="group-pnl-between" /> : null}
+                    <AmountRow label="Net profit" amounts={pnl.netProfit} strong testId="group-pnl-net" />
+                  </>
+                }
+              />
+              <Matching
+                rows={pnl.matching}
+                what="Income each company took out from the other, less expense: what the first earned from the second, as each records it."
               />
             </>
           );
@@ -92,8 +110,8 @@ function GroupPnl({ range, onFrom, onTo }: ViewProps) {
   );
 }
 
-function GroupBalance({ range, onFrom, onTo }: ViewProps) {
-  const { data, isLoading, error } = useGroupReport<GroupBalanceSheet>('balance-sheet', range);
+function GroupBalance({ range, onFrom, onTo, eliminate }: ViewProps) {
+  const { data, isLoading, error } = useGroupReport<GroupBalanceSheet>('balance-sheet', range, eliminate);
   return (
     <>
       <StatementFilterBar from={range.from} to={range.to} onFrom={onFrom} onTo={onTo} range={data} />
@@ -121,10 +139,12 @@ function GroupBalance({ range, onFrom, onTo }: ViewProps) {
                 footer={
                   <>
                     <AmountRow label="Profit not yet closed to equity" amounts={bs.provisionalProfit} />
+                    {bs.differenceBetweenCompanies ? <AmountRow label={BETWEEN} amounts={bs.differenceBetweenCompanies} testId="group-bs-between" /> : null}
                     <AmountRow label="Total liabilities and equity" amounts={bs.totalLiabilitiesAndEquity} strong />
                   </>
                 }
               />
+              <Matching rows={bs.matching} what="What the first company is owed by the second, as each records it (the second's payable is shown as what the first is owed)." />
             </>
           );
         }}
@@ -133,8 +153,8 @@ function GroupBalance({ range, onFrom, onTo }: ViewProps) {
   );
 }
 
-function GroupTrial({ range, onFrom, onTo }: ViewProps) {
-  const { data, isLoading, error } = useGroupReport<GroupTrialBalance>('trial-balance', range);
+function GroupTrial({ range, onFrom, onTo, eliminate }: ViewProps) {
+  const { data, isLoading, error } = useGroupReport<GroupTrialBalance>('trial-balance', range, eliminate);
   return (
     <>
       <StatementFilterBar from={range.from} to={range.to} onFrom={onFrom} onTo={onTo} range={data} />
@@ -172,7 +192,7 @@ function GroupTrial({ range, onFrom, onTo }: ViewProps) {
                   </thead>
                   <tbody>
                     {tb.rows.map((r) => (
-                      <tr key={r.accountId} className="border-b border-border/60 last:border-0">
+                      <tr key={r.accountId} className={cn('border-b border-border/60 last:border-0', r.kind === 'difference' && 'italic text-muted-foreground')} data-testid={r.kind === 'difference' ? 'group-tb-between' : undefined}>
                         <td className="px-3 py-1.5">
                           <span className="text-muted-foreground">{r.code}</span> {r.name}
                         </td>
@@ -202,6 +222,12 @@ function GroupTrial({ range, onFrom, onTo }: ViewProps) {
                   </tfoot>
                 </table>
               </div>
+              {tb.eliminations && tb.linkedParties > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Balances between the companies are taken out here; their sales and purchases to each other are taken out in the profit and loss.
+                </p>
+              ) : null}
+              <Matching rows={tb.matching} what="What the first company is owed by the second at the end date, as each records it." />
             </>
           )
         }
@@ -210,7 +236,7 @@ function GroupTrial({ range, onFrom, onTo }: ViewProps) {
   );
 }
 
-type Header = { group: { name: string }; companies: { companyId: string }[]; unmatched: UnmatchedAccount[] };
+type Header = { group: { name: string }; companies: { companyId: string }[]; unmatched: UnmatchedAccount[]; eliminations: boolean; linkedParties: number };
 
 /** Loading, the refusals a group report can give (no group, no rights in a company, ...), then the notes and the report. */
 function ReportBody<T extends Header>({ what, isLoading, error, data, children }: { what: string; isLoading: boolean; error: unknown; data: T | undefined; children: (data: T) => ReactNode }) {
@@ -238,8 +264,20 @@ function ReportBody<T extends Header>({ what, isLoading, error, data, children }
     <div className="space-y-4">
       <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm" data-testid="group-note">
         <p>
-          <span className="font-medium">{data.group.name}</span>, {data.companies.length} {data.companies.length === 1 ? 'company' : 'companies'}. Amounts between
-          companies of the group, such as sales from one to another, are still included.
+          <span className="font-medium">{data.group.name}</span>, {data.companies.length} {data.companies.length === 1 ? 'company' : 'companies'}.{' '}
+          {!data.eliminations ? (
+            'Amounts between companies of the group, such as sales from one to another, are included, as asked.'
+          ) : data.linkedParties > 0 ? (
+            `Amounts between companies of the group are taken out, through ${data.linkedParties} linked ${data.linkedParties === 1 ? 'customer or supplier' : 'customers and suppliers'}. Nothing is posted; each company's books stay as they are.`
+          ) : (
+            <>
+              Amounts between companies of the group are still included: no customer or supplier is linked to a group company yet.{' '}
+              <Link to="/accounting/group" className="font-medium text-primary underline-offset-4 hover:underline">
+                Link them on the company group page
+              </Link>
+              .
+            </>
+          )}
         </p>
         {data.unmatched.length ? (
           <p className="mt-1 text-muted-foreground">
@@ -250,6 +288,46 @@ function ReportBody<T extends Header>({ what, isLoading, error, data, children }
       </div>
       {children(data)}
     </div>
+  );
+}
+
+/** Per pair of companies: does what each records of the other agree? */
+function Matching({ rows, what }: { rows: GroupMatch[]; what: string }) {
+  if (!rows.length) return null;
+  return (
+    <section className="space-y-2" data-testid="group-matching">
+      <h3 className="text-sm font-semibold">Do the companies agree?</h3>
+      <p className="text-xs text-muted-foreground">
+        {what} A difference is something one company has entered and the other has not yet, such as a payment on its way, or entered differently.
+      </p>
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <table className="w-full min-w-[36rem] text-sm">
+          <thead className="border-b border-border text-xs text-muted-foreground">
+            <tr>
+              <th className="px-3 py-2 text-left font-medium">Companies</th>
+              <th className="px-3 py-2 text-right font-medium">First shows</th>
+              <th className="px-3 py-2 text-right font-medium">Second shows</th>
+              <th className="px-3 py-2 text-right font-medium">Difference</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const off = Number(r.difference) !== 0;
+              return (
+                <tr key={`${r.a.companyId}-${r.b.companyId}`} className="border-b border-border/60 last:border-0">
+                  <td className="px-3 py-1.5">
+                    {r.a.name} <span className="text-muted-foreground">and</span> {r.b.name}
+                  </td>
+                  <td className={cell}>{formatAmount(r.aShows)}</td>
+                  <td className={cell}>{formatAmount(r.bShows)}</td>
+                  <td className={cn(cell, off ? 'font-medium text-destructive' : 'text-muted-foreground')}>{off ? formatAmount(r.difference) : 'Agree'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
