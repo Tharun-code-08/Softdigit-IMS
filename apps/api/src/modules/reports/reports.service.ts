@@ -13,11 +13,13 @@ import { accessibleShopIds, assertShopScope, requireCompanyId, isShopScopedRole,
 import { SubscriptionService } from '../billing/subscription.service';
 import { StockService } from '../stock/stock.service';
 import { effectiveCurrentStockExpr } from '../stock/effective-current-stock';
+import { companyToday } from '../../common/utils/tenant-today';
 
 /** Upper bound on rows a single register request loads into memory. */
 const REGISTER_ROW_LIMIT = 5000;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 86_400_000;
 
 /**
  * Period for the fast-moving report as YYYY-MM-DD strings. Valid dates are
@@ -72,22 +74,25 @@ export class ReportsService {
     }
   }
 
-  private resolveDateRange(dateFrom?: string, dateTo?: string) {
-    const now = new Date();
-    const fallbackTo = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    const fallbackFrom = new Date(fallbackTo);
-    fallbackFrom.setDate(fallbackFrom.getDate() - 30);
-    fallbackFrom.setHours(0, 0, 0, 0);
+  /**
+   * The report's dates: those asked for, else the 30 days up to today. "Today" is the company's calendar day, not the
+   * server's: sales are dated in the company's time zone, and the UTC date lags India's from 18:30 to 24:00 UTC.
+   */
+  private async resolveDateRange(user: RequestUser, dateFrom?: string, dateTo?: string) {
+    const parse = (value?: string) => {
+      const date = value ? new Date(value) : null;
+      return date && !Number.isNaN(date.getTime()) ? date : null;
+    };
+    let from = parse(dateFrom);
+    let to = parse(dateTo);
+    if (!from || !to) {
+      // Only a missing or unreadable date needs the company's today (one settings lookup).
+      const today = await companyToday(this.prisma, user.companyId);
+      from ??= new Date(today.getTime() - 30 * DAY_MS);
+      to ??= new Date(today.getTime() + DAY_MS - 1);
+    }
 
-    const from = dateFrom ? new Date(dateFrom) : fallbackFrom;
-    const to = dateTo ? new Date(dateTo) : fallbackTo;
-
-    const validFrom = Number.isNaN(from.getTime()) ? fallbackFrom : from;
-    const validTo = Number.isNaN(to.getTime()) ? fallbackTo : to;
-
-    return validFrom <= validTo
-      ? { from: validFrom, to: validTo }
-      : { from: validTo, to: validFrom };
+    return from <= to ? { from, to } : { from: to, to: from };
   }
 
   private async resolveShopIds(user: RequestUser, shopId?: string): Promise<string[]> {
@@ -133,7 +138,7 @@ export class ReportsService {
   async storeComparison(user: RequestUser, filters: { date_from?: string; date_to?: string }) {
     await this.assertReportsAllowed(user);
     const ids = await this.resolveShopIds(user);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
     const stockQty = Prisma.raw(`(${effectiveCurrentStockExpr('ss')})`);
 
@@ -192,7 +197,7 @@ export class ReportsService {
   async returnsReport(user: RequestUser, kind: 'sales' | 'purchase', filters: { shop_id?: string; date_from?: string; date_to?: string; page?: number; limit?: number }) {
     await this.assertReportsAllowed(user);
     const ids = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const page = filters.page ?? 1; const limit = filters.limit ?? 50;
     if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 500) throw new BadRequestException('Invalid pagination');
     const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
@@ -253,7 +258,7 @@ export class ReportsService {
   async closingHistory(user: RequestUser, filters: { shop_id?: string; date_from?: string; date_to?: string; page?: number; limit?: number }) {
     await this.assertReportsAllowed(user);
     const ids = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const page = filters.page ?? 1; const limit = filters.limit ?? 50;
     if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 500) throw new BadRequestException('Invalid pagination');
     return this.prisma.storeClosingSession.findMany({
@@ -277,7 +282,7 @@ export class ReportsService {
     }
     if (filters.date_from && filters.date_to && filters.date_from > filters.date_to) throw new BadRequestException('Start date must precede end date');
     const ids = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
     return this.prisma.$queryRaw(Prisma.sql`
       WITH sales AS (
@@ -355,7 +360,7 @@ export class ReportsService {
     }
     if (filters.date_from && filters.date_to && filters.date_from > filters.date_to) throw new BadRequestException('Start date must precede end date');
     const ids = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
     const lines = invoicedLines(scope, from, to);
 
@@ -456,7 +461,7 @@ export class ReportsService {
   async consolidatedDashboard(user: RequestUser, filters: { shop_id?: string; date_from?: string; date_to?: string }) {
     await this.assertReportsAllowed(user);
     const ids = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
     const stockQty = Prisma.raw(`(${effectiveCurrentStockExpr('ss')})`);
 
@@ -633,7 +638,7 @@ export class ReportsService {
   ) {
     await this.assertReportsAllowed(user);
     const shopIds = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const shopArray = Prisma.sql`ARRAY[${Prisma.join(
       shopIds.map((id) => Prisma.sql`${id}::uuid`),
     )}]::uuid[]`;
@@ -719,7 +724,7 @@ export class ReportsService {
   ) {
     await this.assertReportsAllowed(user);
     const shopIds = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const page = Math.max(filters.page ?? 1, 1);
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
 
@@ -809,7 +814,7 @@ export class ReportsService {
   ) {
     await this.assertReportsAllowed(user);
     const shopIds = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const page = Math.max(filters.page ?? 1, 1);
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
 
@@ -1033,7 +1038,7 @@ export class ReportsService {
   ) {
     await this.assertReportsAllowed(user);
     const shopIds = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const days = Math.max(1, Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1);
     const priorFrom = new Date(from);
     priorFrom.setDate(priorFrom.getDate() - days);
@@ -1346,7 +1351,7 @@ COALESCE(
   ) {
     await this.assertReportsAllowed(user);
     const shopIds = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
 
     const [createdCount, postedCount, awardedRows, cycleRows] = await Promise.all([
       this.prisma.rfqHeader.count({
@@ -1487,7 +1492,7 @@ COALESCE(
   ) {
     await this.assertReportsAllowed(user);
     const shopWhere = this.shopWhere(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const statusFilter = Object.values(DocumentStatus).includes(filters.status as DocumentStatus)
       ? (filters.status as DocumentStatus)
       : undefined;
@@ -1522,7 +1527,7 @@ COALESCE(
   async giRegister(user: RequestUser, date_from?: string, date_to?: string, shop_id?: string) {
     await this.assertReportsAllowed(user);
     const shopWhere = this.shopWhere(user, shop_id);
-    const { from, to } = this.resolveDateRange(date_from, date_to);
+    const { from, to } = await this.resolveDateRange(user, date_from, date_to);
     return this.prisma.goodsIssueHeader.findMany({
       where: {
         giDate: { gte: from, lte: to },
@@ -1537,7 +1542,7 @@ COALESCE(
 
   async stockLedger(user: RequestUser, product_id?: string, date_from?: string, date_to?: string, shop_id?: string) {
     await this.assertReportsAllowed(user);
-    const { from, to } = this.resolveDateRange(date_from, date_to);
+    const { from, to } = await this.resolveDateRange(user, date_from, date_to);
     const shopWhere = this.shopWhere(user, shop_id);
     const scopedShopId = shop_id;
     let validatedProductShopId: string | undefined;
@@ -1599,7 +1604,7 @@ COALESCE(
    */
   async soldItems(user: RequestUser, date_from?: string, date_to?: string, shop_id?: string, product_id?: string) {
     await this.assertReportsAllowed(user);
-    const { from, to } = this.resolveDateRange(date_from, date_to);
+    const { from, to } = await this.resolveDateRange(user, date_from, date_to);
     const productId = product_id?.trim() || undefined;
     if (productId && !/^[0-9a-f-]{36}$/i.test(productId)) throw new BadRequestException('product_id must be a UUID');
     const product = { select: { productCode: true, description: true } };
@@ -1658,7 +1663,7 @@ COALESCE(
   async shopSummary(user: RequestUser, filters: { shop_id?: string; date_from?: string; date_to?: string }) {
     await this.assertReportsAllowed(user);
     const shopIds = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
     const shopArray = Prisma.sql`ARRAY[${Prisma.join(
       shopIds.map((id) => Prisma.sql`${id}::uuid`),
     )}]::uuid[]`;

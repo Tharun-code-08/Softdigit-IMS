@@ -16,7 +16,7 @@ describe('EnterpriseReportingService', () => {
     consolidatedDashboard: jest.fn().mockResolvedValue({ currencyTotals: [] }),
     dailySales: jest.fn().mockResolvedValue([]),
   } as any;
-  const gstSummary = { summary: jest.fn().mockResolvedValue({ net: { tax: 10 } }) } as any;
+  const gstSummary = { summary: jest.fn().mockResolvedValue({ net: { tax: 10 } }), defaultRange: jest.fn().mockResolvedValue({ from: '2026-11-05', to: '2026-12-04' }) } as any;
   const user = { companyId: 'company-1', shopIds: ['shop-1'] } as any;
 
   beforeEach(() => jest.clearAllMocks());
@@ -54,6 +54,13 @@ describe('EnterpriseReportingService', () => {
       type: 'gst-summary', shop_ids: 'shop-2', date_from: '2026-01-01', date_to: '2026-01-31',
     });
     expect(gstSummary.summary).toHaveBeenCalledWith(expect.objectContaining({ tenantShopIds: ['shop-2'] }), '2026-01-01', '2026-01-31', undefined);
+  });
+
+  it("fills missing GST summary dates from the company's today, keeping a date that was given", async () => {
+    const service = new EnterpriseReportingService(reports, gstSummary);
+    await service.run(user, { type: 'gst-summary', date_from: '2026-11-20' });
+    expect(gstSummary.defaultRange).toHaveBeenCalledWith(user);
+    expect(gstSummary.summary).toHaveBeenCalledWith(user, '2026-11-20', '2026-12-04', undefined);
   });
 
   it.each([

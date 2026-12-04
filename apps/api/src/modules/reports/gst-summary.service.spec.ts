@@ -98,3 +98,16 @@ describe('GST summary from stored document lines', () => {
     await expect(service.summary(owner, '2026-11-01', '2026-11-30', 'foreign')).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
+
+describe('GST summary default range', () => {
+  it("covers the 30 days up to the company's today, already the next day in India after 18:30 UTC", async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-03T20:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      const prisma = { tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) } };
+      const service = new GstSummaryService(prisma as never);
+      await expect(service.defaultRange({ companyId: 'c-1' } as never)).resolves.toEqual({ from: '2026-11-05', to: '2026-12-04' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
