@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   ForbiddenException,
   Get,
@@ -9,14 +10,16 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { AssistantMessageKind, AssistantOutcome } from '@prisma/client';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
 import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
@@ -31,6 +34,8 @@ import {
 import { AssistantFilesService, type FileReply } from './assistant-files.service';
 import { READ_DOCUMENT, assistantAttachmentMulterOptions, inspectDocument, isSpreadsheet } from './attachment-inspection';
 import { InAppDraftsService, type DraftCard, type DraftDecision } from './in-app-drafts.service';
+import { AssistantChatsService, type ChatMessageView } from './assistant-chats.service';
+import { AssistantTurnService, type ChatTurnReply } from './assistant-turn.service';
 
 export class AssistantTurnDto {
   @ApiProperty({ enum: ['user', 'assistant'] })
@@ -71,7 +76,30 @@ export class AssistantFileDto {
   @IsString()
   @MaxLength(500)
   message?: string;
+
+  @ApiPropertyOptional({ description: 'Save this file and its answer in a chat: the app\'s id for the turn (a UUID). Leave out on the phone app.' })
+  @IsOptional()
+  @IsUUID()
+  clientKey?: string;
+
+  @ApiPropertyOptional({ description: 'The saved chat to add it to (with clientKey); leave out to start a new chat' })
+  @IsOptional()
+  @IsUUID()
+  chatId?: string;
 }
+
+export class FileProgressQueryDto {
+  @ApiPropertyOptional({ description: 'The saved chat the file was attached in: its reply is brought up to date' })
+  @IsOptional()
+  @IsUUID()
+  chatId?: string;
+}
+
+/** A file attached in a saved chat: the file's own answer plus where it was saved. */
+export type ChatFileReply = (FileReply | AssistantDocumentReply) & Partial<Pick<ChatTurnReply, 'chat' | 'turnId' | 'userMessage'>> & { message?: ChatMessageView | null };
+
+/** A decision on a draft, and the line it left in the chat that made it (when that is a saved chat). */
+export type ChatDraftDecision = DraftDecision & { message?: ChatMessageView | null };
 
 /** The reply, its signature, and the draft now waiting for the user's decision (shown as a card), if any. */
 export type AssistantChatReply = InAppReply & { sig?: string; draft?: DraftCard | null };
@@ -97,6 +125,8 @@ export class AssistantController {
     private readonly guard: AssistantGuardService,
     private readonly drafts: InAppDraftsService,
     private readonly files: AssistantFilesService,
+    private readonly chats: AssistantChatsService,
+    private readonly turns: AssistantTurnService,
   ) {}
 
   @Get('status')
@@ -142,25 +172,31 @@ export class AssistantController {
   @HttpCode(200)
   @Throttle({ global: { ttl: 60_000, limit: 20 } })
   @ApiOperation({ summary: 'Approve a draft the assistant made: re-checks your permission (and, for money on the phone, a step-up pass), then does it once' })
-  approve(
+  async approve(
     @CurrentUser() user: RequestUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Headers() headers: Record<string, unknown>,
-  ): Promise<DraftDecision> {
+  ): Promise<ChatDraftDecision> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    const task = await this.drafts.ownTask(user, id);
     // Headers carry the phone's step-up pass, needed to approve a draft that moves money.
-    return this.drafts.approve(user, id, headers);
+    const decision = await this.drafts.approve(user, id, headers);
+    const message = await this.chats.recordDecision(task.conversationId, decision.reply);
+    // The phone app's conversation is not a saved chat: its answer stays exactly as before.
+    return message ? { ...decision, message } : decision;
   }
 
   @Post('drafts/:id/cancel')
   @HttpCode(200)
   @ApiOperation({ summary: 'Cancel a draft the assistant made; nothing is created' })
-  async cancel(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string): Promise<DraftDecision> {
+  async cancel(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string): Promise<ChatDraftDecision> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    const task = await this.drafts.ownTask(user, id);
     const decision = await this.drafts.cancel(user, id);
     // A cancelled file draft gives back its import slot.
     await this.files.releaseAbandoned(user);
-    return decision;
+    const message = decision.status === 'CANCELLED' ? await this.chats.recordDecision(task.conversationId, decision.reply) : null;
+    return message ? { ...decision, message } : decision;
   }
 
   @Post('files')
@@ -178,7 +214,7 @@ export class AssistantController {
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() dto: AssistantFileDto,
     @Headers('idempotency-key') idempotencyKey?: string,
-  ): Promise<FileReply | AssistantDocumentReply> {
+  ): Promise<FileReply | AssistantDocumentReply | ChatFileReply> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
     if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach a file' });
     const key = (idempotencyKey ?? '').trim();
@@ -186,6 +222,7 @@ export class AssistantController {
       throw new BadRequestException({ code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Send an Idempotency-Key of 8-128 letters, digits, - or _' });
     }
     const note = dto.message ? normalizeUserText(dto.message) : '';
+    if (dto.clientKey) return this.attachInChat(user, file, note, key, dto.clientKey, dto.chatId);
     if (isSpreadsheet(file.originalname ?? '')) return this.files.receive(user, file, note || undefined, key);
     return this.readDocument(user, file, note);
   }
@@ -206,10 +243,61 @@ export class AssistantController {
     return result.status === 'ok' ? { kind: 'document', ...result, sig: this.guard.sign(user.id, result.reply), draft } : { kind: 'document', ...result, draft };
   }
 
+  /** A file attached in a saved chat: the user's turn (by file name) and the answer are kept in the chat. */
+  private async attachInChat(
+    user: RequestUser,
+    file: Express.Multer.File,
+    note: string,
+    idempotencyKey: string,
+    clientKey: string,
+    chatId?: string,
+  ): Promise<ChatFileReply> {
+    const fileName = displayName(file.originalname);
+    if (!isSpreadsheet(file.originalname ?? '')) {
+      const attachment = inspectDocument(file);
+      const turn = await this.turns.askAboutDocument(user, { chatId, clientKey, note, fileName, attachment, prompt: note || READ_DOCUMENT });
+      return { kind: 'document', status: turn.status, reply: turn.message?.text ?? '', draft: turn.draft, chat: turn.chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.message };
+    }
+    const turn = await this.chats.beginTurn(user, { chatId, clientKey, text: note || `Attached ${fileName}`, kind: AssistantMessageKind.ATTACHMENT, title: note || fileName });
+    if (turn.state === 'in_progress') {
+      throw new ConflictException({ code: 'TURN_IN_PROGRESS', message: 'That file is still being checked.', chatId: turn.chat.id });
+    }
+    const chat = { id: turn.chat.id, title: turn.chat.title };
+    // Data import keys the upload: a retry carries on with the same import.
+    const reply = await this.files.receive(user, file, note || undefined, idempotencyKey, chat.id);
+    if (turn.state === 'done') return { ...reply, chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.reply };
+    const message = await this.chats.finishTurn(user, {
+      chatId: chat.id,
+      turnId: turn.turnId,
+      text: reply.reply,
+      outcome: AssistantOutcome.COMPLETE,
+      ...(reply.importId ? { payload: { importId: reply.importId } } : {}),
+    });
+    return { ...reply, chat, turnId: turn.turnId, userMessage: { ...turn.userMessage, outcome: 'complete' }, message };
+  }
+
   @Get('files/:importId')
   @ApiOperation({ summary: 'Where an attached file is: still being checked, a draft to approve, or why not' })
-  fileProgress(@CurrentUser() user: RequestUser, @Param('importId', ParseUUIDPipe) importId: string): Promise<FileReply> {
+  async fileProgress(
+    @CurrentUser() user: RequestUser,
+    @Param('importId', ParseUUIDPipe) importId: string,
+    @Query() query: FileProgressQueryDto,
+  ): Promise<FileReply> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
-    return this.files.progress(user, importId);
+    if (!query.chatId) return this.files.progress(user, importId);
+    const chat = await this.chats.ownChat(user, query.chatId);
+    const reply = await this.files.progress(user, importId, chat.id);
+    // The chat's "Checking…" line becomes the outcome once the check is done; the same text each time it is asked.
+    if (reply.status !== 'checking') {
+      const turnId = await this.chats.turnForImport(chat.id, importId);
+      if (turnId) await this.chats.updateReply(chat.id, turnId, reply.reply);
+    }
+    return reply;
   }
+}
+
+/** A file's name as shown in a chat: no folders, one line, at most 120 characters. */
+function displayName(name: string | undefined): string {
+  const base = (name ?? 'file').split(/[\\/]/).pop() ?? 'file';
+  return normalizeUserText(base).replace(/\s+/g, ' ').slice(0, 120) || 'file';
 }

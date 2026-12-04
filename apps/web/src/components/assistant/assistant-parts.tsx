@@ -1,9 +1,8 @@
-import { Fragment, useEffect, useLayoutEffect, useState, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { toast } from 'sonner';
-import type { AssistantDraft, AssistantTurn } from '@/api/assistant';
+import type { AssistantDraft, ChatMessage, ChatSummary } from '@/api/assistant';
 import { Button } from '@/components/ui/button';
 import { ArrowUp, Check, Copy, Loader2, Paperclip, StopSquare, Trash2 } from '@/components/ui/icons';
-import type { AssistantChat } from '@/lib/assistant-store';
 import { cn } from '@/lib/cn';
 import { AssistantAvatar, AssistantMark } from './AssistantMark';
 
@@ -81,17 +80,48 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-/** One turn: the user's in a bubble on the right, the assistant's beside its mark with a Copy action. */
-export function MessageRow({ turn, last }: { turn: AssistantTurn; last: boolean }) {
+/** What a message on screen needs: a saved message, or the question still on its way. */
+export type MessageLike = Pick<ChatMessage, 'role' | 'text'> & Partial<Pick<ChatMessage, 'kind' | 'outcome'>>;
+
+/** How a turn that did not end with an answer is labelled. Labelled turns are never sent back to the model. */
+const OUTCOME_LABEL: Partial<Record<ChatMessage['outcome'], string>> = {
+  blocked: 'Declined',
+  failed: 'Not answered',
+  stopped: 'Stopped',
+};
+
+function OutcomeTag({ label }: { label: string }) {
+  return (
+    <span className="inline-flex items-center rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+      {label}
+    </span>
+  );
+}
+
+/** One message: the user's in a bubble on the right, the assistant's beside its mark with a Copy action. */
+export function MessageRow({ turn, last }: { turn: MessageLike; last: boolean }) {
+  const label = turn.outcome ? OUTCOME_LABEL[turn.outcome] : undefined;
   if (turn.role === 'user') {
     return (
-      <div className="flex justify-end motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1">
+      <div className="flex flex-col items-end gap-1 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1">
         <div
-          className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-primary px-3.5 py-2 leading-relaxed text-primary-foreground"
+          className={cn(
+            'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 leading-relaxed',
+            turn.kind === 'attachment' ? 'border border-primary/25 bg-primary/10 text-foreground' : 'bg-primary text-primary-foreground',
+          )}
           data-role="user"
         >
+          {turn.kind === 'attachment' && <Paperclip className="mr-1.5 inline h-3.5 w-3.5 align-[-2px] text-primary" aria-label="File" />}
           {turn.text}
         </div>
+      </div>
+    );
+  }
+  if (turn.kind === 'decision') {
+    return (
+      <div className="ml-10 flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-foreground" data-role="assistant" data-kind="decision">
+        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <FormattedReply text={fromWhatsApp(turn.text)} />
       </div>
     );
   }
@@ -99,16 +129,87 @@ export function MessageRow({ turn, last }: { turn: AssistantTurn; last: boolean 
     <div className="group flex gap-3 motion-safe:animate-in motion-safe:fade-in-0">
       <AssistantAvatar size={28} className="mt-0.5" />
       <div className="min-w-0 flex-1">
-        <div className="leading-relaxed text-foreground" data-role="assistant">
+        {label && <div className="mb-1"><OutcomeTag label={label} /></div>}
+        <div className={cn('leading-relaxed', label ? 'text-muted-foreground' : 'text-foreground')} data-role="assistant">
           <FormattedReply text={turn.text} />
         </div>
-        <div
-          className={cn(
-            'mt-1 -ml-1.5 flex gap-1 transition-opacity',
-            last ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100',
-          )}
-        >
-          <CopyButton text={turn.text} />
+        {!label && (
+          <div
+            className={cn(
+              'mt-1 -ml-1.5 flex gap-1 transition-opacity',
+              last ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100',
+            )}
+          >
+            <CopyButton text={turn.text} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A chat loading: placeholder lines where its messages will be. */
+export function ChatSkeleton() {
+  return (
+    <div className="space-y-5" aria-hidden="true">
+      <div className="ml-auto h-9 w-1/2 rounded-2xl bg-muted motion-safe:animate-pulse" />
+      <div className="flex gap-3">
+        <div className="h-7 w-7 shrink-0 rounded-full bg-muted motion-safe:animate-pulse" />
+        <div className="flex-1 space-y-2">
+          <div className="h-3.5 w-11/12 rounded bg-muted motion-safe:animate-pulse" />
+          <div className="h-3.5 w-3/4 rounded bg-muted motion-safe:animate-pulse" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Asks before something that cannot be undone, inside the assistant (a page-level dialog would open behind it in
+ * full screen). Focus starts on the safe choice; Escape cancels.
+ */
+export function ConfirmDialog({
+  title,
+  body,
+  confirmLabel,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  body: ReactNode;
+  confirmLabel: string;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancelRef.current?.focus();
+  }, []);
+  return (
+    <div className="absolute inset-0 z-40 flex items-center justify-center bg-background/70 p-4 backdrop-blur-[2px] motion-safe:animate-in motion-safe:fade-in-0">
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="ai-confirm-title"
+        aria-describedby="ai-confirm-body"
+        className="w-full max-w-sm rounded-xl border border-border bg-card p-5 shadow-xl motion-safe:animate-in motion-safe:zoom-in-95"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            onCancel();
+          }
+        }}
+      >
+        <h3 id="ai-confirm-title" className="text-base font-semibold text-foreground">{title}</h3>
+        <div id="ai-confirm-body" className="mt-2 space-y-2 text-sm leading-relaxed text-muted-foreground">{body}</div>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button ref={cancelRef} type="button" variant="outline" size="sm" onClick={onCancel} disabled={busy}>Cancel</Button>
+          <Button type="button" variant="destructive" size="sm" onClick={onConfirm} disabled={busy}>
+            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{confirmLabel}
+          </Button>
         </div>
       </div>
     </div>
@@ -206,40 +307,65 @@ export function Greeting({
 }
 
 const DAY = 86_400_000;
-function groupChats(chats: AssistantChat[], now = Date.now()) {
+export function groupChats(chats: ChatSummary[], now = Date.now()) {
   const today = new Date(now);
   today.setHours(0, 0, 0, 0);
   const start = today.getTime();
-  const groups: { label: string; chats: AssistantChat[] }[] = [
+  const groups: { label: string; chats: ChatSummary[] }[] = [
     { label: 'Today', chats: [] },
     { label: 'Yesterday', chats: [] },
     { label: 'Previous 7 days', chats: [] },
     { label: 'Older', chats: [] },
   ];
   for (const chat of chats) {
-    const at = chat.updatedAt;
+    const at = Date.parse(chat.updatedAt) || 0;
     const index = at >= start ? 0 : at >= start - DAY ? 1 : at >= start - 7 * DAY ? 2 : 3;
     groups[index].chats.push(chat);
   }
   return groups.filter((g) => g.chats.length);
 }
 
-/** Earlier chats in this tab, newest first: pick one to carry on, or delete it. */
+/** The user's saved chats, newest first: pick one to carry on, or delete it. */
 export function ChatHistory({
   chats,
   activeId,
   onSelect,
   onDelete,
+  loading = false,
+  error = false,
+  onRetry,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }: {
-  chats: AssistantChat[];
+  chats: ChatSummary[];
   activeId: string | null;
   onSelect: (id: string) => void;
-  onDelete: (id: string) => void;
+  onDelete: (chat: ChatSummary) => void;
+  loading?: boolean;
+  error?: boolean;
+  onRetry?: () => void;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 }) {
   return (
     <nav aria-label="Chat history" className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-2">
-        {!chats.length && <p className="px-2 py-6 text-center text-sm text-muted-foreground">Your chats will appear here.</p>}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-2" aria-busy={loading || undefined}>
+        {loading && (
+          <div className="space-y-2 px-2 py-2" aria-hidden="true">
+            {[80, 65, 72, 50].map((w) => (
+              <div key={w} className="h-4 rounded bg-muted motion-safe:animate-pulse" style={{ width: `${w}%` }} />
+            ))}
+          </div>
+        )}
+        {error && !loading && (
+          <div role="alert" className="px-2 py-6 text-center text-sm text-muted-foreground">
+            Your chats could not be loaded.{' '}
+            {onRetry && <button type="button" className="font-medium text-primary underline underline-offset-2" onClick={onRetry}>Try again</button>}
+          </div>
+        )}
+        {!loading && !error && !chats.length && <p className="px-2 py-6 text-center text-sm text-muted-foreground">Your chats will appear here.</p>}
         {groupChats(chats).map((group) => (
           <div key={group.label}>
             <p className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{group.label}</p>
@@ -261,7 +387,7 @@ export function ChatHistory({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onDelete(chat.id)}
+                      onClick={() => onDelete(chat)}
                       aria-label={`Delete chat: ${chat.title}`}
                       title="Delete chat"
                       className={cn(
@@ -277,9 +403,16 @@ export function ChatHistory({
             </ul>
           </div>
         ))}
+        {hasMore && (
+          <div className="px-2 pb-2">
+            <Button type="button" variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={onLoadMore} disabled={loadingMore}>
+              {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Show older chats
+            </Button>
+          </div>
+        )}
       </div>
       <p className="border-t border-border px-4 py-3 text-[11px] leading-relaxed text-muted-foreground">
-        Chats are kept in this browser tab only, and are cleared when you sign out or close the tab.
+        Chats are saved to your account, so they are here after you sign out and on your other devices, until you delete them.
       </p>
     </nav>
   );

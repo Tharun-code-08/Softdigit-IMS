@@ -52,6 +52,9 @@ import { AssistantController } from './assistant/assistant.controller';
 import { AssistantGuardService } from './assistant/assistant-guard';
 import { AssistantFilesService } from './assistant/assistant-files.service';
 import { InAppDraftsService } from './assistant/in-app-drafts.service';
+import { AssistantChatsController } from './assistant/assistant-chats.controller';
+import { AssistantChatsService } from './assistant/assistant-chats.service';
+import { AssistantTurnService } from './assistant/assistant-turn.service';
 import { DataImportModule } from '../data-import/data-import.module';
 import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -109,7 +112,7 @@ import { SummarizationService } from './ai/summarization.service';
     DamagedStockModule,
     GoodsIssuesModule,
   ],
-  controllers: [WhatsAppWebhookController, LinkController, AiSettingsController, AssistantController],
+  controllers: [WhatsAppWebhookController, LinkController, AiSettingsController, AssistantController, AssistantChatsController],
   providers: [
     WhatsAppAdapter,
     ConversationService,
@@ -159,6 +162,8 @@ import { SummarizationService } from './ai/summarization.service';
     AssistantGuardService,
     InAppDraftsService,
     AssistantFilesService,
+    AssistantChatsService,
+    AssistantTurnService,
     NotificationPrefsService,
     NotificationCommandService,
     SummarizationService,

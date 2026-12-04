@@ -1,0 +1,155 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { AssistantMessageKind, AssistantOutcome } from '@prisma/client';
+import type { RequestUser } from '@/common/types/request-user';
+import { AiOrchestratorService, REPLIES, type InAppReply } from '../ai/ai-orchestrator.service';
+import type { AiAttachment } from '../ai/provider/ai-provider.interface';
+import { AssistantGuardService, GUARD_COOLDOWN_REPLY, GUARD_REFUSAL, detectInjection, normalizeUserText } from './assistant-guard';
+import { AssistantChatsService, type ChatMessageView } from './assistant-chats.service';
+import { InAppDraftsService, type DraftCard } from './in-app-drafts.service';
+
+export type TurnStatus = InAppReply['status'];
+
+/** One answered (or refused) question of a saved chat. */
+export type ChatTurnReply = {
+  status: TurnStatus;
+  chat: { id: string; title: string };
+  turnId: string;
+  userMessage: ChatMessageView | null;
+  /** The reply as saved; null when the chat was deleted while it was being answered. */
+  message: ChatMessageView | null;
+  draft: DraftCard | null;
+};
+
+export type ChatTurnInput = {
+  chatId?: string;
+  /** The app's id for this question (a UUID), so a retry never asks twice. */
+  clientKey: string;
+  message: string;
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** How a turn's result is kept: only real answers become history the model sees again. */
+export function outcomeOf(status: TurnStatus): AssistantOutcome {
+  switch (status) {
+    case 'ok':
+      return AssistantOutcome.COMPLETE;
+    case 'blocked':
+      return AssistantOutcome.BLOCKED;
+    default:
+      return AssistantOutcome.FAILED;
+  }
+}
+
+function statusOf(outcome: ChatMessageView['outcome'] | undefined): TurnStatus {
+  if (outcome === 'complete') return 'ok';
+  if (outcome === 'blocked') return 'blocked';
+  return 'failure';
+}
+
+/**
+ * Runs one question of a saved chat (Assistant v2): saves the question under its key, screens it, asks the model with
+ * the chat's own history from the database, and saves the reply with how the turn ended. A retry with the same key
+ * returns the saved reply, waits for one still being written (409), or asks again after a failure.
+ */
+@Injectable()
+export class AssistantTurnService {
+  private readonly logger = new Logger(AssistantTurnService.name);
+
+  constructor(
+    private readonly chats: AssistantChatsService,
+    private readonly orchestrator: AiOrchestratorService,
+    private readonly guard: AssistantGuardService,
+    private readonly drafts: InAppDraftsService,
+  ) {}
+
+  async ask(user: RequestUser, input: ChatTurnInput): Promise<ChatTurnReply> {
+    if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    if (!UUID.test(input.clientKey)) throw new BadRequestException({ code: 'CLIENT_KEY_REQUIRED', message: 'Send a clientKey (a UUID) with each question.' });
+    const text = normalizeUserText(input.message);
+    if (!text) throw new BadRequestException({ code: 'MESSAGE_REQUIRED', message: 'Ask a question to get an answer.' });
+
+    const turn = await this.chats.beginTurn(user, { chatId: input.chatId, clientKey: input.clientKey, text });
+    const chat = { id: turn.chat.id, title: turn.chat.title };
+    if (turn.state === 'in_progress') {
+      throw new ConflictException({ code: 'TURN_IN_PROGRESS', message: 'That question is still being answered.', chatId: chat.id });
+    }
+    if (turn.state === 'done') {
+      return {
+        status: statusOf(turn.reply?.outcome),
+        chat,
+        turnId: turn.turnId,
+        userMessage: turn.userMessage,
+        message: turn.reply,
+        draft: await this.drafts.pending(user, chat.id),
+      };
+    }
+
+    const result = await this.answer(user, chat.id, text, new Date(turn.userMessage.createdAt));
+    const message = await this.chats.finishTurn(user, { chatId: chat.id, turnId: turn.turnId, text: result.reply, outcome: outcomeOf(result.status) });
+    return {
+      status: result.status,
+      chat,
+      turnId: turn.turnId,
+      userMessage: { ...turn.userMessage, outcome: outcomeOf(result.status).toLowerCase() as ChatMessageView['outcome'] },
+      message,
+      draft: message ? await this.drafts.pending(user, chat.id) : null,
+    };
+  }
+
+  /**
+   * A photo or PDF attached in a saved chat: kept as the user's turn (by name, never the file), read by the model with
+   * the chat's history, and answered in the chat.
+   */
+  async askAboutDocument(
+    user: RequestUser,
+    input: { chatId?: string; clientKey: string; note: string; fileName: string; attachment: AiAttachment; prompt: string },
+  ): Promise<ChatTurnReply> {
+    const shown = input.note || `Attached ${input.fileName}`;
+    const turn = await this.chats.beginTurn(user, {
+      chatId: input.chatId,
+      clientKey: input.clientKey,
+      text: shown,
+      kind: AssistantMessageKind.ATTACHMENT,
+      title: input.note || input.fileName,
+    });
+    const chat = { id: turn.chat.id, title: turn.chat.title };
+    if (turn.state === 'in_progress') {
+      throw new ConflictException({ code: 'TURN_IN_PROGRESS', message: 'That file is still being read.', chatId: chat.id });
+    }
+    if (turn.state === 'done') {
+      return { status: statusOf(turn.reply?.outcome), chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.reply, draft: await this.drafts.pending(user, chat.id) };
+    }
+    const result = await this.answer(user, chat.id, input.prompt, new Date(turn.userMessage.createdAt), [input.attachment], input.note);
+    const message = await this.chats.finishTurn(user, { chatId: chat.id, turnId: turn.turnId, text: result.reply, outcome: outcomeOf(result.status) });
+    return { status: result.status, chat, turnId: turn.turnId, userMessage: turn.userMessage, message, draft: message ? await this.drafts.pending(user, chat.id) : null };
+  }
+
+  /** Screens the question, then asks the model with the chat's saved history. Never throws for a model failure. */
+  private async answer(
+    user: RequestUser,
+    chatId: string,
+    text: string,
+    askedAt: Date,
+    attachments: AiAttachment[] = [],
+    screened: string = text,
+  ): Promise<InAppReply> {
+    const companyId = user.companyId!;
+    if (this.guard.inCooldown(user.id)) return { status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
+    const rule = screened ? detectInjection(screened) : null;
+    if (rule) {
+      const paused = this.guard.strike(user.id, companyId, rule);
+      return { status: 'blocked', reply: paused ? GUARD_COOLDOWN_REPLY : GUARD_REFUSAL };
+    }
+    try {
+      const history = await this.chats.history(chatId, askedAt);
+      const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments);
+      if (result.status === 'blocked') this.guard.strike(user.id, companyId, 'model-declined');
+      return result;
+    } catch (err) {
+      // The question stays saved as failed, so "Try again" asks it once more under the same key.
+      this.logger.error(`Assistant turn failed for company ${companyId}: ${err instanceof Error ? err.message : String(err)}`);
+      return { status: 'failure', reply: REPLIES.failure };
+    }
+  }
+}

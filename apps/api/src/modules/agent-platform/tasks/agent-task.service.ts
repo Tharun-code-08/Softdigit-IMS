@@ -32,9 +32,9 @@ export class AgentTaskService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Create a draft and present it for approval. Any previous pending task in
-   * the conversation is superseded (cancelled) — the newest draft is the only
-   * approvable one, which is how "edit" re-drafting stays unambiguous.
+   * Create a draft and present it for approval. Any previous pending task of
+   * the same person on this channel is superseded (cancelled) — the newest draft
+   * is the only approvable one, which is how "edit" re-drafting stays unambiguous.
    */
   async createDraft(input: CreateDraftInput): Promise<AgentTaskWithSteps> {
     return this.prisma.$transaction(async (tx) => {
@@ -53,17 +53,7 @@ export class AgentTaskService {
         },
         include: { steps: { orderBy: { order: 'asc' } } },
       });
-      await tx.agentTask.updateMany({
-        where: {
-          conversationId: input.conversationId,
-          status: AgentTaskStatus.WAITING_APPROVAL,
-          id: { not: task.id },
-        },
-        data: {
-          status: AgentTaskStatus.CANCELLED,
-          failureReason: `Superseded by task #${task.taskNumber}`,
-        },
-      });
+      await this.supersedeOthers(tx, input.conversationId, task);
       return task;
     });
   }
@@ -95,11 +85,25 @@ export class AgentTaskService {
         },
         include: { steps: { orderBy: { order: 'asc' } } },
       });
-      await tx.agentTask.updateMany({
-        where: { conversationId: input.conversationId, status: AgentTaskStatus.WAITING_APPROVAL, id: { not: task.id } },
-        data: { status: AgentTaskStatus.CANCELLED, failureReason: `Superseded by task #${task.taskNumber}` },
-      });
+      await this.supersedeOthers(tx, input.conversationId, task);
       return task;
+    });
+  }
+
+  /**
+   * Cancels every other draft still waiting in the person's conversations on the same channel link. A person has one
+   * approvable draft per channel: on WhatsApp that is one conversation; in the app it holds across all their chats, so
+   * a draft made in one chat replaces one left waiting in another.
+   */
+  private async supersedeOthers(tx: Prisma.TransactionClient, conversationId: string, task: AgentTask): Promise<void> {
+    const conversation = await tx.conversation.findUnique({ where: { id: conversationId }, select: { userChannelLinkId: true } });
+    await tx.agentTask.updateMany({
+      where: {
+        status: AgentTaskStatus.WAITING_APPROVAL,
+        id: { not: task.id },
+        ...(conversation ? { conversation: { userChannelLinkId: conversation.userChannelLinkId } } : { conversationId }),
+      },
+      data: { status: AgentTaskStatus.CANCELLED, failureReason: `Superseded by task #${task.taskNumber}` },
     });
   }
 

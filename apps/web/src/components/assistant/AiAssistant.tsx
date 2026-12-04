@@ -1,15 +1,24 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { assistantApi, type AssistantDraft, type AssistantFileReply } from '@/api/assistant';
+import { toast } from 'sonner';
+import {
+  assistantApi,
+  type AssistantDraft,
+  type AssistantFileReply,
+  type ChatDetail,
+  type ChatMessage,
+  type ChatPage,
+  type ChatSummary,
+} from '@/api/assistant';
 import { Button } from '@/components/ui/button';
 import { ArrowDown, ChevronLeft, History as HistoryIcon, Maximize2, Minimize2, PanelLeft, SquarePen, X } from '@/components/ui/icons';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { selectTurns, useAssistantStore } from '@/lib/assistant-store';
+import { useAssistantStore } from '@/lib/assistant-store';
 import { cn } from '@/lib/cn';
 import { useAuthStore } from '@/store/authStore';
 import { AssistantMark } from './AssistantMark';
-import { ChatHistory, Composer, DraftCard, Greeting, MessageRow, ThinkingRow, fromWhatsApp } from './assistant-parts';
+import { ChatHistory, ChatSkeleton, Composer, ConfirmDialog, DraftCard, Greeting, MessageRow, ThinkingRow, type MessageLike } from './assistant-parts';
 
 export { FormattedReply, fromWhatsApp } from './assistant-parts';
 
@@ -26,38 +35,52 @@ export const DOCUMENT_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf';
 const isSpreadsheet = (name: string) => /\.(csv|xlsx|xls)$/i.test(name);
 const isDocument = (name: string) => /\.(jpe?g|png|webp|pdf)$/i.test(name);
 
-const newKey = () =>
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `ai-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+/** A UUID: the server needs one to name each question, so a retry never asks twice. */
+export const newKey = (): string => {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  const hex = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20)}`;
+};
 
 const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]):not([type="hidden"]),[tabindex]:not([tabindex="-1"])';
 
-type Failure = { message: string; question: string; chatId: string | null };
+export const chatsKey = (companyId: string | null | undefined) => ['assistant', 'chats', companyId ?? null] as const;
+export const chatKey = (companyId: string | null | undefined, id: string | null) => ['assistant', 'chat', companyId ?? null, id] as const;
+
+/** The question on its way, shown until the saved one replaces it. `chatId` null: it starts a new chat. */
+type Inflight = { key: string; chatId: string | null; text: string; kind: 'text' | 'attachment'; label: string; controller?: AbortController };
+/** A question that got no answer: Try again sends it with the same key, so it is never asked twice. */
+type Failure = { message: string; question: string; key: string | null; chatId: string | null };
+
+function errorCode(err: unknown): string | undefined {
+  const data = (err as { response?: { data?: { code?: string; error?: { code?: string } } } })?.response?.data;
+  return data?.error?.code ?? data?.code;
+}
+const statusOf = (err: unknown) => (err as { response?: { status?: number } })?.response?.status;
 
 /**
- * The AI assistant. A button in the bottom-right corner opens it as a panel; the panel
- * can be expanded to full screen with a chat history sidebar, and back (the choice is
- * remembered). Questions go to the API as the signed-in user, so answers only use data
- * that user may see. It can draft changes (AI-1), shown as a card: nothing changes until
- * the user presses Approve, and the server re-checks their permission then.
- * A CSV or Excel file can be attached (AI-2): it is checked through Data import and
- * comes back as a card the same way. This works even when no AI provider is set up.
- * Photos and PDFs are read when the server has a provider that reads them (AI-3).
+ * The AI assistant. A button in the bottom-right corner opens it as a panel; the panel can be expanded to full screen
+ * with a chat history sidebar, and back (the choice is remembered). Chats are saved on the server, so they are there
+ * after signing out and on other devices, until the user deletes them; nothing of them is kept in the browser.
+ * Questions go to the API as the signed-in user, so answers only use data that user may see. It can draft changes
+ * (AI-1), shown as a card: nothing changes until the user presses Approve, and the server re-checks their permission
+ * then. A CSV or Excel file can be attached (AI-2), and photos and PDFs when the server reads them (AI-3).
  */
 export function AiAssistant() {
   const open = useAssistantStore((s) => s.open);
   const mode = useAssistantStore((s) => s.mode);
-  const chats = useAssistantStore((s) => s.chats);
   const activeId = useAssistantStore((s) => s.activeId);
-  const turns = useAssistantStore(selectTurns);
-  const { setOpen, setMode, add, dropLast, newChat, selectChat, deleteChat } = useAssistantStore.getState();
+  const { setOpen, setMode, selectChat, newChat } = useAssistantStore.getState();
   const firstName = useAuthStore((s) => s.user?.name?.trim().split(/\s+/)[0]);
+  const companyId = useAuthStore((s) => s.user?.companyId ?? null);
   const fullscreen = mode === 'fullscreen';
+  const queryClient = useQueryClient();
 
   const [input, setInput] = useState('');
   const [failed, setFailed] = useState<Failure | null>(null);
-  const [asking, setAsking] = useState<{ chatId: string; controller: AbortController } | null>(null);
-  const [attaching, setAttaching] = useState<{ name: string; chatId: string } | null>(null);
+  const [inflight, setInflight] = useState<Inflight | null>(null);
   const [link, setLink] = useState<{ href: string; chatId: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<ChatSummary | null>(null);
   /** The panel shows the chat or the list of chats; full screen shows both. */
   const [view, setView] = useState<'chat' | 'history'>('chat');
   const [sidebarHidden, setSidebarHidden] = useState(false);
@@ -76,30 +99,72 @@ export function AiAssistant() {
   const status = useQuery({ queryKey: ['assistant', 'status'], queryFn: assistantApi.status, enabled: open, staleTime: 5 * 60_000, retry: false });
   const unavailable = status.data?.available === false;
   const readsDocuments = status.data?.readsDocuments === true;
-  const queryClient = useQueryClient();
-  const pending = useQuery({ queryKey: ['assistant', 'draft'], queryFn: assistantApi.draft, enabled: open && !unavailable, retry: false });
-  const decide = useMutation({
-    mutationFn: ({ id, how }: { id: string; how: 'approve' | 'cancel' }) => (how === 'approve' ? assistantApi.approve(id) : assistantApi.cancel(id)),
-    onSuccess: (decision) => {
-      // The outcome joins the chat (unsigned: shown, never sent back as history); the card goes.
-      add({ role: 'assistant', text: fromWhatsApp(decision.reply) });
-      void showDraft(null);
-    },
-    onError: (err) => setFailed({ message: getApiErrorMessage(err, 'That did not go through. Try again.'), question: '', chatId: activeId }),
-  });
-  /** The draft a reply brought: an older fetch still on its way must not overwrite it. */
-  async function showDraft(draft: AssistantDraft | null) {
-    await queryClient.cancelQueries({ queryKey: ['assistant', 'draft'] });
-    queryClient.setQueryData(['assistant', 'draft'], draft);
-  }
-  const draftCard = pending.data && pending.data.status === 'WAITING_APPROVAL' ? pending.data : null;
 
-  const busy = !!asking || !!attaching;
-  const thinkingHere = asking && asking.chatId === activeId;
-  const attachingHere = attaching && attaching.chatId === activeId;
+  const chatList = useInfiniteQuery({
+    queryKey: chatsKey(companyId),
+    queryFn: ({ pageParam }) => assistantApi.chats({ cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last: ChatPage) => last.nextCursor ?? undefined,
+    enabled: open,
+    retry: false,
+  });
+  const chats = chatList.data?.pages.flatMap((page) => page.chats) ?? [];
+
+  const chat = useQuery({
+    queryKey: chatKey(companyId, activeId),
+    queryFn: () => assistantApi.chat(activeId!),
+    enabled: open && !!activeId,
+    retry: (count, err) => statusOf(err) !== 404 && count < 2,
+  });
+  // A chat deleted on another device: back to a new chat.
+  useEffect(() => {
+    if (activeId && chat.isError && statusOf(chat.error) === 404) {
+      newChat();
+      void queryClient.invalidateQueries({ queryKey: chatsKey(companyId) });
+    }
+  }, [activeId, chat.isError, chat.error, newChat, queryClient, companyId]);
+
+  const saved: ChatMessage[] = (activeId && chat.data?.messages) || [];
+  const inflightHere = inflight && inflight.chatId === activeId ? inflight : null;
+  const shown: MessageLike[] = inflightHere ? [...saved, { role: 'user', text: inflightHere.text, kind: inflightHere.kind }] : saved;
+  const draft = activeId ? chat.data?.draft : null;
+  const draftCard = draft && draft.status === 'WAITING_APPROVAL' ? draft : null;
+  const title = activeId ? (chat.data?.chat.title ?? chats.find((c) => c.id === activeId)?.title ?? '') : 'New chat';
+
+  const busy = !!inflight;
   const linkHere = link && link.chatId === activeId ? link.href : null;
   const failedHere = failed && failed.chatId === activeId ? failed : null;
   const accept = readsDocuments ? `${ATTACH_ACCEPT},${DOCUMENT_ACCEPT}` : ATTACH_ACCEPT;
+
+  /** A saved turn (question and reply) into the chat's cache, replacing what that turn had before. */
+  const putTurn = useCallback(
+    (chatId: string, chatInfo: { id: string; title: string }, messages: Array<ChatMessage | null | undefined>, draftNow?: AssistantDraft | null) => {
+      const fresh = messages.filter((m): m is ChatMessage => !!m);
+      const turnIds = new Set(fresh.map((m) => m.turnId).filter(Boolean));
+      queryClient.setQueryData<ChatDetail>(chatKey(companyId, chatId), (old) => ({
+        chat: chatInfo,
+        messages: [...(old?.messages ?? []).filter((m) => !(m.turnId && turnIds.has(m.turnId))), ...fresh],
+        draft: draftNow === undefined ? (old?.draft ?? null) : draftNow,
+      }));
+      // Newest first in the list, with the title the server gave it.
+      queryClient.setQueryData<InfiniteData<ChatPage, string | undefined>>(chatsKey(companyId), (old) => {
+        if (!old) return old;
+        const entry: ChatSummary = { id: chatInfo.id, title: chatInfo.title, updatedAt: new Date().toISOString() };
+        const pages = old.pages.map((page, i) => ({ ...page, chats: [...(i === 0 ? [entry] : []), ...page.chats.filter((c) => c.id !== chatInfo.id)] }));
+        return { ...old, pages };
+      });
+      // A list fetch that started before this turn would bring back the old list (a first load is not cancelled by
+      // invalidating, only joined): cancel it and fetch again.
+      const listKey = chatsKey(companyId);
+      void queryClient.cancelQueries({ queryKey: listKey }).then(() => queryClient.invalidateQueries({ queryKey: listKey }));
+    },
+    [queryClient, companyId],
+  );
+
+  /** The chat a question started on: a new chat becomes the open one, unless the user has moved on meanwhile. */
+  function settleInto(startedIn: string | null, chatId: string) {
+    if (startedIn === null && useAssistantStore.getState().activeId === null) selectChat(chatId);
+  }
 
   const scrollToBottom = useCallback((smooth = false) => {
     const el = listRef.current;
@@ -112,13 +177,14 @@ export function AiAssistant() {
     setAtBottom(true);
   }, [activeId, open, mode, view]);
 
+  const waiting = !!inflightHere;
   useEffect(() => {
     if (stickRef.current) scrollToBottom();
-  }, [turns.length, thinkingHere, attachingHere, draftCard?.id, failedHere, activeId, open, mode, view, scrollToBottom]);
+  }, [shown.length, waiting, draftCard?.id, failedHere, activeId, open, mode, view, chat.isSuccess, scrollToBottom]);
 
   useEffect(() => {
-    if (open && view === 'chat') inputRef.current?.focus();
-  }, [open, mode, view, activeId]);
+    if (open && view === 'chat' && !confirmDelete) inputRef.current?.focus();
+  }, [open, mode, view, activeId, confirmDelete]);
 
   // Full screen covers the page: the page behind must not scroll.
   useEffect(() => {
@@ -129,6 +195,31 @@ export function AiAssistant() {
       document.body.style.overflow = previous;
     };
   }, [open, fullscreen]);
+
+  const decide = useMutation({
+    mutationFn: ({ id, how }: { id: string; how: 'approve' | 'cancel'; chatId: string }) => (how === 'approve' ? assistantApi.approve(id) : assistantApi.cancel(id)),
+    onSuccess: (decision, { chatId }) => {
+      const info = queryClient.getQueryData<ChatDetail>(chatKey(companyId, chatId))?.chat ?? { id: chatId, title };
+      putTurn(chatId, info, [decision.message], null);
+      void queryClient.invalidateQueries({ queryKey: chatKey(companyId, chatId) });
+    },
+    onError: (err, { chatId }) => setFailed({ message: getApiErrorMessage(err, 'That did not go through. Try again.'), question: '', key: null, chatId }),
+  });
+
+  const remove = useMutation({
+    mutationFn: (target: ChatSummary) => assistantApi.deleteChat(target.id),
+    onSuccess: (_void, target) => {
+      setConfirmDelete(null);
+      if (useAssistantStore.getState().activeId === target.id) newChat();
+      queryClient.removeQueries({ queryKey: chatKey(companyId, target.id) });
+      queryClient.setQueryData<InfiniteData<ChatPage, string | undefined>>(chatsKey(companyId), (old) =>
+        old ? { ...old, pages: old.pages.map((page) => ({ ...page, chats: page.chats.filter((c) => c.id !== target.id) })) } : old,
+      );
+      void queryClient.invalidateQueries({ queryKey: chatsKey(companyId) });
+      toast.success('Chat deleted');
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'The chat could not be deleted. Try again.')),
+  });
 
   function close() {
     setOpen(false);
@@ -152,38 +243,40 @@ export function AiAssistant() {
     setMobileSidebar(false);
   }
 
-  async function send(question: string) {
+  /** Asks in the open chat (or `retryOf`'s chat, with its key). */
+  async function send(question: string, retryOf?: Failure) {
     const text = question.trim();
     if (!text || busy || unavailable) return;
-    const history = selectTurns(useAssistantStore.getState());
+    const chatId = retryOf ? retryOf.chatId : activeId;
+    const key = retryOf?.key ?? newKey();
+    const controller = new AbortController();
     setFailed(null);
     setLink(null);
     setInput('');
-    const chatId = add({ role: 'user', text });
-    const controller = new AbortController();
-    setAsking({ chatId, controller });
+    setInflight({ key, chatId, text, kind: 'text', label: 'Thinking…', controller });
     stickRef.current = true;
     try {
-      const result = await assistantApi.ask(text, history, controller.signal);
-      add({ role: 'assistant', text: result.reply, ...(result.sig ? { sig: result.sig } : {}) }, chatId);
-      if (result.draft !== undefined) await showDraft(result.draft);
+      const result = await assistantApi.askInChat({ chatId, clientKey: key, message: text }, controller.signal);
+      putTurn(result.chat.id, result.chat, [result.userMessage, result.message], result.draft);
+      settleInto(chatId, result.chat.id);
     } catch (err) {
       if (controller.signal.aborted) {
-        // Stopped: the question goes back in the box to change or send again.
-        const chat = useAssistantStore.getState().chats.find((c) => c.id === chatId);
-        const last = chat?.turns[chat.turns.length - 1];
-        if (last?.role === 'user' && last.text === text) dropLast(chatId);
+        // Stopped waiting: the question goes back in the box. The server may still save an answer; the chat shows it.
         setInput((current) => current || text);
+        if (chatId) void queryClient.invalidateQueries({ queryKey: chatKey(companyId, chatId) });
+        void queryClient.invalidateQueries({ queryKey: chatsKey(companyId) });
+      } else if (statusOf(err) === 409 && errorCode(err) === 'TURN_IN_PROGRESS') {
+        setFailed({ message: 'That question is still being answered. Try again in a moment to see the answer.', question: text, key, chatId });
       } else {
-        setFailed({ message: getApiErrorMessage(err, 'The assistant could not answer. Check your connection and try again.'), question: text, chatId });
+        setFailed({ message: getApiErrorMessage(err, 'The assistant could not answer. Check your connection and try again.'), question: text, key, chatId });
       }
     } finally {
-      setAsking(null);
+      setInflight(null);
     }
   }
 
   function stop() {
-    asking?.controller.abort();
+    inflight?.controller?.abort();
     inputRef.current?.focus();
   }
 
@@ -195,57 +288,54 @@ export function AiAssistant() {
       setFailed({
         message: readsDocuments ? 'Attach an Excel or CSV file, a photo (JPG, PNG, WebP) or a PDF.' : 'Attach an Excel or CSV file.',
         question: '',
+        key: null,
         chatId: activeId,
       });
       return;
     }
     const note = input.trim().slice(0, 500);
+    const chatId = activeId;
+    const key = newKey();
     setInput('');
     setFailed(null);
     setLink(null);
-    const chatId = add({ role: 'user', text: note ? `${note}\n(Attached ${file.name})` : `Attached ${file.name}` });
-    setAttaching({ name: file.name, chatId });
+    setInflight({ key, chatId, text: note || `Attached ${file.name}`, kind: 'attachment', label: `${isSpreadsheet(file.name) ? 'Checking' : 'Reading'} ${file.name}…` });
     stickRef.current = true;
     try {
-      const sent = await assistantApi.attachFile(file, note, newKey());
-      if ('kind' in sent && sent.kind === 'document') {
-        // A photo or PDF: the AI's answer joins the chat (signed answers can go back as history), with its card, if any.
-        add({ role: 'assistant', text: sent.reply, ...(sent.sig ? { sig: sent.sig } : {}) }, chatId);
-        if (sent.draft !== undefined) await showDraft(sent.draft);
-        return;
-      }
+      const sent = await assistantApi.attachFile(file, note, key, { chatId });
+      const savedIn = sent.chat?.id ?? null;
+      if (sent.chat) putTurn(sent.chat.id, sent.chat, [sent.userMessage, sent.message], 'draft' in sent ? sent.draft : undefined);
+      if (savedIn) settleInto(chatId, savedIn);
+      if ('kind' in sent && sent.kind === 'document') return;
       let result = sent as AssistantFileReply;
-      // The server waits a while on each call; a big file can take a few.
-      for (let i = 0; result.status === 'checking' && result.importId && i < 20; i += 1) result = await assistantApi.fileProgress(result.importId);
-      if (result.status === 'draft' && result.draft) {
-        await showDraft(result.draft);
-        add({ role: 'assistant', text: `I checked ${file.name}. Press Approve on the card to add it, or Cancel.` }, chatId);
-      } else {
-        add({ role: 'assistant', text: result.status === 'checking' ? `${file.name} is still being checked. You can follow it in Data import.` : result.reply }, chatId);
+      // The server waits a while on each call; a big file can take a few. It updates the chat's line as it goes.
+      for (let i = 0; result.status === 'checking' && result.importId && i < 20; i += 1) result = await assistantApi.fileProgress(result.importId, savedIn ?? undefined);
+      if (savedIn) {
+        if (result.draft !== undefined) {
+          queryClient.setQueryData<ChatDetail>(chatKey(companyId, savedIn), (old) => (old ? { ...old, draft: result.draft ?? null } : old));
+        }
+        void queryClient.invalidateQueries({ queryKey: chatKey(companyId, savedIn) });
       }
       const href = result.link ?? (result.status === 'checking' && result.importId ? `/imports/${result.importId}` : null);
-      setLink(href ? { href, chatId } : null);
+      if (href && savedIn) setLink({ href, chatId: savedIn });
     } catch (err) {
-      setFailed({ message: getApiErrorMessage(err, 'The file could not be sent. Check your connection and try again.'), question: '', chatId });
+      setFailed({ message: getApiErrorMessage(err, 'The file could not be sent. Check your connection and try again.'), question: '', key: null, chatId });
     } finally {
-      setAttaching(null);
+      setInflight(null);
     }
   }
 
   function retry() {
     if (!failed) return;
     if (!failed.question) return setFailed(null);
-    // Drop the unanswered question; send() adds it again.
-    const turnsNow = selectTurns(useAssistantStore.getState());
-    const lastUser = turnsNow[turnsNow.length - 1];
-    if (lastUser?.role === 'user' && lastUser.text === failed.question) dropLast();
-    void send(failed.question);
+    void send(failed.question, failed);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key === 'Escape' && !event.defaultPrevented) {
       event.preventDefault();
-      if (mobileSidebar) setMobileSidebar(false);
+      if (confirmDelete) setConfirmDelete(null);
+      else if (mobileSidebar) setMobileSidebar(false);
       else if (!fullscreen && view === 'history') setView('chat');
       else close();
       return;
@@ -285,7 +375,20 @@ export function AiAssistant() {
   };
 
   const iconButton = 'h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground';
-  const historyProps = { chats, activeId, onSelect: openChat, onDelete: deleteChat };
+  const historyProps = {
+    chats,
+    activeId,
+    onSelect: openChat,
+    onDelete: setConfirmDelete,
+    loading: chatList.isLoading,
+    error: chatList.isError,
+    onRetry: () => void chatList.refetch(),
+    hasMore: chatList.hasNextPage,
+    loadingMore: chatList.isFetchingNextPage,
+    onLoadMore: () => void chatList.fetchNextPage(),
+  };
+  const loadingChat = !!activeId && chat.isLoading;
+  const chatFailed = !!activeId && chat.isError && statusOf(chat.error) !== 404;
 
   const messages = (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -302,13 +405,14 @@ export function AiAssistant() {
         <div
           className={cn('mx-auto flex w-full flex-col gap-5 text-sm', fullscreen ? 'max-w-3xl px-4 py-8 sm:px-6 sm:text-[15px]' : 'px-4 py-4')}
           aria-live="polite"
+          aria-busy={loadingChat || undefined}
         >
           {unavailable && (
             <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
               The AI assistant isn’t set up yet. An administrator needs to add the AI provider key on the server. You can still attach a spreadsheet to import.
             </p>
           )}
-          {!turns.length && (
+          {!activeId && !inflightHere && (
             <Greeting
               name={firstName}
               wide={fullscreen}
@@ -318,15 +422,22 @@ export function AiAssistant() {
               onPick={(s) => void send(s)}
             />
           )}
-          {turns.map((turn, i) => (
-            <MessageRow key={`${activeId}-${i}`} turn={turn} last={i === turns.length - 1} />
+          {loadingChat && <ChatSkeleton />}
+          {chatFailed && (
+            <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+              This chat could not be loaded.{' '}
+              <button type="button" className="font-medium underline" onClick={() => void chat.refetch()}>Try again</button>
+            </div>
+          )}
+          {shown.map((turn, i) => (
+            <MessageRow key={'id' in turn && typeof turn.id === 'string' ? turn.id : `inflight-${i}`} turn={turn} last={i === shown.length - 1} />
           ))}
-          {draftCard && (
+          {draftCard && activeId && (
             <DraftCard
               draft={draftCard}
               busy={decide.isPending ? (decide.variables?.how ?? null) : null}
-              onApprove={() => decide.mutate({ id: draftCard.id, how: 'approve' })}
-              onCancel={() => decide.mutate({ id: draftCard.id, how: 'cancel' })}
+              onApprove={() => decide.mutate({ id: draftCard.id, how: 'approve', chatId: activeId })}
+              onCancel={() => decide.mutate({ id: draftCard.id, how: 'cancel', chatId: activeId })}
             />
           )}
           {linkHere && (
@@ -334,8 +445,7 @@ export function AiAssistant() {
               {linkHere.startsWith('/imports/') ? 'Open this import' : 'Open Data import'}
             </Link>
           )}
-          {attachingHere && <ThinkingRow label={`${isSpreadsheet(attaching.name) ? 'Checking' : 'Reading'} ${attaching.name}…`} />}
-          {thinkingHere && <ThinkingRow label="Thinking…" />}
+          {inflightHere && <ThinkingRow label={inflightHere.label} />}
           {failedHere && (
             <div role="alert" className="ml-10 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
               {failedHere.message}{' '}
@@ -373,7 +483,7 @@ export function AiAssistant() {
           onPasteFile={(file) => void attach(file)}
           onPickFile={(file) => void attach(file)}
           accept={accept}
-          asking={!!asking}
+          asking={!!inflight?.controller}
           busy={busy}
           unavailable={unavailable}
           readsDocuments={readsDocuments}
@@ -426,7 +536,7 @@ export function AiAssistant() {
                   </Button>
                 </div>
                 <div className="p-2">
-                  <Button type="button" variant="outline" className="w-full justify-start gap-2" onClick={startNewChat} disabled={!turns.length && !activeId}>
+                  <Button type="button" variant="outline" className="w-full justify-start gap-2" onClick={startNewChat} disabled={!activeId && !inflightHere}>
                     <SquarePen className="h-4 w-4" />Start a new chat
                   </Button>
                 </div>
@@ -453,9 +563,7 @@ export function AiAssistant() {
                   >
                     <PanelLeft className="h-4 w-4" />
                   </Button>
-                  <h2 className="ml-1 min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                    {activeId ? chats.find((c) => c.id === activeId)?.title : 'New chat'}
-                  </h2>
+                  <h2 className="ml-1 min-w-0 flex-1 truncate text-sm font-medium text-foreground">{title}</h2>
                 </>
               ) : view === 'history' ? (
                 <>
@@ -471,7 +579,7 @@ export function AiAssistant() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <h2 className="truncate text-sm font-semibold leading-tight">SoftdigitIMS Assistant</h2>
-                    <p className="truncate text-xs text-muted-foreground">Answers from your own data</p>
+                    <p className="truncate text-xs text-muted-foreground">{activeId && title ? title : 'Answers from your own data'}</p>
                   </div>
                 </>
               )}
@@ -486,7 +594,7 @@ export function AiAssistant() {
                 size="icon"
                 className={cn(iconButton, fullscreen && !sidebarHidden && 'md:hidden')}
                 onClick={startNewChat}
-                disabled={!turns.length && !activeId && view === 'chat'}
+                disabled={!activeId && !inflightHere && view === 'chat'}
                 aria-label="New chat"
                 title="New chat"
               >
@@ -521,6 +629,22 @@ export function AiAssistant() {
               Drop the file to attach it
               <span className="text-xs font-normal text-muted-foreground">{readsDocuments ? 'Excel or CSV, a photo or a PDF' : 'Excel or CSV'}</span>
             </div>
+          )}
+
+          {confirmDelete && (
+            <ConfirmDialog
+              title="Delete this chat?"
+              body={
+                <>
+                  <p>“{confirmDelete.title}” and its messages will be deleted for good, on every device. A draft waiting in it is cancelled.</p>
+                  <p>Changes you already approved, and files imported through Data import, stay.</p>
+                </>
+              }
+              confirmLabel="Delete chat"
+              busy={remove.isPending}
+              onConfirm={() => remove.mutate(confirmDelete)}
+              onCancel={() => setConfirmDelete(null)}
+            />
           )}
         </section>
       )}

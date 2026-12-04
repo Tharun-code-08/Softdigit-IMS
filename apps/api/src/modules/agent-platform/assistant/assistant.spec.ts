@@ -258,6 +258,7 @@ describe('AssistantController', () => {
     const g = guard();
     const drafts = {
       conversationFor: jest.fn().mockResolvedValue('conv-1'),
+      ownTask: jest.fn().mockResolvedValue({ id: 'task-1', conversationId: 'conv-1' }),
       pending: jest.fn().mockResolvedValue(null),
       approve: jest.fn().mockResolvedValue({ status: 'COMPLETED', reply: 'Done' }),
       cancel: jest.fn().mockResolvedValue({ status: 'CANCELLED', reply: 'Cancelled' }),
@@ -267,7 +268,15 @@ describe('AssistantController', () => {
       receive: jest.fn().mockResolvedValue({ status: 'checking', reply: 'Checking', importId: 'imp-1' }),
       progress: jest.fn().mockResolvedValue({ status: 'draft', reply: 'Add 2 products', importId: 'imp-1' }),
     };
-    return { orchestrator, drafts, files, guard: g, controller: new AssistantController(orchestrator as never, g, drafts as never, files as never) };
+    const chats = { recordDecision: jest.fn().mockResolvedValue(null) };
+    return {
+      orchestrator,
+      drafts,
+      files,
+      chats,
+      guard: g,
+      controller: new AssistantController(orchestrator as never, g, drafts as never, files as never, chats as never, {} as never),
+    };
   }
 
   it('passes the cleaned message and trusted history to the orchestrator, and signs the reply', async () => {
@@ -314,7 +323,7 @@ describe('AssistantController', () => {
     // The headers go along: they carry the phone's step-up pass for money drafts.
     expect(drafts.approve).toHaveBeenCalledWith(user, card.id, { 'x-step-up': 'pass' });
     expect(await c.cancel(user, card.id)).toEqual({ status: 'CANCELLED', reply: 'Cancelled' });
-    expect(() => c.approve({ ...user, companyId: null }, card.id, {})).toThrow(ForbiddenException);
+    await expect(c.approve({ ...user, companyId: null }, card.id, {})).rejects.toThrow(ForbiddenException);
   });
 
   it('gives back the import slot of a cancelled file draft', async () => {
@@ -331,7 +340,7 @@ describe('AssistantController', () => {
     expect(() => c.attach(user, file, {}, 'short')).toThrow(BadRequestException);
     expect(() => c.attach(user, undefined, {}, 'key-12345678')).toThrow(BadRequestException);
     expect(() => c.attach({ ...user, companyId: null }, file, {}, 'key-12345678')).toThrow(ForbiddenException);
-    expect(await c.fileProgress(user, 'imp-1')).toMatchObject({ status: 'draft' });
+    expect(await c.fileProgress(user, 'imp-1', {})).toMatchObject({ status: 'draft' });
   });
 
   it('reads an attached photo with the document reader, screens the note, and returns the card (AI-3)', async () => {

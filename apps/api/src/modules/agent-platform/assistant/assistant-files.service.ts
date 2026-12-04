@@ -145,7 +145,7 @@ export class AssistantFilesService implements OnModuleInit {
     }
     if (guess.kind === 'none') return { status: 'problem', reply: this.noFitReply(guess.closest, hint), link: '/imports' };
 
-    await this.releaseAbandoned(user, conversationId);
+    await this.releaseAbandoned(user);
     const fit = guess.fit;
     let job;
     try {
@@ -273,11 +273,12 @@ export class AssistantFilesService implements OnModuleInit {
    * Imports whose draft was cancelled or replaced but which still hold a slot against the plan's concurrent-import
    * limit: cancel them. Called before a new file and after a draft is cancelled.
    */
-  async releaseAbandoned(user: RequestUser, inConversation?: string): Promise<void> {
+  async releaseAbandoned(user: RequestUser): Promise<void> {
     if (!user.companyId) return;
-    const conversationId = inConversation ?? (await this.drafts.conversationFor(user));
+    // Across all the person's chats: a draft made in one chat replaces one left waiting in another.
+    const linkId = await this.drafts.linkFor(user);
     const abandoned = await this.prisma.agentTask.findMany({
-      where: { conversationId, requestedById: user.id, type: IMPORT_FILE_TASK, status: AgentTaskStatus.CANCELLED },
+      where: { conversation: { userChannelLinkId: linkId }, requestedById: user.id, type: IMPORT_FILE_TASK, status: AgentTaskStatus.CANCELLED },
       orderBy: { createdAt: 'desc' },
       take: 20,
       select: { payload: true },

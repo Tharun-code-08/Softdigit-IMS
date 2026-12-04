@@ -5100,6 +5100,22 @@ enum MessageDirection {
   OUT
 }
 
+/// In-app assistant: a question or reply, a file the user attached, or the outcome of a draft they approved or cancelled.
+enum AssistantMessageKind {
+  TEXT
+  ATTACHMENT
+  DECISION
+}
+
+/// In-app assistant: how a turn ended. Only COMPLETE turns go back to the model as history.
+enum AssistantOutcome {
+  PENDING
+  COMPLETE
+  BLOCKED
+  FAILED
+  STOPPED
+}
+
 enum ChatMessageStatus {
   RECEIVED
   QUEUED
@@ -5261,6 +5277,11 @@ model Conversation {
   /// Rolling summary for AI context hydration (Phase 2).
   summary           String?            @db.Text
   lastMessageAt     DateTime?          @map("last_message_at") @db.Timestamptz(6)
+  /// In-app assistant chats only: the chat's name in the history (its first question, or what the user renamed it to).
+  /// The person's original in-app conversation (drafts from the phone app) has none.
+  title             String?            @db.VarChar(80)
+  /// In-app assistant chats only: when the user deleted the chat. Its messages are gone; the row stays for the audit trail of approved drafts.
+  deletedAt         DateTime?          @map("deleted_at") @db.Timestamptz(6)
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -5271,6 +5292,7 @@ model Conversation {
 
   @@index([companyId, lastMessageAt])
   @@index([userChannelLinkId, status])
+  @@index([userChannelLinkId, deletedAt, lastMessageAt(sort: Desc), id])
   @@map("conversations")
 }
 
@@ -5286,11 +5308,19 @@ model Message {
   payload        Json?
   status         ChatMessageStatus @default(RECEIVED)
   error          String?
+  /// In-app assistant chats only (null on WhatsApp): what the message is, and how its turn ended.
+  kind           AssistantMessageKind?
+  outcome        AssistantOutcome?
+  /// The id the app gave the question it sent, so a retry finds the same turn instead of asking twice.
+  clientKey      String?           @map("client_key") @db.Uuid
+  /// Links a question, its reply and the usage rows of that turn.
+  turnId         String?           @map("turn_id") @db.Uuid
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@unique([waMessageId])
+  @@unique([conversationId, clientKey])
   @@index([conversationId, createdAt])
   @@map("messages")
 }
