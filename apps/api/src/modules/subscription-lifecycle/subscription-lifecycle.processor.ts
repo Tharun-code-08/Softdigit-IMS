@@ -42,14 +42,21 @@ export class SubscriptionLifecycleProcessor extends WorkerHost {
     await this.engagement.runDailySnapshot(today);
 
     const expiredTrialIds = await this.engagement.expireTrialsPastEnd(today);
+    // One failing company or email must not stop the rest of the run.
+    let failed = 0;
     for (const companyId of expiredTrialIds) {
-      const owner = await this.orchestrator.resolveOwnerEmail(companyId);
-      if (owner) {
-        await this.orchestrator.onTrialExpired({
-          companyId,
-          ownerEmail: owner.email,
-          companyName: owner.companyName,
-        });
+      try {
+        const owner = await this.orchestrator.resolveOwnerEmail(companyId);
+        if (owner) {
+          await this.orchestrator.onTrialExpired({
+            companyId,
+            ownerEmail: owner.email,
+            companyName: owner.companyName,
+          });
+        }
+      } catch (err) {
+        failed += 1;
+        this.logger.error(`Trial-ended email for company ${companyId} failed: ${(err as Error).message}`);
       }
     }
 
@@ -74,39 +81,60 @@ export class SubscriptionLifecycleProcessor extends WorkerHost {
     let sent = 0;
 
     for (const company of companies) {
-      const snapshot = await this.prisma.companyEngagementSnapshot.findUnique({
-        where: { companyId_snapshotDate: { companyId: company.id, snapshotDate } },
-      });
+      let keys: string[];
+      let owner: { email: string; companyName: string } | null;
+      try {
+        const snapshot = await this.prisma.companyEngagementSnapshot.findUnique({
+          where: { companyId_snapshotDate: { companyId: company.id, snapshotDate } },
+        });
 
-      const keys = this.engagement.eligibleCampaignKeys(
-        company,
-        today,
-        snapshot
-          ? {
-              lastLoginAt: snapshot.lastLoginAt,
-              featuresUsed: snapshot.featuresUsed as Record<string, boolean>,
-            }
-          : undefined,
-      );
-
-      if (keys.length === 0) continue;
-
-      const owner = await this.orchestrator.resolveOwnerEmail(company.id);
+        keys = this.engagement.eligibleCampaignKeys(
+          company,
+          today,
+          snapshot
+            ? {
+                lastLoginAt: snapshot.lastLoginAt,
+                featuresUsed: snapshot.featuresUsed as Record<string, boolean>,
+              }
+            : undefined,
+        );
+        if (keys.length === 0) continue;
+        owner = await this.orchestrator.resolveOwnerEmail(company.id);
+      } catch (err) {
+        failed += 1;
+        this.logger.error(`Lifecycle check for company ${company.id} failed: ${(err as Error).message}`);
+        continue;
+      }
       if (!owner) continue;
 
+      const endsOn = company.subscriptionEndsAt
+        ? company.subscriptionEndsAt.toLocaleDateString('en-IN', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            timeZone: 'Asia/Kolkata',
+          })
+        : undefined;
+
       for (const campaignKey of keys) {
-        const result = await this.lifecycleMail.sendCampaignEmail({
-          companyId: company.id,
-          companyName: company.companyName,
-          recipient: owner.email,
-          campaignKey,
-          marketingOptOut: company.platformMarketingOptOut,
-        });
-        if (result.sent) sent += 1;
+        try {
+          const result = await this.lifecycleMail.sendCampaignEmail({
+            companyId: company.id,
+            companyName: company.companyName,
+            recipient: owner.email,
+            campaignKey,
+            marketingOptOut: company.platformMarketingOptOut,
+            context: { endsOn },
+          });
+          if (result.sent) sent += 1;
+        } catch (err) {
+          failed += 1;
+          this.logger.error(`Lifecycle email ${campaignKey} for company ${company.id} failed: ${(err as Error).message}`);
+        }
       }
     }
 
-    this.logger.log(`Lifecycle daily job complete: ${sent} emails sent`);
-    return { sent, expiredTrials: expiredTrialIds.length };
+    this.logger.log(`Lifecycle daily job complete: ${sent} emails sent, ${failed} failed`);
+    return { sent, failed, expiredTrials: expiredTrialIds.length };
   }
 }

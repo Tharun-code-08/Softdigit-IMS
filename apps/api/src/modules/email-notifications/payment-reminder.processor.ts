@@ -53,6 +53,7 @@ export class PaymentReminderProcessor extends WorkerHost {
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
     let sent = 0;
+    let failed = 0;
 
     for (const daysUntilDue of daysBefore) {
       const targetDue = new Date(today);
@@ -72,110 +73,117 @@ export class PaymentReminderProcessor extends WorkerHost {
       });
 
       for (const invoice of invoices) {
-        const recipient = invoice.customer.email?.trim();
-        if (!recipient) continue;
-
-        let config = configByShop.get(invoice.shopId);
-        if (!config) {
-          config = await this.emailNotifications.resolveConfigForShop(invoice.shopId);
-          configByShop.set(invoice.shopId, config);
-        }
-        if (
-          !config.reminders.paymentReminderEnabled ||
-          !config.reminders.paymentReminderDaysBefore.includes(daysUntilDue)
-        ) {
-          continue;
-        }
-
-        const templateKey = `payment_reminder_${daysUntilDue}`;
-        const alreadySent = await this.emailNotifications.hasDeliveryLog({
-          templateId: templateKey,
-          entityType: 'invoice',
-          entityId: invoice.id,
-          recipient,
-        });
-        if (alreadySent) continue;
-
-        const balance = Number(invoiceOpenBalance(invoice));
-        if (balance <= 0) continue;
-
-        const formatMoney = (value: number) =>
-          new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 2,
-          }).format(value);
-
-        const content = {
-          customerName: invoice.customer.customerName,
-          invoiceNumber: invoice.invoiceNumber,
-          dueDate: invoice.dueDate
-            ? invoice.dueDate.toLocaleDateString('en-GB', {
-                day: '2-digit',
-                month: 'short',
-                year: 'numeric',
-              })
-            : '',
-          daysUntilDue: String(daysUntilDue),
-          balanceDue: formatMoney(balance),
-          companyName: invoice.shop?.company?.companyName ?? 'Softdigit Consulting',
-        };
-
-        const prepared = this.emailNotifications.prepareTemplate(
-          config,
-          'payment_reminder',
-          {
-            subject: paymentReminderSubject(content),
-            text: paymentReminderText(content),
-            html: paymentReminderHtml(content),
-          },
-          {
-            customer_name: content.customerName,
-            invoice_number: content.invoiceNumber,
-            due_date: content.dueDate,
-            days_until_due: content.daysUntilDue,
-            balance_due: content.balanceDue,
-            company_name: content.companyName,
-          },
-        );
-
-        if (!prepared.enabled) continue;
-
-        if (!invoice.shop?.companyId) continue;
-
-        let attachments: Array<{ filename: string; content: Buffer }> | undefined;
         try {
-          const pdf = await this.documentPdf.renderInvoicePdfById(invoice.id);
-          attachments = [{ filename: pdf.filename, content: pdf.buffer }];
-        } catch (err) {
-          this.logger.warn(
-            `Payment reminder skipped PDF for invoice ${invoice.invoiceNumber}: ${(err as Error).message}`,
+          const recipient = invoice.customer.email?.trim();
+          if (!recipient) continue;
+
+          let config = configByShop.get(invoice.shopId);
+          if (!config) {
+            config = await this.emailNotifications.resolveConfigForShop(invoice.shopId);
+            configByShop.set(invoice.shopId, config);
+          }
+          if (
+            !config.reminders.paymentReminderEnabled ||
+            !config.reminders.paymentReminderDaysBefore.includes(daysUntilDue)
+          ) {
+            continue;
+          }
+
+          const templateKey = `payment_reminder_${daysUntilDue}`;
+          const alreadySent = await this.emailNotifications.hasDeliveryLog({
+            templateId: templateKey,
+            entityType: 'invoice',
+            entityId: invoice.id,
+            recipient,
+          });
+          if (alreadySent) continue;
+
+          const balance = Number(invoiceOpenBalance(invoice));
+          if (balance <= 0) continue;
+
+          const formatMoney = (value: number) =>
+            new Intl.NumberFormat('en-IN', {
+              style: 'currency',
+              currency: 'INR',
+              maximumFractionDigits: 2,
+            }).format(value);
+
+          const content = {
+            customerName: invoice.customer.customerName,
+            invoiceNumber: invoice.invoiceNumber,
+            dueDate: invoice.dueDate
+              ? invoice.dueDate.toLocaleDateString('en-GB', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                })
+              : '',
+            daysUntilDue: String(daysUntilDue),
+            balanceDue: formatMoney(balance),
+            companyName: invoice.shop?.company?.companyName ?? 'Softdigit Consulting',
+          };
+
+          const prepared = this.emailNotifications.prepareTemplate(
+            config,
+            'payment_reminder',
+            {
+              subject: paymentReminderSubject(content),
+              text: paymentReminderText(content),
+              html: paymentReminderHtml(content),
+            },
+            {
+              customer_name: content.customerName,
+              invoice_number: content.invoiceNumber,
+              due_date: content.dueDate,
+              days_until_due: content.daysUntilDue,
+              balance_due: content.balanceDue,
+              company_name: content.companyName,
+            },
           );
-          continue;
+
+          if (!prepared.enabled) continue;
+
+          if (!invoice.shop?.companyId) continue;
+
+          let attachments: Array<{ filename: string; content: Buffer }> | undefined;
+          try {
+            const pdf = await this.documentPdf.renderInvoicePdfById(invoice.id);
+            attachments = [{ filename: pdf.filename, content: pdf.buffer }];
+          } catch (err) {
+            this.logger.warn(
+              `Payment reminder skipped PDF for invoice ${invoice.invoiceNumber}: ${(err as Error).message}`,
+            );
+            continue;
+          }
+
+          await this.mail.sendTenantMail(invoice.shop.companyId, {
+            to: recipient,
+            subject: prepared.subject,
+            text: prepared.text,
+            html: prepared.html,
+            cc: prepared.cc,
+            bcc: prepared.bcc,
+            fromName: content.companyName,
+            attachments,
+          });
+
+          await this.emailNotifications.logDelivery({
+            templateId: templateKey,
+            entityType: 'invoice',
+            entityId: invoice.id,
+            recipient,
+            companyId: invoice.shop.companyId,
+          });
+          sent += 1;
+        } catch (err) {
+          // One failing invoice must not stop the reminders for the rest.
+          failed += 1;
+          this.logger.error(`Payment reminder for invoice ${invoice.invoiceNumber} failed: ${(err as Error).message}`);
         }
-
-        await this.mail.sendTenantMail(invoice.shop.companyId, {
-          to: recipient,
-          subject: prepared.subject,
-          text: prepared.text,
-          html: prepared.html,
-          cc: prepared.cc,
-          bcc: prepared.bcc,
-          fromName: content.companyName,
-          attachments,
-        });
-
-        await this.emailNotifications.logDelivery({
-          templateId: templateKey,
-          entityType: 'invoice',
-          entityId: invoice.id,
-          recipient,
-          companyId: invoice.shop.companyId,
-        });
-        sent += 1;
       }
     }
 
-    return { sent };
+    if (failed > 0) this.logger.warn(`Payment reminders: ${sent} sent, ${failed} failed`);
+    return { sent, failed };
   }
 }

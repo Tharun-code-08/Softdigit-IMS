@@ -20,7 +20,7 @@ import {
   stepUpCodeText,
 } from '../phone-sign-in.template';
 import { lifecycleEmailHtml, lifecycleEmailSubject, lifecycleEmailText } from '../platform/lifecycle-email.template';
-import { subscriptionWelcomeHtml, subscriptionWelcomeSubject, subscriptionWelcomeText } from '../platform/subscription-welcome.template';
+import { renderPaymentReceipt } from '../platform/payment-receipt.template';
 import { trialWelcomeHtml, trialWelcomeSubject, trialWelcomeText } from '../platform/trial-welcome.template';
 import { senderVerificationOtpHtml, senderVerificationOtpSubject, senderVerificationOtpText } from '../sender-verification-otp.template';
 import { supplierDeletionHtml, supplierDeletionSubject, supplierDeletionText } from '../supplier-deletion.template';
@@ -199,13 +199,46 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
       return { subject: supplierDeletionSubject(c.supplierName), text: supplierDeletionText(c), html: supplierDeletionHtml(c) };
     },
   },
+  ...(
+    [
+      ['first', 'Payment receipt: first paid plan (with invoice)'],
+      ['plan_changed', 'Payment receipt: plan changed (with invoice)'],
+      ['renewed', 'Payment receipt: renewal (with invoice)'],
+    ] as const
+  ).map(([variant, label]) => ({
+    id: `billing-receipt-${variant.replace('_', '-')}`,
+    label,
+    kind: 'billing' as const,
+    render: () =>
+      renderPaymentReceipt({
+        variant,
+        companyName: company,
+        planName: variant === 'plan_changed' ? 'Plus' : 'Pro',
+        billingCycle: variant === 'renewed' ? 'Yearly' : 'Monthly',
+        amountDisplay: variant === 'renewed' ? '₹14,990.00' : '₹1,499.00',
+        paidUntil: variant === 'renewed' ? '4 Dec 2027' : '4 Jan 2027',
+        invoiceNumber: 'SDC-2026-0412',
+        previousPlan: 'Pro (Monthly)',
+        paymentRef: 'pay_Q8x2LmN4rT7vBc',
+        billingUrl: `${app}/upgrade`,
+      }),
+  })),
   {
-    id: 'billing-subscription-welcome',
-    label: 'Subscription started (with invoice)',
+    id: 'billing-plan-ended',
+    label: 'Plan ended (lifecycle, always sent)',
     kind: 'billing',
     render: () => {
-      const c = { companyName: company, planName: 'Pro', billingCycle: 'Monthly', amountDisplay: '₹1,499.00', loginUrl: app, invoiceNumber: 'SDC-2026-0412' };
-      return { subject: subscriptionWelcomeSubject(c), text: subscriptionWelcomeText(c), html: subscriptionWelcomeHtml(c) };
+      const c = {
+        title: 'Your plan has ended',
+        greeting: `Hi ${company},`,
+        paragraphs: [
+          'Your SoftdigitIMS plan ended on 3 Dec 2026. Your team can keep working for a few more days; after that the workspace becomes read-only: everyone can still sign in and see everything, but nothing new can be added until you renew.',
+          'Your data is kept. Renew any time to carry on where you left off.',
+        ],
+        cta: { label: 'Renew plan', url: `${app}/upgrade?renew=1` },
+        transactional: true,
+      };
+      return { subject: lifecycleEmailSubject(c.title, company), text: lifecycleEmailText(c), html: lifecycleEmailHtml(c) };
     },
   },
   {

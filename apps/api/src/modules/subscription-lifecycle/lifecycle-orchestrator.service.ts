@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { BillingCycle, RoleName, SubscriptionPlan } from '@prisma/client';
+import type { PaymentReceiptContext, PaymentReceiptVariant } from '../../common/mail/platform/payment-receipt.template';
 import { buildSubscriptionInvoicePdfHtml } from '../../common/pdf/builders/subscription-invoice.builder';
 import { renderHtmlToPdfBuffer } from '../../common/pdf/html-to-pdf.service';
 import { getTrialDays } from '../../common/plans/plan-config';
@@ -20,6 +21,10 @@ function cycleLabel(cycle: BillingCycle): string {
 
 function formatInr(paise: number): string {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
+}
+
+function formatDate(date: Date): string {
+  return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 }
 
 @Injectable()
@@ -80,10 +85,13 @@ export class LifecycleOrchestratorService {
 
     const isFirstPaid = !company.paidActivatedAt;
 
-    await this.prisma.company.update({
-      where: { id: args.companyId },
-      data: { paidActivatedAt: new Date() },
-    });
+    // Paid-plan tips count days from the first activation, so a renewal must not restart them.
+    if (isFirstPaid) {
+      await this.prisma.company.update({
+        where: { id: args.companyId },
+        data: { paidActivatedAt: new Date() },
+      });
+    }
 
     const invoice = await this.invoices.createInvoice({
       companyId: args.companyId,
@@ -97,20 +105,34 @@ export class LifecycleOrchestratorService {
       },
     });
 
-    const fullInvoice = await this.invoices.getForCompany(args.companyId, invoice.id);
-    const html = buildSubscriptionInvoicePdfHtml(fullInvoice);
-    const pdfBuffer = await renderHtmlToPdfBuffer(html);
+    // The receipt still goes out when the PDF cannot be made; the invoice stays downloadable in the app.
+    let pdfBuffer: Buffer | undefined;
+    try {
+      const fullInvoice = await this.invoices.getForCompany(args.companyId, invoice.id);
+      pdfBuffer = await renderHtmlToPdfBuffer(buildSubscriptionInvoicePdfHtml(fullInvoice));
+    } catch (err) {
+      this.logger.warn(`Invoice PDF for ${invoice.invoiceNumber} could not be made: ${(err as Error).message}`);
+    }
 
-    await this.mail.sendSubscriptionWelcome({
-      companyId: args.companyId,
-      companyName: args.companyName,
-      recipient: args.ownerEmail,
-      planName: planLabel(args.plan),
-      billingCycle: cycleLabel(args.billingCycle),
-      amountDisplay: formatInr(args.amountPaise),
-      invoiceNumber: invoice.invoiceNumber,
-      invoicePdf: pdfBuffer,
-    });
+    try {
+      const receipt = await this.receiptDetails(args, isFirstPaid);
+      await this.mail.sendPaymentReceipt({
+        companyId: args.companyId,
+        recipient: args.ownerEmail,
+        paymentId: args.paymentId,
+        receipt: {
+          ...receipt,
+          companyName: args.companyName,
+          planName: planLabel(args.plan),
+          billingCycle: cycleLabel(args.billingCycle),
+          amountDisplay: formatInr(args.amountPaise),
+          invoiceNumber: invoice.invoiceNumber,
+        },
+        invoicePdf: pdfBuffer,
+      });
+    } catch (err) {
+      this.logger.error(`Payment receipt for company ${args.companyId} was not sent: ${(err as Error).message}`);
+    }
 
     if (isFirstPaid || company.subscriptionPlan === SubscriptionPlan.TRIAL) {
       await this.platformRevenue
@@ -134,6 +156,56 @@ export class LifecycleOrchestratorService {
     }
 
     this.logger.log(`Subscription activated lifecycle for company ${args.companyId}`);
+  }
+
+  /**
+   * Which receipt this payment gets, from the payment before it: none is the first paid plan, a
+   * different plan or cycle is a plan change, the same plan again is a renewal.
+   */
+  private async receiptDetails(
+    args: { companyId: string; plan: SubscriptionPlan; billingCycle: BillingCycle; paymentId?: string },
+    isFirstPaid: boolean,
+  ): Promise<Pick<PaymentReceiptContext, 'variant' | 'previousPlan' | 'paidUntil' | 'paymentRef'>> {
+    const [company, payment] = await Promise.all([
+      this.prisma.company.findUnique({ where: { id: args.companyId }, select: { subscriptionEndsAt: true } }),
+      args.paymentId
+        ? this.prisma.subscriptionPayment.findUnique({
+            where: { id: args.paymentId },
+            select: { createdAt: true, razorpayPaymentId: true },
+          })
+        : null,
+    ]);
+    const previous = payment
+      ? await this.prisma.subscriptionPayment.findFirst({
+          where: {
+            companyId: args.companyId,
+            status: 'paid',
+            id: { not: args.paymentId },
+            createdAt: { lt: payment.createdAt },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { plan: true, billingCycle: true },
+        })
+      : null;
+
+    let variant: PaymentReceiptVariant;
+    if (payment) {
+      if (!previous) variant = 'first';
+      else if (previous.plan !== args.plan || previous.billingCycle !== args.billingCycle) variant = 'plan_changed';
+      else variant = 'renewed';
+    } else {
+      variant = isFirstPaid ? 'first' : 'renewed';
+    }
+
+    return {
+      variant,
+      previousPlan:
+        variant === 'plan_changed' && previous
+          ? `${planLabel(previous.plan)} (${cycleLabel(previous.billingCycle)})`
+          : undefined,
+      paidUntil: company?.subscriptionEndsAt ? formatDate(company.subscriptionEndsAt) : undefined,
+      paymentRef: payment?.razorpayPaymentId ?? undefined,
+    };
   }
 
   async onPaymentFailed(args: {

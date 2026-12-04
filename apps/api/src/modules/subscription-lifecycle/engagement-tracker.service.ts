@@ -260,6 +260,10 @@ export class EngagementTrackerService {
         }
       }
 
+      if (campaign.kind === 'paid_ended' && campaign.daysAfterExpiry != null && company.subscriptionEndsAt) {
+        if (this.daysBetween(company.subscriptionEndsAt, dayStart) === campaign.daysAfterExpiry) keys.push(campaign.key);
+      }
+
       if (campaign.kind === 'trial_expiry' && campaign.daysBeforeExpiry != null && company.trialEndsAt) {
         const daysUntil = this.daysBetween(dayStart, company.trialEndsAt);
         if (daysUntil === campaign.daysBeforeExpiry) keys.push(campaign.key);
