@@ -59,6 +59,7 @@ import {
   supplierPaymentRecordedSubject,
   supplierPaymentRecordedText,
 } from '../transactional-email.templates';
+import { describeSecurityAlert, type SecurityAlertExtra, type SecurityAlertKind } from '../security-alert.template';
 import { renderNoticeEmail } from './notice';
 import type { EmailKind } from './layout';
 
@@ -76,6 +77,16 @@ export type EmailPreview = {
 const user = 'Priya Sharma';
 const company = 'Ramraj Traders';
 const app = 'https://app.softdigitconsulting.com';
+
+/** A security alert as SecurityAlertsService sends it, on a fixed date so snapshots stay stable. */
+function securityAlert(id: string, label: string, kind: SecurityAlertKind, extra: SecurityAlertExtra = {}): EmailPreview {
+  const ctx = {
+    ip: '49.37.12.84',
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+  };
+  const at = new Date('2026-12-04T06:00:00Z');
+  return { id, label, kind: 'security', render: () => renderNoticeEmail(describeSecurityAlert(kind, user, ctx, extra, app, at)) };
+}
 
 /** A workspace template as it goes out when the business never edited it. */
 function workspace(templateId: string, defaults: { subject: string; text: string; html: string; context: Record<string, string | number | null | undefined> }) {
@@ -480,6 +491,28 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
         callout: { text: "If this wasn't you, remove the number straight away in Settings › WhatsApp AI and change your password.", tone: 'warning' },
       }),
   },
+  securityAlert('security-alert-password-changed', 'Alert: password changed', 'password_changed'),
+  securityAlert('security-alert-password-reset', 'Alert: password reset', 'password_reset'),
+  securityAlert('security-alert-new-sign-in', 'Alert: new sign-in', 'new_sign_in', { method: 'password' }),
+  securityAlert('security-alert-account-locked', 'Alert: sign-in locked', 'account_locked', { lockedUntil: new Date('2026-12-04T06:15:00Z') }),
+  securityAlert('security-alert-sessions-revoked', 'Alert: signed out on other devices', 'sessions_revoked'),
+  securityAlert('security-alert-token-reuse', 'Alert: signed out everywhere (old sign-in reused)', 'token_reuse'),
+  securityAlert('security-alert-mfa-enabled', 'Alert: two-step sign-in on', 'mfa_enabled'),
+  securityAlert('security-alert-mfa-disabled', 'Alert: two-step sign-in off', 'mfa_disabled'),
+  securityAlert('security-alert-backup-codes', 'Alert: new backup codes', 'backup_codes_regenerated'),
+  securityAlert('security-alert-backup-code-used', 'Alert: backup code used', 'backup_code_used', { backupCodesLeft: 7 }),
+  securityAlert('security-alert-google-linked', 'Alert: Google sign-in added', 'google_linked'),
+  securityAlert('security-alert-api-key', 'Alert: new API key', 'api_key_created', { apiKeyName: 'Tally sync' }),
+  securityAlert('security-alert-email-changed-old', 'Alert: sign-in email changed (to the old address)', 'email_changed', {
+    oldEmail: 'priya@example.com',
+    newEmail: 'priya.sharma@ramrajtraders.in',
+    to: 'priya@example.com',
+  }),
+  securityAlert('security-alert-email-changed-new', 'Alert: sign-in email changed (to the new address)', 'email_changed', {
+    oldEmail: 'priya@example.com',
+    newEmail: 'priya.sharma@ramrajtraders.in',
+    to: 'priya.sharma@ramrajtraders.in',
+  }),
   {
     id: 'internal-platform-alert',
     label: 'Platform alert to the SoftdigitIMS team',

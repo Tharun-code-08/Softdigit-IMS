@@ -336,6 +336,32 @@ describe('MfaService', () => {
     );
   });
 
+  it('sends the two-step-off security alert with the request device', async () => {
+    const prisma = makePrisma();
+    const notify = jest.fn().mockResolvedValue(undefined);
+    const svc = new MfaService(prisma as never, makeConfig(), makeAuth() as never, { notify } as never);
+    const encrypted = (svc as unknown as { encryptSecret: (value: string) => string }).encryptSecret('JBSWY3DPEHPK3PXP');
+    prisma.user.findUnique.mockResolvedValue({ id: 'user-1', email: 'owner@example.com', isActive: true, mfaEnabled: true, mfaSecretEncrypted: encrypted });
+
+    await svc.disableAccountMfa('user-1', { code: '123456' }, { ip: '1.2.3.4', userAgent: 'UA' });
+
+    expect(notify).toHaveBeenCalledWith('user-1', 'mfa_disabled', { ip: '1.2.3.4', userAgent: 'UA', deviceName: undefined, deviceKey: 'UA' }, {});
+  });
+
+  it('sends the backup-code-used alert with the codes left', async () => {
+    const prisma = makePrisma();
+    const notify = jest.fn().mockResolvedValue(undefined);
+    const svc = new MfaService(prisma as never, makeConfig(), makeAuth() as never, { notify } as never);
+    prisma.authChallenge.findFirst.mockResolvedValue({ id: 'challenge', userId: 'user-1', purpose: 'LOGIN_MFA_VERIFY', attemptCount: 0, expiresAt: new Date('2026-05-25T10:15:00.000Z'), consumedAt: null, user: { id: 'user-1', email: 'owner@example.com', isActive: true, mfaEnabled: true } });
+    prisma.userBackupCode.findMany.mockResolvedValue([{ id: 'backup', codeHash: 'hash:ABCDEFGH' }]);
+    (prisma.userBackupCode as Record<string, unknown>).count = jest.fn().mockResolvedValue(7);
+
+    await svc.verifyLogin({ challengeToken: 'token', backupCode: 'ABCD-EFGH' }, { ip: '1.2.3.4' });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(notify).toHaveBeenCalledWith('user-1', 'backup_code_used', expect.objectContaining({ ip: '1.2.3.4' }), { backupCodesLeft: 7 });
+  });
+
   it.each(['OWNER', 'ADMIN'])('refuses to turn MFA off for an %s', async (role) => {
     const prisma = makePrisma();
     const svc = new MfaService(prisma as never, makeConfig(), makeAuth() as never);

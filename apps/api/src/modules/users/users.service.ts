@@ -6,6 +6,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import Redis from 'ioredis';
@@ -36,6 +37,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { userInviteDefaults } from '../email-notifications/email-notifications.outbound';
 import { lastUsedCompanyId, memberOf } from '../../common/auth/company-members';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import { SecurityAlertsService } from '../auth/security-alerts.service';
 
 const NO_COMPANY = '00000000-0000-0000-0000-000000000000';
 
@@ -56,6 +58,7 @@ export class UsersService {
     private readonly subscriptions: SubscriptionService,
     private readonly emailNotifications: EmailNotificationsService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    @Optional() private readonly securityAlerts?: SecurityAlertsService,
   ) {}
 
   /**
@@ -651,6 +654,15 @@ export class UsersService {
 
     if (updated.roleId !== existing.roleId || updated.isActive !== existing.isActive) {
       await this.invalidateWhatsAppAuthCache(id);
+    }
+
+    // Security emails once the change has committed (a failed send never fails the update).
+    if (dto.password) void this.securityAlerts?.notify(id, 'password_changed');
+    if (updated.email.toLowerCase() !== existing.email.toLowerCase()) {
+      const extra = { oldEmail: existing.email, newEmail: updated.email };
+      // The old address hears about it too, so a hijacked account cannot move away silently.
+      void this.securityAlerts?.notify(id, 'email_changed', {}, { ...extra, to: existing.email });
+      void this.securityAlerts?.notify(id, 'email_changed', {}, { ...extra, to: updated.email });
     }
 
     await this.audit.log({

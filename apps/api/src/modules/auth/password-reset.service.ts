@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -14,6 +15,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { AuthService, type LoginContext } from './auth.service';
 import { MfaService } from './mfa.service';
+import { SecurityAlertsService } from './security-alerts.service';
 import { CompletePasswordResetLinkDto } from './dto/complete-password-reset-link.dto';
 import { CompletePasswordResetOtpDto } from './dto/complete-password-reset-otp.dto';
 import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
@@ -33,6 +35,7 @@ export class PasswordResetService {
     private readonly mail: MailService,
     private readonly auth: AuthService,
     private readonly mfa: MfaService,
+    @Optional() private readonly securityAlerts?: SecurityAlertsService,
   ) {}
 
   private normalizeEmail(email: string) {
@@ -117,7 +120,7 @@ export class PasswordResetService {
     }
   }
 
-  private async applyPasswordReset(userId: string, email: string, requestId: string, newPassword: string) {
+  private async applyPasswordReset(userId: string, email: string, requestId: string, newPassword: string, ctx: LoginContext = {}) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || !user.isActive) {
       throw new BadRequestException('Reset request is invalid or expired.');
@@ -176,6 +179,13 @@ export class PasswordResetService {
     );
     // Their step-up keys too (mobile A11): after a reset, each phone confirms with a code first.
     await TenantContext.runWithSystemAccess(() => this.prisma.stepUpDevice.deleteMany({ where: { userId } }));
+    // Tell the owner once the change has committed; a failed send never blocks the reset.
+    void this.securityAlerts?.notify(userId, 'password_reset', {
+      ip: ctx.ip,
+      userAgent: ctx.userAgent,
+      deviceName: ctx.deviceName,
+      deviceKey: ctx.deviceId ?? ctx.userAgent,
+    });
   }
 
   async requestReset(dto: RequestPasswordResetDto, ctx: LoginContext = {}) {
@@ -301,7 +311,7 @@ export class PasswordResetService {
       throw new BadRequestException('Reset link is invalid or expired.');
     }
 
-    await this.applyPasswordReset(reset.userId, reset.email, reset.id, dto.newPassword);
+    await this.applyPasswordReset(reset.userId, reset.email, reset.id, dto.newPassword, ctx);
     return this.signInAfterReset(reset.user, ctx);
   }
 
@@ -363,7 +373,7 @@ export class PasswordResetService {
       throw new BadRequestException('Invalid or expired reset code.');
     }
 
-    await this.applyPasswordReset(reset.userId, reset.email, reset.id, dto.newPassword);
+    await this.applyPasswordReset(reset.userId, reset.email, reset.id, dto.newPassword, ctx);
     return this.signInAfterReset(reset.user, ctx);
   }
 }

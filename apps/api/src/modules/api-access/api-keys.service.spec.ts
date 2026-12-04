@@ -61,6 +61,14 @@ describe('ApiKeysService.create', () => {
     expect(JSON.stringify(audit.logRequired.mock.calls)).not.toContain(created.key);
   });
 
+  it('emails the creator a security alert naming the key', async () => {
+    const base = setup();
+    const notify = jest.fn().mockResolvedValue(undefined);
+    const service = new ApiKeysService(base.prisma as never, base.audit as never, base.modules as never, { notify } as never);
+    await service.create(owner, { name: 'Tally sync', permissions: ['product:read'] });
+    expect(notify).toHaveBeenCalledWith('u1', 'api_key_created', {}, { apiKeyName: 'Tally sync' });
+  });
+
   it('refuses unknown, privileged and unheld permissions, bad expiries, keys making keys, and the limit', async () => {
     const { service } = setup();
     await expect(service.create(owner, { name: 'x', permissions: [] })).rejects.toBeInstanceOf(BadRequestException);

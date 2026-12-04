@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, Optional, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OnboardingStage, Prisma, RoleName, SignupIntentStatus, SignupPurpose, type SignupIntent } from '@prisma/client';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
@@ -8,6 +8,7 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import { toBillingCycle, toSubscriptionPlan } from '../../common/plans/plan-config';
 import { AuthService, type LoginContext } from './auth.service';
 import { MfaService } from './mfa.service';
+import { SecurityAlertsService } from './security-alerts.service';
 import { InviteService } from './invite.service';
 import { GoogleIdentityService, hashOAuthValue, matchesOAuthHash, type VerifiedGoogleIdentity } from './google-identity.service';
 import { tagFlowError } from './google-flow-errors';
@@ -60,7 +61,7 @@ export class GoogleOnboardingService {
   private readonly logger = new Logger(GoogleOnboardingService.name);
   constructor(private readonly prisma: PrismaService, private readonly config: ConfigService,
     private readonly google: GoogleIdentityService, private readonly auth: AuthService, private readonly mfa: MfaService,
-    private readonly invites: InviteService) {}
+    private readonly invites: InviteService, @Optional() private readonly securityAlerts?: SecurityAlertsService) {}
 
   private signupsEnabled() {
     return !['false', '0'].includes(this.config.get<string>('SIGNUP_ENABLED') ?? '');
@@ -223,7 +224,10 @@ export class GoogleOnboardingService {
     if (intent.purpose === SignupPurpose.LINK) {
       if (!intent.userId) throw new BadRequestException('Sign in again to connect Google.');
       if (account && account.userId !== intent.userId) throw tagFlowError(new ConflictException('This Google account is already connected to another user.'), 'subject-taken');
-      if (!account) await this.prisma.oAuthAccount.create({ data: { provider: 'google', providerSubject: identity.subject, verifiedEmail: identity.email, userId: intent.userId } });
+      if (!account) {
+        await this.prisma.oAuthAccount.create({ data: { provider: 'google', providerSubject: identity.subject, verifiedEmail: identity.email, userId: intent.userId } });
+        void this.securityAlerts?.notify(intent.userId, 'google_linked', {}, { newEmail: identity.email });
+      }
       await this.prisma.signupIntent.update({ where: { id: intent.id }, data: { status: 'ACCOUNT_CREATED' } });
       return 'linked';
     }
@@ -437,6 +441,7 @@ export class GoogleOnboardingService {
       if (!claimed.count) throw new ConflictException('Account linking already processed.');
       await tx.oAuthAccount.create({ data: { provider: 'google', providerSubject: intent.googleSubject!, verifiedEmail: intent.verifiedEmail!, userId: user.id } });
     });
+    void this.securityAlerts?.notify(user.id, 'google_linked', { ip: ctx.ip, userAgent: ctx.userAgent, deviceName: ctx.deviceName, deviceKey: ctx.deviceId ?? ctx.userAgent }, { newEmail: intent.verifiedEmail ?? undefined });
     if (intent.purpose === SignupPurpose.INVITE) {
       await this.invites.acceptWithGoogle(intent.inviteId!, { subject: intent.googleSubject, email: intent.verifiedEmail, name: intent.profileName ?? user.email, picture: intent.profilePicture }, user.id);
     }

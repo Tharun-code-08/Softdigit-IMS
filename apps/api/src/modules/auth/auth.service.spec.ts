@@ -248,3 +248,38 @@ describe('AuthService.login lockout flow', () => {
     await expect(svc.getSessionIdFromRefreshToken('bad')).resolves.toBeNull();
   });
 });
+
+describe('AuthService security alerts', () => {
+  beforeEach(() => {
+    (bcrypt.compare as Mock).mockReset();
+    (bcrypt.compare as Mock).mockResolvedValue(true);
+  });
+
+  function signIn(sessions: { any: unknown; sameDevice: unknown }) {
+    const prisma = makePrisma() as any;
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'u1', email: 'a@b.com', passwordHash: 'h', isActive: true, failedLoginCount: 0, lockedUntil: null,
+      role: { name: 'ADMIN', permissions: [] }, shop: { id: 'shop1', companyId: 'company1' }, shopId: 'shop1',
+    });
+    prisma.session.create.mockResolvedValue({ id: 'sess-1' });
+    prisma.session.findFirst = jest.fn().mockResolvedValueOnce(sessions.any).mockResolvedValueOnce(sessions.sameDevice);
+    const notify = jest.fn().mockResolvedValue(undefined);
+    const svc = new AuthService(prisma, makeJwt(), makeConfig(), avatarStub, { log: jest.fn().mockResolvedValue(undefined) } as never, { notify } as never);
+    return { svc, notify };
+  }
+
+  it('emails a new-sign-in alert for a browser not seen in the last 90 days', async () => {
+    const { svc, notify } = signIn({ any: { id: 'old' }, sameDevice: null });
+    await svc.login({ email: 'a@b.com', password: 'p' } as never, { ip: '1.2.3.4', userAgent: 'Firefox' });
+    expect(notify).toHaveBeenCalledWith('u1', 'new_sign_in', expect.objectContaining({ ip: '1.2.3.4', deviceKey: 'Firefox' }), { method: 'password' });
+  });
+
+  it('stays quiet for a known browser and for the very first sign-in', async () => {
+    const known = signIn({ any: { id: 'old' }, sameDevice: { id: 'old' } });
+    await known.svc.login({ email: 'a@b.com', password: 'p' } as never, { userAgent: 'Firefox' });
+    expect(known.notify).not.toHaveBeenCalledWith('u1', 'new_sign_in', expect.anything(), expect.anything());
+    const first = signIn({ any: null, sameDevice: null });
+    await first.svc.login({ email: 'a@b.com', password: 'p' } as never, { userAgent: 'Firefox' });
+    expect(first.notify).not.toHaveBeenCalledWith('u1', 'new_sign_in', expect.anything(), expect.anything());
+  });
+});

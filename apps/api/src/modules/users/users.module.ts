@@ -4,11 +4,12 @@ import { BillingModule } from '../billing/billing.module';
 import { EmailNotificationsModule } from '../email-notifications/email-notifications.module';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
+import { SecurityAlertsService } from '../auth/security-alerts.service';
 import { UserShopAccessService } from './user-shop-access.service';
 
 @Module({
   imports: [BillingModule, EmailNotificationsModule, CacheModule],
   controllers: [UsersController],
-  providers: [UsersService, UserShopAccessService],
+  providers: [UsersService, UserShopAccessService, SecurityAlertsService],
 })
 export class UsersModule {}

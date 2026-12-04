@@ -1,4 +1,4 @@
-﻿import { BadRequestException, ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+﻿import { BadRequestException, ForbiddenException, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthChallengePurpose, MfaMethod } from '@prisma/client';
 import { mfaRequiredFor, stageAfterSecurity } from '../../common/auth/onboarding-stage';
@@ -16,6 +16,7 @@ import { AuthService, type LoginContext } from './auth.service';
 import { MfaEnrollVerifyDto } from './dto/mfa-enroll-verify.dto';
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
+import { SecurityAlertsService, type SecurityAlertExtra, type SecurityAlertKind } from './security-alerts.service';
 
 type ChallengeRecord = Awaited<ReturnType<MfaService['findValidChallenge']>>;
 
@@ -34,7 +35,18 @@ export class MfaService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly auth: AuthService,
+    @Optional() private readonly securityAlerts?: SecurityAlertsService,
   ) {}
+
+  /** Security email after a committed change; never blocks or fails the request. */
+  private alert(userId: string, kind: SecurityAlertKind, ctx: LoginContext = {}, extra: SecurityAlertExtra = {}) {
+    void this.securityAlerts?.notify(
+      userId,
+      kind,
+      { ip: ctx.ip, userAgent: ctx.userAgent, deviceName: ctx.deviceName, deviceKey: ctx.deviceId ?? ctx.userAgent },
+      extra,
+    );
+  }
 
   private bcryptRounds() {
     const value = Number(this.config.get('BCRYPT_ROUNDS') ?? 12);
@@ -386,7 +398,6 @@ export class MfaService {
   }
 
   async verifyAccountEnrollment(userId: string, dto: MfaEnrollVerifyDto, ctx: LoginContext = {}) {
-    void ctx;
     const challenge = await this.findValidChallenge(dto.token, AuthChallengePurpose.SIGNUP_MFA_ENROLL);
     if (challenge.userId !== userId) {
       throw new UnauthorizedException('MFA setup does not belong to this account.');
@@ -455,6 +466,7 @@ export class MfaService {
         })),
       });
     });
+    this.alert(userId, 'mfa_enabled', ctx);
 
     return {
       backupCodes,
@@ -471,7 +483,7 @@ export class MfaService {
     return this.isValidTotp(this.decryptSecret(user.mfaSecretEncrypted), code);
   }
 
-  async regenerateBackupCodes(userId: string, dto: MfaSettingsVerifyDto) {
+  async regenerateBackupCodes(userId: string, dto: MfaSettingsVerifyDto, ctx: LoginContext = {}) {
     const user = await this.findActiveUser(userId);
     const secretEncrypted = user.mfaSecretEncrypted;
     if (!user.mfaEnabled || !secretEncrypted) {
@@ -493,6 +505,7 @@ export class MfaService {
         })),
       });
     });
+    this.alert(userId, 'backup_codes_regenerated', ctx);
 
     return {
       backupCodes,
@@ -500,7 +513,7 @@ export class MfaService {
     };
   }
 
-  async disableAccountMfa(userId: string, dto: MfaSettingsVerifyDto) {
+  async disableAccountMfa(userId: string, dto: MfaSettingsVerifyDto, ctx: LoginContext = {}) {
     const user = await this.findActiveUser(userId);
     const secretEncrypted = user.mfaSecretEncrypted;
     if (!user.mfaEnabled || !secretEncrypted) {
@@ -536,6 +549,7 @@ export class MfaService {
         data: { revokedAt: disabledAt },
       });
     });
+    this.alert(userId, 'mfa_disabled', ctx);
 
     return {
       enabled: false as const,
@@ -544,7 +558,7 @@ export class MfaService {
     };
   }
 
-  private async verifyLoginFactor(dto: MfaLoginVerifyDto) {
+  private async verifyLoginFactor(dto: MfaLoginVerifyDto, ctx: LoginContext = {}) {
     const challenge = await this.findValidChallenge(
       dto.challengeToken,
       AuthChallengePurpose.LOGIN_MFA_VERIFY,
@@ -626,6 +640,15 @@ export class MfaService {
         if (backup.count !== 1) throw new BadRequestException('Backup code was already used.');
       }
     });
+    if (matchedBackupCodeId && this.securityAlerts) {
+      const userId = challenge.userId;
+      void (async () => {
+        const backupCodesLeft = await Promise.resolve()
+          .then(() => this.prisma.userBackupCode.count({ where: { userId, consumedAt: null } }))
+          .catch(() => undefined);
+        this.alert(userId, 'backup_code_used', ctx, { backupCodesLeft });
+      })();
+    }
 
     return { userId: challenge.userId, usingBackupCode };
   }
@@ -637,7 +660,7 @@ export class MfaService {
   }
 
   async verifyLogin(dto: MfaLoginVerifyDto, ctx: LoginContext = {}) {
-    const { userId, usingBackupCode } = await this.verifyLoginFactor(dto);
+    const { userId, usingBackupCode } = await this.verifyLoginFactor(dto, ctx);
     const authResult = await this.auth.issueSessionForUser(userId, ctx);
     if (dto.rememberDevice && !usingBackupCode) {
       const rawToken = randomBytes(32).toString('base64url');
