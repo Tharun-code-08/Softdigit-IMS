@@ -62,6 +62,7 @@ import {
 import { describeAccountEmail, type AccountEmail } from '../account-email.template';
 import { emailChangeCodeEmail, emailChangeLinkEmail } from '../email-change.template';
 import { describeSecurityAlert, type SecurityAlertExtra, type SecurityAlertKind } from '../security-alert.template';
+import { describeWorkspaceNotice, type WorkspaceNotice } from '../workspace-notice.template';
 import { renderNoticeEmail } from './notice';
 import type { EmailKind } from './layout';
 
@@ -93,6 +94,11 @@ function securityAlert(id: string, label: string, kind: SecurityAlertKind, extra
 /** An account email as AccountEmailsService sends it. */
 function accountEmail(id: string, label: string, email: AccountEmail): EmailPreview {
   return { id, label, kind: 'account', render: () => renderNoticeEmail(describeAccountEmail(email, app)) };
+}
+
+/** A workspace notice as WorkspaceNoticesService sends it. */
+function workspaceNotice(id: string, label: string, notice: WorkspaceNotice): EmailPreview {
+  return { id, label, kind: 'account', render: () => renderNoticeEmail(describeWorkspaceNotice(notice, app)) };
 }
 
 /** A workspace template as it goes out when the business never edited it. */
@@ -603,6 +609,49 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
   accountEmail('account-access-paused', 'Access to a workspace paused', { type: 'access_paused', name: 'Arun Kumar', companyName: company, changedBy: user }),
   accountEmail('account-access-restored', 'Access to a workspace restored', { type: 'access_restored', name: 'Arun Kumar', companyName: company, changedBy: user }),
   accountEmail('account-removed', 'Removed from a workspace', { type: 'removed_from_workspace', name: 'Arun Kumar', companyName: company, changedBy: user }),
+  workspaceNotice('workspace-mail-paused', 'Workspace address paused (to owners and admins)', {
+    type: 'mail_paused',
+    companyName: company,
+    address: 'ramraj@mail.softdigitconsulting.com',
+    reason: 'too many emails went to addresses that do not exist (9 of 40 in the last 7 days)',
+  }),
+  workspaceNotice('workspace-mail-resumed', 'Workspace address resumed (to owners and admins)', {
+    type: 'mail_resumed',
+    companyName: company,
+    address: 'ramraj@mail.softdigitconsulting.com',
+  }),
+  workspaceNotice('workspace-support-requested', 'Support access requested (to owners and admins)', {
+    type: 'support_requested',
+    companyName: company,
+    operatorName: 'Karthik (Softdigit support)',
+    purpose: 'Check stock figures',
+    justification: 'The customer reported that the stock report shows a negative balance for two products.',
+    startsAt: '4 Dec 2026, 3:00 pm IST',
+    expiresAt: '4 Dec 2026, 5:00 pm IST',
+  }),
+  workspaceNotice('workspace-support-approved', 'Support access approved (to owners and admins)', {
+    type: 'support_approved',
+    companyName: company,
+    operatorName: 'Karthik (Softdigit support)',
+    approvedBy: user,
+    startsAt: '4 Dec 2026, 3:00 pm IST',
+    expiresAt: '4 Dec 2026, 5:00 pm IST',
+  }),
+  workspaceNotice('workspace-support-ended', 'Support access ended (to owners and admins)', {
+    type: 'support_ended',
+    companyName: company,
+    operatorName: 'Karthik (Softdigit support)',
+    endedBy: user,
+    byWorkspace: true,
+  }),
+  workspaceNotice('workspace-smtp-changed', 'Sender mail server changed (to owners and admins)', {
+    type: 'smtp_sender_changed',
+    companyName: company,
+    senderEmail: 'accounts@ramrajtraders.in',
+    host: 'smtp.zoho.in',
+    changedBy: `${user} (priya@example.com)`,
+    at: '4 Dec 2026, 3:30 pm IST',
+  }),
   {
     id: 'internal-platform-alert',
     label: 'Platform alert to the SoftdigitIMS team',

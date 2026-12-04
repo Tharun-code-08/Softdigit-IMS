@@ -50,4 +50,57 @@ describe('SupportSessionService', () => {
     expect(prisma.supportSession.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: SupportSessionStatus.EXPIRED } }));
     expect(audit.logRequired).toHaveBeenCalledWith(expect.objectContaining({ action: 'SUPPORT_SESSION_EXPIRED' }));
   });
+
+  describe('workspace notices (email plan slice 6)', () => {
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    const people = [
+      { id: operator.id, name: 'Karthik', email: 'support@example.com' },
+      { id: 'admin-1', name: 'Priya Sharma', email: 'priya@example.com' },
+    ];
+
+    it('tells owners and admins when support asks for access', async () => {
+      const prisma = {
+        company: { findUnique: jest.fn().mockResolvedValue({ id: 'company' }) },
+        supportSession: { create: jest.fn().mockResolvedValue({ id: 's1' }) },
+        user: { findMany: jest.fn().mockResolvedValue(people) },
+      } as any;
+      const notices = { notify: jest.fn().mockResolvedValue(undefined) };
+      const service = new SupportSessionService(prisma, audit, config, notices as any);
+      await service.request(operator, {
+        companyId: 'company', purpose: 'Check stock figures', justification: 'Stock report looks wrong',
+        requestedPermissions: ['product:read'], requestedResources: ['products'],
+        startsAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+      });
+      await flush();
+      expect(notices.notify).toHaveBeenCalledWith('company', expect.objectContaining({ type: 'support_requested', operatorName: 'Karthik', purpose: 'Check stock figures' }));
+    });
+
+    it('names the approver, and the person who ended the access', async () => {
+      const session = { id: 's1', operatorId: operator.id, status: SupportSessionStatus.PENDING_APPROVAL, requestedPermissions: ['product:read'], startsAt: new Date(), expiresAt: new Date(Date.now() + 3_600_000) };
+      const prisma = {
+        supportSession: { findFirst: jest.fn().mockResolvedValue(session), update: jest.fn().mockResolvedValue(session) },
+        user: { findMany: jest.fn().mockResolvedValue(people) },
+      } as any;
+      const notices = { notify: jest.fn().mockResolvedValue(undefined) };
+      const service = new SupportSessionService(prisma, audit, config, notices as any);
+      const admin = { ...operator, id: 'admin-1', companyId: 'company' };
+      await service.approve(admin, 's1');
+      prisma.supportSession.findFirst.mockResolvedValue({ ...session, status: SupportSessionStatus.APPROVED });
+      await service.revoke(admin, 's1');
+      await flush();
+      expect(notices.notify).toHaveBeenCalledWith('company', expect.objectContaining({ type: 'support_approved', approvedBy: 'Priya Sharma', operatorName: 'Karthik' }));
+      expect(notices.notify).toHaveBeenCalledWith('company', expect.objectContaining({ type: 'support_ended', endedBy: 'Priya Sharma', byWorkspace: true }));
+    });
+
+    it('does not fail the action when the notice cannot be prepared', async () => {
+      const session = { id: 's1', operatorId: operator.id, status: SupportSessionStatus.APPROVED };
+      const prisma = {
+        supportSession: { findFirst: jest.fn().mockResolvedValue(session), update: jest.fn().mockResolvedValue(session) },
+        user: { findMany: jest.fn().mockRejectedValue(new Error('db down')) },
+      } as any;
+      const service = new SupportSessionService(prisma, audit, config, { notify: jest.fn() } as any);
+      await expect(service.revoke({ ...operator, id: 'admin-1', companyId: 'company' }, 's1')).resolves.toBe(session);
+      await flush();
+    });
+  });
 });

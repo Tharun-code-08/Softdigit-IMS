@@ -23,6 +23,7 @@ import {
 import { isSubscriptionEntitled, planAllowsFeature, planNeededFor, WORKSPACE_MAIL_DAILY_CAP } from '../../common/plans/plan-config';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
+import { WorkspaceNoticesService } from './workspace-notices.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { ClaimWorkspaceMailDto, UpdateWorkspaceMailDto } from './dto/workspace-mail.dto';
@@ -72,6 +73,7 @@ export class WorkspaceMailService {
     private readonly config: ConfigService,
     private readonly audit: AuditService,
     @Optional() @Inject(REDIS_CLIENT) private readonly redis: Redis | null = null,
+    @Optional() @Inject(WorkspaceNoticesService) private readonly notices: WorkspaceNoticesService | null = null,
   ) {}
 
   /** The mail domain workspace addresses live on; null turns the feature off. */
@@ -334,8 +336,27 @@ export class WorkspaceMailService {
       where: { companyId, status: WorkspaceMailStatus.ACTIVE },
       data: { status: WorkspaceMailStatus.SUSPENDED, suspendedReason: reason.slice(0, 500) },
     });
-    if (result.count > 0) this.logger.warn(`Workspace address of company ${companyId} paused: ${reason}`);
+    if (result.count > 0) {
+      this.logger.warn(`Workspace address of company ${companyId} paused: ${reason}`);
+      void this.tellOwners(companyId, WorkspaceMailStatus.SUSPENDED, (address) => ({ type: 'mail_paused', address, reason: reason.slice(0, 500) }));
+    }
     return result.count > 0;
+  }
+
+  /** Email plan slice 6: the workspace's owners and administrators hear when their address is paused or resumed. */
+  private async tellOwners(
+    companyId: string,
+    status: WorkspaceMailStatus,
+    build: (address: string | null) => { type: 'mail_paused'; address: string | null; reason: string } | { type: 'mail_resumed'; address: string | null },
+  ): Promise<void> {
+    if (!this.notices) return;
+    try {
+      const row = await this.prisma.workspaceMailAddress.findFirst({ where: { companyId, status }, select: { name: true } });
+      const domain = this.domain();
+      await this.notices.notify(companyId, build(row && domain ? `${row.name}@${domain}` : null));
+    } catch (error) {
+      this.logger.warn(`Could not tell company ${companyId} about its address: ${(error as Error).message}`);
+    }
   }
 
   /**
@@ -350,6 +371,7 @@ export class WorkspaceMailService {
     if (result.count > 0) {
       await this.prisma.workspaceMailStats.deleteMany({ where: { companyId } });
       this.logger.log(`Workspace address of company ${companyId} resumed`);
+      void this.tellOwners(companyId, WorkspaceMailStatus.ACTIVE, (address) => ({ type: 'mail_resumed', address }));
     }
     return result.count > 0;
   }
