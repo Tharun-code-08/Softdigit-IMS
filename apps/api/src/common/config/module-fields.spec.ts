@@ -78,6 +78,10 @@ describe('registry field lists', () => {
     invoices: CreateInvoiceDto,
   };
 
+  // Locked fields the server fills in itself in one stated case, so the DTO may leave them out then (and only then):
+  // a walk-in invoice (walkIn: true) is billed to the plant's walk-in customer, so the stored invoice still has one.
+  const serverFilled: Partial<Record<ModuleKey, string[]>> = { invoices: ['customerId'] };
+
   it('every locked mandatory field is already required by the create DTO, so the default config keeps 400s', () => {
     const storage = getMetadataStorage();
     for (const [key, dto] of Object.entries(createDtos) as [ModuleKey, new () => object][]) {
@@ -85,7 +89,8 @@ describe('registry field lists', () => {
       for (const field of MODULE_REGISTRY[key].lockedMandatoryFields) {
         const own = metas.filter((m) => m.propertyName === field);
         expect({ key, field, validated: own.length > 0 }).toEqual({ key, field, validated: true });
-        expect({ key, field, optional: own.some((m) => m.type === 'conditionalValidation') }).toEqual({ key, field, optional: false });
+        const optional = own.some((m) => m.type === 'conditionalValidation');
+        expect({ key, field, optional }).toEqual({ key, field, optional: Boolean(serverFilled[key]?.includes(field)) });
       }
     }
   });

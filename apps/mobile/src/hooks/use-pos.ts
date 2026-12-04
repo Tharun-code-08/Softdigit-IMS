@@ -13,7 +13,7 @@ export type Till = {
   requiresShift: boolean;
   isDefault: boolean;
   isActive: boolean;
-  defaultCustomer: { id: string; customerName: string } | null;
+  defaultCustomer: { id: string; customerName: string; customerCode?: string } | null;
 };
 
 export type Shift = {
@@ -67,7 +67,8 @@ export function useShifts(shopId: string, status?: 'OPEN' | 'CLOSED') {
   });
 }
 
-export type SaleBody = { shopId: string; posProfileId?: string; customerId?: string; lines: TillLine[] };
+/** `walkIn`: to the shop's walk-in customer even on a till with another default; a sale names the buyer. */
+export type SaleBody = { shopId: string; posProfileId?: string; customerId?: string; walkIn?: boolean; walkInName?: string; walkInPhone?: string; lines: TillLine[] };
 
 /** POST /pos/sales/preview (A15). */
 export type SalePreview = {
@@ -82,7 +83,7 @@ export type SalePreview = {
   shortfalls: { productId: string; productCode: string; needed: string; available: string }[];
 };
 
-export type CompletedSale = { invoice: { id: string; invoiceNumber: string; totalValue: string | number; customer?: { customerName?: string; email?: string | null } | null } };
+export type CompletedSale = { invoice: { id: string; invoiceNumber: string; totalValue: string | number; walkInName?: string | null; walkInPhone?: string | null; customer?: { customerName?: string; email?: string | null } | null } };
 
 /** Completes the sale; the key makes a retry return the sale already made. */
 export function useCompleteSale() {

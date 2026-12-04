@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsBoolean, IsDateString, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsDateString, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 import { CustomFieldsProperty } from '../../../common/config/custom-field-values';
 
 class PoLine {
@@ -80,6 +80,30 @@ export class CreatePurchaseOrderDto {
   @ApiProperty()
   @IsString()
   supplier!: string;
+
+  @ApiPropertyOptional({
+    maxLength: 120,
+    description:
+      'A one-time supplier: the order is for the company\'s "One Time Supplier" record (made on first use) and keeps ' +
+      'this name, the mobile number (required) and email (optional) itself, so the seller is not added to the supplier ' +
+      'master. Not with rfqId or contractId. On an update, null or empty switches back to a regular supplier.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  oneTimeSupplierName?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 20, example: '+91 98765 43210', description: "The one-time supplier's mobile number (required with oneTimeSupplierName)." })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  oneTimeSupplierPhone?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 254, description: "The one-time supplier's email, optional; needed to email them the order." })
+  @IsOptional()
+  @IsString()
+  @MaxLength(254)
+  oneTimeSupplierEmail?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

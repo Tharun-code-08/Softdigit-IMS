@@ -22,22 +22,25 @@ function withPrisma<T extends object>(proto: T, model: string) {
 }
 
 describe('list search', () => {
-  it('matches an invoice number or customer name, ignoring case', async () => {
+  it('matches an invoice number, customer name or walk-in buyer, ignoring case', async () => {
     const { service, findMany } = withPrisma(InvoicesService.prototype, 'invoiceHeader');
     await service.list(user, { search: '  inv-1 ' });
     expect(findMany.mock.calls[0][0].where.OR).toEqual([
       { invoiceNumber: { contains: 'inv-1', mode: 'insensitive' } },
       { customer: { customerName: { contains: 'inv-1', mode: 'insensitive' } } },
+      { walkInName: { contains: 'inv-1', mode: 'insensitive' } },
+      { walkInPhone: { contains: 'inv-1' } },
     ]);
   });
 
-  it('matches a bill number, the supplier invoice number or supplier name', async () => {
+  it("matches a bill number, the supplier invoice number, supplier name or a one-time supplier's name", async () => {
     const { service, findMany } = withPrisma(SupplierBillsService.prototype, 'supplierBillHeader');
     await service.list(user, { search: 'acme' });
     expect(findMany.mock.calls[0][0].where.OR).toEqual([
       { billNumber: { contains: 'acme', mode: 'insensitive' } },
       { supplierInvoiceNumber: { contains: 'acme', mode: 'insensitive' } },
       { supplier: { supplierName: { contains: 'acme', mode: 'insensitive' } } },
+      { purchaseOrder: { oneTimeSupplierName: { contains: 'acme', mode: 'insensitive' } } },
     ]);
   });
 

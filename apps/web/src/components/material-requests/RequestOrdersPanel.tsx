@@ -7,6 +7,7 @@ import { useMakePurchaseOrder, useMakeRfq, useMakeTransfer, type MaterialRequest
 import { useShops } from '@/hooks/use-shops';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { isOneTimeSupplier } from '@/lib/casual-parties';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
@@ -62,7 +63,8 @@ export function RequestOrdersPanel({ request }: { request: MaterialRequest }) {
                 <Label htmlFor="mr-supplier">Supplier</Label>
                 <select id="mr-supplier" className={`${fieldClass} w-64`} value={supplier} onChange={(e) => setSupplier(e.target.value)}>
                   <option value="">Choose a supplier</option>
-                  {suppliers.map((s) => (
+                  {/* A one-time supplier's order names the seller: made from Purchase Orders, not here. */}
+                  {suppliers.filter((s) => !isOneTimeSupplier(s)).map((s) => (
                     <option key={s.id} value={s.supplierName}>
                       {s.supplierName}
                     </option>

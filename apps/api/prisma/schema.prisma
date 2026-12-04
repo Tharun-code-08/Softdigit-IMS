@@ -2549,6 +2549,12 @@ model PurchaseOrderHeader {
   supplierId     String?   @map("supplier_id") @db.Uuid
   linkedSupplier Supplier? @relation("PurchaseOrderSupplier", fields: [supplierId], references: [id], onDelete: SetNull)
 
+  /// A one-time supplier's own details: the order is for the company's single "One Time Supplier" record (code
+  /// ONE-TIME), so occasional sellers are not added to the supplier master. Its receipts and bills read them from here.
+  oneTimeSupplierName  String? @map("one_time_supplier_name") @db.VarChar(120)
+  oneTimeSupplierPhone String? @map("one_time_supplier_phone") @db.VarChar(20)
+  oneTimeSupplierEmail String? @map("one_time_supplier_email") @db.VarChar(254)
+
   @@unique([shopId, poNumber])
   @@index([supplierId])
   @@index([materialRequestId])
@@ -3506,6 +3512,10 @@ model InvoiceHeader {
   /// against Temporary Opening, left out of the GST registers and sales reports.
   isOpening          Boolean        @default(false) @map("is_opening")
   remarks            String?
+  /// A sale to the plant's walk-in customer (code WALK-IN): the buyer's name and, if given, mobile number. Printed as
+  /// the Bill To party; the books still post to the one walk-in customer.
+  walkInName         String?        @map("walk_in_name") @db.VarChar(120)
+  walkInPhone        String?        @map("walk_in_phone") @db.VarChar(20)
   /// Accounting dimensions (slice 10.1b): { dimensionId: valueId } for its income lines.
   dimensions         Json           @default("{}")
   /// Set when an unpaid invoice is voided (status VOID); the invoice is kept, never deleted.

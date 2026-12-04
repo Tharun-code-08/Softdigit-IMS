@@ -20,7 +20,10 @@ export type Invoice = {
   creditedValue?: string | number;
   dueDate?: string | null;
   remarks?: string | null;
-  customer?: { customerName: string };
+  customer?: { customerName: string; customerCode?: string };
+  /** A walk-in sale's buyer: their name and, if given, mobile number (billed to the plant's walk-in customer). */
+  walkInName?: string | null;
+  walkInPhone?: string | null;
   salesOrder?: { soNumber: string };
   taxAmount?: string | number;
   items?: { id: string; lineNo: number; description: string; quantity: string; uom?: string; unitPrice: string; taxableValue: string; lineValue: string; entryUom?: string | null; entryQuantity?: string | null; entryRate?: string | null }[];
@@ -50,7 +53,12 @@ export type CreateInvoicePayload = {
   salesOrderId?: string;
   /** B3.5c: a delivered delivery note to invoice (its lines as delivered). */
   deliveryNoteId?: string;
-  customerId: string;
+  /** Left out with walkIn, which bills the plant's walk-in customer. */
+  customerId?: string;
+  /** A walk-in sale: the buyer's name (required) and mobile number (optional). */
+  walkIn?: boolean;
+  walkInName?: string;
+  walkInPhone?: string;
   shopId?: string;
   /** Lines; the server works out GST and the total from them. */
   items?: InvoiceLinePayload[];

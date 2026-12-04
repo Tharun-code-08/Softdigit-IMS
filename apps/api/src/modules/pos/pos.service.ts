@@ -32,12 +32,13 @@ import { EinvoiceRequestService } from '../accounting/gsp/einvoice-request.servi
 import { invoiceLines, receiptLines } from '../accounting/posting/sales-lines';
 import { SubscriptionService } from '../billing/subscription.service';
 import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
+import { isWalkInCustomer, WALK_IN_CUSTOMER_CODE, WALK_IN_CUSTOMER_NAME, walkInCustomerFor, walkInDetails } from '../../common/utils/casual-parties';
 
 /** What a sale is made of, without its payments (a preview needs no payments). */
 type PosSaleInput = Omit<CompletePosSaleDto, 'payments' | 'idempotencyKey'>;
 
 /** The walk-in customer a preview assumes before the shop's first sale makes it (no GSTIN: sold over the counter). */
-const WALK_IN_STAND_IN = (shopId: string) => ({ id: 'walk-in', shopId, customerName: 'Walk-in customer', isActive: true, taxId: null, state: null, salesPersonId: null });
+const WALK_IN_STAND_IN = (shopId: string) => ({ id: 'walk-in', shopId, customerCode: WALK_IN_CUSTOMER_CODE, customerName: WALK_IN_CUSTOMER_NAME, isActive: true, taxId: null, state: null, salesPersonId: null });
 
 @Injectable()
 export class PosService {
@@ -128,7 +129,9 @@ export class PosService {
     await this.subscriptions.assertFeatureForShop(shopId, 'invoices');
     // B4a: the till's profile: its payment methods, default customer and price list.
     const profile = await this.profiles.forSale(user, dto.posProfileId, shopId);
-    const customerId = dto.customerId ?? profile?.defaultCustomerId ?? undefined;
+    // A walk-in sale is to the shop's walk-in customer, even on a till with another default customer.
+    if (dto.walkIn && dto.customerId) throw new BadRequestException('A walk-in sale is to the walk-in customer: leave customerId out');
+    const customerId = dto.walkIn ? undefined : (dto.customerId ?? profile?.defaultCustomerId ?? undefined);
     // B3.1c-3: a line sold in another unit of its product (a box) works in the stock unit (12 pieces).
     const units = await toStockLines(this.prisma, requireCompanyId(user), dto.lines.map((line) => ({ productId: line.productId, quantity: line.quantity, uom: line.uom, isFree: line.isFree })));
     // B2.1c: with the pricing module on, a sale charges the suggested price (POS never takes a price from the till).
@@ -171,12 +174,8 @@ export class PosService {
     const customer = customerId
       ? await tx.customer.findUnique({ where: { id: customerId } })
       : opts.preview
-        ? ((await tx.customer.findUnique({ where: { shopId_customerCode: { shopId, customerCode: 'WALK-IN' } } })) ?? WALK_IN_STAND_IN(shopId))
-        : await tx.customer.upsert({
-            where: { shopId_customerCode: { shopId, customerCode: 'WALK-IN' } },
-            update: { isActive: true },
-            create: { shopId, customerCode: 'WALK-IN', customerName: 'Walk-in customer', isActive: true, createdById: user.id },
-          });
+        ? ((await tx.customer.findUnique({ where: { shopId_customerCode: { shopId, customerCode: WALK_IN_CUSTOMER_CODE } } })) ?? WALK_IN_STAND_IN(shopId))
+        : await walkInCustomerFor(tx, shopId, user.id);
     if (!customer || customer.shopId !== shopId || !customer.isActive) throw new BadRequestException('Customer must belong to the selected shop');
 
     const productIds = [...new Set(dto.lines.map((line) => line.productId))];
@@ -225,6 +224,10 @@ export class PosService {
   }
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
+    // The walk-in buyer's name (required on a walk-in sale) and mobile number, printed on the bill. A sale from an
+    // older till that leaves them out is still taken.
+    const namesGiven = Boolean(dto.walkInName?.trim() || dto.walkInPhone?.trim());
+    const walkIn = dto.walkIn || namesGiven ? walkInDetails(dto) : { walkInName: null, walkInPhone: null };
     const prepared = await this.prepareSale(user, dto);
     const { shopId, profile } = prepared;
     const idemScope = user.companyId ? `company:${user.companyId}` : `shop:${shopId}`;
@@ -249,6 +252,7 @@ export class PosService {
       if (profile?.requiresShift && !shift) throw new BadRequestException(`Open a shift on the till “${profile.name}” before selling`);
 
       const { shop, currency, customer, lines, total, totalDiscount, totalTax, totalCgst, totalSgst, totalIgst, totalCess, placeOfSupply, supplyType, pricesIncludeTax } = await this.priceSale(tx, user, dto, prepared, { preview: false });
+      if (namesGiven && !isWalkInCustomer(customer)) throw new BadRequestException("A buyer's name and mobile number are only kept for the walk-in customer");
       const paid = roundMoney(dto.payments.reduce((sum, payment) => sum.add(asMoney(payment.amount)), new Prisma.Decimal(0)));
       if (!paid.eq(total)) throw new BadRequestException(`Payment total must equal invoice total (${total.toString()})`);
 
@@ -320,7 +324,7 @@ export class PosService {
 
       // The tax template the rules pick for the sale (as its GST was charged): its accounts take the tax.
       const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
-      const invoice = await tx.invoiceHeader.create({ data: { pricesIncludeTax, invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, salesPersonId: customer.salesPersonId, posShiftId: shift?.id ?? null, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
+      const invoice = await tx.invoiceHeader.create({ data: { pricesIncludeTax, invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, salesPersonId: customer.salesPersonId, posShiftId: shift?.id ?? null, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', ...walkIn, taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
       await this.outbox?.emit(tx, invoiceCreatedEvent(invoice, requireCompanyId(user), 'POS'));
       const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;
       for (let i = 0; i < dto.payments.length; i += 1) {

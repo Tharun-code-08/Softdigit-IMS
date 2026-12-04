@@ -66,6 +66,14 @@ export class SuppliersController {
 
   @ApiBearerAuth()
   @RequirePermission('supplier:read')
+  @Get(':id/one-time-parties')
+  @ApiOperation({ summary: "The One Time Supplier record's sellers, with their purchase orders" })
+  oneTimeParties(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.suppliers.oneTimeParties(user, id);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermission('supplier:read')
   @Get(':id')
   @ApiOperation({ summary: 'Get a supplier by id' })
   get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {

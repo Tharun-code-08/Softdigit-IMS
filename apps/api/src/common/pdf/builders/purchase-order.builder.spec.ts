@@ -31,4 +31,16 @@ describe('purchase order PDF lines (B3.1b-2)', () => {
     expect(plain.qty).toBe('4');
     expect(plain.total).toContain('1,220.00');
   });
+
+  it("prints a one-time supplier's own name and contact details, not the shared record", async () => {
+    prisma.supplier.findFirst.mockClear();
+    const model = await buildPurchaseOrderPdfViewModel(
+      prisma,
+      { ...po, supplier: 'One Time Supplier', oneTimeSupplierName: 'Ravi Traders', oneTimeSupplierPhone: '9876543210', oneTimeSupplierEmail: 'ravi@example.com' } as never,
+      'c1',
+    );
+    expect(model.supplierTitle).toBe('Ravi Traders');
+    expect(model.supplierLines).toEqual(['Mobile: 9876543210', 'Email: ravi@example.com']);
+    expect(prisma.supplier.findFirst).not.toHaveBeenCalled();
+  });
 });

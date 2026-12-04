@@ -11,6 +11,7 @@ import {
   type DocumentLayoutViewModel,
 } from '../templates/document-layout.template';
 import { loadShopCompanyContext, supplierPartyLines } from './shop-company';
+import { ONE_TIME_SUPPLIER_SELECT, oneTimeSupplierLines } from '../../utils/casual-parties';
 
 const MIN_ROWS = 8;
 
@@ -19,7 +20,7 @@ export async function loadSupplierBillForPdf(prisma: PrismaService, id: string) 
     where: { id },
     include: {
       supplier: true,
-      purchaseOrder: { select: { poNumber: true } },
+      purchaseOrder: { select: { poNumber: true, ...ONE_TIME_SUPPLIER_SELECT } },
       goodsReceipt: { select: { grNumber: true } },
       tdsSection: { select: { code: true } },
       items: { include: { product: { select: { productCode: true, description: true } } }, orderBy: { lineNo: 'asc' } },
@@ -93,8 +94,11 @@ export async function buildSupplierBillPdfViewModel(
     companyName: ctx.companyName,
     companyLines: ctx.companyLines,
     partyLabel: 'Supplier',
-    partyName: bill.supplier?.supplierName ?? '—',
-    partyLines: bill.supplier ? supplierPartyLines(bill.supplier) : [],
+    // A bill for a one-time supplier's order names the seller from the order.
+    partyName: bill.purchaseOrder?.oneTimeSupplierName ?? bill.supplier?.supplierName ?? '—',
+    partyLines: bill.purchaseOrder?.oneTimeSupplierName
+      ? [...oneTimeSupplierLines(bill.purchaseOrder), 'One-time supplier']
+      : bill.supplier ? supplierPartyLines(bill.supplier) : [],
     metaRows,
     lines,
     showExtraColumn: withGst,

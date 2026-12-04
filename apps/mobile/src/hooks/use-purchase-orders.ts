@@ -32,6 +32,10 @@ export type PurchaseOrder = {
   poDate: string;
   shopId: string;
   supplier: string;
+  /** A one-time supplier's own details (the order is booked to the One Time Supplier record). */
+  oneTimeSupplierName: string | null;
+  oneTimeSupplierPhone: string | null;
+  oneTimeSupplierEmail: string | null;
   status: 'DRAFT' | 'CONFIRMED' | 'CANCELLED';
   lifecycleStatus: string;
   remarks: string | null;
@@ -67,6 +71,9 @@ function normalizePO(raw: unknown): PurchaseOrder {
     poDate: String(p.poDate ?? ''),
     shopId: String(p.shopId ?? ''),
     supplier: String(p.supplier ?? ''),
+    oneTimeSupplierName: (p.oneTimeSupplierName as string) ?? null,
+    oneTimeSupplierPhone: (p.oneTimeSupplierPhone as string) ?? null,
+    oneTimeSupplierEmail: (p.oneTimeSupplierEmail as string) ?? null,
     status: (p.status as PurchaseOrder['status']) ?? 'DRAFT',
     lifecycleStatus: String(p.lifecycleStatus ?? p.status ?? ''),
     remarks: (p.remarks as string) ?? null,

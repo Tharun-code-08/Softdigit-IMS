@@ -5,12 +5,21 @@ import { useSuppliersInfinite, type Supplier } from '@/hooks/use-master-data';
 import { useDebounce } from '@/hooks/use-debounce';
 import { colors, spacing, typography } from '@/theme';
 
-/** Search box plus a short result list for choosing one supplier in a form. */
-export function SupplierPicker({ onPick }: { onPick: (supplier: Supplier) => void }) {
+/** The company's One Time Supplier record: a purchase order to it names the seller, which this picker can't. */
+const ONE_TIME_SUPPLIER_CODE = 'ONE-TIME';
+
+/**
+ * Search box plus a short result list for choosing one supplier in a form. `excludeOneTime` leaves out the One Time
+ * Supplier record (for a new purchase order, which needs the one-time seller's details).
+ */
+export function SupplierPicker({ onPick, excludeOneTime = false }: { onPick: (supplier: Supplier) => void; excludeOneTime?: boolean }) {
   const [search, setSearch] = useState('');
   const term = useDebounce(search, 350).trim();
   const query = useSuppliersInfinite(term);
-  const items = useMemo(() => (query.data?.pages[0]?.items ?? []).slice(0, 8), [query.data]);
+  const items = useMemo(
+    () => (query.data?.pages[0]?.items ?? []).filter((s) => !excludeOneTime || s.supplierCode !== ONE_TIME_SUPPLIER_CODE).slice(0, 8),
+    [query.data, excludeOneTime],
+  );
 
   return (
     <View>

@@ -7,6 +7,7 @@ import { DocumentEmailService } from '../document-email/document-email.service';
 import { DocumentEmailTrigger } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
+import { isOneTimeSupplier, oneTimeSupplierDetails, oneTimeSupplierFor, type OneTimeSupplierFields } from '../../common/utils/casual-parties';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { auditRequestMetadata } from '../../common/utils/audit-context';
@@ -97,18 +98,37 @@ export class PurchaseOrdersService {
    */
   private async resolveSupplier(db: Prisma.TransactionClient | PrismaService, companyId: string | null | undefined, supplierId: string | null | undefined, text: string) {
     if (supplierId) {
-      const found = await db.supplier.findFirst({ where: { id: supplierId, companyId: companyId ?? undefined, deletedAt: null }, select: { id: true, supplierName: true } });
+      const found = await db.supplier.findFirst({ where: { id: supplierId, companyId: companyId ?? undefined, deletedAt: null }, select: { id: true, supplierName: true, supplierCode: true } });
       if (!found || !companyId) throw new BadRequestException('Supplier not found');
-      return { supplierId: found.id, supplier: found.supplierName.trim() };
+      return { supplierId: found.id, supplier: found.supplierName.trim(), oneTime: isOneTimeSupplier(found) };
     }
     const name = text.trim();
-    if (!companyId || !name) return { supplierId: null, supplier: name };
+    if (!companyId || !name) return { supplierId: null, supplier: name, oneTime: false };
     const matches = await db.supplier.findMany({
       where: { companyId, deletedAt: null, OR: [{ supplierName: { equals: name, mode: 'insensitive' } }, { supplierCode: { equals: name, mode: 'insensitive' } }] },
-      select: { id: true },
+      select: { id: true, supplierCode: true },
       take: 2,
     });
-    return { supplierId: matches.length === 1 ? matches[0].id : null, supplier: name };
+    const match = matches.length === 1 ? matches[0] : null;
+    return { supplierId: match?.id ?? null, supplier: name, oneTime: isOneTimeSupplier(match) };
+  }
+
+  /**
+   * A one-time supplier's order: booked to the company's One Time Supplier record (made on first use), with the
+   * seller's own name, mobile number and email kept on the order. A direct order only (not from an RFQ or contract).
+   */
+  private async oneTimeSupplierLink(
+    db: Prisma.TransactionClient,
+    companyId: string | null | undefined,
+    userId: string,
+    dto: { supplierId?: string | null; rfqId?: string | null; contractId?: string | null; oneTimeSupplierName?: string | null; oneTimeSupplierPhone?: string | null; oneTimeSupplierEmail?: string | null },
+  ) {
+    const details = oneTimeSupplierDetails(dto);
+    if (dto.rfqId || dto.contractId) throw new BadRequestException('A one-time supplier order is a direct order, not from an RFQ or a contract');
+    if (!companyId) throw new BadRequestException('Shop not linked to a company');
+    const record = await oneTimeSupplierFor(db, companyId, userId);
+    if (dto.supplierId && dto.supplierId !== record.id) throw new BadRequestException(`A one-time supplier order is for "${record.supplierName}": leave supplierId out`);
+    return { supplierId: record.id, supplier: record.supplierName.trim(), ...details };
   }
 
   private idempotencyScope(user: RequestUser): string {
@@ -177,6 +197,14 @@ export class PurchaseOrdersService {
     if (dto.supplier?.trim() && dto.supplier.trim() !== args.existing.supplier) {
       throw new BadRequestException(
         'Cannot change supplier because this purchase order is linked to goods receipts, bills, or payments.',
+      );
+    }
+    if (
+      dto.oneTimeSupplierName !== undefined &&
+      (dto.oneTimeSupplierName?.replace(/\s+/g, ' ').trim() || null) !== (args.existing.oneTimeSupplierName ?? null)
+    ) {
+      throw new BadRequestException(
+        'Cannot change the one-time supplier because this purchase order is linked to goods receipts, bills, or payments.',
       );
     }
     if (dto.rfqId !== undefined && (dto.rfqId ?? null) !== (args.existing.rfqId ?? null)) {
@@ -472,6 +500,10 @@ export class PurchaseOrdersService {
       materialRequestId: (base as { materialRequestId?: string | null }).materialRequestId ?? null,
       contractId: base.contractId,
       supplier: base.supplier,
+      // A one-time supplier's own details (null for a regular supplier).
+      oneTimeSupplierName: (base as OneTimeSupplierFields).oneTimeSupplierName ?? null,
+      oneTimeSupplierPhone: (base as OneTimeSupplierFields).oneTimeSupplierPhone ?? null,
+      oneTimeSupplierEmail: (base as OneTimeSupplierFields).oneTimeSupplierEmail ?? null,
       status: base.status,
       lifecycleStatus: (base as { lifecycleStatus?: string }).lifecycleStatus,
       remarks: base.remarks ?? null,
@@ -590,18 +622,27 @@ export class PurchaseOrdersService {
       shop: shopListWhere(user),
       ...(query.shop_id ? { shopId: query.shop_id } : {}),
       ...(query.status ? { status: query.status } : {}),
-      ...(query.supplier?.trim()
-        ? { supplier: { contains: query.supplier.trim(), mode: 'insensitive' } }
-        : {}),
       ...lifecycleWhere,
-      ...(query.search?.trim()
-        ? {
-            OR: [
-              { poNumber: { contains: query.search.trim(), mode: 'insensitive' } },
-              { supplier: { contains: query.search.trim(), mode: 'insensitive' } },
-            ],
-          }
-        : {}),
+      // Supplier and search terms also find a one-time supplier by their own name.
+      AND: [
+        ...(query.supplier?.trim()
+          ? [{
+              OR: [
+                { supplier: { contains: query.supplier.trim(), mode: 'insensitive' as const } },
+                { oneTimeSupplierName: { contains: query.supplier.trim(), mode: 'insensitive' as const } },
+              ],
+            }]
+          : []),
+        ...(query.search?.trim()
+          ? [{
+              OR: [
+                { poNumber: { contains: query.search.trim(), mode: 'insensitive' as const } },
+                { supplier: { contains: query.search.trim(), mode: 'insensitive' as const } },
+                { oneTimeSupplierName: { contains: query.search.trim(), mode: 'insensitive' as const } },
+              ],
+            }]
+          : []),
+      ],
     };
     const orderBy: Prisma.PurchaseOrderHeaderOrderByWithRelationInput | Prisma.PurchaseOrderHeaderOrderByWithRelationInput[] = useCursor
       ? { id: 'asc' }
@@ -700,8 +741,13 @@ export class PurchaseOrdersService {
         });
         if (exists) throw new BadRequestException('PO number already exists');
       }
-      // B3.4b: the supplier record it's for.
-      const supplierLink = await this.resolveSupplier(tx, shop?.companyId, dto.supplierId, dto.supplier);
+      // B3.4b: the supplier record it's for; a one-time supplier's order is for the One Time Supplier record.
+      const supplierLink = dto.oneTimeSupplierName?.trim()
+        ? await this.oneTimeSupplierLink(tx, shop?.companyId, user.id, dto)
+        : { ...(await this.resolveSupplier(tx, shop?.companyId, dto.supplierId, dto.supplier)), oneTimeSupplierName: null, oneTimeSupplierPhone: null, oneTimeSupplierEmail: null };
+      if (!supplierLink.oneTimeSupplierName && 'oneTime' in supplierLink && supplierLink.oneTime) {
+        throw new BadRequestException("Enter the one-time supplier's name and mobile number");
+      }
       // B3.3c: the material request it's made from (given, or its RFQ's).
       const materialRequestId = await this.materialRequests.resolve(tx, { companyId: user.companyId ?? '', materialRequestId: dto.materialRequestId, rfqId: dto.rfqId, purpose: 'PURCHASE', shopId: dto.shopId });
       const { lines, total } = await this.buildPoLineCreates(tx, dto.shopId, user.id, dto.items);
@@ -732,6 +778,9 @@ export class PurchaseOrdersService {
               contractId: dto.contractId ?? null,
               supplier: supplierLink.supplier,
               supplierId: supplierLink.supplierId,
+              oneTimeSupplierName: supplierLink.oneTimeSupplierName,
+              oneTimeSupplierPhone: supplierLink.oneTimeSupplierPhone,
+              oneTimeSupplierEmail: supplierLink.oneTimeSupplierEmail,
               remarks: dto.remarks?.trim(),
               // Explicit currency: the column defaults to USD, which is wrong for an INR tenant.
               currency: await baseCurrencyForShop(tx, dto.shopId),
@@ -768,6 +817,7 @@ export class PurchaseOrdersService {
             poNumber: created.poNumber,
             shopId: created.shopId,
             supplier: created.supplier,
+            oneTimeSupplierName: created.oneTimeSupplierName ?? null,
             rfqId: created.rfqId ?? null,
             totalValue: created.totalValue?.toString() ?? null,
             itemCount: created.items.length,
@@ -883,11 +933,36 @@ export class PurchaseOrdersService {
         await tx.purchaseOrderHeader.update({ where: { id }, data: { totalValue: total } });
       }
 
-      // B3.4b: a new supplier (or supplier text) relinks the supplier record.
-      const supplierLink =
-        dto.supplierId !== undefined || dto.supplier !== undefined
-          ? await this.resolveSupplier(tx, user.companyId, dto.supplierId, dto.supplier ?? existing.supplier)
-          : null;
+      // B3.4b: a new supplier (or supplier text) relinks the supplier record. One-time details given make it a one-time
+      // supplier's order (their contact details may be corrected); a regular supplier, or details cleared, ends that.
+      let supplierLink: { supplier: string; supplierId: string | null; oneTimeSupplierName?: string | null; oneTimeSupplierPhone?: string | null; oneTimeSupplierEmail?: string | null } | null = null;
+      if (dto.oneTimeSupplierName?.trim()) {
+        supplierLink = await this.oneTimeSupplierLink(tx, user.companyId, user.id, {
+          supplierId: dto.supplierId,
+          rfqId: nextRfqId,
+          contractId: dto.contractId !== undefined ? dto.contractId : existing.contractId,
+          oneTimeSupplierName: dto.oneTimeSupplierName,
+          oneTimeSupplierPhone: dto.oneTimeSupplierPhone !== undefined ? dto.oneTimeSupplierPhone : existing.oneTimeSupplierPhone,
+          oneTimeSupplierEmail: dto.oneTimeSupplierEmail !== undefined ? dto.oneTimeSupplierEmail : existing.oneTimeSupplierEmail,
+        });
+      } else if (dto.supplierId !== undefined || dto.supplier !== undefined || dto.oneTimeSupplierName !== undefined) {
+        const link = await this.resolveSupplier(tx, user.companyId, dto.supplierId, dto.supplier ?? existing.supplier);
+        if (link.oneTime) {
+          // Still the One Time Supplier: keep the seller's details unless they were cleared.
+          if (!existing.oneTimeSupplierName || dto.oneTimeSupplierName !== undefined) throw new BadRequestException("Enter the one-time supplier's name and mobile number");
+          supplierLink = { supplier: link.supplier, supplierId: link.supplierId };
+        } else {
+          supplierLink = { supplier: link.supplier, supplierId: link.supplierId, oneTimeSupplierName: null, oneTimeSupplierPhone: null, oneTimeSupplierEmail: null };
+        }
+      } else if (existing.oneTimeSupplierName && (dto.oneTimeSupplierPhone !== undefined || dto.oneTimeSupplierEmail !== undefined)) {
+        // Only the contact details corrected.
+        const details = oneTimeSupplierDetails({
+          oneTimeSupplierName: existing.oneTimeSupplierName,
+          oneTimeSupplierPhone: dto.oneTimeSupplierPhone !== undefined ? dto.oneTimeSupplierPhone : existing.oneTimeSupplierPhone,
+          oneTimeSupplierEmail: dto.oneTimeSupplierEmail !== undefined ? dto.oneTimeSupplierEmail : existing.oneTimeSupplierEmail,
+        });
+        supplierLink = { supplier: existing.supplier, supplierId: existing.supplierId, ...details };
+      }
       const updated = await tx.purchaseOrderHeader.update({
         where: { id },
         data: {
@@ -897,6 +972,13 @@ export class PurchaseOrdersService {
           rfqId: nextRfqId ?? undefined,
           supplier: supplierLink?.supplier,
           ...(supplierLink ? { supplierId: supplierLink.supplierId } : {}),
+          ...(supplierLink && supplierLink.oneTimeSupplierName !== undefined
+            ? {
+                oneTimeSupplierName: supplierLink.oneTimeSupplierName,
+                oneTimeSupplierPhone: supplierLink.oneTimeSupplierPhone ?? null,
+                oneTimeSupplierEmail: supplierLink.oneTimeSupplierEmail ?? null,
+              }
+            : {}),
           remarks: dto.remarks?.trim(),
           updatedById: user.id,
         },
@@ -915,6 +997,7 @@ export class PurchaseOrdersService {
             shopId: existing.shopId,
             rfqId: existing.rfqId ?? null,
             supplier: existing.supplier,
+            oneTimeSupplierName: existing.oneTimeSupplierName ?? null,
             remarks: existing.remarks ?? null,
           },
           newValues: {
@@ -922,6 +1005,7 @@ export class PurchaseOrdersService {
             shopId: updated.shopId,
             rfqId: updated.rfqId ?? null,
             supplier: updated.supplier,
+            oneTimeSupplierName: updated.oneTimeSupplierName ?? null,
             remarks: updated.remarks ?? null,
           },
         },
@@ -1067,7 +1151,8 @@ export class PurchaseOrdersService {
           );
 
     return {
-      supplierName: po.supplier,
+      // A one-time supplier is addressed by their own name.
+      supplierName: po.oneTimeSupplierName ?? po.supplier,
       poNumber: po.poNumber,
       poDate: poDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
       shopName: po.shop?.shopName ?? '',
@@ -1137,10 +1222,18 @@ export class PurchaseOrdersService {
     }
     await this.subscriptions.assertFeature(shopRow.companyId, 'purchase_orders');
 
+    // A one-time supplier is emailed at the address on the order (the One Time Supplier record has none).
+    if (po.oneTimeSupplierName) {
+      if (!po.oneTimeSupplierEmail) {
+        throw new BadRequestException(
+          `No email for the one-time supplier "${po.oneTimeSupplierName}". Edit the purchase order, add their email, and try again.`,
+        );
+      }
+    }
     const supplierName = po.supplier.trim();
     // B3.4b: the linked supplier record, else the one of that name.
     const linkedId = (po as { supplierId?: string | null }).supplierId;
-    const supplier = await this.prisma.supplier.findFirst({
+    const supplier = po.oneTimeSupplierName ? { email: po.oneTimeSupplierEmail, supplierName: po.oneTimeSupplierName } : await this.prisma.supplier.findFirst({
       where: linkedId
         ? { id: linkedId, companyId: shopRow.companyId }
         : {

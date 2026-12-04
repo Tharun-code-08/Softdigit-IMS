@@ -108,6 +108,7 @@ import { lookupBarcode, type BarcodeProduct } from '@/hooks/use-barcodes';
 import { playScanError, playScanSuccess } from '@/lib/scan-feedback';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { displayDocumentNumber } from '@/lib/document-display';
+import { supplierDisplayName } from '@/lib/casual-parties';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 
 const PAGE_SIZE = 10;
@@ -495,7 +496,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     const ok = exportModuleCsv('goods-receipts.csv', items, [
       { header: 'GR Number', value: (row) => row.grNumber },
       { header: 'GR Date', value: (row) => csvDate(row.grDate) },
-      { header: 'Supplier', value: (row) => row.supplierName },
+      { header: 'Supplier', value: (row) => supplierDisplayName(row.supplierName, row.purchaseOrder) },
       { header: 'PO Number', value: (row) => resolveGrPoNumber(row.purchaseOrderId, row.receiptSource) },
       { header: 'Receipt Type', value: (row) => formatReceiptTypeLabel(row.receiptType) },
       { header: 'Inward Shift', value: (row) => row.receiptSource === 'OUTSIDE' ? formatInwardShiftLabel(row.inwardShift) : '' },
@@ -517,7 +518,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     const ok = exportModuleCsv(`${gr.grNumber}.csv`, gr.items.map((item) => ({ gr, item })), [
       { header: 'GR Number', value: ({ gr: current }) => current.grNumber },
       { header: 'GR Date', value: ({ gr: current }) => csvDate(current.grDate) },
-      { header: 'Supplier', value: ({ gr: current }) => current.supplierName },
+      { header: 'Supplier', value: ({ gr: current }) => supplierDisplayName(current.supplierName, current.purchaseOrder) },
       { header: 'PO Number', value: ({ gr: current }) => resolveGrPoNumber(current.purchaseOrderId, current.receiptSource) },
       { header: 'Supplier Ref', value: ({ gr: current }) => current.supplierRef ?? '' },
       { header: 'Status', value: ({ gr: current }) => current.status },
@@ -838,7 +839,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                         <SelectItem value="OUTSIDE">Others</SelectItem>
                         {eligiblePoList.map((po) => (
                           <SelectItem key={po.id} value={po.id}>
-                            {po.poNumber} - {po.supplier}
+                            {po.poNumber} - {supplierDisplayName(po.supplier, po)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -852,7 +853,14 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                   id="supplierName"
                   {...form.register('supplierName')}
                   placeholder="Supplier name"
+                  // A one-time supplier's receipt stays on the One Time Supplier record (its bill finds it by name).
+                  readOnly={Boolean(selectedPo?.oneTimeSupplierName)}
                 />
+                {selectedPo?.oneTimeSupplierName ? (
+                  <p className="text-xs text-muted-foreground" data-testid="gr-one-time-supplier">
+                    One-time supplier: {[selectedPo.oneTimeSupplierName, selectedPo.oneTimeSupplierPhone, selectedPo.oneTimeSupplierEmail].filter(Boolean).join(' · ')}
+                  </p>
+                ) : null}
                 {form.formState.errors.supplierName && (
                   <p className="text-xs text-destructive">
                     {form.formState.errors.supplierName.message}
@@ -1354,8 +1362,15 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                       <TableCell className="whitespace-nowrap text-sm">
                         {formatDateOnly(gr.grDate)}
                       </TableCell>
-                      <TableCell className="font-medium max-w-[260px] truncate" title={gr.supplierName ?? undefined}>
-                        {gr.supplierName}
+                      <TableCell className="font-medium max-w-[260px] truncate" title={supplierDisplayName(gr.supplierName, gr.purchaseOrder) || undefined}>
+                        {gr.purchaseOrder?.oneTimeSupplierName ? (
+                          <>
+                            {gr.purchaseOrder.oneTimeSupplierName}
+                            <span className="ml-1.5 text-xs font-normal text-muted-foreground">one-time</span>
+                          </>
+                        ) : (
+                          gr.supplierName
+                        )}
                       </TableCell>
                       <TableCell className="text-center">
                         <Badge variant="secondary">{(gr.items ?? []).length}</Badge>
@@ -1499,7 +1514,14 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
               <div className="surface-2 grid gap-4 rounded-lg border p-4 text-sm sm:grid-cols-2">
                 <div>
                   <span className="text-muted-foreground">Supplier</span>
-                  <p className="font-medium">{viewingGR.supplierName}</p>
+                  <p className="font-medium">{viewingGR.purchaseOrder?.oneTimeSupplierName ?? viewingGR.supplierName}</p>
+                  {viewingGR.purchaseOrder?.oneTimeSupplierName ? (
+                    <p className="text-xs text-muted-foreground">
+                      One-time supplier
+                      {viewingGR.purchaseOrder.oneTimeSupplierPhone ? ` · ${viewingGR.purchaseOrder.oneTimeSupplierPhone}` : ''}
+                      {viewingGR.purchaseOrder.oneTimeSupplierEmail ? ` · ${viewingGR.purchaseOrder.oneTimeSupplierEmail}` : ''}
+                    </p>
+                  ) : null}
                 </div>
                 <div>
                   <span className="text-muted-foreground">Date</span>

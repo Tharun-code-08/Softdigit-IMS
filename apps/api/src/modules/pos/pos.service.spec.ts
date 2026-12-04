@@ -15,7 +15,10 @@ describe('PosService', () => {
       taxRule: { findMany: jest.fn().mockResolvedValue([]) },
       gstRegistration: { findFirst: jest.fn().mockResolvedValue(null) },
       tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR' }) },
-      customer: { upsert: jest.fn().mockResolvedValue({ id: 'walkin', shopId: 'shop1', customerName: 'Walk-in customer', taxId: null, isActive: true }) },
+      customer: {
+        upsert: jest.fn().mockResolvedValue({ id: 'walkin', shopId: 'shop1', customerCode: 'WALK-IN', customerName: 'Walk-in customer', taxId: null, isActive: true }),
+        findUnique: jest.fn().mockResolvedValue({ id: 'c2', shopId: 'shop1', customerCode: 'C-0002', customerName: 'Meena Stores', taxId: null, isActive: true, salesPersonId: null }),
+      },
       product: { findMany: jest.fn().mockResolvedValue([{ id: 'p1', productCode: 'SKU-1', description: 'Product', uom: 'UNIT', sellingPrice: 100, gstRate: 18, hsnCode: null, companyId: 'company1' }]) },
       // Prices exclusive of GST here (the MRP basis is covered by its own tests).
       companySetting: { findUnique: jest.fn().mockResolvedValue({ value: 'false' }) },
@@ -70,6 +73,44 @@ describe('PosService', () => {
     const { service, tx } = setup();
     await expect(service.completeSale(user, { shopId: 'shop1', lines: [{ productId: 'p1', quantity: 1 }], payments: [{ method: 'cash', amount: 1 }] } as any)).rejects.toThrow('Payment total must equal invoice total');
     expect(tx.salesOrderHeader.create).not.toHaveBeenCalled();
+  });
+
+  describe('walk-in buyers', () => {
+    const sale = (extra: Record<string, unknown>) => ({ shopId: 'shop1', lines: [{ productId: 'p1', quantity: 1 }], payments: [{ method: 'cash', amount: 118 }], ...extra }) as any;
+
+    it("keeps a walk-in buyer's name and mobile number on the invoice", async () => {
+      const { service, tx } = setup();
+      await service.completeSale(user, sale({ walkIn: true, walkInName: '  Ravi   Kumar ', walkInPhone: '+91 98765-43210' }));
+      expect(tx.customer.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { shopId_customerCode: { shopId: 'shop1', customerCode: 'WALK-IN' } } }));
+      expect(tx.invoiceHeader.create.mock.calls[0][0].data).toEqual(expect.objectContaining({ customerId: 'walkin', walkInName: 'Ravi Kumar', walkInPhone: '+919876543210' }));
+    });
+
+    it('sells to the walk-in customer even when the till has another default customer', async () => {
+      const { service, tx } = setup();
+      (service as any).profiles = { forSale: jest.fn().mockResolvedValue({ id: 'till1', paymentMethods: [], defaultCustomerId: 'c2', priceListId: null, requiresShift: false }) };
+      await service.completeSale(user, sale({ walkIn: true, walkInName: 'Ravi' }));
+      expect(tx.customer.findUnique).not.toHaveBeenCalled();
+      expect(tx.invoiceHeader.create.mock.calls[0][0].data).toEqual(expect.objectContaining({ customerId: 'walkin', walkInName: 'Ravi', walkInPhone: null }));
+    });
+
+    it("asks for the walk-in buyer's name before anything is saved", async () => {
+      const { service, prisma } = setup();
+      await expect(service.completeSale(user, sale({ walkIn: true, walkInPhone: '9876543210' }))).rejects.toThrow("Enter the walk-in customer's name");
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("refuses a buyer's name on a sale to a named customer, and walkIn with a customer", async () => {
+      const { service, tx } = setup();
+      await expect(service.completeSale(user, sale({ customerId: 'c2', walkInName: 'Ravi' }))).rejects.toThrow('only kept for the walk-in customer');
+      expect(tx.invoiceHeader.create).not.toHaveBeenCalled();
+      await expect(service.completeSale(user, sale({ walkIn: true, customerId: 'c2', walkInName: 'Ravi' }))).rejects.toThrow('leave customerId out');
+    });
+
+    it('still takes a sale from an older till that names no one (no walkIn flag)', async () => {
+      const { service, tx } = setup();
+      await service.completeSale(user, sale({}));
+      expect(tx.invoiceHeader.create.mock.calls[0][0].data).toEqual(expect.objectContaining({ customerId: 'walkin', walkInName: null, walkInPhone: null }));
+    });
   });
 
   it('does not sell more than available stock', async () => {

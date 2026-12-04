@@ -242,8 +242,11 @@ export async function buildInvoicePdfViewModel(
     companyName: ctx.companyName,
     companyLines: ctx.companyLines,
     partyLabel: exported ? 'Consignee' : 'Bill To',
-    partyName: invoice.customer?.customerName ?? '—',
-    partyLines: invoice.customer ? customerPartyLines(invoice.customer) : [],
+    // A walk-in buyer prints by their own name and mobile number, not as "Walk-in customer".
+    partyName: invoice.walkInName ?? invoice.customer?.customerName ?? '—',
+    partyLines: invoice.walkInName
+      ? (invoice.walkInPhone ? [`Mobile: ${invoice.walkInPhone}`] : [])
+      : invoice.customer ? customerPartyLines(invoice.customer) : [],
     metaRows,
     lines,
     showExtraColumn: true,

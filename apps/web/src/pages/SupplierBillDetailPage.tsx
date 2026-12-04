@@ -69,7 +69,20 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
         <CardContent className="pt-6">
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4 [&>div]:min-w-0 [&_dd]:break-words">
             <Field label="Supplier">
-              {bill.supplier ? <Link to={`/suppliers?record=${bill.supplierId}&app=accounting`} className="hover:underline">{bill.supplier.supplierName}</Link> : '—'}
+              {bill.purchaseOrder?.oneTimeSupplierName ? (
+                // A one-time supplier's bill: the seller from the order (booked to the One Time Supplier record).
+                <>
+                  {bill.purchaseOrder.oneTimeSupplierName}
+                  <span className="block text-xs text-muted-foreground">
+                    <Link to={`/suppliers?record=${bill.supplierId}&app=accounting`} className="hover:underline">{bill.supplier?.supplierName ?? 'One Time Supplier'}</Link>
+                    {bill.purchaseOrder.oneTimeSupplierPhone ? ` · ${bill.purchaseOrder.oneTimeSupplierPhone}` : ''}
+                  </span>
+                </>
+              ) : bill.supplier ? (
+                <Link to={`/suppliers?record=${bill.supplierId}&app=accounting`} className="hover:underline">{bill.supplier.supplierName}</Link>
+              ) : (
+                '—'
+              )}
             </Field>
             <Field label="Bill date">{day(bill.billDate)}</Field>
             <Field label="Due date">{day(bill.dueDate)}</Field>
@@ -167,7 +180,7 @@ export function SupplierBillDetailPage() {
       {bill ? (
         <DocumentDetailLayout
           title={bill.billNumber}
-          description={`Bill from ${bill.supplier?.supplierName ?? 'a supplier'}`}
+          description={`Bill from ${bill.purchaseOrder?.oneTimeSupplierName ?? bill.supplier?.supplierName ?? 'a supplier'}`}
           badges={
             <>
               <Badge variant={bill.status === 'VOID' ? 'destructive' : 'outline'}>{sentenceCase(bill.status)}</Badge>

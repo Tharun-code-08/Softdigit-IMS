@@ -1,4 +1,5 @@
 import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
+import { ONE_TIME_SUPPLIER_SELECT, type OneTimeSupplierFields } from '../../common/utils/casual-parties';
 import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { AuditAction, CostingMethod, DocumentEmailTrigger, DocumentStatus, Prisma, TransactionType } from '@prisma/client';
 import { NotificationService } from '../notifications/services/notification.service';
@@ -248,6 +249,8 @@ export class GoodsReceiptsService {
       orderBy: { createdAt: 'desc' },
       include: {
         shop: true,
+        // A receipt against a one-time supplier's order shows the seller's own name.
+        purchaseOrder: { select: { poNumber: true, ...ONE_TIME_SUPPLIER_SELECT } },
         items: {
           select: {
             id: true,
@@ -424,6 +427,7 @@ export class GoodsReceiptsService {
       include: {
         items: { include: { product: true, storageLocation: true } },
         shop: true,
+        purchaseOrder: { select: { poNumber: true, ...ONE_TIME_SUPPLIER_SELECT } },
         // Apps plan S14: bills raised on this receipt (void ones left out), for "View bill".
         supplierBills: { where: { status: { not: 'VOID' } }, select: { id: true, billNumber: true, billDate: true, status: true, totalValue: true }, orderBy: { billDate: 'asc' } },
       },
@@ -707,7 +711,7 @@ export class GoodsReceiptsService {
         include: {
           items: { include: { product: true, storageLocation: true } },
           shop: true,
-          purchaseOrder: { select: { poNumber: true } },
+          purchaseOrder: { select: { poNumber: true, ...ONE_TIME_SUPPLIER_SELECT } },
         },
       });
       await this.audit.log(
@@ -796,12 +800,13 @@ export class GoodsReceiptsService {
       supplierName: string;
       totalValue: Prisma.Decimal | null;
       shop: { shopName: string } | null;
-      purchaseOrder?: { poNumber: string } | null;
+      purchaseOrder?: ({ poNumber: string } & OneTimeSupplierFields) | null;
     },
     companyName: string,
   ): GoodsReceiptSupplierEmailContent {
     return {
-      supplierName: gr.supplierName,
+      // A one-time supplier is addressed by their own name.
+      supplierName: gr.purchaseOrder?.oneTimeSupplierName ?? gr.supplierName,
       grNumber: gr.grNumber,
       grDate: formatEmailDate(gr.grDate),
       shopName: gr.shop?.shopName ?? 'Plant',
@@ -823,24 +828,25 @@ export class GoodsReceiptsService {
       throw new BadRequestException('Shop not linked to a company');
     }
 
-    const purchaseOrder = gr.purchaseOrderId
-      ? await this.prisma.purchaseOrderHeader.findUnique({
-          where: { id: gr.purchaseOrderId },
-          select: { poNumber: true },
-        })
-      : null;
+    const purchaseOrder = gr.purchaseOrder ?? null;
 
-    const supplier = await this.prisma.supplier.findFirst({
-      where: {
-        companyId: shopRow.companyId,
-        supplierName: { equals: gr.supplierName.trim(), mode: 'insensitive' },
-      },
-      select: { email: true, supplierName: true },
-    });
+    // A one-time supplier's receipt goes to the email on their purchase order.
+    const oneTimeName = purchaseOrder?.oneTimeSupplierName;
+    const supplier = oneTimeName
+      ? { email: purchaseOrder?.oneTimeSupplierEmail ?? null, supplierName: oneTimeName }
+      : await this.prisma.supplier.findFirst({
+          where: {
+            companyId: shopRow.companyId,
+            supplierName: { equals: gr.supplierName.trim(), mode: 'insensitive' },
+          },
+          select: { email: true, supplierName: true },
+        });
     const email = supplier?.email?.trim();
     if (!email) {
       throw new BadRequestException(
-        `Supplier email is missing for "${gr.supplierName}". Open Suppliers, add an email, and try again.`,
+        oneTimeName
+          ? `No email for the one-time supplier "${oneTimeName}". Add it on purchase order ${purchaseOrder?.poNumber ?? ''} and try again.`
+          : `Supplier email is missing for "${gr.supplierName}". Open Suppliers, add an email, and try again.`,
       );
     }
 
@@ -882,7 +888,7 @@ export class GoodsReceiptsService {
       supplierName: string;
       totalValue: Prisma.Decimal | null;
       shop: { shopName: string } | null;
-      purchaseOrder?: { poNumber: string } | null;
+      purchaseOrder?: ({ poNumber: string } & OneTimeSupplierFields) | null;
     },
   ) {
     const shopRow = await this.prisma.shop.findUnique({
@@ -891,13 +897,16 @@ export class GoodsReceiptsService {
     });
     if (!shopRow?.companyId) return;
 
-    const supplier = await this.prisma.supplier.findFirst({
-      where: {
-        companyId: shopRow.companyId,
-        supplierName: { equals: gr.supplierName.trim(), mode: 'insensitive' },
-      },
-      select: { email: true },
-    });
+    // A one-time supplier's receipt goes to the email on their purchase order, if any.
+    const supplier = gr.purchaseOrder?.oneTimeSupplierName
+      ? { email: gr.purchaseOrder.oneTimeSupplierEmail ?? null }
+      : await this.prisma.supplier.findFirst({
+          where: {
+            companyId: shopRow.companyId,
+            supplierName: { equals: gr.supplierName.trim(), mode: 'insensitive' },
+          },
+          select: { email: true },
+        });
     const recipient = supplier?.email?.trim();
     if (!recipient) return;
 

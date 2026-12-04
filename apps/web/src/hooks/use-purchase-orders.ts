@@ -42,6 +42,10 @@ export type PurchaseOrder = {
   supplier: string;
   /** B3.4b: the supplier record, when linked. */
   supplierId?: string | null;
+  /** A one-time supplier's own details (the order is booked to the One Time Supplier record). */
+  oneTimeSupplierName?: string | null;
+  oneTimeSupplierPhone?: string | null;
+  oneTimeSupplierEmail?: string | null;
   status: PurchaseOrderStatus;
   remarks: string | null;
   items: PurchaseOrderItem[];
@@ -112,6 +116,10 @@ export type CreatePurchaseOrderPayload = {
   supplier: string;
   /** B3.4b: the supplier record, when linked. */
   supplierId?: string | null;
+  /** A one-time supplier: name and mobile number required, email optional; null on an update ends it. */
+  oneTimeSupplierName?: string | null;
+  oneTimeSupplierPhone?: string | null;
+  oneTimeSupplierEmail?: string | null;
   remarks?: string;
   contractId?: string;
   rfqId?: string;

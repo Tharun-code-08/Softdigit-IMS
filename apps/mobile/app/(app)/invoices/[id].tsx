@@ -86,7 +86,11 @@ export default function InvoiceDetailScreen() {
               <>
                 <Subtitle>Customer</Subtitle>
                 <Link href={`/customers/${invoice.customer.id}` as Href} asChild>
-                  <ListRow title={invoice.customer.customerName} subtitle={invoice.customer.customerCode ?? ''} />
+                  {/* A walk-in buyer by their own name; the link opens the shop's walk-in customer. */}
+                  <ListRow
+                    title={invoice.walkInName ?? invoice.customer.customerName}
+                    subtitle={invoice.walkInName ? ['Walk-in customer', invoice.walkInPhone].filter(Boolean).join(' · ') : (invoice.customer.customerCode ?? '')}
+                  />
                 </Link>
               </>
             ) : null}

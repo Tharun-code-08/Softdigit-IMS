@@ -18,7 +18,8 @@ import { useCustomFieldForm, withCustomFieldColumns } from '@/hooks/use-custom-f
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { useCustomers } from '@/hooks/use-customers';
+import { useCustomers, type Customer } from '@/hooks/use-customers';
+import { invoiceBuyerName, isWalkInCustomer, WALK_IN_OPTION, walkInProblem } from '@/lib/casual-parties';
 import { useCreateInvoice, useInvoices, type Invoice } from '@/hooks/use-invoices';
 import { useTableColumns } from '@/hooks/use-table-columns';
 import { ColumnPicker } from '@/components/shared/column-picker';
@@ -47,6 +48,8 @@ import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/modul
 import { formatRegionalDate } from '@/lib/format-money';
 
 const FIELD_LABELS: Record<string, string> = { dueDate: 'Due Date', remarks: 'Remarks' };
+/** "Walk-in customer" at the top of the customer picker: the buyer's name and mobile number are asked for below. */
+const WALK_IN_PICK = { id: WALK_IN_OPTION, customerCode: '', customerName: 'Walk-in customer' } as Customer;
 const amount = (v: string | number | null | undefined) => Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
@@ -63,7 +66,19 @@ const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
     ),
   },
   { key: 'invoiceDate', label: 'Date', cellClassName: 'whitespace-nowrap', cell: (inv) => formatRegionalDate(inv.invoiceDate) },
-  { key: 'customer', label: 'Customer', cell: (inv) => inv.customer?.customerName ?? '-' },
+  {
+    key: 'customer',
+    label: 'Customer',
+    cell: (inv) =>
+      inv.walkInName ? (
+        <>
+          {inv.walkInName}
+          <span className="ml-1.5 text-xs text-muted-foreground">walk-in{inv.walkInPhone ? ` · ${inv.walkInPhone}` : ''}</span>
+        </>
+      ) : (
+        inv.customer?.customerName ?? '-'
+      ),
+  },
   { key: 'status', label: 'Status', cellClassName: 'whitespace-nowrap', cell: (inv) => <StatusBadge status={inv.status} /> },
   { key: 'einvoice', label: 'E-invoice', cell: (inv) => (inv.einvoice ? <EinvoiceBadge status={inv.einvoice.status} irn={inv.einvoice.irn} /> : '—') },
   { key: 'total', label: 'Total', headClassName: 'text-right', cellClassName: 'whitespace-nowrap text-right tabular-nums', cell: (inv) => `${foreignPrefix(inv)}${amount(inv.totalValue)}` },
@@ -74,7 +89,12 @@ const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
 const emptyForm = () => ({
   kind: 'INVOICE' as 'INVOICE' | 'DEBIT_NOTE',
   againstInvoiceId: '',
+  /** A customer id, or WALK_IN_OPTION for a walk-in buyer. */
   customerId: '',
+  /** A walk-in sale: its plant (when there are several), the buyer's name and mobile number. */
+  walkInShopId: '',
+  walkInName: '',
+  walkInPhone: '',
   salesOrderId: '',
   dueDate: '',
   paymentTermsTemplateId: '',
@@ -119,31 +139,47 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   );
   const columns = useTableColumns('invoices', invoiceColumns);
   const linkedOrder = salesOrders.find((so) => so.id === form.salesOrderId);
-  const customerShopId = linkedOrder?.shopId ?? customers.find((c) => c.id === form.customerId)?.shopId;
+  const user = useAuthStore((s) => s.user);
+  const { data: shops = [] } = useShops();
+  // A walk-in buyer is billed to their plant's walk-in customer (made with the first walk-in sale), which the
+  // picker shows once, as "Walk-in customer"; the buyer's name and mobile number go on the invoice.
+  const walkIn = form.customerId === WALK_IN_OPTION;
+  const pickableCustomers = useMemo(() => customers.filter((c) => !isWalkInCustomer(c)), [customers]);
+  const walkInShopId = linkedOrder?.shopId ?? (form.walkInShopId || user?.shopId || shops[0]?.id || '');
+  const walkInCustomer = customers.find((c) => isWalkInCustomer(c) && c.shopId === walkInShopId);
+  /** The customer record billed (for a walk-in, the plant's walk-in customer once it exists). */
+  const billedCustomerId = walkIn ? (walkInCustomer?.id ?? '') : form.customerId;
+  const customerShopId = linkedOrder?.shopId ?? (walkIn ? walkInShopId : customers.find((c) => c.id === form.customerId)?.shopId);
   const productsQuery = useProducts({ shopId: customerShopId || undefined, isActive: true, limit: 500, page: 1 });
   const products = extractProducts(productsQuery.data);
   // Payment terms (accounting): an empty list for a company without it, so the picker stays hidden.
   const { data: allTerms = [] } = usePaymentTerms({ quiet: true });
   const terms = allTerms.filter((t) => t.isActive);
-  const canOverrideCredit = hasPermission(useAuthStore((s) => s.user), 'accounting:approve');
+  const canOverrideCredit = hasPermission(user, 'accounting:approve');
   const [creditProblem, setCreditProblem] = useState<string | null>(null);
   const [overrideCredit, setOverrideCredit] = useState(false);
   const debitNote = form.kind === 'DEBIT_NOTE';
   // An invoice with its own lines is supplied where chosen, else to the customer; one for a sales order, or a
   // debit note, is supplied where its order or invoice was.
-  const { data: shops = [] } = useShops();
   const invoiceShop = shops.find((s) => s.id === customerShopId);
   const ownLines = !debitNote && !linkedOrder;
   // Service periods (deferred revenue, accounting 6.4a): on an invoice's own lines, in the base currency.
   const accountingOn = useModuleUsable()('accounting');
   const servicePeriods = accountingOn && ownLines && !form.currency;
-  const placeOfSupply = form.placeOfSupply || defaultPlaceOfSupply(customers.find((c) => c.id === form.customerId), invoiceShop);
+  // A walk-in buyer is supplied over the counter: at the plant.
+  const placeOfSupply = form.placeOfSupply || defaultPlaceOfSupply(walkIn ? null : customers.find((c) => c.id === form.customerId), invoiceShop);
   // A debit note charges on one of this customer's live invoices (not on another debit note).
-  const chargeable = invoices.filter((inv) => inv.customerId === form.customerId && inv.kind !== 'DEBIT_NOTE' && inv.status !== 'VOID' && inv.status !== 'DRAFT');
+  const chargeable = invoices.filter((inv) => Boolean(billedCustomerId) && inv.customerId === billedCustomerId && inv.kind !== 'DEBIT_NOTE' && inv.status !== 'VOID' && inv.status !== 'DRAFT');
 
   const onCreate = async () => {
     if (!form.customerId) {
       toast.error('Select a customer');
+      return;
+    }
+    // A walk-in sale names its buyer (a debit note is to its invoice's buyer).
+    const walkInIssue = walkIn && !debitNote ? walkInProblem(form.walkInName, form.walkInPhone) : null;
+    if (walkInIssue) {
+      toast.error(walkInIssue);
       return;
     }
     const missing = missingFieldsMessage(fields.missing(form), FIELD_LABELS);
@@ -171,7 +207,13 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
     try {
       await createInvoice.mutateAsync({
         shopId,
-        customerId: form.customerId,
+        ...(walkIn
+          ? {
+              walkIn: true,
+              walkInName: (form.walkInName ?? '').trim() || undefined,
+              walkInPhone: (form.walkInPhone ?? '').trim() || undefined,
+            }
+          : { customerId: form.customerId }),
         // A sales order brings its own lines and total; otherwise the lines entered (the server works out GST and total).
         ...(form.salesOrderId && !debitNote ? { salesOrderId: form.salesOrderId } : { items: toInvoiceItems(form.lines) }),
         ...(debitNote ? { kind: 'DEBIT_NOTE' as const, againstInvoiceId: form.againstInvoiceId } : {}),
@@ -212,7 +254,8 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
       { header: 'Invoice Number', value: (invoice) => invoice.invoiceNumber },
       { header: 'Invoice Date', value: (invoice) => csvDate(invoice.invoiceDate) },
       { header: 'Due Date', field: 'dueDate', value: (invoice) => csvDate(invoice.dueDate) },
-      { header: 'Customer', value: (invoice) => invoice.customer?.customerName ?? '' },
+      { header: 'Customer', value: (invoice) => invoiceBuyerName(invoice) },
+      { header: 'Walk-in Mobile', value: (invoice) => invoice.walkInPhone ?? '' },
       { header: 'Sales Order', value: (invoice) => invoice.salesOrder?.soNumber ?? '' },
       { header: 'Status', value: (invoice) => invoice.status },
       { header: 'Total Value', value: (invoice) => csvMoney(invoice.totalValue) },
@@ -252,7 +295,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             <Label htmlFor="invoice-customer">Customer</Label>
             <DocumentReferenceSelect
               id="invoice-customer"
-              items={customers}
+              items={[WALK_IN_PICK, ...pickableCustomers]}
               value={form.customerId}
               onValueChange={(customerId) =>
                 setForm((p) => {
@@ -278,7 +321,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
                 <option value="">{form.customerId ? 'Choose the invoice…' : 'Choose the customer first'}</option>
                 {chargeable.map((inv) => (
                   <option key={inv.id} value={inv.id}>
-                    {inv.invoiceNumber} · {Number(inv.totalValue ?? 0).toFixed(2)}
+                    {inv.invoiceNumber}{inv.walkInName ? ` · ${inv.walkInName}` : ''} · {Number(inv.totalValue ?? 0).toFixed(2)}
                   </option>
                 ))}
               </select>
@@ -291,9 +334,16 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
               items={salesOrders}
               value={form.salesOrderId}
               onValueChange={(salesOrderId) => {
-                // Picking an order fills in its customer; its lines and total come with it.
+                // Picking an order fills in its customer; its lines and total come with it. An order for a walk-in
+                // customer is a walk-in sale at its plant.
                 const so = salesOrders.find((o) => o.id === salesOrderId);
-                setForm((p) => ({ ...p, salesOrderId, customerId: so?.customerId ?? p.customerId }));
+                const forWalkIn = isWalkInCustomer(customers.find((c) => c.id === so?.customerId));
+                setForm((p) => ({
+                  ...p,
+                  salesOrderId,
+                  customerId: forWalkIn ? WALK_IN_OPTION : (so?.customerId ?? p.customerId),
+                  walkInShopId: forWalkIn ? (so?.shopId ?? p.walkInShopId) : p.walkInShopId,
+                }));
               }}
               getValue={(order) => order.id}
               getLabel={(order) => formatSalesOrderOption(order)}
@@ -335,6 +385,58 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             ) : null}
           </div>
         </FormRows>
+        {walkIn ? (
+          <div data-testid="invoice-walk-in">
+          <FormRows>
+            {shops.length > 1 && !linkedOrder ? (
+              <div className="fr-md">
+                <Label htmlFor="invoice-walk-in-plant">Plant</Label>
+                <select
+                  id="invoice-walk-in-plant"
+                  className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                  value={walkInShopId}
+                  onChange={(e) => setForm((p) => ({ ...p, walkInShopId: e.target.value, againstInvoiceId: '', placeOfSupply: '' }))}
+                >
+                  {shops.map((shop) => (
+                    <option key={shop.id} value={shop.id}>
+                      {shop.shopName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+            {debitNote ? (
+              <p className="fr-xl text-sm text-muted-foreground">The debit note is billed to the walk-in buyer named on its invoice.</p>
+            ) : (
+              <>
+                <div className="fr-md">
+                  <Label htmlFor="invoice-walk-in-name">{fieldLabel("Customer's name", true)}</Label>
+                  <Input
+                    id="invoice-walk-in-name"
+                    required
+                    maxLength={120}
+                    autoComplete="off"
+                    value={form.walkInName ?? ''}
+                    onChange={(e) => setForm((p) => ({ ...p, walkInName: e.target.value }))}
+                  />
+                </div>
+                <div className="fr-sm">
+                  <Label htmlFor="invoice-walk-in-phone">Mobile number (optional)</Label>
+                  <Input
+                    id="invoice-walk-in-phone"
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={20}
+                    autoComplete="off"
+                    value={form.walkInPhone ?? ''}
+                    onChange={(e) => setForm((p) => ({ ...p, walkInPhone: e.target.value }))}
+                  />
+                </div>
+              </>
+            )}
+          </FormRows>
+          </div>
+        ) : null}
         <div className="space-y-2">
           {linkedOrder && !debitNote ? (
             <>
@@ -369,7 +471,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
                 products={products}
                 servicePeriods={servicePeriods}
                 withoutTax={ownLines && underLut(form.treatment.invoiceType)}
-                pricing={form.customerId ? { customerId: form.customerId, shopId: customerShopId || undefined } : undefined}
+                pricing={form.customerId ? { customerId: billedCustomerId || undefined, shopId: customerShopId || undefined } : undefined}
                 units
               />
             </>

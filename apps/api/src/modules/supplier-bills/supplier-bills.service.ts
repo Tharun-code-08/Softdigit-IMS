@@ -1,4 +1,5 @@
 import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
+import { ONE_TIME_SUPPLIER_SELECT } from '../../common/utils/casual-parties';
 import {
   BadRequestException,
   ConflictException,
@@ -165,6 +166,8 @@ export class SupplierBillsService {
         { billNumber: { contains: term, mode: 'insensitive' } },
         { supplierInvoiceNumber: { contains: term, mode: 'insensitive' } },
         { supplier: { supplierName: { contains: term, mode: 'insensitive' } } },
+        // A one-time supplier, by the name on the order billed.
+        { purchaseOrder: { oneTimeSupplierName: { contains: term, mode: 'insensitive' } } },
       ];
     }
     if (query.date_from || query.date_to) {
@@ -199,7 +202,8 @@ export class SupplierBillsService {
         shopId: true,
         supplierId: true,
         supplier: { select: { id: true, supplierCode: true, supplierName: true } },
-        purchaseOrder: { select: { poNumber: true } },
+        // A bill for a one-time supplier's order shows the seller's own name.
+        purchaseOrder: { select: { poNumber: true, ...ONE_TIME_SUPPLIER_SELECT } },
       },
     });
     const { items, meta } = buildMeta(rows, take);

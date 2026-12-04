@@ -47,22 +47,57 @@ vi.mock('@/hooks/use-serial-numbers', async (importOriginal) => ({
   useSerialNumbers: () => ({ data: inStock }),
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const toastError = vi.fn();
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: (...args: unknown[]) => toastError(...args) } }));
 
-const renderPage = () =>
-  render(
+// A walk-in sale needs the buyer's name: these tests sell to one named "Ravi" unless told otherwise.
+const renderPage = (walkInName: string | null = 'Ravi') => {
+  const view = render(
     <MemoryRouter>
       <PosPage />
     </MemoryRouter>,
   );
+  const nameField = screen.queryByLabelText(/Customer's name/);
+  if (walkInName !== null && nameField) fireEvent.change(nameField, { target: { value: walkInName } });
+  return view;
+};
 const totals = () => screen.getByTestId('pos-totals');
 
 describe('PosPage totals', () => {
   beforeEach(() => {
     post.mockReset();
+    toastError.mockReset();
     post.mockResolvedValue({ data: { data: { invoice: { id: 'inv-1', invoiceNumber: 'INV-1' } } } });
     profileState.profiles = [];
     shiftState.shifts = [];
+  });
+
+  it("asks a walk-in buyer's name (mobile optional) and sends it with the sale", async () => {
+    renderPage(null);
+    expect(screen.getByTestId('pos-walk-in')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    expect(post).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledWith("Enter the walk-in customer's name");
+    fireEvent.change(screen.getByLabelText(/Customer's name/), { target: { value: ' Ravi Kumar ' } });
+    fireEvent.change(screen.getByLabelText(/Mobile number/), { target: { value: '98765 43210' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1]).toMatchObject({ walkIn: true, walkInName: 'Ravi Kumar', walkInPhone: '98765 43210' });
+    expect(post.mock.calls[0][1]).not.toHaveProperty('customerId');
+  });
+
+  it('sells to the walk-in customer, not the till\'s default, when the till starts on walk-in', async () => {
+    profileState.profiles = [
+      { id: 'p1', name: 'Counter 1', shopId: 's-1', priceListId: null, priceList: null, paymentMethods: ['CASH'], defaultCustomerId: 'c-walk', defaultCustomer: { id: 'c-walk', customerName: 'Walk-in customer', customerCode: 'WALK-IN' }, receiptFormat: 'THERMAL_58', receiptFooter: null, isDefault: true, isActive: true, shop: { id: 's-1', shopName: 'MG Road' } },
+    ];
+    renderPage('Meena');
+    fireEvent.click(screen.getByRole('button', { name: /Loose rice/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1]).toMatchObject({ walkIn: true, walkInName: 'Meena' });
+    expect(post.mock.calls[0][1]).not.toHaveProperty('customerId');
+    expect(post.mock.calls[0][1]).not.toHaveProperty('walkInPhone');
   });
 
   it('adds GST to the total, and takes exactly that as payment', async () => {

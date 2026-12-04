@@ -42,7 +42,7 @@ export type SupplierBillDetail = SupplierBill & {
   /** Accounting dimensions (slice 10.1b): { dimensionId: valueId }; a line's are over these. */
   dimensions?: Record<string, string> | null;
   supplier?: { id: string; supplierCode?: string; supplierName: string; gstin?: string | null };
-  purchaseOrder?: { id: string; poNumber: string } | null;
+  purchaseOrder?: { id: string; poNumber: string; oneTimeSupplierName?: string | null; oneTimeSupplierPhone?: string | null; oneTimeSupplierEmail?: string | null } | null;
   goodsReceipt?: { id: string; grNumber: string } | null;
   items?: {
     id: string;

@@ -116,7 +116,16 @@ export function SupplierBillsPage() {
                     <TableRow key={bill.id}>
                       <TableCell><Link to={`/supplier-bills/${bill.id}`} className="font-medium text-primary hover:underline">{bill.billNumber}</Link></TableCell>
                       <TableCell className="whitespace-nowrap">{formatRegionalDate(bill.billDate)}</TableCell>
-                      <TableCell>{bill.supplier?.supplierName ?? '—'}</TableCell>
+                      <TableCell>
+                        {bill.purchaseOrder?.oneTimeSupplierName ? (
+                          <>
+                            {bill.purchaseOrder.oneTimeSupplierName}
+                            <span className="ml-1.5 text-xs text-muted-foreground">one-time</span>
+                          </>
+                        ) : (
+                          bill.supplier?.supplierName ?? '—'
+                        )}
+                      </TableCell>
                       <TableCell>{bill.supplierInvoiceNumber ?? '—'}</TableCell>
                       <TableCell>
                         {displayDocumentNumber(

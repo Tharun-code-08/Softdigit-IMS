@@ -252,6 +252,46 @@ describe('InvoicesService.create', () => {
   });
 });
 
+describe('InvoicesService.create for a walk-in buyer', () => {
+  function walkInSetup(customerCode = 'WALK-IN') {
+    const tx = buildTx();
+    tx.invoiceHeader.create.mockResolvedValue({ id: 'inv-1', invoiceNumber: 'INV-1', customerId: 'walkin', totalValue: new Prisma.Decimal('10.00'), salesOrderId: null });
+    const prisma = makePrisma(tx);
+    prisma.customer.upsert = jest.fn().mockResolvedValue({ id: 'walkin', shopId: 's1', customerCode: 'WALK-IN' });
+    prisma.customer.findUnique.mockResolvedValue({ shopId: 's1', taxId: null, customerName: 'Walk-in customer', salesPersonId: null, customerCode });
+    return { tx, prisma, service: makeInvoicesService(prisma) };
+  }
+
+  it("bills the plant's walk-in customer and keeps the buyer's name and mobile number", async () => {
+    const { tx, prisma, service } = walkInSetup();
+    await service.create(adminUser, { shopId: 's1', walkIn: true, walkInName: ' Ravi  Kumar ', walkInPhone: '98765 43210', totalValue: 10 } as any);
+    expect(prisma.customer.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { shopId_customerCode: { shopId: 's1', customerCode: 'WALK-IN' } } }));
+    const data = tx.invoiceHeader.create.mock.calls[0][0].data;
+    expect(data).toEqual(expect.objectContaining({ walkInName: 'Ravi Kumar', walkInPhone: '9876543210' }));
+  });
+
+  it('takes the mobile number as optional, but not the name', async () => {
+    const { tx, service } = walkInSetup();
+    await service.create(adminUser, { shopId: 's1', walkIn: true, walkInName: 'Ravi', totalValue: 10 } as any);
+    expect(tx.invoiceHeader.create.mock.calls[0][0].data).toEqual(expect.objectContaining({ walkInName: 'Ravi', walkInPhone: null }));
+    await expect(service.create(adminUser, { shopId: 's1', walkIn: true, walkInPhone: '9876543210', totalValue: 10 } as any)).rejects.toThrow("Enter the walk-in customer's name");
+    await expect(service.create(adminUser, { shopId: 's1', walkIn: true, walkInName: 'Ravi', walkInPhone: '12ab', totalValue: 10 } as any)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("refuses a buyer's name for a named customer, and walkIn together with a customer", async () => {
+    const { tx, service } = walkInSetup('C-0001');
+    await expect(service.create(adminUser, { shopId: 's1', customerId: 'c1', walkInName: 'Ravi', totalValue: 10 } as any)).rejects.toThrow('only kept for the walk-in customer');
+    await expect(service.create(adminUser, { shopId: 's1', customerId: 'c1', walkIn: true, walkInName: 'Ravi', totalValue: 10 } as any)).rejects.toThrow('leave customerId out');
+    expect(tx.invoiceHeader.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps no buyer details on an invoice to a named customer', async () => {
+    const { tx, service } = walkInSetup('C-0001');
+    await service.create(adminUser, { shopId: 's1', customerId: 'c1', totalValue: 10 } as any);
+    expect(tx.invoiceHeader.create.mock.calls[0][0].data).toEqual(expect.objectContaining({ walkInName: null, walkInPhone: null }));
+  });
+});
+
 describe('InvoicesService.voidInvoice', () => {
   const issued = {
     id: 'inv-1',

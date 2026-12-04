@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { parsePoRemarks } from '../po-remarks';
+import { oneTimeSupplierLines } from '../../utils/casual-parties';
 import {
   documentPdfFilename,
   formatDocumentDate,
@@ -16,6 +17,10 @@ type PoForPdf = {
   poNumber: string;
   poDate: Date | string;
   supplier: string;
+  /** A one-time supplier's own details (the order is for the One Time Supplier record). */
+  oneTimeSupplierName?: string | null;
+  oneTimeSupplierPhone?: string | null;
+  oneTimeSupplierEmail?: string | null;
   shopId: string;
   remarks?: string | null;
   totalValue?: unknown;
@@ -47,12 +52,15 @@ export async function buildPurchaseOrderPdfViewModel(
       where: { id: companyId },
       select: { companyName: true, address: true },
     }),
-    prisma.supplier.findFirst({
-      where: {
-        companyId,
-        supplierName: { equals: po.supplier.trim(), mode: 'insensitive' },
-      },
-    }),
+    // A one-time supplier prints from the order itself, not the shared record.
+    po.oneTimeSupplierName
+      ? Promise.resolve(null)
+      : prisma.supplier.findFirst({
+          where: {
+            companyId,
+            supplierName: { equals: po.supplier.trim(), mode: 'insensitive' },
+          },
+        }),
     prisma.shop.findUnique({
       where: { id: po.shopId },
       select: { shopName: true, address: true, contactPerson: true, mobile: true },
@@ -65,11 +73,14 @@ export async function buildPurchaseOrderPdfViewModel(
     document.buyerPhone ? `Tel: ${document.buyerPhone}` : '',
   ].filter(Boolean);
 
-  const supplierTitle = document.vendorCompanyName ?? supplierRow?.supplierName ?? po.supplier;
+  const oneTime = po.oneTimeSupplierName
+    ? { title: po.oneTimeSupplierName, lines: oneTimeSupplierLines(po) }
+    : null;
+  const supplierTitle = oneTime?.title ?? document.vendorCompanyName ?? supplierRow?.supplierName ?? po.supplier;
   const supplierCity = [supplierRow?.city, supplierRow?.state, supplierRow?.postalCode, supplierRow?.country]
     .filter(Boolean)
     .join(', ');
-  const supplierLines = [
+  const supplierLines = oneTime ? oneTime.lines : [
     document.vendorContact ?? supplierRow?.contactPerson ?? '',
     document.vendorAddress ?? supplierRow?.street ?? '',
     document.vendorCityStateZip ?? supplierCity,
