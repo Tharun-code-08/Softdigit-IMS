@@ -40,6 +40,8 @@ import { StockTransferWriteToolsService } from './ai/tools/write/stock-transfer-
 import { NotificationProcessor } from './notifications/notification.processor';
 import { NotificationSchedulerService } from './notifications/notification-scheduler.service';
 import { PlatformHealthService } from './ai/platform-health.service';
+import { AiGuardrailsService } from './ai/usage/ai-guardrails.service';
+import { PlatformNotificationsModule } from '../platform-notifications/platform-notifications.module';
 import { SalesWriteToolsService } from './ai/tools/write/sales-write-tools.service';
 import { ToolRegistry } from './ai/tools/tool-registry';
 import { AgentTaskService } from './tasks/agent-task.service';
@@ -96,6 +98,7 @@ import { SummarizationService } from './ai/summarization.service';
 @Module({
   imports: [
     WorkflowEngineModule,
+    PlatformNotificationsModule,
     BullModule.registerQueue({ name: 'whatsapp' }),
     BullModule.registerQueue({ name: 'agent-notifications' }),
     CacheModule,
@@ -161,10 +164,11 @@ import { SummarizationService } from './ai/summarization.service';
     AnthropicProvider,
     {
       provide: AI_PROVIDER,
-      inject: [ConfigService, DeepSeekProvider, AnthropicProvider],
-      // AI_PROVIDER picks the main provider, AI_FALLBACK_PROVIDER an optional backup: see selectAiProvider.
-      useFactory: (config: ConfigService, deepseek: DeepSeekProvider, anthropic: AnthropicProvider): AiProvider =>
-        selectAiProvider(config, deepseek, anthropic),
+      inject: [ConfigService, DeepSeekProvider, AnthropicProvider, AiGuardrailsService],
+      // AI_PROVIDER picks the main provider, AI_FALLBACK_PROVIDER an optional backup: see selectAiProvider. An admin can
+      // send turns to the backup first during an outage (AI Command Center, "prefer backup").
+      useFactory: (config: ConfigService, deepseek: DeepSeekProvider, anthropic: AnthropicProvider, guardrails: AiGuardrailsService): AiProvider =>
+        selectAiProvider(config, deepseek, anthropic, () => guardrails.preferBackup()),
     },
     BedrockProvider,
     {
@@ -176,6 +180,7 @@ import { SummarizationService } from './ai/summarization.service';
     },
     AiSettingsService,
     UsageLimitService,
+    AiGuardrailsService,
     UserAllowanceService,
     PlatformAiAllowanceService,
     PlatformAuditService,
@@ -189,6 +194,6 @@ import { SummarizationService } from './ai/summarization.service';
     NotificationCommandService,
     SummarizationService,
   ],
-  exports: [ConversationService, AI_PROVIDER, AiSettingsService, UsageLimitService, PlatformHealthService],
+  exports: [ConversationService, AI_PROVIDER, AiSettingsService, UsageLimitService, PlatformHealthService, AiGuardrailsService],
 })
 export class AgentPlatformModule {}

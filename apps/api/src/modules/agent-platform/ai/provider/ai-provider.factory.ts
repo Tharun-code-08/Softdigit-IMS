@@ -22,6 +22,7 @@ export function selectAiProvider(
   config: Pick<ConfigService, 'get'>,
   openAiCompatible: AiProvider,
   anthropic: AiProvider,
+  preferBackup?: () => boolean,
 ): AiProvider {
   const provider = read(config, 'AI_PROVIDER') || 'deepseek';
   const providers: Record<string, AiProvider> = {
@@ -43,7 +44,7 @@ export function selectAiProvider(
     logger.warn('AI_FALLBACK_PROVIDER=anthropic is ignored: it needs ANTHROPIC_API_KEY and AI_FALLBACK_MODEL');
     return main;
   }
-  return new FallbackAiProvider(main, anthropic, backupModel);
+  return new FallbackAiProvider(main, anthropic, backupModel, preferBackup);
 }
 
 /** Who reads photos and PDFs attached in Ask AI, with the model it uses. */

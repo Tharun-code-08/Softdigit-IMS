@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { AiUsagePurpose, AuditAction, MembershipStatus, Prisma, SubscriptionPlan, SubscriptionStatus, SupportStatus } from '@prisma/client';
+import { AiUsagePurpose, AuditAction, MembershipStatus, SubscriptionPlan, SubscriptionStatus, SupportStatus } from '@prisma/client';
 import { mrrForCompany } from '@/common/plans/mrr';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { FeatureFlagsService } from '@/common/workflow-engine/ops/feature-flags.service';
@@ -94,60 +94,6 @@ export class PlatformOverviewService {
           converted: trialsConverted,
           rate: trialsEnded >= MIN_SAMPLE ? Math.round((1000 * trialsConverted) / trialsEnded) / 10 : null,
         },
-      };
-    });
-  }
-
-  /** AI cost card: totals by purpose, model and company, and per day (UTC), from the usage log. */
-  aiUsage(days: number, now = new Date()) {
-    return this.sys(async () => {
-      const from = new Date(now.getTime() - days * DAY);
-      const where: Prisma.AiUsageLogWhereInput = { createdAt: { gte: from } };
-      const [totals, byPurpose, byModel, byCompany, daily] = await Promise.all([
-        this.prisma.aiUsageLog.aggregate({ where, _sum: { costMicros: true, inputTokens: true, outputTokens: true }, _count: { _all: true } }),
-        this.prisma.aiUsageLog.groupBy({ by: ['purpose'], where, _sum: { costMicros: true }, _count: { _all: true } }),
-        this.prisma.aiUsageLog.groupBy({ by: ['model'], where, _sum: { costMicros: true }, _count: { _all: true }, orderBy: { _sum: { costMicros: 'desc' } }, take: 10 }),
-        this.prisma.aiUsageLog.groupBy({ by: ['companyId'], where, _sum: { costMicros: true }, orderBy: { _sum: { costMicros: 'desc' } }, take: 10 }),
-        this.prisma.$queryRaw<Array<{ day: Date; purpose: AiUsagePurpose; micros: bigint | number | null }>>`
-          SELECT date_trunc('day', created_at AT TIME ZONE 'UTC') AS day, purpose, SUM(cost_micros) AS micros
-          FROM ai_usage_logs WHERE created_at >= ${from}
-          GROUP BY 1, 2 ORDER BY 1`,
-      ]);
-      const names = await this.prisma.company.findMany({
-        where: { id: { in: byCompany.map((r) => r.companyId).filter((id): id is string => Boolean(id)) } },
-        select: { id: true, companyName: true, companyCode: true },
-      });
-      const nameOf = new Map(names.map((n) => [n.id, n]));
-      const days_: Record<string, { date: string; assistantMicros: number; supportMicros: number }> = {};
-      for (let i = days - 1; i >= 0; i--) {
-        const date = new Date(now.getTime() - i * DAY).toISOString().slice(0, 10);
-        days_[date] = { date, assistantMicros: 0, supportMicros: 0 };
-      }
-      for (const row of daily) {
-        const date = new Date(row.day).toISOString().slice(0, 10);
-        const slot = days_[date];
-        if (!slot) continue;
-        if (row.purpose === AiUsagePurpose.SUPPORT) slot.supportMicros += Number(row.micros ?? 0);
-        else slot.assistantMicros += Number(row.micros ?? 0);
-      }
-      return {
-        generatedAt: now.toISOString(),
-        rangeDays: days,
-        totals: {
-          costMicros: Number(totals._sum.costMicros ?? 0),
-          calls: totals._count._all,
-          inputTokens: Number(totals._sum.inputTokens ?? 0),
-          outputTokens: Number(totals._sum.outputTokens ?? 0),
-        },
-        byPurpose: Object.values(AiUsagePurpose).map((purpose) => {
-          const row = byPurpose.find((r) => r.purpose === purpose);
-          return { purpose, costMicros: Number(row?._sum.costMicros ?? 0), calls: row?._count._all ?? 0 };
-        }),
-        byModel: byModel.map((r) => ({ model: r.model, costMicros: Number(r._sum.costMicros ?? 0), calls: r._count._all })),
-        topCompanies: byCompany
-          .filter((r) => r.companyId)
-          .map((r) => ({ companyId: r.companyId!, companyName: nameOf.get(r.companyId!)?.companyName ?? null, companyCode: nameOf.get(r.companyId!)?.companyCode ?? null, costMicros: Number(r._sum.costMicros ?? 0) })),
-        daily: Object.values(days_),
       };
     });
   }

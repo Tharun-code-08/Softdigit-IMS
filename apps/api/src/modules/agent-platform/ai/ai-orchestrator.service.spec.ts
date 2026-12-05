@@ -4,6 +4,7 @@ import { AiOrchestratorService, REPLIES, allowanceReachedReply } from './ai-orch
 import { TurnBudgetExceeded, type AiConversationRequest, type AiConversationResult } from './provider/ai-provider.interface';
 import { ToolRegistry } from './tools/tool-registry';
 import { allowanceMock, reportUsage } from './usage/allowance.mock-spec';
+import { guardrailsMock } from './usage/guardrails.mock-spec';
 
 const link = { id: 'link-1', userId: 'u1', companyId: 'c1' } as UserChannelLink;
 const conversation = { id: 'conv-1', summary: null } as Conversation;
@@ -90,6 +91,7 @@ function buildHarness(options?: { providerResult?: Partial<AiConversationResult>
   };
   const links = { buildRequestUser: jest.fn().mockResolvedValue(requestUser) };
   const allowance = allowanceMock();
+  const guardrails = guardrailsMock();
 
   const health = {
     isOpen: jest.fn().mockReturnValue(false),
@@ -106,8 +108,9 @@ function buildHarness(options?: { providerResult?: Partial<AiConversationResult>
     links as never,
     health as never,
     allowance as never,
+    guardrails as never,
   );
-  return { service, provider, usage, settings, links, prisma, stockHandler, allowance };
+  return { service, provider, usage, settings, links, prisma, stockHandler, allowance, guardrails };
 }
 
 describe('AiOrchestratorService.respond', () => {
@@ -305,6 +308,7 @@ describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => 
       h.links as never,
       inner.health as never,
       h.allowance as never,
+      h.guardrails as never,
       vision ? ({ provider: reader, model: 'anthropic.claude-opus-5-5' } as never) : null,
     );
     return { ...h, service, reader };

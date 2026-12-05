@@ -12,7 +12,7 @@ import { UsageLimitService } from '../agent-platform/ai/usage/usage-limit.servic
 import { AiSettingsService } from '../agent-platform/settings/ai-settings.service';
 import { searchHelp } from './help/help-search';
 import { supportConfig } from './support-config';
-import { SupportCostService } from './support-cost';
+import { AiGuardrailsService } from '../agent-platform/ai/usage/ai-guardrails.service';
 import { SupportNotifierService } from './support-notifier.service';
 import { SUPPORT_PROMPT_VERSION, SUPPORT_SYSTEM_PROMPT } from './support-prompt';
 import { addEvent, addMessage, lockConversation, SYSTEM_TEXT, transition } from './support-store';
@@ -68,7 +68,7 @@ export class SupportBotService {
     private readonly settings: AiSettingsService,
     private readonly usage: UsageLimitService,
     private readonly health: PlatformHealthService,
-    private readonly cost: SupportCostService,
+    private readonly guardrails: AiGuardrailsService,
     private readonly notifier: SupportNotifierService,
   ) {}
 
@@ -141,7 +141,9 @@ export class SupportBotService {
     if (this.health.isOpen('ai_provider')) return { kind: 'fallback', reason: 'provider_down' };
     const model = (await this.settings.forCompany(conv.companyId)).models.reasoning;
     if (!isPriced(model)) return { kind: 'fallback', reason: 'unpriced_model' };
-    if (!(await this.cost.hasRoom())) return { kind: 'fallback', reason: 'budget' };
+    // Emergency stop, global budget or support budget (AI Command Center): the customer goes to a person instead.
+    const gate = await this.guardrails.gate(AiUsagePurpose.SUPPORT, conv.companyId);
+    if (!gate.allowed) return { kind: 'fallback', reason: gate.reason === 'stopped' ? 'ai_stopped' : 'budget' };
 
     const rows = await this.prisma.supportMessage.findMany({
       where: { conversationId: conv.id, sender: { in: [SupportSender.USER, SupportSender.BOT, SupportSender.AGENT] } },
@@ -213,12 +215,40 @@ export class SupportBotService {
       return { kind: 'reply', text, citations: [...citations] };
     } catch (err) {
       if (signal.aborted) return { kind: 'fallback', reason: 'stopped' };
-      if (timeout.aborted || isAbort(err)) return { kind: 'fallback', reason: 'timeout' };
+      if (timeout.aborted || isAbort(err)) {
+        await this.recordFailedTurn(conv, turnId, model, true);
+        return { kind: 'fallback', reason: 'timeout' };
+      }
       this.health.recordFailure('ai_provider');
+      await this.recordFailedTurn(conv, turnId, model, false);
       // The error's class only: provider errors can quote the request, and the request holds the customer's words.
       this.logger.warn(`Support bot provider call failed (${err instanceof Error ? err.name : 'unknown'}) for conversation ${conv.id}`);
       return { kind: 'fallback', reason: 'error' };
     }
+  }
+
+  /** A zero-cost usage row marking a failed support turn, for the AI Command Center's error and timeout rates. */
+  private async recordFailedTurn(conv: SupportConversation, turnId: string, model: string, timedOut: boolean) {
+    await this.usage
+      .record({
+        companyId: conv.companyId,
+        userId: conv.userId,
+        conversationId: null,
+        turnId,
+        model,
+        role: AiModelRole.REASONING,
+        inputTokens: 0,
+        outputTokens: 0,
+        costMicros: 0,
+        costCents: 0,
+        promptVersion: SUPPORT_PROMPT_VERSION,
+        purpose: AiUsagePurpose.SUPPORT,
+        toolDurationMs: null,
+        toolErrors: 1,
+        timedOut,
+        failed: true,
+      })
+      .catch((err: unknown) => this.logger.error(`Failed to record support AI usage: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   private async runTool(conv: SupportConversation, call: AiToolCall, citations: Set<string>): Promise<AiToolResult> {

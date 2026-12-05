@@ -17,6 +17,8 @@ export class FallbackAiProvider implements AiProvider {
     private readonly primary: AiProvider,
     private readonly backup: AiProvider,
     private readonly backupModel: string,
+    /** Platform switch (AI Command Center): answer with the backup first, for an outage of the main provider. */
+    private readonly preferBackup: () => boolean = () => false,
   ) {
     this.name = `${primary.name}+${backup.name}`;
   }
@@ -31,7 +33,7 @@ export class FallbackAiProvider implements AiProvider {
   }
 
   async runConversation(request: AiConversationRequest): Promise<AiConversationResult> {
-    if (!this.primary.isConfigured()) return this.runBackup(request);
+    if (!this.primary.isConfigured() || (this.preferBackup() && this.backup.isConfigured())) return this.runBackup(request);
 
     let toolRan = false;
     let streamed = false;

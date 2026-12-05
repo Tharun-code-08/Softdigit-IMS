@@ -11,7 +11,6 @@ import { SupportAdminService } from './support-admin.service';
 import { SupportBotService } from './support-bot.service';
 import { SupportChatController } from './support-chat.controller';
 import { SupportChatService } from './support-chat.service';
-import { SupportCostService } from './support-cost';
 import { SupportNotifierService } from './support-notifier.service';
 import { SUPPORT_SWEEP_QUEUE, SupportSweepProcessor, SupportSweepScheduler } from './support-sweep.jobs';
 
@@ -22,7 +21,6 @@ import { SUPPORT_SWEEP_QUEUE, SupportSweepProcessor, SupportSweepScheduler } fro
   providers: [
     PlatformAdminGuard,
     PlatformAuditService,
-    SupportCostService,
     SupportNotifierService,
     SupportBotService,
     SupportChatService,

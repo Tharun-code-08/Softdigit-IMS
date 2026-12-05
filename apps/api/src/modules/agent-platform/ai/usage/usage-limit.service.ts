@@ -11,9 +11,9 @@ export type QuotaCheck =
 
 /**
  * The calls a company's AI quota and a person's allowance count: everything but support chats, which are a platform
- * cost with their own cap (support-chat/support-cost.ts).
+ * cost with their own cap (AiGuardrailsService.supportCapMicros).
  */
-export const COUNTED = AiUsagePurpose.ASSISTANT;
+export const COUNTED: AiUsagePurpose[] = [AiUsagePurpose.ASSISTANT, AiUsagePurpose.WHATSAPP];
 
 export type UsageEntry = {
   companyId: string;
@@ -31,6 +31,8 @@ export type UsageEntry = {
   timedOut?: boolean;
   escalated?: boolean;
   humanHandoff?: boolean;
+  /** The turn failed and the person got the fallback reply. */
+  failed?: boolean;
   /** The person the call was for; their monthly allowance counts it. */
   userId?: string | null;
   turnId?: string | null;
@@ -49,7 +51,7 @@ export type UsageEntry = {
 };
 
 /** How a whole turn went, kept on its first usage row. */
-export type TurnStats = Partial<Pick<UsageEntry, 'toolDurationMs' | 'toolErrors' | 'toolCallCount' | 'toolRounds' | 'durationMs' | 'timedOut' | 'humanHandoff'>>;
+export type TurnStats = Partial<Pick<UsageEntry, 'toolDurationMs' | 'toolErrors' | 'toolCallCount' | 'toolRounds' | 'durationMs' | 'timedOut' | 'humanHandoff' | 'failed'>>;
 
 /**
  * Per-tenant AI quota enforcement + metering. Counters are derived from
@@ -83,25 +85,25 @@ export class UsageLimitService implements OnModuleInit {
     const [todayCount, monthAgg, priced, legacyByModel] = await Promise.all([
       settings.dailyRequestLimit
         ? this.prisma.aiUsageLog.count({
-            where: { companyId, createdAt: { gte: startOfDay }, round: 0, attempt: 1, purpose: COUNTED },
+            where: { companyId, createdAt: { gte: startOfDay }, round: 0, attempt: 1, purpose: { in: COUNTED } },
           })
         : Promise.resolve(0),
       settings.monthlyTokenLimit
         ? this.prisma.aiUsageLog.aggregate({
-            where: { companyId, createdAt: { gte: startOfMonth }, purpose: COUNTED },
+            where: { companyId, createdAt: { gte: startOfMonth }, purpose: { in: COUNTED } },
             _sum: { inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWrite5mTokens: true, cacheWrite1hTokens: true },
           })
         : Promise.resolve(null),
       settings.monthlyCostCentsLimit
         ? this.prisma.aiUsageLog.aggregate({
-            where: { companyId, createdAt: { gte: startOfMonth }, pricingVersion: { not: null }, purpose: COUNTED },
+            where: { companyId, createdAt: { gte: startOfMonth }, pricingVersion: { not: null }, purpose: { in: COUNTED } },
             _sum: { costMicros: true },
           })
         : Promise.resolve(null),
       settings.monthlyCostCentsLimit
         ? this.prisma.aiUsageLog.groupBy({
             by: ['model'],
-            where: { companyId, createdAt: { gte: startOfMonth }, pricingVersion: null, purpose: COUNTED },
+            where: { companyId, createdAt: { gte: startOfMonth }, pricingVersion: null, purpose: { in: COUNTED } },
             _sum: { inputTokens: true, outputTokens: true },
           })
         : Promise.resolve([] as Array<{ model: string; _sum: { inputTokens: number | null; outputTokens: number | null } }>),
@@ -148,6 +150,7 @@ export class UsageLimitService implements OnModuleInit {
         timedOut: entry.timedOut ?? false,
         escalated: entry.escalated ?? false,
         humanHandoff: entry.humanHandoff ?? false,
+        failed: entry.failed ?? false,
         userId: entry.userId ?? null,
         turnId: entry.turnId ?? null,
         attempt: entry.attempt ?? 1,
@@ -178,6 +181,7 @@ export class UsageLimitService implements OnModuleInit {
         durationMs: stats.durationMs ?? null,
         timedOut: stats.timedOut ?? false,
         humanHandoff: stats.humanHandoff ?? false,
+        failed: stats.failed ?? false,
       },
     });
   }

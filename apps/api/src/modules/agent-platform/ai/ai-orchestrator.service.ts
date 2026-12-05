@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   AgentTaskStatus,
   AiModelRole,
+  AiUsagePurpose,
   ChatMessageStatus,
   MessageDirection,
   type Conversation,
@@ -22,6 +23,7 @@ import { callCostMicros, isPriced, microsToCents } from './usage/model-cost';
 import { UsageLimitService, type TurnStats } from './usage/usage-limit.service';
 import { ALLOWANCE_TZ, UserAllowanceService, type TurnHold } from './usage/user-allowance.service';
 import { PlatformHealthService } from './platform-health.service';
+import { AiGuardrailsService, type AiGateReason } from './usage/ai-guardrails.service';
 import { businessToday } from './tools/business-date';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
 
@@ -39,6 +41,9 @@ export const REPLIES = {
     'Reading photos and PDFs isn’t set up yet. You can attach an Excel or CSV file instead, or type what the document says.',
   unpriced: 'The AI assistant is not available right now. Ask your administrator to finish the setup.',
   turnInProgress: 'Your previous question is still being answered. Try again in a moment.',
+  paused: 'The AI assistant is paused right now. Everything else in the app works as usual. Please try again later.',
+  reducedNoAttachments:
+    'Reading photos and PDFs is switched off for your workspace right now. You can attach an Excel or CSV file instead, or type what the document says.',
 } as const;
 
 /** The person's own monthly AI allowance is used up, with the day it starts again (India time). */
@@ -48,7 +53,12 @@ export function allowanceReachedReply(resetsAt: Date): string {
 }
 
 /** Who and what a turn's usage rows belong to. */
-type TurnScope = { companyId: string; userId: string; conversationId: string | null; turnId: string; model: string; promptVersion?: string };
+type TurnScope = { companyId: string; userId: string; conversationId: string | null; turnId: string; model: string; promptVersion?: string; purpose?: AiUsagePurpose };
+
+/** The reply for a turn the platform guardrails refused (AI Command Center: emergency stop, pause, budgets). */
+function gateReply(reason: AiGateReason): string {
+  return reason === 'reduced_no_attachments' ? REPLIES.reducedNoAttachments : REPLIES.paused;
+}
 
 /** Bills each provider call of a turn as it happens, and keeps the turn inside the person's allowance. */
 type TurnMeter = { onUsage: (usage: AiCallUsage) => void; finish: (stats: TurnStats) => Promise<void> };
@@ -272,6 +282,7 @@ export class AiOrchestratorService {
     private readonly links: LinkService,
     private readonly health: PlatformHealthService,
     private readonly allowance: UserAllowanceService,
+    private readonly guardrails: AiGuardrailsService,
     @Optional() @Inject(AI_VISION) private readonly vision: VisionAi | null = null,
   ) {}
 
@@ -302,7 +313,12 @@ export class AiOrchestratorService {
       this.logger.warn(`AI model has no price, so it is not used: ${model} (set AI_MODEL_PRICES)`);
       return REPLIES.unpriced;
     }
-    const quota = await this.usage.check(link.companyId, resolved);
+    const gate = await this.guardrails.gate(AiUsagePurpose.WHATSAPP, link.companyId, { attachments: reading });
+    if (!gate.allowed) {
+      this.logger.warn(`AI turn refused by platform guardrails for company ${link.companyId}: ${gate.reason}`);
+      return gateReply(gate.reason);
+    }
+    const quota = await this.usage.check(link.companyId, this.guardrails.tighten(resolved, gate.tenant));
     if (!quota.allowed) {
       this.logger.warn(`AI quota reached for company ${link.companyId}: ${quota.reason}`);
       return REPLIES.quotaReached;
@@ -334,7 +350,7 @@ export class AiOrchestratorService {
     excludeMessageId?: string,
     pendingTask?: AgentTaskWithSteps,
   ): Promise<string> {
-    const meter = this.startMeter({ companyId: link.companyId, userId: link.userId, conversationId: conversation.id, turnId, model }, hold);
+    const meter = this.startMeter({ companyId: link.companyId, userId: link.userId, conversationId: conversation.id, turnId, model, purpose: AiUsagePurpose.WHATSAPP }, hold);
 
     const history = await this.loadHistory(conversation.id, excludeMessageId);
     // Money tools need a fingerprint in the app (AI-4): WhatsApp is never offered them.
@@ -408,6 +424,7 @@ export class AiOrchestratorService {
         durationMs: Date.now() - turnStartedAt,
         timedOut: isAbort,
         humanHandoff: true,
+        failed: true,
       });
       return REPLIES.failure;
     }
@@ -447,7 +464,12 @@ export class AiOrchestratorService {
       this.logger.warn(`AI model has no price, so it is not used: ${model} (set AI_MODEL_PRICES)`);
       return { status: 'not_configured', reply: REPLIES.unpriced };
     }
-    const quota = await this.usage.check(companyId, resolved);
+    const gate = await this.guardrails.gate(AiUsagePurpose.ASSISTANT, companyId, { attachments: reading });
+    if (!gate.allowed) {
+      this.logger.warn(`AI turn refused by platform guardrails for company ${companyId}: ${gate.reason}`);
+      return { status: 'not_configured', reply: gateReply(gate.reason) };
+    }
+    const quota = await this.usage.check(companyId, this.guardrails.tighten(resolved, gate.tenant));
     if (!quota.allowed) {
       this.logger.warn(`AI quota reached for company ${companyId}: ${quota.reason}`);
       return { status: 'quota_reached', reply: REPLIES.quotaReached };
@@ -563,6 +585,7 @@ Today's date: ${businessToday()}.`,
         toolErrors: 1,
         durationMs: Date.now() - turnStartedAt,
         timedOut: err instanceof Error && err.name === 'AbortError',
+        failed: true,
       });
       return { status: 'failure', reply: REPLIES.failure };
     }
@@ -575,7 +598,7 @@ Today's date: ${businessToday()}.`,
 
   /** Whether the assistant can answer at all (provider key present, provider not failing). */
   inAppAvailable(): boolean {
-    return this.provider.isConfigured() && !this.health.isOpen('ai_provider');
+    return this.provider.isConfigured() && !this.health.isOpen('ai_provider') && !this.guardrails.controlsNow().assistantStopped;
   }
 
   /**
@@ -706,6 +729,7 @@ Today's date: ${businessToday()}.`,
             turnId: scope.turnId,
             model: usage.model,
             promptVersion: scope.promptVersion ?? null,
+            purpose: scope.purpose,
             provider: usage.provider,
             attempt: usage.attempt,
             round: usage.round,
@@ -736,6 +760,8 @@ Today's date: ${businessToday()}.`,
               conversationId: scope.conversationId,
               turnId: scope.turnId,
               model: scope.model,
+              purpose: scope.purpose,
+              promptVersion: scope.promptVersion ?? null,
               role: AiModelRole.REASONING,
               inputTokens: 0,
               outputTokens: 0,

@@ -50,7 +50,10 @@ export type PlatformAuditAction =
   | 'platform_user_mfa_reset'
   | 'platform_user_sessions_end'
   | 'platform_support_session_request'
-  | 'platform_support_session_end';
+  | 'platform_support_session_end'
+  | 'platform_ai_controls_set'
+  | 'platform_ai_emergency_stop'
+  | 'platform_ai_tenant_set';
 
 export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
 

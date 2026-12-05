@@ -33,6 +33,24 @@ const used = (req: AiConversationRequest, provider: string): void =>
   req.onUsage?.({ model: req.model, provider, attempt: 1, round: 0, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, estimated: false });
 
 describe('FallbackAiProvider', () => {
+  it('answers with the backup first while the platform switch prefers it, and with the main provider again after', async () => {
+    const main = provider('openai', async () => answer('from main'));
+    const backup = provider('anthropic', async () => answer('from backup'));
+    let prefer = true;
+    const fallback = new FallbackAiProvider(main, backup, 'backup-model', () => prefer);
+
+    expect((await fallback.runConversation(request())).text).toBe('from backup');
+    expect(main.runConversation).not.toHaveBeenCalled();
+    prefer = false;
+    expect((await fallback.runConversation(request())).text).toBe('from main');
+  });
+
+  it('keeps the main provider when the switch prefers a backup that has no key', async () => {
+    const main = provider('openai', async () => answer('from main'));
+    const backup = provider('anthropic', async () => answer('from backup'), false);
+    expect((await new FallbackAiProvider(main, backup, 'backup-model', () => true).runConversation(request())).text).toBe('from main');
+  });
+
   it('bills both attempts: the main provider’s calls before it failed, and the backup’s as attempt 2', async () => {
     const main = provider('openai', async (req) => {
       used(req, 'openai');

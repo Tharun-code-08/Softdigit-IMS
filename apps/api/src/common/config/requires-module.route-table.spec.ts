@@ -35,6 +35,7 @@ const EXEMPT: Record<string, string> = {
   PlatformOverviewController: 'platform admin (overview, tenant 360, audit trail)',
   PlatformLifecycleController: 'platform admin (tenant lifecycle and billing)',
   PlatformUsersController: 'platform admin (user directory, account recovery, support access)',
+  PlatformAiController: 'platform admin (AI Command Center: usage, budgets, emergency stop, tenant AI controls)',
   SupportChatController: "the caller's own support conversation (help for any module, gated by the support-chat flag)",
   ConfigAdminController: 'platform admin (tenant config)',
   PlatformFeatureFlagsController: 'platform admin (tenant feature flags)',

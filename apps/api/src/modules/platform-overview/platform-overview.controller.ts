@@ -33,12 +33,6 @@ export class PlatformOverviewController {
     return this.overview.tenants(q.days ?? 30);
   }
 
-  @Get('ai-usage')
-  @ApiOperation({ summary: 'AI cost totals by purpose, model, company and day' })
-  aiUsage(@Query() q: OverviewRangeQueryDto) {
-    return this.overview.aiUsage(q.days ?? 30);
-  }
-
   @Get('tenants/:companyId/overview')
   @ApiOperation({ summary: 'One tenant at a glance: lifecycle, people, configuration, support, payments, signals, timeline' })
   async tenant(@CurrentUser() admin: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string) {

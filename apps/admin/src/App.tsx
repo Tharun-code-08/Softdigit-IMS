@@ -27,6 +27,7 @@ import { ApprovalChainPage, PolicyRulesPage } from '@/pages/WorkflowPolicyPage';
 import { FeatureFlagsPage } from '@/pages/FeatureFlagsPage';
 import { AiAllowancePage } from '@/pages/AiAllowancePage';
 import { AssistantFeedbackPage } from '@/pages/AssistantFeedbackPage';
+import { AiCommandCenterPage } from './pages/ai/AiCommandCenterPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { SupportAccessPage } from '@/pages/support-access/SupportAccessPage';
 import { SupportSessionPage } from '@/pages/support-access/SupportSessionPage';
@@ -47,6 +48,7 @@ export function App() {
           <Route path="/revenue" element={<RevenuePage />} />
           <Route path="/usage" element={<NoisyTenantsPage />} />
           <Route path="/emails" element={<EmailPreviewsPage />} />
+          <Route path="/ai" element={<AiCommandCenterPage />} />
           <Route path="/assistant-feedback" element={<AssistantFeedbackPage />} />
           <Route path="/support" element={<SupportInboxPage />} />
           <Route path="/support/:id" element={<SupportConversationPage />} />

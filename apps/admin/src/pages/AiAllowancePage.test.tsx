@@ -61,13 +61,17 @@ const renderPage = () =>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+/** The allowance for its own URL; the platform AI setting card (release 6) gets a normal tenant. */
+const getFor = (allowance: unknown) => async (url: string) =>
+  url.startsWith('/platform/ai/tenants/') ? ok({ companyId: COMPANY, mode: 'normal', monthlyCostCentsLimit: null, spentMicros: null, percent: null }) : ok(allowance);
+const allowanceCalls = (get: { mock: { calls: unknown[][] } }) => get.mock.calls.filter((c) => String(c[0]).endsWith('/ai-allowance')).length;
 const row = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
 
 describe('AI allowance page', () => {
   beforeEach(() => vi.restoreAllMocks());
 
   it('shows each member’s use as a share and in dollars, with this month’s top-ups', async () => {
-    const get = vi.spyOn(api, 'get').mockResolvedValue(ok(data));
+    const get = vi.spyOn(api, 'get').mockImplementation(getFor(data));
     renderPage();
     expect(await screen.findByText('Asha Rao')).toBeTruthy();
     expect(get).toHaveBeenCalledWith(`/platform/tenants/${COMPANY}/ai-allowance`, { params: { q: undefined, cursor: undefined } });
@@ -83,7 +87,7 @@ describe('AI allowance page', () => {
   });
 
   it('adds a top-up for this month once, with the request id made when the dialog opened', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue(ok(data));
+    vi.spyOn(api, 'get').mockImplementation(getFor(data));
     let release: () => void = () => {};
     const post = vi.spyOn(api, 'post').mockImplementation(
       () => new Promise((resolve) => (release = () => resolve(ok({ topUp: { id: 'g2', cents: 2000, note: 'Asked by email', grantedAt: '', grantedBy: 'A', fromThisCompany: true } })))),
@@ -107,7 +111,7 @@ describe('AI allowance page', () => {
   });
 
   it('checks a custom amount against the limits before sending', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue(ok(data));
+    vi.spyOn(api, 'get').mockImplementation(getFor(data));
     const post = vi.spyOn(api, 'post');
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Add top-up for Ravi Kumar' }));
@@ -123,7 +127,7 @@ describe('AI allowance page', () => {
   });
 
   it('revokes a top-up only after confirming', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue(ok(data));
+    vi.spyOn(api, 'get').mockImplementation(getFor(data));
     const del = vi.spyOn(api, 'delete').mockResolvedValue(ok({ revoked: true }));
     renderPage();
     await screen.findByText('Ravi Kumar');
@@ -137,17 +141,17 @@ describe('AI allowance page', () => {
   });
 
   it('saves a company default and goes back to the platform default', async () => {
-    const get = vi.spyOn(api, 'get').mockResolvedValue(ok(data));
+    const get = vi.spyOn(api, 'get').mockImplementation(getFor(data));
     const put = vi.spyOn(api, 'put').mockResolvedValue(ok({ companyDefaultCents: 2000 }));
     renderPage();
     const save = await screen.findByRole('button', { name: 'Save default' });
     expect((save as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Own default in US dollars'), { target: { value: '20' } });
-    get.mockResolvedValue(ok({ ...data, companyDefaultCents: 2000 }));
+    get.mockImplementation(getFor({ ...data, companyDefaultCents: 2000 }));
     fireEvent.click(save);
     await waitFor(() => expect(put).toHaveBeenCalledWith(`/platform/tenants/${COMPANY}/ai-allowance/default`, { limitCents: 2000 }));
     expect(await screen.findByText('USD 20')).toBeTruthy();
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(allowanceCalls(get)).toBe(2);
 
     fireEvent.change(screen.getByLabelText('Own default in US dollars'), { target: { value: '600' } });
     expect(screen.getByText('Enter whole dollars from 0 to 500.')).toBeTruthy();
@@ -157,12 +161,12 @@ describe('AI allowance page', () => {
   });
 
   it('searches on submit and shows a server refusal', async () => {
-    const get = vi.spyOn(api, 'get').mockResolvedValue(ok(data));
+    const get = vi.spyOn(api, 'get').mockImplementation(getFor(data));
     renderPage();
     await screen.findByText('Asha Rao');
-    get.mockResolvedValue(ok({ ...data, members: [] }));
+    get.mockImplementation(getFor({ ...data, members: [] }));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search members' }), { target: { value: ' ravi ' } });
-    expect(get).toHaveBeenCalledTimes(1);
+    expect(allowanceCalls(get)).toBe(1);
     fireEvent.submit(screen.getByRole('search'));
     expect(await screen.findByText('No member matches that search.')).toBeTruthy();
     expect(get).toHaveBeenLastCalledWith(`/platform/tenants/${COMPANY}/ai-allowance`, { params: { q: 'ravi', cursor: undefined } });

@@ -10,7 +10,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }, { to: '/users', label: 'Users' }, { to: '/support', label: 'Support' }] },
   { label: 'Billing', items: [{ to: '/revenue', label: 'Revenue' }] },
   { label: 'Operations', items: [{ to: '/usage', label: 'Operational usage' }] },
-  { label: 'AI', items: [{ to: '/assistant-feedback', label: 'Assistant feedback' }] },
+  { label: 'AI', items: [{ to: '/ai', label: 'Command center' }, { to: '/assistant-feedback', label: 'Assistant feedback' }] },
   { label: 'Communications', items: [{ to: '/emails', label: 'Email designs' }] },
   { label: 'Security', items: [{ to: '/support-access', label: 'Support access' }, { to: '/audit', label: 'Audit trail' }] },
 ];

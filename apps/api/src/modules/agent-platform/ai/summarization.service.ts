@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AiModelRole, MessageDirection } from '@prisma/client';
+import { AiModelRole, AiUsagePurpose, MessageDirection } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { AiProvider } from './provider/ai-provider.interface';
 import { AI_PROVIDER } from './provider/ai-provider.token';
@@ -8,6 +8,7 @@ import { PlatformHealthService } from './platform-health.service';
 import { UsageLimitService } from './usage/usage-limit.service';
 import { callCostMicros, isPriced, microsToCents } from './usage/model-cost';
 import { UserAllowanceService } from './usage/user-allowance.service';
+import { AiGuardrailsService } from './usage/ai-guardrails.service';
 import type { AiCallUsage } from './provider/ai-provider.interface';
 
 const SUMMARIZE_AFTER = 14; // trigger when history reaches this many messages
@@ -30,6 +31,7 @@ export class SummarizationService {
     private readonly usage: UsageLimitService,
     private readonly health: PlatformHealthService,
     private readonly allowance: UserAllowanceService,
+    private readonly guardrails: AiGuardrailsService,
   ) {}
 
   /**
@@ -60,7 +62,9 @@ export class SummarizationService {
       // Summaries use the same paid provider: respect the tenant's quota and
       // the provider circuit breaker, and meter what they spend.
       if (this.health.isOpen('ai_provider')) return;
-      const quota = await this.usage.check(companyId, resolved);
+      const gate = await this.guardrails.gate(AiUsagePurpose.WHATSAPP, companyId);
+      if (!gate.allowed) return;
+      const quota = await this.usage.check(companyId, this.guardrails.tighten(resolved, gate.tenant));
       if (!quota.allowed) return;
       const model = resolved.models.reasoning;
       if (!isPriced(model)) return;
@@ -101,6 +105,7 @@ export class SummarizationService {
           costMicros: cost.micros,
           costCents: microsToCents(cost.micros),
           estimated: usage.estimated || cost.estimated,
+          purpose: AiUsagePurpose.WHATSAPP,
           toolDurationMs: null,
           toolErrors: 0,
           durationMs: i === 0 ? Date.now() - startedAt : null,

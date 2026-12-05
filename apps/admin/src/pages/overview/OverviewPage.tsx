@@ -88,15 +88,15 @@ export function OverviewPage() {
           )}
         </Card>
 
-        <Card title="AI cost" source="AI usage log" range={`Last ${days} days (UTC days)`} query={ai} link={{ to: '/assistant-feedback', label: 'Assistant feedback' }}>
+        <Card title="AI cost" source="AI usage log, estimated" range={`Last ${days} days (UTC days)`} query={ai} link={{ to: '/ai', label: 'AI Command Center' }}>
           {(d) => {
-            const by = (p: 'ASSISTANT' | 'SUPPORT') => d.byPurpose.find((x) => x.purpose === p)?.costMicros ?? 0;
+            const by = (p: 'ASSISTANT' | 'SUPPORT' | 'WHATSAPP') => d.byPurpose.find((x) => x.purpose === p)?.costMicros ?? 0;
             return (
               <>
                 <Figures
                   items={[
                     ['Total', usd(d.totals.costMicros)],
-                    ['Assistant', usd(by('ASSISTANT'))],
+                    ['Assistant', usd(by('ASSISTANT') + by('WHATSAPP'))],
                     ['Support bot', usd(by('SUPPORT'))],
                     ['Calls', d.totals.calls.toLocaleString()],
                   ]}

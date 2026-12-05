@@ -22,7 +22,7 @@ export type AiUsageSummary = {
   generatedAt: string;
   rangeDays: number;
   totals: { costMicros: number; calls: number; inputTokens: number; outputTokens: number };
-  byPurpose: { purpose: 'ASSISTANT' | 'SUPPORT'; costMicros: number; calls: number }[];
+  byPurpose: { purpose: 'ASSISTANT' | 'SUPPORT' | 'WHATSAPP'; costMicros: number; calls: number }[];
   byModel: { model: string; costMicros: number; calls: number }[];
   topCompanies: { companyId: string; companyName: string | null; companyCode: string | null; costMicros: number }[];
   daily: { date: string; assistantMicros: number; supportMicros: number }[];

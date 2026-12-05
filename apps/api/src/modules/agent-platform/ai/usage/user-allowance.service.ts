@@ -125,7 +125,7 @@ export class UserAllowanceService {
   async spentFor(userIds: string[], now: Date = new Date()): Promise<Map<string, number>> {
     const rows = await this.prisma.aiUsageLog.groupBy({
       by: ['userId'],
-      where: { userId: { in: userIds }, createdAt: { gte: allowanceMonthStart(now), lt: allowanceNextMonthStart(now) }, purpose: COUNTED },
+      where: { userId: { in: userIds }, createdAt: { gte: allowanceMonthStart(now), lt: allowanceNextMonthStart(now) }, purpose: { in: COUNTED } },
       _sum: { costMicros: true },
     });
     return new Map(rows.map((r) => [r.userId!, Number(r._sum.costMicros ?? 0n)]));
@@ -208,7 +208,7 @@ export class UserAllowanceService {
 
   private async spentMicros(userId: string, now: Date, client: AllowanceDb = this.prisma): Promise<number> {
     const agg = await client.aiUsageLog.aggregate({
-      where: { userId, createdAt: { gte: allowanceMonthStart(now), lt: allowanceNextMonthStart(now) }, purpose: COUNTED },
+      where: { userId, createdAt: { gte: allowanceMonthStart(now), lt: allowanceNextMonthStart(now) }, purpose: { in: COUNTED } },
       _sum: { costMicros: true },
     });
     return Number(agg._sum.costMicros ?? 0n);

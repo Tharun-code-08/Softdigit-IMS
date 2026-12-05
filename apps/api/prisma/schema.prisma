@@ -5185,6 +5185,7 @@ enum AiModelRole {
 enum AiUsagePurpose {
   ASSISTANT
   SUPPORT
+  WHATSAPP
 }
 
 /// A channel account we can send/receive through. `companyId = null` is the
@@ -5460,6 +5461,8 @@ model AiUsageLog {
   /// Token counts or the price were estimated (no usage from the provider, or a model without a price).
   estimated          Boolean        @default(false)
   purpose            AiUsagePurpose @default(ASSISTANT)
+  /// The turn failed (provider error or timeout) and the person got the fallback reply. Set on the turn's first row.
+  failed             Boolean        @default(false)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)

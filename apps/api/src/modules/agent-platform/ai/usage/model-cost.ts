@@ -18,6 +18,8 @@
  * anyway (a backup provider's model) is priced at the dearest rate in the table and marked estimated.
  */
 export const PRICING_VERSION = '2026-12';
+/** The day the built-in rates below were last checked against the providers' price pages. Change it with PRICING_VERSION. */
+export const PRICING_CHECKED_ON = '2026-12-04';
 
 export type ModelPrice = {
   input: number;
@@ -93,6 +95,14 @@ function priceOf(model: string): ModelPrice | null {
 }
 
 /** Whether the model has a price, so its use can be billed. */
+/** Every rate in use, for the AI Command Center: built-in rates, and AI_MODEL_PRICES entries marked as overrides. */
+export function pricingTable(): Array<{ model: string; source: 'built_in' | 'override'; price: ModelPrice }> {
+  const rows = new Map<string, { model: string; source: 'built_in' | 'override'; price: ModelPrice }>();
+  for (const [model, price] of Object.entries(BUILT_IN)) rows.set(model, { model, source: 'built_in', price });
+  for (const [model, price] of Object.entries(overrides)) rows.set(model, { model, source: 'override', price });
+  return [...rows.values()].sort((a, b) => a.model.localeCompare(b.model));
+}
+
 export function isPriced(model: string): boolean {
   return priceOf(model) !== null;
 }

@@ -4,6 +4,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/Toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
+import { TenantAiControlCard } from '@/components/AiControlsDialogs';
 import { errorMessage } from '@/lib/api';
 import { aiAllowanceApi, type AllowanceMember, type AllowanceTopUp, type TenantAllowance } from '@/lib/platform-api';
 
@@ -48,6 +49,7 @@ export function AiAllowancePage() {
 
       {query.isError && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{errorMessage(query.error)}</p>}
       {query.isPending && <p className="text-sm text-slate-600">Loading allowance…</p>}
+      <TenantAiControlCard companyId={companyId} />
       {query.data && (
         <>
           <CompanyDefault key={String(query.data.companyDefaultCents)} companyId={companyId} data={query.data} />

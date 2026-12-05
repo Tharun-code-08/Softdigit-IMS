@@ -6,12 +6,17 @@ Every route below is behind `PlatformAdminGuard`: an allowlisted email (`PLATFOR
 
 Columns read the source with regular expressions (see the script): **Audit** and **System access** are per controller; **Used by** searches the front ends for the path and can miss dynamic paths.
 
-Total: 125 routes; used by the admin app: 108; by the web app only: 3; by neither: 14.
+Total: 130 routes; used by the admin app: 112; by the web app only: 3; by neither: 15.
 
 | Method | Path | Controller | Throttled | Audit | System access | Used by |
 |---|---|---|---|---|---|---|
 | GET | `metrics` | MetricsController | global only | no | no | admin |
-| GET | `platform/ai-usage` | PlatformOverviewController | yes | yes | yes | admin |
+| GET | `platform/ai-usage` | PlatformAiController | yes | yes | yes | admin |
+| POST | `platform/ai/alerts/check` | PlatformAiController | yes | yes | yes | none |
+| GET | `platform/ai/controls` | PlatformAiController | yes | yes | yes | admin |
+| PUT | `platform/ai/controls` | PlatformAiController | yes | yes | yes | admin |
+| GET | `platform/ai/tenants/:companyId` | PlatformAiController | yes | yes | yes | admin, web |
+| PUT | `platform/ai/tenants/:companyId` | PlatformAiController | yes | yes | yes | admin, web |
 | GET | `platform/assistant-feedback` | PlatformAssistantFeedbackController | global only | no | yes | admin |
 | GET | `platform/audit` | PlatformOverviewController | yes | yes | yes | admin, web |
 | GET | `platform/audit/export` | PlatformOverviewController | yes | yes | yes | admin, web |

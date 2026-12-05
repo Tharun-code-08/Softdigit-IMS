@@ -7,6 +7,7 @@ import type { AiConversationRequest, AiConversationResult } from '../ai/provider
 import { ToolRegistry } from '../ai/tools/tool-registry';
 import { AssistantChatDto, AssistantController } from './assistant.controller';
 import { allowanceMock, reportUsage } from '../ai/usage/allowance.mock-spec';
+import { guardrailsMock } from '../ai/usage/guardrails.mock-spec';
 import {
   AssistantGuardService,
   GUARD_COOLDOWN_REPLY,
@@ -63,6 +64,7 @@ function harness(options?: { configured?: boolean; allowed?: boolean; fail?: boo
   };
   const usage = { check: jest.fn().mockResolvedValue({ allowed: options?.allowed ?? true, reason: 'daily' }), record: jest.fn().mockResolvedValue('row-1'), recordTurnStats: jest.fn().mockResolvedValue(undefined) };
   const health = { isOpen: jest.fn().mockReturnValue(false), recordSuccess: jest.fn(), recordFailure: jest.fn() };
+  const guardrails = guardrailsMock();
   const service = new AiOrchestratorService(
     {} as never,
     { get: jest.fn().mockReturnValue(undefined) } as never,
@@ -73,8 +75,9 @@ function harness(options?: { configured?: boolean; allowed?: boolean; fail?: boo
     {} as never,
     health as never,
     allowanceMock() as never,
+    guardrails as never,
   );
-  return { service, provider, usage, stock, draft, health };
+  return { service, provider, usage, stock, draft, health, guardrails };
 }
 
 describe('AiOrchestratorService.respondInApp', () => {

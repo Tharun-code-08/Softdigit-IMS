@@ -63,7 +63,8 @@ describe('Support Center (e2e)', () => {
   beforeEach(() => {
     flagOn = true;
     providerDown = false;
-    capCents = undefined;
+    // The shared test database keeps every run's support spend for the month: a fixed cap would run out after a few runs.
+    capCents = '1000000';
     run = async () => result('Go to Procurement, then Purchase Orders, and click Create PO.');
   });
 

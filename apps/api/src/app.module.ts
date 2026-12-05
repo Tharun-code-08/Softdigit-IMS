@@ -101,6 +101,7 @@ import { SupportChatModule } from './modules/support-chat/support-chat.module';
 import { PlatformOverviewModule } from './modules/platform-overview/platform-overview.module';
 import { PlatformLifecycleModule } from './modules/platform-lifecycle/platform-lifecycle.module';
 import { PlatformUsersModule } from './modules/platform-users/platform-users.module';
+import { PlatformAiModule } from './modules/platform-ai/platform-ai.module';
 import { PlatformModule } from './modules/platform/platform.module';
 import { StatementsModule } from './modules/statements/statements.module';
 import { StoreClosingModule } from './modules/store-closing/store-closing.module';
@@ -281,6 +282,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     PlatformOverviewModule,
     PlatformLifecycleModule,
     PlatformUsersModule,
+    PlatformAiModule,
     PlatformModule,
     StatementsModule,
     StoreClosingModule,
