@@ -23,7 +23,9 @@ export type MetaTokenInfo = {
 
 export type MetaPhoneNumber = { id: string; displayPhoneNumber: string; verifiedName: string | null };
 
-const TIMEOUT_MS = 15_000;
+export type MetaTemplate = { id: string; name: string; status: string; language: string; rejectedReason: string | null };
+
+const TIMEOUT_MS = 30_000;
 
 /**
  * The few Graph API calls connecting a workspace's own WhatsApp number needs (Meta Embedded
@@ -120,18 +122,89 @@ export class MetaGraphClient {
     });
   }
 
-  private async request(method: 'GET' | 'POST' | 'DELETE', url: URL, token?: string, body?: unknown): Promise<unknown> {
+  /**
+   * Uploads a file for a template example (Meta's resumable upload) and returns its handle.
+   * Used once per template: the header example a reviewer sees.
+   */
+  async uploadExampleFile(token: string, file: Buffer, filename: string, mimeType: string): Promise<string> {
+    const start = new URL(`${this.baseUrl()}/${encodeURIComponent(this.appId())}/uploads`);
+    start.searchParams.set('file_name', filename);
+    start.searchParams.set('file_length', String(file.length));
+    start.searchParams.set('file_type', mimeType);
+    const session = (await this.request('POST', start, token)) as { id?: string };
+    if (!session.id) throw new MetaGraphError('Meta did not start the upload', 502);
+    const uploaded = (await this.request('POST', new URL(`${this.baseUrl()}/${session.id}`), undefined, file, {
+      authorization: `OAuth ${token}`,
+      file_offset: '0',
+    })) as { h?: string };
+    if (!uploaded.h) throw new MetaGraphError('Meta did not return the uploaded file', 502);
+    return uploaded.h;
+  }
+
+  /** A template of the business account by name (any language), or null. */
+  async findTemplate(wabaId: string, token: string, name: string): Promise<MetaTemplate | null> {
+    const url = new URL(`${this.baseUrl()}/${encodeURIComponent(wabaId)}/message_templates`);
+    url.searchParams.set('name', name);
+    url.searchParams.set('fields', 'id,name,status,language,rejected_reason');
+    const body = (await this.request('GET', url, token)) as { data?: Array<Record<string, string>> };
+    const row = (body.data ?? []).find((t) => t.name === name);
+    return row ? { id: String(row.id), name: row.name, status: String(row.status ?? 'PENDING'), language: row.language ?? '', rejectedReason: row.rejected_reason ?? null } : null;
+  }
+
+  async createTemplate(wabaId: string, token: string, request: unknown): Promise<{ id: string; status: string }> {
+    const body = (await this.request('POST', new URL(`${this.baseUrl()}/${encodeURIComponent(wabaId)}/message_templates`), token, request)) as {
+      id?: string;
+      status?: string;
+    };
+    if (!body.id) throw new MetaGraphError('Meta did not create the template', 502);
+    return { id: String(body.id), status: String(body.status ?? 'PENDING') };
+  }
+
+  /** Uploads a file to the number's media store; the id is good for 30 days. */
+  async uploadMedia(phoneNumberId: string, token: string, file: Buffer, filename: string, mimeType: string): Promise<string> {
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', mimeType);
+    form.append('file', new Blob([new Uint8Array(file)], { type: mimeType }), filename);
+    const body = (await this.request('POST', new URL(`${this.baseUrl()}/${encodeURIComponent(phoneNumberId)}/media`), token, form)) as { id?: string };
+    if (!body.id) throw new MetaGraphError('Meta did not accept the file', 502);
+    return String(body.id);
+  }
+
+  /** Sends an approved template message from the number; returns Meta's message id. */
+  async sendTemplate(phoneNumberId: string, token: string, to: string, name: string, language: string, components: unknown[]): Promise<string> {
+    const body = (await this.request('POST', new URL(`${this.baseUrl()}/${encodeURIComponent(phoneNumberId)}/messages`), token, {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'template',
+      template: { name, language: { code: language }, components },
+    })) as { messages?: Array<{ id?: string }> };
+    const id = body.messages?.[0]?.id;
+    if (!id) throw new MetaGraphError('Meta did not return a message id', 502);
+    return id;
+  }
+
+  private async request(
+    method: 'GET' | 'POST' | 'DELETE',
+    url: URL,
+    token?: string,
+    body?: unknown,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
+      const raw = body instanceof FormData || Buffer.isBuffer(body);
       const res = await fetch(url, {
         method,
         signal: controller.signal,
         headers: {
           ...(token ? { authorization: `Bearer ${token}` } : {}),
-          ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+          ...(body !== undefined && !raw ? { 'content-type': 'application/json' } : {}),
+          ...extraHeaders,
         },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: body === undefined ? undefined : body instanceof FormData ? body : Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body),
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: number; error_user_msg?: string } };
       if (!res.ok || payload.error) {

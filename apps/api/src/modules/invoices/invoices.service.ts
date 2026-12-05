@@ -3,6 +3,7 @@ import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import { toStockLines, withEntries } from '../units/unit-conversion';
 import { assignableNode } from '../crm-groups/crm-nodes';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { DocumentWhatsAppService } from '../whatsapp-business/document-whatsapp.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { invoiceCreatedEvent } from './invoice-created-event';
 import { LinePricingService } from '../pricing/line-pricing.service';
@@ -76,6 +77,8 @@ export class InvoicesService {
     private readonly linePricing: LinePricingService,
     /** invoice.created for webhooks; absent in hand-built unit tests. */
     @Optional() private readonly outbox?: OutboxService,
+    /** Customer documents on the workspace's own WhatsApp number; absent in hand-built unit tests. */
+    @Optional() private readonly documentWhatsApp?: DocumentWhatsAppService,
   ) {}
 
   async list(user: RequestUser, query: InvoiceListQuery = {}) {
@@ -669,6 +672,7 @@ export class InvoicesService {
     // e-invoice worker once the IRN is generated.
     if (!replayed && !emailHeld) {
       await this.autoSendInvoiceCreatedEmail(user, invoice).catch(() => undefined);
+      await this.documentWhatsApp?.queueAuto(user.id, 'invoice', invoice.id);
     }
     return invoice;
   }
@@ -681,6 +685,7 @@ export class InvoicesService {
     const invoice = await this.prisma.invoiceHeader.findUnique({ where: { id: invoiceId }, include: { customer: true } });
     if (!invoice || invoice.status === InvoiceStatus.VOID) return;
     await this.autoSendInvoiceCreatedEmail({ id: actorId } as RequestUser, invoice);
+    await this.documentWhatsApp?.queueAuto(actorId, 'invoice', invoice.id);
   }
 
   async sendToCustomer(user: RequestUser, id: string, options?: { resend?: boolean }) {

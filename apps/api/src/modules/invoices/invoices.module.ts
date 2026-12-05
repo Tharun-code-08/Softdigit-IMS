@@ -8,6 +8,7 @@ import { CreditNotesService } from './credit-notes.service';
 import { BillingModule } from '../billing/billing.module';
 import { EmailNotificationsModule } from '../email-notifications/email-notifications.module';
 import { DocumentEmailModule } from '../document-email/document-email.module';
+import { WhatsAppBusinessModule } from '../whatsapp-business/whatsapp-business.module';
 import { BrandingModule } from '../../common/branding/branding.module';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { PricingModule } from '../pricing/pricing.module';
@@ -17,7 +18,7 @@ import { PricingModule } from '../pricing/pricing.module';
     StockModule,
     BillingModule,
     EmailNotificationsModule,
-    DocumentEmailModule,
+    DocumentEmailModule, WhatsAppBusinessModule,
     BrandingModule,
     PrismaModule,
     PricingModule,

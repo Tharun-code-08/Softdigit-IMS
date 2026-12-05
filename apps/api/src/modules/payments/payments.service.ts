@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { DocumentWhatsAppService } from '../whatsapp-business/document-whatsapp.service';
 import { AuditAction, DocumentEmailTrigger, InvoiceStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -35,6 +36,8 @@ export class PaymentsService {
     private readonly documentEmail: DocumentEmailService,
     private readonly outbox: OutboxService,
     private readonly vouchers: DocumentVoucherService,
+    /** Customer documents on the workspace's own WhatsApp number; absent in hand-built unit tests. */
+    @Optional() private readonly documentWhatsApp?: DocumentWhatsAppService,
   ) {}
 
   async list(
@@ -224,6 +227,7 @@ export class PaymentsService {
       return payment;
     }).then(async (payment) => {
       await this.autoSendPaymentReceivedEmail(user, payment).catch(() => undefined);
+      await this.documentWhatsApp?.queueAuto(user.id, 'payment', payment.id);
       return payment;
     });
   }

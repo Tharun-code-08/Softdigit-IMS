@@ -23,6 +23,8 @@ export type WhatsAppBusinessOverview = {
   appId: string | null;
   configId: string | null;
   connection: WhatsAppConnection | null;
+  /** The message templates in the connected account, by document kind. Meta must approve each one. */
+  templates: Array<{ kind: string; name: string; status: string; rejectedReason: string | null }>;
   documentKinds: string[];
   documentOptions: Array<{ key: string; label: string }>;
 };
