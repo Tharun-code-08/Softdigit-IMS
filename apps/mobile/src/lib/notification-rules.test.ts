@@ -17,6 +17,11 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
     expect(phoneRouteFor('/approvals')).toBe('/approvals');
   });
 
+  it('opens the support chat for a "SoftDigit support replied" notification (release 9 follow-up)', () => {
+    expect(phoneRouteFor('/support')).toBe('/support');
+    expect(phoneRouteFor(`/support/${ID}`)).toBe('/support');
+  });
+
   it('stays on the inbox for paths the phone does not have, or that look wrong', () => {
     expect(phoneRouteFor('/accounting/fiscal-years')).toBeNull();
     expect(phoneRouteFor(`/rfqs/${ID}`)).toBeNull();

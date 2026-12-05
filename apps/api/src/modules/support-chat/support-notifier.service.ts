@@ -1,12 +1,15 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PlatformNotificationCategory, PlatformNotificationSeverity, SupportPriority } from '@prisma/client';
+import { AlertType, NotificationModule, NotificationPriority, PlatformNotificationCategory, PlatformNotificationSeverity, SupportPriority } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
+import { PushService } from '../notifications/push/push.service';
 import { PlatformNotificationService } from '../platform-notifications/platform-notification.service';
 import { supportConfig } from './support-config';
 
 type ConversationRef = { id: string; companyId: string; priority: SupportPriority };
+
+export const SUPPORT_REPLY_TITLE = 'SoftDigit support replied';
 
 /**
  * Tells the platform admins a chat needs a person: an in-app notification (the Control Center bell) and an email
@@ -20,7 +23,45 @@ export class SupportNotifierService {
     private readonly notifications: PlatformNotificationService,
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    @Optional() private readonly push?: PushService,
   ) {}
+
+  /**
+   * Tells the customer a person replied: one notification in their workspace (the bell on the web, the inbox and a
+   * push on the phone), pointing at `/support`. It holds a fixed phrase only, never the reply, and the push shows the
+   * same phrase on the lock screen. While an earlier one for this chat is unread, no new one is made, so a run of
+   * replies is one push. Reading the chat on any device marks it read (SupportChatService.markRead). Never throws.
+   */
+  async customerReplied(conv: { id: string; companyId: string; userId: string }): Promise<void> {
+    try {
+      const created = await TenantContext.runWithSystemAccess(async () => {
+        const unread = await this.prisma.notification.findFirst({
+          where: { userId: conv.userId, companyId: conv.companyId, type: AlertType.SUPPORT_REPLY, referenceId: conv.id, isRead: false },
+          select: { id: true },
+        });
+        if (unread) return null;
+        return this.prisma.notification.create({
+          data: {
+            userId: conv.userId,
+            companyId: conv.companyId,
+            title: SUPPORT_REPLY_TITLE,
+            message: 'Open Support to read it.',
+            type: AlertType.SUPPORT_REPLY,
+            priority: NotificationPriority.NORMAL,
+            module: NotificationModule.SYSTEM,
+            referenceType: 'SupportConversation',
+            referenceId: conv.id,
+            deepLink: '/support',
+            expiresAt: new Date(Date.now() + 7 * 86_400_000),
+          },
+          select: { id: true },
+        });
+      });
+      if (created) await this.push?.queueFor([created.id]);
+    } catch (error) {
+      this.logger.warn(`Reply notification for a support chat was not sent: ${(error as Error).message}`);
+    }
+  }
 
   async handover(conv: ConversationRef, reason: string): Promise<void> {
     await this.send(conv, {

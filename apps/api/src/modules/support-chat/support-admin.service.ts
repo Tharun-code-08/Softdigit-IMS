@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, Prisma, SupportPriority, SupportSender, SupportStatus, type SupportConversation } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
@@ -7,6 +7,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { parsePlatformAdminEmailsFromConfig } from '../platform/platform-admin.util';
 import { PlatformAuditService, type PlatformAuditAction } from '../platform/platform-audit.service';
 import { SupportBotService } from './support-bot.service';
+import { SupportNotifierService } from './support-notifier.service';
 import { MESSAGE_MAX, NOTE_MAX, supportConfig } from './support-config';
 import { ACTIVE_STATUSES, HUMAN_STATUSES } from './support-state';
 import { addEvent, addMessage, lockConversation, SYSTEM_TEXT, transition } from './support-store';
@@ -61,6 +62,7 @@ export class SupportAdminService {
     private readonly config: ConfigService,
     private readonly bot: SupportBotService,
     private readonly audit: PlatformAuditService,
+    @Optional() private readonly notifier?: SupportNotifierService,
   ) {}
 
   private sys<T>(fn: () => Promise<T>): Promise<T> {
@@ -254,7 +256,10 @@ export class SupportAdminService {
         return { conv: locked, message, duplicate };
       }),
     );
-    if (!result.duplicate) await this.log(admin, result.conv, 'platform_support_reply', AuditAction.CREATE, { messageId: result.message.id });
+    if (!result.duplicate) {
+      await this.log(admin, result.conv, 'platform_support_reply', AuditAction.CREATE, { messageId: result.message.id });
+      await this.notifier?.customerReplied(result.conv);
+    }
     return result;
   }
 

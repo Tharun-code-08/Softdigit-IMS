@@ -171,6 +171,7 @@ const NotificationInboxPage = lazyPage(() => import('@/pages/NotificationInboxPa
 const ApprovalsPage = lazyPage(() => import('@/pages/ApprovalsPage'), 'ApprovalsPage');
 const EwayBillsPage = lazyPage(() => import('@/pages/EwayBillsPage'), 'EwayBillsPage');
 const HelpSupportPage = lazyPage(() => import('@/pages/HelpSupportPage'), 'HelpSupportPage');
+const OpenSupportRoute = lazyPage(() => import('@/pages/OpenSupportRoute'), 'OpenSupportRoute');
 const UpgradePage = lazyPage(() => import('@/pages/UpgradePage'), 'UpgradePage');
 const PlatformSubscriptionsPage = lazyPage(
   () => import('@/pages/PlatformSubscriptionsPage'),
@@ -809,6 +810,7 @@ export function AppRoutes() {
             }
           />
           <Route path="/help" element={<Protected><HelpSupportPage /></Protected>} />
+          <Route path="/support" element={<Protected><OpenSupportRoute /></Protected>} />
           <Route path="/barcode-print" element={<Protected><BarcodePrintPage /></Protected>} />
           <Route path="/pricing" element={<Protected><PricingPage /></Protected>} />
           <Route path="/crm" element={<Protected><CrmPage /></Protected>} />

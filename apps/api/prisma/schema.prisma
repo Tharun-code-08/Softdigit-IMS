@@ -3235,6 +3235,8 @@ enum AlertType {
 
   // Accounting close (B1.4): last month's periods are still open; lock them.
   PERIOD_LOCK_REMINDER
+  // Support chat: a person from SoftDigit replied (Control Center release 9 follow-up). Never carries the reply text.
+  SUPPORT_REPLY
 }
 
 model Customer {

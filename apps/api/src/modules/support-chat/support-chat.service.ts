@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SupportSender, SupportStatus, type SupportConversation, type SupportMessage } from '@prisma/client';
+import { AlertType, NotificationStatus, SupportSender, SupportStatus, type SupportConversation, type SupportMessage } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { FeatureFlagsService } from '@/common/workflow-engine/ops/feature-flags.service';
@@ -138,6 +138,7 @@ export class SupportChatService {
       return { conv, message, duplicate };
     });
 
+    if (!result.duplicate) await this.clearReplyNotice(user.id, result.conv.id);
     if (!result.duplicate && result.conv.status === SupportStatus.BOT) this.bot.schedule(result.conv.id);
     return { conversation: await this.view(result.conv), message: toMessage(result.message) };
   }
@@ -172,7 +173,16 @@ export class SupportChatService {
       where: { id: conv.id, userId: user.id, OR: [{ customerReadAt: null }, { customerReadAt: { lt: message.createdAt } }] },
       data: { customerReadAt: message.createdAt },
     });
+    await this.clearReplyNotice(user.id, conv.id);
     return { unread: await this.unreadIn(conv.id) };
+  }
+
+  /** The "support replied" notification goes when the chat is read, so the bell and the phone's inbox agree with it. */
+  private async clearReplyNotice(userId: string, conversationId: string): Promise<void> {
+    await this.prisma.notification.updateMany({
+      where: { userId, type: AlertType.SUPPORT_REPLY, referenceId: conversationId, isRead: false },
+      data: { isRead: true, readAt: new Date(), status: NotificationStatus.READ },
+    });
   }
 
   /**

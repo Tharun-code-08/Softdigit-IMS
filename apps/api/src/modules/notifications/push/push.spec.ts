@@ -12,6 +12,8 @@ describe('push text (mobile A12)', () => {
   it('never uses the notification’s own words: a fixed phrase per kind', () => {
     expect(pushTextFor({ module: NotificationModule.PURCHASE_ORDER, type: AlertType.PURCHASE_ORDER_CREATED })).toEqual({ title: 'New purchase order', body: 'Open SoftdigitIMS to see it.' });
     expect(pushTextFor({ module: NotificationModule.INVENTORY, type: AlertType.LOW_STOCK }).title).toBe('Stock is running low');
+    // Support replies (release 9 follow-up): the lock screen shows that support replied, never the reply.
+    expect(pushTextFor({ module: NotificationModule.SYSTEM, type: AlertType.SUPPORT_REPLY })).toEqual({ title: 'SoftDigit support replied', body: 'Open SoftdigitIMS to see it.' });
   });
 
   it('reads approval notifications as approvals, not purchase orders', () => {

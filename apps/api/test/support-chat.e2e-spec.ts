@@ -10,6 +10,7 @@ import { PlatformHealthService } from '../src/modules/agent-platform/ai/platform
 import type { AiConversationRequest, AiConversationResult, AiProvider } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
 import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provider.token';
 import { UserAllowanceService } from '../src/modules/agent-platform/ai/usage/user-allowance.service';
+import { PushService } from '../src/modules/notifications/push/push.service';
 import { SupportBotService } from '../src/modules/support-chat/support-bot.service';
 import { SupportSweepProcessor } from '../src/modules/support-chat/support-sweep.jobs';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -410,5 +411,63 @@ describe('Support Center (e2e)', () => {
 
     flagOn = false;
     expect(await unread(phone)).toEqual({ available: false, conversationId: null, status: null, unread: 0 });
+  });
+
+  it('tells the customer a person replied, with a link to /support and no reply text, once until they read the chat', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const queued = jest.spyOn(app.get(PushService), 'queueFor').mockResolvedValue(undefined as never);
+    queued.mockClear();
+    const ctx = await seedWorkflowMasterData(app);
+    const customer = authed(app, ctx.token);
+    const convId = (await send(ctx, 'My stock report shows zero')).body.data.conversation.id as string;
+    await bot.idle(convId);
+    const notices = () =>
+      asSystem(() => prisma.notification.findMany({ where: { referenceId: convId, type: 'SUPPORT_REPLY' }, orderBy: { createdAt: 'asc' } }));
+
+    // The bot's answer makes no notification: the customer is in the chat waiting for it.
+    expect(await notices()).toHaveLength(0);
+
+    const agent = await admin();
+    await agent.post(`/api/v1/platform/support/conversations/${convId}/take-over`).expect(200);
+    const secret = 'Your warehouse W2 filter is set; clear it under Reports';
+    const key = randomUUID();
+    await agent.post(`/api/v1/platform/support/conversations/${convId}/reply`).send({ body: secret, clientKey: key }).expect(200);
+    // A retried reply (same key) is not a second notice.
+    await agent.post(`/api/v1/platform/support/conversations/${convId}/reply`).send({ body: secret, clientKey: key }).expect(200);
+
+    let rows = await notices();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ userId: ctx.user.id, deepLink: '/support', isRead: false, referenceType: 'SupportConversation', module: 'SYSTEM' });
+    expect(JSON.stringify(rows[0])).not.toContain('W2');
+    expect(queued).toHaveBeenCalledTimes(1);
+    expect(queued).toHaveBeenCalledWith([rows[0].id]);
+    // The customer sees it in their own inbox (web bell and phone inbox read the same list).
+    const inbox = (await customer.get('/api/v1/notifications?isRead=false').expect(200)).body;
+    const list = (inbox.data?.data ?? inbox.data) as Array<{ id: string; deepLink: string | null }>;
+    expect(list.find((n) => n.id === rows[0].id)).toMatchObject({ deepLink: '/support' });
+    // A colleague in the same company does not.
+    const peer = await colleague(ctx);
+    const peerInbox = (await peer.get('/api/v1/notifications').expect(200)).body;
+    expect(JSON.stringify(peerInbox)).not.toContain(rows[0].id);
+
+    // A second reply while the first notice is unread: still one notice, one push.
+    await agent.post(`/api/v1/platform/support/conversations/${convId}/reply`).send({ body: 'Also check the date range.', clientKey: randomUUID() }).expect(200);
+    expect(await notices()).toHaveLength(1);
+    expect(queued).toHaveBeenCalledTimes(1);
+
+    // Reading the chat marks the notice read; the next reply makes a new one.
+    const newest = (await customer.get('/api/v1/support/conversations/current').expect(200)).body.data.messages.at(-1).id as string;
+    await customer.post(`/api/v1/support/conversations/${convId}/read`).send({ messageId: newest }).expect(200);
+    rows = await notices();
+    expect(rows[0]).toMatchObject({ isRead: true, status: 'READ' });
+    await agent.post(`/api/v1/platform/support/conversations/${convId}/reply`).send({ body: 'Any luck?', clientKey: randomUUID() }).expect(200);
+    rows = await notices();
+    expect(rows).toHaveLength(2);
+    expect(queued).toHaveBeenCalledTimes(2);
+
+    // Writing back counts as reading too.
+    await send(ctx, 'Yes, fixed').expect(200);
+    expect((await notices()).every((n) => n.isRead)).toBe(true);
+    queued.mockRestore();
   });
 });

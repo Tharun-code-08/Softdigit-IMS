@@ -44,6 +44,8 @@ const LIST_SCREENS: Record<string, string> = {
   invoices: '/invoices',
   'sales-orders': '/sales-orders',
   approvals: '/approvals',
+  // "SoftDigit support replied" (release 9 follow-up): opens the support chat.
+  support: '/support',
 };
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
