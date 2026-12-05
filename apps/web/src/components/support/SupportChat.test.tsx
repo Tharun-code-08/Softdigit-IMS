@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   resolve: vi.fn(),
   reopen: vi.fn(),
   rate: vi.fn(),
+  read: vi.fn(),
 }));
 vi.mock('@/api/support', () => ({ supportApi: mocks, SUPPORT_MESSAGE_MAX: 4000 }));
 
@@ -25,6 +26,7 @@ const conv = (extra: Partial<SupportConversation> = {}): SupportConversation => 
   rating: null,
   canReopen: false,
   typicalFirstResponseMinutes: null,
+  unread: 0,
   ...extra,
 });
 let seq = 0;
@@ -54,6 +56,7 @@ describe('SupportChat', () => {
     mocks.availability.mockResolvedValue({ available: true });
     mocks.current.mockResolvedValue({ conversation: null, messages: [] });
     mocks.after.mockImplementation(async () => ({ conversation: conv(), messages: [] }));
+    mocks.read.mockResolvedValue({ unread: 0 });
   });
   afterEach(() => {
     useSupportStore.setState({ open: false });
@@ -149,12 +152,26 @@ describe('SupportChat', () => {
     }
   });
 
-  it('shows a way back to a chat in progress when the panel is closed', async () => {
+  it('shows a way back to a chat in progress when the panel is closed, with the unread count the server keeps', async () => {
     useSupportStore.setState({ open: false });
-    mocks.current.mockResolvedValue({ conversation: conv({ status: 'HUMAN' }), messages: [message('AGENT', 'We are on it')] });
+    const reply = message('AGENT', 'We are on it');
+    mocks.current.mockResolvedValue({ conversation: conv({ status: 'HUMAN', unread: 1 }), messages: [reply] });
+    mocks.after.mockResolvedValue({ conversation: conv({ status: 'HUMAN', unread: 1 }), messages: [] });
     renderChat();
+    expect(mocks.read).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Support chat, new reply' }));
     expect(useSupportStore.getState().open).toBe(true);
+    // Opening marks it read on the server, so the phone stops showing it as new.
+    await waitFor(() => expect(mocks.read).toHaveBeenCalledWith('conv-1', reply.id));
+    expect(mocks.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no badge for a reply already read on another device', async () => {
+    useSupportStore.setState({ open: false });
+    mocks.current.mockResolvedValue({ conversation: conv({ status: 'HUMAN', unread: 0 }), messages: [message('AGENT', 'We are on it')] });
+    renderChat();
+    expect(await screen.findByRole('button', { name: 'Support chat' })).toBeInTheDocument();
+    expect(mocks.read).not.toHaveBeenCalled();
   });
 
   it('formats the response expectation', () => {

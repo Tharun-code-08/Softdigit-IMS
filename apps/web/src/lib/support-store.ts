@@ -16,6 +16,7 @@ export const useSupportStore = create<SupportStore>((set) => ({
     set({ open: false });
     saveSupportDraft('');
     try {
+      // Written by builds before the read marker moved to the server.
       sessionStorage.removeItem('softdigit:support:last-seen');
     } catch {
       // Storage unavailable.

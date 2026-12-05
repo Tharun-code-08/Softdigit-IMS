@@ -12,6 +12,8 @@ export type SupportConversation = {
   rating: number | null;
   canReopen: boolean;
   typicalFirstResponseMinutes: number | null;
+  /** Replies newer than the last one this person saw, on the web or in the mobile app. */
+  unread: number;
 };
 export type SupportMessage = { id: string; sender: SupportSender; body: string; createdAt: string; clientKey: string | null; fromTeam: boolean };
 export type SupportThread = { conversation: SupportConversation | null; messages: SupportMessage[] };
@@ -26,6 +28,7 @@ export const supportApi = {
     apiData<{ conversation: SupportConversation; messages: SupportMessage[] }>(await api.get(`/support/conversations/${id}/messages`, { params: after ? { after } : {} })),
   send: async (body: string, clientKey: string) =>
     apiData<{ conversation: SupportConversation; message: SupportMessage }>(await api.post('/support/messages', { body, clientKey })),
+  read: async (id: string, messageId: string) => apiData<{ unread: number }>(await api.post(`/support/conversations/${id}/read`, { messageId })),
   human: async (id: string) => apiData<{ conversation: SupportConversation }>(await api.post(`/support/conversations/${id}/human`)),
   resolve: async (id: string) => apiData<{ conversation: SupportConversation }>(await api.post(`/support/conversations/${id}/resolve`)),
   reopen: async (id: string) => apiData<{ conversation: SupportConversation }>(await api.post(`/support/conversations/${id}/reopen`)),

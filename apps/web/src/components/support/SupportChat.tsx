@@ -8,7 +8,6 @@ import { loadSupportDraft, saveSupportDraft, useSupportStore } from '@/lib/suppo
 /** Open chat: every 3 seconds. Closed panel with a chat in progress: every 15 seconds, for the new-reply dot. */
 export const OPEN_POLL_MS = 3_000;
 export const CLOSED_POLL_MS = 15_000;
-const LAST_SEEN_KEY = 'softdigit:support:last-seen';
 
 type Pending = { clientKey: string; body: string; state: 'sending' | 'failed' };
 
@@ -79,7 +78,7 @@ export function SupportChat() {
   const [wantPerson, setWantPerson] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [lastSeen, setLastSeen] = useState<string | null>(() => sessionStorage.getItem(LAST_SEEN_KEY));
+  const markedRef = useRef<string | null>(null);
   const convRef = useRef<SupportConversation | null>(null);
   const messagesRef = useRef<SupportMessage[]>([]);
   const listRef = useRef<HTMLDivElement>(null);
@@ -134,14 +133,21 @@ export function SupportChat() {
 
   useEffect(() => saveSupportDraft(draft), [draft]);
 
-  // Opening the panel marks every message as seen; keep the newest in view.
+  // Opening the panel marks every reply as seen, on the server: the mobile app then shows it as read too.
   const newest = messages.at(-1)?.id ?? null;
+  const unreadCount = conversation?.unread ?? 0;
   useEffect(() => {
-    if (open && newest && newest !== lastSeen) {
-      setLastSeen(newest);
-      sessionStorage.setItem(LAST_SEEN_KEY, newest);
-    }
-  }, [open, newest, lastSeen]);
+    const conv = convRef.current;
+    if (!open || !conv || !newest || unreadCount === 0 || markedRef.current === newest) return;
+    markedRef.current = newest;
+    supportApi
+      .read(conv.id, newest)
+      .then((res) => setConversation((c) => (c && c.id === conv.id ? { ...c, unread: res.unread } : c)))
+      .catch(() => {
+        // Not marked: the badge stays until the next try. Reading is never worth an error message.
+        markedRef.current = null;
+      });
+  }, [open, newest, unreadCount]);
   useEffect(() => {
     const list = listRef.current;
     if (open && list) list.scrollTop = list.scrollHeight;
@@ -193,7 +199,7 @@ export function SupportChat() {
 
   if (!available) return null;
 
-  const unread = Boolean(newest && newest !== lastSeen && messages.at(-1)?.sender !== 'USER');
+  const unread = unreadCount > 0;
   const status = conversation?.status ?? null;
 
   if (!open) {
