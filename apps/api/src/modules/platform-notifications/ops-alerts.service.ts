@@ -22,7 +22,8 @@ export type RuleId =
   | 'queue_oldest_wait_min'
   | 'queue_no_workers'
   | 'platform_denied_hour'
-  | 'sign_in_failures_hour';
+  | 'sign_in_failures_hour'
+  | 'support_overdue';
 
 type RuleSpec = { label: string; unit: string; severity: 'WARNING' | 'CRITICAL'; threshold: number; min: number; max: number; below?: boolean; fixed?: boolean };
 
@@ -40,6 +41,7 @@ export const RULES: Record<RuleId, RuleSpec> = {
   queue_no_workers: { label: 'Jobs waiting with no worker connected', unit: 'queue', severity: 'CRITICAL', threshold: 1, min: 1, max: 1, fixed: true },
   platform_denied_hour: { label: 'Refused Control Center requests, last hour', unit: 'requests', severity: 'WARNING', threshold: 20, min: 1, max: 100_000 },
   sign_in_failures_hour: { label: 'Failed sign-ins across all accounts, last hour', unit: 'attempts', severity: 'WARNING', threshold: 100, min: 1, max: 1_000_000 },
+  support_overdue: { label: 'Support chats waiting for a person past their first-response time', unit: 'chats', severity: 'WARNING', threshold: 3, min: 1, max: 10_000 },
 };
 
 export type AlertRules = {
@@ -96,6 +98,8 @@ export type CheckInput = {
   queues: QueueRow[];
   /** Release 8: refused platform-admin requests and failed sign-ins in the last hour. Absent: not checked. */
   security?: { deniedLastHour: number; signInFailuresLastHour: number };
+  /** Chats waiting for a person (web or mobile) whose first-response time has passed. Absent when it could not be read. */
+  support?: { overdue: number };
 };
 
 /** The problems in one check, under the current rules. Pure, so the thresholds are easy to test. */
@@ -128,6 +132,7 @@ export function breaches(input: CheckInput, rules: AlertRules): Breach[] {
   }
   const sec = input.security;
   if (sec && on('platform_denied_hour') && sec.deniedLastHour >= t('platform_denied_hour')) add('platform_denied_hour', null, 'Spike in refused Control Center requests', `${sec.deniedLastHour} refused in the last hour`, '/security');
+  if (input.support && on('support_overdue') && input.support.overdue >= t('support_overdue')) add('support_overdue', null, 'Support chats are waiting too long for a person', `${input.support.overdue} past their first-response time`, '/support');
   if (sec && on('sign_in_failures_hour') && sec.signInFailuresLastHour >= t('sign_in_failures_hour')) add('sign_in_failures_hour', null, 'Spike in failed sign-ins', `${sec.signInFailuresLastHour} failed in the last hour`, '/security');
   return out;
 }

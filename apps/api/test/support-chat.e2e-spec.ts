@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiUsagePurpose, RoleName, SupportStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import request = require('supertest');
 import { randomUUID } from 'crypto';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
@@ -340,5 +341,74 @@ describe('Support Center (e2e)', () => {
     expect(await asTenant(b.companyId, () => prisma.supportEvent.count({ where: { conversationId: convId } }))).toBe(0);
     expect((await asSystem(() => prisma.supportEvent.updateMany({ where: { conversationId: convId }, data: { type: 'x' } }))).count).toBe(0);
     expect((await asSystem(() => prisma.supportEvent.deleteMany({ where: { conversationId: convId } }))).count).toBe(0);
+  });
+
+  it('shares one conversation and one unread count between the web and the mobile app, without message text in the badge', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const web = authed(app, ctx.token);
+    const deviceId = `sup9-${uniqueCode('D')}`;
+    const phoneHeaders = { 'X-Client': 'mobile-app', 'X-Device-Id': deviceId, 'X-Device-Name': 'Pixel' };
+    const phoneLogin = await request(app.getHttpServer()).post('/api/v1/auth/mobile/login').set(phoneHeaders).send({ email: ctx.user.email, password: WORKFLOW_OWNER_PASSWORD }).expect(201);
+    const phoneToken = phoneLogin.body.data.accessToken as string;
+    const phone = {
+      get: (path: string) => request(app.getHttpServer()).get(path).set({ ...phoneHeaders, Authorization: `Bearer ${phoneToken}` }),
+      post: (path: string) => request(app.getHttpServer()).post(path).set({ ...phoneHeaders, Authorization: `Bearer ${phoneToken}` }),
+    };
+    const unread = async (client: { get: (p: string) => request.Test }) => (await client.get('/api/v1/support/unread').expect(200)).body.data;
+
+    expect(await unread(phone)).toEqual({ available: true, conversationId: null, status: null, unread: 0 });
+
+    // A message from the phone, retried with the same client key after a dropped connection, is stored once.
+    const key = randomUUID();
+    const first = await phone.post('/api/v1/support/messages').send({ body: 'How do I add a supplier?', clientKey: key }).expect(200);
+    const convId = first.body.data.conversation.id as string;
+    await phone.post('/api/v1/support/messages').send({ body: 'How do I add a supplier?', clientKey: key }).expect(200);
+    await bot.idle(convId);
+    expect((await messages(convId)).filter((m) => m.sender === 'USER')).toHaveLength(1);
+
+    // The bot's reply is unread on both devices, and the badge carries no text.
+    const onWeb = await unread(web);
+    expect(onWeb).toMatchObject({ available: true, conversationId: convId, unread: 1 });
+    expect(await unread(phone)).toEqual(onWeb);
+    expect(JSON.stringify(onWeb)).not.toContain('Purchase');
+
+    // Read on the web: read on the phone too. The web panel sees the same conversation the phone started.
+    const current = (await web.get('/api/v1/support/conversations/current').expect(200)).body.data;
+    expect(current.conversation).toMatchObject({ id: convId, unread: 1 });
+    const newest = current.messages.at(-1).id as string;
+    expect((await web.post(`/api/v1/support/conversations/${convId}/read`).send({ messageId: newest }).expect(200)).body.data).toEqual({ unread: 0 });
+    expect((await unread(phone)).unread).toBe(0);
+    expect((await phone.get('/api/v1/support/conversations/current').expect(200)).body.data.conversation.unread).toBe(0);
+
+    // A slower device reporting an older message does not make replies unread again.
+    const older = current.messages[0].id as string;
+    await phone.post(`/api/v1/support/conversations/${convId}/read`).send({ messageId: older }).expect(200);
+    expect((await unread(web)).unread).toBe(0);
+
+    // A person's reply is unread on both until one device shows it.
+    const agent = await admin();
+    await agent.post(`/api/v1/platform/support/conversations/${convId}/take-over`).expect(200);
+    await agent.post(`/api/v1/platform/support/conversations/${convId}/reply`).send({ body: 'Open Suppliers and tap Add.', clientKey: randomUUID() }).expect(200);
+    const afterReply = await unread(phone);
+    expect(afterReply.unread).toBeGreaterThanOrEqual(1);
+    expect(await unread(web)).toEqual(afterReply);
+    // Writing back counts as having seen everything before it.
+    await web.post('/api/v1/support/messages').send({ body: 'Found it, thanks', clientKey: randomUUID() }).expect(200);
+    expect((await unread(phone)).unread).toBe(0);
+
+    // Marking with a message from someone else's conversation, or someone else's conversation, is not found.
+    const other = await seedWorkflowMasterData(app);
+    const otherConv = (await send(other, 'Another company asking')).body.data.conversation.id as string;
+    await bot.idle(otherConv);
+    const otherMessage = (await messages(otherConv))[0].id;
+    expect((await web.post(`/api/v1/support/conversations/${convId}/read`).send({ messageId: otherMessage })).status).toBe(404);
+    expect((await web.post(`/api/v1/support/conversations/${otherConv}/read`).send({ messageId: otherMessage })).status).toBe(404);
+    expect((await web.post(`/api/v1/support/conversations/${convId}/read`).send({ messageId: 'not-a-uuid' })).status).toBe(400);
+    // A colleague in the same company sees no conversation of theirs.
+    expect(await unread(await colleague(ctx))).toMatchObject({ available: true, conversationId: null, unread: 0 });
+
+    flagOn = false;
+    expect(await unread(phone)).toEqual({ available: false, conversationId: null, status: null, unread: 0 });
   });
 });

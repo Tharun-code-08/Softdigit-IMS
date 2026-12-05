@@ -21,6 +21,8 @@ export type CustomerConversation = {
   canReopen: boolean;
   /** Median minutes to a first reply from a person lately, or null when there is too little data to promise anything. */
   typicalFirstResponseMinutes: number | null;
+  /** Replies (from the bot, the team or the system) newer than the last one this person saw on any device. */
+  unread: number;
 };
 export type CustomerMessage = { id: string; sender: SupportSender; body: string; createdAt: string; clientKey: string | null; fromTeam: boolean };
 
@@ -126,6 +128,10 @@ export class SupportChatService {
         await addEvent(tx, conv, 'created', user.id);
       }
       const { message, duplicate } = await addMessage(tx, conv, { sender: SupportSender.USER, body, authorId: user.id, clientKey: input.clientKey });
+      if (!duplicate) {
+        // Writing a message means the person has seen everything before it, on whichever device they wrote from.
+        conv = await tx.supportConversation.update({ where: { id: conv.id }, data: { customerReadAt: message.createdAt } });
+      }
       if (!duplicate && conv.status === SupportStatus.PENDING_CUSTOMER) {
         conv = await transition(tx, conv, SupportStatus.HUMAN, 'customer', user.id, cfg);
       }
@@ -151,6 +157,37 @@ export class SupportChatService {
     this.bot.cancel(id);
     if (conv.status === SupportStatus.WAITING_HUMAN) await this.notifier.handover(conv, 'the customer asked for a person');
     return { conversation: await this.view(conv) };
+  }
+
+  /**
+   * Marks replies as seen up to the given message. The marker only moves forward, so a slower device reporting an older
+   * message cannot make read replies unread again. It does not touch `version`: reading never races the bot.
+   */
+  async markRead(user: RequestUser, id: string, messageId: string) {
+    await this.requireEnabled(user);
+    const conv = await this.own(user, id);
+    const message = await this.prisma.supportMessage.findFirst({ where: { id: messageId, conversationId: conv.id }, select: { createdAt: true } });
+    if (!message) throw new NotFoundException('That message is not in this conversation.');
+    await this.prisma.supportConversation.updateMany({
+      where: { id: conv.id, userId: user.id, OR: [{ customerReadAt: null }, { customerReadAt: { lt: message.createdAt } }] },
+      data: { customerReadAt: message.createdAt },
+    });
+    return { unread: await this.unreadIn(conv.id) };
+  }
+
+  /**
+   * For the launcher badge on web and mobile: whether chat is on, and the unread replies in the person's current
+   * conversation. Cheap enough to poll; returns no message text.
+   */
+  async unreadSummary(user: RequestUser) {
+    if (!user.companyId || user.supportSessionId || !(await this.enabled(user))) return { available: false, conversationId: null, status: null, unread: 0 };
+    const conv = await this.prisma.supportConversation.findFirst({
+      where: { userId: user.id, status: { not: SupportStatus.CLOSED } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, status: true, customerReadAt: true },
+    });
+    if (!conv) return { available: true, conversationId: null, status: null, unread: 0 };
+    return { available: true, conversationId: conv.id, status: conv.status, unread: await this.unreadIn(conv.id, conv.customerReadAt) };
   }
 
   /** The customer says their question is answered. */
@@ -215,8 +252,18 @@ export class SupportChatService {
     return conv;
   }
 
+  private async unreadIn(conversationId: string, readAt?: Date | null): Promise<number> {
+    if (readAt === undefined) {
+      readAt = (await this.prisma.supportConversation.findUnique({ where: { id: conversationId }, select: { customerReadAt: true } }))?.customerReadAt ?? null;
+    }
+    return this.prisma.supportMessage.count({
+      where: { conversationId, sender: { not: SupportSender.USER }, ...(readAt ? { createdAt: { gt: readAt } } : {}) },
+    });
+  }
+
   private async view(conv: SupportConversation): Promise<CustomerConversation> {
     return {
+      unread: await this.unreadIn(conv.id, conv.customerReadAt),
       id: conv.id,
       status: conv.status,
       createdAt: conv.createdAt.toISOString(),

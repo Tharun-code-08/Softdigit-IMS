@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { AuditAction } from '@prisma/client';
+import { AuditAction, SupportStatus } from '@prisma/client';
 import { SecurityEventsService } from '../../common/security/security-events.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { ConfigService } from '@nestjs/config';
@@ -158,9 +158,23 @@ export class PlatformHealthService {
     ]);
     await this.opsHealth.record(health.components, new Date(health.checkedAt));
     const security = await this.securityCounts();
-    const alerts = await this.opsAlerts.evaluate({ components: health.components, snapshot, queues: queues.queues, ...(security ? { security } : {}) });
+    const support = await this.supportCounts();
+    const alerts = await this.opsAlerts.evaluate({ components: health.components, snapshot, queues: queues.queues, ...(security ? { security } : {}), ...(support ? { support } : {}) });
     await this.securityEvents?.prune().catch((error: Error) => this.logger.warn(`Security event retention failed: ${error.message}`));
     return { dispatched: alerts.notified, alerts, snapshot };
+  }
+
+  /** Support chats waiting for a person whose first-response deadline has passed (the queue both apps feed). */
+  private async supportCounts(): Promise<{ overdue: number } | null> {
+    try {
+      const overdue = await TenantContext.runWithSystemAccess(() =>
+        this.prisma.supportConversation.count({ where: { status: SupportStatus.WAITING_HUMAN, firstResponseDueAt: { lt: new Date() } } }),
+      );
+      return { overdue };
+    } catch (error) {
+      this.logger.warn(`Support counts were not read: ${(error as Error).message}`);
+      return null;
+    }
   }
 
   /** Refused platform-admin requests and failed sign-ins (known accounts and unknown addresses) in the last hour. */

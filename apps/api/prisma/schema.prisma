@@ -11346,6 +11346,8 @@ model SupportConversation {
   ratingComment        String?         @map("rating_comment") @db.VarChar(500)
   /// The overdue alert was sent for the current wait.
   overdueNotifiedAt    DateTime?       @map("overdue_notified_at") @db.Timestamptz(6)
+  /// The newest message the customer has seen, on any device (web or mobile). Replies after it are unread.
+  customerReadAt       DateTime?       @map("customer_read_at") @db.Timestamptz(6)
   /// Messages and notes deleted by the retention job; the events and audit rows stay, without text.
   purgedAt             DateTime?       @map("purged_at") @db.Timestamptz(6)
   createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)

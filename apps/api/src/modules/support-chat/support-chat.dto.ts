@@ -24,6 +24,12 @@ export class SupportAfterQueryDto {
   after?: string;
 }
 
+export class SupportReadDto {
+  @ApiProperty({ description: 'Id of the newest message the person has seen' })
+  @IsUUID()
+  messageId!: string;
+}
+
 export class SupportRatingDto {
   @ApiProperty({ minimum: 1, maximum: 5 })
   @Type(() => Number)

@@ -97,5 +97,13 @@ describe('alert rules', () => {
       expect(breaches(input({ security: { deniedLastHour: 500, signInFailuresLastHour: 0 } }), rules)).toEqual([]);
     });
   });
-});
 
+  describe('support backlog (release 9)', () => {
+    it('opens when enough chats are past their first-response time, linking to the inbox', () => {
+      const found = breaches(input({ support: { overdue: 3 } }), DEFAULT_RULES);
+      expect(found.map((b) => [b.rule, b.actionUrl])).toEqual([['support_overdue', '/support']]);
+      expect(breaches(input({ support: { overdue: 2 } }), DEFAULT_RULES)).toEqual([]);
+      expect(breaches(input(), DEFAULT_RULES)).toEqual([]);
+    });
+  });
+});

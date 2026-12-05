@@ -4,11 +4,11 @@ import { Throttle } from '@nestjs/throttler';
 import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
-import { SupportAfterQueryDto, SupportMessageDto, SupportRatingDto } from './support-chat.dto';
+import { SupportAfterQueryDto, SupportMessageDto, SupportRatingDto, SupportReadDto } from './support-chat.dto';
 import { SupportChatService } from './support-chat.service';
 
 /**
- * The customer's support chat in the web app. Every route acts on the caller's own conversation only (another user,
+ * The customer's support chat in the web and mobile apps (one backend, one conversation model). Every route acts on the caller's own conversation only (another user,
  * even in the same company, gets 404). Off unless the company has the `support-chat` flag. Internal notes, events and
  * the assignee are never returned here.
  */
@@ -24,6 +24,12 @@ export class SupportChatController {
   @ApiOperation({ summary: 'Whether support chat is on for this workspace' })
   async availability(@CurrentUser() user: RequestUser) {
     return { available: await this.chat.enabled(user) };
+  }
+
+  @Get('unread')
+  @ApiOperation({ summary: 'Whether support chat is on, and unread replies in the current conversation (for the launcher badge)' })
+  unread(@CurrentUser() user: RequestUser) {
+    return this.chat.unreadSummary(user);
   }
 
   @Get('conversations/current')
@@ -44,6 +50,13 @@ export class SupportChatController {
   @ApiOperation({ summary: 'Messages after the given one (for polling) and the current status' })
   messages(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Query() query: SupportAfterQueryDto) {
     return this.chat.messagesAfter(user, id, query.after);
+  }
+
+  @Post('conversations/:id/read')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Mark replies as seen up to a message; shared by the web and mobile apps' })
+  read(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: SupportReadDto) {
+    return this.chat.markRead(user, id, dto.messageId);
   }
 
   @Post('conversations/:id/human')
