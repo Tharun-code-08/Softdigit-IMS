@@ -23,7 +23,7 @@ describe('app shell', () => {
   // The other tests render pages without main.tsx's providers. This one mounts them
   // as main.tsx does, so a provider that cannot run on this React fails here: Mantine 9
   // on React 18 threw "render is not a function" from MantineProvider at startup.
-  it('mounts the providers main.tsx uses and shows the sign-in page, with no React errors', () => {
+  it('mounts the providers main.tsx uses and shows the error page to a visitor with no session, with no React errors', () => {
     const errors: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
       errors.push(args.map(String).join(' '));
@@ -32,15 +32,14 @@ describe('app shell', () => {
     render(
       <StrictMode>
         <AppProviders client={createQueryClient()}>
-          <MemoryRouter initialEntries={['/login']}>
+          <MemoryRouter initialEntries={['/tenants']}>
             <App />
           </MemoryRouter>
         </AppProviders>
       </StrictMode>,
     );
 
-    expect(screen.getByRole('heading', { name: 'Platform Admin' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'You don’t have access to this page' })).toBeInTheDocument();
     expect(errors).toEqual([]);
   });
 });

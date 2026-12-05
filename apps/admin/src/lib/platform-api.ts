@@ -27,28 +27,9 @@ export type TenantDetail = Omit<TenantSummary, 'createdAt' | 'activeConfig'> & {
   draftCount: number;
 };
 
-export type LoginResult =
-  | { kind: 'session'; accessToken: string; user: AdminUser }
-  | { kind: 'mfa'; challengeToken: string }
-  | { kind: 'mfa-setup' };
+export type AdminSession = { accessToken: string; user: AdminUser };
 
-type LoginBody = {
-  accessToken?: string;
-  user?: AdminUser;
-  mfaRequired?: boolean;
-  mfaSetupRequired?: boolean;
-  challengeToken?: string;
-};
-
-function toLoginResult(body: LoginBody): LoginResult {
-  // Owners/admins without two-step verification get a session held at the
-  // SECURITY stage that only allows enrollment, which happens in the main app.
-  if (body.user && (body.user as { onboardingStage?: string }).onboardingStage === 'SECURITY') return { kind: 'mfa-setup' };
-  if (body.accessToken && body.user) return { kind: 'session', accessToken: body.accessToken, user: body.user };
-  if (body.mfaRequired && body.challengeToken) return { kind: 'mfa', challengeToken: body.challengeToken };
-  if (body.mfaSetupRequired) return { kind: 'mfa-setup' };
-  throw new Error('Unexpected sign-in response');
-}
+type RefreshBody = { accessToken?: string; user?: AdminUser & { onboardingStage?: string } };
 
 function readCookie(name: string): string | null {
   for (const part of document.cookie.split(';')) {
@@ -70,25 +51,28 @@ function adminUserOf(user: AdminUser): AdminUser {
 
 // The refresh cookie rotates on every use and the server treats a second use of an old one
 // as theft (it revokes every session of the user), so concurrent callers share one call.
-let resumeInFlight: Promise<LoginResult | null> | null = null;
+let resumeInFlight: Promise<AdminSession | null> | null = null;
 
 export const authApi = {
   /**
-   * Use the main app's session (password or Google sign-in) when the console is served on
-   * the same host: POST /auth/refresh with its httpOnly cookie and the CSRF double-submit.
-   * Null when there is no session to use (no cookie, expired, or another host). The server
-   * still decides admin status: the user's isPlatformAdmin and PlatformAdminGuard on every
-   * /platform route both come from PLATFORM_ADMIN_EMAILS.
+   * The console has no sign-in of its own: it uses the session of the main app on the same
+   * host (password or Google sign-in) through POST /auth/refresh with its httpOnly cookie and
+   * the CSRF double-submit. Null when there is no session to use (no cookie, expired, another
+   * host, or an account still in setup). The server decides admin status: isPlatformAdmin and
+   * PlatformAdminGuard on every /platform route both come from PLATFORM_ADMIN_EMAILS.
    */
-  resumeSession(): Promise<LoginResult | null> {
+  resumeSession(): Promise<AdminSession | null> {
     if (!resumeInFlight) {
       resumeInFlight = (async () => {
         const csrf = readCookie('csrf_token');
         if (!csrf) return null;
         try {
           const res = await api.post('/auth/refresh', {}, { headers: { 'X-CSRF-Token': csrf } });
-          const result = toLoginResult(unwrap<LoginBody>(res.data));
-          return result.kind === 'session' ? { ...result, user: adminUserOf(result.user) } : result;
+          const body = unwrap<RefreshBody>(res.data);
+          // A session held at a setup stage (SECURITY: two-step enrollment) opens nothing here.
+          const stage = body.user?.onboardingStage;
+          if (!body.accessToken || !body.user || (stage && stage !== 'DONE')) return null;
+          return { accessToken: body.accessToken, user: adminUserOf(body.user) };
         } catch (error) {
           const status = (error as { response?: { status?: number } }).response?.status;
           if (status === 401 || status === 403) return null;
@@ -99,14 +83,6 @@ export const authApi = {
       });
     }
     return resumeInFlight;
-  },
-  async login(email: string, password: string): Promise<LoginResult> {
-    const res = await api.post('/auth/login', { email, password });
-    return toLoginResult(unwrap<LoginBody>(res.data));
-  },
-  async verifyMfa(challengeToken: string, code: string): Promise<LoginResult> {
-    const res = await api.post('/auth/mfa/login/verify', { challengeToken, code });
-    return toLoginResult(unwrap<LoginBody>(res.data));
   },
 };
 

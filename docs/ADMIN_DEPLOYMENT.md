@@ -22,13 +22,18 @@ production API's environment; restart PM2 with `--update-env` after changing it)
 console sets `isPlatformAdmin` from that list and `PlatformAdminGuard` checks it on every
 `/api/v1/platform/*` route.
 
-On that host the console reuses the main app's session (password or Google sign-in): with
-no console session in the tab, it calls `POST /api/v1/auth/refresh` with the shared cookie
-and the CSRF double-submit, once (the refresh cookie rotates). An allowlisted account goes
-straight in; any other signed-in account gets "Access denied". "Sign out" in the console
-ends only the console's tab session, and does not sign the tab back in by itself. The web
-app's `/admin/*` route does a full page load into the console, and shows a notice instead
-of reloading again when the server answers with the web app (console not installed).
+The console has no sign-in page. With no console session in the tab it calls
+`POST /api/v1/auth/refresh` once, with the main app's shared cookie and the CSRF
+double-submit (once, because the refresh cookie rotates). If the account signed in to
+SoftDigit in that browser is allowlisted, the dashboard opens; anyone else (another account,
+nobody signed in, a session still in setup, or a failed check) gets a generic 403 page with
+no sign-in. A non-admin's token is never stored. There is no sign-out in the console: it
+follows the SoftDigit session. The web app's `/admin/*` route does a full page load into the
+console, and shows a notice instead of reloading again when the server answers with the web
+app (console not installed).
+
+Because cookies are per host, the console finds no session on a separate admin subdomain and
+shows the 403 page to everyone there: `/admin` on the app host is the way in.
 
 ## Production subdomain
 

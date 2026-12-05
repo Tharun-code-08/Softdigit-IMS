@@ -10,7 +10,6 @@ import { PublishPage } from '@/pages/config/PublishPage';
 import { TemplatesPage } from '@/pages/config/TemplatesPage';
 import { VersionsPage } from '@/pages/config/VersionsPage';
 import { AuditPage } from '@/pages/config/AuditPage';
-import { LoginPage } from '@/pages/LoginPage';
 import { TenantDetailPage } from '@/pages/TenantDetailPage';
 import { TenantsPage } from '@/pages/TenantsPage';
 import { UsagePage } from '@/pages/UsagePage';
@@ -22,7 +21,6 @@ import { FeatureFlagsPage } from '@/pages/FeatureFlagsPage';
 export function App() {
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
       <Route path="/access-denied" element={<AccessDeniedPage />} />
       <Route element={<RequirePlatformAdmin />}>
         <Route element={<Layout />}>

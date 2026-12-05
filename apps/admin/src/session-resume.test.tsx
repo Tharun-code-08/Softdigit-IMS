@@ -1,16 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { api } from './lib/api';
 import { authApi, platformApi, type TenantPage } from './lib/platform-api';
-import { isMountedInMainApp, isSignedOut, markSignedOut, useSession } from './lib/session';
+import { isMountedInMainApp, useSession } from './lib/session';
 
 const admin = { id: 'u1', name: 'Tharun', email: 'owner@example.com', isPlatformAdmin: true };
 const outsider = { id: 'u2', name: 'Someone', email: 'someone@example.com', isPlatformAdmin: false };
 const emptyTenants: TenantPage = { items: [], meta: { nextCursor: null, limit: 25, hasMore: false } };
+const ERROR_HEADING = 'You don’t have access to this page';
 
 function setCsrfCookie() {
   document.cookie = 'csrf_token=csrf-123; path=/';
@@ -30,88 +30,83 @@ function renderAt(path: string) {
   );
 }
 
+function expectNoSignIn() {
+  expect(screen.queryByLabelText(/password|email/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /sign in/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /sign in/i })).not.toBeInTheDocument();
+}
+
 beforeEach(() => {
   vi.restoreAllMocks();
   useSession.getState().clear();
 });
 afterEach(() => clearCsrfCookie());
 
-describe('console opened with the main app session', () => {
-  it('lets an allowlisted account straight in, without the password form', async () => {
+describe('console gate (no sign-in page)', () => {
+  it('opens the dashboard for the allowlisted account signed in to SoftDigit', async () => {
     setCsrfCookie();
-    const resume = vi.spyOn(authApi, 'resumeSession').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
+    const resume = vi.spyOn(authApi, 'resumeSession').mockResolvedValue({ accessToken: 'tok', user: admin });
     vi.spyOn(platformApi, 'listTenants').mockResolvedValue(emptyTenants);
     renderAt('/tenants');
 
     expect(await screen.findByText('owner@example.com')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
     expect(resume).toHaveBeenCalledTimes(1);
     expect(useSession.getState().accessToken).toBe('tok');
+    expectNoSignIn();
   });
 
-  it('rejects any other signed-in account', async () => {
+  it('shows the error page to any other signed-in account, and keeps no token for it', async () => {
     setCsrfCookie();
-    vi.spyOn(authApi, 'resumeSession').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: outsider });
+    vi.spyOn(authApi, 'resumeSession').mockResolvedValue({ accessToken: 'tok', user: outsider });
     const tenants = vi.spyOn(platformApi, 'listTenants');
     renderAt('/tenants');
 
-    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
-    expect(screen.getByText(/someone@example.com is not a platform administrator/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: ERROR_HEADING })).toBeInTheDocument();
+    expect(screen.queryByText(/someone@example.com/)).not.toBeInTheDocument();
+    expect(useSession.getState().accessToken).toBeNull();
     expect(tenants).not.toHaveBeenCalled();
+    expectNoSignIn();
   });
 
-  it('shows the sign-in form when there is no usable session', async () => {
+  it('shows the error page when the browser session is no longer valid', async () => {
     setCsrfCookie();
     vi.spyOn(authApi, 'resumeSession').mockResolvedValue(null);
     renderAt('/tenants');
 
-    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: ERROR_HEADING })).toBeInTheDocument();
+    expectNoSignIn();
   });
 
-  it('does not ask the server at all when the browser holds no session', () => {
+  it('shows the error page when the check itself fails', async () => {
+    setCsrfCookie();
+    vi.spyOn(authApi, 'resumeSession').mockRejectedValue(new Error('network'));
+    renderAt('/tenants');
+
+    expect(await screen.findByRole('heading', { name: ERROR_HEADING })).toBeInTheDocument();
+  });
+
+  it('refuses at once, without asking the server, when nobody is signed in', () => {
     const resume = vi.spyOn(authApi, 'resumeSession');
     renderAt('/tenants');
 
-    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: ERROR_HEADING })).toBeInTheDocument();
     expect(resume).not.toHaveBeenCalled();
+    expectNoSignIn();
   });
 
-  it('stays signed out after "Sign out" instead of picking the session back up', async () => {
-    setCsrfCookie();
-    const resume = vi.spyOn(authApi, 'resumeSession').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
-    vi.spyOn(platformApi, 'listTenants').mockResolvedValue(emptyTenants);
-    const user = userEvent.setup();
-    renderAt('/tenants');
-
-    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
-    expect(isSignedOut()).toBe(true);
-    expect(resume).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not reuse the session after a non-admin chooses another account', async () => {
-    setCsrfCookie();
-    const resume = vi.spyOn(authApi, 'resumeSession').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: outsider });
-    const user = userEvent.setup();
-    renderAt('/tenants');
-
-    await user.click(await screen.findByRole('button', { name: 'Sign in with another account' }));
-    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
-    expect(resume).toHaveBeenCalledTimes(1);
-  });
-
-  it('a password sign-in clears the signed-out mark', async () => {
-    markSignedOut();
-    vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
-    vi.spyOn(platformApi, 'listTenants').mockResolvedValue(emptyTenants);
-    const user = userEvent.setup();
+  it('has no sign-in route to fall back to', () => {
     renderAt('/login');
+    expect(screen.getByRole('heading', { name: ERROR_HEADING })).toBeInTheDocument();
+    expectNoSignIn();
+  });
 
-    await user.type(screen.getByLabelText('Email'), 'owner@example.com');
-    await user.type(screen.getByLabelText('Password'), 'secret');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    await waitFor(() => expect(isSignedOut()).toBe(false));
+  it('has no sign-out button: the console follows the SoftDigit session', async () => {
+    useSession.getState().setSession('tok', admin);
+    vi.spyOn(platformApi, 'listTenants').mockResolvedValue(emptyTenants);
+    renderAt('/tenants');
+
+    expect(await screen.findByText('owner@example.com')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /sign out/i })).not.toBeInTheDocument();
   });
 });
 
@@ -127,7 +122,7 @@ describe('authApi.resumeSession', () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue({
       data: { success: true, data: { accessToken: 'tok', user: { ...admin, permissions: ['*'], shops: [{ id: 's1' }], onboardingStage: 'DONE' } } },
     });
-    await expect(authApi.resumeSession()).resolves.toEqual({ kind: 'session', accessToken: 'tok', user: admin });
+    await expect(authApi.resumeSession()).resolves.toEqual({ accessToken: 'tok', user: admin });
     expect(post).toHaveBeenCalledWith('/auth/refresh', {}, { headers: { 'X-CSRF-Token': 'csrf-123' } });
   });
 
@@ -135,7 +130,7 @@ describe('authApi.resumeSession', () => {
     setCsrfCookie();
     const { isPlatformAdmin: _omit, ...withoutFlag } = admin;
     vi.spyOn(api, 'post').mockResolvedValue({ data: { success: true, data: { accessToken: 'tok', user: withoutFlag } } });
-    await expect(authApi.resumeSession()).resolves.toEqual(expect.objectContaining({ user: { ...withoutFlag, isPlatformAdmin: false } }));
+    await expect(authApi.resumeSession()).resolves.toEqual({ accessToken: 'tok', user: { ...withoutFlag, isPlatformAdmin: false } });
   });
 
   it('sends one refresh for concurrent callers (a second use of the rotated cookie revokes every session)', async () => {

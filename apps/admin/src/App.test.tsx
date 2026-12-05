@@ -63,90 +63,45 @@ describe('admin app', () => {
     useSession.getState().clear();
   });
 
-  it('sends signed-out visitors to the login page', () => {
+  it('shows the error page, not a sign-in form, to a visitor with no session', () => {
     renderAt('/tenants');
-    expect(screen.getByRole('heading', { name: 'Platform Admin' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'You don’t have access to this page' })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /sign in/i })).not.toBeInTheDocument();
   });
 
-  it.each(['/\\evil.example', '//evil.example'])(
-    'never follows an off-site return path after sign-in (open redirect): %s',
-    async (hostile) => {
-      vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
-      vi.spyOn(platformApi, 'listTenants').mockResolvedValue(tenantPage);
-      const user = userEvent.setup();
-      const visited: string[] = [];
-      // The login page's return path, as RequirePlatformAdmin passes it. Today's routes
-      // send an unmatched crafted URL to /tenants before it can get here; this checks the
-      // login page itself refuses one if any route ever passes it through.
-      renderAt({ pathname: '/login', state: { from: hostile } }, visited);
-
-      await user.type(screen.getByLabelText('Email'), 'admin@example.com');
-      await user.type(screen.getByLabelText('Password'), 'secret');
-      await user.click(screen.getByRole('button', { name: 'Sign in' }));
-      expect(await screen.findByRole('link', { name: 'Acme Retail' })).toBeInTheDocument();
-
-      // From the login page it went straight to the default, never to the hostile path.
-      const afterLogin = visited.slice(visited.lastIndexOf('/login') + 1);
-      expect(afterLogin[0]).toBe('/tenants');
-      expect(afterLogin.some((path) => path.includes('evil'))).toBe(false);
-    },
-  );
-
-  it('still returns a signed-in admin to the page they asked for', async () => {
-    vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
+  it('keeps the page an admin asked for (no redirect through a sign-in page)', async () => {
+    document.cookie = 'csrf_token=c; path=/';
+    vi.spyOn(authApi, 'resumeSession').mockResolvedValue({ accessToken: 'tok', user: admin });
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(tenantDetail);
-    const user = userEvent.setup();
     const visited: string[] = [];
     renderAt('/tenants/c1', visited);
 
-    await user.type(screen.getByLabelText('Email'), 'admin@example.com');
-    await user.type(screen.getByLabelText('Password'), 'secret');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    await waitFor(() => expect(visited.slice(visited.lastIndexOf('/login') + 1)[0]).toBe('/tenants/c1'));
+    expect(await screen.findByRole('heading', { name: 'Acme Retail' })).toBeInTheDocument();
+    expect(visited).toEqual(['/tenants/c1']);
+    document.cookie = 'csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
   });
 
-  it('shows access denied to a signed-in non-admin', () => {
+  it('shows the error page to a non-admin session already in the tab', () => {
     useSession.getState().setSession('t', { ...admin, isPlatformAdmin: false });
     renderAt('/tenants');
-    expect(screen.getByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'You don’t have access to this page' })).toBeInTheDocument();
   });
 
-  it('logs a platform admin in, then lists tenants and opens one', async () => {
-    vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
+  it('lists tenants for a platform admin and opens one', async () => {
+    useSession.getState().setSession('tok', admin);
     vi.spyOn(platformApi, 'listTenants').mockResolvedValue(tenantPage);
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(tenantDetail);
     const user = userEvent.setup();
     renderAt('/tenants');
 
-    await user.type(screen.getByLabelText('Email'), 'admin@example.com');
-    await user.type(screen.getByLabelText('Password'), 'secret');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
-
     expect(await screen.findByRole('link', { name: 'Acme Retail' })).toBeInTheDocument();
     expect(screen.getByText('v3')).toBeInTheDocument();
-    expect(useSession.getState().accessToken).toBe('tok');
 
     await user.click(screen.getByRole('link', { name: 'Acme Retail' }));
     expect(await screen.findByRole('heading', { name: 'Acme Retail' })).toBeInTheDocument();
     expect(screen.getByText('Head Office')).toBeInTheDocument();
     expect(platformApi.getTenant).toHaveBeenCalledWith('c1');
-  });
-
-  it('asks for the MFA code when the account has two-factor auth', async () => {
-    vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'mfa', challengeToken: 'ch1' });
-    const verify = vi.spyOn(authApi, 'verifyMfa').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
-    vi.spyOn(platformApi, 'listTenants').mockResolvedValue(tenantPage);
-    const user = userEvent.setup();
-    renderAt('/login');
-
-    await user.type(screen.getByLabelText('Email'), 'admin@example.com');
-    await user.type(screen.getByLabelText('Password'), 'secret');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    await user.type(await screen.findByLabelText('Authentication code'), '123456');
-    await user.click(screen.getByRole('button', { name: 'Verify' }));
-
-    expect(verify).toHaveBeenCalledWith('ch1', '123456');
-    await waitFor(() => expect(useSession.getState().accessToken).toBe('tok'));
   });
 
   it('searches tenants by the typed text', async () => {
