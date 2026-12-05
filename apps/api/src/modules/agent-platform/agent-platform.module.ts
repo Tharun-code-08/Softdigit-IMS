@@ -47,6 +47,9 @@ import { TaskExecutorService } from './tasks/task-executor.service';
 import { TaskFlowService } from './tasks/task-flow.service';
 import { UsageLimitService } from './ai/usage/usage-limit.service';
 import { UserAllowanceService } from './ai/usage/user-allowance.service';
+import { PlatformAiAllowanceController } from './ai/usage/platform-ai-allowance.controller';
+import { PlatformAiAllowanceService } from './ai/usage/platform-ai-allowance.service';
+import { PlatformAuditService } from '../platform/platform-audit.service';
 import { WorkflowEngineModule } from '@/common/workflow-engine/workflow-engine.module';
 import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.controller';
 import { AiSettingsController } from './settings/ai-settings.controller';
@@ -125,6 +128,7 @@ import { SummarizationService } from './ai/summarization.service';
     AssistantChatsController,
     AssistantFeedbackController,
     PlatformAssistantFeedbackController,
+    PlatformAiAllowanceController,
   ],
   providers: [
     AssistantFeedbackService,
@@ -173,6 +177,8 @@ import { SummarizationService } from './ai/summarization.service';
     AiSettingsService,
     UsageLimitService,
     UserAllowanceService,
+    PlatformAiAllowanceService,
+    PlatformAuditService,
     AiOrchestratorService,
     AssistantGuardService,
     InAppDraftsService,

@@ -18,6 +18,7 @@ import { NoisyTenantsPage } from '@/pages/NoisyTenantsPage';
 import { EmailPreviewsPage } from '@/pages/EmailPreviewsPage';
 import { ApprovalChainPage, PolicyRulesPage } from '@/pages/WorkflowPolicyPage';
 import { FeatureFlagsPage } from '@/pages/FeatureFlagsPage';
+import { AiAllowancePage } from '@/pages/AiAllowancePage';
 import { AssistantFeedbackPage } from '@/pages/AssistantFeedbackPage';
 
 export function App() {
@@ -44,6 +45,7 @@ export function App() {
             <Route path="approval-chain" element={<ApprovalChainPage />} />
             <Route path="policies" element={<PolicyRulesPage />} />
             <Route path="features" element={<FeatureFlagsPage />} />
+            <Route path="ai-allowance" element={<AiAllowancePage />} />
           </Route>
         </Route>
       </Route>

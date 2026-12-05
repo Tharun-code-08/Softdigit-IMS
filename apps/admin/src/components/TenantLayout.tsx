@@ -17,6 +17,7 @@ const TABS: [string, string][] = [
   ['approval-chain', 'Approval chain'],
   ['policies', 'Policies'],
   ['features', 'Feature flags'],
+  ['ai-allowance', 'AI allowance'],
 ];
 
 export function TenantLayout() {

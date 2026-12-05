@@ -18,7 +18,11 @@ export type PlatformAuditAction =
   | 'platform_config_export'
   | 'platform_config_import'
   | 'platform_workflow_set'
-  | 'platform_policy_set';
+  | 'platform_policy_set'
+  | 'platform_ai_allowance_view'
+  | 'platform_ai_allowance_default_set'
+  | 'platform_ai_allowance_top_up'
+  | 'platform_ai_allowance_top_up_revoke';
 
 @Injectable()
 export class PlatformAuditService {

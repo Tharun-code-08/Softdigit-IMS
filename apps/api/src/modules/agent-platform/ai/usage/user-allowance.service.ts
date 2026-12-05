@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { MembershipStatus } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
 import { TurnBudgetExceeded } from '../provider/ai-provider.interface';
@@ -40,13 +41,30 @@ export type TurnHold = {
   spend: (micros: number) => void;
 };
 
+/** The tables the limit and spending are read from: the client, or a transaction's. */
+type AllowanceDb = Pick<PrismaService, 'aiUsageLog' | 'companyMembership' | 'aiAllowanceGrant'>;
+
+/** One person's limit for the month, and what it is made of (all micro-USD). */
+export type AllowanceLimit = { limitMicros: number; baseMicros: number; topUpMicros: number };
+
+/**
+ * A person's monthly limit. The base is the highest allowance among their active companies, a company without its own
+ * default counting as the platform default; with no company it is the platform default. This month's top-ups go on top.
+ */
+export function allowanceLimit(platformDefaultMicros: number, companyDefaultsMicros: Array<number | null>, topUpsMicros: number[]): AllowanceLimit {
+  const baseMicros = companyDefaultsMicros.length ? Math.max(...companyDefaultsMicros.map((d) => d ?? platformDefaultMicros)) : platformDefaultMicros;
+  const topUpMicros = topUpsMicros.reduce((sum, m) => sum + m, 0);
+  return { limitMicros: baseMicros + topUpMicros, baseMicros, topUpMicros };
+}
+
 export type ReserveResult =
   | { allowed: true; hold: TurnHold }
   | { allowed: false; reason: 'quota_reached' | 'turn_in_progress'; view: AllowanceView };
 
 /**
- * Each person's monthly AI allowance (AI_USER_MONTHLY_COST_CENTS, US cents; USD 5 by default), across every channel
- * (app, mobile, WhatsApp) and every company they belong to. Spending is the sum of `cost_micros` on their usage rows
+ * Each person's monthly AI allowance, across every channel (app, mobile, WhatsApp) and every company they belong to.
+ * The platform default is AI_USER_MONTHLY_COST_CENTS (US cents; USD 5 by default); a platform admin can give a company
+ * its own default and give a person one-off top-ups for the month (see `allowanceLimit`). Spending is the sum of `cost_micros` on their usage rows
  * this month, India time, plus the turns being answered now. At 100% they are refused until the 1st.
  *
  * One question at a time per person: `reserve` takes a per-person lock, refuses while another of their turns is
@@ -67,8 +85,49 @@ export class UserAllowanceService {
     private readonly config: ConfigService,
   ) {}
 
-  limitMicros(): number {
+  /** The allowance of a person whose companies have no default of their own. */
+  platformDefaultMicros(): number {
     return Number(this.config.get('AI_USER_MONTHLY_COST_CENTS') ?? 500) * 10_000;
+  }
+
+  /** The person's limit this month. Call with system access (memberships and top-ups span companies). */
+  async limitMicros(userId: string, now: Date = new Date(), client: AllowanceDb = this.prisma): Promise<number> {
+    return (await this.limitsFor([userId], now, client)).get(userId)!.limitMicros;
+  }
+
+  /** Limits for several people at once (the admin list). Call with system access. */
+  async limitsFor(userIds: string[], now: Date = new Date(), client: AllowanceDb = this.prisma): Promise<Map<string, AllowanceLimit>> {
+    const [memberships, grants] = await Promise.all([
+      client.companyMembership.findMany({
+        where: { userId: { in: userIds }, status: MembershipStatus.ACTIVE },
+        select: { userId: true, company: { select: { aiAllowanceLimit: { select: { limitMicros: true } } } } },
+      }),
+      client.aiAllowanceGrant.findMany({
+        where: { userId: { in: userIds }, monthStart: allowanceMonthStart(now), revokedAt: null },
+        select: { userId: true, extraMicros: true },
+      }),
+    ]);
+    const platform = this.platformDefaultMicros();
+    return new Map(
+      userIds.map((id) => [
+        id,
+        allowanceLimit(
+          platform,
+          memberships.filter((m) => m.userId === id).map((m) => (m.company.aiAllowanceLimit ? Number(m.company.aiAllowanceLimit.limitMicros) : null)),
+          grants.filter((g) => g.userId === id).map((g) => Number(g.extraMicros)),
+        ),
+      ]),
+    );
+  }
+
+  /** What each person has spent this month (the admin list). Call with system access. */
+  async spentFor(userIds: string[], now: Date = new Date()): Promise<Map<string, number>> {
+    const rows = await this.prisma.aiUsageLog.groupBy({
+      by: ['userId'],
+      where: { userId: { in: userIds }, createdAt: { gte: allowanceMonthStart(now), lt: allowanceNextMonthStart(now) } },
+      _sum: { costMicros: true },
+    });
+    return new Map(rows.map((r) => [r.userId!, Number(r._sum.costMicros ?? 0n)]));
   }
 
   reserveMicros(): number {
@@ -82,21 +141,20 @@ export class UserAllowanceService {
   /** The person's allowance as the app shows it. */
   async view(userId: string, now: Date = new Date()): Promise<AllowanceView> {
     return TenantContext.runWithSystemAccess(async () => {
-      const [spent, held] = await Promise.all([this.spentMicros(userId, now), this.heldMicros(userId, now)]);
-      return this.toView(spent, held, now);
+      const [spent, held, limit] = await Promise.all([this.spentMicros(userId, now), this.heldMicros(userId, now), this.limitMicros(userId, now)]);
+      return toAllowanceView(spent, held, limit, now);
     });
   }
 
   /** Whether the person has any allowance left (for background work, such as WhatsApp summaries, that is skipped rather than refused). */
   async hasRoom(userId: string, now: Date = new Date()): Promise<boolean> {
     if (this.mode() === 'shadow') return true;
-    const spent = await TenantContext.runWithSystemAccess(() => this.spentMicros(userId, now));
-    return spent < this.limitMicros();
+    const [spent, limit] = await TenantContext.runWithSystemAccess(() => Promise.all([this.spentMicros(userId, now), this.limitMicros(userId, now)]));
+    return spent < limit;
   }
 
   /** Holds the allowance for one turn, or says why the turn may not start. */
   async reserve(userId: string, turnId: string, now: Date = new Date()): Promise<ReserveResult> {
-    const limit = this.limitMicros();
     const reserve = this.reserveMicros();
     const enforce = this.mode() === 'enforce';
     const outcome = await TenantContext.runWithSystemAccess(() =>
@@ -105,20 +163,22 @@ export class UserAllowanceService {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ai-allowance:${userId}`}))`;
         const active = await tx.aiUsageReservation.count({ where: { userId, settledAt: null, expiresAt: { gt: now } } });
         const spent = await this.spentMicros(userId, now, tx);
+        // Read under the lock, so a top-up given a moment ago counts for this question.
+        const limit = await this.limitMicros(userId, now, tx);
         const refusal = active > 0 ? ('turn_in_progress' as const) : spent >= limit ? ('quota_reached' as const) : null;
-        if (refusal && enforce) return { kind: 'refused' as const, refusal, spent, held: active * reserve };
+        if (refusal && enforce) return { kind: 'refused' as const, refusal, spent, limit, held: active * reserve };
         if (refusal) this.logger.warn(`AI allowance (shadow mode) would have refused a turn: ${refusal}`);
         const row = await tx.aiUsageReservation.create({
           data: { userId, turnId, reservedMicros: BigInt(reserve), expiresAt: new Date(now.getTime() + RESERVATION_TTL_MS) },
           select: { id: true },
         });
-        return { kind: 'held' as const, reservationId: row.id, spent };
+        return { kind: 'held' as const, reservationId: row.id, spent, limit };
       }),
     );
-    if (outcome.kind === 'refused') return { allowed: false, reason: outcome.refusal, view: this.toView(outcome.spent, outcome.held, now) };
+    if (outcome.kind === 'refused') return { allowed: false, reason: outcome.refusal, view: toAllowanceView(outcome.spent, outcome.held, outcome.limit, now) };
 
     // The turn may spend what was left when it started, plus one reserve; then it is stopped.
-    const budget = Math.max(0, limit - outcome.spent) + reserve;
+    const budget = Math.max(0, outcome.limit - outcome.spent) + reserve;
     let used = 0;
     return {
       allowed: true,
@@ -145,14 +205,7 @@ export class UserAllowanceService {
     }
   }
 
-  private toView(spent: number, held: number, now: Date): AllowanceView {
-    const limit = this.limitMicros();
-    const percentUsed = Math.min(100, Math.max(0, Math.floor(((spent + held) * 100) / limit)));
-    const state: AllowanceState = spent >= limit ? 'reached' : percentUsed >= NEAR_PERCENT ? 'near' : 'ok';
-    return { percentUsed: state === 'reached' ? 100 : percentUsed, state, resetsAt: allowanceNextMonthStart(now).toISOString() };
-  }
-
-  private async spentMicros(userId: string, now: Date, client: Pick<PrismaService, 'aiUsageLog'> = this.prisma): Promise<number> {
+  private async spentMicros(userId: string, now: Date, client: AllowanceDb = this.prisma): Promise<number> {
     const agg = await client.aiUsageLog.aggregate({
       where: { userId, createdAt: { gte: allowanceMonthStart(now), lt: allowanceNextMonthStart(now) } },
       _sum: { costMicros: true },
@@ -168,4 +221,12 @@ export class UserAllowanceService {
     });
     return Number(agg._sum.reservedMicros ?? 0n);
   }
+}
+
+/** The share used and its state; a limit of nothing (a company default of USD 0) reads as reached. */
+export function toAllowanceView(spent: number, held: number, limit: number, now: Date): AllowanceView {
+  const resetsAt = allowanceNextMonthStart(now).toISOString();
+  if (limit <= 0 || spent >= limit) return { percentUsed: 100, state: 'reached', resetsAt };
+  const percentUsed = Math.min(100, Math.max(0, Math.floor(((spent + held) * 100) / limit)));
+  return { percentUsed, state: percentUsed >= NEAR_PERCENT ? 'near' : 'ok', resetsAt };
 }

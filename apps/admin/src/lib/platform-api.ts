@@ -272,3 +272,47 @@ export const customFieldApi = {
     return unwrap<CustomFieldDefinition>(res.data);
   },
 };
+
+/** One of a member's top-ups this month. `fromThisCompany` is false for one given from another of their companies. */
+export type AllowanceTopUp = { id: string; cents: number; note: string | null; grantedAt: string; grantedBy: string | null; fromThisCompany: boolean };
+export type AllowanceMember = {
+  userId: string;
+  name: string;
+  email: string;
+  status: 'active' | 'suspended';
+  percentUsed: number;
+  spentCents: number;
+  limitCents: number;
+  baseCents: number;
+  topUps: AllowanceTopUp[];
+};
+export type TenantAllowance = {
+  platformDefaultCents: number;
+  companyDefaultCents: number | null;
+  monthStart: string;
+  resetsAt: string;
+  topUpLimits: { minCents: number; maxCents: number; monthMaxCents: number };
+  members: AllowanceMember[];
+  nextCursor: string | null;
+};
+
+const allowancePath = (companyId: string) => `${tenantPath(companyId)}/ai-allowance`;
+
+/** A tenant's AI allowance: its default per member and one-off top-ups for the current month. All audited. */
+export const aiAllowanceApi = {
+  async get(companyId: string, params: { q?: string; cursor?: string }): Promise<TenantAllowance> {
+    const res = await api.get(allowancePath(companyId), { params: { q: params.q || undefined, cursor: params.cursor || undefined } });
+    return unwrap<TenantAllowance>(res.data);
+  },
+  async setDefault(companyId: string, limitCents: number | null): Promise<{ companyDefaultCents: number | null }> {
+    const res = await api.put(`${allowancePath(companyId)}/default`, { limitCents });
+    return unwrap<{ companyDefaultCents: number | null }>(res.data);
+  },
+  async topUp(companyId: string, userId: string, body: { cents: number; note?: string; requestId: string }): Promise<AllowanceTopUp> {
+    const res = await api.post(`${allowancePath(companyId)}/users/${encodeURIComponent(userId)}/top-ups`, body);
+    return unwrap<{ topUp: AllowanceTopUp }>(res.data).topUp;
+  },
+  async revoke(companyId: string, userId: string, topUpId: string): Promise<void> {
+    await api.delete(`${allowancePath(companyId)}/users/${encodeURIComponent(userId)}/top-ups/${encodeURIComponent(topUpId)}`);
+  },
+};

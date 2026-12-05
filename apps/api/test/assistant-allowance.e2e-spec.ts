@@ -102,7 +102,7 @@ describe('Assistant monthly allowance (e2e)', () => {
     const ctx = await seedWorkflowMasterData(app);
     const other = await seedWorkflowMasterData(app);
     const api = authed(app, ctx.token);
-    const limit = allowance.limitMicros();
+    const limit = await asSystem(() => allowance.limitMicros(ctx.user.id));
 
     await spend(ctx.user.id, ctx.companyId, limit * 0.5);
     await spend(ctx.user.id, other.companyId, limit * 0.35);
@@ -129,7 +129,7 @@ describe('Assistant monthly allowance (e2e)', () => {
 
     // The share includes the question being answered; settling releases it.
     const held = results.find((r) => r.allowed);
-    expect((await allowance.view(ctx.user.id)).percentUsed).toBe(Math.floor((allowance.reserveMicros() * 100) / allowance.limitMicros()));
+    expect((await allowance.view(ctx.user.id)).percentUsed).toBe(Math.floor((allowance.reserveMicros() * 100) / (await asSystem(() => allowance.limitMicros(ctx.user.id)))));
     if (held?.allowed) await allowance.settle(held.hold.reservationId);
     expect((await allowance.reserve(ctx.user.id, randomUUID())).allowed).toBe(true);
   });
@@ -149,7 +149,7 @@ describe('Assistant monthly allowance (e2e)', () => {
   it('stops a turn that spends past what is left, by at most one reserve', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);
-    const limit = allowance.limitMicros();
+    const limit = await asSystem(() => allowance.limitMicros(ctx.user.id));
     await spend(ctx.user.id, ctx.companyId, limit - 100);
     const held = await allowance.reserve(ctx.user.id, randomUUID());
     if (!held.allowed) throw new Error('expected room for one more turn');

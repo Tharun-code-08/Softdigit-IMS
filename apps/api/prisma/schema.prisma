@@ -524,6 +524,8 @@ model Company {
   aiPromptHistory        AiPromptHistory[]
   aiUsageLogs            AiUsageLog[]
   assistantFeedback      AssistantFeedback[]
+  aiAllowanceLimit       AiAllowanceCompanyLimit?
+  aiAllowanceGrants      AiAllowanceGrant[]
   agentTasks             AgentTask[]
   storeClosingSessions   StoreClosingSession[]
   supportSessions        SupportSession[]
@@ -1444,6 +1446,8 @@ model User {
   aiUsageLogs              AiUsageLog[]
   aiUsageReservations      AiUsageReservation[]
   assistantFeedback        AssistantFeedback[]
+  aiAllowanceGrants        AiAllowanceGrant[]     @relation("AiAllowanceGrantee")
+  aiAllowanceGrantsGiven   AiAllowanceGrant[]     @relation("AiAllowanceGranter")
 
   @@index([deletedAt])
   @@map("users")
@@ -5435,6 +5439,49 @@ model AiUsageReservation {
   @@index([userId, settledAt, expiresAt])
   @@index([turnId])
   @@map("ai_usage_reservations")
+}
+
+/// A company's own monthly AI allowance for each of its members, set by a platform admin. A person in several
+/// companies gets the highest of their companies' allowances (the platform default stands in for a company with none).
+model AiAllowanceCompanyLimit {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @unique @map("company_id") @db.Uuid
+  limitMicros BigInt   @map("limit_micros")
+  /// The platform admin who set it (the platform audit log has the full history).
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("ai_allowance_company_limits")
+}
+
+/// A one-off top-up of a person's AI allowance for one allowance month (India time), given by a platform admin when
+/// they ask. It ends with the month. Revoked top-ups are kept for the record and do not count.
+model AiAllowanceGrant {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  /// The company the admin gave it from: for the record and the admin's list. It counts in all the person's companies.
+  companyId   String    @map("company_id") @db.Uuid
+  monthStart  DateTime  @map("month_start") @db.Timestamptz(6)
+  extraMicros BigInt    @map("extra_micros")
+  /// The admin's own note (such as a ticket number); never chat text.
+  note        String?   @db.VarChar(200)
+  grantedById String?   @map("granted_by_id") @db.Uuid
+  /// Sent by the admin app with each request, so a double click gives one top-up.
+  requestId   String    @unique @map("request_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedById String?   @map("revoked_by_id") @db.Uuid
+
+  user      User    @relation("AiAllowanceGrantee", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User?   @relation("AiAllowanceGranter", fields: [grantedById], references: [id], onDelete: SetNull)
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([userId, monthStart])
+  @@index([companyId, monthStart])
+  @@map("ai_allowance_grants")
 }
 
 enum AgentTaskStatus {
