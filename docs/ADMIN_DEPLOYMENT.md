@@ -10,6 +10,26 @@ Tenant search, cursor pagination, subscription badges and tenant detail reuse th
 `npm run dev:admin` runs admin independently. Root `npm run build` uses Turborepo;
 admin build runs TypeScript and Vite. CI also runs admin tests and lint.
 
+## Production at /admin on the app host
+
+`scripts/deploy.sh` copies `apps/admin/dist` into `apps/web/dist/admin/` after the build,
+so the app host serves the console at `https://<app host>/admin/` with no nginx change.
+The build uses relative asset URLs and hash routes (`/admin/#/tenants`), so nginx's
+existing `try_files $uri $uri/ /index.html` serves it and deep links survive a reload.
+
+Who gets in is decided only by the API: `PLATFORM_ADMIN_EMAILS` (comma-separated, in the
+production API's environment; restart PM2 with `--update-env` after changing it). The
+console sets `isPlatformAdmin` from that list and `PlatformAdminGuard` checks it on every
+`/api/v1/platform/*` route.
+
+On that host the console reuses the main app's session (password or Google sign-in): with
+no console session in the tab, it calls `POST /api/v1/auth/refresh` with the shared cookie
+and the CSRF double-submit, once (the refresh cookie rotates). An allowlisted account goes
+straight in; any other signed-in account gets "Access denied". "Sign out" in the console
+ends only the console's tab session, and does not sign the tab back in by itself. The web
+app's `/admin/*` route does a full page load into the console, and shows a notice instead
+of reloading again when the server answers with the web app (console not installed).
+
 ## Production subdomain
 
 Production continues to release from `main` after CI Quality Gate, as the existing

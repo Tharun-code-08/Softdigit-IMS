@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { useSession } from '@/lib/session';
+import { isMountedInMainApp, markSignedOut, useSession } from '@/lib/session';
 
 export function AccessDeniedPage() {
   const { user, clear } = useSession();
@@ -12,9 +12,17 @@ export function AccessDeniedPage() {
           {user?.email ?? 'This account'} is not a platform administrator. Platform admin access is granted only by the
           operations team.
         </p>
+        {isMountedInMainApp() && (
+          <p className="text-sm text-slate-600">
+            This is the account signed in to SoftDigit in this browser. To use another one, sign out of SoftDigit
+            first, or open this page in a browser profile signed in with an administrator account.
+          </p>
+        )}
         <button
           type="button"
           onClick={() => {
+            // Otherwise the login page would pick the same main-app session straight back up.
+            markSignedOut();
             clear();
             navigate('/login', { replace: true });
           }}

@@ -50,7 +50,56 @@ function toLoginResult(body: LoginBody): LoginResult {
   throw new Error('Unexpected sign-in response');
 }
 
+function readCookie(name: string): string | null {
+  for (const part of document.cookie.split(';')) {
+    const [key, ...rest] = part.trim().split('=');
+    if (key === name) return decodeURIComponent(rest.join('='));
+  }
+  return null;
+}
+
+/** True when this browser holds a session of the app on this host (its CSRF companion cookie). */
+export function hasSessionCookie(): boolean {
+  return Boolean(readCookie('csrf_token'));
+}
+
+/** Only the fields the console uses: the refresh response carries the whole tenant profile. */
+function adminUserOf(user: AdminUser): AdminUser {
+  return { id: user.id, name: user.name, email: user.email, isPlatformAdmin: user.isPlatformAdmin === true };
+}
+
+// The refresh cookie rotates on every use and the server treats a second use of an old one
+// as theft (it revokes every session of the user), so concurrent callers share one call.
+let resumeInFlight: Promise<LoginResult | null> | null = null;
+
 export const authApi = {
+  /**
+   * Use the main app's session (password or Google sign-in) when the console is served on
+   * the same host: POST /auth/refresh with its httpOnly cookie and the CSRF double-submit.
+   * Null when there is no session to use (no cookie, expired, or another host). The server
+   * still decides admin status: the user's isPlatformAdmin and PlatformAdminGuard on every
+   * /platform route both come from PLATFORM_ADMIN_EMAILS.
+   */
+  resumeSession(): Promise<LoginResult | null> {
+    if (!resumeInFlight) {
+      resumeInFlight = (async () => {
+        const csrf = readCookie('csrf_token');
+        if (!csrf) return null;
+        try {
+          const res = await api.post('/auth/refresh', {}, { headers: { 'X-CSRF-Token': csrf } });
+          const result = toLoginResult(unwrap<LoginBody>(res.data));
+          return result.kind === 'session' ? { ...result, user: adminUserOf(result.user) } : result;
+        } catch (error) {
+          const status = (error as { response?: { status?: number } }).response?.status;
+          if (status === 401 || status === 403) return null;
+          throw error;
+        }
+      })().finally(() => {
+        resumeInFlight = null;
+      });
+    }
+    return resumeInFlight;
+  },
   async login(email: string, password: string): Promise<LoginResult> {
     const res = await api.post('/auth/login', { email, password });
     return toLoginResult(unwrap<LoginBody>(res.data));

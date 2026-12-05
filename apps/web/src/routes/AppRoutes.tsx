@@ -198,6 +198,7 @@ const IndustryTemplatesPage = lazyPage(() => import('@/pages/IndustryTemplatesPa
 const FormStudioPage = lazyPage(() => import('@/pages/FormStudioPage'), 'FormStudioPage');
 const ToolsPage = lazyPage(() => import('@/pages/ToolsPage'), 'ToolsPage');
 const AuthStatusPage = lazyPage(() => import('@/pages/AuthStatusPage'), 'AuthStatusPage');
+const AdminConsoleHandoff = lazyPage(() => import('@/pages/AdminConsoleHandoff'), 'AdminConsoleHandoff');
 const GoogleOnboardingPage = lazyPage(() => import('@/pages/GoogleOnboardingPage'), 'GoogleOnboardingPage');
 const SecuritySetupPage = lazyPage(() => import('@/pages/SecuritySetupPage'), 'SecuritySetupPage');
 const AboutYouPage = lazyPage(() => import('@/pages/onboarding/AboutYouPage'), 'AboutYouPage');
@@ -365,6 +366,8 @@ export function AppRoutes() {
           <Route path="/login"          element={<AuthRoute><LoginPage /></AuthRoute>} />
           <Route path="/session-expired" element={<AuthRoute><AuthStatusPage expired /></AuthRoute>} />
           <Route path="/access-denied" element={<AuthRoute><AuthStatusPage /></AuthRoute>} />
+          {/* The platform admin console: a separate app the server serves from /admin/. */}
+          <Route path="/admin/*" element={<AuthRoute><AdminConsoleHandoff /></AuthRoute>} />
           <Route path="/signup"         element={<AuthRoute><LoginPage mode="signup" /></AuthRoute>} />
           <Route path="/welcome/about" element={<AuthRoute><OnboardingStep stage="PROFILE"><AboutYouPage /></OnboardingStep></AuthRoute>} />
           <Route path="/welcome/plan" element={<AuthRoute><OnboardingStep stage="PLAN"><ChoosePlanPage /></OnboardingStep></AuthRoute>} />

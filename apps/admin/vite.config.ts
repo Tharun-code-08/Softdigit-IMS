@@ -17,6 +17,8 @@ export default defineConfig({
     // One React for the app and its libraries: the root's, shared with apps/web.
     dedupe: ['react', 'react-dom'],
   },
+  // Relative asset URLs, so the build can be served from /admin/ as well as from a domain's root.
+  base: './',
   build: { outDir: 'dist', emptyOutDir: true, sourcemap: true },
   test: {
     environment: 'jsdom',

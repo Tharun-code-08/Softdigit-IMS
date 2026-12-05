@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
-import { useSession } from '@/lib/session';
+import { markSignedOut, useSession } from '@/lib/session';
 
 export function Layout() {
   const user = useSession((s) => s.user);
@@ -8,7 +8,10 @@ export function Layout() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
+  // Ends the console's session in this tab only. The main app's session (shared when the
+  // console is served at /admin) stays signed in; markSignedOut stops the login page reusing it.
   const signOut = () => {
+    markSignedOut();
     clear();
     queryClient.clear();
     navigate('/login', { replace: true });

@@ -247,6 +247,17 @@ echo -e "\n${GREEN}Building...${NC}"
 NODE_OPTIONS="--max-old-space-size=${BUILD_HEAP_MB:-3072}" npm run build --quiet -- --concurrency=1
 echo "✓ Build complete"
 
+# Step 3b: Platform admin console at /admin/ on the app's own host. nginx serves apps/web/dist,
+# so the admin build goes inside it (after the build: the web build empties its dist). The
+# console uses relative asset URLs and hash routes, so it needs no nginx change. Access is
+# decided by the API (PLATFORM_ADMIN_EMAILS), never by this folder being reachable. Rollback
+# restores apps/web/dist as a whole, this folder included.
+CURRENT_STEP="install-admin-console"
+test -s apps/admin/dist/index.html
+rm -rf apps/web/dist/admin
+cp -r apps/admin/dist apps/web/dist/admin
+echo "✓ Admin console installed at /admin/"
+
 # Step 4: Migrate database
 # Delegates to migrate-deploy.sh: drift pre-check → migrate deploy → post-verify
 # that the live schema matches the codebase (guards against the schema-drift 503
