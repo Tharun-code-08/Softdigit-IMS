@@ -29,8 +29,8 @@ export async function getSharedE2eApp(): Promise<INestApplication> {
  * workers start with no context, so strict tenant-context mode (the default)
  * tests the app's own entry points.
  */
-export function createE2eApp(): Promise<INestApplication> {
-  return TenantContext.exit(() => buildE2eApp());
+export function createE2eApp(options: { throttler?: Record<string, unknown> } = {}): Promise<INestApplication> {
+  return TenantContext.exit(() => buildE2eApp(options));
 }
 
 /** Listens on an ephemeral port so supertest reuses this server instead of listening inside a test. */
@@ -45,13 +45,14 @@ export async function listenOutsideTenantContext(app: INestApplication): Promise
   );
 }
 
-async function buildE2eApp(): Promise<INestApplication> {
+async function buildE2eApp(options: { throttler?: Record<string, unknown> } = {}): Promise<INestApplication> {
   restoreExplicitEnv();
   // The suites share one client IP and log in far more often than the per-IP
-  // brute-force limits allow, so rate limiting is disabled for e2e apps.
+  // brute-force limits allow, so rate limiting is disabled for e2e apps. A suite that tests the limit itself passes
+  // its own throttler options.
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(getOptionsToken())
-    .useValue({ throttlers: [{ name: 'global', ttl: 60_000, limit: 1 }], skipIf: () => true })
+    .useValue(options.throttler ?? { throttlers: [{ name: 'global', ttl: 60_000, limit: 1 }], skipIf: () => true })
     .compile();
   // rawBody as in main.ts, so signed webhooks (Razorpay) verify in e2e too.
   const app = moduleRef.createNestApplication({ rawBody: true });

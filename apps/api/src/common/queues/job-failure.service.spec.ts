@@ -40,14 +40,16 @@ describe('JobFailureService', () => {
     expect(data.errorName).toBe('Error');
     expect(data.errorMsg).toBe('boom');
     expect(data.attempts).toBe(5);
-    expect(data.data).toEqual({ foo: 'bar' });
+    // References only (release 9 follow-up): `foo` is payload, not an id, so nothing of the data is kept.
+    expect(data.data).toBeUndefined();
   });
   it('keeps recovery metadata while removing credentials from payloads and diagnostics', async () => {
     const create = jest.fn().mockResolvedValue({ id: 'safe-failure' });
     const service = new JobFailureService(fakePrisma(create));
     await service.record(fakeJob({ data: { referenceId: 'opaque-id', headers: { Authorization: 'Bearer should-never-persist' }, apiKey: 'secret-key' } }), new Error('Request failed with Authorization: Bearer should-never-persist'));
     const saved = create.mock.calls[0][0].data;
-    expect(saved.data).toEqual({ referenceId: 'opaque-id', headers: { Authorization: '[REDACTED]' }, apiKey: '[REDACTED]' });
+    // Only the reference survives; headers and keys are payload and are not stored at all (release 9 follow-up).
+    expect(saved.data).toEqual({ referenceId: 'opaque-id' });
     expect(saved.errorMsg).toBe('[REDACTED]'); expect(saved.stack).toBe('[REDACTED]');
     expect(JSON.stringify(saved)).not.toContain('should-never-persist');
   });

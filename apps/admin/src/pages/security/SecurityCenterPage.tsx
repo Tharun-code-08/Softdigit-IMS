@@ -229,6 +229,9 @@ export function SecurityCenterPage() {
           <Section title="Rate limits">
             <Source>{s.rateLimits.source}</Source>
             <Bars title="Organisation rate-limit refusals per day" points={s.rateLimits.byDay.map((d) => ({ key: d.day, count: d.count }))} />
+            {s.rateLimits.throttledByDay && (
+              <Bars title={`Throttled requests (429) per day: ${(s.rateLimits.throttled ?? 0).toLocaleString()} in the period`} points={s.rateLimits.throttledByDay.map((d) => ({ key: d.day, count: d.count }))} />
+            )}
           </Section>
         </>
       )}

@@ -1,0 +1,99 @@
+import { TenantContext } from '../tenant/tenant-context';
+import { cutoff, jobReferences, retentionConfig } from './data-retention';
+import { DataRetentionService } from './data-retention.service';
+
+const cfg = (values: Record<string, unknown>) => ({ get: (key: string) => values[key] });
+
+describe('data retention (release 9 follow-up)', () => {
+  describe('retentionConfig', () => {
+    it('keeps job failures 30 days and audit logs forever by default', () => {
+      expect(retentionConfig(cfg({}))).toEqual({ jobFailureDays: 30, auditLogDays: null });
+    });
+
+    it('clamps job failure days to 7..3650', () => {
+      expect(retentionConfig(cfg({ JOB_FAILURE_RETENTION_DAYS: '1' })).jobFailureDays).toBe(7);
+      expect(retentionConfig(cfg({ JOB_FAILURE_RETENTION_DAYS: 90 })).jobFailureDays).toBe(90);
+      expect(retentionConfig(cfg({ JOB_FAILURE_RETENTION_DAYS: '99999' })).jobFailureDays).toBe(3650);
+      expect(retentionConfig(cfg({ JOB_FAILURE_RETENTION_DAYS: 'soon' })).jobFailureDays).toBe(30);
+    });
+
+    it('never deletes audit logs from a value under a year (a typo keeps everything)', () => {
+      expect(retentionConfig(cfg({ AUDIT_LOG_RETENTION_DAYS: '30' })).auditLogDays).toBeNull();
+      expect(retentionConfig(cfg({ AUDIT_LOG_RETENTION_DAYS: '364' })).auditLogDays).toBeNull();
+      expect(retentionConfig(cfg({ AUDIT_LOG_RETENTION_DAYS: '' })).auditLogDays).toBeNull();
+      expect(retentionConfig(cfg({ AUDIT_LOG_RETENTION_DAYS: '2555' })).auditLogDays).toBe(2555);
+      expect(retentionConfig(cfg({ AUDIT_LOG_RETENTION_DAYS: '50000' })).auditLogDays).toBe(3650);
+    });
+  });
+
+  it('cutoff is that many days before now', () => {
+    expect(cutoff(new Date('2026-12-31T00:00:00Z'), 30).toISOString()).toBe('2026-12-01T00:00:00.000Z');
+  });
+
+  describe('jobReferences', () => {
+    it('keeps ids and correlation ids, drops everything else', () => {
+      expect(
+        jobReferences({
+          companyId: 'c-1',
+          conversation_id: 'v-1',
+          correlationId: 'corr',
+          requestId: 'req',
+          body: 'Customer wrote: my card is 4111 1111 1111 1111',
+          email: 'someone@example.com',
+          fileBase64: 'AAAA',
+          userIds: ['u-1'],
+          nested: { companyId: 'c-2' },
+        }),
+      ).toEqual({ companyId: 'c-1', conversation_id: 'v-1', correlationId: 'corr', requestId: 'req' });
+    });
+
+    it('drops long values even under an id key, and returns undefined when nothing is left', () => {
+      expect(jobReferences({ messageId: 'x'.repeat(101) })).toBeUndefined();
+      expect(jobReferences({ text: 'hello' })).toBeUndefined();
+      expect(jobReferences('raw string')).toBeUndefined();
+      expect(jobReferences(['a'])).toBeUndefined();
+      expect(jobReferences(null)).toBeUndefined();
+    });
+  });
+
+  describe('DataRetentionService', () => {
+    const now = new Date('2026-12-31T00:00:00Z');
+    const make = (values: Record<string, unknown> = {}) => {
+      const prisma = {
+        jobFailure: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
+        auditLog: { deleteMany: jest.fn().mockResolvedValue({ count: 5 }) },
+      };
+      return { prisma, service: new DataRetentionService(prisma as never, cfg(values) as never) };
+    };
+    beforeEach(() => jest.spyOn(TenantContext, 'runWithSystemAccess').mockImplementation(((fn: () => unknown) => fn()) as never));
+    afterEach(() => jest.restoreAllMocks());
+
+    it('deletes old job failures and leaves audit logs alone by default', async () => {
+      const { prisma, service } = make();
+      expect(await service.runIfDue(now)).toEqual({ jobFailures: 3, auditLogs: null });
+      expect(prisma.jobFailure.deleteMany).toHaveBeenCalledWith({ where: { failedAt: { lt: cutoff(now, 30) } } });
+      expect(prisma.auditLog.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('deletes audit logs past the configured period', async () => {
+      const { prisma, service } = make({ AUDIT_LOG_RETENTION_DAYS: '400' });
+      expect(await service.runIfDue(now)).toEqual({ jobFailures: 3, auditLogs: 5 });
+      expect(prisma.auditLog.deleteMany).toHaveBeenCalledWith({ where: { createdAt: { lt: cutoff(now, 400) } } });
+    });
+
+    it('runs at most every 6 hours unless forced', async () => {
+      const { prisma, service } = make();
+      await service.runIfDue(now);
+      expect(await service.runIfDue(new Date(now.getTime() + 3_600_000))).toBeNull();
+      await service.runIfDue(new Date(now.getTime() + 3_600_000), true);
+      await service.runIfDue(new Date(now.getTime() + 8 * 3_600_000));
+      expect(prisma.jobFailure.deleteMany).toHaveBeenCalledTimes(3);
+    });
+
+    it('never throws when the database fails', async () => {
+      const { prisma, service } = make();
+      prisma.jobFailure.deleteMany.mockRejectedValue(new Error('db down'));
+      await expect(service.runIfDue(now)).resolves.toBeNull();
+    });
+  });
+});

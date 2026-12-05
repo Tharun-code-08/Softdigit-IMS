@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, Prisma, SupportSessionStatus } from '@prisma/client';
 import { SECURITY_EVENT_KINDS, SECURITY_EVENT_RETENTION_DAYS, SecurityEventsService, type SecurityEventKind } from '../../common/security/security-events.service';
+import { retentionConfig } from '../../common/retention/data-retention';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -20,14 +21,15 @@ export type RetentionRow = { store: string; kept: string; holds: string; source:
  */
 export function dataRetention(config: ConfigService): RetentionRow[] {
   const supportDays = supportConfig(config).retentionDays;
+  const kept = retentionConfig(config);
   return [
     { store: 'Platform audit trail', kept: 'Indefinitely. No deletion path; rows cannot be changed or removed by the application.', holds: 'Admin actions with reason, outcome, before and after values (secrets redacted), request ID, address and browser.', source: 'platform_audit_log' },
-    { store: 'Tenant audit logs', kept: 'Indefinitely. No scheduled deletion runs.', holds: 'What happened in each workspace, including failed sign-ins of known accounts and copies of admin actions.', source: 'audit_logs' },
+    { store: 'Tenant audit logs', kept: kept.auditLogDays === null ? 'Indefinitely. Set AUDIT_LOG_RETENTION_DAYS (365 or more) to delete older rows.' : `${kept.auditLogDays} days (AUDIT_LOG_RETENTION_DAYS), deleted by the scheduled check.`, holds: 'What happened in each workspace, including failed sign-ins of known accounts and copies of admin actions.', source: 'audit_logs' },
     { store: 'Support conversations', kept: `Messages and internal notes of a closed conversation are deleted ${supportDays} days after its last message (SUPPORT_RETENTION_DAYS). The timeline and audit rows are kept without text.`, holds: 'Chat text between customers, the bot and agents.', source: 'support_messages, support_notes' },
     { store: 'Security events', kept: `${SECURITY_EVENT_RETENTION_DAYS} days, deleted by the scheduled check.`, holds: 'Denied admin requests, unknown-address sign-ins, lockouts, session revocations, token reuse: account id, address, route. No email addresses.', source: 'platform_security_events' },
     { store: 'Health check history', kept: `${HEALTH_HISTORY_DAYS} days.`, holds: 'Component status and timing. No tenant data.', source: 'platform_health_checks' },
     { store: 'Operations alerts', kept: 'Indefinitely.', holds: 'Alert titles and observed values. No tenant data beyond an optional company reference.', source: 'platform_ops_alerts' },
-    { store: 'Recorded job failures', kept: 'Indefinitely. No scheduled deletion runs.', holds: 'The failed job\'s data and error. Screens show it redacted, but the stored row is not.', source: 'job_failures' },
+    { store: 'Recorded job failures', kept: `${kept.jobFailureDays} days (JOB_FAILURE_RETENTION_DAYS), deleted by the scheduled check.`, holds: 'The error and the job\'s ids (company, record, correlation). No job payload is stored; screens redact the error text.', source: 'job_failures' },
     { store: 'AI usage records', kept: 'Indefinitely.', holds: 'Token counts, cost, model and outcome per call. No prompts or replies.', source: 'ai_usage_logs' },
     { store: 'Incidents and maintenance', kept: 'Indefinitely.', holds: 'Incident records, internal timeline notes, published customer updates, reviews and actions.', source: 'platform_incidents and related tables' },
     { store: 'Application logs', kept: 'Not stored by the product. Retention is set by the log service the server writes to.', holds: 'Diagnostic lines; sign-in failures are logged without email addresses.', source: 'outside the product' },
@@ -140,8 +142,10 @@ export class PlatformSecurityService {
         ended: supportEnded,
       },
       rateLimits: {
-        source: 'Tenant audit logs (TENANT_RATE_LIMITED): organisation rate-limit refusals. Per-route throttle refusals are not recorded.',
+        source: 'Tenant audit logs (TENANT_RATE_LIMITED) for organisation limits; security events (rate_limited) for request throttling, recorded from the release 9 follow-up',
         byDay: rateDays.map((d) => ({ day: iso(d.day), count: Number(d.count) })),
+        throttled: totals.rate_limited ?? 0,
+        throttledByDay: byKind.rate_limited,
       },
     };
   }

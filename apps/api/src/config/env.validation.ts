@@ -92,6 +92,8 @@ export const envValidationSchema = Joi.object({
   /** Support Center (release 2). Each has a safe default in support-config.ts; out-of-range values fail start-up. */
   SUPPORT_AI_MONTHLY_CAP_CENTS: Joi.number().integer().min(0).max(10_000_000).optional(),
   SUPPORT_RETENTION_DAYS: Joi.number().integer().min(30).max(3_650).optional(),
+  JOB_FAILURE_RETENTION_DAYS: Joi.number().integer().min(7).max(3_650).optional(),
+  AUDIT_LOG_RETENTION_DAYS: Joi.number().integer().min(365).max(3_650).optional(),
   SUPPORT_FIRST_RESPONSE_MINUTES: Joi.number().integer().min(5).max(10_080).optional(),
   SUPPORT_REOPEN_DAYS: Joi.number().integer().min(1).max(90).optional(),
   SUPPORT_BOT_TIMEOUT_SECONDS: Joi.number().integer().min(5).max(300).optional(),

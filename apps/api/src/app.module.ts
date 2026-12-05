@@ -12,7 +12,7 @@ import { ModuleFieldsInterceptor } from './common/config/module-fields.intercept
 import { WarningsHeaderInterceptor } from './common/interceptors/warnings-header.interceptor';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { CacheModule } from './common/cache/cache.module';
 import { REDIS_CLIENT } from './common/cache/redis.provider';
 import { ThrottlerRedisStorage } from './common/throttler/throttler-redis.storage';
@@ -25,6 +25,8 @@ import { OnboardingAccessGuard } from './common/guards/onboarding-access.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { PrismaModule } from './prisma/prisma.module';
 import { SecurityEventsModule } from './common/security/security-events.service';
+import { DataRetentionModule } from './common/retention/data-retention.service';
+import { SecurityThrottlerGuard } from './common/security/security-throttler.guard';
 import { AuthModule } from './modules/auth/auth.module';
 import { WelcomeModule } from './modules/welcome/welcome.module';
 import { ShopsModule } from './modules/shops/shops.module';
@@ -214,6 +216,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     }),
     PrismaModule,
     SecurityEventsModule,
+    DataRetentionModule,
     MailModule,
     MailInboxModule,
     BillingModule,
@@ -311,7 +314,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     OnboardingModule,
   ],
   providers: [
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // The throttler, recording each refusal (429) as a security event.
+    { provide: APP_GUARD, useClass: SecurityThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     // Right after auth: a user who has not finished onboarding only reaches the routes for their stage.
     { provide: APP_GUARD, useClass: OnboardingAccessGuard },

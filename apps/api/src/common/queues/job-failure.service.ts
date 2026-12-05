@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { Job } from 'bullmq';
 import { PrismaService } from '../../prisma/prisma.service';
 import { redactSensitive } from '../utils/redact';
+import { jobReferences } from '../retention/data-retention';
 
 /**
  * Records terminal BullMQ job failures (after all retries exhausted) to a
@@ -48,7 +48,8 @@ export class JobFailureService {
           queue,
           jobName: job.name,
           jobId: job.id ? String(job.id) : null,
-          data: this.toJsonSafe(job.data),
+          // References only: the payload can hold customer text or file contents (follow-up to release 8).
+          data: jobReferences(job.data),
           errorName: error?.name?.slice(0, 200) ?? null,
           errorMsg: this.diagnostic(error?.message)?.slice(0, 2000) ?? null,
           stack: this.diagnostic(error?.stack)?.slice(0, 8000) ?? null,
@@ -60,15 +61,6 @@ export class JobFailureService {
       this.logger.error(
         `Failed to persist DLQ row for queue=${queue} job=${job.id}: storage unavailable`,
       );
-    }
-  }
-
-  private toJsonSafe(value: unknown): Prisma.InputJsonValue | undefined {
-    if (value === null || value === undefined) return undefined;
-    try {
-      return JSON.parse(JSON.stringify(redactSensitive(value))) as Prisma.InputJsonValue;
-    } catch {
-      return undefined;
     }
   }
 

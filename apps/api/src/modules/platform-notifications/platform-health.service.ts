@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AuditAction, SupportStatus } from '@prisma/client';
 import { SecurityEventsService } from '../../common/security/security-events.service';
+import { DataRetentionService } from '../../common/retention/data-retention.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
@@ -37,6 +38,7 @@ export class PlatformHealthService {
     private readonly opsQueues: OpsQueuesService,
     private readonly opsAlerts: OpsAlertsService,
     @Optional() private readonly securityEvents?: SecurityEventsService,
+    @Optional() private readonly retention?: DataRetentionService,
   ) {}
 
   /**
@@ -161,6 +163,7 @@ export class PlatformHealthService {
     const support = await this.supportCounts();
     const alerts = await this.opsAlerts.evaluate({ components: health.components, snapshot, queues: queues.queues, ...(security ? { security } : {}), ...(support ? { support } : {}) });
     await this.securityEvents?.prune().catch((error: Error) => this.logger.warn(`Security event retention failed: ${error.message}`));
+    await this.retention?.runIfDue();
     return { dispatched: alerts.notified, alerts, snapshot };
   }
 

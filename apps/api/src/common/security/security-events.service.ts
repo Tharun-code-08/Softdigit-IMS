@@ -13,7 +13,8 @@ export type SecurityEventKind =
   | 'sign_in_unknown_account'
   | 'account_locked'
   | 'sessions_revoked'
-  | 'refresh_token_reuse';
+  | 'refresh_token_reuse'
+  | 'rate_limited';
 
 export const SECURITY_EVENT_KINDS: readonly SecurityEventKind[] = [
   'platform_admin_denied',
@@ -21,6 +22,7 @@ export const SECURITY_EVENT_KINDS: readonly SecurityEventKind[] = [
   'account_locked',
   'sessions_revoked',
   'refresh_token_reuse',
+  'rate_limited',
 ];
 
 /** How long events are kept (deleted by the scheduled check). */

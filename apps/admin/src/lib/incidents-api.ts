@@ -39,9 +39,9 @@ export type SecuritySummary = {
     refreshTokenReuse: number;
   };
   supportAccess: { source: string; activeNow: { id: string; companyId: string; companyName: string; operator: string; activatedAt: string | null; expiresAt: string }[]; started: number; ended: number };
-  rateLimits: { source: string; byDay: ({ day: string } & Count)[] };
+  rateLimits: { source: string; byDay: ({ day: string } & Count)[]; throttled?: number; throttledByDay?: ({ day: string } & Count)[] };
 };
-export const SECURITY_KINDS = ['platform_admin_denied', 'sign_in_unknown_account', 'account_locked', 'sessions_revoked', 'refresh_token_reuse'] as const;
+export const SECURITY_KINDS = ['platform_admin_denied', 'sign_in_unknown_account', 'account_locked', 'sessions_revoked', 'refresh_token_reuse', 'rate_limited'] as const;
 export type SecurityKind = (typeof SECURITY_KINDS)[number];
 export const SECURITY_KIND_LABEL: Record<SecurityKind, string> = {
   platform_admin_denied: 'Refused Control Center request',
@@ -49,6 +49,7 @@ export const SECURITY_KIND_LABEL: Record<SecurityKind, string> = {
   account_locked: 'Account locked',
   sessions_revoked: 'Sessions revoked',
   refresh_token_reuse: 'Refresh token reused',
+  rate_limited: 'Request throttled (429)',
 };
 export type SecurityEvent = { id: string; occurredAt: string; kind: SecurityKind; userId: string | null; name: string | null; companyId: string | null; ipAddress: string | null; path: string | null; detail: string | null; requestId: string | null };
 export type RetentionRow = { store: string; kept: string; holds: string; source: string };
