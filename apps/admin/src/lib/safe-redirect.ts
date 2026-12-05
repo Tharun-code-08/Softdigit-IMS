@@ -24,3 +24,16 @@ export function safeRedirectPath(from: unknown, fallback = DEFAULT_AFTER_LOGIN):
   }
   return from;
 }
+
+/** Sections of this admin a server-sent link may open. */
+const ADMIN_PREFIXES = ['/operations', '/tenants', '/support', '/feature-flags', '/communications', '/ai', '/revenue', '/overview', '/users', '/audit'];
+
+/**
+ * A link carried by a notification or an alert, if it opens a page of this admin. Older notifications point at the
+ * web app's /platform pages, which do not exist here, so they get no link.
+ */
+export function adminLink(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const safe = safeRedirectPath(url, '');
+  return safe && ADMIN_PREFIXES.some((p) => safe === p || safe.startsWith(`${p}/`) || safe.startsWith(`${p}?`)) ? safe : null;
+}

@@ -157,7 +157,7 @@ export const simulate = async (body: { workflowKey?: string; paidOnDay?: number;
 export interface FeatureFlagState {
   feature: string;
   enabled: boolean;
-  source: 'override' | 'env' | 'default';
+  source: 'killed' | 'override' | 'env' | 'default';
   /** False for dark-launched flags, which only the platform team switches. */
   tenantWritable: boolean;
 }

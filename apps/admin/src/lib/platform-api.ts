@@ -344,6 +344,8 @@ export type PlatformNotification = {
   /** What the notification is about, e.g. 'SupportConversation' with the conversation id. */
   referenceType?: string | null;
   referenceId?: string | null;
+  /** Where to look into it. Only paths inside this admin are linked (see adminLink). */
+  actionUrl?: string | null;
   createdAt: string;
   isRead: boolean;
 };

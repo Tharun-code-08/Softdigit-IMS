@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, errorMessage, unwrap } from '@/lib/api';
 
-type EmailSummary = { id: string; label: string; kind: string; subject: string };
+/** `version`: a short fingerprint of the rendered design; it changes whenever the email's content or layout does. */
+type EmailSummary = { id: string; label: string; kind: string; subject: string; version?: string };
 type EmailRendered = EmailSummary & { text: string; html: string };
 type SendResult = { to: string; sent: number; failed: string[] };
 
@@ -72,6 +73,11 @@ export function EmailPreviewsPage() {
             {current.data && (
               <>
                 <p className="text-sm"><span className="text-slate-500">Subject:</span> {current.data.subject}</p>
+                {current.data.version && (
+                  <p className="text-xs text-slate-500">
+                    Design version <span className="font-mono">{current.data.version}</span> (changes whenever this email&apos;s wording or layout changes)
+                  </p>
+                )}
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={showText} onChange={(event) => setShowText(event.target.checked)} /> Show the plain-text part
                 </label>

@@ -1,0 +1,234 @@
+import { api, unwrap } from './api';
+
+/**
+ * System Operations, Configuration Center and Communications (Control Center release 7). Every
+ * change sends a reason and one request id per dialog, so a retried click is answered with the
+ * first result instead of acting twice.
+ */
+
+export type Reasoned = { reason: string; requestId: string };
+
+// Health
+
+export type ComponentStatus = 'ok' | 'degraded' | 'down' | 'not_configured' | 'not_checked';
+export type ComponentCheck = { component: string; label: string; status: ComponentStatus; durationMs: number | null; detail: string; checkedAt: string };
+export type HealthNow = {
+  checkedAt: string;
+  live: boolean;
+  ready: boolean;
+  components: ComponentCheck[];
+  server: { cpuLoadPct: number; memoryUsagePct: number; database: { sizeBytes: number; limitBytes: number; usagePct: number }; disk: { path: string; freePct: number }[] };
+};
+export type HealthPoint = { at: string; status: string; durationMs: number | null; detail: string | null };
+export type HealthHistory = { hours: number; since: string; keptDays: number; components: Record<string, HealthPoint[]> };
+
+// Queues and failures
+
+export type RetryInfo = { allowed: boolean; why: string };
+export type QueueRow = {
+  name: string;
+  waiting: number | null;
+  active: number | null;
+  delayed: number | null;
+  failedKept: number | null;
+  failedLastHour: number | null;
+  oldestWaitMinutes: number | null;
+  paused: boolean | null;
+  workers: number | null;
+  retry: RetryInfo;
+  error?: string;
+};
+export type FailedJob = { id: string | null; name: string; attemptsMade: number; attempts: number; failedReason: string | null; queuedAt: string | null; finishedAt: string | null; correlationId: string | null; companyId: string | null };
+export type JobFailureRow = { id: string; queue: string; jobName: string; jobId: string | null; errorName: string | null; errorMsg: string | null; attempts: number; failedAt: string; companyId: string | null; correlationId: string | null; canRetry: boolean };
+export type JobFailures = { since: string; byQueue: { queue: string; failed: number }[]; failures: JobFailureRow[]; nextCursor: string | null };
+export type JobFailureDetail = Omit<JobFailureRow, 'canRetry'> & { stack: string | null; retry: RetryInfo };
+
+export type Trace = {
+  requestId: string;
+  logsStored: false;
+  note: string;
+  platformAudit: { id: string; platformAction: string; companyId: string | null; entityType: string; outcome: string; createdAt: string }[];
+  tenantAudit: { id: string; action: string; companyId: string | null; entityType: string | null; createdAt: string }[];
+  operations: { id: string; companyId: string; category: string; jobType: string; queueName: string; jobId: string | null; status: string; attempts: number; queuedAt: string; startedAt: string | null; finishedAt: string | null; durationMs: number | null }[];
+  jobFailures: { id: string; queue: string; jobName: string; errorMsg: string | null; failedAt: string; companyId: string | null }[];
+};
+
+export type Resources = {
+  api: { scope: string; uptimeSeconds: number; requests: number; serverErrors: number; errorRatePct: number | null; averageMs: number | null; p50Ms: number | null; p95Ms: number | null };
+  database: { sizeBytes: number; limitBytes: number; usagePct: number; connections: Record<string, number> | null; longRunningQueries: number | null; queries: number; slowQueries: number | null; slowQueryScope: string };
+  storage: { disk: { path: string; freePct: number }[]; tenantFilesBytes: number | null; failedUploads: null; failedUploadsNote: string };
+  rateLimits: { scope: string; refused: number; topTenants: { companyId: string | null; name: string | null; refused: number }[] };
+  email: { scope: string; deliveries: { day: string; status: string; count: number }[]; suppressions: { day: string; reason: string; count: number }[] };
+};
+
+// Alerts
+
+export type AlertStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+export type OpsAlert = {
+  id: string;
+  key: string;
+  rule: string;
+  ruleLabel: string;
+  subject: string | null;
+  severity: 'WARNING' | 'CRITICAL';
+  status: AlertStatus;
+  title: string;
+  observed: string;
+  actionUrl: string;
+  occurrences: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  acknowledgeNote: string | null;
+  resolvedAt: string | null;
+};
+export type RuleSpec = { label: string; unit: string; severity: 'WARNING' | 'CRITICAL'; threshold: number; min: number; max: number; fixed?: boolean; below?: boolean };
+export type AlertRules = { sustainChecks: number; cooldownMinutes: number; rules: Record<string, { enabled: boolean; threshold: number }> };
+export type RulesView = { rules: AlertRules; catalogue: Record<string, RuleSpec>; updatedAt: string | null; custom: boolean };
+
+// Configuration
+
+export type FlagInfo = {
+  feature: string;
+  description: string;
+  owner: string;
+  kind: 'rollout' | 'setting';
+  addedOn: string | null;
+  reviewBy: string | null;
+  control: 'platform' | 'tenant';
+  defaults: { builtIn: boolean; env: boolean | null; effective: boolean };
+  overridesOn: number;
+  overridesOff: number;
+  tenantsOn: number;
+  killed: { at: string; reason: string } | null;
+  stale: string[];
+};
+export type FlagRegistry = { activeCompanies: number; checkedOn: string; flags: FlagInfo[] };
+
+export type QuotaPolicy = { limit: number | null; period: 'day' | 'month' | 'billing' | 'lifetime'; mode: 'informational' | 'warning' | 'soft' | 'hard'; warningPercent: number };
+export type LimitRow = {
+  resource: string;
+  planDefault: QuotaPolicy | null;
+  override: QuotaPolicy | null;
+  effective: QuotaPolicy | null;
+  source: 'override' | 'plan' | 'none';
+  usage: { used: string; periodStart: string | null; periodEnd: string | null } | null;
+  overNow: boolean;
+  proposed?: QuotaPolicy | null;
+  overAfter?: boolean;
+  blocksAfter?: boolean;
+  changes?: boolean;
+};
+export type RateInfo = { planDefault: Record<string, unknown> | null; override: Record<string, unknown> | null; effective: Record<string, unknown> | null; source: 'override' | 'plan' | 'none' };
+export type TenantLimits = { plan: string; planSource: string; resources: LimitRow[]; rate: RateInfo };
+
+export type WorkflowVersion = { version: number; status: string; publishedAt: string | null; createdAt: string; nodes: number };
+export type WorkflowVersions = { id: string; key: string; latestVersion: number; enabled: boolean; versions: WorkflowVersion[] };
+
+// Communications
+
+export type Suppression = { email: string; reason: string; detail: string | null; source: string; createdAt: string; updatedAt: string; removable: boolean; why: string };
+export type Suppressions = { counts: Record<string, number>; items: Suppression[] };
+export type Delivery = {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  status: string;
+  trigger: string;
+  templateId: string | null;
+  entityType: string;
+  documentNumber: string | null;
+  companyId: string;
+  companyName: string | null;
+  recipient: string;
+  attempts: number;
+  lastError: string | null;
+  sentAt: string | null;
+  deliveredAt: string | null;
+};
+export type Deliveries = { days: number; since: string; byStatus: Record<string, number>; platformMail: { templateId: string; sent: number }[]; items: Delivery[]; nextCursor: string | null };
+export type WorkspaceAddress = {
+  id: string;
+  name: string;
+  email: string | null;
+  displayName: string;
+  status: 'ACTIVE' | 'SUSPENDED' | 'RELEASED';
+  useForSending: boolean;
+  suspendedReason: string | null;
+  createdAt: string;
+  companyId: string;
+  companyName: string | null;
+  companyCode: string | null;
+  plan: string | null;
+  last7Days: { sent: number; delivered: number; bounced: number; complained: number };
+};
+
+const get = async <T>(url: string, params?: Record<string, unknown>) => unwrap<T>((await api.get(url, params ? { params } : undefined)).data);
+const post = async <T>(url: string, body?: unknown) => unwrap<T>((await api.post(url, body)).data);
+const put = async <T>(url: string, body: unknown) => unwrap<T>((await api.put(url, body)).data);
+const seg = encodeURIComponent;
+
+export const opsApi = {
+  health: () => get<HealthNow>('/platform/ops/health'),
+  history: (hours = 24) => get<HealthHistory>('/platform/ops/health/history', { hours }),
+  runChecks: () => post<{ alerts: { opened: string[]; resolved: string[] } }>('/platform/ops/checks/run'),
+  queues: () => get<{ at: string; queues: QueueRow[] }>('/platform/ops/queues'),
+  failed: (queue: string) => get<{ queue: string; retry: RetryInfo; jobs: FailedJob[] }>(`/platform/ops/queues/${seg(queue)}/failed`),
+  retry: (queue: string, jobId: string, body: Reasoned) => post<{ queue: string; jobId: string; replayed: boolean }>(`/platform/ops/queues/${seg(queue)}/jobs/${seg(jobId)}/retry`, body),
+  pause: (queue: string, body: Reasoned & { confirm: string }) => post<{ paused: boolean; changed: boolean }>(`/platform/ops/queues/${seg(queue)}/pause`, body),
+  resume: (queue: string, body: Reasoned) => post<{ paused: boolean; changed: boolean }>(`/platform/ops/queues/${seg(queue)}/resume`, body),
+  jobFailures: (params: { queue?: string; days?: number; cursor?: string }) => get<JobFailures>('/platform/ops/job-failures', params),
+  jobFailure: (id: string) => get<JobFailureDetail>(`/platform/ops/job-failures/${seg(id)}`),
+  trace: (requestId: string) => get<Trace>(`/platform/ops/trace/${seg(requestId)}`),
+  resources: () => get<Resources>('/platform/ops/resources'),
+  alerts: (status: 'live' | 'resolved' | 'all') => get<OpsAlert[]>('/platform/ops/alerts', { status }),
+  acknowledge: (id: string, note: string) => post<{ id: string; status: AlertStatus; changed: boolean }>(`/platform/ops/alerts/${seg(id)}/acknowledge`, { note }),
+  rules: () => get<RulesView>('/platform/ops/alert-rules'),
+  setRules: (body: AlertRules & Reasoned) => put<{ rules: AlertRules; replayed: boolean }>('/platform/ops/alert-rules', body),
+};
+
+export const configCenterApi = {
+  flags: () => get<FlagRegistry>('/platform/feature-flags'),
+  setKilled: (feature: string, body: { killed: boolean } & Reasoned) => put<{ feature: string; killed: boolean; changed: boolean; replayed: boolean }>(`/platform/feature-flags/${seg(feature)}/kill`, body),
+  limits: (companyId: string) => get<TenantLimits>(`/platform/tenant-usage/${seg(companyId)}/limits`),
+  previewLimits: (companyId: string, policies: Record<string, QuotaPolicy>) => post<TenantLimits>(`/platform/tenant-usage/${seg(companyId)}/limits/preview`, policies),
+  workflows: (companyId: string) => get<{ id: string; key: string; name: string; enabled: boolean; isSystem: boolean; latestVersion: number }[]>(`/platform/tenants/${seg(companyId)}/workflows`),
+  workflowVersions: (companyId: string, id: string) => get<WorkflowVersions>(`/platform/tenants/${seg(companyId)}/workflows/${seg(id)}/versions`),
+  rollback: (companyId: string, id: string, body: { version: number; expectedLatest: number; reason: string }) =>
+    post<{ latestVersion: number; restoredFrom: number; warnings: string[] }>(`/platform/tenants/${seg(companyId)}/workflows/${seg(id)}/rollback`, body),
+};
+
+export const commsApi = {
+  suppressions: (q?: string) => get<Suppressions>('/platform/email-suppressions', q ? { q } : undefined),
+  removeSuppression: (email: string, body: Reasoned) => post<{ removed: boolean; replayed: boolean }>(`/platform/email-suppressions/${seg(email)}/remove`, body),
+  deliveries: (params: { status?: string; days?: number; q?: string; cursor?: string }) => get<Deliveries>('/platform/email-deliveries', params),
+  workspaceMail: () => get<WorkspaceAddress[]>('/platform/workspace-mail'),
+  pauseMail: (companyId: string, body: Reasoned) => post<{ status: string; replayed: boolean }>(`/platform/workspace-mail/${seg(companyId)}/pause`, body),
+  resumeMail: (companyId: string, body: Reasoned) => post<{ status: string; replayed: boolean }>(`/platform/workspace-mail/${seg(companyId)}/resume`, body),
+};
+
+/** Component status as a badge tone; the text always names the status too. */
+export const STATUS_TONE: Record<ComponentStatus, 'success' | 'warning' | 'danger' | 'neutral' | 'info'> = {
+  ok: 'success',
+  degraded: 'warning',
+  down: 'danger',
+  not_configured: 'neutral',
+  not_checked: 'neutral',
+};
+export const STATUS_LABEL: Record<ComponentStatus, string> = { ok: 'ok', degraded: 'degraded', down: 'down', not_configured: 'not set up', not_checked: 'not checked' };
+
+export function bytes(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return 'n/a';
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${v.toFixed(v >= 10 ? 0 : 1)} ${units[i]}`;
+}
+
+export const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : 'n/a');

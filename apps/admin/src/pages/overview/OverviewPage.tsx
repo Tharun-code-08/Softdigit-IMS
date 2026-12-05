@@ -136,7 +136,7 @@ export function OverviewPage() {
           }}
         </Card>
 
-        <Card title="Health" source="Platform health snapshot" range="Now" query={health} manual>
+        <Card title="Health" source="Platform health snapshot" range="Now" query={health} manual link={{ to: '/operations', label: 'System health' }}>
           {(d) => {
             const disk = d.disk.filter((x) => x.freePct >= 0).sort((a, b) => a.freePct - b.freePct)[0];
             return (
@@ -152,7 +152,7 @@ export function OverviewPage() {
           }}
         </Card>
 
-        <Card title="Queues" source="Platform health snapshot (BullMQ)" range="Jobs held now" query={health} manual>
+        <Card title="Queues" source="Platform health snapshot (BullMQ)" range="Jobs held now" query={health} manual link={{ to: '/operations/queues', label: 'Queues and jobs' }}>
           {(d) => {
             const rows = Object.entries(d.queues).sort(([, a], [, b]) => b.failed + b.waiting - (a.failed + a.waiting));
             if (rows.length === 0) return <p className="text-sm text-slate-500">No queues reported.</p>;

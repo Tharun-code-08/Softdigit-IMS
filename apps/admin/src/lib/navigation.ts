@@ -9,9 +9,26 @@ export const NAV_GROUPS: NavGroup[] = [
   { label: 'Overview', items: [{ to: '/overview', label: 'Overview' }] },
   { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }, { to: '/users', label: 'Users' }, { to: '/support', label: 'Support' }] },
   { label: 'Billing', items: [{ to: '/revenue', label: 'Revenue' }] },
-  { label: 'Operations', items: [{ to: '/usage', label: 'Operational usage' }] },
+  {
+    label: 'Operations',
+    items: [
+      { to: '/operations', label: 'System health' },
+      { to: '/operations/queues', label: 'Queues and jobs' },
+      { to: '/operations/alerts', label: 'Alerts' },
+      { to: '/usage', label: 'Operational usage' },
+    ],
+  },
+  { label: 'Configuration', items: [{ to: '/feature-flags', label: 'Feature flags' }] },
   { label: 'AI', items: [{ to: '/ai', label: 'Command center' }, { to: '/assistant-feedback', label: 'Assistant feedback' }] },
-  { label: 'Communications', items: [{ to: '/emails', label: 'Email designs' }] },
+  {
+    label: 'Communications',
+    items: [
+      { to: '/communications/deliveries', label: 'Deliveries' },
+      { to: '/communications/suppressions', label: 'Suppressions' },
+      { to: '/communications/workspace-mail', label: 'Workspace mail' },
+      { to: '/emails', label: 'Email designs' },
+    ],
+  },
   { label: 'Security', items: [{ to: '/support-access', label: 'Support access' }, { to: '/audit', label: 'Audit trail' }] },
 ];
 
@@ -24,6 +41,7 @@ export const TENANT_GROUPS: { label: string; items: { path: string; label: strin
       { path: 'people', label: 'People' },
       { path: 'support-access', label: 'Support access' },
       { path: 'usage', label: 'Usage' },
+      { path: 'limits', label: 'Limits' },
       { path: 'ai-allowance', label: 'AI allowance' },
     ],
   },
@@ -47,6 +65,7 @@ export const TENANT_GROUPS: { label: string; items: { path: string; label: strin
   {
     label: 'Workflow',
     items: [
+      { path: 'workflows', label: 'Workflows & versions' },
       { path: 'approval-chain', label: 'Approval chain' },
       { path: 'policies', label: 'Policies' },
     ],

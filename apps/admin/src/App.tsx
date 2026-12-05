@@ -29,6 +29,14 @@ import { AiAllowancePage } from '@/pages/AiAllowancePage';
 import { AssistantFeedbackPage } from '@/pages/AssistantFeedbackPage';
 import { AiCommandCenterPage } from './pages/ai/AiCommandCenterPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { AlertsPage } from '@/pages/operations/AlertsPage';
+import { QueuesPage } from '@/pages/operations/QueuesPage';
+import { SystemHealthPage } from '@/pages/operations/SystemHealthPage';
+import { TracePage } from '@/pages/operations/TracePage';
+import { FeatureRegistryPage } from '@/pages/config/FeatureRegistryPage';
+import { TenantLimitsPage } from '@/pages/config/TenantLimitsPage';
+import { TenantWorkflowsPage } from '@/pages/config/TenantWorkflowsPage';
+import { DeliveriesPage, SuppressionsPage, WorkspaceMailPage } from '@/pages/communications/CommunicationsPages';
 import { SupportAccessPage } from '@/pages/support-access/SupportAccessPage';
 import { SupportSessionPage } from '@/pages/support-access/SupportSessionPage';
 import { UserDetailPage } from '@/pages/users/UserDetailPage';
@@ -48,6 +56,14 @@ export function App() {
           <Route path="/revenue" element={<RevenuePage />} />
           <Route path="/usage" element={<NoisyTenantsPage />} />
           <Route path="/emails" element={<EmailPreviewsPage />} />
+          <Route path="/operations" element={<SystemHealthPage />} />
+          <Route path="/operations/queues" element={<QueuesPage />} />
+          <Route path="/operations/alerts" element={<AlertsPage />} />
+          <Route path="/operations/trace" element={<TracePage />} />
+          <Route path="/feature-flags" element={<FeatureRegistryPage />} />
+          <Route path="/communications/deliveries" element={<DeliveriesPage />} />
+          <Route path="/communications/suppressions" element={<SuppressionsPage />} />
+          <Route path="/communications/workspace-mail" element={<WorkspaceMailPage />} />
           <Route path="/ai" element={<AiCommandCenterPage />} />
           <Route path="/assistant-feedback" element={<AssistantFeedbackPage />} />
           <Route path="/support" element={<SupportInboxPage />} />
@@ -66,6 +82,8 @@ export function App() {
             <Route path="audit" element={<AuditPage />} />
             <Route path="effective" element={<EffectivePage />} />
             <Route path="usage" element={<UsagePage />} />
+            <Route path="limits" element={<TenantLimitsPage />} />
+            <Route path="workflows" element={<TenantWorkflowsPage />} />
             <Route path="approval-chain" element={<ApprovalChainPage />} />
             <Route path="policies" element={<PolicyRulesPage />} />
             <Route path="features" element={<FeatureFlagsPage />} />

@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { buttonClass } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api';
 import { notificationsApi, type PlatformNotification } from '@/lib/platform-api';
+import { adminLink } from '@/lib/safe-redirect';
 import { usePopover } from './usePopover';
 
 const severityDot: Record<PlatformNotification['severity'], string> = {
@@ -90,6 +91,11 @@ export function NotificationBell() {
                         {item.referenceType === 'SupportConversation' && item.referenceId && (
                           <Link to={`/support/${item.referenceId}`} onClick={() => setOpen(false)} className="underline">
                             Open conversation
+                          </Link>
+                        )}
+                        {adminLink(item.actionUrl) && (
+                          <Link to={adminLink(item.actionUrl)!} onClick={() => setOpen(false)} className="underline">
+                            Look into it
                           </Link>
                         )}
                         {item.companyId && (
