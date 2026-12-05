@@ -260,6 +260,18 @@ Once per month on a staging machine:
 
 If a drill fails, treat backup system as **non-functional** until fixed.
 
+Step 2 can be automated with `deploy/postgres/scripts/pg-restore-drill.sh`. It restores the dump into a scratch database and checks:
+- the checksum;
+- every migration present;
+- the same tables, with forced row-level security;
+- key table row counts.
+
+It then writes a counts-only report to `${LOG_DIR}` and drops the scratch database. It exits 1 and runs `ALERT_CMD` on failure.
+
+```bash
+sudo -u postgres ENV_FILE=/etc/retail-ims/postgres-backup.env /opt/retail-ims/postgres-backup/scripts/pg-restore-drill.sh
+```
+
 ## 6. Monitoring & alerts
 
 Check daily:
