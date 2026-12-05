@@ -257,3 +257,22 @@ describe('DocumentWhatsAppService consent', () => {
     expect(result.history[0]).toMatchObject({ recipient: '+919876543210', status: 'QUEUED', trigger: 'AUTO' });
   });
 });
+
+describe('DocumentWhatsAppService.deliverableTo', () => {
+  it('names the number a document would go to, or null when it would not go', async () => {
+    const s = setup();
+    await expect(s.service.deliverableTo('payment', 'pay-1')).resolves.toBe('+919876543210');
+    expect(s.business.credentialsFor).toHaveBeenCalledWith(COMPANY, 'payment', {});
+
+    s.prisma.customerContactChannel.findUnique.mockResolvedValue({ consentState: 'OPTED_OUT' });
+    await expect(s.service.deliverableTo('payment', 'pay-1')).resolves.toBeNull();
+
+    const off = setup();
+    off.business.credentialsFor.mockResolvedValue(null);
+    await expect(off.service.deliverableTo('payment', 'pay-1')).resolves.toBeNull();
+
+    const broken = setup();
+    jest.spyOn(broken.service, 'loadFacts').mockRejectedValue(new Error('database down'));
+    await expect(broken.service.deliverableTo('payment', 'pay-1')).resolves.toBeNull();
+  });
+});
