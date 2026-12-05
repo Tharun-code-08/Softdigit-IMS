@@ -420,7 +420,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
                     onChange={(e) => setForm((p) => ({ ...p, walkInName: e.target.value }))}
                   />
                 </div>
-                <div className="fr-sm">
+                <div className="fr-md">
                   <Label htmlFor="invoice-walk-in-phone">Mobile number (optional)</Label>
                   <Input
                     id="invoice-walk-in-phone"

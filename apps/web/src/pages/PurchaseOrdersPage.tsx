@@ -1460,7 +1460,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         <FormRows>
       {!editingPO && (
         <>
-            <div className="fr-sm">
+            {/* Wide enough for "One Time Supplier" without cutting it off. */}
+            <div className="fr-sm" style={{ '--fr-w': '190px' } as React.CSSProperties}>
               <Label htmlFor="po-type">PO Type</Label>
               <Select
                 value={sourceType}
