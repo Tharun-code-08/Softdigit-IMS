@@ -28,6 +28,11 @@ const graphBody = z.object({
   nodes: z.array(z.record(z.string(), z.unknown())),
   edges: z.array(z.record(z.string(), z.unknown())),
 });
+const rollbackBody = z.strictObject({
+  version: z.number().int().positive(),
+  expectedLatest: z.number().int().positive(),
+  reason: z.string().trim().min(3).max(500),
+});
 const createBody = graphBody.extend({ key: z.string().regex(KEY, KEY_MESSAGE) });
 const cloneBody = z.strictObject({
   targetCompanyId: z.uuid().optional(),
@@ -141,6 +146,57 @@ export class PlatformWorkflowsService {
       const tiedTo = typeof trigger?.type === 'string' ? this.triggers.get(trigger.type)?.workflowKey : undefined;
       const def: WorkflowGraphDef = tiedTo && tiedTo !== key ? rest : { ...rest, ...(trigger ? { trigger } : {}) };
       return this.save(targetId, def, actor, `cloned from ${source.key}`, null);
+    });
+  }
+
+  /** Every saved version of one of the tenant's workflows, newest first (documents are immutable). */
+  versions(companyId: string, id: string) {
+    return this.inTenant(companyId, async () => {
+      const graph = await this.ownGraph(companyId, id);
+      return {
+        id: graph.id,
+        key: graph.key,
+        latestVersion: graph.latestVersion,
+        enabled: this.isEnabled(graph),
+        versions: graph.versions.map((v) => ({ version: v.version, status: v.status, publishedAt: v.publishedAt, createdAt: v.createdAt, nodes: Array.isArray((v.document as { nodes?: unknown[] })?.nodes) ? (v.document as { nodes: unknown[] }).nodes.length : 0 })),
+      };
+    });
+  }
+
+  /**
+   * Rollback (Control Center release 7): publishes an older version's document again as a new
+   * version, after the same compile and checks as any save, so the history only grows and running
+   * threads keep theirs. `expectedLatest` is the version the admin was looking at: if someone saved
+   * meanwhile, or the same rollback is sent twice, it is refused instead of applied again.
+   */
+  rollback(companyId: string, id: string, body: unknown, actor: RequestUser) {
+    const input = parsed(rollbackBody.safeParse(body));
+    return this.inTenant(companyId, async () => {
+      const graph = await this.ownGraph(companyId, id);
+      if (!this.isEnabled(graph)) {
+        throw new ConflictException({ code: 'WORKFLOW_DISABLED', message: 'Enable this workflow before rolling it back: publishing would put it live' });
+      }
+      if (graph.latestVersion !== input.expectedLatest) {
+        throw new ConflictException({ code: 'WORKFLOW_CHANGED', message: `The workflow is now at version ${graph.latestVersion}. Reload and choose again.` });
+      }
+      const target = graph.versions.find((v) => v.version === input.version);
+      if (!target) throw new NotFoundException('That version does not exist');
+      if (target.version === graph.latestVersion) throw new ConflictException({ code: 'WORKFLOW_SAME_VERSION', message: 'That is already the current version.' });
+      const document = target.document as unknown as WorkflowGraphDef;
+      const published = await this.registry.publish(companyId, { ...document, key: graph.key });
+      await this.platformAudit.logPlatformAction({
+        userId: actor.id,
+        adminEmail: actor.email,
+        companyId,
+        action: 'platform_workflow_rollback',
+        entityType: 'WorkflowGraph',
+        entityId: graph.id,
+        recordCode: graph.key,
+        reason: input.reason,
+        oldValues: { version: graph.latestVersion },
+        extra: { restoredFrom: target.version, version: published.version },
+      });
+      return { ...this.view(await this.findGraph(published.graphId)), restoredFrom: target.version, warnings: this.warnings(document) };
     });
   }
 

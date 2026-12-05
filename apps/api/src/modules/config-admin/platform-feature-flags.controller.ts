@@ -7,6 +7,7 @@ import { parseEnabled, ParseWorkflowFeaturePipe } from '../../common/workflow-en
 import type { WorkflowFeature } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
 import { PLATFORM_CONFIG_RATE_LIMIT } from './config-admin.controller';
+import { FlagKillDto } from '../platform/platform-change.dto';
 import { PlatformFeatureFlagsService } from './platform-feature-flags.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
@@ -34,5 +35,26 @@ export class PlatformFeatureFlagsController {
     @CurrentUser() actor: RequestUser,
   ) {
     return this.flags.set(companyId, feature, parseEnabled(body), actor);
+  }
+}
+
+/** Every flag across the platform (release 7): registry, stale-flag report and the emergency off switch. */
+@ApiTags('platform')
+@Controller('platform/feature-flags')
+@UseGuards(PlatformAdminGuard)
+@Throttle({ global: { ttl: 60_000, limit: PLATFORM_CONFIG_RATE_LIMIT } })
+export class PlatformFeatureRegistryController {
+  constructor(private readonly flags: PlatformFeatureFlagsService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Every flag: description, owner, dates, default, override counts, kill switch and stale reasons' })
+  registry() {
+    return this.flags.registry();
+  }
+
+  @Put(':feature/kill')
+  @ApiOperation({ summary: 'Turn a flag off for every tenant (or lift that), with a reason; audited' })
+  kill(@Param('feature') feature: string, @Body() dto: FlagKillDto, @CurrentUser() actor: RequestUser) {
+    return this.flags.setKilled(actor, feature, dto.killed, dto.reason, dto.requestId);
   }
 }

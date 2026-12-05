@@ -4,7 +4,7 @@ import type { Redis } from 'ioredis';
 import type { PrismaService } from '@/prisma/prisma.service';
 import { WorkflowEngineController } from '../workflow-engine.controller';
 import { parseEnabled, ParseWorkflowFeaturePipe } from './feature-flag.pipe';
-import { FEATURE_FLAG_SCOPE, FeatureFlagsService, isWorkflowFeature, WORKFLOW_FEATURES } from './feature-flags.service';
+import { FEATURE_FLAG_SCOPE, FeatureFlagsService, isWorkflowFeature, parseKills, WORKFLOW_FEATURES } from './feature-flags.service';
 
 const COMPANY = '11111111-1111-4111-8111-111111111111';
 
@@ -151,4 +151,53 @@ describe('tenant flag route', () => {
       expect(setEnabled).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('FeatureFlagsService off switch', () => {
+  function withKills(kills: unknown, opts: Parameters<typeof setup>[0] = {}) {
+    const s = setup(opts);
+    const findUnique = jest.fn(async () => (kills === undefined ? null : { value: kills }));
+    (s.prisma as unknown as { systemSetting: unknown }).systemSetting = { findUnique };
+    return { ...s, findUnique };
+  }
+  const kill = { at: '2026-12-05T00:00:00.000Z', byId: 'admin-1', reason: 'Bad release' };
+
+  it('turns a killed flag off for every tenant, beating overrides and env', async () => {
+    const { service } = withKills({ simulation: kill }, { env: { WORKFLOW_FLAG_SIMULATION: 'true' }, overrides: { simulation: true } });
+    expect(await service.isEnabled(COMPANY, 'simulation')).toBe(false);
+    expect(await service.companyFilter('simulation')).toEqual({ in: [] });
+    const state = (await service.list(COMPANY)).find((f) => f.feature === 'simulation')!;
+    expect(state).toMatchObject({ enabled: false, source: 'killed' });
+  });
+
+  it('leaves other flags alone', async () => {
+    const { service } = withKills({ simulation: kill });
+    expect(await service.isEnabled(COMPANY, 'optimizer')).toBe((await setup().service.isEnabled(COMPANY, 'optimizer')));
+  });
+
+  it('caches the kill list briefly and drops it on clear', async () => {
+    const { service, findUnique } = withKills({});
+    await service.isEnabled(COMPANY, 'simulation');
+    await service.isEnabled(COMPANY, 'optimizer');
+    expect(findUnique).toHaveBeenCalledTimes(1);
+    service.clearKills();
+    await service.isEnabled(COMPANY, 'simulation');
+    expect(findUnique).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the last known kills when the read fails, instead of turning killed flags back on', async () => {
+    const { service, findUnique } = withKills({ simulation: kill });
+    expect(await service.isEnabled(COMPANY, 'simulation')).toBe(false);
+    (service as unknown as { kills: { at: number } }).kills.at = 0; // expire the cache
+    findUnique.mockRejectedValueOnce(new Error('db down'));
+    expect(await service.isEnabled(COMPANY, 'simulation')).toBe(false);
+  });
+});
+
+describe('parseKills', () => {
+  it('keeps only known flags with an object value', () => {
+    expect(parseKills(null)).toEqual({});
+    expect(parseKills({ simulation: { at: 'x', byId: 'y', reason: 'z' }, 'not-a-flag': { reason: 'r' }, optimizer: 'yes' })).toEqual({ simulation: { at: 'x', byId: 'y', reason: 'z' } });
+    expect(parseKills({ simulation: { reason: 5 } })).toEqual({ simulation: { at: '', byId: '', reason: '' } });
+  });
 });

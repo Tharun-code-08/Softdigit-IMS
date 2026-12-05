@@ -7,12 +7,9 @@ import * as path from 'path';
 import { PrismaService } from '../../prisma/prisma.service';
 import { redisConnectionOptions } from '../../common/cache/redis-connection';
 import { MetricsService } from '../../common/observability/metrics.service';
-import {
-  PlatformNotificationCategory,
-  PlatformNotificationSeverity,
-} from '@prisma/client';
-import { PLATFORM_NOTIFICATION_KEYS } from './platform-notification.constants';
-import { PlatformNotificationService } from './platform-notification.service';
+import { OpsAlertsService } from './ops-alerts.service';
+import { OpsHealthService } from './ops-health.service';
+import { OpsQueuesService } from './ops-queues.service';
 
 const MONITORED_QUEUES = [
   'exports',
@@ -31,7 +28,9 @@ export class PlatformHealthService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly metrics: MetricsService,
-    private readonly notifications: PlatformNotificationService,
+    private readonly opsHealth: OpsHealthService,
+    private readonly opsQueues: OpsQueuesService,
+    private readonly opsAlerts: OpsAlertsService,
   ) {}
 
   /**
@@ -140,135 +139,19 @@ export class PlatformHealthService {
     return delta;
   }
 
+  /**
+   * The scheduled check (every 5 minutes): real dependency checks, stored as history, then the
+   * alert rules (Control Center release 7). Alerts open only when a problem lasts, so one slow
+   * check no longer notifies on its own.
+   */
   async runHealthChecks() {
-    const snapshot = await this.collectSnapshot({ advanceErrorBaseline: true });
-    let dispatched = 0;
-
-    if (snapshot.database.usagePct >= 90) {
-      const result = await this.notifications.dispatch({
-        category: PlatformNotificationCategory.HEALTH,
-        severity: PlatformNotificationSeverity.CRITICAL,
-        notificationKey: PLATFORM_NOTIFICATION_KEYS.DB_STORAGE_90,
-        title: 'Database storage critical',
-        message: `Database is at ${snapshot.database.usagePct}% of configured limit.`,
-        actionUrl: '/platform/subscriptions',
-        dedupeHours: 12,
-        emailImmediate: true,
-        emailDedupe: {
-          templateId: 'platform_db_storage_90',
-          entityType: 'health',
-          entityId: `db_storage_90:${new Date().toISOString().slice(0, 10)}`,
-        },
-      });
-      if (!('skipped' in result)) dispatched += 1;
-    } else if (snapshot.database.usagePct >= 80) {
-      const result = await this.notifications.dispatch({
-        category: PlatformNotificationCategory.HEALTH,
-        severity: PlatformNotificationSeverity.WARNING,
-        notificationKey: PLATFORM_NOTIFICATION_KEYS.DB_STORAGE_80,
-        title: 'Database storage warning',
-        message: `Database is at ${snapshot.database.usagePct}% of configured limit.`,
-        actionUrl: '/platform/subscriptions',
-        dedupeHours: 24,
-        emailImmediate: true,
-        emailDedupe: {
-          templateId: 'platform_db_storage_80',
-          entityType: 'health',
-          entityId: `db_storage_80:${new Date().toISOString().slice(0, 10)}`,
-        },
-      });
-      if (!('skipped' in result)) dispatched += 1;
-    }
-
-    if (snapshot.cpuLoadPct >= 80) {
-      const result = await this.notifications.dispatch({
-        category: PlatformNotificationCategory.HEALTH,
-        severity: PlatformNotificationSeverity.WARNING,
-        notificationKey: PLATFORM_NOTIFICATION_KEYS.SERVER_CPU_HIGH,
-        title: 'Server CPU high',
-        message: `CPU load is ${snapshot.cpuLoadPct}% across ${os.cpus().length} cores.`,
-        dedupeHours: 1,
-        emailImmediate: true,
-        emailDedupe: {
-          templateId: 'platform_cpu_high',
-          entityType: 'health',
-          entityId: new Date().toISOString().slice(0, 13),
-        },
-      });
-      if (!('skipped' in result)) dispatched += 1;
-    }
-
-    if (snapshot.memoryUsagePct >= 80) {
-      const result = await this.notifications.dispatch({
-        category: PlatformNotificationCategory.HEALTH,
-        severity: PlatformNotificationSeverity.WARNING,
-        notificationKey: PLATFORM_NOTIFICATION_KEYS.SERVER_MEMORY_HIGH,
-        title: 'Server memory high',
-        message: `Memory usage is ${snapshot.memoryUsagePct}%.`,
-        dedupeHours: 1,
-        emailImmediate: true,
-        emailDedupe: {
-          templateId: 'platform_memory_high',
-          entityType: 'health',
-          entityId: new Date().toISOString().slice(0, 13),
-        },
-      });
-      if (!('skipped' in result)) dispatched += 1;
-    }
-
-    for (const disk of snapshot.disk) {
-      if (disk.freePct >= 0 && disk.freePct < 15) {
-        const result = await this.notifications.dispatch({
-          category: PlatformNotificationCategory.HEALTH,
-          severity: PlatformNotificationSeverity.CRITICAL,
-          notificationKey: PLATFORM_NOTIFICATION_KEYS.VPS_DISK_LOW,
-          title: 'Disk space low',
-          message: `${disk.path} has only ${disk.freePct}% free space.`,
-          dedupeHours: 6,
-          emailImmediate: true,
-          emailDedupe: {
-            templateId: 'platform_disk_low',
-            entityType: 'path',
-            entityId: `${disk.path.replace(/[^a-zA-Z0-9]/g, '_')}:${new Date().toISOString().slice(0, 10)}`,
-          },
-        });
-        if (!('skipped' in result)) dispatched += 1;
-      }
-    }
-
-    if (snapshot.httpErrorsDelta5m >= 10) {
-      const result = await this.notifications.dispatch({
-        category: PlatformNotificationCategory.HEALTH,
-        severity: PlatformNotificationSeverity.HIGH,
-        notificationKey: PLATFORM_NOTIFICATION_KEYS.API_ERROR_RATE_HIGH,
-        title: 'API error rate elevated',
-        message: `${snapshot.httpErrorsDelta5m} server errors recorded since the last health check.`,
-        dedupeHours: 1,
-        emailImmediate: true,
-        emailDedupe: {
-          templateId: 'platform_api_errors',
-          entityType: 'health',
-          entityId: new Date().toISOString().slice(0, 13),
-        },
-      });
-      if (!('skipped' in result)) dispatched += 1;
-    }
-
-    for (const [queueName, counts] of Object.entries(snapshot.queues)) {
-      if (counts.failed >= 10 || counts.waiting >= 50) {
-        const result = await this.notifications.dispatch({
-          category: PlatformNotificationCategory.HEALTH,
-          severity: PlatformNotificationSeverity.WARNING,
-          notificationKey: `${PLATFORM_NOTIFICATION_KEYS.QUEUE_BACKLOG_HIGH}:${queueName}`,
-          title: `Queue backlog: ${queueName}`,
-          message: `waiting=${counts.waiting}, failed=${counts.failed}, active=${counts.active}`,
-          dedupeHours: 2,
-          emailImmediate: false,
-        });
-        if (!('skipped' in result)) dispatched += 1;
-      }
-    }
-
-    return { dispatched, snapshot };
+    const [snapshot, health, queues] = await Promise.all([
+      this.collectSnapshot({ advanceErrorBaseline: true }),
+      this.opsHealth.checkAll(),
+      this.opsQueues.overview(),
+    ]);
+    await this.opsHealth.record(health.components, new Date(health.checkedAt));
+    const alerts = await this.opsAlerts.evaluate({ components: health.components, snapshot, queues: queues.queues });
+    return { dispatched: alerts.notified, alerts, snapshot };
   }
 }

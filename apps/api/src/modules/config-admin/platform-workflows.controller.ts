@@ -78,6 +78,19 @@ export class PlatformWorkflowsController {
     return this.workflows.setEnabled(companyId, id, false, actor);
   }
 
+  @Get(':companyId/workflows/:id/versions')
+  @ApiOperation({ summary: 'Every saved version of a workflow, newest first' })
+  versions(@Param('companyId', uuid) companyId: string, @Param('id', uuid) id: string) {
+    return this.workflows.versions(companyId, id);
+  }
+
+  @Post(':companyId/workflows/:id/rollback')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Publish an older version again as a new version (compiled and checked first); needs the current version and a reason' })
+  rollback(@Param('companyId', uuid) companyId: string, @Param('id', uuid) id: string, @Body() body: unknown, @CurrentUser() actor: RequestUser) {
+    return this.workflows.rollback(companyId, id, body, actor);
+  }
+
   @Post(':companyId/workflows/:id/clone')
   @ApiOperation({ summary: 'Copy a workflow or system default into this or another company' })
   clone(

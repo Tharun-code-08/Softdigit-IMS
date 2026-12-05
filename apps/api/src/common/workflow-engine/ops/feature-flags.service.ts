@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Redis } from 'ioredis';
 import { PrismaService } from '@/prisma/prisma.service';
 import { REDIS_CLIENT } from '@/common/cache/redis.provider';
+import { TenantContext } from '@/common/tenant/tenant-context';
 
 /**
  * Per-tenant feature flags (Plan §10 "Feature Flags"). A flag resolves as:
@@ -63,11 +64,46 @@ export const TENANT_WRITABLE_FEATURES: ReadonlySet<WorkflowFeature> = new Set<Wo
   'channel-routing',
 ]);
 
+export type FlagKind = 'rollout' | 'setting';
+
+export interface FeatureFlagInfo {
+  description: string;
+  /** Who decides on the flag: the platform team, or the tenant for flags they may switch. */
+  owner: string;
+  /** Temporary rollout flags should be removed once fully on; settings stay. */
+  kind: FlagKind;
+  /** When the flag was added, where known (the history before 2026-12-01 is not kept here). */
+  addedOn: string | null;
+  /** When a rollout flag should be fully on and removed, or reviewed again. */
+  reviewBy: string | null;
+}
+
+/**
+ * The registry of every flag (Control Center release 7): what it does, who owns it, and when it
+ * should go. Update it with the flag; the stale-flag report reads it.
+ */
+export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
+  'ai-advisor': { description: 'AI advice on workflow decisions.', owner: 'Platform team', kind: 'rollout', addedOn: null, reviewBy: null },
+  simulation: { description: 'Simulate a workflow before it goes live.', owner: 'Tenant administrators', kind: 'setting', addedOn: null, reviewBy: null },
+  'workflow-builder': { description: 'The visual workflow builder.', owner: 'Platform team', kind: 'rollout', addedOn: null, reviewBy: null },
+  optimizer: { description: 'Suggestions to optimise workflows.', owner: 'Platform team', kind: 'rollout', addedOn: null, reviewBy: null },
+  'predictive-ai': { description: 'Predictions such as demand and late payment.', owner: 'Platform team', kind: 'rollout', addedOn: null, reviewBy: null },
+  'channel-routing': { description: 'Choose the channel (email, WhatsApp) per notification.', owner: 'Tenant administrators', kind: 'setting', addedOn: null, reviewBy: null },
+  'graph-execution': { description: "Runs the tenant's dunning on the workflow graph instead of the ladder sweep.", owner: 'Platform team', kind: 'rollout', addedOn: null, reviewBy: null },
+  connectors: { description: "Lets the tenant's workflows run connector actions such as webhooks.", owner: 'Platform team', kind: 'setting', addedOn: null, reviewBy: null },
+  'assistant-streaming': { description: 'Assistant replies appear as they are written.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-04', reviewBy: '2027-03-04' },
+  'support-chat': { description: 'The in-app support chat (bot first, then the SoftDigit team).', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-05', reviewBy: '2027-03-05' },
+};
+
+/** SystemSetting holding flags switched off for every tenant (the emergency off switch). */
+export const FLAG_KILLS_KEY = 'platform.feature_flag_kills';
+export type FlagKill = { at: string; byId: string; reason: string };
+
 export function isWorkflowFeature(value: unknown): value is WorkflowFeature {
   return typeof value === 'string' && (WORKFLOW_FEATURES as readonly string[]).includes(value);
 }
 
-export type FeatureFlagSource = 'override' | 'env' | 'default';
+export type FeatureFlagSource = 'killed' | 'override' | 'env' | 'default';
 
 export interface FeatureFlagState {
   feature: WorkflowFeature;
@@ -81,6 +117,9 @@ export class FeatureFlagsService {
   private readonly logger = new Logger(FeatureFlagsService.name);
   /** Redis L2 cache TTL (ms). Shared across instances; invalidated on write. */
   private static readonly TTL_MS = 30_000;
+  /** Flags switched off for everyone are read at most this often per instance. */
+  private static readonly KILLS_TTL_MS = 10_000;
+  private kills: { at: number; value: Record<string, FlagKill> } | null = null;
 
   constructor(
     private readonly config: ConfigService,
@@ -92,7 +131,29 @@ export class FeatureFlagsService {
     return `wf:flag:${companyId}:${feature}`;
   }
 
+  /** Flags switched off for every tenant (release 7). Read from Postgres, cached briefly per instance. */
+  async killed(): Promise<Record<string, FlagKill>> {
+    if (this.kills && Date.now() - this.kills.at < FeatureFlagsService.KILLS_TTL_MS) return this.kills.value;
+    let value: Record<string, FlagKill> = {};
+    try {
+      const row = await TenantContext.runWithSystemAccess(() => this.prisma.systemSetting.findUnique({ where: { key: FLAG_KILLS_KEY }, select: { value: true } }));
+      value = parseKills(row?.value);
+    } catch (err) {
+      // Keep the last known kills rather than turning every killed flag back on.
+      this.logger.warn(`flag kill switch read failed (${(err as Error).message})`);
+      if (this.kills) return this.kills.value;
+    }
+    this.kills = { at: Date.now(), value };
+    return value;
+  }
+
+  /** Drops this instance's copy, after a change; other instances follow within KILLS_TTL_MS. */
+  clearKills() {
+    this.kills = null;
+  }
+
   async isEnabled(companyId: string, feature: WorkflowFeature): Promise<boolean> {
+    if ((await this.killed())[feature]) return false;
     const cacheKey = this.key(companyId, feature);
     try {
       const cached = await this.redis.get(cacheKey);
@@ -114,6 +175,7 @@ export class FeatureFlagsService {
    * allow-list when the global default is off, a deny-list when it is on.
    */
   async companyFilter(feature: WorkflowFeature): Promise<{ in: string[] } | { notIn: string[] }> {
+    if ((await this.killed())[feature]) return { in: [] };
     const overrides = await this.prisma.notificationPolicy.findMany({
       where: { scope: FEATURE_FLAG_SCOPE, name: feature },
       select: { companyId: true, action: true },
@@ -132,8 +194,10 @@ export class FeatureFlagsService {
       select: { name: true, action: true },
     });
     const byName = new Map(overrides.map((o) => [o.name, o.action]));
+    const kills = await this.killed();
     return WORKFLOW_FEATURES.map((feature) => {
       const tenantWritable = TENANT_WRITABLE_FEATURES.has(feature);
+      if (kills[feature]) return { feature, enabled: false, source: 'killed' as const, tenantWritable };
       if (byName.has(feature)) {
         return { feature, enabled: this.readEnabled(byName.get(feature)), source: 'override' as const, tenantWritable };
       }
@@ -199,6 +263,11 @@ export class FeatureFlagsService {
     }
   }
 
+  /** The platform default for every tenant without an override: env, else built in. */
+  defaults(feature: WorkflowFeature) {
+    return { builtIn: BUILTIN_DEFAULTS[feature], env: this.envDefault(feature) ?? null, effective: this.globalDefault(feature) };
+  }
+
   private globalDefault(feature: WorkflowFeature): boolean {
     return this.envDefault(feature) ?? BUILTIN_DEFAULTS[feature];
   }
@@ -213,4 +282,16 @@ export class FeatureFlagsService {
   private readEnabled(action: unknown): boolean {
     return typeof action === 'object' && action !== null && (action as { enabled?: unknown }).enabled === true;
   }
+}
+
+/** Reads the stored kills leniently: only known flags with a reason count. */
+export function parseKills(value: unknown): Record<string, FlagKill> {
+  const out: Record<string, FlagKill> = {};
+  if (!value || typeof value !== 'object') return out;
+  for (const [flag, kill] of Object.entries(value as Record<string, unknown>)) {
+    if (!isWorkflowFeature(flag) || !kill || typeof kill !== 'object') continue;
+    const k = kill as Partial<FlagKill>;
+    out[flag] = { at: typeof k.at === 'string' ? k.at : '', byId: typeof k.byId === 'string' ? k.byId : '', reason: typeof k.reason === 'string' ? k.reason : '' };
+  }
+  return out;
 }

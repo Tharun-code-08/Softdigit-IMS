@@ -102,6 +102,7 @@ import { PlatformOverviewModule } from './modules/platform-overview/platform-ove
 import { PlatformLifecycleModule } from './modules/platform-lifecycle/platform-lifecycle.module';
 import { PlatformUsersModule } from './modules/platform-users/platform-users.module';
 import { PlatformAiModule } from './modules/platform-ai/platform-ai.module';
+import { PlatformOpsModule } from './modules/platform-ops/platform-ops.module';
 import { PlatformModule } from './modules/platform/platform.module';
 import { StatementsModule } from './modules/statements/statements.module';
 import { StoreClosingModule } from './modules/store-closing/store-closing.module';
@@ -283,6 +284,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     PlatformLifecycleModule,
     PlatformUsersModule,
     PlatformAiModule,
+    PlatformOpsModule,
     PlatformModule,
     StatementsModule,
     StoreClosingModule,

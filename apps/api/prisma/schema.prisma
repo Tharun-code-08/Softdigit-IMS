@@ -3835,6 +3835,46 @@ model PlatformNotification {
   @@map("platform_notifications")
 }
 
+/// Control Center release 7: one row per component per scheduled health check, kept 14 days. System access only.
+model PlatformHealthCheck {
+  id         String   @id @default(uuid()) @db.Uuid
+  checkedAt  DateTime @default(now()) @map("checked_at") @db.Timestamptz(6)
+  component  String   @db.VarChar(40)
+  status     String   @db.VarChar(20)
+  durationMs Int?     @map("duration_ms")
+  detail     String?  @db.VarChar(300)
+
+  @@index([component, checkedAt])
+  @@index([checkedAt])
+  @@map("platform_health_checks")
+}
+
+/// Control Center release 7: an operations alert, raised only when a problem lasts. One live alert per key
+/// (partial unique index in the migration). System access only.
+model PlatformOpsAlert {
+  id               String    @id @default(uuid()) @db.Uuid
+  key              String    @db.VarChar(120)
+  rule             String    @db.VarChar(40)
+  subject          String?   @db.VarChar(80)
+  severity         String    @db.VarChar(20)
+  /// OPEN, ACKNOWLEDGED or RESOLVED.
+  status           String    @default("OPEN") @db.VarChar(20)
+  title            String    @db.VarChar(200)
+  observed         String    @db.VarChar(200)
+  actionUrl        String?   @map("action_url") @db.VarChar(200)
+  occurrences      Int       @default(1)
+  firstSeenAt      DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz(6)
+  lastSeenAt       DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  acknowledgedAt   DateTime? @map("acknowledged_at") @db.Timestamptz(6)
+  acknowledgedById String?   @map("acknowledged_by_id") @db.Uuid
+  acknowledgeNote  String?   @map("acknowledge_note") @db.VarChar(500)
+  resolvedAt       DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  @@index([status, lastSeenAt])
+  @@index([key, resolvedAt])
+  @@map("platform_ops_alerts")
+}
+
 model PlatformNotificationRead {
   id             String   @id @default(uuid()) @db.Uuid
   notificationId String   @map("notification_id") @db.Uuid
@@ -5007,6 +5047,7 @@ model PlatformAuditLog {
 
   @@index([userId, createdAt])
   @@index([entityType, entityId])
+  @@index([requestId])
   @@index([createdAt])
   @@index([companyId, createdAt])
   @@index([platformAction, createdAt])

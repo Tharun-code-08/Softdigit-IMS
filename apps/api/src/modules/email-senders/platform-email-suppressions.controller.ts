@@ -1,42 +1,35 @@
-import { Controller, Delete, Get, HttpCode, NotFoundException, Param, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { normaliseAddress } from '../../common/mail/email-suppression';
-import { TenantContext } from '../../common/tenant/tenant-context';
-import { PrismaService } from '../../prisma/prisma.service';
+import { Throttle } from '@nestjs/throttler';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { ReasonedChangeDto } from '../platform/platform-change.dto';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
+import { PlatformCommunicationsService } from './platform-communications.service';
 
 /**
  * Platform admin: the addresses that get no platform mail but security mail, because they
- * bounced or reported spam (email plan slice 7), and taking one off the list once the person
- * says the mailbox works again.
+ * bounced or reported spam (email plan slice 7), and taking a bounced one off the list once the
+ * person says the mailbox works again. Complaints stay (release 7). Removal is audited.
  */
 @ApiTags('platform')
 @Controller('platform/email-suppressions')
 @UseGuards(PlatformAdminGuard)
+@Throttle({ global: { ttl: 60_000, limit: 60 } })
 export class PlatformEmailSuppressionsController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly comms: PlatformCommunicationsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Suppressed addresses, newest first (optionally filtered by part of the address)' })
+  @ApiOperation({ summary: 'Suppressed addresses with reason, source and date, newest first (optionally filtered by part of the address)' })
   list(@Query('q') q?: string) {
-    const search = typeof q === 'string' ? q.trim().toLowerCase().slice(0, 100) : '';
-    return TenantContext.runWithSystemAccess(() =>
-      this.prisma.emailSuppression.findMany({
-        where: search ? { email: { contains: search } } : undefined,
-        orderBy: { updatedAt: 'desc' },
-        take: 200,
-      }),
-    );
+    return this.comms.suppressions(q);
   }
 
-  @Delete(':email')
+  @Post(':email/remove')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Take an address off the suppression list' })
-  async remove(@Param('email') email: string) {
-    const result = await TenantContext.runWithSystemAccess(() =>
-      this.prisma.emailSuppression.deleteMany({ where: { email: normaliseAddress(email) } }),
-    );
-    if (result.count === 0) throw new NotFoundException('That address is not on the list.');
-    return { ok: true };
+  @Throttle({ global: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({ summary: 'Take a bounced address off the list (complaints cannot be removed); audited' })
+  remove(@CurrentUser() admin: RequestUser, @Param('email') email: string, @Body() dto: ReasonedChangeDto) {
+    return this.comms.removeSuppression(admin, email, dto.reason, dto.requestId);
   }
 }

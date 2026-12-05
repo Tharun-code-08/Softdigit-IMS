@@ -1,13 +1,14 @@
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { EMAIL_PREVIEWS } from '../../common/mail/design/previews';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
-import { PlatformEmailPreviewsController } from './platform-email-previews.controller';
+import { designVersion, PlatformEmailPreviewsController } from './platform-email-previews.controller';
 
 const admin = { id: 'u1', email: 'admin@example.com' } as never;
 
 function setup() {
   const mail = { isConfigured: jest.fn().mockReturnValue(true), sendPlatformMail: jest.fn().mockResolvedValue({ messageId: 'm' }) };
-  return { controller: new PlatformEmailPreviewsController(mail as never), mail };
+  const comms = { previewSent: jest.fn().mockResolvedValue(undefined) };
+  return { controller: new PlatformEmailPreviewsController(mail as never, comms as never), mail, comms };
 }
 
 describe('PlatformEmailPreviewsController', () => {
@@ -23,10 +24,19 @@ describe('PlatformEmailPreviewsController', () => {
     expect(() => controller.get('nope')).toThrow('No such email');
   });
 
-  it('sends every email to the signed-in admin, marked as a preview and kept off the BCC copy', async () => {
-    const { controller, mail } = setup();
+  it('gives each design a version that changes only when what it renders changes (release 7)', () => {
+    const { controller } = setup();
+    const [first] = controller.list();
+    expect(first.version).toMatch(/^[0-9a-f]{12}$/);
+    expect(controller.get(first.id).version).toBe(first.version);
+    expect(designVersion({ subject: 'a', text: 'b', html: 'c' })).not.toBe(designVersion({ subject: 'a', text: 'b', html: 'd' }));
+  });
+
+  it('sends every email to the signed-in admin, marked as a preview and kept off the BCC copy, and audits it', async () => {
+    const { controller, mail, comms } = setup();
     const result = await controller.send(admin, {});
     expect(result).toEqual({ to: 'admin@example.com', sent: EMAIL_PREVIEWS.length, failed: [] });
+    expect(comms.previewSent).toHaveBeenCalledWith(admin, EMAIL_PREVIEWS.map((p) => p.id), EMAIL_PREVIEWS.length, []);
     const first = mail.sendPlatformMail.mock.calls[0][0];
     expect(first).toMatchObject({ to: 'admin@example.com', sensitive: true });
     expect(first.subject).toMatch(/^\[Preview\] /);

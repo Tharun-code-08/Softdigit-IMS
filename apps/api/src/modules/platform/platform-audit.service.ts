@@ -53,7 +53,20 @@ export type PlatformAuditAction =
   | 'platform_support_session_end'
   | 'platform_ai_controls_set'
   | 'platform_ai_emergency_stop'
-  | 'platform_ai_tenant_set';
+  | 'platform_ai_tenant_set'
+  | 'platform_ops_check_run'
+  | 'platform_job_retry'
+  | 'platform_job_failure_view'
+  | 'platform_queue_pause'
+  | 'platform_queue_resume'
+  | 'platform_ops_alert_acknowledge'
+  | 'platform_ops_alert_rules_set'
+  | 'platform_email_suppression_remove'
+  | 'platform_workspace_mail_pause'
+  | 'platform_workspace_mail_resume'
+  | 'platform_email_preview_send'
+  | 'platform_feature_flag_kill'
+  | 'platform_workflow_rollback';
 
 export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
 

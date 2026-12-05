@@ -11,7 +11,7 @@ import { AuditService } from '../../modules/audit/audit.service';
 import { RequestContextStore } from '../context/request-context';
 import { OperationalAlertsService } from './operational-alerts.service';
 import { z } from 'zod';
-import { planPoliciesSchema, planRatesSchema, ratePolicySchema, policiesSchema, quotaDecision, quotaPeriod, RESOURCES, usageFromDays, usageInputSchema, type UsageInput } from './usage-policy';
+import { planPoliciesSchema, planRatesSchema, ratePolicySchema, policiesSchema, quotaDecision, quotaPeriod, RESOURCES, usageFromDays, usageInputSchema, type QuotaPolicy, type UsageInput } from './usage-policy';
 
 const canonical = (value: Record<string, unknown>) => JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))));
 const accountingFingerprint = (value: { category: string; metric: string; quantity: bigint | number; durationMs: number; dimensions: unknown }) => createHash('sha256').update(canonical({ category: value.category, metric: value.metric, quantity: String(value.quantity), durationMs: value.durationMs, dimensions: canonical(value.dimensions as Record<string, unknown>) })).digest('hex');
@@ -135,6 +135,63 @@ export class TenantUsageService implements OnModuleInit {
     const base = policiesSchema.parse(plans[company.subscriptionPlan] ?? {});
     const override = await db.companySetting.findUnique({ where: { companyId_key: { companyId, key: 'tenant-quota-overrides-v1' } } });
     return { plan: company.subscriptionPlan, active: company.isActive && company.subscriptionStatus === 'ACTIVE', billing: company, policies: { ...base, ...policiesSchema.parse(override ? JSON.parse(override.value) : {}) } };
+  }
+
+  /**
+   * Every limit for one tenant with where it comes from (Control Center release 7): the plan
+   * default from TENANT_PLAN_QUOTAS / TENANT_PLAN_RATE_LIMITS, the tenant override, the one in
+   * effect, and current use where it is measured. `proposed` previews a replacement override set
+   * without saving it: what each limit would become and whether current use is already over it.
+   */
+  async limits(companyId: string, proposed?: Partial<Record<typeof RESOURCES[number], QuotaPolicy>>, db: Prisma.TransactionClient = this.prisma) {
+    const company = await db.company.findUniqueOrThrow({ where: { id: companyId }, select: { subscriptionPlan: true, subscriptionStatus: true, isActive: true, billingCycle: true, paidActivatedAt: true, createdAt: true } });
+    const plans = planPoliciesSchema.parse(JSON.parse(this.config.get<string>('TENANT_PLAN_QUOTAS', '{}')));
+    const planDefaults = policiesSchema.parse(plans[company.subscriptionPlan] ?? {});
+    const row = await db.companySetting.findUnique({ where: { companyId_key: { companyId, key: 'tenant-quota-overrides-v1' } } });
+    const overrides = policiesSchema.parse(row ? JSON.parse(row.value) : {});
+    const rates = planRatesSchema.parse(JSON.parse(this.config.get<string>('TENANT_PLAN_RATE_LIMITS', '{}')));
+    const rateRow = await db.companySetting.findUnique({ where: { companyId_key: { companyId, key: 'tenant-rate-overrides-v1' } } });
+    const rateOverride = rateRow ? ratePolicySchema.parse(JSON.parse(rateRow.value)) : null;
+    const now = new Date();
+    const used = async (resource: typeof RESOURCES[number], policy: QuotaPolicy | undefined): Promise<{ used: string; periodStart: string | null; periodEnd: string | null } | null> => {
+      if (resource === 'storage_bytes') {
+        const sum = await db.tenantStorageObject.aggregate({ where: { companyId }, _sum: { allocatedBytes: true } });
+        return { used: String(sum._sum.allocatedBytes ?? 0n), periodStart: null, periodEnd: null };
+      }
+      if (resource === 'user_seats') {
+        return { used: String(await db.companyMembership.count({ where: { companyId, status: 'ACTIVE' } })), periodStart: null, periodEnd: null };
+      }
+      if (!policy || !['api_requests', 'workflow_executions', 'background_jobs', 'transactions'].includes(resource)) return null;
+      let period: { start: Date; end: Date | null };
+      try { period = quotaPeriod(policy, now, company); } catch { return null; }
+      const budget = await db.tenantQuotaBudget.findUnique({ where: { companyId_resource_periodStart: { companyId, resource, periodStart: period.start } } });
+      return { used: String((budget?.committed ?? 0n) + (budget?.reserved ?? 0n)), periodStart: period.start.toISOString(), periodEnd: period.end?.toISOString() ?? null };
+    };
+    const resources = await Promise.all(RESOURCES.map(async (resource) => {
+      const planDefault = planDefaults[resource] ?? null;
+      const override = overrides[resource] ?? null;
+      const effective = override ?? planDefault;
+      const next = proposed ? (proposed[resource] ?? planDefault) : undefined;
+      const usage = await used(resource, (next ?? effective) ?? undefined);
+      const over = (p: QuotaPolicy | null | undefined) => !!(p && p.limit !== null && usage && BigInt(usage.used) > BigInt(p.limit));
+      return {
+        resource,
+        planDefault,
+        override,
+        effective,
+        source: override ? 'override' : planDefault ? 'plan' : 'none',
+        usage,
+        overNow: over(effective),
+        ...(proposed ? { proposed: next ?? null, overAfter: over(next), blocksAfter: over(next) && next?.mode === 'hard', changes: JSON.stringify(next ?? null) !== JSON.stringify(effective ?? null) } : {}),
+      };
+    }));
+    const planRate = rates[company.subscriptionPlan] ?? null;
+    return {
+      plan: company.subscriptionPlan,
+      planSource: 'Server configuration (TENANT_PLAN_QUOTAS, TENANT_PLAN_RATE_LIMITS); a change needs a deploy.',
+      resources,
+      rate: { planDefault: planRate, override: rateOverride, effective: rateOverride ?? planRate, source: rateOverride ? 'override' : planRate ? 'plan' : 'none' },
+    };
   }
 
   auditRateDenial(user: RequestUser, retryAfter: number) {

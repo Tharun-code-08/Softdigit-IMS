@@ -170,6 +170,23 @@ export class OperatorUsageController {
       return this.usage.performance({ ...user, companyId, role: 'ADMIN' }, days === undefined ? 7 : Number(days));
     });
   }
+  @Get(':companyId/limits')
+  limits(@CurrentUser() user: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string) {
+    return TenantContext.runWithSystemAccess(async () => {
+      await this.auditTenantAccess({ companyId, userId: user.id, action: AuditAction.EXPORT_REPORT, entityType: 'OPERATOR_LIMITS_VIEW' });
+      return this.usage.limits(companyId);
+    });
+  }
+  /** What a replacement override set would change, without saving it (release 7). */
+  @Post(':companyId/limits/preview')
+  previewLimits(@Param('companyId', ParseUUIDPipe) companyId: string, @Body() body: unknown) {
+    const parsed = policiesSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException({ code: 'QUOTA_POLICY_INVALID', message: 'Invalid quota policy', details: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) });
+    return TenantContext.runWithSystemAccess(async () => {
+      await this.requireTenant(companyId);
+      return this.usage.limits(companyId, parsed.data);
+    });
+  }
   @Put(':companyId/quotas')
   overrides(@CurrentUser() user: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string, @Body() body: unknown) {
     const parsed = policiesSchema.safeParse(body);

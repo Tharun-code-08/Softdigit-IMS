@@ -1,9 +1,11 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
+import { ReasonedChangeDto } from '../platform/platform-change.dto';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
+import { PlatformCommunicationsService } from './platform-communications.service';
 import { WorkspaceMailService } from './workspace-mail.service';
 
 const uuid = new ParseUUIDPipe();
@@ -17,7 +19,10 @@ const uuid = new ParseUUIDPipe();
 @Controller('platform/workspace-mail')
 @UseGuards(PlatformAdminGuard)
 export class PlatformWorkspaceMailController {
-  constructor(private readonly workspaceMail: WorkspaceMailService) {}
+  constructor(
+    private readonly workspaceMail: WorkspaceMailService,
+    private readonly comms: PlatformCommunicationsService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Workspace addresses with their status and last 7 days of delivery counts' })
@@ -27,21 +32,17 @@ export class PlatformWorkspaceMailController {
 
   @Post(':companyId/pause')
   @HttpCode(200)
-  @ApiOperation({ summary: "Pause sending from a workspace's address" })
-  async pause(@Param('companyId', uuid) companyId: string, @Body() body: { reason?: string }, @CurrentUser() actor: RequestUser) {
-    const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
-    if (!reason) throw new BadRequestException('Say why the address is being paused; the workspace owner sees it.');
-    const paused = await TenantContext.runWithSystemAccess(() => this.workspaceMail.suspend(companyId, `${reason} (paused by ${actor.email})`));
-    if (!paused) throw new NotFoundException('This workspace has no active address.');
-    return { ok: true, status: 'SUSPENDED' };
+  @Throttle({ global: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({ summary: "Pause sending from a workspace's address (the owner sees the reason); audited" })
+  pause(@Param('companyId', uuid) companyId: string, @Body() dto: ReasonedChangeDto, @CurrentUser() actor: RequestUser) {
+    return this.comms.setWorkspaceMail(actor, companyId, true, dto.reason.trim(), dto.requestId);
   }
 
   @Post(':companyId/resume')
   @HttpCode(200)
-  @ApiOperation({ summary: "Resume a paused workspace address and reset its delivery counts" })
-  async resume(@Param('companyId', uuid) companyId: string) {
-    const resumed = await TenantContext.runWithSystemAccess(() => this.workspaceMail.resume(companyId));
-    if (!resumed) throw new NotFoundException('This workspace has no paused address.');
-    return { ok: true, status: 'ACTIVE' };
+  @Throttle({ global: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({ summary: 'Resume a paused workspace address and reset its delivery counts; audited' })
+  resume(@Param('companyId', uuid) companyId: string, @Body() dto: ReasonedChangeDto, @CurrentUser() actor: RequestUser) {
+    return this.comms.setWorkspaceMail(actor, companyId, false, dto.reason.trim(), dto.requestId);
   }
 }

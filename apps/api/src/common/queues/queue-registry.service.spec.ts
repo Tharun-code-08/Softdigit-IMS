@@ -1,0 +1,22 @@
+import { DEFAULT_RETRY_POLICY, RETRY_POLICY, retryPolicyFor } from './queue-registry.service';
+
+describe('retry policy', () => {
+  it('allows retry only on queues whose jobs are safe to run twice', () => {
+    const allowed = Object.entries(RETRY_POLICY).filter(([, p]) => p.retry).map(([q]) => q).sort();
+    expect(allowed).toEqual(['data-imports', 'exports', 'platform-checks', 'support-sweep']);
+  });
+
+  it('refuses queues that send, bill, post to the ledger or call providers', () => {
+    for (const q of ['notifications', 'document-email', 'whatsapp', 'webhook-delivery', 'einvoice', 'recurring-journals', 'customer-subscriptions', 'payment-reminders']) {
+      expect(retryPolicyFor(q).retry).toBe(false);
+      expect(retryPolicyFor(q).why.length).toBeGreaterThan(10);
+    }
+  });
+
+  it('refuses any queue nobody has checked', () => {
+    expect(retryPolicyFor('a-queue-added-next-month')).toBe(DEFAULT_RETRY_POLICY);
+    expect(DEFAULT_RETRY_POLICY.retry).toBe(false);
+    // Not fooled by prototype keys.
+    expect(retryPolicyFor('constructor').retry).toBe(false);
+  });
+});
