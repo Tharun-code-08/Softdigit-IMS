@@ -29,7 +29,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/emails', label: 'Email designs' },
     ],
   },
-  { label: 'Security', items: [{ to: '/support-access', label: 'Support access' }, { to: '/audit', label: 'Audit trail' }] },
+  { label: 'Incidents', items: [{ to: '/incidents', label: 'Incidents' }, { to: '/maintenance', label: 'Maintenance' }] },
+  { label: 'Security', items: [{ to: '/security', label: 'Security events' }, { to: '/support-access', label: 'Support access' }, { to: '/audit', label: 'Audit trail' }] },
 ];
 
 /** A tenant's pages, grouped as the admin works through them. Paths are relative to /tenants/:companyId. */

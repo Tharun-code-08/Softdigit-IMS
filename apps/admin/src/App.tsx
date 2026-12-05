@@ -29,6 +29,10 @@ import { AiAllowancePage } from '@/pages/AiAllowancePage';
 import { AssistantFeedbackPage } from '@/pages/AssistantFeedbackPage';
 import { AiCommandCenterPage } from './pages/ai/AiCommandCenterPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { IncidentDetailPage } from '@/pages/incidents/IncidentDetailPage';
+import { IncidentsPage } from '@/pages/incidents/IncidentsPage';
+import { MaintenancePage } from '@/pages/incidents/MaintenancePage';
+import { SecurityCenterPage } from '@/pages/security/SecurityCenterPage';
 import { AlertsPage } from '@/pages/operations/AlertsPage';
 import { QueuesPage } from '@/pages/operations/QueuesPage';
 import { SystemHealthPage } from '@/pages/operations/SystemHealthPage';
@@ -53,6 +57,10 @@ export function App() {
           <Route path="/overview" element={<OverviewPage />} />
           <Route path="/tenants" element={<TenantsPage />} />
           <Route path="/audit" element={<PlatformAuditPage />} />
+          <Route path="/security" element={<SecurityCenterPage />} />
+          <Route path="/incidents" element={<IncidentsPage />} />
+          <Route path="/incidents/:incidentId" element={<IncidentDetailPage />} />
+          <Route path="/maintenance" element={<MaintenancePage />} />
           <Route path="/revenue" element={<RevenuePage />} />
           <Route path="/usage" element={<NoisyTenantsPage />} />
           <Route path="/emails" element={<EmailPreviewsPage />} />

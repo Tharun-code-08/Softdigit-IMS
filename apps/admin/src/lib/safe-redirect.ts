@@ -26,7 +26,7 @@ export function safeRedirectPath(from: unknown, fallback = DEFAULT_AFTER_LOGIN):
 }
 
 /** Sections of this admin a server-sent link may open. */
-const ADMIN_PREFIXES = ['/operations', '/tenants', '/support', '/feature-flags', '/communications', '/ai', '/revenue', '/overview', '/users', '/audit'];
+const ADMIN_PREFIXES = ['/operations', '/tenants', '/support', '/feature-flags', '/communications', '/ai', '/revenue', '/overview', '/users', '/audit', '/security', '/incidents', '/maintenance'];
 
 /**
  * A link carried by a notification or an alert, if it opens a page of this admin. Older notifications point at the

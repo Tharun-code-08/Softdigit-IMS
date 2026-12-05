@@ -220,6 +220,11 @@ export function AlertsPage() {
                       Look into it
                     </Link>
                   )}
+                  {a.status !== 'RESOLVED' && (
+                    <Link to={`/incidents?fromAlert=${encodeURIComponent(a.id)}&title=${encodeURIComponent(a.title)}`} className={buttonClass('ghost', 'sm')}>
+                      Open incident
+                    </Link>
+                  )}
                   {a.status === 'OPEN' && (
                     <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => setAck(a)}>
                       Acknowledge…

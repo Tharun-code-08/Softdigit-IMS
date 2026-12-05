@@ -122,7 +122,11 @@ export function PlatformAuditPage() {
             ? `Every admin action is recorded here, with its reason and outcome, from ${new Date(completeFrom).toLocaleDateString()}.`
             : 'The date from which the trail is complete is not known on this server.'}
           {meta.data.earliestAt && ` Earlier entries (from ${new Date(meta.data.earliestAt).toLocaleDateString()}) were copied from tenant audit logs and may lack a reason, an outcome, and refused attempts.`}{' '}
-          Exports hold up to 10,000 rows and are recorded on this trail.
+          Since release 8, changes that failed or were refused inside an action are recorded too, as <span className="font-mono">platform_request_failed</span>; requests refused before reaching an action are on the{' '}
+          <Link to="/security" className="text-sky-800 underline">
+            Security
+          </Link>{' '}
+          page, with how long each store keeps its data. Exports hold up to 10,000 rows and are recorded on this trail.
         </p>
       )}
       {exportError != null && <InlineError error={exportError} onRetry={() => void runExport()} />}
