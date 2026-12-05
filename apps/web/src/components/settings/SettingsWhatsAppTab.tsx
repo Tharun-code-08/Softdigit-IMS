@@ -24,6 +24,9 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { formatRegionalDateTime } from '@/lib/format-money';
+import { useAuthStore } from '@/store/authStore';
+import { isOrgAdminUser } from '@/lib/roles';
+import { WhatsAppBusinessCard } from './WhatsAppBusinessCard';
 
 type LinkToken = {
   token: string;
@@ -69,6 +72,7 @@ function useCountdown(expiresAt: string | null) {
 
 export function SettingsWhatsAppTab() {
   const queryClient = useQueryClient();
+  const canManage = useAuthStore((s) => isOrgAdminUser(s.user) || Boolean(s.user?.permissions?.includes('settings:write')));
   const [linkToken, setLinkToken] = useState<LinkToken | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -131,6 +135,7 @@ export function SettingsWhatsAppTab() {
 
   return (
     <div className="space-y-5">
+      <WhatsAppBusinessCard canManage={canManage} />
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">

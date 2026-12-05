@@ -1,0 +1,184 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { toast } from 'sonner';
+import { Loader2, MessageCircle } from '@/components/ui/icons';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
+import {
+  useConnectWhatsAppBusiness,
+  useDisconnectWhatsAppBusiness,
+  useUpdateWhatsAppDocuments,
+  useWhatsAppBusiness,
+  type WhatsAppBusinessOverview,
+} from '@/hooks/use-whatsapp-business';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { EmbeddedSignupCancelled, runEmbeddedSignup } from '@/lib/whatsapp-embedded-signup';
+
+/**
+ * The workspace's own WhatsApp Business number: customer documents go out from it, in the
+ * shop's name. Connected once through Meta's own window; Meta bills the shop's WhatsApp
+ * account for each message. Hidden until the server is set up for it.
+ */
+export function WhatsAppBusinessCard({ canManage }: { canManage: boolean }) {
+  const { data } = useWhatsAppBusiness();
+  if (!data?.available) return null;
+
+  return (
+    <Card className="max-w-2xl" data-testid="whatsapp-business">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <MessageCircle className="h-4 w-4" />
+          WhatsApp for customers
+        </CardTitle>
+        <CardDescription>
+          Send invoices, receipts and other documents to customers automatically, from your own WhatsApp Business number.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5 text-sm">
+        {!data.planAllowed ? (
+          <div className="space-y-3 text-muted-foreground">
+            <p>Sending documents on WhatsApp is part of the Pro and Plus plans.</p>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/upgrade">Upgrade</Link>
+            </Button>
+          </div>
+        ) : (
+          <>
+            <Connection overview={data} canManage={canManage} />
+            {data.connection && <DocumentChoices overview={data} canManage={canManage} />}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Connection({ overview, canManage }: { overview: WhatsAppBusinessOverview; canManage: boolean }) {
+  const connect = useConnectWhatsAppBusiness();
+  const disconnect = useDisconnectWhatsAppBusiness();
+  const [opening, setOpening] = useState(false);
+  const busy = opening || connect.isPending;
+
+  async function start(keepBusinessApp: boolean) {
+    if (!overview.appId || !overview.configId) return;
+    setOpening(true);
+    try {
+      const result = await runEmbeddedSignup({ appId: overview.appId, configId: overview.configId, keepBusinessApp });
+      const connection = await connect.mutateAsync(result);
+      if (connection.lastError) toast.warning(connection.lastError);
+      else toast.success(`WhatsApp ${connection.displayPhone ?? ''} connected`.replace(/\s+/g, ' '));
+    } catch (err) {
+      if (err instanceof EmbeddedSignupCancelled) toast.message(err.message);
+      else toast.error(getApiErrorMessage(err, err instanceof Error ? err.message : 'WhatsApp could not be connected'));
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  const connection = overview.connection;
+  if (connection) {
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+          <div>
+            <p className="font-medium">{connection.verifiedName ?? 'Your WhatsApp Business number'}</p>
+            <p className="text-muted-foreground">{connection.displayPhone ?? connection.phoneNumberId}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            {connection.lastError ? <Badge variant="destructive">Needs attention</Badge> : <Badge variant="secondary">Connected</Badge>}
+            {connection.mode === 'COEXISTENCE' && <Badge variant="outline">Also in WhatsApp Business app</Badge>}
+          </div>
+        </div>
+        {connection.lastError && (
+          <p className="text-amber-700 dark:text-amber-400">
+            {connection.lastError} Connect the number again to retry.
+          </p>
+        )}
+        {canManage && (
+          <div className="flex flex-wrap gap-2">
+            {connection.lastError && (
+              <Button size="sm" onClick={() => start(connection.mode === 'COEXISTENCE')} disabled={busy}>
+                {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Connect again
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disconnect.isPending || busy}
+              onClick={() => {
+                if (!window.confirm('Disconnect this number? Customers will stop getting documents on WhatsApp.')) return;
+                disconnect.mutate(undefined, {
+                  onSuccess: () => toast.success('WhatsApp disconnected'),
+                  onError: (err) => toast.error(getApiErrorMessage(err, 'Could not disconnect')),
+                });
+              }}
+            >
+              Disconnect
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (!canManage) {
+    return <p className="text-muted-foreground">No WhatsApp number is connected. An administrator can connect one here.</p>;
+  }
+
+  return (
+    <div className="space-y-3">
+      <p className="text-muted-foreground">
+        Meta&apos;s window opens: sign in with Facebook, choose your business and verify the number. Meta charges your WhatsApp
+        account for each message, so add a payment method there.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => start(true)} disabled={busy}>
+          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          Use my WhatsApp Business app number
+        </Button>
+        <Button variant="outline" onClick={() => start(false)} disabled={busy}>
+          Connect a new number
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        &ldquo;WhatsApp Business app number&rdquo; keeps the number working in the app on your phone. A new number is used only
+        for sending from Softdigit.
+      </p>
+    </div>
+  );
+}
+
+function DocumentChoices({ overview, canManage }: { overview: WhatsAppBusinessOverview; canManage: boolean }) {
+  const update = useUpdateWhatsAppDocuments();
+  const chosen = new Set(overview.documentKinds);
+
+  function toggle(key: string, on: boolean) {
+    const next = overview.documentOptions.map((option) => option.key).filter((k) => (k === key ? on : chosen.has(k)));
+    update.mutate(next, { onError: (err) => toast.error(getApiErrorMessage(err, 'Could not save')) });
+  }
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <p className="font-medium">Send automatically</p>
+        <p className="text-muted-foreground">Chosen documents go to the customer&apos;s WhatsApp with the PDF when they are created.</p>
+      </div>
+      <div className="divide-y rounded-lg border">
+        {overview.documentOptions.map((option) => (
+          <label key={option.key} className="flex items-center justify-between gap-3 px-3 py-2.5">
+            <span>{option.label}</span>
+            <Switch
+              checked={chosen.has(option.key)}
+              disabled={!canManage || update.isPending}
+              onCheckedChange={(on) => toggle(option.key, on)}
+              aria-label={option.label}
+            />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}

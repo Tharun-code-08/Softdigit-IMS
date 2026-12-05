@@ -170,6 +170,11 @@ export const envValidationSchema = Joi.object({
   WHATSAPP_ACCESS_TOKEN: Joi.string().trim().empty('').optional(),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: Joi.string().trim().empty('').optional(),
   WHATSAPP_APP_SECRET: Joi.string().trim().empty('').optional(),
+  // Workspaces connecting their own WhatsApp Business number (Meta Embedded Signup): the Meta
+  // app id (same app as WHATSAPP_APP_SECRET) and the Embedded Signup configuration id.
+  META_APP_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_BUSINESS_GRAPH_URL: Joi.string().uri().optional(),
 
   // Agent Platform — AI layer. Provider-neutral config: switching providers is
   // env-only (AI_PROVIDER selects the implementation behind the DI token).

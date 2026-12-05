@@ -42,10 +42,20 @@ type MetaWebhookPayload = {
   entry?: Array<{
     changes?: Array<{
       field?: string;
-      value?: { messages?: MetaWebhookMessage[] };
+      value?: { metadata?: { phone_number_id?: string }; messages?: MetaWebhookMessage[] };
     }>;
   }>;
 };
+
+/**
+ * Whether an event was received on the platform's own number. An event without the receiving
+ * number (older test payloads) counts as the platform's; with no platform number configured,
+ * only such events do.
+ */
+export function isPlatformNumber(receivingNumberId: string | undefined, platformNumberId: string): boolean {
+  if (!receivingNumberId) return true;
+  return Boolean(platformNumberId) && receivingNumberId === platformNumberId;
+}
 
 /** Types that are non-text but deserve a friendly acknowledgment. */
 const MEDIA_TYPES = new Set(['audio', 'image', 'video', 'document', 'sticker', 'location', 'contacts']);
@@ -93,8 +103,12 @@ export class WhatsAppWebhookController {
     }
 
     const payload = req.body as MetaWebhookPayload;
+    const platformNumberId = this.config.get<string>('WHATSAPP_PHONE_NUMBER_ID')?.trim() ?? '';
     for (const entry of payload.entry ?? []) {
       for (const change of entry.changes ?? []) {
+        // Workspaces' own numbers (connected for customer documents) report to this same webhook.
+        // Their customers' messages are not for the assistant, which answers only on the platform number.
+        if (!isPlatformNumber(change.value?.metadata?.phone_number_id, platformNumberId)) continue;
         for (const message of change.value?.messages ?? []) {
           if (!message.from) continue;
 

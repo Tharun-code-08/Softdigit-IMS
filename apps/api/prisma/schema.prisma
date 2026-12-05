@@ -516,6 +516,7 @@ model Company {
 
   // Agent Platform (WhatsApp assistant)
   channelAccounts        ChannelAccount[]
+  whatsAppDocumentSettings WhatsAppDocumentSettings?
   userChannelLinks       UserChannelLink[]
   whatsAppLinkTokens     WhatsAppLinkToken[]
   whatsAppDevices        WhatsAppDevice[]
@@ -5140,6 +5141,16 @@ model ChannelAccount {
   /// Encrypted; HMAC app secret for webhook signature verification.
   webhookSecret     String?              @map("webhook_secret")
   status            ChannelAccountStatus @default(ACTIVE)
+  /// The name WhatsApp shows customers for this number (Meta's verified name).
+  verifiedName      String?              @map("verified_name")
+  /// CLOUD: the number is on the Cloud API only. COEXISTENCE: also still in the WhatsApp Business app.
+  onboardingMode    String?              @map("onboarding_mode")
+  /// Encrypted two-step verification PIN set when a Cloud-only number was registered.
+  registrationPin   String?              @map("registration_pin")
+  /// The last thing that went wrong with this number (registration, a token Meta no longer accepts).
+  lastError         String?              @map("last_error")
+  connectedById     String?              @map("connected_by_id") @db.Uuid
+  disconnectedAt    DateTime?            @map("disconnected_at") @db.Timestamptz(6)
   createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -5148,6 +5159,20 @@ model ChannelAccount {
   @@unique([channel, phoneNumberId])
   @@index([companyId])
   @@map("channel_accounts")
+}
+
+/// Which customer documents a workspace sends on its own WhatsApp number automatically.
+model WhatsAppDocumentSettings {
+  companyId     String   @id @map("company_id") @db.Uuid
+  /// Document kinds, e.g. "invoice", "payment" (see whatsapp-business.constants.ts).
+  documentKinds String[] @default([]) @map("document_kinds")
+  updatedById   String?  @map("updated_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("whatsapp_document_settings")
 }
 
 /// Verified binding of an ERP user to a channel identity (phone number).
