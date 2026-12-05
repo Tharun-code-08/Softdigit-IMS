@@ -50,6 +50,12 @@ Two-step verification is now required by default. **Both admin accounts must tur
 
 - **Release 7.** System Operations and Configuration Center writes all take a reason and a request ID, run once, and write the platform trail: `platform_ops_check_run`, `platform_job_retry`, `platform_queue_pause` / `_resume`, `platform_ops_alert_acknowledge`, `platform_ops_alert_rules_set`, `platform_feature_flag_kill`, `platform_workflow_rollback`. Opening a failed job's stack is recorded as `platform_job_failure_view`. Job and queue actions have no tenant copy (they are platform actions, and a job's tenant is not always known).
 - **Still open (release 7).** `PUT platform/tenant-usage/:companyId/quotas` and `/rate-policy` take no reason: they write `platform_tenant_usage_set` without one. The admin Limits page therefore only previews a change; it does not save.
+- **Release 8.** Refused and failed platform changes are now recorded. A global interceptor writes `platform_request_failed`, with outcome `denied` (401 and 403) or `failed`, the route pattern, status and error code, and never the request body (e2e verified). Requests refused by `PlatformAdminGuard` itself (non-admins, admins without two-step) are recorded as security events in `platform_security_events`, without email addresses. Incident and maintenance writes are audited (`platform_incident_*`, `platform_maintenance_*`), and opening the raw security events is recorded as `platform_security_view`. **Disclosed gap:** refused and failed changes before release 8 were not recorded.
+- **Release 8, personal data.** The `USER_NOT_FOUND` sign-in log line carried the attempted email address. It no longer does.
+- **Still open (release 8).**
+  - `job_failures` keeps the raw job data indefinitely (screens redact it).
+  - `audit_logs` has no retention job.
+  - Throttler 429 refusals are not stored as events.
 
 ## 5. System access reachable from platform routes
 

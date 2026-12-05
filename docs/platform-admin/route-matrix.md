@@ -6,7 +6,7 @@ Every route below is behind `PlatformAdminGuard`: an allowlisted email (`PLATFOR
 
 Columns read the source with regular expressions (see the script): **Audit** and **System access** are per controller; **Used by** searches the front ends for the path and can miss dynamic paths.
 
-Total: 153 routes; used by the admin app: 141; by the web app only: 2; by neither: 10.
+Total: 173 routes; used by the admin app: 161; by the web app only: 2; by neither: 10.
 
 | Method | Path | Controller | Throttled | Audit | System access | Used by |
 |---|---|---|---|---|---|---|
@@ -31,6 +31,23 @@ Total: 153 routes; used by the admin app: 141; by the web app only: 2; by neithe
 | GET | `platform/feature-flags` | PlatformFeatureRegistryController | yes | yes | yes | admin |
 | PUT | `platform/feature-flags/:feature/kill` | PlatformFeatureRegistryController | yes | yes | yes | admin |
 | GET | `platform/health` | PlatformNotificationController | global only | yes | yes | admin, web |
+| GET | `platform/incidents` | PlatformIncidentsController | yes | yes | yes | admin, web |
+| POST | `platform/incidents` | PlatformIncidentsController | yes | yes | yes | admin, web |
+| GET | `platform/incidents/:id` | PlatformIncidentsController | yes | yes | yes | admin, web |
+| PUT | `platform/incidents/:id` | PlatformIncidentsController | yes | yes | yes | admin, web |
+| POST | `platform/incidents/:id/acknowledge` | PlatformIncidentsController | yes | yes | yes | admin, web |
+| POST | `platform/incidents/:id/actions` | PlatformIncidentsController | yes | yes | yes | admin |
+| POST | `platform/incidents/:id/actions/:actionId/state` | PlatformIncidentsController | yes | yes | yes | admin |
+| POST | `platform/incidents/:id/assign` | PlatformIncidentsController | yes | yes | yes | admin |
+| POST | `platform/incidents/:id/links` | PlatformIncidentsController | yes | yes | yes | admin |
+| POST | `platform/incidents/:id/notes` | PlatformIncidentsController | yes | yes | yes | admin |
+| PUT | `platform/incidents/:id/review` | PlatformIncidentsController | yes | yes | yes | admin |
+| POST | `platform/incidents/:id/status` | PlatformIncidentsController | yes | yes | yes | admin, web |
+| POST | `platform/incidents/:id/updates` | PlatformIncidentsController | yes | yes | yes | admin |
+| GET | `platform/incidents/people` | PlatformIncidentsController | yes | yes | yes | admin |
+| GET | `platform/maintenance` | PlatformMaintenanceController | yes | yes | yes | admin |
+| POST | `platform/maintenance` | PlatformMaintenanceController | yes | yes | yes | admin |
+| POST | `platform/maintenance/:id/cancel` | PlatformMaintenanceController | yes | yes | yes | admin, web |
 | GET | `platform/notifications` | PlatformNotificationController | global only | yes | yes | admin, web |
 | POST | `platform/notifications/:id/read` | PlatformNotificationController | global only | yes | yes | admin, web |
 | POST | `platform/notifications/read-all` | PlatformNotificationController | global only | yes | yes | admin, web |
@@ -54,6 +71,9 @@ Total: 153 routes; used by the admin app: 141; by the web app only: 2; by neithe
 | GET | `platform/overview/tenants` | PlatformOverviewController | yes | yes | yes | admin, web |
 | GET | `platform/policy-vocabulary` | PlatformPolicyVocabularyController | global only | yes | no | admin, web |
 | GET | `platform/revenue` | PlatformLifecycleController | yes | yes | yes | admin, web |
+| GET | `platform/security/events` | PlatformSecurityController | yes | yes | yes | admin, web |
+| GET | `platform/security/retention` | PlatformSecurityController | yes | yes | yes | admin |
+| GET | `platform/security/summary` | PlatformSecurityController | yes | yes | yes | admin |
 | POST | `platform/subscriptions/backfill-invoices` | PlatformSubscriptionsController | global only | yes | yes | admin |
 | GET | `platform/subscriptions/dashboard` | PlatformSubscriptionsController | global only | yes | yes | admin, web |
 | GET | `platform/support-sessions` | PlatformUsersController | yes | yes | yes | admin, web |
