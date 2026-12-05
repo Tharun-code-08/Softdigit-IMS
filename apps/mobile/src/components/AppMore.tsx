@@ -3,9 +3,11 @@ import { router, type Href } from 'expo-router';
 import Constants from 'expo-constants';
 import { AppBar } from './AppBar';
 import { ListGroup } from './ListGroup';
-import { Button, IconCircle, ListRow, Screen } from './ui';
+import { Badge, Button, IconCircle, ListRow, Screen } from './ui';
 import { confirmAlert } from './ConfirmSheet';
 import { switchApp, useLinkFilter, useOtherApps } from '@/hooks/use-apps';
+import { useSupportUnread } from '@/hooks/use-support';
+import { badgeText } from '@/lib/support-chat';
 import { phoneApp, type PhoneAppId } from '@/lib/apps/manifest';
 import { useAuthStore } from '@/store/authStore';
 import { logoutSession } from '@/lib/session';
@@ -20,6 +22,9 @@ export function AppMore({ app }: { app: PhoneAppId }) {
   const user = useAuthStore((s) => s.user);
   const visible = useLinkFilter();
   const others = useOtherApps(app);
+  // Shown only where the workspace has support chat on; the badge is the server's unread count, shared with the web.
+  const support = useSupportUnread();
+  const supportBadge = badgeText(support.data);
   // Inventory's Transactions have their own tab; Accounting shows every section here.
   const sections = phoneApp(app).sections.filter((s) => !(app === 'inventory' && s.id === 'transactions'));
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase();
@@ -61,6 +66,15 @@ export function AppMore({ app }: { app: PhoneAppId }) {
             subtitle="Ask questions, send a bill or a sheet, approve what it prepares"
             onPress={() => router.push('/assistant' as Href)}
           />
+          {support.data?.available ? (
+            <ListRow
+              left={<IconCircle name="chatbubbles-outline" tone="primary" size={36} />}
+              title="Contact support"
+              subtitle={supportBadge ? 'New reply from SoftDigit support' : 'Chat with SoftDigit: the assistant first, a person when you need one'}
+              right={supportBadge ? <Badge label={supportBadge} tone="primary" /> : undefined}
+              onPress={() => router.push('/support' as Href)}
+            />
+          ) : null}
         </ListGroup>
 
         {others.length > 0 ? (

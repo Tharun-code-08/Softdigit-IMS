@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ post: vi.fn(), queue: [] as Array<{ owner: string; state: string }>, clearQueryCache: vi.fn(), saveSession: vi.fn(), remember: vi.fn(), setPending: vi.fn() }));
+const h = vi.hoisted(() => ({ post: vi.fn(), queue: [] as Array<{ owner: string; state: string }>, clearQueryCache: vi.fn(), saveSession: vi.fn(), remember: vi.fn(), setPending: vi.fn(), clearChat: vi.fn() }));
 
 vi.mock('@/api/client', () => ({
   api: { post: h.post },
@@ -9,7 +9,7 @@ vi.mock('@/api/client', () => ({
   extractMobileAuthPayload: (payload: { accessToken: string; refreshToken: string; user: unknown }) => payload,
 }));
 vi.mock('@/lib/secure-storage', () => ({ clearSession: vi.fn(), loadSession: vi.fn(), saveSession: h.saveSession }));
-vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: vi.fn() }));
+vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: vi.fn(), clearWorkspaceChat: h.clearChat }));
 vi.mock('@/lib/query-client', () => ({ clearQueryCache: h.clearQueryCache }));
 vi.mock('@/lib/warehouse-queue', () => ({ warehouseQueue: { list: async () => h.queue } }));
 vi.mock('@/lib/auth/legacy-cleanup', () => ({ cleanUpLegacySignIn: vi.fn() }));
@@ -37,6 +37,8 @@ describe('Switching workspace on the phone', () => {
     await switchWorkspace('B');
     expect(h.post).toHaveBeenCalledWith('/auth/mobile/workspaces/switch', { companyId: 'B', refreshToken: 'refresh-1' });
     expect(h.clearQueryCache).toHaveBeenCalled();
+    // The support chat draft and unsent messages belong to the old workspace's conversation.
+    expect(h.clearChat).toHaveBeenCalledTimes(1);
     expect(useAuthStore.getState()).toMatchObject({ accessToken: 'access-b', refreshToken: 'refresh-2', user: { companyId: 'B', role: 'SALES' } });
     expect(h.saveSession).toHaveBeenCalledWith('access-b', 'refresh-2', expect.stringContaining('"companyId":"B"'));
     // A switch is not a fresh sign-in, and the next sign-in on this phone opens B (P7).
@@ -48,6 +50,7 @@ describe('Switching workspace on the phone', () => {
     h.queue = [{ owner: 'u1:shop-a', state: 'pending' }, { owner: 'u1:shop-a', state: 'conflict' }, { owner: 'u1:shop-a', state: 'done' }];
     await expect(switchWorkspace('B')).rejects.toThrow('2 documents not sent yet');
     expect(h.post).not.toHaveBeenCalled();
+    expect(h.clearChat).not.toHaveBeenCalled();
   });
 
   it("another person's leftovers on a shared phone do not block", async () => {

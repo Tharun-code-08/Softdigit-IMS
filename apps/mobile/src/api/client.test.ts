@@ -201,6 +201,13 @@ describe('phone-app identity and account states', () => {
     expect(useAccessStore.getState().signedOutReason).toMatch(/not part of any workspace/);
   });
 
+  it('WORKSPACE_SUSPENDED signs out and says why on the sign-in screen, as the web does', async () => {
+    serve(() => ({ status: 403, data: { statusCode: 403, code: 'WORKSPACE_SUSPENDED', message: 'x' } }));
+    await expect(api.get('/products')).rejects.toMatchObject({ response: { status: 403 } });
+    expect(mocks.clearLocalSession).toHaveBeenCalledTimes(1);
+    expect(useAccessStore.getState().signedOutReason).toBe('This workspace has been suspended. Contact SoftDigit support.');
+  });
+
   it('ONBOARDING_INCOMPLETE records the stage, so the app opens the set-up screen', async () => {
     serve(() => ({ status: 403, data: { error: { code: 'ONBOARDING_INCOMPLETE', details: { stage: 'SECURITY' } } } }));
     await expect(api.get('/products')).rejects.toBeTruthy();

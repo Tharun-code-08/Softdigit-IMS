@@ -197,7 +197,7 @@ async function applyAccessState(status: number | undefined, body: unknown): Prom
     }
     return;
   }
-  // No workspace any more: nothing in the app can work, so sign out and say why.
+  // No workspace any more, or the workspace is suspended: nothing in the app can work, so sign out and say why.
   if (!useAuthStore.getState().accessToken) return;
   useAccessStore.getState().setSignedOutReason(state.message);
   applyAccessToken(null);

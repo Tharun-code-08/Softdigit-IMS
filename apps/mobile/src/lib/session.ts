@@ -1,7 +1,7 @@
 import { applyAccessToken, extractMobileAuthPayload, api, refreshSessionOnce } from '@/api/client';
 import { clearSession, loadSession, saveSession } from '@/lib/secure-storage';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
-import { clearLocalSession } from '@/lib/session-cleanup';
+import { clearLocalSession, clearWorkspaceChat } from '@/lib/session-cleanup';
 import { useAccessStore } from '@/store/accessStore';
 import { cleanUpLegacySignIn } from '@/lib/auth/legacy-cleanup';
 import { initAppLock } from '@/lib/auth/app-lock';
@@ -350,6 +350,7 @@ export async function switchWorkspace(companyId: string): Promise<void> {
   }
   const res = await api.post('/auth/mobile/workspaces/switch', { companyId, refreshToken });
   await clearQueryCache();
+  clearWorkspaceChat();
   await storeSignedInSession(res.data, { fresh: false });
   // The next sign-in on this phone opens this one (P7).
   await setPhoneWorkspace(user.id, companyId);
@@ -387,6 +388,7 @@ export async function joinInvite(token: string): Promise<void> {
   if (!user || !refreshToken) throw new Error('Sign in again to join.');
   const res = await api.post('/auth/mobile/invite/join', { token, refreshToken });
   await clearQueryCache();
+  clearWorkspaceChat();
   await storeSignedInSession(res.data, { fresh: false });
   await setPhoneWorkspace(user.id, useAuthStore.getState().user?.companyId);
 }

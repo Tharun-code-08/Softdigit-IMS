@@ -5,9 +5,11 @@
  * - NO_WORKSPACE: the person is no longer a member of any workspace → signed out, told why.
  * - ONBOARDING_INCOMPLETE: a set-up step is pending → the "finish setting up" screen.
  * - SUBSCRIPTION_READ_ONLY: the plan has ended → a banner; reading still works.
+ * - WORKSPACE_SUSPENDED: SoftDigit suspended the workspace (Control Center) → signed out, told why, as on the web.
  */
 export type AccessState =
   | { kind: 'no-workspace'; message: string }
+  | { kind: 'suspended'; message: string }
   | { kind: 'onboarding'; stage: string }
   | { kind: 'read-only'; message: string };
 
@@ -21,6 +23,7 @@ type ErrorBody = {
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value : undefined);
 
 export const NO_WORKSPACE_MESSAGE = 'You are not part of any workspace now. Ask your administrator to invite you again. Have an invitation? Open it from your email on this phone.';
+export const SUSPENDED_MESSAGE = 'This workspace has been suspended. Contact SoftDigit support.';
 export const READ_ONLY_MESSAGE = 'Your plan has ended. You can still look at everything; renew on the website to add or change things.';
 
 /** The access state behind an HTTP error, or null when it is not an account-level refusal. */
@@ -38,6 +41,8 @@ export function accessStateFromError(status: number | undefined, body: unknown):
     }
     case 'SUBSCRIPTION_READ_ONLY':
       return { kind: 'read-only', message: READ_ONLY_MESSAGE };
+    case 'WORKSPACE_SUSPENDED':
+      return { kind: 'suspended', message: SUSPENDED_MESSAGE };
     default:
       return null;
   }

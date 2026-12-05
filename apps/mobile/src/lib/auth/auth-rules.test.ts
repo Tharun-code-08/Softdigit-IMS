@@ -32,6 +32,10 @@ describe('access state from server errors', () => {
     expect(accessStateFromError(403, { error: { code: 'NO_WORKSPACE' } })?.kind).toBe('no-workspace');
     expect(accessStateFromError(403, { code: 'NO_WORKSPACE' })?.kind).toBe('no-workspace');
   });
+  it('a suspended workspace signs the person out with a reason', () => {
+    expect(accessStateFromError(403, { code: 'WORKSPACE_SUSPENDED' })).toEqual({ kind: 'suspended', message: 'This workspace has been suspended. Contact SoftDigit support.' });
+    expect(accessStateFromError(401, { code: 'WORKSPACE_SUSPENDED' })).toBeNull();
+  });
   it('carries the onboarding stage', () => {
     expect(accessStateFromError(403, { error: { code: 'ONBOARDING_INCOMPLETE', details: { stage: 'PLAN' } } })).toEqual({ kind: 'onboarding', stage: 'PLAN' });
     expect(accessStateFromError(403, { code: 'ONBOARDING_INCOMPLETE', details: { stage: 'SECURITY' } })).toEqual({ kind: 'onboarding', stage: 'SECURITY' });
