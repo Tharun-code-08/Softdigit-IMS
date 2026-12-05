@@ -7,11 +7,6 @@ export const SOFTDIGIT_PLATFORM = {
   email: 'office@softdigitconsulting.com',
 } as const;
 
-export function platformWebBaseUrl(configured?: string | null): string {
-  const base = configured?.trim() || process.env.WEB_APP_URL?.trim() || process.env.APP_URL?.trim() || 'http://localhost:5173';
-  return base.replace(/\/+$/, '');
-}
-
 export function marketingUnsubscribeUrl(baseUrl: string, companyId: string): string {
   return `${baseUrl}/upgrade?unsubscribe=1&company=${companyId}`;
 }

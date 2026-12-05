@@ -43,7 +43,12 @@ describe('production backup key check', () => {
   });
 
   it('stops the app from starting in production without the keys', () => {
-    const base = { DATABASE_URL: 'postgres://x', JWT_SECRET: 'jwt-Qx7vR2mL9pT4wZ8kN3bF6hJ1cY5dS0aE', REFRESH_SECRET: 'refresh-Lm4Tq8Wz2Xc6Vb0Nn9Kj3Hg7Fd5Sa1Pe' };
+    const base = {
+      DATABASE_URL: 'postgres://x',
+      JWT_SECRET: 'jwt-Qx7vR2mL9pT4wZ8kN3bF6hJ1cY5dS0aE',
+      REFRESH_SECRET: 'refresh-Lm4Tq8Wz2Xc6Vb0Nn9Kj3Hg7Fd5Sa1Pe',
+      PUBLIC_WEB_URL: 'https://app.example.com',
+    };
     expect(envValidationSchema.validate({ ...base, NODE_ENV: 'production' }, { allowUnknown: true }).error?.message).toMatch(/BACKUP_ENCRYPTION_KEYS/);
     expect(envValidationSchema.validate({ ...base, NODE_ENV: 'production', BACKUP_FEATURE_ENABLED: 'false' }, { allowUnknown: true }).error).toBeUndefined();
     expect(envValidationSchema.validate({ ...base, NODE_ENV: 'development' }, { allowUnknown: true }).error).toBeUndefined();

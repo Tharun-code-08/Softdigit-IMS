@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Read-only check of apps/api/.env against what the code being deployed requires at startup
- * (apps/api/src/config/env.validation.ts). Prints only "ok" or the problem for each rule, never a value.
+ * (apps/api/src/config/env.validation.ts). Prints only "ok" or the problem for each rule, never a secret
+ * (the public web address that emails link to is shown, so a wrong site is seen before the deploy).
  *
  * Usage (on the server, from the checkout):  node scripts/diagnostics/predeploy-env-check.js [path/to/.env]
  * Runs with plain Node: no dependencies, so it works before `npm ci`.
@@ -79,7 +80,37 @@ if (String(env.BACKUP_FEATURE_ENABLED).toLowerCase() === 'false') {
 if (env.OTP_PROVIDER && env.OTP_PROVIDER.trim().toLowerCase() === 'dummy') bad('OTP_PROVIDER=dummy is refused in production');
 else ok('OTP_PROVIDER is not the dummy provider');
 
+// Same rule as webLinkProblem(): the address every link in an email starts with.
+const withoutSlash = (v) => (v || '').trim().replace(/\/+$/, '') || null;
+const linkBase =
+  withoutSlash(env.PUBLIC_WEB_URL) || withoutSlash(env.WEB_APP_URL) || withoutSlash(env.APP_URL) || withoutSlash((env.WEB_ORIGIN || '').split(',')[0]);
+let linkUrl = null;
+if (!linkBase) bad('no web address is set for the links in emails: set PUBLIC_WEB_URL to the https address of the web app (production refuses to start)');
+else {
+  try {
+    linkUrl = new URL(linkBase);
+  } catch {
+    bad(`the web address for email links (${linkBase}) is not a valid address (production refuses to start)`);
+  }
+}
+if (linkUrl) {
+  if (['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(linkUrl.hostname)) bad(`links in emails would point at ${linkUrl.hostname} (production refuses to start): set PUBLIC_WEB_URL`);
+  else if (linkUrl.protocol !== 'https:') bad(`links in emails would use plain http (${linkBase}): set PUBLIC_WEB_URL to the https address (production refuses to start)`);
+  else ok(`links in emails go to ${linkUrl.origin}`);
+}
+
 // Not startup rules, but worth knowing.
+// A valid https address can still be the wrong site (an old staging domain once was): compare it with the app's own address.
+const site = (host) => host.split('.').slice(-2).join('.');
+const appBase = withoutSlash(env.APP_BASE_URL);
+if (linkUrl && appBase) {
+  try {
+    const appHost = new URL(appBase).hostname;
+    if (site(linkUrl.hostname) !== site(appHost)) info(`emails link to ${linkUrl.hostname} but APP_BASE_URL is ${appHost}: check that the links go to the right site`);
+  } catch {
+    /* APP_BASE_URL is not an address; the Google sign-in check reports that */
+  }
+}
 if (env.SECRET_VAULT_KEYS && env.SECRET_VAULT_ACTIVE_KEY) ok('SECRET_VAULT_KEYS and SECRET_VAULT_ACTIVE_KEY are set (GST portal credentials, webhooks)');
 else info('SECRET_VAULT_KEYS / SECRET_VAULT_ACTIVE_KEY not both set: GST portal credentials and webhooks will be unavailable');
 info(`REDIS_DB is ${env.REDIS_DB === undefined ? 'unset (0)' : JSON.stringify(env.REDIS_DB)}; staging and production on one Redis need different values`);
