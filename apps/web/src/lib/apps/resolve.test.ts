@@ -79,8 +79,10 @@ describe('app manifest', () => {
 describe('visibleApps', () => {
   it('without the books: Accounting shows billing only, Compliance only e-way bills', () => {
     const apps = visibleApps(owner, config(['products', 'customers', 'invoices', 'payments', 'supplier-bills', 'eway-bills', 'settings', 'reports']), 'NOT_SET_UP');
-    expect(apps.map((a) => a.id)).toEqual(['inventory', 'accounting', 'compliance', 'admin']);
+    expect(apps.map((a) => a.id)).toEqual(['inventory', 'accounting', 'compliance', 'reports', 'admin']);
     expect(paths(apps, 'accounting')).toEqual(['/accounting', '/invoices', '/credit-notes', '/payments', '/customers', '/statements', '/supplier-bills']);
+    expect(paths(apps, 'reports')).toEqual(['/reports', '/reports/enterprise']);
+    expect(paths(apps, 'inventory')).not.toContain('/reports');
     expect(paths(apps, 'compliance')).toEqual(['/compliance', '/eway-bills']);
     expect(paths(apps, 'inventory')).toContain('/pos');
   });

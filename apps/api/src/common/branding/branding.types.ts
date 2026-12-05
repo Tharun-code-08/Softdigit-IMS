@@ -28,10 +28,15 @@ export type ResolvedBrandingProfile = {
   companyName: string;
   address?: string | null;
   taxId?: string | null;
+  /** Same as taxId: the GSTIN, under the name the branding form saves it as. */
+  gstNumber?: string | null;
   email?: string | null;
   phone?: string | null;
   website?: string | null;
   footerText?: string | null;
+  primaryColor?: string | null;
+  secondaryColor?: string | null;
+  accentColor?: string | null;
   watermarkUrl?: string | null;
   sealUrl?: string | null;
   signatureUrl?: string | null;

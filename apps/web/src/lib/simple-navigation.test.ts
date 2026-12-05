@@ -37,7 +37,6 @@ describe('simple navigation model', () => {
       Buying: '/tools?section=buying',
       Selling: '/tools?section=selling',
       People: '/tools?section=people',
-      Reports: '/reports',
       'More tools': '/tools',
     });
   });

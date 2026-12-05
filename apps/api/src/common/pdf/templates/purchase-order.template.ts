@@ -4,6 +4,8 @@ import { BRAND_FRAME_CSS, brandBottom, brandFrame, labelLines } from './brand-fr
 export type PurchaseOrderPdfLine = {
   code: string;
   description: string;
+  /** HSN/SAC code of the product; empty for a service line or a product without one. */
+  hsn?: string;
   qty: string;
   unitPrice: string;
   taxPercent: string;
@@ -33,6 +35,10 @@ export type PurchaseOrderPdfViewModel = {
   totalNet: string;
   delivery: string;
   taxTotal: string;
+  /** CGST + SGST, or IGST for a supplier in another state; empty when there is no GST. */
+  gstBreakup?: Array<{ label: string; value: string }>;
+  buyerGstin?: string | null;
+  supplierGstin?: string | null;
   grandTotal: string;
 };
 
@@ -85,13 +91,14 @@ const PURCHASE_ORDER_TEMPLATE = Handlebars.compile(`<!doctype html>
     <table class="items">
       <thead>
         <tr>
-          <th style="width:9%">Quantity</th>
-          <th style="width:13%">Item #</th>
+          <th style="width:8%">Quantity</th>
+          <th style="width:12%">Item #</th>
           <th class="left">Description</th>
-          <th style="width:13%">Unit Price</th>
-          <th style="width:8%">Tax %</th>
-          <th style="width:12%">Tax Amt</th>
-          <th style="width:14%">Amount</th>
+          <th style="width:9%">HSN/SAC</th>
+          <th style="width:12%">Unit Price</th>
+          <th style="width:7%">GST %</th>
+          <th style="width:11%">GST Amt</th>
+          <th style="width:13%">Amount</th>
         </tr>
       </thead>
       <tbody>
@@ -100,6 +107,7 @@ const PURCHASE_ORDER_TEMPLATE = Handlebars.compile(`<!doctype html>
           <td class="center">{{this.qty}}</td>
           <td>{{code}}</td>
           <td>{{description}}</td>
+          <td class="center">{{hsn}}</td>
           <td class="num">{{unitPrice}}</td>
           <td class="num">{{taxPercent}}</td>
           <td class="num">{{taxAmount}}</td>
@@ -107,7 +115,7 @@ const PURCHASE_ORDER_TEMPLATE = Handlebars.compile(`<!doctype html>
         </tr>
         {{/each}}
         {{#each padRows}}
-        <tr class="pad"><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr class="pad"><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
         {{/each}}
       </tbody>
     </table>
@@ -143,7 +151,7 @@ export function buildPurchaseOrderHtml(data: PurchaseOrderPdfViewModel): string 
       totals: [
         { label: 'Subtotal', value: data.totalNet },
         { label: 'Delivery', value: data.delivery },
-        { label: 'GST / Tax', value: data.taxTotal },
+        ...(data.gstBreakup?.length ? data.gstBreakup : [{ label: 'GST', value: data.taxTotal }]),
         { label: 'TOTAL', value: data.grandTotal, grand: true },
       ],
     }),

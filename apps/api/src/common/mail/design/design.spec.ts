@@ -51,6 +51,20 @@ describe('every email, with sample data', () => {
       expect({ id: preview.id, mentions: withoutLegal.includes('Softdigit Consulting') }).toEqual({ id: preview.id, mentions: false });
     }
   });
+
+  it('uses a made-up sample company, never a real-looking customer', () => {
+    for (const preview of EMAIL_PREVIEWS) {
+      const { subject, text, html } = preview.render();
+      expect({ id: preview.id, ramraj: /ramraj/i.test(`${subject}\n${text}\n${html}`) }).toEqual({ id: preview.id, ramraj: false });
+    }
+  });
+
+  it('shows the test email time in Indian time, not a raw timestamp', () => {
+    const preview = EMAIL_PREVIEWS.find((p) => p.id === 'workspace-sender-test');
+    const { text } = preview!.render();
+    expect(text).toContain('4 Dec 2026, 11:30 am IST');
+    expect(text).not.toContain('2026-12-04T06:00:00.000Z');
+  });
 });
 
 describe('renderEmailLayout', () => {

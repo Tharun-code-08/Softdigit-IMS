@@ -15,7 +15,6 @@ import { useAuthStore } from '@/store/authStore';
  * - Pages shown with the Accounting, Compliance or Admin sidebar: the pages of the section
  *   marked in that sidebar, headed by the section's sidebar name (Customer bills opened from
  *   Accounting shows the Receivables tabs, not the Selling ones).
- * - Inventory Reports keep the tabs of their section.
  */
 export function ModuleNavigation() {
   const location = useLocation();
@@ -55,8 +54,8 @@ export function ModuleNavigation() {
   if (!app || location.pathname === '/tools') return null;
   const link = activeLinkIn(app, location.pathname);
   const appSection = app.sections.find(s => s.links.some(l => l.id === link?.id));
-  // Inventory pages outside the groups (Home, Products) have no tabs; its Reports section keeps them.
-  if (!appSection || (app.id === 'inventory' && appSection.id !== 'reports') || appSection.links.length < 2) return null;
+  // Inventory pages outside the groups (Home, Products) have no tabs.
+  if (!appSection || app.id === 'inventory' || appSection.links.length < 2) return null;
   const sectionLabel = sectionMeta(app.id, appSection).label;
   return <nav className="erp-module-nav" aria-label={`${sectionLabel} navigation`}>
     {otherApp

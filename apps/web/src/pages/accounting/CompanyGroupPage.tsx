@@ -27,10 +27,10 @@ import { selectClass } from './StatementTable';
 const caption = 'block text-xs font-medium text-muted-foreground';
 
 /**
- * The company group (accounting roadmap 2, slices 10.2a and 10.2b): this company and others whose books are reported
- * together. This company owns the group; a company joins only when the person adding it can close its books, and only
- * with its books in the group's currency. Every company of the group links its customers and suppliers that are other
- * group companies, so group reports take out what is between them.
+ * The company group (accounting roadmap 2, slices 10.2a to 10.2c): this company and others whose books are reported
+ * together. This company owns the group; a company joins only when the person adding it can close its books. A company
+ * with books in another currency is converted with this company's exchange rates. Every company of the group links its
+ * customers and suppliers that are other group companies, so group reports take out what is between them.
  */
 export function CompanyGroupPage() {
   const canConfigure = hasPermission(useAuthStore((s) => s.user), 'accounting:close');
@@ -169,6 +169,9 @@ function GroupCard({ group, canConfigure }: { group: CompanyGroup; canConfigure:
                 <span>
                   <span className="font-medium">{m.name}</span> <span className="text-muted-foreground">{m.code}</span>
                   {m.isParent ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Parent</span> : null}
+                  {!m.isParent && m.baseCurrency && m.baseCurrency !== group.baseCurrency ? (
+                    <span className="ml-2 rounded bg-amber-500/10 px-1.5 py-0.5 text-xs text-amber-800 dark:text-amber-300">Books in {m.baseCurrency}, converted</span>
+                  ) : null}
                 </span>
                 {canConfigure && !m.isParent ? (
                   <Button size="sm" variant="ghost" aria-label={`Take ${label} out`} onClick={() => onRemove(m.companyId, label)} disabled={removeMember.isPending}>
@@ -180,17 +183,18 @@ function GroupCard({ group, canConfigure }: { group: CompanyGroup; canConfigure:
           })}
         </ul>
       </div>
-      {canConfigure ? <AddCompany /> : null}
+      {canConfigure ? <AddCompany group={group} /> : null}
     </div>
   );
 }
 
-function AddCompany() {
+function AddCompany({ group }: { group: CompanyGroup }) {
   const { data: candidates, isLoading } = useGroupCandidates(true);
   const add = useAddGroupMember();
   const [companyId, setCompanyId] = useState('');
   const open = (candidates ?? []).filter((c) => c.reason !== 'Already in this group');
   const chosen = open.find((c) => c.companyId === companyId);
+  const otherCurrency = (c: { baseCurrency: string | null }) => Boolean(c.baseCurrency && group.baseCurrency && c.baseCurrency !== group.baseCurrency);
 
   const onAdd = () =>
     add.mutate(companyId, {
@@ -218,7 +222,7 @@ function AddCompany() {
                 {open.map((c) => (
                   <option key={c.companyId} value={c.companyId} disabled={Boolean(c.reason)}>
                     {c.code} {c.name}
-                    {c.reason ? ` (${c.reason.toLowerCase()})` : ''}
+                    {c.reason ? ` (${c.reason.toLowerCase()})` : otherCurrency(c) ? ` (books in ${c.baseCurrency})` : ''}
                   </option>
                 ))}
               </select>
@@ -227,8 +231,17 @@ function AddCompany() {
               {add.isPending ? 'Adding…' : 'Add to group'}
             </Button>
           </div>
+          {chosen && !chosen.reason && otherCurrency(chosen) ? (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm" data-testid="currency-warning">
+              Its books are in {chosen.baseCurrency}. Group reports convert them with {group.parent.name}&apos;s exchange rates, so keep {chosen.baseCurrency} rates up to date on the{' '}
+              <Link to="/accounting/exchange-rates" className="font-medium text-primary underline-offset-4 hover:underline">
+                Exchange rates
+              </Link>{' '}
+              page.
+            </p>
+          ) : null}
           <p className="text-xs text-muted-foreground">
-            You can add a company where you can close the books, that uses accounting, with its books in the group&apos;s currency and in no other group.
+            You can add a company where you can close the books, that uses accounting and is in no other group. Its books can be in another currency.
           </p>
         </>
       )}

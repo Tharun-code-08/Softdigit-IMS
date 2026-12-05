@@ -83,15 +83,6 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'suppliers', label: 'Suppliers', hint: 'People and businesses you buy from', path: '/suppliers', module: 'suppliers', permission: 'supplier:read', keywords: ['vendors'], actions: [{ label: 'Add supplier', path: '/suppliers/new' }] },
         ],
       },
-      {
-        id: 'reports',
-        title: 'Reports',
-        icon: 'reports',
-        links: [
-          { id: 'reports', label: 'Reports', hint: 'Understand your stock, purchases and sales', path: '/reports', module: 'reports', permission: 'report:view' },
-          { id: 'enterprise-reports', label: 'Enterprise reports', hint: 'Outstanding balances, GST summary and cash closing', path: '/reports/enterprise', module: 'reports', permission: 'report:view' },
-        ],
-      },
     ],
   },
   {
@@ -266,10 +257,36 @@ export const APP_MANIFEST: AppManifest[] = [
     ],
   },
   {
+    id: 'reports',
+    title: 'Reports',
+    description: 'Sales, stock and buying reports, with CSV export',
+    icon: 'reports',
+    sections: [
+      {
+        id: 'reports-all',
+        title: 'Reports',
+        icon: 'reports',
+        links: [
+          { id: 'reports', label: 'All reports', hint: 'Sales, stock and buying reports for any period and store', path: '/reports', module: 'reports', permission: 'report:view', keywords: ['sales report', 'stock report', 'low stock', 'stock ledger', 'purchase report'] },
+        ],
+      },
+      {
+        id: 'reports-enterprise',
+        title: 'Enterprise reports',
+        icon: 'reports',
+        links: [
+          { id: 'enterprise-reports', label: 'Enterprise reports', hint: 'Outstanding balances, GST summary and cash closing', path: '/reports/enterprise', module: 'reports', permission: 'report:view', keywords: ['enterprise reports', 'outstanding', 'GST summary', 'cash closing'] },
+        ],
+      },
+    ],
+  },
+  {
     id: 'admin',
     title: 'Admin',
     description: 'Organisation, users, configuration and data',
     icon: 'settings',
+    // Not a launcher tile: its pages open from Settings in the sidebar footer.
+    inLauncher: false,
     // Opens for anyone holding an Admin permission (apps plan S8b); mirrors APP_ACCESS in the API.
     anyPermission: ['settings:read', 'user:manage', 'roles:manage', 'security:manage', 'api:manage', 'billing:manage'],
     sections: [

@@ -28,7 +28,7 @@ exports[`every email, with sample data account-access-paused matches its snapsho
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You can no longer open Ramraj Traders until an administrator turns your access back on.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You can no longer open Example Traders until an administrator turns your access back on.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -45,7 +45,7 @@ exports[`every email, with sample data account-access-paused matches its snapsho
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma paused your access to Ramraj Traders. You were signed out of it and cannot open it until your access is turned back on.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your account and any other workspaces you belong to are not affected.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">If you think this is a mistake, ask your administrator.</p><!--em-body-end-->
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma paused your access to Example Traders. You were signed out of it and cannot open it until your access is turned back on.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your account and any other workspaces you belong to are not affected.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">If you think this is a mistake, ask your administrator.</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
@@ -60,10 +60,10 @@ exports[`every email, with sample data account-access-paused matches its snapsho
 </table>
 </body>
 </html>",
-  "subject": "Your access to Ramraj Traders was paused – SoftdigitIMS",
+  "subject": "Your access to Example Traders was paused – SoftdigitIMS",
   "text": "Hello Arun Kumar,
 
-Priya Sharma paused your access to Ramraj Traders. You were signed out of it and cannot open it until your access is turned back on.
+Priya Sharma paused your access to Example Traders. You were signed out of it and cannot open it until your access is turned back on.
 
 Your account and any other workspaces you belong to are not affected.
 
@@ -103,7 +103,7 @@ exports[`every email, with sample data account-access-restored matches its snaps
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You can open Ramraj Traders again.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You can open Example Traders again.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -120,7 +120,7 @@ exports[`every email, with sample data account-access-restored matches its snaps
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma turned your access to Ramraj Traders back on. You can sign in and open it again.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma turned your access to Example Traders back on. You can sign in and open it again.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
   <tr><td style="border-radius:8px;background:#2D2BB8;">
     <a href="https://app.softdigitconsulting.com/login" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Sign in to SoftdigitIMS</a>
   </td></tr>
@@ -139,10 +139,10 @@ exports[`every email, with sample data account-access-restored matches its snaps
 </table>
 </body>
 </html>",
-  "subject": "Your access to Ramraj Traders is back – SoftdigitIMS",
+  "subject": "Your access to Example Traders is back – SoftdigitIMS",
   "text": "Hello Arun Kumar,
 
-Priya Sharma turned your access to Ramraj Traders back on. You can sign in and open it again.
+Priya Sharma turned your access to Example Traders back on. You can sign in and open it again.
 
 Sign in to SoftdigitIMS: https://app.softdigitconsulting.com/login
 
@@ -197,12 +197,12 @@ exports[`every email, with sample data account-created-by-admin matches its snap
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma created a SoftdigitIMS account for you at Ramraj Traders.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Ask them for the password they set, or use &quot;Forgot password&quot; on the sign-in page to choose your own.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma created a SoftdigitIMS account for you at Example Traders.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Ask them for the password they set, or use &quot;Forgot password&quot; on the sign-in page to choose your own.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Sign-in email</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">arun@ramrajtraders.in</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">arun@example.com</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Workspace</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Ramraj Traders</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Example Traders</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Your role</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Sales</td>
@@ -227,15 +227,15 @@ exports[`every email, with sample data account-created-by-admin matches its snap
 </table>
 </body>
 </html>",
-  "subject": "An account was created for you at Ramraj Traders – SoftdigitIMS",
+  "subject": "An account was created for you at Example Traders – SoftdigitIMS",
   "text": "Hello Arun Kumar,
 
-Priya Sharma created a SoftdigitIMS account for you at Ramraj Traders.
+Priya Sharma created a SoftdigitIMS account for you at Example Traders.
 
 Ask them for the password they set, or use "Forgot password" on the sign-in page to choose your own.
 
-Sign-in email: arun@ramrajtraders.in
-Workspace: Ramraj Traders
+Sign-in email: arun@example.com
+Workspace: Example Traders
 Your role: Sales
 
 Sign in to SoftdigitIMS: https://app.softdigitconsulting.com/login
@@ -288,7 +288,7 @@ exports[`every email, with sample data account-internal-alert matches its snapsh
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Low stock: MS rod 12 mm</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
@@ -308,12 +308,12 @@ exports[`every email, with sample data account-internal-alert matches its snapsh
 </table>
 </body>
 </html>",
-  "subject": "Low stock: MS rod 12 mm – Ramraj Traders",
+  "subject": "Low stock: MS rod 12 mm – Example Traders",
   "text": "Low stock: MS rod 12 mm
 
 MS rod 12 mm is at 40 kg in Main Warehouse, below its reorder level of 100 kg.
 
-Ramraj Traders
+Example Traders
 
 --
 Questions? Reply to this email or write to office@softdigitconsulting.com.
@@ -349,7 +349,7 @@ exports[`every email, with sample data account-invitation-accepted matches its s
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Arun Kumar accepted your invitation to Ramraj Traders.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Arun Kumar accepted your invitation to Example Traders.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -366,12 +366,12 @@ exports[`every email, with sample data account-invitation-accepted matches its s
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Arun Kumar accepted your invitation and is now a member of Ramraj Traders.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Arun Kumar accepted your invitation and is now a member of Example Traders.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Name</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Arun Kumar</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Email</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">arun@ramrajtraders.in</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">arun@example.com</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Role</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Inventory manager</td>
@@ -394,13 +394,13 @@ exports[`every email, with sample data account-invitation-accepted matches its s
 </table>
 </body>
 </html>",
-  "subject": "Arun Kumar joined Ramraj Traders – SoftdigitIMS",
+  "subject": "Arun Kumar joined Example Traders – SoftdigitIMS",
   "text": "Hello Priya Sharma,
 
-Arun Kumar accepted your invitation and is now a member of Ramraj Traders.
+Arun Kumar accepted your invitation and is now a member of Example Traders.
 
 Name: Arun Kumar
-Email: arun@ramrajtraders.in
+Email: arun@example.com
 Role: Inventory manager
 
 Open team settings: https://app.softdigitconsulting.com/settings?tab=users
@@ -420,7 +420,7 @@ exports[`every email, with sample data account-joined-workspace matches its snap
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="light dark" />
 <meta name="supported-color-schemes" content="light dark" />
-<title>Welcome to Ramraj Traders</title>
+<title>Welcome to Example Traders</title>
 <style>
   @media (prefers-color-scheme: dark) {
     .em-page { background:#0F172A !important; }
@@ -439,7 +439,7 @@ exports[`every email, with sample data account-joined-workspace matches its snap
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You are now a member of Ramraj Traders on SoftdigitIMS.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You are now a member of Example Traders on SoftdigitIMS.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -450,15 +450,15 @@ exports[`every email, with sample data account-joined-workspace matches its snap
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
-            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Welcome to Ramraj Traders</h1>
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Welcome to Example Traders</h1>
             
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma invited you, and you are now a member of Ramraj Traders on SoftdigitIMS.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Sign in with this email address on the website, the desktop app or the phone app.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma invited you, and you are now a member of Example Traders on SoftdigitIMS.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Sign in with this email address on the website, the desktop app or the phone app.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Workspace</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Ramraj Traders</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Example Traders</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Your role</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Inventory manager</td>
@@ -481,14 +481,14 @@ exports[`every email, with sample data account-joined-workspace matches its snap
 </table>
 </body>
 </html>",
-  "subject": "You've joined Ramraj Traders on SoftdigitIMS",
+  "subject": "You've joined Example Traders on SoftdigitIMS",
   "text": "Hello Arun Kumar,
 
-Priya Sharma invited you, and you are now a member of Ramraj Traders on SoftdigitIMS.
+Priya Sharma invited you, and you are now a member of Example Traders on SoftdigitIMS.
 
 Sign in with this email address on the website, the desktop app or the phone app.
 
-Workspace: Ramraj Traders
+Workspace: Example Traders
 Your role: Inventory manager
 
 Sign in to SoftdigitIMS: https://app.softdigitconsulting.com/login
@@ -527,7 +527,7 @@ exports[`every email, with sample data account-removed matches its snapshot 1`] 
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You are no longer a member of Ramraj Traders.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You are no longer a member of Example Traders.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -544,7 +544,7 @@ exports[`every email, with sample data account-removed matches its snapshot 1`] 
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma removed you from Ramraj Traders. You were signed out of it.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS account itself is not deleted: you can still sign in to any other workspace you belong to.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">If you think this is a mistake, contact the business directly.</p><!--em-body-end-->
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma removed you from Example Traders. You were signed out of it.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS account itself is not deleted: you can still sign in to any other workspace you belong to.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">If you think this is a mistake, contact the business directly.</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
@@ -559,10 +559,10 @@ exports[`every email, with sample data account-removed matches its snapshot 1`] 
 </table>
 </body>
 </html>",
-  "subject": "You were removed from Ramraj Traders – SoftdigitIMS",
+  "subject": "You were removed from Example Traders – SoftdigitIMS",
   "text": "Hello Arun Kumar,
 
-Priya Sharma removed you from Ramraj Traders. You were signed out of it.
+Priya Sharma removed you from Example Traders. You were signed out of it.
 
 Your SoftdigitIMS account itself is not deleted: you can still sign in to any other workspace you belong to.
 
@@ -602,7 +602,7 @@ exports[`every email, with sample data account-role-changed matches its snapshot
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You are now Inventory manager at Ramraj Traders.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">You are now Inventory manager at Example Traders.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -619,9 +619,9 @@ exports[`every email, with sample data account-role-changed matches its snapshot
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma changed your role at Ramraj Traders. What you can see and do there changes with it the next time you open the app.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Arun Kumar,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma changed your role at Example Traders. What you can see and do there changes with it the next time you open the app.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Workspace</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Ramraj Traders</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Example Traders</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Previous role</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Sales</td>
@@ -643,12 +643,12 @@ exports[`every email, with sample data account-role-changed matches its snapshot
 </table>
 </body>
 </html>",
-  "subject": "Your role at Ramraj Traders changed – SoftdigitIMS",
+  "subject": "Your role at Example Traders changed – SoftdigitIMS",
   "text": "Hello Arun Kumar,
 
-Priya Sharma changed your role at Ramraj Traders. What you can see and do there changes with it the next time you open the app.
+Priya Sharma changed your role at Example Traders. What you can see and do there changes with it the next time you open the app.
 
-Workspace: Ramraj Traders
+Workspace: Example Traders
 Previous role: Sales
 New role: Inventory manager
 
@@ -688,7 +688,7 @@ exports[`every email, with sample data account-sender-verification matches its s
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your code to confirm accounts@ramraj.example expires in 15 minutes.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your code to confirm accounts@example.com expires in 15 minutes.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -705,7 +705,7 @@ exports[`every email, with sample data account-sender-verification matches its s
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Ramraj Accounts,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Use this code to confirm <strong style="color:#0F172A;" class="em-title">accounts@ramraj.example</strong> as a sender address for <strong style="color:#0F172A;" class="em-title">Ramraj Traders</strong>.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Example Traders Accounts,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Use this code to confirm <strong style="color:#0F172A;" class="em-title">accounts@example.com</strong> as a sender address for <strong style="color:#0F172A;" class="em-title">Example Traders</strong>.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
   <tr><td align="center" style="padding:18px 12px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel">
     <span style="font-family:Consolas,'Courier New',monospace;font-size:30px;font-weight:700;letter-spacing:8px;color:#0F172A;" class="em-title">620981</span>
   </td></tr>
@@ -725,10 +725,10 @@ exports[`every email, with sample data account-sender-verification matches its s
 </table>
 </body>
 </html>",
-  "subject": "Confirm your sender address for Ramraj Traders – SoftdigitIMS",
-  "text": "Hello Ramraj Accounts,
+  "subject": "Confirm your sender address for Example Traders – SoftdigitIMS",
+  "text": "Hello Example Traders Accounts,
 
-Use this code to confirm accounts@ramraj.example as a sender address for Ramraj Traders on SoftdigitIMS:
+Use this code to confirm accounts@example.com as a sender address for Example Traders on SoftdigitIMS:
 
 620981
 
@@ -1058,7 +1058,7 @@ exports[`every email, with sample data billing-plan-ended matches its snapshot 1
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS plan ended on 3 Dec 2026. Your team can keep working for a few more days; after that the workspace becomes read-only: everyone can still sign in and see everything, but nothing new can be added until you renew.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your data is kept. Renew any time to carry on where you left off.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Example Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS plan ended on 3 Dec 2026. Your team can keep working for a few more days; after that the workspace becomes read-only: everyone can still sign in and see everything, but nothing new can be added until you renew.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your data is kept. Renew any time to carry on where you left off.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
   <tr><td style="border-radius:8px;background:#2D2BB8;">
     <a href="https://app.softdigitconsulting.com/upgrade?renew=1" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Renew plan</a>
   </td></tr>
@@ -1077,8 +1077,8 @@ exports[`every email, with sample data billing-plan-ended matches its snapshot 1
 </table>
 </body>
 </html>",
-  "subject": "Your plan has ended — Ramraj Traders",
-  "text": "Hi Ramraj Traders,
+  "subject": "Your plan has ended — Example Traders",
+  "text": "Hi Example Traders,
 
 Your SoftdigitIMS plan ended on 3 Dec 2026. Your team can keep working for a few more days; after that the workspace becomes read-only: everyone can still sign in and see everything, but nothing new can be added until you renew.
 Your data is kept. Renew any time to carry on where you left off.
@@ -1130,12 +1130,12 @@ exports[`every email, with sample data billing-receipt-first matches its snapsho
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Welcome to Pro</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you for subscribing. We received your payment of ₹1,499.00 and your Ramraj Traders workspace is now on Pro (Monthly).</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Example Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you for subscribing. We received your payment of ₹1,499.00 and your Example Traders workspace is now on Pro (Monthly).</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Plan</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Pro (Monthly)</td>
   </tr><tr>
@@ -1170,9 +1170,9 @@ exports[`every email, with sample data billing-receipt-first matches its snapsho
 </body>
 </html>",
   "subject": "Your Pro plan is active – SoftdigitIMS",
-  "text": "Hi Ramraj Traders,
+  "text": "Hi Example Traders,
 
-Thank you for subscribing. We received your payment of ₹1,499.00 and your Ramraj Traders workspace is now on Pro (Monthly).
+Thank you for subscribing. We received your payment of ₹1,499.00 and your Example Traders workspace is now on Pro (Monthly).
 
 Plan: Pro (Monthly)
 Amount paid: ₹1,499.00
@@ -1218,7 +1218,7 @@ exports[`every email, with sample data billing-receipt-plan-changed matches its 
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Payment of ₹1,499.00 received. Ramraj Traders is now on Plus (Monthly).&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Payment of ₹1,499.00 received. Example Traders is now on Plus (Monthly).&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -1230,12 +1230,12 @@ exports[`every email, with sample data billing-receipt-plan-changed matches its 
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">You are now on Plus</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">We received your payment of ₹1,499.00 and moved Ramraj Traders to Plus (Monthly) from Pro (Monthly). The change applies straight away.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Example Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">We received your payment of ₹1,499.00 and moved Example Traders to Plus (Monthly) from Pro (Monthly). The change applies straight away.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Plan</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Plus (Monthly)</td>
   </tr><tr>
@@ -1273,9 +1273,9 @@ exports[`every email, with sample data billing-receipt-plan-changed matches its 
 </body>
 </html>",
   "subject": "Your plan changed to Plus – SoftdigitIMS",
-  "text": "Hi Ramraj Traders,
+  "text": "Hi Example Traders,
 
-We received your payment of ₹1,499.00 and moved Ramraj Traders to Plus (Monthly) from Pro (Monthly). The change applies straight away.
+We received your payment of ₹1,499.00 and moved Example Traders to Plus (Monthly) from Pro (Monthly). The change applies straight away.
 
 Plan: Plus (Monthly)
 Previous plan: Pro (Monthly)
@@ -1334,12 +1334,12 @@ exports[`every email, with sample data billing-receipt-renewed matches its snaps
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Payment received</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you. We received your payment of ₹14,990.00 for Pro (Yearly), so your plan now runs until 4 Dec 2027.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Example Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you. We received your payment of ₹14,990.00 for Pro (Yearly), so your plan now runs until 4 Dec 2027.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Plan</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Pro (Yearly)</td>
   </tr><tr>
@@ -1374,7 +1374,7 @@ exports[`every email, with sample data billing-receipt-renewed matches its snaps
 </body>
 </html>",
   "subject": "Payment received: ₹14,990.00 – SoftdigitIMS",
-  "text": "Hi Ramraj Traders,
+  "text": "Hi Example Traders,
 
 Thank you. We received your payment of ₹14,990.00 for Pro (Yearly), so your plan now runs until 4 Dec 2027.
 
@@ -1439,7 +1439,7 @@ exports[`every email, with sample data billing-trial-ending matches its snapshot
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS trial ends on 7 Dec 2026. Choose a plan to keep your data and continue without interruption.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Example Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your SoftdigitIMS trial ends on 7 Dec 2026. Choose a plan to keep your data and continue without interruption.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
   <tr><td style="border-radius:8px;background:#2D2BB8;">
     <a href="https://app.softdigitconsulting.com/upgrade" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Choose a plan</a>
   </td></tr>
@@ -1458,8 +1458,8 @@ exports[`every email, with sample data billing-trial-ending matches its snapshot
 </table>
 </body>
 </html>",
-  "subject": "Your trial ends in 3 days — Ramraj Traders",
-  "text": "Hi Ramraj Traders,
+  "subject": "Your trial ends in 3 days — Example Traders",
+  "text": "Hi Example Traders,
 
 Your SoftdigitIMS trial ends on 7 Dec 2026. Choose a plan to keep your data and continue without interruption.
 
@@ -1510,12 +1510,12 @@ exports[`every email, with sample data billing-trial-welcome matches its snapsho
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Your free trial has started</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your Ramraj Traders workspace is ready, with full access to SoftdigitIMS for 14 days.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Example Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your Example Traders workspace is ready, with full access to SoftdigitIMS for 14 days.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Plan</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Free trial</td>
   </tr><tr>
@@ -1541,9 +1541,9 @@ exports[`every email, with sample data billing-trial-welcome matches its snapsho
 </body>
 </html>",
   "subject": "Your 14-day free trial has started – SoftdigitIMS",
-  "text": "Hi Ramraj Traders,
+  "text": "Hi Example Traders,
 
-Your Ramraj Traders workspace is ready, with full access to SoftdigitIMS for 14 days.
+Your Example Traders workspace is ready, with full access to SoftdigitIMS for 14 days.
 
 Plan: Free trial
 Trial ends: 18 Dec 2026
@@ -1572,7 +1572,7 @@ exports[`every email, with sample data internal-platform-alert matches its snaps
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="light dark" />
 <meta name="supported-color-schemes" content="light dark" />
-<title>Workspace sending paused: ramraj</title>
+<title>Workspace sending paused: example-traders</title>
 <style>
   @media (prefers-color-scheme: dark) {
     .em-page { background:#0F172A !important; }
@@ -1602,13 +1602,13 @@ exports[`every email, with sample data internal-platform-alert matches its snaps
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
-            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Workspace sending paused: ramraj</h1>
+            <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Workspace sending paused: example-traders</h1>
             
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Bounce rate 6.2% over the last 48 messages. Sending from ramraj@mail.softdigitconsulting.com is paused.</p><!--em-body-end-->
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Bounce rate 6.2% over the last 48 messages. Sending from example-traders@mail.softdigitconsulting.com is paused.</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
@@ -1623,8 +1623,8 @@ exports[`every email, with sample data internal-platform-alert matches its snaps
 </table>
 </body>
 </html>",
-  "subject": "Workspace sending paused: ramraj",
-  "text": "Bounce rate 6.2% over the last 48 messages. Sending from ramraj@mail.softdigitconsulting.com is paused.
+  "subject": "Workspace sending paused: example-traders",
+  "text": "Bounce rate 6.2% over the last 48 messages. Sending from example-traders@mail.softdigitconsulting.com is paused.
 
 --
 Platform alert from SoftdigitIMS.
@@ -2042,7 +2042,7 @@ exports[`every email, with sample data security-alert-email-changed-new matches 
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your account now signs in with priya.sharma@ramrajtraders.in.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your account now signs in with priya.sharma@example.com.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -2064,7 +2064,7 @@ exports[`every email, with sample data security-alert-email-changed-new matches 
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">New address</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">priya.sharma@ramrajtraders.in</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">priya.sharma@example.com</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Old address</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">priya@example.com</td>
@@ -2091,7 +2091,7 @@ exports[`every email, with sample data security-alert-email-changed-new matches 
 Your SoftdigitIMS account now signs in with this address instead of priya@example.com.
 
 When: 4 Dec 2026, 11:30 am IST
-New address: priya.sharma@ramrajtraders.in
+New address: priya.sharma@example.com
 Old address: priya@example.com
 
 If you didn't ask for this, contact your administrator or write to office@softdigitconsulting.com straight away.
@@ -2130,7 +2130,7 @@ exports[`every email, with sample data security-alert-email-changed-old matches 
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your account now signs in with priya.sharma@ramrajtraders.in.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Your account now signs in with priya.sharma@example.com.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -2147,12 +2147,12 @@ exports[`every email, with sample data security-alert-email-changed-old matches 
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">The email address for your SoftdigitIMS account was changed from this address to priya.sharma@ramrajtraders.in. Emails about your account now go there.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">The email address for your SoftdigitIMS account was changed from this address to priya.sharma@example.com. Emails about your account now go there.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">When</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">New address</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">priya.sharma@ramrajtraders.in</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">priya.sharma@example.com</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Old address</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">priya@example.com</td>
@@ -2176,10 +2176,10 @@ exports[`every email, with sample data security-alert-email-changed-old matches 
   "subject": "Your sign-in email was changed – SoftdigitIMS",
   "text": "Hello Priya Sharma,
 
-The email address for your SoftdigitIMS account was changed from this address to priya.sharma@ramrajtraders.in. Emails about your account now go there.
+The email address for your SoftdigitIMS account was changed from this address to priya.sharma@example.com. Emails about your account now go there.
 
 When: 4 Dec 2026, 11:30 am IST
-New address: priya.sharma@ramrajtraders.in
+New address: priya.sharma@example.com
 Old address: priya@example.com
 
 If you didn't ask for this, contact your administrator or write to office@softdigitconsulting.com straight away.
@@ -2985,10 +2985,10 @@ exports[`every email, with sample data security-backup-ready matches its snapsho
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
             <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Your company backup is attached to this email.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Company</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">RAMRAJ</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">EXAMPLE</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">File</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">ramraj-backup-2026-12-04.json.gz</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">example-traders-backup-2026-12-04.json.gz</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Size</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">About 842 KB</td>
@@ -3009,10 +3009,10 @@ exports[`every email, with sample data security-backup-ready matches its snapsho
 </table>
 </body>
 </html>",
-  "subject": "Your data backup (RAMRAJ) – SoftdigitIMS",
+  "subject": "Your data backup (EXAMPLE) – SoftdigitIMS",
   "text": "Your company backup is attached to this email.
-Company: RAMRAJ
-File: ramraj-backup-2026-12-04.json.gz (about 842 KB)
+Company: EXAMPLE
+File: example-traders-backup-2026-12-04.json.gz (about 842 KB)
 
 Keep this file somewhere safe: it holds your business data.
 If you did not ask for this backup, change your password and check who has access to your workspace.
@@ -3051,7 +3051,7 @@ exports[`every email, with sample data security-email-change-code matches its sn
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Use this code to move your account to priya.sharma@ramrajtraders.in.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Use this code to move your account to priya.sharma@example.com.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -3068,7 +3068,7 @@ exports[`every email, with sample data security-email-change-code matches its sn
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">You asked to change the email address you sign in with to priya.sharma@ramrajtraders.in. Enter this code in SoftdigitIMS to continue.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Priya Sharma,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">You asked to change the email address you sign in with to priya.sharma@example.com. Enter this code in SoftdigitIMS to continue.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
   <tr><td align="center" style="padding:18px 12px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel">
     <span style="font-family:Consolas,'Courier New',monospace;font-size:30px;font-weight:700;letter-spacing:8px;color:#0F172A;" class="em-title">730561</span>
   </td></tr>
@@ -3093,7 +3093,7 @@ exports[`every email, with sample data security-email-change-code matches its sn
   "subject": "Your code to change your sign-in email – SoftdigitIMS",
   "text": "Hello Priya Sharma,
 
-You asked to change the email address you sign in with to priya.sharma@ramrajtraders.in. Enter this code in SoftdigitIMS to continue.
+You asked to change the email address you sign in with to priya.sharma@example.com. Enter this code in SoftdigitIMS to continue.
 
 Your code: 730561
 It expires in 15 minutes and works once.
@@ -3952,7 +3952,7 @@ exports[`every email, with sample data tips-lifecycle-education matches its snap
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Ramraj Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Move stock between warehouses with a transfer, and every location stays accurate.</p><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">Create a transfer from Inventory</li><li style="margin:0 0 6px;">Pick the source and destination</li><li style="margin:0 0 6px;">Receive it at the other end</li></ul><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hi Example Traders,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Move stock between warehouses with a transfer, and every location stays accurate.</p><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">Create a transfer from Inventory</li><li style="margin:0 0 6px;">Pick the source and destination</li><li style="margin:0 0 6px;">Receive it at the other end</li></ul><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
   <tr><td style="border-radius:8px;background:#2D2BB8;">
     <a href="https://app.softdigitconsulting.com/inventory" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Open Inventory</a>
   </td></tr>
@@ -3971,8 +3971,8 @@ exports[`every email, with sample data tips-lifecycle-education matches its snap
 </table>
 </body>
 </html>",
-  "subject": "Track stock across warehouses — Ramraj Traders",
-  "text": "Hi Ramraj Traders,
+  "subject": "Track stock across warehouses — Example Traders",
+  "text": "Hi Example Traders,
 
 Move stock between warehouses with a transfer, and every location stays accurate.
 
@@ -4022,7 +4022,7 @@ exports[`every email, with sample data workspace-dunning matches its snapshot 1`
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -4040,12 +4040,12 @@ exports[`every email, with sample data workspace-dunning matches its snapshot 1`
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">₹12,400</td>
   </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 16px;">
   <tr><td style="padding:12px 14px;background:#EEF2FF;border:1px solid #C7D2FE;border-radius:8px;font-size:14px;line-height:1.5;color:#334155;" class="em-panel">If you have already paid, thank you, and please ignore this message.</td></tr>
-</table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Ramraj Traders</p><!--em-body-end-->
+</table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -4055,7 +4055,7 @@ exports[`every email, with sample data workspace-dunning matches its snapshot 1`
 </table>
 </body>
 </html>",
-  "subject": "Payment reminder: invoice INV-2026-1101 from Ramraj Traders",
+  "subject": "Payment reminder: invoice INV-2026-1101 from Example Traders",
   "text": "We hope you are well. This is a gentle reminder about an open invoice.
 
 Invoice INV-2026-1101 has an outstanding balance of ₹12,400. Please arrange payment at your earliest convenience.
@@ -4065,10 +4065,10 @@ Balance due: ₹12,400
 
 If you have already paid, thank you, and please ignore this message.
 
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -4108,7 +4108,7 @@ exports[`every email, with sample data workspace-goods-receipt matches its snaps
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -4133,12 +4133,12 @@ exports[`every email, with sample data workspace-goods-receipt matches its snaps
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Total</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">₹1,12,400.00</td>
-  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Ramraj Traders</p><!--em-body-end-->
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -4148,17 +4148,17 @@ exports[`every email, with sample data workspace-goods-receipt matches its snaps
 </table>
 </body>
 </html>",
-  "subject": "Goods received: GRN-2026-0450 – Ramraj Traders",
+  "subject": "Goods received: GRN-2026-0450 – Example Traders",
   "text": "Hello Sri Lakshmi Steels,
 
 Goods receipt GRN-2026-0450 dated 03 Dec 2026 has been posted for Main Warehouse.
 Purchase order: PO-2026-0331
 Total: ₹1,12,400.00
 
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -4198,7 +4198,7 @@ exports[`every email, with sample data workspace-invoice matches its snapshot 1`
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -4214,12 +4214,12 @@ exports[`every email, with sample data workspace-invoice matches its snapshot 1`
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Due date</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">19 Dec 2026</td>
-  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you, Ramraj Traders</p><!--em-body-end-->
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you, Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -4229,7 +4229,7 @@ exports[`every email, with sample data workspace-invoice matches its snapshot 1`
 </table>
 </body>
 </html>",
-  "subject": "Invoice INV-2026-1187 from Ramraj Traders",
+  "subject": "Invoice INV-2026-1187 from Example Traders",
   "text": "Dear Kumar Hardware,
 
 Invoice INV-2026-1187 dated 04 Dec 2026 has been raised.
@@ -4237,10 +4237,10 @@ Due date: 19 Dec 2026
 Amount: ₹48,260.00
 
 Thank you,
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -4273,7 +4273,7 @@ exports[`every email, with sample data workspace-mail-paused matches its snapsho
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Emails from ramraj@mail.softdigitconsulting.com are paused until the cause is fixed.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Emails from example-traders@mail.softdigitconsulting.com are paused until the cause is fixed.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -4285,17 +4285,17 @@ exports[`every email, with sample data workspace-mail-paused matches its snapsho
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Workspace email paused</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">We paused sending from ramraj@mail.softdigitconsulting.com so that it does not hurt delivery for you and everyone else.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Until it is resumed, invoices, quotations and other documents you email go from your own mail server if one is set up; otherwise they are not sent.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">We paused sending from example-traders@mail.softdigitconsulting.com so that it does not hurt delivery for you and everyone else.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Until it is resumed, invoices, quotations and other documents you email go from your own mail server if one is set up; otherwise they are not sent.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Workspace</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Ramraj Traders</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Example Traders</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Address</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">ramraj@mail.softdigitconsulting.com</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">example-traders@mail.softdigitconsulting.com</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Reason</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">too many emails went to addresses that do not exist (9 of 40 in the last 7 days)</td>
@@ -4321,12 +4321,12 @@ exports[`every email, with sample data workspace-mail-paused matches its snapsho
   "subject": "Sending from your workspace address is paused – SoftdigitIMS",
   "text": "Hello,
 
-We paused sending from ramraj@mail.softdigitconsulting.com so that it does not hurt delivery for you and everyone else.
+We paused sending from example-traders@mail.softdigitconsulting.com so that it does not hurt delivery for you and everyone else.
 
 Until it is resumed, invoices, quotations and other documents you email go from your own mail server if one is set up; otherwise they are not sent.
 
-Workspace: Ramraj Traders
-Address: ramraj@mail.softdigitconsulting.com
+Workspace: Example Traders
+Address: example-traders@mail.softdigitconsulting.com
 Reason: too many emails went to addresses that do not exist (9 of 40 in the last 7 days)
 
 - Check the customer and supplier email addresses you send to; remove the ones that bounce.
@@ -4369,7 +4369,7 @@ exports[`every email, with sample data workspace-mail-resumed matches its snapsh
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Emails from ramraj@mail.softdigitconsulting.com are being sent again.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Emails from example-traders@mail.softdigitconsulting.com are being sent again.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -4381,17 +4381,17 @@ exports[`every email, with sample data workspace-mail-resumed matches its snapsh
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Workspace email resumed</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Sending from ramraj@mail.softdigitconsulting.com is back on. Documents you email go from it again.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Its delivery counts start afresh. If many emails bounce or are marked as spam again, it will be paused again.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Sending from example-traders@mail.softdigitconsulting.com is back on. Documents you email go from it again.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Its delivery counts start afresh. If many emails bounce or are marked as spam again, it will be paused again.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Workspace</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Ramraj Traders</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Example Traders</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Address</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">ramraj@mail.softdigitconsulting.com</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">example-traders@mail.softdigitconsulting.com</td>
   </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
   <tr><td style="border-radius:8px;background:#2D2BB8;">
     <a href="https://app.softdigitconsulting.com/settings?tab=customization" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Open email settings</a>
@@ -4414,12 +4414,12 @@ exports[`every email, with sample data workspace-mail-resumed matches its snapsh
   "subject": "Your workspace address can send again – SoftdigitIMS",
   "text": "Hello,
 
-Sending from ramraj@mail.softdigitconsulting.com is back on. Documents you email go from it again.
+Sending from example-traders@mail.softdigitconsulting.com is back on. Documents you email go from it again.
 
 Its delivery counts start afresh. If many emails bounce or are marked as spam again, it will be paused again.
 
-Workspace: Ramraj Traders
-Address: ramraj@mail.softdigitconsulting.com
+Workspace: Example Traders
+Address: example-traders@mail.softdigitconsulting.com
 
 Open email settings: https://app.softdigitconsulting.com/settings?tab=customization
 
@@ -4464,7 +4464,7 @@ exports[`every email, with sample data workspace-payment-received matches its sn
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -4486,12 +4486,12 @@ exports[`every email, with sample data workspace-payment-received matches its sn
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Balance due</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">₹28,260.00</td>
-  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you, Ramraj Traders</p><!--em-body-end-->
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you, Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -4501,7 +4501,7 @@ exports[`every email, with sample data workspace-payment-received matches its sn
 </table>
 </body>
 </html>",
-  "subject": "Payment received for invoice INV-2026-1187 – Ramraj Traders",
+  "subject": "Payment received for invoice INV-2026-1187 – Example Traders",
   "text": "Dear Kumar Hardware,
 
 We received UPI payment of ₹20,000.00 against invoice INV-2026-1187.
@@ -4509,10 +4509,10 @@ Receipt: RCPT-2026-0402
 Balance due: ₹28,260.00
 
 Thank you,
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -4552,7 +4552,7 @@ exports[`every email, with sample data workspace-payment-reminder matches its sn
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -4571,12 +4571,12 @@ exports[`every email, with sample data workspace-payment-reminder matches its sn
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Balance due</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">₹28,260.00</td>
-  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">If you have already paid, thank you, and please ignore this reminder.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you, Ramraj Traders</p><!--em-body-end-->
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">If you have already paid, thank you, and please ignore this reminder.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you, Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -4593,10 +4593,10 @@ This is a reminder that invoice INV-2026-1187 is due in 3 day(s) on 19 Dec 2026.
 Balance due: ₹28,260.00
 
 Thank you,
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -4636,7 +4636,7 @@ exports[`every email, with sample data workspace-payment-request matches its sna
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -4655,12 +4655,12 @@ exports[`every email, with sample data workspace-payment-request matches its sna
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Due date</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">2026-12-19</td>
-  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">You can pay by UPI to ramraj@okhdfc.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you,<br />Ramraj Traders</p><!--em-body-end-->
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">You can pay by UPI to exampletraders@upi.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you,<br />Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -4670,7 +4670,7 @@ exports[`every email, with sample data workspace-payment-request matches its sna
 </table>
 </body>
 </html>",
-  "subject": "Payment request for invoice INV-2026-1187 from Ramraj Traders",
+  "subject": "Payment request for invoice INV-2026-1187 from Example Traders",
   "text": "Dear Kumar Hardware,
 
 Please pay ₹28,260.00 against invoice INV-2026-1187.
@@ -4679,13 +4679,13 @@ Invoice: INV-2026-1187
 Amount: ₹28,260.00
 Due date: 2026-12-19
 
-You can pay by UPI to ramraj@okhdfc.
+You can pay by UPI to exampletraders@upi.
 
 Thank you,
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -4725,7 +4725,7 @@ exports[`every email, with sample data workspace-purchase-order matches its snap
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -4743,12 +4743,12 @@ exports[`every email, with sample data workspace-purchase-order matches its snap
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Plant</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Main Warehouse</td>
-  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;border:1px solid #E2E8F0;border-radius:10px;border-collapse:separate;overflow:hidden;" class="em-panel"><tr><th style="padding:8px 10px;text-align:left;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Item</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Qty</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Rate</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Value</th></tr><tr><td style="padding:8px 10px;text-align:left;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">MS-ROD-12 – MS rod 12 mm</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">200 kg</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹62.00</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹12,400.00</td></tr><tr><td style="padding:8px 10px;text-align:left;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">GI-SHEET-08 – GI sheet 0.8 mm</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">40 nos</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹2,500.00</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹1,00,000.00</td></tr><tr><td colspan="3" style="padding:10px;text-align:right;font-size:14px;font-weight:600;color:#0F172A;" class="em-title">Total</td><td style="padding:10px;text-align:right;font-size:15px;font-weight:700;color:#0F172A;" class="em-title">₹1,12,400.00</td></tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Notes: Deliver before 15 Dec, gate 2.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Ramraj Traders</p><!--em-body-end-->
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;border:1px solid #E2E8F0;border-radius:10px;border-collapse:separate;overflow:hidden;" class="em-panel"><tr><th style="padding:8px 10px;text-align:left;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Item</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Qty</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Rate</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Value</th></tr><tr><td style="padding:8px 10px;text-align:left;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">MS-ROD-12 – MS rod 12 mm</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">200 kg</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹62.00</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹12,400.00</td></tr><tr><td style="padding:8px 10px;text-align:left;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">GI-SHEET-08 – GI sheet 0.8 mm</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">40 nos</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹2,500.00</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹1,00,000.00</td></tr><tr><td colspan="3" style="padding:10px;text-align:right;font-size:14px;font-weight:600;color:#0F172A;" class="em-title">Total</td><td style="padding:10px;text-align:right;font-size:15px;font-weight:700;color:#0F172A;" class="em-title">₹1,12,400.00</td></tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Notes: Deliver before 15 Dec, gate 2.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -4758,7 +4758,7 @@ exports[`every email, with sample data workspace-purchase-order matches its snap
 </table>
 </body>
 </html>",
-  "subject": "Purchase order PO-2026-0331 from Ramraj Traders",
+  "subject": "Purchase order PO-2026-0331 from Example Traders",
   "text": "Hello Sri Lakshmi Steels,
 
 Please find our purchase order PO-2026-0331 dated 04 Dec 2026 attached as a PDF.
@@ -4773,10 +4773,10 @@ Total: ₹1,12,400.00
 Notes: Deliver before 15 Dec, gate 2.
 
 Thank you,
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -4816,7 +4816,7 @@ exports[`every email, with sample data workspace-return-notice matches its snaps
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -4842,12 +4842,12 @@ exports[`every email, with sample data workspace-return-notice matches its snaps
   <tr><td style="border-radius:8px;background:#2D2BB8;">
     <a href="https://app.softdigitconsulting.com/supplier-portal/return/sample" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Acknowledge return notice</a>
   </td></tr>
-</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/supplier-portal/return/sample" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/supplier-portal/return/sample</a></p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you, Ramraj Traders</p><!--em-body-end-->
+</table><p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#64748B;word-break:break-all;" class="em-muted">If the button doesn't work, copy this link into your browser:<br /><a href="https://app.softdigitconsulting.com/supplier-portal/return/sample" style="color:#2D2BB8;" class="em-link">https://app.softdigitconsulting.com/supplier-portal/return/sample</a></p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you, Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -4857,7 +4857,7 @@ exports[`every email, with sample data workspace-return-notice matches its snaps
 </table>
 </body>
 </html>",
-  "subject": "Return notice RET-2026-0019 from Ramraj Traders",
+  "subject": "Return notice RET-2026-0019 from Example Traders",
   "text": "Hello Sri Lakshmi Steels,
 
 Please review return notice RET-2026-0019 raised against goods receipt GRN-2026-0450.
@@ -4873,10 +4873,10 @@ Acknowledge the return notice: https://app.softdigitconsulting.com/supplier-port
 Notes: Two sheets arrived bent.
 
 Thank you,
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -4916,7 +4916,7 @@ exports[`every email, with sample data workspace-rfq-invite matches its snapshot
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -4926,7 +4926,7 @@ exports[`every email, with sample data workspace-rfq-invite matches its snapshot
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Sri Lakshmi Steels,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Ramraj Traders invites you to review this request and send your quotation through the secure supplier portal.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Sri Lakshmi Steels,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Example Traders invites you to review this request and send your quotation through the secure supplier portal.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">RFQ</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">RFQ-2026-0098</td>
   </tr><tr>
@@ -4947,7 +4947,7 @@ exports[`every email, with sample data workspace-rfq-invite matches its snapshot
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -4957,10 +4957,10 @@ exports[`every email, with sample data workspace-rfq-invite matches its snapshot
 </table>
 </body>
 </html>",
-  "subject": "Request for quotation RFQ-2026-0098 from Ramraj Traders – Steel for Q1",
+  "subject": "Request for quotation RFQ-2026-0098 from Example Traders – Steel for Q1",
   "text": "Hello Sri Lakshmi Steels,
 
-Ramraj Traders invites you to quote for:
+Example Traders invites you to quote for:
   RFQ-2026-0098 – Steel for Q1
   Reply by: 12 Dec 2026
 
@@ -4970,10 +4970,10 @@ https://app.softdigitconsulting.com/supplier-portal/rfq/sample
 RFQ reference: K7Q2-M9P4
 
 Thank you,
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -5013,7 +5013,7 @@ exports[`every email, with sample data workspace-sales-order matches its snapsho
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -5035,12 +5035,12 @@ exports[`every email, with sample data workspace-sales-order matches its snapsho
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Total</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">₹36,800.00</td>
-  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you, Ramraj Traders</p><!--em-body-end-->
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you, Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -5050,7 +5050,7 @@ exports[`every email, with sample data workspace-sales-order matches its snapsho
 </table>
 </body>
 </html>",
-  "subject": "Sales order SO-2026-0611 from Ramraj Traders",
+  "subject": "Sales order SO-2026-0611 from Example Traders",
   "text": "Dear Kumar Hardware,
 
 Please find sales order SO-2026-0611 dated 04 Dec 2026.
@@ -5059,10 +5059,10 @@ Plant: Main Warehouse
 Total: ₹36,800.00
 
 Thank you,
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -5102,7 +5102,7 @@ exports[`every email, with sample data workspace-sales-quotation matches its sna
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -5125,12 +5125,12 @@ exports[`every email, with sample data workspace-sales-quotation matches its sna
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Plant</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Main Warehouse</td>
-  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;border:1px solid #E2E8F0;border-radius:10px;border-collapse:separate;overflow:hidden;" class="em-panel"><tr><th style="padding:8px 10px;text-align:left;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Item</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Qty</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Unit price</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Amount</th></tr><tr><td style="padding:8px 10px;text-align:left;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">PVC-PIPE-1 – PVC pipe 1 inch</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">100 nos</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹180.00</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹18,000.00</td></tr><tr><td style="padding:8px 10px;text-align:left;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">BALL-VLV-1 – Ball valve 1 inch</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">40 nos</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹470.00</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹18,800.00</td></tr><tr><td colspan="3" style="padding:10px;text-align:right;font-size:14px;font-weight:600;color:#0F172A;" class="em-title">Grand total</td><td style="padding:10px;text-align:right;font-size:15px;font-weight:700;color:#0F172A;" class="em-title">₹36,800.00</td></tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Notes:<br />Prices include GST. Delivery in 5 working days.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Use the button above to accept this quotation or ask for revised pricing.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you for your business, Ramraj Traders</p><!--em-body-end-->
+  </tr></table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;border:1px solid #E2E8F0;border-radius:10px;border-collapse:separate;overflow:hidden;" class="em-panel"><tr><th style="padding:8px 10px;text-align:left;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Item</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Qty</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Unit price</th><th style="padding:8px 10px;text-align:right;font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #E2E8F0;" class="em-muted">Amount</th></tr><tr><td style="padding:8px 10px;text-align:left;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">PVC-PIPE-1 – PVC pipe 1 inch</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">100 nos</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹180.00</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹18,000.00</td></tr><tr><td style="padding:8px 10px;text-align:left;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">BALL-VLV-1 – Ball valve 1 inch</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">40 nos</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹470.00</td><td style="padding:8px 10px;text-align:right;font-size:13px;color:#334155;border-bottom:1px solid #E2E8F0;vertical-align:top;" class="em-text">₹18,800.00</td></tr><tr><td colspan="3" style="padding:10px;text-align:right;font-size:14px;font-weight:600;color:#0F172A;" class="em-title">Grand total</td><td style="padding:10px;text-align:right;font-size:15px;font-weight:700;color:#0F172A;" class="em-title">₹36,800.00</td></tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Notes:<br />Prices include GST. Delivery in 5 working days.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Use the button above to accept this quotation or ask for revised pricing.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you for your business, Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -5140,7 +5140,7 @@ exports[`every email, with sample data workspace-sales-quotation matches its sna
 </table>
 </body>
 </html>",
-  "subject": "Quotation QT-2026-0217 from Ramraj Traders",
+  "subject": "Quotation QT-2026-0217 from Example Traders",
   "text": "Dear Kumar Hardware,
 Please find below our quotation QT-2026-0217 dated 04 Dec 2026.
 Valid until: 18 Dec 2026
@@ -5156,10 +5156,10 @@ Review and respond online:
 https://app.softdigitconsulting.com/customer-portal/quotation/sample
 
 Thank you for your business.
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -5192,14 +5192,14 @@ exports[`every email, with sample data workspace-sender-test matches its snapsho
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">This test came from ramraj@mail.softdigitconsulting.com.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">This test came from example-traders@mail.softdigitconsulting.com.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -5211,16 +5211,16 @@ exports[`every email, with sample data workspace-sender-test matches its snapsho
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
             <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">This test email reached you, so your company can send email from SoftdigitIMS.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Sent from</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">ramraj@mail.softdigitconsulting.com</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">example-traders@mail.softdigitconsulting.com</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Sent at</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">2026-12-04T06:00:00.000Z</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">4 Dec 2026, 11:30 am IST</td>
   </tr></table><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -5233,11 +5233,11 @@ exports[`every email, with sample data workspace-sender-test matches its snapsho
   "subject": "Test email from SoftdigitIMS",
   "text": "This test email reached you, so your company can send email from SoftdigitIMS.
 
-Sent from: ramraj@mail.softdigitconsulting.com
-Sent at: 2026-12-04T06:00:00.000Z
+Sent from: example-traders@mail.softdigitconsulting.com
+Sent at: 4 Dec 2026, 11:30 am IST
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -5270,7 +5270,7 @@ exports[`every email, with sample data workspace-smtp-changed matches its snapsh
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Priya Sharma (priya@example.com) changed the mail server used to send from accounts@ramrajtraders.in.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Priya Sharma (priya@example.com) changed the mail server used to send from accounts@example.com.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -5282,14 +5282,14 @@ exports[`every email, with sample data workspace-smtp-changed matches its snapsh
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Sending mail server changed</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma (priya@example.com) set the mail server that Ramraj Traders uses to send email from accounts@ramrajtraders.in. Documents emailed from this address now go through it.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma (priya@example.com) set the mail server that Example Traders uses to send email from accounts@example.com. Documents emailed from this address now go through it.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Sender address</td>
-    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">accounts@ramrajtraders.in</td>
+    <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">accounts@example.com</td>
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Mail server</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">smtp.zoho.in</td>
@@ -5320,12 +5320,12 @@ exports[`every email, with sample data workspace-smtp-changed matches its snapsh
 </table>
 </body>
 </html>",
-  "subject": "Mail server changed for accounts@ramrajtraders.in – SoftdigitIMS",
+  "subject": "Mail server changed for accounts@example.com – SoftdigitIMS",
   "text": "Hello,
 
-Priya Sharma (priya@example.com) set the mail server that Ramraj Traders uses to send email from accounts@ramrajtraders.in. Documents emailed from this address now go through it.
+Priya Sharma (priya@example.com) set the mail server that Example Traders uses to send email from accounts@example.com. Documents emailed from this address now go through it.
 
-Sender address: accounts@ramrajtraders.in
+Sender address: accounts@example.com
 Mail server: smtp.zoho.in
 Changed by: Priya Sharma (priya@example.com)
 When: 4 Dec 2026, 3:30 pm IST
@@ -5375,7 +5375,7 @@ exports[`every email, with sample data workspace-statement matches its snapshot 
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -5388,12 +5388,12 @@ exports[`every email, with sample data workspace-statement matches its snapshot 
             <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Dear Kumar Hardware,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Please find your statement of account for 2026-11-01 to 2026-11-30 attached.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Balance due</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">₹28,260.00</td>
-  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you,<br />Ramraj Traders</p><!--em-body-end-->
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Thank you,<br />Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -5403,7 +5403,7 @@ exports[`every email, with sample data workspace-statement matches its snapshot 
 </table>
 </body>
 </html>",
-  "subject": "Statement of account from Ramraj Traders, 2026-11-01 to 2026-11-30",
+  "subject": "Statement of account from Example Traders, 2026-11-01 to 2026-11-30",
   "text": "Dear Kumar Hardware,
 
 Please find your statement of account for 2026-11-01 to 2026-11-30 attached.
@@ -5411,10 +5411,10 @@ Please find your statement of account for 2026-11-01 to 2026-11-30 attached.
 Balance due: ₹28,260.00
 
 Thank you,
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -5454,7 +5454,7 @@ exports[`every email, with sample data workspace-supplier-bill matches its snaps
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -5473,12 +5473,12 @@ exports[`every email, with sample data workspace-supplier-bill matches its snaps
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Purchase order</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">PO-2026-0331</td>
-  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Ramraj Traders</p><!--em-body-end-->
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -5488,7 +5488,7 @@ exports[`every email, with sample data workspace-supplier-bill matches its snaps
 </table>
 </body>
 </html>",
-  "subject": "Bill SLS-881 recorded by Ramraj Traders",
+  "subject": "Bill SLS-881 recorded by Example Traders",
   "text": "Hello Sri Lakshmi Steels,
 
 Supplier bill SLS-881 dated 02 Dec 2026 has been recorded.
@@ -5496,10 +5496,10 @@ Due date: 01 Jan 2027
 Purchase order: PO-2026-0331
 Amount: ₹1,12,400.00
 
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -5539,7 +5539,7 @@ exports[`every email, with sample data workspace-supplier-payment matches its sn
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;" class="em-card">
         <tr><td style="height:4px;line-height:4px;font-size:0;background:#2D2BB8;">&nbsp;</td></tr>
         <tr>
-          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Ramraj Traders</p></td>
+          <td style="padding:24px 32px 8px;background:#FFFFFF;" class="em-pad em-card"><p style="margin:0;font-size:18px;font-weight:700;color:#0F172A;" class="em-title">Example Traders</p></td>
         </tr>
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
@@ -5561,12 +5561,12 @@ exports[`every email, with sample data workspace-supplier-payment matches its sn
   </tr><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Balance due</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">₹62,400.00</td>
-  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Ramraj Traders</p><!--em-body-end-->
+  </tr></table><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Example Traders</p><!--em-body-end-->
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 24px;border-top:1px solid #E2E8F0;" class="em-pad em-footer">
-            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.</p>
+            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;" class="em-muted">Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.</p>
             <p style="margin:0;font-size:11px;line-height:1.5;color:#94A3B8;" class="em-muted">&copy; 2026 Softdigit Consulting</p>
           </td>
         </tr>
@@ -5576,17 +5576,17 @@ exports[`every email, with sample data workspace-supplier-payment matches its sn
 </table>
 </body>
 </html>",
-  "subject": "Payment for bill SLS-881 from Ramraj Traders",
+  "subject": "Payment for bill SLS-881 from Example Traders",
   "text": "Hello Sri Lakshmi Steels,
 
 We recorded NEFT payment of ₹50,000.00 against bill SLS-881.
 Payment ref: PAY-2026-0077
 Balance due: ₹62,400.00
 
-Ramraj Traders
+Example Traders
 
 --
-Sent by Ramraj Traders using SoftdigitIMS. Reply to this email to reach Ramraj Traders.
+Sent by Example Traders using SoftdigitIMS. Reply to this email to reach Example Traders.
 (c) 2026 Softdigit Consulting",
 }
 `;
@@ -5631,7 +5631,7 @@ exports[`every email, with sample data workspace-support-approved matches its sn
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Support access approved</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
@@ -5667,7 +5667,7 @@ exports[`every email, with sample data workspace-support-approved matches its sn
 </table>
 </body>
 </html>",
-  "subject": "Support access to Ramraj Traders approved",
+  "subject": "Support access to Example Traders approved",
   "text": "Hello,
 
 Priya Sharma approved time-limited access for Karthik (Softdigit support) from Softdigit support. Everything support does in the workspace is recorded in the support access history.
@@ -5727,12 +5727,12 @@ exports[`every email, with sample data workspace-support-ended matches its snaps
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Support access ended</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma ended the access that Karthik (Softdigit support) from Softdigit support had to Ramraj Traders.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Support can no longer see the workspace. What they did is in the support access history.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Priya Sharma ended the access that Karthik (Softdigit support) from Softdigit support had to Example Traders.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Support can no longer see the workspace. What they did is in the support access history.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
   <tr><td style="border-radius:8px;background:#2D2BB8;">
     <a href="https://app.softdigitconsulting.com/settings/support-access" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Review support access</a>
   </td></tr>
@@ -5751,10 +5751,10 @@ exports[`every email, with sample data workspace-support-ended matches its snaps
 </table>
 </body>
 </html>",
-  "subject": "Support access to Ramraj Traders has ended",
+  "subject": "Support access to Example Traders has ended",
   "text": "Hello,
 
-Priya Sharma ended the access that Karthik (Softdigit support) from Softdigit support had to Ramraj Traders.
+Priya Sharma ended the access that Karthik (Softdigit support) from Softdigit support had to Example Traders.
 
 Support can no longer see the workspace. What they did is in the support access history.
 
@@ -5806,12 +5806,12 @@ exports[`every email, with sample data workspace-support-requested matches its s
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">Support access requested</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Karthik (Softdigit support) from Softdigit support asks for time-limited access to Ramraj Traders. Support cannot see anything until an administrator approves the request, and access ends by itself at the end of the window.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Karthik (Softdigit support) from Softdigit support asks for time-limited access to Example Traders. Support cannot see anything until an administrator approves the request, and access ends by itself at the end of the window.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Purpose</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Check stock figures</td>
   </tr><tr>
@@ -5844,10 +5844,10 @@ exports[`every email, with sample data workspace-support-requested matches its s
 </table>
 </body>
 </html>",
-  "subject": "Softdigit support asks for access to Ramraj Traders",
+  "subject": "Softdigit support asks for access to Example Traders",
   "text": "Hello,
 
-Karthik (Softdigit support) from Softdigit support asks for time-limited access to Ramraj Traders. Support cannot see anything until an administrator approves the request, and access ends by itself at the end of the window.
+Karthik (Softdigit support) from Softdigit support asks for time-limited access to Example Traders. Support cannot see anything until an administrator approves the request, and access ends by itself at the end of the window.
 
 Purpose: Check stock figures
 Reason given: The customer reported that the stock report shows a negative balance for two products.
@@ -5892,7 +5892,7 @@ exports[`every email, with sample data workspace-team-invitation matches its sna
 </style>
 </head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif;-webkit-text-size-adjust:100%;" class="em-page">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Priya Sharma invited you to join Ramraj Traders on SoftdigitIMS.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">Priya Sharma invited you to join Example Traders on SoftdigitIMS.&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;&#8204;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1F5F9;" class="em-page">
   <tr>
     <td align="center" style="padding:28px 12px;">
@@ -5904,12 +5904,12 @@ exports[`every email, with sample data workspace-team-invitation matches its sna
         <tr>
           <td style="padding:16px 32px 0;" class="em-pad">
             <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;" class="em-title">You&#39;re invited</h1>
-            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Ramraj Traders</p>
+            <p style="margin:6px 0 0;font-size:15px;line-height:1.5;color:#64748B;" class="em-muted">Example Traders</p>
           </td>
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Karthik,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><strong style="color:#0F172A;" class="em-title">Priya Sharma</strong> invited you to join <strong style="color:#0F172A;" class="em-title">Ramraj Traders</strong> on SoftdigitIMS.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">Hello Karthik,</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><strong style="color:#0F172A;" class="em-title">Priya Sharma</strong> invited you to join <strong style="color:#0F172A;" class="em-title">Example Traders</strong> on SoftdigitIMS.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;" class="em-panel"><tr>
     <td style="padding:8px 12px;font-size:13px;color:#64748B;white-space:nowrap;vertical-align:top;" class="em-muted">Role</td>
     <td style="padding:8px 12px;font-size:14px;color:#0F172A;font-weight:600;" class="em-title">Store Keeper</td>
   </tr><tr>
@@ -5937,10 +5937,10 @@ exports[`every email, with sample data workspace-team-invitation matches its sna
 </table>
 </body>
 </html>",
-  "subject": "You're invited to Ramraj Traders on SoftdigitIMS",
+  "subject": "You're invited to Example Traders on SoftdigitIMS",
   "text": "Hello Karthik,
 
-Priya Sharma invited you to join Ramraj Traders on SoftdigitIMS.
+Priya Sharma invited you to join Example Traders on SoftdigitIMS.
 Role: Store Keeper · Main Warehouse
 
 Accept your invitation: https://app.softdigitconsulting.com/invite/accept?token=sample
