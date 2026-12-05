@@ -2,7 +2,14 @@ import { envValidationSchema, secretProblem } from './env.validation';
 
 const strong = (seed: string) => `${seed}-Qx7vR2mL9pT4wZ8kN3bF6hJ1cY5dS0aE`;
 const backup = { BACKUP_ENCRYPTION_KEYS: '{"k1":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="}', BACKUP_ENCRYPTION_ACTIVE_KEY: 'k1' };
-const production = { NODE_ENV: 'production', DATABASE_URL: 'postgresql://app@db/x', JWT_SECRET: strong('a'), REFRESH_SECRET: strong('b'), ...backup };
+const production = {
+  NODE_ENV: 'production',
+  DATABASE_URL: 'postgresql://app@db/x',
+  JWT_SECRET: strong('a'),
+  REFRESH_SECRET: strong('b'),
+  PUBLIC_WEB_URL: 'https://app.example.com',
+  ...backup,
+};
 
 describe('production secrets', () => {
   it('accepts distinct random secrets', () => {

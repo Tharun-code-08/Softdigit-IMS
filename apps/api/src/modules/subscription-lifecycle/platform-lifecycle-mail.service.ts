@@ -17,13 +17,11 @@ import {
   trialWelcomeText,
 } from '../../common/mail/platform/trial-welcome.template';
 import { MailService } from '../../common/mail/mail.service';
+import { resolvePublicWebOrigin } from '../../common/mail/portal-url';
 import { getTrialDays } from '../../common/plans/plan-config';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { LIFECYCLE_CAMPAIGN_MAP } from './lifecycle-rules.constants';
-import {
-  marketingUnsubscribeUrl,
-  platformWebBaseUrl,
-} from './subscription-lifecycle.constants';
+import { marketingUnsubscribeUrl } from './subscription-lifecycle.constants';
 import { PrismaService } from '../../prisma/prisma.service';
 
 /** Campaigns that repeat every billing period get a per-month dedupe key. */
@@ -48,7 +46,7 @@ export class PlatformLifecycleMailService {
   ) {}
 
   private webBase(): string {
-    return platformWebBaseUrl(this.config.get<string>('WEB_APP_URL'));
+    return resolvePublicWebOrigin(this.config);
   }
 
   async sendCampaignEmail(args: {

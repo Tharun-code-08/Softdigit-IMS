@@ -1,17 +1,13 @@
 import type { ConfigService } from '@nestjs/config';
+import { configuredWebOrigin, DEV_WEB_ORIGIN } from './web-link-config';
 
-/** Public SPA URL used in supplier-facing emails (portal link). */
+/**
+ * The web app's public address, which every link in every email starts with (invitations,
+ * password resets, quote portals, security alerts, plan and receipt mails, unsubscribe pages).
+ * See web-link-config.ts for the rule and for why production refuses to start without one.
+ */
 export function resolvePublicWebOrigin(config: ConfigService): string {
-  const explicit = config.get<string>('PUBLIC_WEB_URL')?.trim();
-  if (explicit) return explicit.replace(/\/$/, '');
-
-  const webOrigin = config.get<string>('WEB_ORIGIN')?.trim();
-  if (webOrigin) {
-    const first = webOrigin.split(',')[0]?.trim();
-    if (first) return first.replace(/\/$/, '');
-  }
-
-  return 'http://localhost:5173';
+  return configuredWebOrigin((name) => config.get<string>(name)) ?? DEV_WEB_ORIGIN;
 }
 
 /** Supplier quote link; the signed token is the supplier's only credential. */

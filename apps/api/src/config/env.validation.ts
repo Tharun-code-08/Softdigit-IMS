@@ -1,4 +1,5 @@
 import { mailFromProblem } from '../common/mail/platform-sender';
+import { webLinkProblem } from '../common/mail/web-link-config';
 import { readAwsSmsConfig } from '../common/otp/aws-sms-config';
 import * as Joi from 'joi';
 
@@ -25,7 +26,11 @@ export const envValidationSchema = Joi.object({
   INVITE_TTL_HOURS: Joi.number().integer().min(1).max(168).default(72),
 
   WEB_ORIGIN: Joi.string().optional(),
-  /** Public SPA base URL for links in outbound emails (defaults to first WEB_ORIGIN). */
+  /**
+   * The address of the web app, which every link in an email starts with (invitations, password
+   * resets, quote portals, plan mails, unsubscribe). Defaults to the first WEB_ORIGIN entry.
+   * Production refuses to start unless it is an https address (webLinkProblem).
+   */
   PUBLIC_WEB_URL: Joi.string().uri().optional(),
   ALLOW_TUNNEL_ORIGINS: Joi.boolean().truthy('true', '1').falsy('false', '0').default(false),
   /** Serve Swagger UI at /api/docs in production (always on in other environments). */
@@ -221,7 +226,7 @@ export const envValidationSchema = Joi.object({
   BACKUP_ENCRYPTION_KEYS: Joi.string().trim().empty('').optional(),
   BACKUP_ENCRYPTION_ACTIVE_KEY: Joi.string().trim().empty('').optional(),
 }).custom((env: Record<string, unknown>) => {
-  const problem = secretProblem(env) ?? backupKeyProblem(env) ?? otpProviderProblem(env) ?? mailFromProblem(env);
+  const problem = secretProblem(env) ?? backupKeyProblem(env) ?? otpProviderProblem(env) ?? mailFromProblem(env) ?? webLinkProblem(env);
   if (problem) throw new Error(problem);
   return env;
 });
