@@ -101,3 +101,52 @@ describe('MailService (json transport sink)', () => {
     expect(summary.skipped).toBe(1);
   });
 });
+
+describe('RFQ invites from a workspace without its own sender', () => {
+  const invite = {
+    companyId: 'company-9',
+    rfqId: 'rfq-9',
+    rfqNumber: 'RFQ-0009',
+    rfqTitle: 'Test RFQ',
+    deadline: null,
+    recipients: [{ supplierId: 's1', supplierName: 'Supplier', email: 'x@example.com' }],
+  };
+
+  function buildWith(hasVerified: boolean, env: Record<string, string>) {
+    const service = buildService(env);
+    const resolve = jest.fn().mockResolvedValue({});
+    (service as unknown as { emailSenders: unknown }).emailSenders = {
+      hasVerifiedPrimarySender: jest.fn().mockResolvedValue(hasVerified),
+      resolveTenantSender: resolve,
+    };
+    const platform = jest.spyOn(service, 'sendPlatformMail').mockResolvedValue({ messageId: 'm1' } as never);
+    const tenant = jest.spyOn(service, 'sendTenantMail').mockResolvedValue({ messageId: 'm2' } as never);
+    return { service, platform, tenant, resolve };
+  }
+
+  it('sends from the platform address when no sender is verified', async () => {
+    const { service, platform, tenant } = buildWith(false, { SMTP_HOST: 'smtp.example.com' });
+    const summary = await service.sendRfqInvites(invite);
+    expect(summary.configured).toBe(true);
+    expect(summary.sent).toBe(1);
+    expect(platform).toHaveBeenCalledTimes(1);
+    expect(tenant).not.toHaveBeenCalled();
+  });
+
+  it('keeps using the workspace sender when one is verified', async () => {
+    const { service, platform, tenant, resolve } = buildWith(true, { SMTP_HOST: 'smtp.example.com' });
+    const summary = await service.sendRfqInvites(invite);
+    expect(summary.sent).toBe(1);
+    expect(resolve).toHaveBeenCalled();
+    expect(tenant).toHaveBeenCalledTimes(1);
+    expect(platform).not.toHaveBeenCalled();
+  });
+
+  it('fails clearly when there is no platform mail either', async () => {
+    const { service, platform } = buildWith(false, {});
+    const summary = await service.sendRfqInvites(invite);
+    expect(summary.configured).toBe(false);
+    expect(summary.failed).toBe(1);
+    expect(platform).not.toHaveBeenCalled();
+  });
+});
