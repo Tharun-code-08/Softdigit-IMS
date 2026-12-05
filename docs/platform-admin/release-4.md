@@ -99,20 +99,29 @@ Each point says whether it is **verified** (run in a test or read in code), an *
    - `POST support-sessions/:id/activate` changed the status, then the tenant audit row was refused by RLS, so the request returned a database error and the activation was never recorded. Expiry and end had the same pattern.
    - These rows are now written with system access. **Verified:** activation returns 201 with exactly one `SUPPORT_SESSION_ACTIVATED` row.
 3. **Tenant-usage writes** (rate policy, alert policy, alert acknowledgement, quotas) now also write `platform_tenant_usage_set` to the platform trail. This closes the findings gap from release 0.
+4. **SaaS invoice numbers could collide across tenants (pre-existing; separate commit).**
+   - `nextInvoiceNumber` took "highest + 1" from `subscription_invoices`. Inside a tenant request, forced RLS shows only that tenant's invoices, so it could return a number another tenant already holds. Invoicing then failed with a unique-constraint error.
+   - Numbers now come from a new `subscription_invoice_counters` table (one row per month, advanced with an atomic upsert in the invoice's transaction). It holds no tenant data and is listed in the RLS coverage test with that reason.
+   - The migration seeds each month from the highest number already issued.
+   - **Verified:** three tenants invoiced at once through their own billing pages get distinct numbers. **Probe:** with the old read-based numbering, that test failed.
 
 ## Migrations
 
 - **`20270301000000_org_lifecycle`**
   - Adds four nullable or defaulted columns on `companies` and the `company_notes` table (RLS, system-only SELECT and INSERT).
   - Rollback steps are at the end of the file.
+- **`20270302000000_subscription_invoice_counters`**
+  - Creates the counter table and seeds it.
+  - Rollback: drop the table and deploy the previous build.
 
 ## Rollout and rollback
 
-1. Deploy the API with the migration, then the admin and the web app. Older admin and web builds keep working against the new API: every new field is optional and every route is new.
+1. Deploy the API with both migrations, then the admin and the web app. Older admin and web builds keep working against the new API: every new field is optional and every route is new.
 2. **Before suspending anyone**, check that each platform admin account is not an active member of the tenant (the API refuses it anyway).
 3. **Rollback:** deploy the previous API build.
    - The previous build ignores `suspendedAt`, so every suspended tenant becomes usable again. Write down which tenants are suspended before rolling back.
    - Complimentary tenants would count as paid again.
+   - The previous build would number invoices by reading them again, which brings back the collision bug.
 
 ## Known limits
 
@@ -127,10 +136,11 @@ Each point says whether it is **verified** (run in a test or read in code), an *
 | Check | Result |
 |---|---|
 | API `tsc --noEmit`, eslint on changed files | pass |
-| API unit tests (`npx jest`) | 447 suites passed, 1 skipped; 3,841 tests passed, 10 skipped (skips existed before) |
+| API unit tests (`npx jest`) | 448 suites passed, 1 skipped; 3,843 tests passed, 10 skipped (skips existed before) |
 | API e2e `platform-lifecycle` (new) | 8 tests passed |
+| API e2e `subscription-invoice-numbers` (new) | 1 test passed |
 | API e2e: workspace-switch, mobile-workspaces, mobile-session-rules, auth-csrf, multi-workspace-isolation, api-keys, billing-write, platform-subscriptions, platform-overview, rls-coverage, support-chat, platform-admin-access, tenant-usage | all passed (13 suites with platform-lifecycle: 74 tests; tenant-usage 16 tests) |
-| Probes (reverted) | suspension guard check removed: e2e failed. Complimentary invoice guard removed: e2e failed. |
+| Probes (reverted) | suspension guard check removed: e2e failed. Complimentary invoice guard removed: e2e failed. Old invoice numbering: e2e failed. |
 | Admin `tsc`, eslint, vitest | pass; 21 files, 128 tests |
 | Web `tsc`, eslint on changed files, vitest | pass; 236 files, 1,230 tests |
 | Screenshots (Playwright, mocked API) | tenants, tenant billing, lifecycle and notes, suspend and change-plan dialogs, suspended banner, revenue; desktop and phone, light and dark |

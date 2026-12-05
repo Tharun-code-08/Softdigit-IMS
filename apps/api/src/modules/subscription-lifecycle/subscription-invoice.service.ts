@@ -14,20 +14,25 @@ export class SubscriptionInvoiceService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * The next platform-wide number for the month, SINV-YYYYMM-NNNNN. Taken from a counter row with one atomic upsert, so
+   * it is unique across tenants (a read of subscription_invoices would see only the current tenant's rows under RLS)
+   * and concurrent callers cannot get the same number. Call inside the transaction that creates the invoice, so a
+   * rolled-back invoice also rolls back its number.
+   */
   async nextInvoiceNumber(
     issuedAt = new Date(),
-    db: Pick<Prisma.TransactionClient, 'subscriptionInvoice'> = this.prisma,
+    db: Pick<Prisma.TransactionClient, '$queryRaw'> = this.prisma,
   ): Promise<string> {
     const y = issuedAt.getFullYear();
     const m = String(issuedAt.getMonth() + 1).padStart(2, '0');
     const prefix = `SINV-${y}${m}-`;
-    const last = await db.subscriptionInvoice.findFirst({
-      where: { invoiceNumber: { startsWith: prefix } },
-      orderBy: { invoiceNumber: 'desc' },
-      select: { invoiceNumber: true },
-    });
-    const seq = last ? Number(last.invoiceNumber.slice(prefix.length)) + 1 : 1;
-    return `${prefix}${String(seq).padStart(5, '0')}`;
+    const [row] = await db.$queryRaw<{ last_seq: number }[]>`
+      INSERT INTO subscription_invoice_counters (prefix, last_seq, updated_at)
+      VALUES (${prefix}, 1, now())
+      ON CONFLICT (prefix) DO UPDATE SET last_seq = subscription_invoice_counters.last_seq + 1, updated_at = now()
+      RETURNING last_seq`;
+    return `${prefix}${String(Number(row.last_seq)).padStart(5, '0')}`;
   }
 
   async createInvoice(args: {
@@ -65,8 +70,7 @@ export class SubscriptionInvoiceService {
         const first = await tx.subscriptionInvoice.findFirst({ where: { companyId: args.companyId } });
         if (first) return first;
       }
-      // Serialise numbering so concurrent invoices don't take the same number.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('sinv-number'))`;
+      // The counter row lock serialises numbering; no table-wide advisory lock is needed.
       const invoiceNumber = await this.nextInvoiceNumber(issuedAt, tx);
       const invoice = await tx.subscriptionInvoice.create({
         data: {

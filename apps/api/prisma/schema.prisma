@@ -1176,6 +1176,17 @@ model SubscriptionInvoice {
   @@map("subscription_invoices")
 }
 
+/// The last SaaS invoice number used per month (prefix SINV-YYYYMM-). Numbers are unique across the platform, so they are
+/// allocated here (an atomic upsert) rather than by reading invoices, which row-level security limits to one tenant.
+/// Holds no tenant data, so it has no RLS.
+model SubscriptionInvoiceCounter {
+  prefix    String   @id @db.VarChar(20)
+  lastSeq   Int      @map("last_seq")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("subscription_invoice_counters")
+}
+
 model CompanyEngagementSnapshot {
   id                String         @id @default(uuid()) @db.Uuid
   companyId         String         @map("company_id") @db.Uuid

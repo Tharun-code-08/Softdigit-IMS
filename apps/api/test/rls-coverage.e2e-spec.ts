@@ -29,6 +29,7 @@ const WITHOUT_RLS: Record<string, string> = {
   job_failures: 'platform operations: failed queue jobs',
   platform_notification_reads: "platform admins' read markers; platform_notifications is system-access only",
   signup_verifications: 'sign-up, before the company exists',
+  subscription_invoice_counters: 'platform-wide invoice number per month; holds no tenant data',
   // Owned by a user: read during authentication, before any tenant context exists.
   auth_challenges: 'owned by a user, read while signing in',
   oauth_accounts: 'owned by a user, read while signing in',
