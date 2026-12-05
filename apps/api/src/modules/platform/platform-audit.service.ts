@@ -1,6 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { auditRequestMetadata } from '../../common/utils/audit-context';
+import { redactSensitive } from '../../common/utils/redact';
+import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 
 export type PlatformAuditAction =
@@ -22,11 +25,23 @@ export type PlatformAuditAction =
   | 'platform_ai_allowance_view'
   | 'platform_ai_allowance_default_set'
   | 'platform_ai_allowance_top_up'
-  | 'platform_ai_allowance_top_up_revoke';
+  | 'platform_ai_allowance_top_up_revoke'
+  | 'platform_admin_sign_in';
 
+export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
+
+/**
+ * Records what platform admins do. Each action goes to platform_audit_log, the platform-wide trail, and (as before) to
+ * the tenant's own audit_logs, so a company still sees what was done to it. Values are redacted before they are kept.
+ */
 @Injectable()
 export class PlatformAuditService {
-  constructor(private readonly audit: AuditService) {}
+  private readonly logger = new Logger(PlatformAuditService.name);
+
+  constructor(
+    private readonly audit: AuditService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   async logPlatformAction(args: {
     userId: string;
@@ -40,8 +55,12 @@ export class PlatformAuditService {
     recordCode?: string;
     auditAction?: AuditAction;
     extra?: Record<string, unknown>;
+    /** Why the admin did it, for actions that ask. */
+    reason?: string | null;
+    outcome?: PlatformAuditOutcome;
   }) {
     const meta = auditRequestMetadata();
+    await this.writePlatformTrail(args, meta);
     await this.audit.log({
       userId: args.userId,
       companyId: args.companyId ?? null,
@@ -58,5 +77,34 @@ export class PlatformAuditService {
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
     });
+  }
+
+  /** Never throws: like the tenant audit, a failed write is logged rather than failing an action already done. */
+  private async writePlatformTrail(args: Parameters<PlatformAuditService['logPlatformAction']>[0], meta: ReturnType<typeof auditRequestMetadata>) {
+    try {
+      await TenantContext.runWithSystemAccess(() =>
+        this.prisma.platformAuditLog.create({
+          data: {
+            userId: args.userId,
+            adminEmail: args.adminEmail.slice(0, 320),
+            action: args.auditAction ?? AuditAction.EXPORT_AUDIT,
+            platformAction: args.action,
+            companyId: args.companyId ?? null,
+            entityType: args.entityType ?? 'PlatformAdmin',
+            entityId: (args.entityId ?? args.userId).slice(0, 200),
+            recordCode: args.recordCode?.slice(0, 200) ?? null,
+            reason: args.reason?.slice(0, 500) ?? null,
+            outcome: args.outcome ?? 'success',
+            ...(args.oldValues ? { oldValues: redactSensitive(args.oldValues) as Prisma.InputJsonValue } : {}),
+            ...(args.extra ? { newValues: redactSensitive(args.extra) as Prisma.InputJsonValue } : {}),
+            requestId: meta.requestId?.slice(0, 100) ?? null,
+            ipAddress: meta.ipAddress,
+            userAgent: meta.userAgent,
+          },
+        }),
+      );
+    } catch (err) {
+      this.logger.error(`Could not write the platform audit trail for ${args.action}: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 }

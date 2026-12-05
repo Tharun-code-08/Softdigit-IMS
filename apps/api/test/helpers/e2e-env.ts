@@ -28,6 +28,7 @@ const SNAPSHOT_KEYS = [
   'RAZORPAY_KEY_ID',
   'RAZORPAY_KEY_SECRET',
   'MFA_REQUIRED_ROLES',
+  'PLATFORM_ADMIN_MFA_REQUIRED',
 ] as const;
 
 const explicitEnv: Record<string, string> = {};
@@ -51,4 +52,6 @@ export function restoreExplicitEnv(): void {
   // requirement is off unless a run sets MFA_REQUIRED_ROLES explicitly; the
   // onboarding e2e spec turns it on for its own cases.
   if (!('MFA_REQUIRED_ROLES' in explicitEnv)) process.env.MFA_REQUIRED_ROLES = '';
+  // The seeded platform admin has no authenticator either; platform-admin.e2e turns the requirement on for its cases.
+  if (!('PLATFORM_ADMIN_MFA_REQUIRED' in explicitEnv)) process.env.PLATFORM_ADMIN_MFA_REQUIRED = 'false';
 }

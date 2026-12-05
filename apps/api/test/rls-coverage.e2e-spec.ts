@@ -27,7 +27,6 @@ const WITHOUT_RLS: Record<string, string> = {
   data_retention_config: 'platform-wide retention policy',
   barcode_template_versions: 'built-in label templates shared by every tenant',
   job_failures: 'platform operations: failed queue jobs',
-  platform_audit_log: 'platform admin audit trail',
   platform_notification_reads: "platform admins' read markers; platform_notifications is system-access only",
   signup_verifications: 'sign-up, before the company exists',
   // Owned by a user: read during authentication, before any tenant context exists.

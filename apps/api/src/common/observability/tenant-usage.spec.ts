@@ -13,7 +13,7 @@ const user = { id: '22222222-2222-4222-8222-222222222222', role: RoleName.OWNER,
 const policy = { limit: 3, period: 'month', mode: 'hard', warningPercent: 80 } as const;
 describe('tenant accounting policy', () => {
   it('refuses normal tenant and support-session access to global operator metrics', () => {
-    const guard = new PlatformAdminGuard(new ConfigService({ PLATFORM_ADMIN_EMAILS: 'operator@example.com' }));
+    const guard = new PlatformAdminGuard(new ConfigService({ PLATFORM_ADMIN_EMAILS: 'operator@example.com', PLATFORM_ADMIN_MFA_REQUIRED: 'false' }), {} as never);
     const ctx = (user: unknown) => ({ switchToHttp: () => ({ getRequest: () => ({ user }) }) } as never);
     expect(() => guard.canActivate(ctx({ email: 'owner@tenant.example' }))).toThrow('Platform admin');
     expect(() => guard.canActivate(ctx({ email: 'operator@example.com', supportSessionId: 'session' }))).toThrow('support');

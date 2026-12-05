@@ -4952,23 +4952,39 @@ model AuditLog {
 
 /// Unused legacy table (platform actions are logged through PlatformAuditService into audit_logs).
 /// Declared only so existing data is not dropped by a generated migration.
+/// What platform admins did, across every tenant: the canonical platform trail (each tenant's audit_logs keeps its
+/// own copy of actions taken on it). Written and read with system access only; rows cannot be changed or deleted.
 model PlatformAuditLog {
-  id         String      @id @db.Uuid
-  userId     String      @map("user_id") @db.Uuid
-  action     AuditAction
-  entityType String      @map("entity_type")
-  entityId   String      @map("entity_id") @db.Uuid
-  oldValues  Json?       @map("old_values")
-  newValues  Json?       @map("new_values")
-  ipAddress  String?     @map("ip_address")
-  userAgent  String?     @map("user_agent")
-  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  id             String      @id @default(uuid()) @db.Uuid
+  userId         String      @map("user_id") @db.Uuid
+  /// The allowlisted email the admin signed in with, as it was then.
+  adminEmail     String      @map("admin_email") @db.VarChar(320)
+  action         AuditAction
+  /// The platform action, such as platform_ai_allowance_top_up or platform_admin_sign_in.
+  platformAction String      @map("platform_action") @db.VarChar(64)
+  /// The tenant acted on, when there is one. No foreign key: the record outlives the tenant.
+  companyId      String?     @map("company_id") @db.Uuid
+  entityType     String      @map("entity_type")
+  entityId       String?     @map("entity_id") @db.VarChar(200)
+  recordCode     String?     @map("record_code") @db.VarChar(200)
+  /// Why the admin did it, for actions that ask.
+  reason         String?     @db.VarChar(500)
+  /// success, denied or failed.
+  outcome        String      @default("success") @db.VarChar(16)
+  oldValues      Json?       @map("old_values")
+  newValues      Json?       @map("new_values")
+  requestId      String?     @map("request_id") @db.VarChar(100)
+  ipAddress      String?     @map("ip_address")
+  userAgent      String?     @map("user_agent")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([userId, createdAt])
   @@index([entityType, entityId])
   @@index([createdAt])
+  @@index([companyId, createdAt])
+  @@index([platformAction, createdAt])
   @@map("platform_audit_log")
 }
 

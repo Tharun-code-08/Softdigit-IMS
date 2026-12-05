@@ -38,6 +38,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { AvatarStorageService } from '../../common/upload/avatar-storage.service';
 import { AuditService } from '../audit/audit.service';
+import { PlatformAuditService } from '../platform/platform-audit.service';
 import { maskPhone } from '../../common/otp/phone';
 import { AttemptSource } from '../../common/enums/attempt-source.enum';
 import { AuditReason } from '../../common/enums/audit-reason.enum';
@@ -106,6 +107,7 @@ export class AuthService {
     private readonly avatarStorage: AvatarStorageService,
     private readonly audit: AuditService,
     @Optional() private readonly securityAlerts?: SecurityAlertsService,
+    @Optional() private readonly platformAudit?: PlatformAuditService,
   ) {}
 
   /** Security email about a change to this account; never awaited, never fails the request. */
@@ -1146,6 +1148,18 @@ export class AuthService {
       }),
     );
     if (!familiar) this.alert(user.id, 'new_sign_in', ctx, { method: ctx.method ?? 'password' });
+    // Platform admins' sign-ins go to the platform trail too (never fails the sign-in).
+    if (sessionUser.isPlatformAdmin) {
+      await this.platformAudit?.logPlatformAction({
+        userId: user.id,
+        adminEmail: user.email,
+        action: 'platform_admin_sign_in',
+        auditAction: AuditAction.LOGIN,
+        entityType: 'User',
+        entityId: user.id,
+        extra: { method: ctx.method ?? 'password', mfa: Boolean(user.mfaEnabled) },
+      });
+    }
 
     return {
       accessToken,

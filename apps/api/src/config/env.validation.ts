@@ -87,6 +87,7 @@ export const envValidationSchema = Joi.object({
   ADMIN_NOTIFICATION_EMAIL: Joi.string().email().optional(),
   /** Comma-separated emails allowed to access /platform/* APIs and UI. */
   PLATFORM_ADMIN_EMAILS: Joi.string().trim().empty('').optional(),
+  PLATFORM_ADMIN_MFA_REQUIRED: Joi.string().trim().lowercase().valid('true', 'false').optional(),
 
   RATE_LIMIT_AUTH_TTL: Joi.number().integer().min(1).default(60),
   RATE_LIMIT_AUTH_LIMIT: Joi.number().integer().min(1).default(10),

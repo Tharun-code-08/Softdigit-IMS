@@ -6,6 +6,7 @@ import { CacheModule } from '@/common/cache/cache.module';
 import { LoginLockoutService } from '@/common/guards/login-rate-limit.guard';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { PlatformAuditService } from '../platform/platform-audit.service';
 import { WhatsAppAdapter } from '../agent-platform/channels/whatsapp/whatsapp.adapter';
 import { InviteService } from './invite.service';
 import { MfaService } from './mfa.service';
@@ -30,7 +31,7 @@ import { EmailChangeService } from './email-change.service';
 @Module({
   imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule],
   controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController, EmailChangeController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService],
   exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService, AccountEmailsService],
 })
 export class AuthModule {}
