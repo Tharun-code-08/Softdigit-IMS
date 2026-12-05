@@ -1,4 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { AuditAction } from '@prisma/client';
+import { SecurityEventsService } from '../../common/security/security-events.service';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
 import * as os from 'os';
@@ -24,6 +27,8 @@ const MONITORED_QUEUES = [
 export class PlatformHealthService {
   private lastHttpErrorTotal = 0;
 
+  private readonly logger = new Logger(PlatformHealthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -31,6 +36,7 @@ export class PlatformHealthService {
     private readonly opsHealth: OpsHealthService,
     private readonly opsQueues: OpsQueuesService,
     private readonly opsAlerts: OpsAlertsService,
+    @Optional() private readonly securityEvents?: SecurityEventsService,
   ) {}
 
   /**
@@ -151,7 +157,27 @@ export class PlatformHealthService {
       this.opsQueues.overview(),
     ]);
     await this.opsHealth.record(health.components, new Date(health.checkedAt));
-    const alerts = await this.opsAlerts.evaluate({ components: health.components, snapshot, queues: queues.queues });
+    const security = await this.securityCounts();
+    const alerts = await this.opsAlerts.evaluate({ components: health.components, snapshot, queues: queues.queues, ...(security ? { security } : {}) });
+    await this.securityEvents?.prune().catch((error: Error) => this.logger.warn(`Security event retention failed: ${error.message}`));
     return { dispatched: alerts.notified, alerts, snapshot };
+  }
+
+  /** Refused platform-admin requests and failed sign-ins (known accounts and unknown addresses) in the last hour. */
+  private async securityCounts(): Promise<{ deniedLastHour: number; signInFailuresLastHour: number } | null> {
+    const since = new Date(Date.now() - 3_600_000);
+    try {
+      const [denied, unknown, failed] = await TenantContext.runWithSystemAccess(() =>
+        Promise.all([
+          this.prisma.platformSecurityEvent.count({ where: { kind: 'platform_admin_denied', occurredAt: { gte: since } } }),
+          this.prisma.platformSecurityEvent.count({ where: { kind: 'sign_in_unknown_account', occurredAt: { gte: since } } }),
+          this.prisma.auditLog.count({ where: { action: AuditAction.LOGIN_FAILED, createdAt: { gte: since } } }),
+        ]),
+      );
+      return { deniedLastHour: denied, signInFailuresLastHour: unknown + failed };
+    } catch (error) {
+      this.logger.warn(`Security counts were not read: ${(error as Error).message}`);
+      return null;
+    }
   }
 }

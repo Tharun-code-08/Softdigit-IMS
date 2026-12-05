@@ -1,5 +1,6 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SecurityEventsService } from '../../common/security/security-events.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -25,19 +26,40 @@ export class PlatformAdminGuard implements CanActivate {
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
+    @Optional() private readonly securityEvents?: SecurityEventsService,
   ) {}
 
-  canActivate(context: ExecutionContext): boolean | Promise<boolean> {
-    const req = context.switchToHttp().getRequest<{ user?: RequestUser }>();
-    const user = req.user;
+  /**
+   * Every refusal is recorded as a security event (release 8): who (the account id, never the address), why
+   * (a reason code), the route pattern and the address. A spike opens an operations alert.
+   */
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest<{ user?: RequestUser; route?: { path?: string }; originalUrl?: string; url?: string }>();
+    try {
+      return await this.check(req.user);
+    } catch (error) {
+      if (error instanceof ForbiddenException) {
+        void this.securityEvents?.record({
+          kind: 'platform_admin_denied',
+          userId: req.user?.id ?? null,
+          companyId: req.user?.companyId ?? null,
+          path: req.route?.path ?? req.originalUrl ?? req.url ?? null,
+          detail: denialCode(error),
+        });
+      }
+      throw error;
+    }
+  }
+
+  private async check(user: RequestUser | undefined): Promise<boolean> {
     if (user?.supportSessionId) {
-      throw new ForbiddenException('Platform administration is unavailable during tenant support access');
+      throw new ForbiddenException({ code: 'PLATFORM_SUPPORT_SESSION', message: 'Platform administration is unavailable during tenant support access' });
     }
     if (!user?.email) throw new ForbiddenException(NOT_ADMIN);
 
     const allowlist = parsePlatformAdminEmailsFromConfig(this.config);
     if (allowlist.size === 0) {
-      throw new ForbiddenException('Platform admin allowlist is not configured (PLATFORM_ADMIN_EMAILS)');
+      throw new ForbiddenException({ code: 'PLATFORM_ALLOWLIST_UNSET', message: 'Platform admin allowlist is not configured (PLATFORM_ADMIN_EMAILS)' });
     }
     if (!isPlatformAdminEmail(user.email, allowlist)) throw new ForbiddenException(NOT_ADMIN);
     if (!platformAdminMfaRequired(this.config)) return true;
@@ -58,4 +80,11 @@ export class PlatformAdminGuard implements CanActivate {
     }
     return true;
   }
+}
+
+/** The reason code kept with a denial: the error's code, or "not_admin". */
+function denialCode(error: ForbiddenException): string {
+  const body = error.getResponse();
+  const code = typeof body === 'object' && body && 'code' in body ? String((body as { code: unknown }).code) : null;
+  return (code ?? 'NOT_PLATFORM_ADMIN').slice(0, 60);
 }

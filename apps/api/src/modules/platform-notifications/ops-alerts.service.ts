@@ -20,7 +20,9 @@ export type RuleId =
   | 'queue_failed_hour'
   | 'queue_waiting'
   | 'queue_oldest_wait_min'
-  | 'queue_no_workers';
+  | 'queue_no_workers'
+  | 'platform_denied_hour'
+  | 'sign_in_failures_hour';
 
 type RuleSpec = { label: string; unit: string; severity: 'WARNING' | 'CRITICAL'; threshold: number; min: number; max: number; below?: boolean; fixed?: boolean };
 
@@ -36,6 +38,8 @@ export const RULES: Record<RuleId, RuleSpec> = {
   queue_waiting: { label: 'Jobs waiting in a queue', unit: 'jobs', severity: 'WARNING', threshold: 50, min: 1, max: 1_000_000 },
   queue_oldest_wait_min: { label: 'Oldest waiting job in a queue', unit: 'minutes', severity: 'WARNING', threshold: 15, min: 1, max: 10_080 },
   queue_no_workers: { label: 'Jobs waiting with no worker connected', unit: 'queue', severity: 'CRITICAL', threshold: 1, min: 1, max: 1, fixed: true },
+  platform_denied_hour: { label: 'Refused Control Center requests, last hour', unit: 'requests', severity: 'WARNING', threshold: 20, min: 1, max: 100_000 },
+  sign_in_failures_hour: { label: 'Failed sign-ins across all accounts, last hour', unit: 'attempts', severity: 'WARNING', threshold: 100, min: 1, max: 1_000_000 },
 };
 
 export type AlertRules = {
@@ -90,6 +94,8 @@ export type CheckInput = {
   components: ComponentCheck[];
   snapshot: { database: { usagePct: number }; disk: { path: string; freePct: number }[]; cpuLoadPct: number; memoryUsagePct: number; httpErrorsDelta5m: number };
   queues: QueueRow[];
+  /** Release 8: refused platform-admin requests and failed sign-ins in the last hour. Absent: not checked. */
+  security?: { deniedLastHour: number; signInFailuresLastHour: number };
 };
 
 /** The problems in one check, under the current rules. Pure, so the thresholds are easy to test. */
@@ -120,6 +126,9 @@ export function breaches(input: CheckInput, rules: AlertRules): Breach[] {
     if (on('queue_oldest_wait_min') && (q.oldestWaitMinutes ?? 0) >= t('queue_oldest_wait_min') && !q.paused) add('queue_oldest_wait_min', q.name, `Jobs stuck: ${q.name}`, `oldest waiting ${q.oldestWaitMinutes} minutes`, url);
     if (on('queue_no_workers') && (q.waiting ?? 0) > 0 && q.workers === 0 && !q.paused) add('queue_no_workers', q.name, `No worker: ${q.name}`, `${q.waiting} jobs waiting and no worker connected`, url);
   }
+  const sec = input.security;
+  if (sec && on('platform_denied_hour') && sec.deniedLastHour >= t('platform_denied_hour')) add('platform_denied_hour', null, 'Spike in refused Control Center requests', `${sec.deniedLastHour} refused in the last hour`, '/security');
+  if (sec && on('sign_in_failures_hour') && sec.signInFailuresLastHour >= t('sign_in_failures_hour')) add('sign_in_failures_hour', null, 'Spike in failed sign-ins', `${sec.signInFailuresLastHour} failed in the last hour`, '/security');
   return out;
 }
 

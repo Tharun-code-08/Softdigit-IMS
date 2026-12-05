@@ -12,12 +12,12 @@ const companyId = '11111111-1111-4111-8111-111111111111';
 const user = { id: '22222222-2222-4222-8222-222222222222', role: RoleName.OWNER, companyId } as never;
 const policy = { limit: 3, period: 'month', mode: 'hard', warningPercent: 80 } as const;
 describe('tenant accounting policy', () => {
-  it('refuses normal tenant and support-session access to global operator metrics', () => {
+  it('refuses normal tenant and support-session access to global operator metrics', async () => {
     const guard = new PlatformAdminGuard(new ConfigService({ PLATFORM_ADMIN_EMAILS: 'operator@example.com', PLATFORM_ADMIN_MFA_REQUIRED: 'false' }), {} as never);
     const ctx = (user: unknown) => ({ switchToHttp: () => ({ getRequest: () => ({ user }) }) } as never);
-    expect(() => guard.canActivate(ctx({ email: 'owner@tenant.example' }))).toThrow('Platform admin');
-    expect(() => guard.canActivate(ctx({ email: 'operator@example.com', supportSessionId: 'session' }))).toThrow('support');
-    expect(guard.canActivate(ctx({ email: 'operator@example.com' }))).toBe(true);
+    await expect(guard.canActivate(ctx({ email: 'owner@tenant.example' }))).rejects.toThrow('Platform admin');
+    await expect(guard.canActivate(ctx({ email: 'operator@example.com', supportSessionId: 'session' }))).rejects.toThrow('support');
+    await expect(guard.canActivate(ctx({ email: 'operator@example.com' }))).resolves.toBe(true);
   });
   it('does not invent limits when none are configured', () => { expect(policiesSchema.parse({})).toEqual({}); });
   it('validates configurable rate windows and storage gauge periods', () => {

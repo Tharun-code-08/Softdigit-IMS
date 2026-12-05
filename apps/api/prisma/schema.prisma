@@ -3875,6 +3875,157 @@ model PlatformOpsAlert {
   @@map("platform_ops_alerts")
 }
 
+/// Control Center release 8: a security event the product did not otherwise record (denied platform-admin
+/// requests, sign-ins for unknown addresses, lockouts, session revocations, refresh-token reuse). No email
+/// addresses, passwords or tokens. Kept 90 days. System access only.
+model PlatformSecurityEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  kind       String   @db.VarChar(40)
+  userId     String?  @map("user_id") @db.Uuid
+  companyId  String?  @map("company_id") @db.Uuid
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  path       String?  @db.VarChar(200)
+  detail     String?  @db.VarChar(200)
+  requestId  String?  @map("request_id") @db.VarChar(100)
+
+  @@index([kind, occurredAt])
+  @@index([occurredAt])
+  @@index([userId, occurredAt])
+  @@map("platform_security_events")
+}
+
+/// Control Center release 8: a service incident. Internal notes live in PlatformIncidentEvent and customer
+/// updates in PlatformIncidentUpdate, so a customer read can never reach a note. System access only.
+model PlatformIncident {
+  id              String    @id @default(uuid()) @db.Uuid
+  number          Int       @unique @default(autoincrement())
+  title           String    @db.VarChar(200)
+  /// SEV1, SEV2 or SEV3.
+  severity        String    @db.VarChar(10)
+  /// INVESTIGATING, IDENTIFIED, MONITORING or RESOLVED.
+  status          String    @default("INVESTIGATING") @db.VarChar(20)
+  services        String[]  @db.VarChar(40)
+  /// ALL or TENANTS (then companyIds).
+  scope           String    @default("ALL") @db.VarChar(10)
+  companyIds      String[]  @map("company_ids") @db.Uuid
+  ownerId         String?   @map("owner_id") @db.Uuid
+  responderIds    String[]  @map("responder_ids") @db.Uuid
+  /// Plain-language impact, internal until published as an update.
+  impactSummary   String?   @map("impact_summary") @db.VarChar(1000)
+  alertIds        String[]  @map("alert_ids") @db.Uuid
+  conversationIds String[]  @map("conversation_ids") @db.Uuid
+  diagnosticIds   String[]  @map("diagnostic_ids") @db.VarChar(100)
+  startedAt       DateTime  @map("started_at") @db.Timestamptz(6)
+  detectedAt      DateTime  @map("detected_at") @db.Timestamptz(6)
+  acknowledgedAt  DateTime? @map("acknowledged_at") @db.Timestamptz(6)
+  resolvedAt      DateTime? @map("resolved_at") @db.Timestamptz(6)
+  createdById     String    @map("created_by_id") @db.Uuid
+  version         Int       @default(1)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  events  PlatformIncidentEvent[]
+  updates PlatformIncidentUpdate[]
+  review  PlatformIncidentReview?
+  actions PlatformIncidentAction[]
+
+  @@index([status, startedAt])
+  @@index([startedAt])
+  @@map("platform_incidents")
+}
+
+/// The internal timeline of an incident: never returned to customers. Append-only.
+model PlatformIncidentEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  incidentId String   @map("incident_id") @db.Uuid
+  kind       String   @db.VarChar(30)
+  authorId   String   @map("author_id") @db.Uuid
+  body       String?  @db.VarChar(4000)
+  data       Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  incident PlatformIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+
+  @@index([incidentId, createdAt])
+  @@map("platform_incident_events")
+}
+
+/// A customer-facing incident update, published only through its own confirmed endpoint. Append-only.
+model PlatformIncidentUpdate {
+  id            String   @id @default(uuid()) @db.Uuid
+  incidentId    String   @map("incident_id") @db.Uuid
+  status        String   @db.VarChar(20)
+  body          String   @db.VarChar(1000)
+  publishedById String   @map("published_by_id") @db.Uuid
+  publishedAt   DateTime @default(now()) @map("published_at") @db.Timestamptz(6)
+
+  incident PlatformIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+
+  @@index([incidentId, publishedAt])
+  @@map("platform_incident_updates")
+}
+
+/// The post-incident review, one per incident.
+model PlatformIncidentReview {
+  id                  String   @id @default(uuid()) @db.Uuid
+  incidentId          String   @unique @map("incident_id") @db.Uuid
+  summary             String   @db.VarChar(4000)
+  rootCause           String   @map("root_cause") @db.VarChar(4000)
+  contributingFactors String   @map("contributing_factors") @db.VarChar(4000)
+  createdById         String   @map("created_by_id") @db.Uuid
+  updatedById         String   @map("updated_by_id") @db.Uuid
+  version             Int      @default(1)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  incident PlatformIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+
+  @@map("platform_incident_reviews")
+}
+
+/// A corrective action from a review, tracked to completion.
+model PlatformIncidentAction {
+  id          String    @id @default(uuid()) @db.Uuid
+  incidentId  String    @map("incident_id") @db.Uuid
+  title       String    @db.VarChar(300)
+  ownerId     String    @map("owner_id") @db.Uuid
+  dueOn       DateTime  @map("due_on") @db.Date
+  /// OPEN or DONE.
+  status      String    @default("OPEN") @db.VarChar(10)
+  doneAt      DateTime? @map("done_at") @db.Timestamptz(6)
+  doneById    String?   @map("done_by_id") @db.Uuid
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  incident PlatformIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+
+  @@index([status, dueOn])
+  @@index([incidentId])
+  @@map("platform_incident_actions")
+}
+
+/// A scheduled maintenance window, shown as a banner to the affected workspaces.
+model PlatformMaintenanceWindow {
+  id            String    @id @default(uuid()) @db.Uuid
+  title         String    @db.VarChar(200)
+  message       String    @db.VarChar(1000)
+  services      String[]  @db.VarChar(40)
+  scope         String    @default("ALL") @db.VarChar(10)
+  companyIds    String[]  @map("company_ids") @db.Uuid
+  startsAt      DateTime  @map("starts_at") @db.Timestamptz(6)
+  endsAt        DateTime  @map("ends_at") @db.Timestamptz(6)
+  cancelledAt   DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledById String?   @map("cancelled_by_id") @db.Uuid
+  cancelReason  String?   @map("cancel_reason") @db.VarChar(500)
+  createdById   String    @map("created_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([startsAt, endsAt])
+  @@map("platform_maintenance_windows")
+}
+
 model PlatformNotificationRead {
   id             String   @id @default(uuid()) @db.Uuid
   notificationId String   @map("notification_id") @db.Uuid

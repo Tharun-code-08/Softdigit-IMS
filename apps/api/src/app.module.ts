@@ -4,6 +4,7 @@ import { ExecutionContext, MiddlewareConsumer, Module, NestModule } from '@nestj
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR, Reflector } from '@nestjs/core';
 import { TenantRlsInterceptor } from './common/tenant/tenant-rls.interceptor';
+import { PlatformAuditOutcomeInterceptor } from './modules/platform/platform-audit-outcome.interceptor';
 import { StepUpGuard } from './common/auth/step-up';
 import { ModuleEnabledGuard } from './common/config/module-enabled.guard';
 import { CustomFieldsInterceptor } from './common/config/custom-fields.interceptor';
@@ -23,6 +24,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { OnboardingAccessGuard } from './common/guards/onboarding-access.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { PrismaModule } from './prisma/prisma.module';
+import { SecurityEventsModule } from './common/security/security-events.service';
 import { AuthModule } from './modules/auth/auth.module';
 import { WelcomeModule } from './modules/welcome/welcome.module';
 import { ShopsModule } from './modules/shops/shops.module';
@@ -103,6 +105,8 @@ import { PlatformLifecycleModule } from './modules/platform-lifecycle/platform-l
 import { PlatformUsersModule } from './modules/platform-users/platform-users.module';
 import { PlatformAiModule } from './modules/platform-ai/platform-ai.module';
 import { PlatformOpsModule } from './modules/platform-ops/platform-ops.module';
+import { PlatformSecurityModule } from './modules/platform-security/platform-security.module';
+import { PlatformIncidentsModule } from './modules/platform-incidents/platform-incidents.module';
 import { PlatformModule } from './modules/platform/platform.module';
 import { StatementsModule } from './modules/statements/statements.module';
 import { StoreClosingModule } from './modules/store-closing/store-closing.module';
@@ -209,6 +213,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
       }),
     }),
     PrismaModule,
+    SecurityEventsModule,
     MailModule,
     MailInboxModule,
     BillingModule,
@@ -285,6 +290,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     PlatformUsersModule,
     PlatformAiModule,
     PlatformOpsModule,
+    PlatformSecurityModule,
+    PlatformIncidentsModule,
     PlatformModule,
     StatementsModule,
     StoreClosingModule,
@@ -321,6 +328,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     { provide: APP_GUARD, useClass: PlanFeatureGuard },
     // Runs after the plan check; refuses modules the company's config has disabled.
     { provide: APP_GUARD, useClass: ModuleEnabledGuard },
+    // Records platform changes that failed or were refused inside the handler (release 8).
+    { provide: APP_INTERCEPTOR, useClass: PlatformAuditOutcomeInterceptor },
     { provide: APP_INTERCEPTOR, useClass: TenantRlsInterceptor },
     { provide: APP_INTERCEPTOR, useClass: SupportSessionAuditInterceptor },
     // After TenantRlsInterceptor: applies company field config (mandatory/hidden) to opted-in controllers.

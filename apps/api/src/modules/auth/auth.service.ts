@@ -1,3 +1,4 @@
+import { SecurityEventsService, type SecurityEventKind } from '../../common/security/security-events.service';
 import {
   ForbiddenException,
   Injectable,
@@ -97,6 +98,13 @@ export type LoginContext = {
   appLockOff?: boolean;
 };
 
+
+/** Security emails that are also kept as security events (release 8). */
+const SECURITY_EVENT_FOR_ALERT: Partial<Record<SecurityAlertKind, SecurityEventKind>> = {
+  account_locked: 'account_locked',
+  sessions_revoked: 'sessions_revoked',
+  token_reuse: 'refresh_token_reuse',
+};
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -109,6 +117,7 @@ export class AuthService {
     private readonly audit: AuditService,
     @Optional() private readonly securityAlerts?: SecurityAlertsService,
     @Optional() private readonly platformAudit?: PlatformAuditService,
+    @Optional() private readonly securityEvents?: SecurityEventsService,
   ) {}
 
   /** Security email about a change to this account; never awaited, never fails the request. */
@@ -119,6 +128,8 @@ export class AuthService {
       { ip: ctx.ip, userAgent: ctx.userAgent, deviceName: ctx.deviceName, deviceKey: ctx.deviceId ?? ctx.userAgent ?? null },
       extra,
     );
+    const event = SECURITY_EVENT_FOR_ALERT[kind];
+    if (event) void this.securityEvents?.record({ kind: event, userId, ipAddress: ctx.ip ?? null, requestId: ctx.requestId ?? null, detail: kind === 'sessions_revoked' ? 'self' : null });
   }
 
   /**
@@ -407,9 +418,10 @@ export class AuthService {
           requestId: ctx.requestId,
           event: 'LOGIN_FAILED',
           reason: 'USER_NOT_FOUND',
-          email,
         }),
       );
+      // No address is kept: an unknown address is often a typo of someone's real one.
+      void this.securityEvents?.record({ kind: 'sign_in_unknown_account', ipAddress: ctx.ip ?? null, requestId: ctx.requestId ?? null, detail: user ? 'inactive_account' : null, userId: user?.id ?? null });
       throw new UnauthorizedException(generic);
     }
     if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
@@ -852,6 +864,7 @@ export class AuthService {
       data: { revokedAt: new Date() },
     });
     await this.forgetPhones(userId);
+    if (result.count > 0) void this.securityEvents?.record({ kind: 'sessions_revoked', userId, companyId, detail: 'workspace_admin' });
     return { revoked: result.count };
   }
 

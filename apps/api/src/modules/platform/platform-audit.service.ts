@@ -66,7 +66,21 @@ export type PlatformAuditAction =
   | 'platform_workspace_mail_resume'
   | 'platform_email_preview_send'
   | 'platform_feature_flag_kill'
-  | 'platform_workflow_rollback';
+  | 'platform_workflow_rollback'
+  | 'platform_request_failed'
+  | 'platform_security_view'
+  | 'platform_incident_create'
+  | 'platform_incident_acknowledge'
+  | 'platform_incident_edit'
+  | 'platform_incident_assign'
+  | 'platform_incident_status'
+  | 'platform_incident_note'
+  | 'platform_incident_link'
+  | 'platform_incident_publish'
+  | 'platform_incident_review'
+  | 'platform_incident_action'
+  | 'platform_maintenance_schedule'
+  | 'platform_maintenance_cancel';
 
 export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
 

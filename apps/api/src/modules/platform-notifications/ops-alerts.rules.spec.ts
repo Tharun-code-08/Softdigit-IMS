@@ -82,4 +82,20 @@ describe('alert rules', () => {
   it('copes with a queue that could not be read (nulls)', () => {
     expect(breaches(input({ queues: [queue({ waiting: null, failedLastHour: null, oldestWaitMinutes: null, workers: null, paused: null })] }), DEFAULT_RULES)).toEqual([]);
   });
+
+  describe('security spikes (release 8)', () => {
+    it('opens on refused Control Center requests and failed sign-ins at their thresholds, linking to the Security Center', () => {
+      const found = breaches(input({ security: { deniedLastHour: 20, signInFailuresLastHour: 100 } }), DEFAULT_RULES);
+      expect(found.map((b) => b.rule).sort()).toEqual(['platform_denied_hour', 'sign_in_failures_hour']);
+      expect(found.every((b) => b.actionUrl === '/security')).toBe(true);
+      expect(breaches(input({ security: { deniedLastHour: 19, signInFailuresLastHour: 99 } }), DEFAULT_RULES)).toEqual([]);
+    });
+
+    it('checks nothing when the counts could not be read, and respects a disabled rule', () => {
+      expect(breaches(input(), DEFAULT_RULES)).toEqual([]);
+      const rules = parseRules({ rules: { platform_denied_hour: { enabled: false, threshold: 20 } } });
+      expect(breaches(input({ security: { deniedLastHour: 500, signInFailuresLastHour: 0 } }), rules)).toEqual([]);
+    });
+  });
 });
+
