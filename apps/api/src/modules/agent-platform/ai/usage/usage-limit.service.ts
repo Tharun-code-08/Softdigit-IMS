@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AiModelRole } from '@prisma/client';
+import { AiUsagePurpose, type AiModelRole } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { ResolvedAiSettings } from '../../settings/ai-settings.service';
 import { exactCostCents, isPriced, parseModelPrices, PRICING_VERSION, setModelPriceOverrides } from './model-cost';
@@ -8,6 +8,12 @@ import { exactCostCents, isPriced, parseModelPrices, PRICING_VERSION, setModelPr
 export type QuotaCheck =
   | { allowed: true }
   | { allowed: false; reason: 'daily_requests' | 'monthly_tokens' | 'monthly_cost' };
+
+/**
+ * The calls a company's AI quota and a person's allowance count: everything but support chats, which are a platform
+ * cost with their own cap (support-chat/support-cost.ts).
+ */
+export const COUNTED = AiUsagePurpose.ASSISTANT;
 
 export type UsageEntry = {
   companyId: string;
@@ -38,6 +44,8 @@ export type UsageEntry = {
   cacheWrite5mTokens?: number;
   cacheWrite1hTokens?: number;
   estimated?: boolean;
+  /** Default ASSISTANT; support chats write SUPPORT. */
+  purpose?: AiUsagePurpose;
 };
 
 /** How a whole turn went, kept on its first usage row. */
@@ -75,25 +83,25 @@ export class UsageLimitService implements OnModuleInit {
     const [todayCount, monthAgg, priced, legacyByModel] = await Promise.all([
       settings.dailyRequestLimit
         ? this.prisma.aiUsageLog.count({
-            where: { companyId, createdAt: { gte: startOfDay }, round: 0, attempt: 1 },
+            where: { companyId, createdAt: { gte: startOfDay }, round: 0, attempt: 1, purpose: COUNTED },
           })
         : Promise.resolve(0),
       settings.monthlyTokenLimit
         ? this.prisma.aiUsageLog.aggregate({
-            where: { companyId, createdAt: { gte: startOfMonth } },
+            where: { companyId, createdAt: { gte: startOfMonth }, purpose: COUNTED },
             _sum: { inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWrite5mTokens: true, cacheWrite1hTokens: true },
           })
         : Promise.resolve(null),
       settings.monthlyCostCentsLimit
         ? this.prisma.aiUsageLog.aggregate({
-            where: { companyId, createdAt: { gte: startOfMonth }, pricingVersion: { not: null } },
+            where: { companyId, createdAt: { gte: startOfMonth }, pricingVersion: { not: null }, purpose: COUNTED },
             _sum: { costMicros: true },
           })
         : Promise.resolve(null),
       settings.monthlyCostCentsLimit
         ? this.prisma.aiUsageLog.groupBy({
             by: ['model'],
-            where: { companyId, createdAt: { gte: startOfMonth }, pricingVersion: null },
+            where: { companyId, createdAt: { gte: startOfMonth }, pricingVersion: null, purpose: COUNTED },
             _sum: { inputTokens: true, outputTokens: true },
           })
         : Promise.resolve([] as Array<{ model: string; _sum: { inputTokens: number | null; outputTokens: number | null } }>),
@@ -152,6 +160,7 @@ export class UsageLimitService implements OnModuleInit {
         cacheWrite5mTokens: entry.cacheWrite5mTokens ?? 0,
         cacheWrite1hTokens: entry.cacheWrite1hTokens ?? 0,
         estimated: entry.estimated ?? false,
+        purpose: entry.purpose ?? AiUsagePurpose.ASSISTANT,
       },
     });
     return row.id;

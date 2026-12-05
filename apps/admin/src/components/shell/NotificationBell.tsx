@@ -87,6 +87,11 @@ export function NotificationBell() {
                       <p className="mt-0.5 text-slate-600">{item.message}</p>
                       <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-500">
                         <span>{ago(item.createdAt)}</span>
+                        {item.referenceType === 'SupportConversation' && item.referenceId && (
+                          <Link to={`/support/${item.referenceId}`} onClick={() => setOpen(false)} className="underline">
+                            Open conversation
+                          </Link>
+                        )}
                         {item.companyId && (
                           <Link to={`/tenants/${item.companyId}`} onClick={() => setOpen(false)} className="underline">
                             Open tenant

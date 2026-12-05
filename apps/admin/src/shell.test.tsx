@@ -57,11 +57,11 @@ describe('admin shell', () => {
   it('shows the grouped sidebar and only sections that have shipped', async () => {
     renderAt('/tenants');
     const nav = screen.getAllByRole('navigation', { name: 'Platform' })[0];
-    for (const label of ['Tenants', 'Operational usage', 'Assistant feedback', 'Email designs']) {
+    for (const label of ['Tenants', 'Support', 'Operational usage', 'Assistant feedback', 'Email designs']) {
       expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
     }
     // Later releases add these; until then there is no empty page to land on.
-    expect(within(nav).queryByRole('link', { name: /Support|Overview|Billing/ })).toBeNull();
+    expect(within(nav).queryByRole('link', { name: /Overview|Billing/ })).toBeNull();
     expect(within(nav).getByRole('link', { name: 'Tenants' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main');
   });

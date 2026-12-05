@@ -1,3 +1,4 @@
+import { useSupportStore } from '@/lib/support-store';
 import type { QueryClient } from '@tanstack/react-query';
 import { useAssistantStore } from '@/lib/assistant-store';
 import { useWalkthroughStore } from '@/lib/walkthrough';
@@ -14,6 +15,7 @@ export function resetClientSessionState(queryClient?: QueryClient) {
   useAssistantStore.getState().clear();
   useAssistantStore.getState().setOpen(false);
   useWalkthroughStore.getState().close();
+  useSupportStore.getState().clear();
 
   if (typeof window === 'undefined') return;
 

@@ -96,6 +96,7 @@ import { FinanceOverviewModule } from './modules/finance-overview/finance-overvi
 import { WarehouseModule } from './modules/warehouse/warehouse.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { AgentPlatformModule } from './modules/agent-platform/agent-platform.module';
+import { SupportChatModule } from './modules/support-chat/support-chat.module';
 import { PlatformModule } from './modules/platform/platform.module';
 import { StatementsModule } from './modules/statements/statements.module';
 import { StoreClosingModule } from './modules/store-closing/store-closing.module';
@@ -272,6 +273,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     WarehouseModule,
     DocumentsModule,
     AgentPlatformModule,
+    SupportChatModule,
     PlatformModule,
     StatementsModule,
     StoreClosingModule,

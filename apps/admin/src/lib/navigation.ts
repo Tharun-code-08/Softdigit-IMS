@@ -1,12 +1,12 @@
 /**
  * The admin's sections. A section appears here only once its screens have shipped (Control Center plan, release 1):
- * no empty "coming soon" pages. Add Overview, Support, Audit and Billing as their releases land.
+ * no empty "coming soon" pages. Add Overview, Audit and Billing as their releases land.
  */
 export type NavItem = { to: string; label: string };
 export type NavGroup = { label: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
-  { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }] },
+  { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }, { to: '/support', label: 'Support' }] },
   { label: 'Operations', items: [{ to: '/usage', label: 'Operational usage' }] },
   { label: 'AI', items: [{ to: '/assistant-feedback', label: 'Assistant feedback' }] },
   { label: 'Communications', items: [{ to: '/emails', label: 'Email designs' }] },

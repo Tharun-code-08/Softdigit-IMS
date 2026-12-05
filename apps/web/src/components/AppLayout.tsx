@@ -11,6 +11,7 @@ import { Breadcrumbs } from '@/components/navigation/Breadcrumbs';
 import { useBreadcrumbs } from '@/hooks/use-breadcrumbs';
 import { CommandSpotlight } from '@/components/CommandSpotlight';
 import { AiAssistant } from '@/components/assistant/AiAssistant';
+import { SupportChat } from '@/components/support/SupportChat';
 import { FeatureWalkthrough } from '@/components/walkthrough/FeatureWalkthrough';
 import { useQueryClient } from '@tanstack/react-query';
 import { resetClientSessionState } from '@/lib/reset-session-state';
@@ -219,6 +220,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
       <CommandSpotlight open={spotlightOpen} onOpenChange={setSpotlightOpen} />
       <FeatureWalkthrough />
       <AiAssistant />
+      <SupportChat />
       {showLogoutSplash && <div className="fixed inset-0 z-100 flex items-center justify-center bg-background" role="status"><div className="flex items-center gap-3 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Signing you out…</div></div>}
       <Sidebar
         collapsed={sidebarCollapsed}

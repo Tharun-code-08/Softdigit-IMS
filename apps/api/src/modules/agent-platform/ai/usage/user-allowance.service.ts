@@ -4,6 +4,7 @@ import { MembershipStatus } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
 import { TurnBudgetExceeded } from '../provider/ai-provider.interface';
+import { COUNTED } from './usage-limit.service';
 
 /**
  * The allowance month follows India time. Asia/Kolkata is UTC+05:30 all year (no daylight saving), so a fixed offset
@@ -124,7 +125,7 @@ export class UserAllowanceService {
   async spentFor(userIds: string[], now: Date = new Date()): Promise<Map<string, number>> {
     const rows = await this.prisma.aiUsageLog.groupBy({
       by: ['userId'],
-      where: { userId: { in: userIds }, createdAt: { gte: allowanceMonthStart(now), lt: allowanceNextMonthStart(now) } },
+      where: { userId: { in: userIds }, createdAt: { gte: allowanceMonthStart(now), lt: allowanceNextMonthStart(now) }, purpose: COUNTED },
       _sum: { costMicros: true },
     });
     return new Map(rows.map((r) => [r.userId!, Number(r._sum.costMicros ?? 0n)]));
@@ -207,7 +208,7 @@ export class UserAllowanceService {
 
   private async spentMicros(userId: string, now: Date, client: AllowanceDb = this.prisma): Promise<number> {
     const agg = await client.aiUsageLog.aggregate({
-      where: { userId, createdAt: { gte: allowanceMonthStart(now), lt: allowanceNextMonthStart(now) } },
+      where: { userId, createdAt: { gte: allowanceMonthStart(now), lt: allowanceNextMonthStart(now) }, purpose: COUNTED },
       _sum: { costMicros: true },
     });
     return Number(agg._sum.costMicros ?? 0n);

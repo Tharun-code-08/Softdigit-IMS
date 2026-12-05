@@ -6,7 +6,7 @@ Every route below is behind `PlatformAdminGuard`: an allowlisted email (`PLATFOR
 
 Columns read the source with regular expressions (see the script): **Audit** and **System access** are per controller; **Used by** searches the front ends for the path and can miss dynamic paths.
 
-Total: 85 routes; used by the admin app: 57; by the web app only: 11; by neither: 17.
+Total: 100 routes; used by the admin app: 76; by the web app only: 7; by neither: 17.
 
 | Method | Path | Controller | Throttled | Audit | System access | Used by |
 |---|---|---|---|---|---|---|
@@ -19,13 +19,28 @@ Total: 85 routes; used by the admin app: 57; by the web app only: 11; by neither
 | GET | `platform/email-suppressions` | PlatformEmailSuppressionsController | global only | no | yes | none |
 | DELETE | `platform/email-suppressions/:email` | PlatformEmailSuppressionsController | global only | no | yes | none |
 | GET | `platform/health` | PlatformNotificationController | global only | yes | yes | web |
-| GET | `platform/notifications` | PlatformNotificationController | global only | yes | yes | web |
-| POST | `platform/notifications/:id/read` | PlatformNotificationController | global only | yes | yes | web |
-| POST | `platform/notifications/read-all` | PlatformNotificationController | global only | yes | yes | web |
-| GET | `platform/notifications/unread-count` | PlatformNotificationController | global only | yes | yes | web |
+| GET | `platform/notifications` | PlatformNotificationController | global only | yes | yes | admin, web |
+| POST | `platform/notifications/:id/read` | PlatformNotificationController | global only | yes | yes | admin, web |
+| POST | `platform/notifications/read-all` | PlatformNotificationController | global only | yes | yes | admin, web |
+| GET | `platform/notifications/unread-count` | PlatformNotificationController | global only | yes | yes | admin, web |
 | GET | `platform/policy-vocabulary` | PlatformPolicyVocabularyController | global only | yes | no | admin, web |
 | POST | `platform/subscriptions/backfill-invoices` | PlatformSubscriptionsController | global only | yes | yes | none |
 | GET | `platform/subscriptions/dashboard` | PlatformSubscriptionsController | global only | yes | yes | web |
+| GET | `platform/support/admins` | PlatformSupportController | yes | yes | yes | admin |
+| GET | `platform/support/canned-replies` | PlatformSupportController | yes | yes | yes | admin |
+| PUT | `platform/support/canned-replies` | PlatformSupportController | yes | yes | yes | admin |
+| GET | `platform/support/conversations` | PlatformSupportController | yes | yes | yes | admin, web |
+| GET | `platform/support/conversations/:id` | PlatformSupportController | yes | yes | yes | admin, web |
+| PATCH | `platform/support/conversations/:id` | PlatformSupportController | yes | yes | yes | admin, web |
+| POST | `platform/support/conversations/:id/assign` | PlatformSupportController | yes | yes | yes | admin |
+| POST | `platform/support/conversations/:id/hand-back` | PlatformSupportController | yes | yes | yes | admin |
+| GET | `platform/support/conversations/:id/messages` | PlatformSupportController | yes | yes | yes | admin, web |
+| POST | `platform/support/conversations/:id/notes` | PlatformSupportController | yes | yes | yes | admin |
+| POST | `platform/support/conversations/:id/reopen` | PlatformSupportController | yes | yes | yes | admin, web |
+| POST | `platform/support/conversations/:id/reply` | PlatformSupportController | yes | yes | yes | admin |
+| POST | `platform/support/conversations/:id/resolve` | PlatformSupportController | yes | yes | yes | admin, web |
+| POST | `platform/support/conversations/:id/take-over` | PlatformSupportController | yes | yes | yes | admin |
+| GET | `platform/support/counts` | PlatformSupportController | yes | yes | yes | admin |
 | GET | `platform/templates` | PlatformTemplatesController | yes | yes | yes | admin, web |
 | GET | `platform/tenant-usage` | OperatorUsageController | global only | no | yes | admin, web |
 | GET | `platform/tenant-usage/:companyId` | OperatorUsageController | global only | no | yes | admin, web |

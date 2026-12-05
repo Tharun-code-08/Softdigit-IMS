@@ -1,4 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { SupportConversationPage } from './pages/support/SupportConversationPage';
+import { SupportInboxPage } from './pages/support/SupportInboxPage';
 import { Layout } from '@/components/Layout';
 import { RequirePlatformAdmin } from '@/components/RequirePlatformAdmin';
 import { TenantLayout } from '@/components/TenantLayout';
@@ -34,6 +36,8 @@ export function App() {
           <Route path="/usage" element={<NoisyTenantsPage />} />
           <Route path="/emails" element={<EmailPreviewsPage />} />
           <Route path="/assistant-feedback" element={<AssistantFeedbackPage />} />
+          <Route path="/support" element={<SupportInboxPage />} />
+          <Route path="/support/:id" element={<SupportConversationPage />} />
           <Route path="/tenants/:companyId" element={<TenantLayout />}>
             <Route index element={<TenantDetailPage />} />
             <Route path="modules" element={<ModulesPage />} />

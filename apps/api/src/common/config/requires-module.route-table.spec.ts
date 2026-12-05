@@ -31,6 +31,8 @@ const EXEMPT: Record<string, string> = {
   PlatformEmailSuppressionsController: 'platform admin (platform mail suppression list)',
   PlatformSubscriptionsController: 'platform admin',
   PlatformNotificationController: 'platform admin',
+  PlatformSupportController: 'platform admin (support inbox)',
+  SupportChatController: "the caller's own support conversation (help for any module, gated by the support-chat flag)",
   ConfigAdminController: 'platform admin (tenant config)',
   PlatformFeatureFlagsController: 'platform admin (tenant feature flags)',
   PlatformCustomFieldsController: 'platform admin (tenant custom fields)',

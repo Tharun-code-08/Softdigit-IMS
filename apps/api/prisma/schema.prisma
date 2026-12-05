@@ -306,6 +306,7 @@ enum PlatformNotificationCategory {
   REVENUE
   HEALTH
   SYSTEM
+  SUPPORT
 }
 
 enum PlatformNotificationSeverity {
@@ -526,6 +527,7 @@ model Company {
   assistantFeedback      AssistantFeedback[]
   aiAllowanceLimit       AiAllowanceCompanyLimit?
   aiAllowanceGrants      AiAllowanceGrant[]
+  supportConversations   SupportConversation[]
   agentTasks             AgentTask[]
   storeClosingSessions   StoreClosingSession[]
   supportSessions        SupportSession[]
@@ -1448,6 +1450,8 @@ model User {
   assistantFeedback        AssistantFeedback[]
   aiAllowanceGrants        AiAllowanceGrant[]     @relation("AiAllowanceGrantee")
   aiAllowanceGrantsGiven   AiAllowanceGrant[]     @relation("AiAllowanceGranter")
+  supportConversations     SupportConversation[]  @relation("SupportCustomer")
+  supportAssigned          SupportConversation[]  @relation("SupportAssignee")
 
   @@index([deletedAt])
   @@map("users")
@@ -5155,6 +5159,13 @@ enum AiModelRole {
   ESCALATION
 }
 
+/// What an AI call was for. Support calls are a platform cost: they never count against a person's allowance or the
+/// company's AI quota, and have their own monthly cap (SUPPORT_AI_MONTHLY_CAP_CENTS).
+enum AiUsagePurpose {
+  ASSISTANT
+  SUPPORT
+}
+
 /// A channel account we can send/receive through. `companyId = null` is the
 /// shared platform account (MVP); a tenant-owned WABA sets `companyId` (later).
 model ChannelAccount {
@@ -5391,42 +5402,43 @@ model AiPromptHistory {
 /// One row per AI provider call: metering (tokens/cost) + observability
 /// (tool timing, failures, escalation/handoff) — drives limits and metrics.
 model AiUsageLog {
-  id                 String      @id @default(uuid()) @db.Uuid
-  companyId          String      @map("company_id") @db.Uuid
-  conversationId     String?     @map("conversation_id") @db.Uuid
+  id                 String         @id @default(uuid()) @db.Uuid
+  companyId          String         @map("company_id") @db.Uuid
+  conversationId     String?        @map("conversation_id") @db.Uuid
   model              String
   role               AiModelRole
-  inputTokens        Int         @default(0) @map("input_tokens")
-  outputTokens       Int         @default(0) @map("output_tokens")
-  costCents          Int         @default(0) @map("cost_cents")
-  toolDurationMs     Int?        @map("tool_duration_ms")
-  toolErrors         Int         @default(0) @map("tool_errors")
-  toolCallCount      Int         @default(0) @map("tool_call_count")
-  toolRounds         Int         @default(0) @map("tool_rounds")
-  durationMs         Int?        @map("duration_ms")
-  timedOut           Boolean     @default(false) @map("timed_out")
-  escalated          Boolean     @default(false)
-  humanHandoff       Boolean     @default(false) @map("human_handoff")
-  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  inputTokens        Int            @default(0) @map("input_tokens")
+  outputTokens       Int            @default(0) @map("output_tokens")
+  costCents          Int            @default(0) @map("cost_cents")
+  toolDurationMs     Int?           @map("tool_duration_ms")
+  toolErrors         Int            @default(0) @map("tool_errors")
+  toolCallCount      Int            @default(0) @map("tool_call_count")
+  toolRounds         Int            @default(0) @map("tool_rounds")
+  durationMs         Int?           @map("duration_ms")
+  timedOut           Boolean        @default(false) @map("timed_out")
+  escalated          Boolean        @default(false)
+  humanHandoff       Boolean        @default(false) @map("human_handoff")
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   /// The person the call was for (their monthly allowance). Null on rows written before it was recorded.
-  userId             String?     @map("user_id") @db.Uuid
+  userId             String?        @map("user_id") @db.Uuid
   /// The question this call answered: every call of one turn (tool rounds, a backup's attempt) shares it.
-  turnId             String?     @map("turn_id") @db.Uuid
+  turnId             String?        @map("turn_id") @db.Uuid
   /// 1 for the main provider, 2 for a backup that took over the turn.
-  attempt            Int         @default(1) @db.SmallInt
+  attempt            Int            @default(1) @db.SmallInt
   /// The tool round the call opened; 0 is the turn's first call (one per turn: daily request counts use it).
-  round              Int         @default(0) @db.SmallInt
-  provider           String?     @db.VarChar(32)
+  round              Int            @default(0) @db.SmallInt
+  provider           String?        @db.VarChar(32)
   /// Cost in micro-USD, priced when the call was made (PRICING_VERSION). 0 on rows written before.
-  costMicros         BigInt      @default(0) @map("cost_micros")
-  pricingVersion     String?     @map("pricing_version") @db.VarChar(16)
+  costMicros         BigInt         @default(0) @map("cost_micros")
+  pricingVersion     String?        @map("pricing_version") @db.VarChar(16)
   /// Which version of the built-in assistant prompt the call ran with (in-app turns), for feedback by prompt.
-  promptVersion      String?     @map("prompt_version") @db.VarChar(16)
-  cacheReadTokens    Int         @default(0) @map("cache_read_tokens")
-  cacheWrite5mTokens Int         @default(0) @map("cache_write_5m_tokens")
-  cacheWrite1hTokens Int         @default(0) @map("cache_write_1h_tokens")
+  promptVersion      String?        @map("prompt_version") @db.VarChar(16)
+  cacheReadTokens    Int            @default(0) @map("cache_read_tokens")
+  cacheWrite5mTokens Int            @default(0) @map("cache_write_5m_tokens")
+  cacheWrite1hTokens Int            @default(0) @map("cache_write_1h_tokens")
   /// Token counts or the price were estimated (no usage from the provider, or a model without a price).
-  estimated          Boolean     @default(false)
+  estimated          Boolean        @default(false)
+  purpose            AiUsagePurpose @default(ASSISTANT)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -5435,6 +5447,7 @@ model AiUsageLog {
   @@index([conversationId])
   @@index([userId, createdAt])
   @@index([turnId])
+  @@index([purpose, createdAt])
   @@map("ai_usage_logs")
 }
 
@@ -11057,4 +11070,135 @@ model AssistantFeedback {
   @@index([companyId, createdAt])
   @@index([createdAt])
   @@map("assistant_feedback")
+}
+
+// ---------------------------------------------------------------------------
+// Support Center (Platform Control Center, release 2). A customer's support chat: the bot answers first, a platform
+// admin can take it over. Internal notes and the event timeline live in their own tables, readable only with system
+// access, so no customer route can return them. See src/modules/support-chat/support-state.ts for the statuses.
+// ---------------------------------------------------------------------------
+
+enum SupportStatus {
+  BOT
+  WAITING_HUMAN
+  HUMAN
+  PENDING_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum SupportSender {
+  USER
+  BOT
+  AGENT
+  SYSTEM
+}
+
+enum SupportPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model SupportConversation {
+  id                   String          @id @default(uuid()) @db.Uuid
+  companyId            String          @map("company_id") @db.Uuid
+  userId               String          @map("user_id") @db.Uuid
+  status               SupportStatus   @default(BOT)
+  priority             SupportPriority @default(NORMAL)
+  category             String?         @db.VarChar(40)
+  tags                 String[]        @default([])
+  assigneeId           String?         @map("assignee_id") @db.Uuid
+  /// The first message, cut short: the inbox shows it. Null once the transcript is purged.
+  subject              String?         @db.VarChar(160)
+  /// Raised on every status or ownership change; a bot reply is kept only if it is unchanged since the bot started.
+  version              Int             @default(0)
+  lastMessageAt        DateTime        @default(now()) @map("last_message_at") @db.Timestamptz(6)
+  /// When it last entered WAITING_HUMAN (the first-response clock starts here).
+  waitingSince         DateTime?       @map("waiting_since") @db.Timestamptz(6)
+  firstResponseDueAt   DateTime?       @map("first_response_due_at") @db.Timestamptz(6)
+  firstHumanResponseAt DateTime?       @map("first_human_response_at") @db.Timestamptz(6)
+  /// When it entered PENDING_CUSTOMER; time spent there is added to pausedMs and left out of resolution time.
+  pendingSince         DateTime?       @map("pending_since") @db.Timestamptz(6)
+  pausedMs             Int             @default(0) @map("paused_ms")
+  everHuman            Boolean         @default(false) @map("ever_human")
+  resolvedAt           DateTime?       @map("resolved_at") @db.Timestamptz(6)
+  closedAt             DateTime?       @map("closed_at") @db.Timestamptz(6)
+  resolutionCategory   String?         @map("resolution_category") @db.VarChar(40)
+  rating               Int?            @db.SmallInt
+  ratingComment        String?         @map("rating_comment") @db.VarChar(500)
+  /// The overdue alert was sent for the current wait.
+  overdueNotifiedAt    DateTime?       @map("overdue_notified_at") @db.Timestamptz(6)
+  /// Messages and notes deleted by the retention job; the events and audit rows stay, without text.
+  purgedAt             DateTime?       @map("purged_at") @db.Timestamptz(6)
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user     User             @relation("SupportCustomer", fields: [userId], references: [id], onDelete: Cascade)
+  assignee User?            @relation("SupportAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  messages SupportMessage[]
+  notes    SupportNote[]
+  events   SupportEvent[]
+
+  @@index([status, priority, lastMessageAt])
+  @@index([companyId, createdAt])
+  @@index([assigneeId, status])
+  @@index([userId, createdAt])
+  @@map("support_conversations")
+}
+
+model SupportMessage {
+  id             String        @id @default(uuid()) @db.Uuid
+  conversationId String        @map("conversation_id") @db.Uuid
+  companyId      String        @map("company_id") @db.Uuid
+  sender         SupportSender
+  /// The customer for USER, the admin for AGENT; null for BOT and SYSTEM.
+  authorId       String?       @map("author_id") @db.Uuid
+  body           String
+  /// The app's id for this message: sending it again (a retry) gives the same row.
+  clientKey      String?       @map("client_key") @db.VarChar(64)
+  /// Help articles the bot cited, by id.
+  citations      String[]      @default([])
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, clientKey])
+  @@index([conversationId, createdAt])
+  @@map("support_messages")
+}
+
+/// Admin-only notes on a conversation. Never returned by a customer route: the table has no tenant read policy.
+model SupportNote {
+  id             String   @id @default(uuid()) @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  authorId       String   @map("author_id") @db.Uuid
+  body           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("support_notes")
+}
+
+/// What happened to a conversation, in order (status changes, take-over, assignment, a discarded bot reply). No message
+/// text. Append-only: no update or delete policy.
+model SupportEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  type           String   @db.VarChar(48)
+  actorId        String?  @map("actor_id") @db.Uuid
+  data           Json?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([type, createdAt])
+  @@map("support_events")
 }

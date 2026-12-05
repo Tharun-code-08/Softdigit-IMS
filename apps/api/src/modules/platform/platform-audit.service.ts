@@ -26,7 +26,16 @@ export type PlatformAuditAction =
   | 'platform_ai_allowance_default_set'
   | 'platform_ai_allowance_top_up'
   | 'platform_ai_allowance_top_up_revoke'
-  | 'platform_admin_sign_in';
+  | 'platform_admin_sign_in'
+  | 'platform_support_take_over'
+  | 'platform_support_hand_back'
+  | 'platform_support_reply'
+  | 'platform_support_note'
+  | 'platform_support_update'
+  | 'platform_support_assign'
+  | 'platform_support_resolve'
+  | 'platform_support_reopen'
+  | 'platform_support_canned_replies_set';
 
 export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
 
@@ -58,9 +67,15 @@ export class PlatformAuditService {
     /** Why the admin did it, for actions that ask. */
     reason?: string | null;
     outcome?: PlatformAuditOutcome;
+    /**
+     * Also write the tenant's own audit row (default). Off for actions the tenant must not learn of, such as an
+     * internal note on their support chat; the platform trail still records the company.
+     */
+    tenantCopy?: boolean;
   }) {
     const meta = auditRequestMetadata();
     await this.writePlatformTrail(args, meta);
+    if (args.tenantCopy === false) return;
     await this.audit.log({
       userId: args.userId,
       companyId: args.companyId ?? null,

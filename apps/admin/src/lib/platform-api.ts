@@ -319,11 +319,14 @@ export const aiAllowanceApi = {
 
 export type PlatformNotification = {
   id: string;
-  category: 'REVENUE' | 'HEALTH' | 'SYSTEM';
+  category: 'REVENUE' | 'HEALTH' | 'SYSTEM' | 'SUPPORT';
   severity: 'CRITICAL' | 'HIGH' | 'WARNING' | 'INFO';
   title: string;
   message: string;
   companyId: string | null;
+  /** What the notification is about, e.g. 'SupportConversation' with the conversation id. */
+  referenceType?: string | null;
+  referenceId?: string | null;
   createdAt: string;
   isRead: boolean;
 };

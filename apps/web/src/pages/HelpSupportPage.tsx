@@ -1,4 +1,7 @@
-import { Keyboard, Mail } from '@/components/ui/icons';
+import { useQuery } from '@tanstack/react-query';
+import { Keyboard, Mail, MessageCircle } from '@/components/ui/icons';
+import { supportApi } from '@/api/support';
+import { useSupportStore } from '@/lib/support-store';
 import { AppLayout } from '@/components/AppLayout';
 import { HelpGuideAccordion } from '@/components/help/HelpGuideAccordion';
 import { WorkflowCards } from '@/components/help/WorkflowCards';
@@ -11,6 +14,8 @@ import {
 import { BRAND } from '@/lib/brand';
 
 export function HelpSupportPage() {
+  const { data: support } = useQuery({ queryKey: ['support', 'availability'], queryFn: supportApi.availability, staleTime: 5 * 60_000, retry: false });
+  const openSupport = useSupportStore((s) => s.setOpen);
   return (
     <AppLayout>
       <PageHeader
@@ -19,6 +24,28 @@ export function HelpSupportPage() {
       />
 
       <div className="space-y-6">
+        {support?.available && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/90 bg-card px-5 py-4 shadow-xs dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-start gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-primary dark:bg-slate-950 dark:text-slate-300">
+                <MessageCircle className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-base font-semibold text-foreground dark:text-slate-100">Chat with support</h2>
+                <p className="mt-1 text-sm text-muted-foreground dark:text-slate-300">
+                  The SoftDigit assistant answers first; ask for a person at any time.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => openSupport(true)}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Open support chat
+            </button>
+          </section>
+        )}
         <HelpGuideAccordion guides={HELP_GUIDES} />
         <WorkflowCards />
 

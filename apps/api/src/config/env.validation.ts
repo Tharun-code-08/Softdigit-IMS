@@ -89,6 +89,16 @@ export const envValidationSchema = Joi.object({
   PLATFORM_ADMIN_EMAILS: Joi.string().trim().empty('').optional(),
   PLATFORM_ADMIN_MFA_REQUIRED: Joi.string().trim().lowercase().valid('true', 'false').optional(),
 
+  /** Support Center (release 2). Each has a safe default in support-config.ts; out-of-range values fail start-up. */
+  SUPPORT_AI_MONTHLY_CAP_CENTS: Joi.number().integer().min(0).max(10_000_000).optional(),
+  SUPPORT_RETENTION_DAYS: Joi.number().integer().min(30).max(3_650).optional(),
+  SUPPORT_FIRST_RESPONSE_MINUTES: Joi.number().integer().min(5).max(10_080).optional(),
+  SUPPORT_REOPEN_DAYS: Joi.number().integer().min(1).max(90).optional(),
+  SUPPORT_BOT_TIMEOUT_SECONDS: Joi.number().integer().min(5).max(300).optional(),
+  SUPPORT_STUCK_SECONDS: Joi.number().integer().min(30).max(3_600).optional(),
+  SUPPORT_SWEEP_ENABLED: Joi.string().trim().lowercase().valid('true', 'false').optional(),
+  ADMIN_PUBLIC_URL: Joi.string().trim().uri({ scheme: ['http', 'https'] }).allow('').optional(),
+
   RATE_LIMIT_AUTH_TTL: Joi.number().integer().min(1).default(60),
   RATE_LIMIT_AUTH_LIMIT: Joi.number().integer().min(1).default(10),
   RATE_LIMIT_GLOBAL_TTL: Joi.number().integer().min(1).default(60),

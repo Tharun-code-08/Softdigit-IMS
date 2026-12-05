@@ -30,6 +30,8 @@ export const WORKFLOW_FEATURES = [
   'connectors',
   // Assistant replies appear as they are written (Assistant v2). Off: the reply appears whole when ready. Platform-only.
   'assistant-streaming',
+  // The in-app support chat (bot first, hand-over to the SoftDigit team). Platform-only; internal tenant first.
+  'support-chat',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -48,6 +50,7 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   connectors: false,
   // Staged rollout: on for one company first (Feature flags page), or for all with WORKFLOW_FLAG_ASSISTANT_STREAMING=true.
   'assistant-streaming': false,
+  'support-chat': false,
 };
 
 /**
