@@ -164,13 +164,16 @@ Record the phone models, OS versions, build number and any failure. A failure in
 
 ## Verification (run on 2026-12-05)
 
-See the table in the commit report. Commands run:
-
-- API: `tsc`, eslint on changed files, unit tests, e2e (`support-chat`, `data-retention`, plus the release 9 regression suites).
-- Web: `tsc`, eslint, vitest.
-- Admin: `tsc`, eslint, vitest.
-- Mobile: `tsc`, eslint, vitest.
-- Drill script: against the local test database, as above.
+| Check | Result |
+|---|---|
+| API `tsc --noEmit`, eslint on changed files | pass |
+| API unit tests (`npx jest`) | 461 suites passed, 1 skipped; 3,939 tests passed, 10 skipped (skips existed before). New: `data-retention.spec.ts`, `security-throttler.guard.spec.ts`, push text. Two `job-failure.service.spec.ts` assertions changed from "payload kept, redacted" to "references only". |
+| API e2e (14 suites: support-chat, data-retention, platform-security-incidents, platform-ops, rls-coverage, auth-csrf, mobile-session-rules, mobile-workspaces, workspace-switch, platform-admin-access, account-security, api-keys, multi-workspace-isolation, platform-lifecycle) | 14 passed, 95 tests |
+| Web `tsc`, eslint, full vitest | pass; 239 files, 1,238 tests |
+| Admin `tsc`, eslint, vitest | pass; 25 files, 167 tests |
+| Mobile `tsc`, eslint, vitest | pass; 48 files, 292 tests |
+| Probes (each reverted) | <br>• Removing the one-notice-while-unread check failed the support e2e. <br>• Storing raw job data failed the retention e2e. <br>• Not recording 429s failed the retention e2e. |
+| Restore drill | pass on a fresh dump of the test database; fails on a wrong checksum and on a truncated dump |
 
 **Not run:**
 
