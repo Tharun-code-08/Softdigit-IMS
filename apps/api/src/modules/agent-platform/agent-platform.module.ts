@@ -57,6 +57,7 @@ import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConversationProcessor } from './conversation/conversation.processor';
 import { ConversationService } from './conversation/conversation.service';
+import { WhatsAppBusinessModule } from '../whatsapp-business/whatsapp-business.module';
 import { IntentService } from './intent/intent.service';
 import { LinkController } from './link/link.controller';
 import { LinkService } from './link/link.service';
@@ -95,6 +96,7 @@ import { SummarizationService } from './ai/summarization.service';
     ShopsModule,
     PurchaseOrdersModule,
     SalesOrdersModule,
+    WhatsAppBusinessModule,
     CustomersModule,
     GoodsReceiptsModule,
     StorageLocationsModule,

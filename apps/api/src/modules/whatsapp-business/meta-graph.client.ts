@@ -185,6 +185,18 @@ export class MetaGraphClient {
     return id;
   }
 
+  /** A plain text reply. Meta allows it only within 24 hours of the customer's last message. */
+  async sendText(phoneNumberId: string, token: string, to: string, text: string): Promise<string | null> {
+    const body = (await this.request('POST', new URL(`${this.baseUrl()}/${encodeURIComponent(phoneNumberId)}/messages`), token, {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'text',
+      text: { body: text },
+    })) as { messages?: Array<{ id?: string }> };
+    return body.messages?.[0]?.id ?? null;
+  }
+
   private async request(
     method: 'GET' | 'POST' | 'DELETE',
     url: URL,

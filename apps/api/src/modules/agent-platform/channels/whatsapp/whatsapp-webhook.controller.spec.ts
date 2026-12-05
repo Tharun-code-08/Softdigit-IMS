@@ -1,4 +1,5 @@
-import { isPlatformNumber } from './whatsapp-webhook.controller';
+import { createHmac } from 'crypto';
+import { isPlatformNumber, WhatsAppWebhookController } from './whatsapp-webhook.controller';
 
 describe('isPlatformNumber', () => {
   it('passes events received on the platform number to the assistant', () => {
@@ -12,5 +13,33 @@ describe('isPlatformNumber', () => {
 
   it('treats an event without a receiving number as the platform’s', () => {
     expect(isPlatformNumber(undefined, '111')).toBe(true);
+  });
+});
+
+describe('WhatsAppWebhookController.receive', () => {
+  function call(value: Record<string, unknown>) {
+    const body = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value }] }] };
+    const raw = Buffer.from(JSON.stringify(body));
+    const signature = `sha256=${createHmac('sha256', 'secret').update(raw).digest('hex')}`;
+    const config = { get: (key: string) => ({ WHATSAPP_APP_SECRET: 'secret', WHATSAPP_PHONE_NUMBER_ID: '111' })[key] };
+    const conversations = { handleInboundText: jest.fn() };
+    const inbound = { handleChange: jest.fn() };
+    const controller = new WhatsAppWebhookController(config as never, conversations as never, inbound as never);
+    return { run: () => controller.receive({ rawBody: raw, body } as never, signature), conversations, inbound };
+  }
+
+  it('hands a workspace number’s events to customer documents, not the assistant', async () => {
+    const value = { metadata: { phone_number_id: '222' }, messages: [{ from: '919876543210', type: 'text', text: { body: 'STOP' } }] };
+    const { run, conversations, inbound } = call(value);
+    await run();
+    expect(inbound.handleChange).toHaveBeenCalledWith(value);
+    expect(conversations.handleInboundText).not.toHaveBeenCalled();
+  });
+
+  it('keeps the platform number’s messages for the assistant', async () => {
+    const { run, conversations, inbound } = call({ metadata: { phone_number_id: '111' }, messages: [{ from: '91', type: 'text', text: { body: 'hi' } }] });
+    await run();
+    expect(conversations.handleInboundText).toHaveBeenCalled();
+    expect(inbound.handleChange).not.toHaveBeenCalled();
   });
 });

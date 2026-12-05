@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   Logger,
+  Optional,
   Post,
   Query,
   RawBodyRequest,
@@ -18,6 +19,7 @@ import { Public } from '@/common/decorators/public.decorator';
 import { SystemAccess } from '../../../../common/decorators/system-access.decorator';
 import { SkipEnvelope } from '@/common/decorators/skip-envelope.decorator';
 import { ConversationService } from '../../conversation/conversation.service';
+import { WhatsAppInboundService, type WorkspaceNumberChange } from '../../../whatsapp-business/whatsapp-inbound.service';
 import { verifyMetaSignature } from './whatsapp-signature.util';
 
 type MetaWebhookMessage = {
@@ -42,7 +44,7 @@ type MetaWebhookPayload = {
   entry?: Array<{
     changes?: Array<{
       field?: string;
-      value?: { metadata?: { phone_number_id?: string }; messages?: MetaWebhookMessage[] };
+      value?: { metadata?: { phone_number_id?: string }; messages?: MetaWebhookMessage[]; statuses?: unknown[] };
     }>;
   }>;
 };
@@ -68,6 +70,7 @@ export class WhatsAppWebhookController {
   constructor(
     private readonly config: ConfigService,
     private readonly conversations: ConversationService,
+    @Optional() private readonly workspaceNumbers?: WhatsAppInboundService,
   ) {}
 
   /** Meta subscription handshake: echo hub.challenge as plain text. */
@@ -107,8 +110,12 @@ export class WhatsAppWebhookController {
     for (const entry of payload.entry ?? []) {
       for (const change of entry.changes ?? []) {
         // Workspaces' own numbers (connected for customer documents) report to this same webhook.
-        // Their customers' messages are not for the assistant, which answers only on the platform number.
-        if (!isPlatformNumber(change.value?.metadata?.phone_number_id, platformNumberId)) continue;
+        // Their customers' messages are not for the assistant, which answers only on the platform
+        // number: they carry delivery reports and STOP/START replies for the documents sent.
+        if (!isPlatformNumber(change.value?.metadata?.phone_number_id, platformNumberId)) {
+          if (change.value) await this.workspaceNumbers?.handleChange(change.value as WorkspaceNumberChange);
+          continue;
+        }
         for (const message of change.value?.messages ?? []) {
           if (!message.from) continue;
 

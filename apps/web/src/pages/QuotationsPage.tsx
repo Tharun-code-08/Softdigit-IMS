@@ -1,3 +1,4 @@
+import { DocumentWhatsAppPanel } from '@/components/documents/DocumentWhatsAppPanel';
 import { useEffect, useMemo, useState } from 'react';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { DraftNotice } from '@/components/shared/draft-notice';
@@ -1375,6 +1376,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                   )}
                 </div>
               </div>
+              {viewQuote.status !== 'DRAFT' && <DocumentWhatsAppPanel kind="sales-quotation" id={viewQuote.id} className="mt-6" />}
             </>
           )}
         </SheetContent>

@@ -1,5 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InvoiceStatus, Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { formatEmailMoney } from '../../common/mail/email-formatters';
@@ -78,10 +78,34 @@ export class DocumentWhatsAppService {
     }
   }
 
-  private async queue_(actorId: string | null, kind: WhatsAppDocumentKind, entityId: string, trigger: DocumentWhatsAppTrigger) {
+  /**
+   * Sends a document now, from its page: the first time (MANUAL) or again (RESEND). Unlike automatic
+   * sends it works for any document kind, and it says why when it cannot send.
+   */
+  async sendNow(actorId: string, kind: WhatsAppDocumentKind, entityId: string) {
     const facts = await this.loadFacts(kind, entityId);
+    if (!facts) throw new NotFoundException('Document not found');
+    if (facts.blocked) throw new BadRequestException(facts.blocked);
+    if (!(await this.business.credentialsFor(facts.companyId, kind, { anyKind: true }))) {
+      throw new BadRequestException('Connect your WhatsApp Business number in Settings → WhatsApp first.');
+    }
+    if (await this.customerOptedOut(facts.customerId)) throw new BadRequestException('The customer asked not to get WhatsApp messages.');
+    if (!whatsAppRecipient(facts.phone)) throw new BadRequestException('Add the customer’s mobile number first.');
+    const earlier = await this.prisma.documentWhatsAppOutbox.count({ where: { entityType: kind, entityId, status: { not: 'SKIPPED' } } });
+    const row = await this.queue_(actorId, kind, entityId, earlier > 0 ? 'RESEND' : 'MANUAL', facts);
+    return this.toHistoryRow(row!);
+  }
+
+  private async queue_(
+    actorId: string | null,
+    kind: WhatsAppDocumentKind,
+    entityId: string,
+    trigger: DocumentWhatsAppTrigger,
+    known?: DocumentFacts,
+  ) {
+    const facts = known ?? (await this.loadFacts(kind, entityId));
     if (!facts || facts.blocked) return null;
-    if (!(await this.business.credentialsFor(facts.companyId, kind))) return null;
+    if (!(await this.business.credentialsFor(facts.companyId, kind, { anyKind: trigger !== 'AUTO' }))) return null;
 
     const recipient = whatsAppRecipient(facts.phone);
     const optedOut = await this.customerOptedOut(facts.customerId);
@@ -95,6 +119,7 @@ export class DocumentWhatsAppService {
           entityType: kind,
           entityId,
           documentNumber: facts.documentNumber,
+          customerId: facts.customerId,
           recipient,
           status: skipped ? 'SKIPPED' : 'QUEUED',
           lastError: skipped,
@@ -128,11 +153,12 @@ export class DocumentWhatsAppService {
     const finish = (status: 'SKIPPED' | 'FAILED', lastError: string) =>
       this.prisma.documentWhatsAppOutbox.update({ where: { id: row.id }, data: { status, lastError } });
 
-    const creds = await this.business.credentialsFor(row.companyId, kind);
+    const creds = await this.business.credentialsFor(row.companyId, kind, { anyKind: row.trigger !== 'AUTO' });
     if (!creds) return void (await finish('SKIPPED', 'WhatsApp was disconnected, or this document type was turned off, before it was sent.'));
     const facts = await this.loadFacts(kind, row.entityId);
     if (!facts) return void (await finish('SKIPPED', 'The document no longer exists.'));
     if (facts.blocked) return void (await finish('SKIPPED', facts.blocked));
+    if (await this.customerOptedOut(facts.customerId)) return void (await finish('SKIPPED', 'The customer asked not to get WhatsApp messages.'));
 
     const template = await this.templates.ensure(creds, kind);
     if (WhatsAppTemplatesService.isRefused(template)) {
@@ -178,14 +204,74 @@ export class DocumentWhatsAppService {
     }
   }
 
-  /** The document's WhatsApp sends, newest first. */
-  history(kind: string, entityId: string) {
-    return this.prisma.documentWhatsAppOutbox.findMany({
-      where: { entityType: kind, entityId },
-      orderBy: { createdAt: 'desc' },
-      take: 20,
-      select: { id: true, recipient: true, status: true, trigger: true, lastError: true, sentAt: true, deliveredAt: true, readAt: true, createdAt: true },
+  /** The document's WhatsApp sends, newest first, and whether it can be sent from its page now. */
+  async history(companyId: string, kind: WhatsAppDocumentKind, entityId: string) {
+    const [rows, available] = await Promise.all([
+      this.prisma.documentWhatsAppOutbox.findMany({ where: { entityType: kind, entityId }, orderBy: { createdAt: 'desc' }, take: 20 }),
+      this.business.canSendDocuments(companyId),
+    ]);
+    return { available, history: rows.map((row) => this.toHistoryRow(row)) };
+  }
+
+  private toHistoryRow(row: {
+    id: string;
+    recipient: string | null;
+    status: string;
+    trigger: string;
+    lastError: string | null;
+    sentAt: Date | null;
+    deliveredAt: Date | null;
+    readAt: Date | null;
+    createdAt: Date;
+  }) {
+    return {
+      id: row.id,
+      recipient: row.recipient ? `+${row.recipient}` : null,
+      status: row.status,
+      trigger: row.trigger,
+      lastError: row.lastError,
+      sentAt: row.sentAt,
+      deliveredAt: row.deliveredAt,
+      readAt: row.readAt,
+      createdAt: row.createdAt,
+    };
+  }
+
+  /**
+   * Whether the customer gets WhatsApp messages from this shop. Unset means yes for documents
+   * (the customer gave their number for them) until they reply STOP or the shop switches it off.
+   */
+  async consent(companyId: string, customerId: string) {
+    const customer = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, phone: true } });
+    if (!customer) throw new NotFoundException('Customer not found');
+    const row = await this.prisma.customerContactChannel.findUnique({
+      where: { customerId_channel: { customerId, channel: 'WHATSAPP' } },
+      select: { consentState: true, consentAt: true },
     });
+    const number = whatsAppRecipient(customer.phone);
+    return {
+      available: await this.business.canSendDocuments(companyId),
+      number: number ? `+${number}` : null,
+      state: (row?.consentState ?? 'PENDING') as 'PENDING' | 'OPTED_IN' | 'OPTED_OUT',
+      allowed: row?.consentState !== 'OPTED_OUT',
+      changedAt: row?.consentAt ?? null,
+    };
+  }
+
+  /** The shop records the customer's choice (for example, asked at the counter). */
+  async setConsent(companyId: string, customerId: string, allowed: boolean) {
+    const customer = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, phone: true } });
+    if (!customer) throw new NotFoundException('Customer not found');
+    const number = whatsAppRecipient(customer.phone);
+    if (!number) throw new BadRequestException('Add the customer’s mobile number first.');
+    const state = allowed ? 'OPTED_IN' : 'OPTED_OUT';
+    const now = new Date();
+    await this.prisma.customerContactChannel.upsert({
+      where: { customerId_channel: { customerId, channel: 'WHATSAPP' } },
+      create: { companyId, customerId, channel: 'WHATSAPP', address: number, consentState: state, consentAt: now },
+      update: { address: number, consentState: state, consentAt: now },
+    });
+    return this.consent(companyId, customerId);
   }
 
   private async customerOptedOut(customerId: string): Promise<boolean> {
