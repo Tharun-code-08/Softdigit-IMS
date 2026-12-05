@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
-import { StatusBadge } from '@/components/StatusBadge';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { platformApi } from '@/lib/platform-api';
 
 /** Overview tab; TenantLayout renders the header and handles loading and errors. */

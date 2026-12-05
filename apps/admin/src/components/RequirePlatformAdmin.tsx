@@ -6,9 +6,10 @@ import { useSession } from '@/lib/session';
  * server, so a forged client flag gets nothing but 403s.
  */
 export function RequirePlatformAdmin() {
-  const { accessToken, user } = useSession();
+  const { accessToken, user, reason } = useSession();
   const location = useLocation();
   if (!accessToken || !user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  if (!user.isPlatformAdmin) return <Navigate to="/access-denied" replace />;
+  // The server refuses this admin until two-step verification is on; say so instead of a page of 403s.
+  if (!user.isPlatformAdmin || reason === 'mfa_required') return <Navigate to="/access-denied" replace />;
   return <Outlet />;
 }

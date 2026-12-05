@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { AppProviders, createQueryClient } from './AppProviders';
 
-// jsdom has no matchMedia; Mantine reads it for the colour scheme.
+// jsdom has no matchMedia; the theme reads it for the system colour scheme (lib/theme.ts also copes without it).
 window.matchMedia ??= ((query: string) => ({
   matches: false,
   media: query,
@@ -21,8 +21,8 @@ describe('app shell', () => {
   afterEach(() => vi.restoreAllMocks());
 
   // The other tests render pages without main.tsx's providers. This one mounts them
-  // as main.tsx does, so a provider that cannot run on this React fails here: Mantine 9
-  // on React 18 threw "render is not a function" from MantineProvider at startup.
+  // as main.tsx does, so a provider that cannot run on this React fails here (an earlier
+  // UI library threw "render is not a function" at startup on a React mismatch).
   it('mounts the providers main.tsx uses and shows the sign-in page, with no React errors', () => {
     const errors: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {

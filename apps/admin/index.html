@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
     <title>SoftDigit Platform Admin</title>
+    <script>
+      // Apply the saved theme before the first paint, so a dark-mode admin never sees a white flash.
+      // Mirrors src/lib/theme.ts (key softdigit-admin-theme, zustand persist format).
+      try {
+        var choice = (JSON.parse(localStorage.getItem('softdigit-admin-theme') || '{}').state || {}).choice || 'system';
+        var dark = choice === 'dark' || (choice === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) { document.documentElement.classList.add('dark'); document.documentElement.style.colorScheme = 'dark'; }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

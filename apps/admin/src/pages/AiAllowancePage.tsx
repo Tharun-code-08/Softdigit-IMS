@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Dialog } from '@/components/ui/Dialog';
+import { useToast } from '@/components/ui/Toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { errorMessage } from '@/lib/api';
@@ -275,9 +278,14 @@ function UsageBar({ percent }: { percent: number }) {
 function TopUpItem({ companyId, member, topUp }: { companyId: string; member: AllowanceMember; topUp: AllowanceTopUp }) {
   const client = useQueryClient();
   const [confirming, setConfirming] = useState(false);
+  const toast = useToast();
   const revoke = useMutation({
     mutationFn: () => aiAllowanceApi.revoke(companyId, member.userId, topUp.id),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['ai-allowance', companyId] }),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['ai-allowance', companyId] });
+      setConfirming(false);
+      toast.show(`Took back ${usd(topUp.cents)} from ${member.name}.`);
+    },
   });
   const by = [topUp.grantedBy && `by ${topUp.grantedBy}`, !topUp.fromThisCompany && 'from another company'].filter(Boolean).join(', ');
   return (
@@ -288,7 +296,7 @@ function TopUpItem({ companyId, member, topUp }: { companyId: string; member: Al
           {dayMonth(topUp.grantedAt)}
           {by && ` ${by}`}
         </span>
-        {topUp.fromThisCompany && !confirming && (
+        {topUp.fromThisCompany && (
           <button type="button" className="text-slate-700 underline hover:text-slate-900" onClick={() => setConfirming(true)}>
             Revoke
           </button>
@@ -296,21 +304,18 @@ function TopUpItem({ companyId, member, topUp }: { companyId: string; member: Al
       </div>
       {topUp.note && <div className="mt-0.5 text-slate-600">“{topUp.note}”</div>}
       {confirming && (
-        <div className="mt-1 flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-2 py-1.5 text-amber-900">
-          <span>Take back {usd(topUp.cents)} from {member.name}?</span>
-          <button
-            type="button"
-            disabled={revoke.isPending}
-            onClick={() => revoke.mutate()}
-            className="rounded bg-amber-900 px-2 py-0.5 font-medium text-white disabled:opacity-50"
-          >
-            {revoke.isPending ? 'Revoking…' : 'Yes, revoke'}
-          </button>
-          <button type="button" onClick={() => setConfirming(false)} className="underline">
-            Keep it
-          </button>
-          {revoke.isError && <span role="alert" className="w-full text-red-700">{errorMessage(revoke.error)}</span>}
-        </div>
+        <ConfirmDialog
+          title={`Take back ${usd(topUp.cents)} from ${member.name}?`}
+          confirmLabel="Yes, revoke"
+          cancelLabel="Keep it"
+          tone="danger"
+          busy={revoke.isPending}
+          error={revoke.isError ? errorMessage(revoke.error) : null}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => revoke.mutate()}
+        >
+          Their allowance for this month goes down by {usd(topUp.cents)}. What they have already used is not refunded.
+        </ConfirmDialog>
       )}
     </li>
   );
@@ -318,6 +323,7 @@ function TopUpItem({ companyId, member, topUp }: { companyId: string; member: Al
 
 function TopUpDialog({ companyId, member, data, onClose }: { companyId: string; member: AllowanceMember; data: TenantAllowance; onClose: () => void }) {
   const client = useQueryClient();
+  const toast = useToast();
   // Made once when the dialog opens: sending it twice (a double click, a retry) gives one top-up.
   const [requestId] = useState(() => crypto.randomUUID());
   const [choice, setChoice] = useState<number | 'custom'>(PRESETS[1]);
@@ -343,29 +349,22 @@ function TopUpDialog({ companyId, member, data, onClose }: { companyId: string; 
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['ai-allowance', companyId] });
+      toast.show(`Added ${usd(cents)} to ${member.name}'s allowance for ${monthName(data.monthStart)}.`);
       onClose();
     },
   });
 
-  useEffect(() => {
-    first.current?.focus();
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && !give.isPending && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [give.isPending, onClose]);
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && !give.isPending && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="top-up-title" className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl">
-        <h3 id="top-up-title" className="text-base font-semibold text-slate-900">
-          Add to {member.name}&apos;s allowance
-        </h3>
-        <p className="mt-1 text-sm text-slate-600">
-          {usd(member.spentCents)} of {usd(member.limitCents)} used in {monthName(data.monthStart)}.
-        </p>
+    <Dialog
+      title={`Add to ${member.name}'s allowance`}
+      description={`${usd(member.spentCents)} of ${usd(member.limitCents)} used in ${monthName(data.monthStart)}.`}
+      onClose={onClose}
+      busy={give.isPending}
+      initialFocus={first}
+    >
         <form
           noValidate
-          className="mt-4 space-y-4"
+          className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
             if (problem || sending.current) return;
@@ -444,7 +443,6 @@ function TopUpDialog({ companyId, member, data, onClose }: { companyId: string; 
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Dialog>
   );
 }

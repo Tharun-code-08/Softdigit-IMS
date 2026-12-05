@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { DiffTable } from '@/components/DiffTable';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { apiErrorInfo } from '@/lib/api';
 import { configApi } from '@/lib/platform-api';
 
@@ -12,6 +13,7 @@ export function VersionsPage() {
   const latest = versions.data?.[0]?.version ?? 0;
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState(0);
+  const [rollbackTo, setRollbackTo] = useState<number | null>(null);
 
   useEffect(() => {
     if (latest > 0) {
@@ -29,11 +31,16 @@ export function VersionsPage() {
   const rollback = useMutation({
     mutationFn: ({ version, note }: { version: number; note: string }) => configApi.rollback(companyId, version, latest, note),
     onSuccess: () => {
+      // The inline "Rolled back" line below stays until the next action, so no toast as well.
+      setRollbackTo(null);
       void queryClient.invalidateQueries({ queryKey: ['versions', companyId] });
       void queryClient.invalidateQueries({ queryKey: ['drafts', companyId] });
       void queryClient.invalidateQueries({ queryKey: ['tenant', companyId] });
     },
-    onError: () => void queryClient.invalidateQueries({ queryKey: ['versions', companyId] }),
+    onError: () => {
+      setRollbackTo(null);
+      void queryClient.invalidateQueries({ queryKey: ['versions', companyId] });
+    },
   });
 
   if (versions.isPending) return <p className="text-slate-500">Loading versions…</p>;
@@ -73,11 +80,8 @@ export function VersionsPage() {
                       type="button"
                       disabled={rollback.isPending}
                       onClick={() => {
-                        const note = window.prompt(
-                          `Roll back to v${v.version}? This publishes it again as v${latest + 1} and resets the drafts. Optional note:`,
-                          '',
-                        );
-                        if (note !== null) rollback.mutate({ version: v.version, note: note.trim() });
+                        rollback.reset();
+                        setRollbackTo(v.version);
                       }}
                       className="rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100 disabled:opacity-50"
                     >
@@ -90,6 +94,21 @@ export function VersionsPage() {
           </tbody>
         </table>
       </div>
+
+      {rollbackTo !== null && (
+        <ConfirmDialog
+          title={`Roll back to v${rollbackTo}?`}
+          confirmLabel={`Roll back to v${rollbackTo}`}
+          tone="danger"
+          reason={{ label: 'Note', placeholder: 'Why this rollback (shown in the version list)', maxLength: 200 }}
+          busy={rollback.isPending}
+          onCancel={() => setRollbackTo(null)}
+          onConfirm={(note) => rollback.mutate({ version: rollbackTo, note })}
+        >
+          This publishes v{rollbackTo} again as v{latest + 1}, so the tenant gets that configuration straight away, and resets
+          any unpublished drafts.
+        </ConfirmDialog>
+      )}
 
       {rollback.isSuccess && (
         <p role="status" className="text-sm text-emerald-700">

@@ -8,7 +8,7 @@ import { useSession } from '@/lib/session';
 const input = 'w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none';
 
 export function LoginPage() {
-  const { accessToken, user, setSession } = useSession();
+  const { accessToken, user, reason, setSession } = useSession();
   const navigate = useNavigate();
   // Attacker-chosen (the URL the visitor arrived on): only a same-app path is followed.
   const from = safeRedirectPath((useLocation().state as { from?: unknown } | null)?.from);
@@ -70,6 +70,11 @@ export function LoginPage() {
               <input className={input} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
             </label>
           </>
+        )}
+        {reason === 'expired' && !error && (
+          <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            Your session has ended. Sign in again to continue.
+          </p>
         )}
         {error && (
           <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">

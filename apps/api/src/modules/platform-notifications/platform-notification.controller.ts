@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { AuditAction } from '@prisma/client';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -37,7 +37,7 @@ export class PlatformNotificationController {
   }
 
   @Post('notifications/:id/read')
-  async markRead(@CurrentUser() user: RequestUser, @Param('id') id: string) {
+  async markRead(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     const result = await this.notifications.markRead(user.email, id);
     await this.platformAudit.logPlatformAction({
       userId: user.id,

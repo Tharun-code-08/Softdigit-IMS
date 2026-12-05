@@ -1,0 +1,50 @@
+/**
+ * The admin's sections. A section appears here only once its screens have shipped (Control Center plan, release 1):
+ * no empty "coming soon" pages. Add Overview, Support, Audit and Billing as their releases land.
+ */
+export type NavItem = { to: string; label: string };
+export type NavGroup = { label: string; items: NavItem[] };
+
+export const NAV_GROUPS: NavGroup[] = [
+  { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }] },
+  { label: 'Operations', items: [{ to: '/usage', label: 'Operational usage' }] },
+  { label: 'AI', items: [{ to: '/assistant-feedback', label: 'Assistant feedback' }] },
+  { label: 'Communications', items: [{ to: '/emails', label: 'Email designs' }] },
+];
+
+/** A tenant's pages, grouped as the admin works through them. Paths are relative to /tenants/:companyId. */
+export const TENANT_GROUPS: { label: string; items: { path: string; label: string }[] }[] = [
+  {
+    label: 'Account',
+    items: [
+      { path: '', label: 'Overview' },
+      { path: 'usage', label: 'Usage' },
+      { path: 'ai-allowance', label: 'AI allowance' },
+    ],
+  },
+  {
+    label: 'Configuration',
+    items: [
+      { path: 'modules', label: 'Modules' },
+      { path: 'custom-fields', label: 'Custom fields' },
+      { path: 'templates', label: 'Templates & files' },
+      { path: 'features', label: 'Feature flags' },
+      { path: 'effective', label: 'Effective config' },
+    ],
+  },
+  {
+    label: 'Workflow',
+    items: [
+      { path: 'approval-chain', label: 'Approval chain' },
+      { path: 'policies', label: 'Policies' },
+    ],
+  },
+  {
+    label: 'Releases',
+    items: [
+      { path: 'publish', label: 'Preview & publish' },
+      { path: 'versions', label: 'Versions' },
+      { path: 'audit', label: 'Audit log' },
+    ],
+  },
+];

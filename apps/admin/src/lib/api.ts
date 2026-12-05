@@ -12,9 +12,13 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
-    // Expired or revoked token: drop the session so the router sends the admin to login.
-    if (error.response?.status === 401 && !error.config?.url?.startsWith('/auth/')) {
-      useSession.getState().clear();
+    const status = error.response?.status;
+    const isAuthCall = Boolean(error.config?.url?.startsWith('/auth/'));
+    // Expired or revoked token: drop the session so the router sends the admin to login, which says why.
+    if (status === 401 && !isAuthCall) useSession.getState().expire();
+    // The account is on the allowlist but has no two-step verification: every platform route will refuse it.
+    if (status === 403 && (error.response?.data as { error?: { code?: string } } | undefined)?.error?.code === 'PLATFORM_ADMIN_MFA_REQUIRED') {
+      useSession.getState().requireMfa();
     }
     return Promise.reject(error);
   },
@@ -46,7 +50,12 @@ export function errorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const body = error.response?.data as { error?: { message?: string } } | undefined;
     if (body?.error?.message) return body.error.message;
-    if (!error.response) return 'Cannot reach the API. Is it running on port 3000?';
+    if (!error.response) {
+      return import.meta.env.DEV ? 'Cannot reach the API. Is it running on port 3000?' : 'Cannot reach the server. Check your connection and try again.';
+    }
+    if (error.response.status >= 500) return 'The server had a problem. Try again in a moment.';
+    // Never show axios's own text ("Request failed with status code 403") or response bodies that are not our envelope.
+    return error.response.status === 403 ? 'You do not have access to this.' : 'The request could not be completed.';
   }
-  return error instanceof Error ? error.message : 'Something went wrong';
+  return import.meta.env.DEV && error instanceof Error ? error.message : 'Something went wrong. Try again.';
 }

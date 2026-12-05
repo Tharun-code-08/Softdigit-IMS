@@ -20,12 +20,14 @@ import { ApprovalChainPage, PolicyRulesPage } from '@/pages/WorkflowPolicyPage';
 import { FeatureFlagsPage } from '@/pages/FeatureFlagsPage';
 import { AiAllowancePage } from '@/pages/AiAllowancePage';
 import { AssistantFeedbackPage } from '@/pages/AssistantFeedbackPage';
+import { NotFoundPage } from '@/pages/NotFoundPage';
 
 export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/access-denied" element={<AccessDeniedPage />} />
+      <Route path="/" element={<Navigate to="/tenants" replace />} />
       <Route element={<RequirePlatformAdmin />}>
         <Route element={<Layout />}>
           <Route path="/tenants" element={<TenantsPage />} />
@@ -47,9 +49,9 @@ export function App() {
             <Route path="features" element={<FeatureFlagsPage />} />
             <Route path="ai-allowance" element={<AiAllowancePage />} />
           </Route>
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>
-      <Route path="*" element={<Navigate to="/tenants" replace />} />
     </Routes>
   );
 }

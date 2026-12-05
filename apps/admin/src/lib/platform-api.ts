@@ -316,3 +316,32 @@ export const aiAllowanceApi = {
     await api.delete(`${allowancePath(companyId)}/users/${encodeURIComponent(userId)}/top-ups/${encodeURIComponent(topUpId)}`);
   },
 };
+
+export type PlatformNotification = {
+  id: string;
+  category: 'REVENUE' | 'HEALTH' | 'SYSTEM';
+  severity: 'CRITICAL' | 'HIGH' | 'WARNING' | 'INFO';
+  title: string;
+  message: string;
+  companyId: string | null;
+  createdAt: string;
+  isRead: boolean;
+};
+
+/** The platform notification inbox (revenue milestones, health alerts), read state per admin. */
+export const notificationsApi = {
+  async list(limit = 20): Promise<PlatformNotification[]> {
+    const res = await api.get('/platform/notifications', { params: { limit } });
+    return unwrap<PlatformNotification[]>(res.data);
+  },
+  async unreadCount(): Promise<number> {
+    const res = await api.get('/platform/notifications/unread-count');
+    return unwrap<{ count: number }>(res.data).count;
+  },
+  async markRead(id: string): Promise<void> {
+    await api.post(`/platform/notifications/${encodeURIComponent(id)}/read`);
+  },
+  async markAllRead(): Promise<void> {
+    await api.post('/platform/notifications/read-all');
+  },
+};

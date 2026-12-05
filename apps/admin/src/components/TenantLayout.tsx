@@ -1,28 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Link, NavLink, Outlet, useParams } from 'react-router-dom';
-import { errorMessage } from '@/lib/api';
+import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { CopyField } from '@/components/ui/CopyField';
+import { InlineError } from '@/components/ui/InlineError';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { TENANT_GROUPS } from '@/lib/navigation';
 import { platformApi } from '@/lib/platform-api';
-
-const TABS: [string, string][] = [
-  ['', 'Overview'],
-  ['modules', 'Modules'],
-  ['custom-fields', 'Custom fields'],
-  ['templates', 'Templates & files'],
-  ['publish', 'Preview & publish'],
-  ['versions', 'Versions'],
-  ['audit', 'Audit log'],
-  ['effective', 'Effective config'],
-  ['usage', 'Usage'],
-  ['approval-chain', 'Approval chain'],
-  ['policies', 'Policies'],
-  ['features', 'Feature flags'],
-  ['ai-allowance', 'AI allowance'],
-];
 
 export function TenantLayout() {
   const { companyId = '' } = useParams();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
   const tenant = useQuery({ queryKey: ['tenant', companyId], queryFn: () => platformApi.getTenant(companyId) });
+  const base = `/tenants/${companyId}`;
+  const current = pathname.slice(base.length + 1).split('/')[0] ?? '';
 
   return (
     <section className="space-y-5">
@@ -31,42 +23,71 @@ export function TenantLayout() {
           <span aria-hidden="true">←</span> All tenants
         </Link>
         {tenant.isError ? (
-          <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-            {errorMessage(tenant.error)}
-          </p>
+          <div className="mt-3">
+            <InlineError error={tenant.error} onRetry={() => tenant.refetch()} />
+          </div>
+        ) : tenant.data ? (
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{tenant.data.companyName}</h1>
+            <StatusBadge status={tenant.data.subscriptionStatus} />
+            {!tenant.data.isActive && <StatusBadge status="INACTIVE" tone="danger" label="inactive" />}
+            <span className="text-sm text-slate-500">{tenant.data.subscriptionPlan}</span>
+            <span className="w-full" />
+            <CopyField label="Code" value={tenant.data.companyCode} />
+          </div>
         ) : (
           <>
-            <h1 className="mt-2 text-2xl font-semibold">{tenant.data?.companyName ?? 'Loading tenant…'}</h1>
-            {tenant.data && (
-              <p className="text-sm text-slate-500">
-                {tenant.data.companyCode}
-                {!tenant.data.isActive && ' · inactive'}
-              </p>
-            )}
+            <h1 className="sr-only">Loading tenant…</h1>
+            <Skeleton className="mt-3 h-8 w-64" />
           </>
         )}
       </div>
       {tenant.isSuccess && (
-        <>
-          <nav aria-label="Tenant sections" className="-mx-1 flex gap-1 overflow-x-auto border-b border-slate-200 px-1 text-sm">
-            {TABS.map(([path, label]) => (
-              <NavLink
-                key={label}
-                end={path === ''}
-                to={path ? `/tenants/${companyId}/${path}` : `/tenants/${companyId}`}
-                className={({ isActive }) =>
-                  clsx(
-                    '-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2',
-                    isActive ? 'border-slate-900 font-medium text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800',
-                  )
-                }
-              >
-                {label}
-              </NavLink>
+        <div className="lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-8">
+          <label className="mb-4 block text-sm lg:hidden">
+            <span className="sr-only">Tenant section</span>
+            <select
+              value={current}
+              onChange={(event) => navigate(event.target.value ? `${base}/${event.target.value}` : base)}
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2"
+            >
+              {TENANT_GROUPS.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.items.map((item) => (
+                    <option key={item.path} value={item.path}>
+                      {item.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <nav aria-label="Tenant sections" className="hidden space-y-4 text-sm lg:block">
+            {TENANT_GROUPS.map((group) => (
+              <div key={group.label}>
+                <p className="px-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}</p>
+                <ul className="mt-1 space-y-0.5">
+                  {group.items.map((item) => (
+                    <li key={item.path}>
+                      <NavLink
+                        end={item.path === ''}
+                        to={item.path ? `${base}/${item.path}` : base}
+                        className={({ isActive }) =>
+                          clsx('block rounded-md px-2 py-1.5', isActive ? 'bg-slate-200 font-medium text-slate-900' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900')
+                        }
+                      >
+                        {item.label}
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
           </nav>
-          <Outlet />
-        </>
+          <div className="min-w-0">
+            <Outlet />
+          </div>
+        </div>
       )}
     </section>
   );

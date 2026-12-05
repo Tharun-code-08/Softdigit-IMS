@@ -1,6 +1,7 @@
-import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { ToastProvider } from '@/components/ui/Toast';
+import { useApplyTheme } from '@/lib/theme';
 
 /** The query client the app runs with. */
 export function createQueryClient() {
@@ -12,11 +13,19 @@ export function createQueryClient() {
   });
 }
 
+function ThemeSync() {
+  useApplyTheme();
+  return null;
+}
+
 /** The providers main.tsx wraps the app in; app-shell.test.tsx mounts the same ones. */
 export function AppProviders({ client, children }: { client: QueryClient; children: ReactNode }) {
   return (
-    <MantineProvider>
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    </MantineProvider>
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <ThemeSync />
+        {children}
+      </ToastProvider>
+    </QueryClientProvider>
   );
 }
