@@ -130,13 +130,31 @@ export class SalesQuotationsService {
     });
   }
 
+  /**
+   * How a sent quotation reaches the customer: by email when they have an address, and on the
+   * shop's WhatsApp when the shop sends quotations there. A customer with only a mobile number
+   * can be sent a quotation that way; with neither, sending is refused.
+   */
+  private async whatsAppOnly(row: Awaited<ReturnType<typeof this.get>>): Promise<string | null> {
+    if (row.customer.email?.trim()) return null;
+    const to = (await this.documentWhatsApp?.deliverableTo('sales-quotation', row.id)) ?? null;
+    if (!to) {
+      throw new BadRequestException(
+        'Customer has no email address. Add an email on the customer profile, or send quotations on WhatsApp (Settings → WhatsApp) to a customer with a mobile number.',
+      );
+    }
+    return to;
+  }
+
   private withEmailDelivery<T extends Record<string, unknown>>(
     row: T,
-    delivery: DocumentEmailSendResult,
+    delivery: DocumentEmailSendResult | null,
+    whatsAppTo?: string | null,
   ) {
     return {
       ...row,
-      emailDelivery: delivery.sent
+      ...(whatsAppTo ? { whatsappDelivery: { to: whatsAppTo } } : {}),
+      emailDelivery: delivery?.sent
         ? {
             messageId: '',
             to: delivery.to,
@@ -352,7 +370,8 @@ export class SalesQuotationsService {
     }
 
     const portalToken = row.portalToken ?? this.newPortalToken();
-    const delivery = await this.emailQuotation(user, row, { portalToken }, DocumentEmailTrigger.MANUAL);
+    const whatsAppTo = await this.whatsAppOnly(row);
+    const delivery = whatsAppTo ? null : await this.emailQuotation(user, row, { portalToken }, DocumentEmailTrigger.MANUAL);
 
     const updated = await this.prisma.salesQuotationHeader.update({
       where: { id },
@@ -372,7 +391,7 @@ export class SalesQuotationsService {
     });
 
     await this.documentWhatsApp?.queueAuto(user.id, 'sales-quotation', id);
-    return this.withEmailDelivery(updated, delivery);
+    return this.withEmailDelivery(updated, delivery, whatsAppTo);
   }
 
   async sendEmail(user: RequestUser, id: string, options?: { resend?: boolean }) {
@@ -407,12 +426,10 @@ export class SalesQuotationsService {
     }
 
     const portalToken = row.portalToken ?? this.newPortalToken();
-    const delivery = await this.emailQuotation(
-      user,
-      row,
-      { portalToken, isRevision: true },
-      DocumentEmailTrigger.RESEND,
-    );
+    const whatsAppTo = await this.whatsAppOnly(row);
+    const delivery = whatsAppTo
+      ? null
+      : await this.emailQuotation(user, row, { portalToken, isRevision: true }, DocumentEmailTrigger.RESEND);
 
     const updated = await this.prisma.salesQuotationHeader.update({
       where: { id },
@@ -431,7 +448,10 @@ export class SalesQuotationsService {
       },
     });
 
-    return this.withEmailDelivery(updated, delivery);
+    // The revised quotation goes on WhatsApp too when the shop sends quotations there.
+    const revisedTo = whatsAppTo ?? (await this.documentWhatsApp?.deliverableTo('sales-quotation', id)) ?? null;
+    if (revisedTo) await this.documentWhatsApp?.sendNow(user.id, 'sales-quotation', id).catch(() => undefined);
+    return this.withEmailDelivery(updated, delivery, revisedTo);
   }
 
   async cancel(user: RequestUser, id: string) {

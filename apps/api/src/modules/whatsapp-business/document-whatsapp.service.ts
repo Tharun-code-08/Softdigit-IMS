@@ -79,6 +79,25 @@ export class DocumentWhatsAppService {
   }
 
   /**
+   * The customer's number (with "+") when this document would go out on WhatsApp now: the
+   * workspace sends this kind automatically (or, with `anyKind`, has a number connected at all),
+   * the customer has a mobile number and has not opted out. Null otherwise. Never throws.
+   */
+  async deliverableTo(kind: WhatsAppDocumentKind, entityId: string, options: { anyKind?: boolean } = {}): Promise<string | null> {
+    try {
+      const facts = await this.loadFacts(kind, entityId);
+      if (!facts || facts.blocked) return null;
+      if (!(await this.business.credentialsFor(facts.companyId, kind, options))) return null;
+      const recipient = whatsAppRecipient(facts.phone);
+      if (!recipient || (await this.customerOptedOut(facts.customerId))) return null;
+      return `+${recipient}`;
+    } catch (err) {
+      this.logger.warn(`Checking WhatsApp for ${kind} ${entityId} failed: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
+  /**
    * Sends a document now, from its page: the first time (MANUAL) or again (RESEND). Unlike automatic
    * sends it works for any document kind, and it says why when it cannot send.
    */

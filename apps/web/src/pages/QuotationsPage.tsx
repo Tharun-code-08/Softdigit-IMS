@@ -138,8 +138,8 @@ function formatQuoteDate(value?: string | null): string {
   });
 }
 
-function quotationSentToast(delivery?: QuotationEmailDelivery): string {
-  if (!delivery) return 'Quotation sent.';
+function quotationSentToast(delivery?: QuotationEmailDelivery, whatsapp?: { to: string }): string {
+  if (!delivery) return whatsapp ? `Sent on WhatsApp to ${whatsapp.to}.` : 'Quotation sent.';
   const parts = [
     `Sent to ${delivery.to}`,
     `from ${delivery.from}`,
@@ -463,10 +463,6 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
   const onCreateAndSend = async () => {
     const payload = buildCreatePayload();
     if (!payload) return;
-    if (!selectedCustomer?.email?.trim()) {
-      toast.error('Customer has no email. Add an email on the customer profile before sending.');
-      return;
-    }
 
     setSubmitMode('send');
     try {
@@ -480,7 +476,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
         finishCreateFlow();
         return;
       }
-      toast.success(quotationSentToast(sent.emailDelivery), { duration: 8000 });
+      toast.success(quotationSentToast(sent.emailDelivery, sent.whatsappDelivery), { duration: 8000 });
       finishCreateFlow();
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to create and send quotation'));
@@ -489,15 +485,11 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
     }
   };
 
+  // Whether the quotation can go out (email, or the shop's WhatsApp for a customer without one) is the server's call.
   async function onSend(q: SalesQuotation) {
-    const email = q.customer?.email ?? customers.find((c) => c.id === q.customerId)?.email;
-    if (!email?.trim()) {
-      toast.error('Customer has no email on file. Update the customer profile first.');
-      return;
-    }
     try {
       const sent = await sendQuote.mutateAsync(q.id);
-      toast.success(`${q.quoteNumber}: ${quotationSentToast(sent.emailDelivery)}`, {
+      toast.success(`${q.quoteNumber}: ${quotationSentToast(sent.emailDelivery, sent.whatsappDelivery)}`, {
         duration: 8000,
       });
     } catch (err: unknown) {
@@ -603,11 +595,6 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
 
   async function onSaveAndResend() {
     if (!reviseTarget) return;
-    const email = reviseTarget.customer?.email;
-    if (!email?.trim()) {
-      toast.error('Customer has no email on file.');
-      return;
-    }
     try {
       await updateQuote.mutateAsync({
         id: reviseTarget.id,
@@ -623,7 +610,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
       });
       const sent = await resendQuote.mutateAsync(reviseTarget.id);
       toast.success(
-        `Revised ${reviseTarget.quoteNumber}: ${quotationSentToast(sent.emailDelivery)}`,
+        `Revised ${reviseTarget.quoteNumber}: ${quotationSentToast(sent.emailDelivery, sent.whatsappDelivery)}`,
         { duration: 8000 },
       );
       setReviseOpen(false);
@@ -666,7 +653,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
           </Select>
           {selectedCustomer && !selectedCustomer.email?.trim() && (
             <p className="text-xs text-amber-700 dark:text-amber-300">
-              This customer has no email — add one under Customers before using Send.
+              This customer has no email. Send works only if you send quotations on WhatsApp (Settings → WhatsApp) and the customer has a mobile number.
             </p>
           )}
         </div>

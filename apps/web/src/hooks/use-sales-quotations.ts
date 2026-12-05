@@ -39,6 +39,8 @@ export type SalesQuotation = {
   items?: SalesQuotationItem[];
   salesOrder?: { id: string; soNumber: string; status: string } | null;
   emailDelivery?: QuotationEmailDelivery;
+  /** Set when the quotation went on the shop's WhatsApp instead of (or as well as) email. */
+  whatsappDelivery?: { to: string };
 };
 
 export type CreateSalesQuotationPayload = {
