@@ -56,6 +56,7 @@ Two-step verification is now required by default. **Both admin accounts must tur
   - `job_failures` keeps the raw job data indefinitely (screens redact it).
   - `audit_logs` has no retention job.
   - Throttler 429 refusals are not stored as events.
+- **Release 9.** The customer read marker for support chat is one server-side value shared by web and mobile, and it only moves forward (e2e verified). The phone keeps the support draft and unsent messages in memory only and clears them on sign-out and on a workspace switch.
 
 ## 5. System access reachable from platform routes
 
