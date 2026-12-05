@@ -1,15 +1,17 @@
 /**
  * The admin's sections. A section appears here only once its screens have shipped (Control Center plan, release 1):
- * no empty "coming soon" pages. Add Overview, Audit and Billing as their releases land.
+ * no empty "coming soon" pages. Billing arrives with release 4.
  */
 export type NavItem = { to: string; label: string };
 export type NavGroup = { label: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
+  { label: 'Overview', items: [{ to: '/overview', label: 'Overview' }] },
   { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }, { to: '/support', label: 'Support' }] },
   { label: 'Operations', items: [{ to: '/usage', label: 'Operational usage' }] },
   { label: 'AI', items: [{ to: '/assistant-feedback', label: 'Assistant feedback' }] },
   { label: 'Communications', items: [{ to: '/emails', label: 'Email designs' }] },
+  { label: 'Security', items: [{ to: '/audit', label: 'Audit trail' }] },
 ];
 
 /** A tenant's pages, grouped as the admin works through them. Paths are relative to /tenants/:companyId. */

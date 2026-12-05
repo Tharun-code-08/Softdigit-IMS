@@ -1,18 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { BillingCycle, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
-import { PLAN_PRICING } from '../../common/plans/plan-config';
+import { SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { mrrForCompany } from '../../common/plans/mrr';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
-
-function mrrForCompany(plan: SubscriptionPlan, cycle: BillingCycle | null): number {
-  if (plan === SubscriptionPlan.TRIAL) return 0;
-  const key = plan === SubscriptionPlan.PLUS ? 'plus' : 'pro';
-  const pricing = PLAN_PRICING[key];
-  if (cycle === BillingCycle.YEARLY) {
-    return pricing.yearly.displayPerMonth;
-  }
-  return pricing.monthly.display;
-}
 
 @Injectable()
 export class PlatformSubscriptionsService {

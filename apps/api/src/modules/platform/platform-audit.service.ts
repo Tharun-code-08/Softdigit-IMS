@@ -35,7 +35,9 @@ export type PlatformAuditAction =
   | 'platform_support_assign'
   | 'platform_support_resolve'
   | 'platform_support_reopen'
-  | 'platform_support_canned_replies_set';
+  | 'platform_support_canned_replies_set'
+  | 'platform_tenant_view'
+  | 'platform_audit_export';
 
 export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
 

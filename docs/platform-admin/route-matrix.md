@@ -6,26 +6,31 @@ Every route below is behind `PlatformAdminGuard`: an allowlisted email (`PLATFOR
 
 Columns read the source with regular expressions (see the script): **Audit** and **System access** are per controller; **Used by** searches the front ends for the path and can miss dynamic paths.
 
-Total: 100 routes; used by the admin app: 76; by the web app only: 7; by neither: 17.
+Total: 106 routes; used by the admin app: 85; by the web app only: 5; by neither: 16.
 
 | Method | Path | Controller | Throttled | Audit | System access | Used by |
 |---|---|---|---|---|---|---|
-| GET | `metrics` | MetricsController | global only | no | no | none |
+| GET | `metrics` | MetricsController | global only | no | no | admin |
+| GET | `platform/ai-usage` | PlatformOverviewController | yes | yes | yes | admin |
 | GET | `platform/assistant-feedback` | PlatformAssistantFeedbackController | global only | no | yes | admin |
+| GET | `platform/audit` | PlatformOverviewController | yes | yes | yes | admin, web |
+| GET | `platform/audit/export` | PlatformOverviewController | yes | yes | yes | admin, web |
+| GET | `platform/audit/meta` | PlatformOverviewController | yes | yes | yes | admin |
 | GET | `platform/config/compatibility` | PlatformConfigCompatibilityController | yes | no | yes | none |
 | GET | `platform/email-previews` | PlatformEmailPreviewsController | global only | no | no | admin |
 | GET | `platform/email-previews/:id` | PlatformEmailPreviewsController | global only | no | no | admin |
 | POST | `platform/email-previews/send` | PlatformEmailPreviewsController | global only | no | no | admin |
 | GET | `platform/email-suppressions` | PlatformEmailSuppressionsController | global only | no | yes | none |
 | DELETE | `platform/email-suppressions/:email` | PlatformEmailSuppressionsController | global only | no | yes | none |
-| GET | `platform/health` | PlatformNotificationController | global only | yes | yes | web |
+| GET | `platform/health` | PlatformNotificationController | global only | yes | yes | admin, web |
 | GET | `platform/notifications` | PlatformNotificationController | global only | yes | yes | admin, web |
 | POST | `platform/notifications/:id/read` | PlatformNotificationController | global only | yes | yes | admin, web |
 | POST | `platform/notifications/read-all` | PlatformNotificationController | global only | yes | yes | admin, web |
 | GET | `platform/notifications/unread-count` | PlatformNotificationController | global only | yes | yes | admin, web |
+| GET | `platform/overview/tenants` | PlatformOverviewController | yes | yes | yes | admin, web |
 | GET | `platform/policy-vocabulary` | PlatformPolicyVocabularyController | global only | yes | no | admin, web |
 | POST | `platform/subscriptions/backfill-invoices` | PlatformSubscriptionsController | global only | yes | yes | none |
-| GET | `platform/subscriptions/dashboard` | PlatformSubscriptionsController | global only | yes | yes | web |
+| GET | `platform/subscriptions/dashboard` | PlatformSubscriptionsController | global only | yes | yes | admin, web |
 | GET | `platform/support/admins` | PlatformSupportController | yes | yes | yes | admin |
 | GET | `platform/support/canned-replies` | PlatformSupportController | yes | yes | yes | admin |
 | PUT | `platform/support/canned-replies` | PlatformSupportController | yes | yes | yes | admin |
@@ -79,6 +84,7 @@ Total: 100 routes; used by the admin app: 76; by the web app only: 7; by neither
 | GET | `platform/tenants/:companyId/effective` | ConfigAdminController | yes | yes | yes | admin |
 | GET | `platform/tenants/:companyId/features` | PlatformFeatureFlagsController | yes | yes | no | admin, web |
 | PUT | `platform/tenants/:companyId/features/:feature` | PlatformFeatureFlagsController | yes | yes | no | admin, web |
+| GET | `platform/tenants/:companyId/overview` | PlatformOverviewController | yes | yes | yes | admin, web |
 | GET | `platform/tenants/:companyId/policies` | PlatformPoliciesController | yes | yes | no | admin, web |
 | POST | `platform/tenants/:companyId/policies` | PlatformPoliciesController | yes | yes | no | admin, web |
 | DELETE | `platform/tenants/:companyId/policies/:id` | PlatformPoliciesController | yes | yes | no | admin, web |

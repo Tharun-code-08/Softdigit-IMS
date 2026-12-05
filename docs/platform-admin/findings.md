@@ -59,6 +59,7 @@ Two-step verification is now required by default. **Both admin accounts must tur
 ## 7. Duplicate revenue logic
 
 - **Verified.** `mrrForCompany` exists twice: `modules/platform/platform-subscriptions.service.ts` and `modules/platform-notifications/platform-revenue.service.ts`. They match today but can drift, and the overview (release 3) and MRR milestone notifications would then disagree. Release 3 moves it to one shared function.
+- **Fixed in release 3.** Both now import `mrrForCompany` from `common/plans/mrr.ts`, covered by `mrr.spec.ts`. The tenant 360 view uses the same function.
 
 ## 8. Backups and rollback
 

@@ -1,0 +1,295 @@
+import { useState, type ReactNode } from 'react';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import clsx from 'clsx';
+import { InlineError } from '@/components/ui/InlineError';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { buttonClass } from '@/components/ui/button';
+import { OVERVIEW_RANGES, overviewApi, inr, usd, type OverviewRange } from '@/lib/overview-api';
+import { supportApi } from '@/lib/support-api';
+
+/** Counts refresh every minute while the tab is visible; health is read on demand because each view is audited. */
+const REFRESH_MS = 60_000;
+/** Matches the support inbox: three missed 5-minute sweeps. */
+const SWEEP_STALE_MS = 15 * 60_000;
+
+/**
+ * The Control Center's landing page. Every card loads on its own and shows its own error, so one failing source never
+ * blanks the page. Each card names its source, its time range, when it was read, and links to the full list.
+ * Figures follow docs/platform-admin/metrics.md.
+ */
+export function OverviewPage() {
+  const [days, setDays] = useState<OverviewRange>(30);
+  const revenue = useQuery({ queryKey: ['overview', 'subscriptions'], queryFn: overviewApi.subscriptions, refetchInterval: REFRESH_MS });
+  const tenants = useQuery({ queryKey: ['overview', 'tenants', days], queryFn: () => overviewApi.tenants(days), refetchInterval: REFRESH_MS });
+  const ai = useQuery({ queryKey: ['overview', 'ai', days], queryFn: () => overviewApi.aiUsage(days), refetchInterval: REFRESH_MS });
+  const support = useQuery({ queryKey: ['support', 'counts'], queryFn: supportApi.counts, refetchInterval: REFRESH_MS });
+  const health = useQuery({ queryKey: ['overview', 'health'], queryFn: overviewApi.health, staleTime: 5 * 60_000 });
+
+  return (
+    <section className="space-y-5">
+      <PageHeader
+        title="Overview"
+        description="The platform at a glance. Each card says where its figures come from and when they were read."
+        actions={
+          <div role="group" aria-label="Time range" className="inline-flex rounded-md border border-slate-300 p-0.5 text-sm">
+            {OVERVIEW_RANGES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                aria-pressed={days === r}
+                onClick={() => setDays(r)}
+                className={clsx('rounded px-3 py-1', days === r ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100')}
+              >
+                {r} days
+              </button>
+            ))}
+          </div>
+        }
+      />
+
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <Card title="Revenue" source="Subscriptions" range="Now (paid plans)" query={revenue} link={{ to: '/tenants', label: 'Tenants' }}>
+          {(d) => (
+            <>
+              <Figures
+                items={[
+                  ['MRR', inr(d.kpis.mrrInr)],
+                  ['ARR', inr(d.kpis.arrInr)],
+                  ['Paid tenants', d.kpis.paidSubscribers],
+                  ['Expired (churn)', d.kpis.churnExpired],
+                ]}
+              />
+              <p className="mt-3 text-xs text-slate-500">
+                {d.failedPayments.length === 0 ? 'No failed payments.' : `${d.failedPayments.length} recent failed payment${d.failedPayments.length === 1 ? '' : 's'}.`}
+              </p>
+            </>
+          )}
+        </Card>
+
+        <Card title="Tenants" source="Companies and sign-ins" range={`Last ${days} days`} query={tenants} link={{ to: '/tenants', label: 'All tenants' }}>
+          {(d) => (
+            <>
+              <Figures
+                items={[
+                  ['Active', d.active, 'Signed in within 30 days, not suspended'],
+                  ['Dormant', d.dormant, 'No sign-in for 30 days'],
+                  ['Suspended', d.suspended],
+                  ['New', d.newInRange, `Created in the last ${d.rangeDays} days`],
+                ]}
+              />
+              <p className="mt-3 text-xs text-slate-500">
+                {d.trials.running} trial{d.trials.running === 1 ? '' : 's'} running, {d.trials.endingIn7Days} ending within 7 days. Trial conversion:{' '}
+                {d.conversion.rate === null ? `not enough data (${d.conversion.ended} ended, 5 needed)` : `${d.conversion.rate}% (${d.conversion.converted} of ${d.conversion.ended})`}.
+              </p>
+            </>
+          )}
+        </Card>
+
+        <Card title="AI cost" source="AI usage log" range={`Last ${days} days (UTC days)`} query={ai} link={{ to: '/assistant-feedback', label: 'Assistant feedback' }}>
+          {(d) => {
+            const by = (p: 'ASSISTANT' | 'SUPPORT') => d.byPurpose.find((x) => x.purpose === p)?.costMicros ?? 0;
+            return (
+              <>
+                <Figures
+                  items={[
+                    ['Total', usd(d.totals.costMicros)],
+                    ['Assistant', usd(by('ASSISTANT'))],
+                    ['Support bot', usd(by('SUPPORT'))],
+                    ['Calls', d.totals.calls.toLocaleString()],
+                  ]}
+                />
+                <DailyBars daily={d.daily} />
+                {d.topCompanies[0] && (
+                  <p className="mt-2 text-xs text-slate-500">
+                    Highest:{' '}
+                    <Link className="underline" to={`/tenants/${d.topCompanies[0].companyId}`}>
+                      {d.topCompanies[0].companyName ?? 'Unknown company'}
+                    </Link>{' '}
+                    ({usd(d.topCompanies[0].costMicros)})
+                  </p>
+                )}
+              </>
+            );
+          }}
+        </Card>
+
+        <Card title="Support" source="Support inbox" range="Now" query={support} link={{ to: '/support', label: 'Open the inbox' }}>
+          {(d) => {
+            const sweepAt = d.sweepLastRunAt ? new Date(d.sweepLastRunAt).getTime() : null;
+            const stale = sweepAt === null || Date.now() - sweepAt > SWEEP_STALE_MS;
+            return (
+              <>
+                <Figures
+                  items={[
+                    ['Needs attention', d.queues.attention],
+                    ['Overdue', d.overdue],
+                    ['Unassigned', d.queues.unassigned],
+                    ['Bot handling', d.queues.bot],
+                  ]}
+                />
+                {stale && <p className="mt-3 text-xs font-medium text-amber-800">The support sweep has not run in the last 15 minutes.</p>}
+              </>
+            );
+          }}
+        </Card>
+
+        <Card title="Health" source="Platform health snapshot" range="Now" query={health} manual>
+          {(d) => {
+            const disk = d.disk.filter((x) => x.freePct >= 0).sort((a, b) => a.freePct - b.freePct)[0];
+            return (
+              <Figures
+                items={[
+                  ['Database', `${d.database.usagePct}%`, 'Of the configured size limit'],
+                  ['Lowest free disk', disk ? `${disk.freePct}%` : 'Unknown'],
+                  ['CPU load', `${d.cpuLoadPct}%`],
+                  ['HTTP 5xx (5 min)', d.httpErrorsDelta5m],
+                ]}
+              />
+            );
+          }}
+        </Card>
+
+        <Card title="Queues" source="Platform health snapshot (BullMQ)" range="Jobs held now" query={health} manual>
+          {(d) => {
+            const rows = Object.entries(d.queues).sort(([, a], [, b]) => b.failed + b.waiting - (a.failed + a.waiting));
+            if (rows.length === 0) return <p className="text-sm text-slate-500">No queues reported.</p>;
+            return (
+              <table className="w-full text-sm">
+                <caption className="sr-only">Queue job counts</caption>
+                <thead>
+                  <tr className="text-left text-xs text-slate-500">
+                    <th className="py-1 font-medium">Queue</th>
+                    <th className="py-1 text-right font-medium">Waiting</th>
+                    <th className="py-1 text-right font-medium">Active</th>
+                    <th className="py-1 text-right font-medium">Failed</th>
+                  </tr>
+                </thead>
+                <tbody className="tabular-nums">
+                  {rows.slice(0, 6).map(([name, q]) => (
+                    <tr key={name} className="border-t border-slate-100">
+                      <td className="py-1">{name}</td>
+                      <td className="py-1 text-right">{q.waiting}</td>
+                      <td className="py-1 text-right">{q.active}</td>
+                      <td className={clsx('py-1 text-right', q.failed > 0 && 'font-medium text-red-700')}>{q.failed}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            );
+          }}
+        </Card>
+      </div>
+      <p className="text-xs text-slate-500">
+        Failed counts are the jobs BullMQ still holds, not a 24-hour rate. Health is read when the page opens or on refresh, and each read is recorded on the audit trail.
+      </p>
+    </section>
+  );
+}
+
+function Card<T>({
+  title,
+  source,
+  range,
+  query,
+  link,
+  manual,
+  children,
+}: {
+  title: string;
+  source: string;
+  range: string;
+  query: UseQueryResult<T>;
+  link?: { to: string; label: string };
+  /** No automatic refresh: show a refresh button instead. */
+  manual?: boolean;
+  children: (data: T) => ReactNode;
+}) {
+  const headingId = `card-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  const updated = query.dataUpdatedAt ? new Date(query.dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+  return (
+    <article aria-labelledby={headingId} className="flex flex-col rounded-xl border border-slate-200 bg-white p-4">
+      <header className="mb-3 flex items-start justify-between gap-2">
+        <div>
+          <h2 id={headingId} className="font-medium text-slate-900">
+            {title}
+          </h2>
+          <p className="text-xs text-slate-500">
+            {source} · {range}
+          </p>
+        </div>
+        {manual && (
+          <button type="button" className={buttonClass('ghost', 'sm')} onClick={() => void query.refetch()} disabled={query.isFetching} aria-label={`Refresh ${title.toLowerCase()}`}>
+            {query.isFetching ? 'Refreshing…' : 'Refresh'}
+          </button>
+        )}
+      </header>
+      <div className="flex-1">
+        {query.isPending ? (
+          <div className="space-y-2" aria-label={`Loading ${title.toLowerCase()}`}>
+            <Skeleton className="h-6 w-1/2" />
+            <Skeleton className="h-6 w-2/3" />
+          </div>
+        ) : query.isError ? (
+          <InlineError error={query.error} onRetry={() => void query.refetch()} />
+        ) : (
+          children(query.data as T)
+        )}
+      </div>
+      <footer className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2 text-xs text-slate-500">
+        <span>{updated ? `Updated ${updated}` : ' '}</span>
+        {link && (
+          <Link to={link.to} className="font-medium text-slate-700 underline-offset-2 hover:underline">
+            {link.label}
+          </Link>
+        )}
+      </footer>
+    </article>
+  );
+}
+
+function Figures({ items }: { items: [string, ReactNode, string?][] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+      {items.map(([label, value, hint]) => (
+        <div key={label} title={hint}>
+          <dt className="text-xs text-slate-500">{label}</dt>
+          <dd className="text-lg font-semibold tabular-nums text-slate-900">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Daily cost as small bars (assistant and support stacked). A list for screen readers gives the same figures. */
+function DailyBars({ daily }: { daily: { date: string; assistantMicros: number; supportMicros: number }[] }) {
+  const max = Math.max(1, ...daily.map((d) => d.assistantMicros + d.supportMicros));
+  return (
+    <div className="mt-3">
+      <div aria-hidden className="flex h-12 items-end gap-px">
+        {daily.map((d) => (
+          <div key={d.date} className="flex flex-1 flex-col justify-end" title={`${d.date}: ${usd(d.assistantMicros + d.supportMicros)}`}>
+            <div className="bg-sky-500" style={{ height: `${(d.supportMicros / max) * 100}%` }} />
+            <div className="bg-slate-400" style={{ height: `${(d.assistantMicros / max) * 100}%` }} />
+          </div>
+        ))}
+      </div>
+      <p className="mt-1 flex gap-3 text-[11px] text-slate-500">
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2 w-2 bg-slate-400" /> Assistant
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2 w-2 bg-sky-500" /> Support bot
+        </span>
+      </p>
+      <ul className="sr-only">
+        {daily.map((d) => (
+          <li key={d.date}>
+            {d.date}: assistant {usd(d.assistantMicros)}, support {usd(d.supportMicros)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

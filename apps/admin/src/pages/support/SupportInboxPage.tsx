@@ -25,7 +25,8 @@ const PRIORITIES: SupportPriority[] = ['URGENT', 'HIGH', 'NORMAL', 'LOW'];
 export function SupportInboxPage() {
   const [params, setParams] = useSearchParams();
   const queue = (SUPPORT_QUEUES as readonly string[]).includes(params.get('queue') ?? '') ? (params.get('queue') as SupportQueue) : 'attention';
-  const [search, setSearch] = useState('');
+  // A link from a tenant page can prefill the search (?q=company code).
+  const [search, setSearch] = useState(() => params.get('q') ?? '');
   const q = useDebouncedValue(search.trim());
   const [priority, setPriority] = useState<SupportPriority | ''>('');
   const [category, setCategory] = useState('');
