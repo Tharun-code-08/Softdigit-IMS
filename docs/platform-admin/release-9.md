@@ -81,7 +81,7 @@ Support chat is behind the per-workspace feature flag `support-chat`. The phone 
 
 ## Blueprint items not done in this release
 
-- **No push notification when the team replies.** The phone badge polls every 60 seconds while the app is open. A push needs the agent reply to call the existing push service with a deep link to `/support`, without the message text.
+- **No push notification when the team replies.** The phone badge polls every 60 seconds while the app is open. *Built in the follow-ups; see `release-9-followups.md`.*
 - **No phone screenshots.** No device or emulator in this environment. The screen was checked with the type checker and lint only.
 - **Attachments** (blueprint 5.9) are still not built.
 - **Granular admin roles, public status page, automated categorisation** (P2) are not built.

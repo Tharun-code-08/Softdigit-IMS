@@ -106,7 +106,7 @@ Each point says whether it is **verified** (run in a test or read in code), an *
 - **Throttler refusals (429) are not stored as security events.** The Security page shows tenant rate-limit counts only. Recording each 429 would need a hook in the throttler guard and a flood limit of its own.
 - **No public status page** (by blueprint decision), and **no email or push to customers** about incidents. Customers see the in-app banner only.
 - **No automatic incident from a sustained alert.** An admin opens one from the alert in one click. Creating them automatically risks duplicates while the alert rules are still being tuned.
-- **No retention job for `audit_logs` or `job_failures`** (see recommendations).
+- **No retention job for `audit_logs` or `job_failures`** (see recommendations). *Closed in the release 9 follow-ups, together with the 429 item above; see `release-9-followups.md`.*
 - **No mobile banner** (release 9).
 
 ## Verification (run on 2026-12-05)

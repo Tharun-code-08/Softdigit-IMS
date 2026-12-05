@@ -56,6 +56,11 @@ Two-step verification is now required by default. **Both admin accounts must tur
   - `job_failures` keeps the raw job data indefinitely (screens redact it).
   - `audit_logs` has no retention job.
   - Throttler 429 refusals are not stored as events.
+- **Release 9 follow-ups** (`release-9-followups.md`).
+  - Closed: `job_failures` keeps references only, and rows are deleted after `JOB_FAILURE_RETENTION_DAYS` (default 30).
+  - Closed: `audit_logs` can be given a retention period with `AUDIT_LOG_RETENTION_DAYS`. It stays off by default, a legal decision.
+  - Closed: 429 refusals are stored as `rate_limited` security events, without request content.
+  - **New finding, not fixed:** `job_failures` has no row-level security. Company filtering is done in code.
 - **Release 9.** The customer read marker for support chat is one server-side value shared by web and mobile, and it only moves forward (e2e verified). The phone keeps the support draft and unsent messages in memory only and clears them on sign-out and on a workspace switch.
 
 ## 5. System access reachable from platform routes
@@ -78,6 +83,7 @@ Two-step verification is now required by default. **Both admin accounts must tur
 
 - **Verified (inventory only).** `apps/api/src/modules/backup/` provides tenant backups (scheduled with `BACKUP_SCHEDULE_CRON`, encrypted, optionally to Google Drive) and a two-step restore (`restore/dry-run`, then `restore/apply` with a confirmation token). `scripts/backup-db.sh` dumps the whole database daily and keeps seven days; see `docs/BACKUP-RECOVERY-GUIDE.md`.
 - **Not done here (operations task).** A restore drill on production infrastructure. Tharun should run one before release 2 (support data) and record the date.
+- **Release 9 follow-ups.** `deploy/postgres/scripts/pg-restore-drill.sh` restores a dump into a scratch database, checks migrations, tables, forced RLS and key row counts, then drops it. It was verified against the test database only; the production drill is still to be run.
 
 ### Rollback notes for this release
 
