@@ -85,6 +85,7 @@ import { ExtensionsModule } from './modules/extensions/extensions.module';
 import { FxModule } from './modules/fx/fx.module';
 import { MailModule } from './common/mail/mail.module';
 import { MailInboxModule } from './modules/mail-inbox/mail-inbox.module';
+import { WhatsAppBusinessModule } from './modules/whatsapp-business/whatsapp-business.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { SubscriptionWriteGuard } from './modules/billing/guards/subscription-write.guard';
 import { PlanFeatureGuard } from './modules/billing/guards/plan-feature.guard';
@@ -204,6 +205,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     PrismaModule,
     MailModule,
     MailInboxModule,
+    WhatsAppBusinessModule,
     BillingModule,
     PostalCodesModule,
     QueuesModule,

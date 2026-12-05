@@ -1691,7 +1691,7 @@ export function SettingsPage() {
       items: [
         { value: 'customization', label: 'Customization', icon: SlidersHorizontal, show: isAdmin },
         { value: 'integrations', label: 'Integrations', icon: Link2, show: canIntegrate },
-        { value: 'whatsapp', label: 'WhatsApp AI', icon: MessageCircle, show: true },
+        { value: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, show: true },
         { value: 'backups', label: 'Backups', icon: DatabaseBackup, show: isAdmin && backupEnabled },
       ],
     },
