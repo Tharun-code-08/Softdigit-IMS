@@ -40,13 +40,16 @@ Two-step verification is now required by default. **Both admin accounts must tur
 
   | Route | Today | Fix in |
   |---|---|---|
-  | `POST platform/email-previews/send` | no audit | release 7 |
-  | `DELETE platform/email-suppressions/:email` | no audit | release 7 |
-  | `POST platform/workspace-mail/:companyId/pause`, `/resume` | no audit for pause or resume | release 7 |
+  | `POST platform/email-previews/send` | no audit | **fixed in release 7**: `platform_email_preview_send` (ids, sent and failed counts; no recipient) |
+  | `DELETE platform/email-suppressions/:email` | no audit | **fixed in release 7**: replaced by `POST platform/email-suppressions/:email/remove` with a required reason and request ID, written as `platform_email_suppression_remove` with a masked address and a hashed reference, never the address itself. Complaints can no longer be removed (409). The `DELETE` route had no caller and is gone. |
+  | `POST platform/workspace-mail/:companyId/pause`, `/resume` | no audit for pause or resume | **fixed in release 7**: required reason and request ID, `platform_workspace_mail_pause` / `_resume` on the platform trail and a copy in the workspace's own `AuditLog` (e2e verified). The pause reason the owner sees no longer contains the admin's email address. |
   | `PUT platform/tenant-usage/:companyId/alert-policy`, `/quotas`, `/rate-policy`; `POST .../alerts/:id/acknowledge` | tenant `AuditLog` only (`logRequired`) | **fixed in release 4**: also `platform_tenant_usage_set` on the platform trail (e2e verified) |
   | `POST support-sessions`, `/:id/activate`, `/:id/end` | tenant `AuditLog` only | release 5. Release 4 fixed a related bug: the tenant row for activate, expiry and end was written from the operator's own company scope, so RLS refused it and the first activate failed with a database error (the status changed, the audit row was lost). It is now written with system access (e2e verified). **Release 5:** the Control Center's own routes write the platform trail (`POST platform/support-sessions` as `platform_support_session_request`, `POST platform/support-sessions/:id/end` as `platform_support_session_end`). The same RLS bug also broke `POST support-sessions` (the web app's request form): every request failed with `DATABASE_ERROR`. Fixed and e2e verified. The operator's own `/:id/activate` and `/:id/end` still write the tenant `AuditLog` only; activation happens in the web app, where the data is read. |
 
 - **Release 6.** The AI Command Center's writes (`PUT platform/ai/controls`, `PUT platform/ai/tenants/:companyId`) write the platform trail as `platform_ai_controls_set`, `platform_ai_emergency_stop` and `platform_ai_tenant_set`, with a required reason and request ID. A tenant setting is also copied to that tenant's `AuditLog`, without the reason (e2e verified).
+
+- **Release 7.** System Operations and Configuration Center writes all take a reason and a request ID, run once, and write the platform trail: `platform_ops_check_run`, `platform_job_retry`, `platform_queue_pause` / `_resume`, `platform_ops_alert_acknowledge`, `platform_ops_alert_rules_set`, `platform_feature_flag_kill`, `platform_workflow_rollback`. Opening a failed job's stack is recorded as `platform_job_failure_view`. Job and queue actions have no tenant copy (they are platform actions, and a job's tenant is not always known).
+- **Still open (release 7).** `PUT platform/tenant-usage/:companyId/quotas` and `/rate-policy` take no reason: they write `platform_tenant_usage_set` without one. The admin Limits page therefore only previews a change; it does not save.
 
 ## 5. System access reachable from platform routes
 

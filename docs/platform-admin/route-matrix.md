@@ -6,7 +6,7 @@ Every route below is behind `PlatformAdminGuard`: an allowlisted email (`PLATFOR
 
 Columns read the source with regular expressions (see the script): **Audit** and **System access** are per controller; **Used by** searches the front ends for the path and can miss dynamic paths.
 
-Total: 130 routes; used by the admin app: 112; by the web app only: 3; by neither: 15.
+Total: 153 routes; used by the admin app: 141; by the web app only: 2; by neither: 10.
 
 | Method | Path | Controller | Throttled | Audit | System access | Used by |
 |---|---|---|---|---|---|---|
@@ -22,16 +22,35 @@ Total: 130 routes; used by the admin app: 112; by the web app only: 3; by neithe
 | GET | `platform/audit/export` | PlatformOverviewController | yes | yes | yes | admin, web |
 | GET | `platform/audit/meta` | PlatformOverviewController | yes | yes | yes | admin |
 | GET | `platform/config/compatibility` | PlatformConfigCompatibilityController | yes | no | yes | none |
-| GET | `platform/email-previews` | PlatformEmailPreviewsController | global only | no | no | admin |
-| GET | `platform/email-previews/:id` | PlatformEmailPreviewsController | global only | no | no | admin |
-| POST | `platform/email-previews/send` | PlatformEmailPreviewsController | global only | no | no | admin |
-| GET | `platform/email-suppressions` | PlatformEmailSuppressionsController | global only | no | yes | none |
-| DELETE | `platform/email-suppressions/:email` | PlatformEmailSuppressionsController | global only | no | yes | none |
+| GET | `platform/email-deliveries` | PlatformEmailDeliveriesController | yes | yes | yes | admin |
+| GET | `platform/email-previews` | PlatformEmailPreviewsController | global only | yes | yes | admin |
+| GET | `platform/email-previews/:id` | PlatformEmailPreviewsController | global only | yes | yes | admin |
+| POST | `platform/email-previews/send` | PlatformEmailPreviewsController | yes | yes | yes | admin |
+| GET | `platform/email-suppressions` | PlatformEmailSuppressionsController | yes | yes | yes | admin |
+| POST | `platform/email-suppressions/:email/remove` | PlatformEmailSuppressionsController | yes | yes | yes | admin |
+| GET | `platform/feature-flags` | PlatformFeatureRegistryController | yes | yes | yes | admin |
+| PUT | `platform/feature-flags/:feature/kill` | PlatformFeatureRegistryController | yes | yes | yes | admin |
 | GET | `platform/health` | PlatformNotificationController | global only | yes | yes | admin, web |
 | GET | `platform/notifications` | PlatformNotificationController | global only | yes | yes | admin, web |
 | POST | `platform/notifications/:id/read` | PlatformNotificationController | global only | yes | yes | admin, web |
 | POST | `platform/notifications/read-all` | PlatformNotificationController | global only | yes | yes | admin, web |
 | GET | `platform/notifications/unread-count` | PlatformNotificationController | global only | yes | yes | admin, web |
+| GET | `platform/ops/alert-rules` | PlatformOpsController | yes | yes | yes | admin |
+| PUT | `platform/ops/alert-rules` | PlatformOpsController | yes | yes | yes | admin |
+| GET | `platform/ops/alerts` | PlatformOpsController | yes | yes | yes | admin |
+| POST | `platform/ops/alerts/:id/acknowledge` | PlatformOpsController | yes | yes | yes | admin, web |
+| POST | `platform/ops/checks/run` | PlatformOpsController | yes | yes | yes | admin |
+| GET | `platform/ops/health` | PlatformOpsController | yes | yes | yes | admin |
+| GET | `platform/ops/health/history` | PlatformOpsController | yes | yes | yes | admin |
+| GET | `platform/ops/job-failures` | PlatformOpsController | yes | yes | yes | admin |
+| GET | `platform/ops/job-failures/:id` | PlatformOpsController | yes | yes | yes | admin |
+| GET | `platform/ops/queues` | PlatformOpsController | yes | yes | yes | admin |
+| GET | `platform/ops/queues/:name/failed` | PlatformOpsController | yes | yes | yes | admin |
+| POST | `platform/ops/queues/:name/jobs/:jobId/retry` | PlatformOpsController | yes | yes | yes | admin, web |
+| POST | `platform/ops/queues/:name/pause` | PlatformOpsController | yes | yes | yes | admin |
+| POST | `platform/ops/queues/:name/resume` | PlatformOpsController | yes | yes | yes | admin |
+| GET | `platform/ops/resources` | PlatformOpsController | yes | yes | yes | admin |
+| GET | `platform/ops/trace/:requestId` | PlatformOpsController | yes | yes | yes | admin |
 | GET | `platform/overview/tenants` | PlatformOverviewController | yes | yes | yes | admin, web |
 | GET | `platform/policy-vocabulary` | PlatformPolicyVocabularyController | global only | yes | no | admin, web |
 | GET | `platform/revenue` | PlatformLifecycleController | yes | yes | yes | admin, web |
@@ -66,6 +85,8 @@ Total: 130 routes; used by the admin app: 112; by the web app only: 3; by neithe
 | POST | `platform/tenant-usage/:companyId/alerts/:id/acknowledge` | OperatorUsageController | global only | yes | yes | admin, web |
 | GET | `platform/tenant-usage/:companyId/correlations/:id` | OperatorUsageController | global only | yes | yes | admin, web |
 | GET | `platform/tenant-usage/:companyId/history` | OperatorUsageController | global only | yes | yes | admin (via UsageActivity) |
+| GET | `platform/tenant-usage/:companyId/limits` | OperatorUsageController | global only | yes | yes | admin |
+| POST | `platform/tenant-usage/:companyId/limits/preview` | OperatorUsageController | global only | yes | yes | admin |
 | GET | `platform/tenant-usage/:companyId/operations` | OperatorUsageController | global only | yes | yes | admin (via UsageActivity) |
 | GET | `platform/tenant-usage/:companyId/performance` | OperatorUsageController | global only | yes | yes | admin, web |
 | PUT | `platform/tenant-usage/:companyId/quotas` | OperatorUsageController | global only | yes | yes | none |
@@ -94,8 +115,8 @@ Total: 130 routes; used by the admin app: 112; by the web app only: 3; by neithe
 | DELETE | `platform/tenants/:companyId/draft/shops/:shopId/modules/:key` | ConfigAdminController | yes | yes | yes | admin |
 | PUT | `platform/tenants/:companyId/draft/shops/:shopId/modules/:key` | ConfigAdminController | yes | yes | yes | admin |
 | GET | `platform/tenants/:companyId/effective` | ConfigAdminController | yes | yes | yes | admin |
-| GET | `platform/tenants/:companyId/features` | PlatformFeatureFlagsController | yes | yes | no | admin, web |
-| PUT | `platform/tenants/:companyId/features/:feature` | PlatformFeatureFlagsController | yes | yes | no | admin, web |
+| GET | `platform/tenants/:companyId/features` | PlatformFeatureFlagsController | yes | yes | yes | admin, web |
+| PUT | `platform/tenants/:companyId/features/:feature` | PlatformFeatureFlagsController | yes | yes | yes | admin, web |
 | GET | `platform/tenants/:companyId/lifecycle` | PlatformLifecycleController | yes | yes | yes | admin, web |
 | POST | `platform/tenants/:companyId/lifecycle/preview` | PlatformLifecycleController | yes | yes | yes | admin |
 | POST | `platform/tenants/:companyId/notes` | PlatformLifecycleController | yes | yes | yes | admin, web |
@@ -121,6 +142,8 @@ Total: 130 routes; used by the admin app: 112; by the web app only: 3; by neithe
 | POST | `platform/tenants/:companyId/workflows/:id/clone` | PlatformWorkflowsController | yes | yes | no | none |
 | POST | `platform/tenants/:companyId/workflows/:id/disable` | PlatformWorkflowsController | yes | yes | no | web |
 | POST | `platform/tenants/:companyId/workflows/:id/enable` | PlatformWorkflowsController | yes | yes | no | admin, web |
+| POST | `platform/tenants/:companyId/workflows/:id/rollback` | PlatformWorkflowsController | yes | yes | no | admin, web |
+| GET | `platform/tenants/:companyId/workflows/:id/versions` | PlatformWorkflowsController | yes | yes | no | admin, web |
 | GET | `platform/tenants/:companyId/workflows/actions` | PlatformWorkflowsController | yes | yes | no | admin, web |
 | GET | `platform/tenants/:companyId/workflows/conditions` | PlatformWorkflowsController | yes | yes | no | admin |
 | GET | `platform/tenants/:companyId/workflows/fields` | PlatformWorkflowsController | yes | yes | no | none |
@@ -130,10 +153,10 @@ Total: 130 routes; used by the admin app: 112; by the web app only: 3; by neithe
 | POST | `platform/users/:userId/mfa/reset` | PlatformUsersController | yes | yes | yes | admin |
 | POST | `platform/users/:userId/sessions/end` | PlatformUsersController | yes | yes | yes | admin |
 | POST | `platform/users/:userId/unlock` | PlatformUsersController | yes | yes | yes | admin |
-| GET | `platform/workspace-mail` | PlatformWorkspaceMailController | global only | no | yes | web |
-| POST | `platform/workspace-mail/:companyId/pause` | PlatformWorkspaceMailController | global only | no | yes | none |
-| POST | `platform/workspace-mail/:companyId/resume` | PlatformWorkspaceMailController | global only | no | yes | none |
-| GET | `queues/health` | QueueMetricsController | global only | no | no | none |
+| GET | `platform/workspace-mail` | PlatformWorkspaceMailController | global only | yes | yes | admin, web |
+| POST | `platform/workspace-mail/:companyId/pause` | PlatformWorkspaceMailController | yes | yes | yes | admin |
+| POST | `platform/workspace-mail/:companyId/resume` | PlatformWorkspaceMailController | yes | yes | yes | admin |
+| GET | `queues/health` | QueueMetricsController | global only | no | no | admin |
 | GET | `queues/stats` | QueueMetricsController | global only | no | no | none |
 | GET | `queues/stats/:queueName` | QueueMetricsController | global only | no | no | none |
 | POST | `support-sessions` | SupportSessionController | global only | no | yes | admin, web |
