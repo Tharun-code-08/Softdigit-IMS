@@ -86,7 +86,7 @@ describe('Payment pages', () => {
     expect(screen.getByTestId('payment-amount')).toHaveTextContent('300.00');
     expect(screen.getByRole('link', { name: 'INV-00015' })).toHaveAttribute('href', '/invoices/i1');
     expect(screen.getByRole('link', { name: 'Asha Stores' })).toHaveAttribute('href', '/customers?record=c1&app=accounting');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Details', 'Emails']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Details', 'Messages']);
   });
 
   it('shows a reversed supplier payment with its bill', async () => {

@@ -32,10 +32,13 @@ function setup() {
         rows.set(where.id, row);
         return Promise.resolve(row);
       }),
+      count: jest.fn().mockResolvedValue(0),
+      findMany: jest.fn(() => Promise.resolve([...rows.values()])),
     },
-    customerContactChannel: { findUnique: jest.fn().mockResolvedValue(null) },
+    customerContactChannel: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
+    customer: { findUnique: jest.fn().mockResolvedValue({ id: 'cust-1', phone: '98765 43210' }) },
   };
-  const business = { credentialsFor: jest.fn().mockResolvedValue(creds) };
+  const business = { credentialsFor: jest.fn().mockResolvedValue(creds), canSendDocuments: jest.fn().mockResolvedValue(true) };
   const templates = { ensure: jest.fn().mockResolvedValue({ name: 'softdigit_payment_receipt_v1', language: 'en', status: 'APPROVED', rejectedReason: null }) };
   const graph = {
     uploadMedia: jest.fn().mockResolvedValue('media-1'),
@@ -71,7 +74,7 @@ describe('DocumentWhatsAppService.queueAuto', () => {
     const { service, prisma, queue } = setup();
     await service.queueAuto('user-1', 'payment', 'pay-1');
     expect(prisma.documentWhatsAppOutbox.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ entityType: 'payment', entityId: 'pay-1', recipient: '919876543210', status: 'QUEUED', trigger: 'AUTO' }),
+      data: expect.objectContaining({ entityType: 'payment', entityId: 'pay-1', customerId: 'cust-1', recipient: '919876543210', status: 'QUEUED', trigger: 'AUTO' }),
     });
     expect(queue.add).toHaveBeenCalledWith('send', { outboxId: 'out-1' }, expect.objectContaining({ delay: 0 }));
   });
@@ -181,5 +184,76 @@ describe('DocumentWhatsAppService.process', () => {
     await s.service.process({ outboxId: 'out-1' });
     expect(s.rows.get('out-1')).toMatchObject({ status: 'SKIPPED' });
     expect(s.graph.uploadMedia).not.toHaveBeenCalled();
+  });
+});
+
+describe('DocumentWhatsAppService.sendNow', () => {
+  it('sends from the document’s page even when the kind is not sent automatically', async () => {
+    const { service, business, queue } = setup();
+    await expect(service.sendNow('user-1', 'payment', 'pay-1')).resolves.toMatchObject({ status: 'QUEUED', trigger: 'MANUAL', recipient: '+919876543210' });
+    expect(business.credentialsFor).toHaveBeenCalledWith(COMPANY, 'payment', { anyKind: true });
+    expect(queue.add).toHaveBeenCalled();
+  });
+
+  it('marks a later send as a resend', async () => {
+    const { service, prisma } = setup();
+    prisma.documentWhatsAppOutbox.count.mockResolvedValue(1);
+    await expect(service.sendNow('user-1', 'payment', 'pay-1')).resolves.toMatchObject({ trigger: 'RESEND' });
+  });
+
+  it('says why it cannot send', async () => {
+    const noNumber = setup();
+    noNumber.business.credentialsFor.mockResolvedValue(null);
+    await expect(noNumber.service.sendNow('user-1', 'payment', 'pay-1')).rejects.toThrow(/Connect your WhatsApp Business number/);
+
+    const optedOut = setup();
+    optedOut.prisma.customerContactChannel.findUnique.mockResolvedValue({ consentState: 'OPTED_OUT' });
+    await expect(optedOut.service.sendNow('user-1', 'payment', 'pay-1')).rejects.toThrow(/asked not to get WhatsApp/);
+
+    const noPhone = setup();
+    jest.spyOn(noPhone.service, 'loadFacts').mockResolvedValue({ ...facts, phone: '044 2345 6789' });
+    await expect(noPhone.service.sendNow('user-1', 'payment', 'pay-1')).rejects.toThrow(/mobile number/);
+  });
+
+  it('a manual send goes out even if the kind was turned off since', async () => {
+    const s = setup();
+    await s.service.sendNow('user-1', 'payment', 'pay-1');
+    await s.service.process({ outboxId: 'out-1' });
+    expect(s.business.credentialsFor).toHaveBeenLastCalledWith(COMPANY, 'payment', { anyKind: true });
+    expect(s.rows.get('out-1')).toMatchObject({ status: 'SENT' });
+  });
+
+  it('skips a queued document when the customer opted out before it went', async () => {
+    const s = setup();
+    await s.service.queueAuto('user-1', 'payment', 'pay-1');
+    s.prisma.customerContactChannel.findUnique.mockResolvedValue({ consentState: 'OPTED_OUT' });
+    await s.service.process({ outboxId: 'out-1' });
+    expect(s.rows.get('out-1')).toMatchObject({ status: 'SKIPPED' });
+    expect(s.graph.sendTemplate).not.toHaveBeenCalled();
+  });
+});
+
+describe('DocumentWhatsAppService consent', () => {
+  it('treats an unset choice as allowed and records the shop’s change', async () => {
+    const { service, prisma } = setup();
+    await expect(service.consent(COMPANY, 'cust-1')).resolves.toMatchObject({ available: true, number: '+919876543210', state: 'PENDING', allowed: true });
+    await service.setConsent(COMPANY, 'cust-1', false);
+    expect(prisma.customerContactChannel.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ consentState: 'OPTED_OUT', address: '919876543210', companyId: COMPANY }) }),
+    );
+  });
+
+  it('needs a mobile number to record a choice', async () => {
+    const { service, prisma } = setup();
+    prisma.customer.findUnique.mockResolvedValue({ id: 'cust-1', phone: null });
+    await expect(service.setConsent(COMPANY, 'cust-1', true)).rejects.toThrow(/mobile number/);
+  });
+
+  it('lists a document’s sends with the number shown in full', async () => {
+    const { service } = setup();
+    await service.queueAuto('user-1', 'payment', 'pay-1');
+    const result = await service.history(COMPANY, 'payment', 'pay-1');
+    expect(result.available).toBe(true);
+    expect(result.history[0]).toMatchObject({ recipient: '+919876543210', status: 'QUEUED', trigger: 'AUTO' });
   });
 });

@@ -64,3 +64,14 @@ The settings card stays hidden until the first three are set.
    the Cloud API, registers it with a random two-step PIN.
 4. The token and PIN are stored encrypted (`SMTP_CREDENTIALS_KEY`, same key ring as SMTP
    passwords). The browser never receives them.
+
+## After a document is sent
+
+- Meta reports each message's progress (sent, delivered, read, failed) to the same webhook,
+  on the shop's number. The document's **Messages** tab (or the WhatsApp card on sales orders
+  and quotations) shows it, with a **Send again** button.
+- A customer who replies **STOP** to the shop's number gets no more WhatsApp messages from that
+  shop, and is told so; **START** turns them back on. The shop can also switch it per customer
+  on the customer's page ("Documents on WhatsApp").
+- Messages to the platform's own number still go to the assistant; messages to a shop's number
+  never do.

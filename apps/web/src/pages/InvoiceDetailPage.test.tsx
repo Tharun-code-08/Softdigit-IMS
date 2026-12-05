@@ -51,7 +51,7 @@ describe('Invoice page', () => {
     expect(within(screen.getByRole('list', { name: 'Credit notes' })).getByRole('link', { name: 'CN-2' })).toHaveAttribute('href', '/credit-notes/cn1');
     expect(within(screen.getByRole('list', { name: 'E-way bills' })).getByRole('link', { name: '3310 1234' })).toBeInTheDocument();
     // Without Accounting there is no Ledger tab.
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Details', 'Payments', 'Emails']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Details', 'Payments', 'Messages']);
   });
 
   it('lists receipts, and with Accounting shows the ledger postings', async () => {

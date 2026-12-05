@@ -39,6 +39,7 @@ import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { useDocumentEmailHistory } from '@/hooks/use-document-email-history';
 import { useSendDocumentEmail } from '@/hooks/use-document-send';
 import { DocumentEmailHistoryPanel } from '@/components/shared/DocumentEmailHistoryPanel';
+import { DocumentWhatsAppPanel } from '@/components/documents/DocumentWhatsAppPanel';
 import { PageHeader } from '@/components/shared';
 import { SerialPicker } from '@/components/serials/SerialPicker';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
@@ -400,6 +401,8 @@ export function SalesOrderDetailPage() {
             {heldUnits} unit{heldUnits === 1 ? '' : 's'} of stock reserved for this order until it ships, or is cancelled or closed.
           </p>
         ) : null}
+
+        {order.status !== 'DRAFT' && <DocumentWhatsAppPanel kind="sales-order" id={order.id} />}
 
         {order.status !== 'DRAFT' && (
           <DocumentEmailHistoryPanel

@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsIn, IsString, Length, Matches } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsString, Length, Matches } from 'class-validator';
 import { WHATSAPP_DOCUMENT_KIND_KEYS, WHATSAPP_ONBOARDING_MODES } from '../whatsapp-business.constants';
 
 /** What Meta's Embedded Signup popup gave the browser. */
@@ -25,4 +25,10 @@ export class UpdateWhatsAppDocumentsDto {
   @ArrayMaxSize(WHATSAPP_DOCUMENT_KIND_KEYS.length)
   @IsIn(WHATSAPP_DOCUMENT_KIND_KEYS, { each: true })
   documentKinds!: string[];
+}
+
+/** Whether the customer gets WhatsApp messages from the shop. */
+export class UpdateWhatsAppConsentDto {
+  @IsBoolean()
+  allowed!: boolean;
 }

@@ -296,9 +296,13 @@ export class WhatsAppBusinessService {
    * The connected number's credentials when this workspace sends `kind` on WhatsApp: on a plan that
    * includes it, with a connected number, and with the kind switched on. Null otherwise.
    */
-  async credentialsFor(companyId: string, kind: WhatsAppDocumentKind): Promise<WhatsAppBusinessCredentials | null> {
+  async credentialsFor(
+    companyId: string,
+    kind: WhatsAppDocumentKind,
+    options: { anyKind?: boolean } = {},
+  ): Promise<WhatsAppBusinessCredentials | null> {
     const [kinds, row] = await Promise.all([this.documentKinds(companyId), this.activeConnection(companyId)]);
-    if (!kinds.includes(kind) || !row?.accessToken || !(await this.planAllowed(companyId))) return null;
+    if ((!options.anyKind && !kinds.includes(kind)) || !row?.accessToken || !(await this.planAllowed(companyId))) return null;
     return {
       companyId,
       wabaId: row.businessAccountId,
@@ -309,13 +313,27 @@ export class WhatsAppBusinessService {
 
   /** Whether a phone number id belongs to a workspace's own connected number (not the platform's). */
   async isWorkspaceNumber(phoneNumberId: string): Promise<boolean> {
+    return Boolean(await this.workspaceOfNumber(phoneNumberId));
+  }
+
+  /**
+   * The workspace whose own number this is (or was: delivery reports and STOP replies for messages
+   * sent before a disconnect still belong to it); null for any other number.
+   */
+  async workspaceOfNumber(phoneNumberId: string): Promise<string | null> {
     const row = await TenantContext.runWithSystemAccess(() =>
       this.prisma.channelAccount.findUnique({
         where: { channel_phoneNumberId: { channel: ChatChannel.WHATSAPP, phoneNumberId } },
         select: { companyId: true },
       }),
     );
-    return Boolean(row?.companyId);
+    return row?.companyId ?? null;
+  }
+
+  /** Whether the workspace can send documents on WhatsApp at all: on a plan with it, and a number connected. */
+  async canSendDocuments(companyId: string): Promise<boolean> {
+    const row = await this.activeConnection(companyId);
+    return Boolean(row?.accessToken) && (await this.planAllowed(companyId));
   }
 
   private async metaStep<T>(message: string, fn: () => Promise<T>): Promise<T> {

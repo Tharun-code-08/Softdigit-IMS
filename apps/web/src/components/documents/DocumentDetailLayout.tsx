@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn';
 import { DocumentLedgerTab } from './DocumentLedgerTab';
 import { DocumentEmailsTab } from './DocumentEmailsTab';
 import type { DocumentPdfKind } from '@/lib/document-pdf';
+import { isWhatsAppDocumentKind } from '@/hooks/use-document-whatsapp';
 
 /**
  * A billing document's page (apps plan S11a): a header with its number, status and
@@ -94,7 +95,7 @@ export function DocumentDetailLayout(props: Props) {
               onKeyDown={onTabKeyDown}
               className={cn('-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40', tab === t ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
             >
-              {LABELS[t]}
+              {t === 'emails' && props.emails && isWhatsAppDocumentKind(props.emails.kind) ? 'Messages' : LABELS[t]}
             </button>
           ))}
         </div>

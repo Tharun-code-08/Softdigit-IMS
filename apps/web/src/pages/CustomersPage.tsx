@@ -13,6 +13,7 @@ import {
 import { toast } from 'sonner';
 import { PartyFinancePanel } from '@/components/parties/PartyFinancePanel';
 import { PartyBookPanel } from '@/components/parties/PartyBookPanel';
+import { CustomerWhatsAppConsent } from '@/components/customers/CustomerWhatsAppConsent';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader, SearchInput, ConfirmDialog, CreatePageLayout, LoadingSkeleton, FormErrorBanner, EmptyState } from '@/components/shared';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
@@ -912,6 +913,11 @@ function CustomersListView() {
                 <dd>{viewing.isActive ? 'Active' : 'Inactive'}</dd>
               </div>
             </dl>
+          )}
+          {viewing && (
+            <div className="mt-6">
+              <CustomerWhatsAppConsent customerId={viewing.id} />
+            </div>
           )}
           {viewing && (
             <div className="mt-6">

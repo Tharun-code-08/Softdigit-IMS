@@ -5195,6 +5195,7 @@ model DocumentWhatsAppOutbox {
   entityType        String    @map("entity_type")
   entityId          String    @map("entity_id") @db.Uuid
   documentNumber    String    @map("document_number")
+  customerId        String?   @map("customer_id") @db.Uuid
   /// The customer's number, E.164 digits without "+"; null when the customer has none.
   recipient         String?
   /// QUEUED | SENT | DELIVERED | READ | FAILED | SKIPPED
@@ -5216,6 +5217,7 @@ model DocumentWhatsAppOutbox {
   @@index([entityType, entityId, createdAt(sort: Desc)])
   @@index([providerMessageId])
   @@index([companyId, createdAt])
+  @@index([companyId, recipient])
   @@map("document_whatsapp_outbox")
 }
 
