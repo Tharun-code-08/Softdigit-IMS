@@ -1,5 +1,6 @@
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { DocumentWhatsAppService } from '../whatsapp-business/document-whatsapp.service';
 import { exactUnitRate, toStockLines, type PendingEntry } from '../units/unit-conversion';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { ConfigService } from '@nestjs/config';
@@ -38,6 +39,8 @@ export class SalesQuotationsService {
     private readonly linePricing: LinePricingService,
     private readonly salesOrders: SalesOrdersService,
     private readonly audit: AuditService,
+    /** Customer documents on the workspace's own WhatsApp number; absent in hand-built unit tests. */
+    @Optional() private readonly documentWhatsApp?: DocumentWhatsAppService,
   ) {}
 
   /** `pricing`: each line's rate and pricing columns (B2.1c), from LinePricingService. */
@@ -368,6 +371,7 @@ export class SalesQuotationsService {
       },
     });
 
+    await this.documentWhatsApp?.queueAuto(user.id, 'sales-quotation', id);
     return this.withEmailDelivery(updated, delivery);
   }
 

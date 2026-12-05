@@ -27,7 +27,7 @@ const options = [
 ];
 const overview: WhatsAppBusinessOverview = {
   available: true, planAllowed: true, requiredPlan: 'a paid plan', appId: '999', configId: '888',
-  connection: null, documentKinds: [], documentOptions: options,
+  connection: null, templates: [], documentKinds: [], documentOptions: options,
 };
 const connection = {
   id: 'acct-1', wabaId: '1000001', phoneNumberId: '2000002', displayPhone: '+91 98765 43210', verifiedName: 'Ram Stores',
@@ -77,6 +77,20 @@ describe('WhatsApp for customers card', () => {
     expect(screen.getByText('+91 98765 43210')).toBeTruthy();
     await user.click(screen.getByRole('switch', { name: 'Payment receipts' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith(`${BASE}/documents`, { documentKinds: ['invoice', 'payment'] }));
+  });
+
+  it('says whether Meta approved each chosen document’s message', async () => {
+    show({
+      ...overview,
+      connection,
+      documentKinds: ['invoice', 'payment'],
+      templates: [
+        { kind: 'invoice', name: 'softdigit_invoice_v1', status: 'APPROVED', rejectedReason: null },
+        { kind: 'payment', name: 'softdigit_payment_receipt_v1', status: 'PENDING', rejectedReason: null },
+      ],
+    });
+    expect(await screen.findByText('Ready to send')).toBeTruthy();
+    expect(screen.getByText('Waiting for Meta to approve the message')).toBeTruthy();
   });
 
   it('lets people without settings rights only look', async () => {

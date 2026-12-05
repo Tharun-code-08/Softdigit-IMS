@@ -17,6 +17,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { ConnectWhatsAppBusinessDto, UpdateWhatsAppDocumentsDto } from './dto/whatsapp-business.dto';
 import { MetaGraphClient, MetaGraphError } from './meta-graph.client';
+import { WhatsAppTemplatesService } from './whatsapp-templates.service';
 import {
   isWhatsAppDocumentKind,
   WHATSAPP_DOCUMENT_KIND_KEYS,
@@ -69,6 +70,7 @@ export class WhatsAppBusinessService {
     private readonly prisma: PrismaService,
     private readonly graph: MetaGraphClient,
     private readonly audit: AuditService,
+    private readonly templates: WhatsAppTemplatesService,
   ) {}
 
   private companyId(user: RequestUser): string {
@@ -126,6 +128,7 @@ export class WhatsAppBusinessService {
       appId: available ? this.graph.appId() : null,
       configId: available ? this.graph.signupConfigId() : null,
       connection: connection ? this.toDto(connection) : null,
+      templates: connection ? await this.templates.list(companyId, connection.businessAccountId) : [],
       documentKinds,
       documentOptions: WHATSAPP_DOCUMENT_KIND_KEYS.map((key) => ({ key, label: WHATSAPP_DOCUMENT_KINDS[key] })),
     };
@@ -218,6 +221,7 @@ export class WhatsAppBusinessService {
       newValues: { wabaId: dto.wabaId, phoneNumberId: dto.phoneNumberId, displayPhone: saved.displayPhone, mode: dto.mode, lastError },
     });
     this.logger.log(`WhatsApp number ${saved.displayPhone ?? saved.phoneNumberId} connected by company ${companyId}`);
+    this.prepareTemplates(companyId, await this.documentKinds(companyId));
     return this.toDto(saved);
   }
 
@@ -269,7 +273,23 @@ export class WhatsAppBusinessService {
       oldValues: { documentKinds: before },
       newValues: { documentKinds },
     });
+    this.prepareTemplates(companyId, documentKinds);
     return { documentKinds };
+  }
+
+  /**
+   * Submits the chosen kinds' templates to Meta in the background, so they are usually approved
+   * before the first document is sent. A failure here is retried when a document is sent.
+   */
+  private prepareTemplates(companyId: string, kinds: WhatsAppDocumentKind[]) {
+    if (!kinds.length) return;
+    // Its own tenant scope, outside the request's transaction (which ends before this does).
+    void TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
+      for (const kind of kinds) {
+        const creds = await this.credentialsFor(companyId, kind);
+        if (creds) await this.templates.ensure(creds, kind);
+      }
+    }).catch((err) => this.logger.warn(`Preparing WhatsApp templates for company ${companyId} failed: ${(err as Error).message}`));
   }
 
   /**

@@ -45,8 +45,9 @@ function setup(options: { plan?: SubscriptionPlan; owner?: { id: string; company
     registerNumber: jest.fn().mockResolvedValue(undefined),
   };
   const audit = { logTenant: jest.fn().mockResolvedValue(undefined) };
-  const service = new WhatsAppBusinessService(prisma as never, graph as never, audit as never);
-  return { service, prisma, graph, audit };
+  const templates = { ensure: jest.fn().mockResolvedValue({ status: 'PENDING' }), list: jest.fn().mockResolvedValue([]) };
+  const service = new WhatsAppBusinessService(prisma as never, graph as never, audit as never, templates as never);
+  return { service, prisma, graph, audit, templates };
 }
 
 beforeAll(() => {

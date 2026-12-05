@@ -164,12 +164,18 @@ function DocumentChoices({ overview, canManage }: { overview: WhatsAppBusinessOv
     <div className="space-y-3">
       <div>
         <p className="font-medium">Send automatically</p>
-        <p className="text-muted-foreground">Chosen documents go to the customer&apos;s WhatsApp with the PDF when they are created.</p>
+        <p className="text-muted-foreground">
+          Chosen documents go to the customer&apos;s mobile number on WhatsApp, with the PDF, when they are created. Send only to
+          customers who agreed to get messages from you on WhatsApp.
+        </p>
       </div>
       <div className="divide-y rounded-lg border">
         {overview.documentOptions.map((option) => (
           <label key={option.key} className="flex items-center justify-between gap-3 px-3 py-2.5">
-            <span>{option.label}</span>
+            <span className="space-y-0.5">
+              <span className="block">{option.label}</span>
+              {chosen.has(option.key) && <TemplateStatus template={overview.templates?.find((t) => t.kind === option.key)} />}
+            </span>
             <Switch
               checked={chosen.has(option.key)}
               disabled={!canManage || update.isPending}
@@ -180,5 +186,21 @@ function DocumentChoices({ overview, canManage }: { overview: WhatsAppBusinessOv
         ))}
       </div>
     </div>
+  );
+}
+
+/** Where Meta's review of the kind's message template stands. Sending waits until it is approved. */
+function TemplateStatus({ template }: { template?: { status: string; rejectedReason: string | null } }) {
+  if (!template || template.status === 'PENDING' || template.status === 'IN_APPEAL') {
+    return <span className="block text-xs text-muted-foreground">Waiting for Meta to approve the message</span>;
+  }
+  if (template.status === 'APPROVED') return <span className="block text-xs text-emerald-700 dark:text-emerald-400">Ready to send</span>;
+  if (template.status === 'FAILED') {
+    return <span className="block text-xs text-amber-700 dark:text-amber-400">Could not be set up at Meta yet; it is retried with the next document</span>;
+  }
+  return (
+    <span className="block text-xs text-red-700 dark:text-red-400">
+      Meta did not approve the message{template.rejectedReason ? ` (${template.rejectedReason})` : ''}
+    </span>
   );
 }

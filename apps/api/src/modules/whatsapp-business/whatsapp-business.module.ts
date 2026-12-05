@@ -1,14 +1,23 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { CommonPdfModule } from '../../common/pdf/common-pdf.module';
 import { PrismaModule } from '../../prisma/prisma.module';
+import { DOCUMENT_WHATSAPP_QUEUE } from './document-whatsapp.constants';
+import { DocumentWhatsAppProcessor } from './document-whatsapp.processor';
+import { DocumentWhatsAppService } from './document-whatsapp.service';
 import { MetaGraphClient } from './meta-graph.client';
 import { WhatsAppBusinessController } from './whatsapp-business.controller';
 import { WhatsAppBusinessService } from './whatsapp-business.service';
+import { WhatsAppTemplatesService } from './whatsapp-templates.service';
 
-/** A workspace's own WhatsApp Business number (Meta Embedded Signup) for customer documents. */
+/**
+ * A workspace's own WhatsApp Business number (Meta Embedded Signup) and the customer documents
+ * sent on it.
+ */
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, CommonPdfModule, BullModule.registerQueue({ name: DOCUMENT_WHATSAPP_QUEUE })],
   controllers: [WhatsAppBusinessController],
-  providers: [WhatsAppBusinessService, MetaGraphClient],
-  exports: [WhatsAppBusinessService, MetaGraphClient],
+  providers: [WhatsAppBusinessService, WhatsAppTemplatesService, DocumentWhatsAppService, DocumentWhatsAppProcessor, MetaGraphClient],
+  exports: [WhatsAppBusinessService, DocumentWhatsAppService, MetaGraphClient],
 })
 export class WhatsAppBusinessModule {}
