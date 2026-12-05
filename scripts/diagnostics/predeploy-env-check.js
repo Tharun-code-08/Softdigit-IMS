@@ -99,6 +99,10 @@ if (linkUrl) {
   else ok(`links in emails go to ${linkUrl.origin}`);
 }
 
+// RFQ supplier links are signed with this; without it sending an RFQ fails with a server error.
+if (!(env.SUPPLIER_PORTAL_SECRET || '').trim()) bad('SUPPLIER_PORTAL_SECRET is not set: sending an RFQ would fail (supplier links cannot be signed)');
+else ok('SUPPLIER_PORTAL_SECRET is set');
+
 // Not startup rules, but worth knowing.
 // A valid https address can still be the wrong site (an old staging domain once was): compare it with the app's own address.
 const site = (host) => host.split('.').slice(-2).join('.');
