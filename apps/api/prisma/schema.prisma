@@ -1408,6 +1408,9 @@ model User {
   refreshTokenHash     String?             @map("refresh_token_hash")
   failedLoginCount     Int                 @default(0) @map("failed_login_count")
   lockedUntil          DateTime?           @map("locked_until") @db.Timestamptz(6)
+  /// Set when every session is ended at once (platform "end all sessions", MFA reset): access tokens issued before
+  /// it are refused at once, instead of living out their 15 minutes.
+  sessionsRevokedAt    DateTime?           @map("sessions_revoked_at") @db.Timestamptz(6)
   createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById          String?             @map("created_by") @db.Uuid

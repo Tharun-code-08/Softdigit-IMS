@@ -549,6 +549,9 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
   securityAlert('security-alert-backup-code-used', 'Alert: backup code used', 'backup_code_used', { backupCodesLeft: 7 }),
   securityAlert('security-alert-google-linked', 'Alert: Google sign-in added', 'google_linked'),
   securityAlert('security-alert-api-key', 'Alert: new API key', 'api_key_created', { apiKeyName: 'Tally sync' }),
+  securityAlert('security-alert-account-unlocked', 'Alert: sign-in unlocked by support', 'account_unlocked'),
+  securityAlert('security-alert-mfa-reset', 'Alert: two-step sign-in reset by support', 'mfa_reset'),
+  securityAlert('security-alert-signed-out-by-support', 'Alert: signed out everywhere by support', 'signed_out_by_support'),
   securityAlert('security-alert-email-changed-old', 'Alert: sign-in email changed (to the old address)', 'email_changed', {
     oldEmail: 'priya@example.com',
     newEmail: 'priya.sharma@example.com',

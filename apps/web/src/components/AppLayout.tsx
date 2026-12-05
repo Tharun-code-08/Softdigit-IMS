@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { clearActiveSupportSessionId, activeSupportSession } from '@/lib/support-session';
+import { activeSupportSession, endSupportSession } from '@/lib/support-session';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Bell, ChevronDown, Menu, Loader2 } from '@/components/ui/icons';
 import { ProfileMenuLinks } from '@/components/ProfileMenuLinks';
@@ -422,7 +422,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
         <main className="flex min-w-0 flex-1 flex-col p-4 sm:p-6">
           <RouteProgressBar active={routeProgress} />
           <div className="mx-auto w-full max-w-[1400px] flex-1">
-            {supportSession && <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-amber-400/70 bg-amber-950/30 px-3 py-2 text-sm text-amber-950 dark:text-amber-100"><span><strong>Limited support access is active.</strong> {supportSession.tenantName && `Tenant: ${supportSession.tenantName}. `}{supportSession.operatorName && `Operator: ${supportSession.operatorName}. `}{supportSession.purpose && `Purpose: ${supportSession.purpose}. `}{supportSession.permissions?.length ? `Scope: ${supportSession.permissions.join(', ')}. ` : ''}{supportSession.expiresAt && `Expires: ${formatRegionalDateTime(supportSession.expiresAt)}. `}Every request is tenant-scoped and audited.</span><button type="button" className="font-medium underline" onClick={() => { clearActiveSupportSessionId(); setSupportSession(null); }}>End local session</button></div>}
+            {supportSession && <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-amber-400/70 bg-amber-950/30 px-3 py-2 text-sm text-amber-950 dark:text-amber-100"><span><strong>Limited support access is active.</strong> {supportSession.tenantName && `Tenant: ${supportSession.tenantName}. `}{supportSession.operatorName && `Operator: ${supportSession.operatorName}. `}{supportSession.purpose && `Purpose: ${supportSession.purpose}. `}{supportSession.permissions?.length ? `Scope: ${supportSession.permissions.join(', ')}. ` : ''}{supportSession.expiresAt && `Expires: ${formatRegionalDateTime(supportSession.expiresAt)}. `}Every request is tenant-scoped and audited.</span><button type="button" className="font-medium underline" onClick={() => { void endSupportSession((url) => api.post(url)).finally(() => setSupportSession(null)); }}>End support session</button></div>}
             <TrialUpgradeBanner subscription={subscription} />
             <AccountSecurityBanner />
             <PageTransition routeKey={location.pathname}>{children}</PageTransition>

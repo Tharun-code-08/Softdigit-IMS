@@ -7,12 +7,12 @@ export type NavGroup = { label: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
   { label: 'Overview', items: [{ to: '/overview', label: 'Overview' }] },
-  { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }, { to: '/support', label: 'Support' }] },
+  { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }, { to: '/users', label: 'Users' }, { to: '/support', label: 'Support' }] },
   { label: 'Billing', items: [{ to: '/revenue', label: 'Revenue' }] },
   { label: 'Operations', items: [{ to: '/usage', label: 'Operational usage' }] },
   { label: 'AI', items: [{ to: '/assistant-feedback', label: 'Assistant feedback' }] },
   { label: 'Communications', items: [{ to: '/emails', label: 'Email designs' }] },
-  { label: 'Security', items: [{ to: '/audit', label: 'Audit trail' }] },
+  { label: 'Security', items: [{ to: '/support-access', label: 'Support access' }, { to: '/audit', label: 'Audit trail' }] },
 ];
 
 /** A tenant's pages, grouped as the admin works through them. Paths are relative to /tenants/:companyId. */
@@ -21,6 +21,8 @@ export const TENANT_GROUPS: { label: string; items: { path: string; label: strin
     label: 'Account',
     items: [
       { path: '', label: 'Overview' },
+      { path: 'people', label: 'People' },
+      { path: 'support-access', label: 'Support access' },
       { path: 'usage', label: 'Usage' },
       { path: 'ai-allowance', label: 'AI allowance' },
     ],

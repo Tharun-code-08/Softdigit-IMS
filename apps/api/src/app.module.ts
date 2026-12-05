@@ -100,6 +100,7 @@ import { AgentPlatformModule } from './modules/agent-platform/agent-platform.mod
 import { SupportChatModule } from './modules/support-chat/support-chat.module';
 import { PlatformOverviewModule } from './modules/platform-overview/platform-overview.module';
 import { PlatformLifecycleModule } from './modules/platform-lifecycle/platform-lifecycle.module';
+import { PlatformUsersModule } from './modules/platform-users/platform-users.module';
 import { PlatformModule } from './modules/platform/platform.module';
 import { StatementsModule } from './modules/statements/statements.module';
 import { StoreClosingModule } from './modules/store-closing/store-closing.module';
@@ -279,6 +280,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     SupportChatModule,
     PlatformOverviewModule,
     PlatformLifecycleModule,
+    PlatformUsersModule,
     PlatformModule,
     StatementsModule,
     StoreClosingModule,

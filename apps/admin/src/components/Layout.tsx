@@ -8,6 +8,7 @@ import { NotificationBell } from '@/components/shell/NotificationBell';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { NAV_GROUPS } from '@/lib/navigation';
 import { useSession } from '@/lib/session';
+import { SupportAccessBanner } from './SupportAccessBanner';
 
 function SideNav({ onNavigate }: { onNavigate?: () => void }) {
   return (
@@ -116,6 +117,7 @@ export function Layout() {
             <AccountMenu user={user} onSignOut={signOut} />
           </div>
         </header>
+        <SupportAccessBanner />
         <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 outline-none sm:px-6 sm:py-8">
           <ErrorBoundary key={pathname}>
             <Outlet />

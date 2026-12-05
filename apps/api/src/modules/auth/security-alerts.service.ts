@@ -32,6 +32,9 @@ const REPEAT_WINDOW_SECONDS: Record<SecurityAlertKind, number> = {
   google_linked: 60,
   api_key_created: 10,
   email_changed: 60,
+  account_unlocked: 60,
+  mfa_reset: 60,
+  signed_out_by_support: 60,
 };
 
 /**

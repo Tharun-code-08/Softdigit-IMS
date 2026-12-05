@@ -8,7 +8,7 @@ import { resolveRequestUser } from '../../../common/auth/membership-resolver';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { accessibleShopIds } from '../../../common/utils/shop-scope';
 
-type JwtPayload = { sub: string; pwd?: string; cid?: string | null; dev?: string };
+type JwtPayload = { sub: string; pwd?: string; cid?: string | null; dev?: string; iat?: number };
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
@@ -49,6 +49,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException();
     }
 
+    // "End every session" (Control Center) also refuses access tokens issued before it, without waiting for them to
+    // expire. Whole seconds: a token from the same second as the cut-off is still accepted.
+    if (accessTokenRevoked(user.sessionsRevokedAt, payload.iat)) throw new UnauthorizedException();
+
     // Company, role and shop come from the membership in the session's active company
     // (`cid`); a token without one resolves to the last-used company, as before.
     const cid = typeof payload.cid === 'string' ? payload.cid : null;
@@ -71,4 +75,11 @@ export function withWorkingShop(user: RequestUser, header: unknown): RequestUser
   if (typeof working !== 'string' || !working || working === user.shopId) return user;
   if (!accessibleShopIds(user).includes(working)) return user;
   return { ...user, shopId: working, homeShopId: user.shopId };
+}
+
+/** True when the token was issued in a whole second before the user's sessions were all ended. */
+export function accessTokenRevoked(sessionsRevokedAt: Date | null | undefined, iat: number | undefined): boolean {
+  if (!sessionsRevokedAt) return false;
+  if (typeof iat !== 'number') return true;
+  return iat < Math.floor(sessionsRevokedAt.getTime() / 1000);
 }

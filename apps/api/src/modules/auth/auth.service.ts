@@ -809,6 +809,31 @@ export class AuthService {
   }
 
   /**
+   * Ends every session the person has, in every company (Control Center "end all sessions", MFA reset). Unlike
+   * revokeAllForUser this is not limited to one company. Access tokens issued before now are refused at once
+   * (users.sessions_revoked_at, checked by JwtStrategy). Remembered phones, step-up keys, trusted two-step devices and
+   * push registrations go too, so no device skips a check on its next sign-in. Sends no email: the caller decides.
+   */
+  async endEverySession(userId: string): Promise<{ revoked: number }> {
+    const now = new Date();
+    return TenantContext.runWithSystemAccess(async () => {
+      const result = await this.prisma.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+      await this.prisma.user.update({ where: { id: userId }, data: { sessionsRevokedAt: now } });
+      await this.prisma.trustedMfaDevice.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+      await this.prisma.deviceRegistration.deleteMany({ where: { userId } });
+      await this.forgetPhones(userId);
+      return { revoked: result.count };
+    });
+  }
+
+  /** Clears a sign-in lockout (failed passwords or codes). The person signs in normally afterwards. */
+  async unlockAccount(userId: string): Promise<void> {
+    await TenantContext.runWithSystemAccess(() =>
+      this.prisma.user.update({ where: { id: userId }, data: { failedLoginCount: 0, lockedUntil: null } }),
+    );
+  }
+
+  /**
    * Revokes a member's sessions in the admin's own company: those working in it. Their
    * sessions in other companies they belong to are not this admin's to end.
    */

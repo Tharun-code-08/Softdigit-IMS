@@ -6,7 +6,7 @@ Every route below is behind `PlatformAdminGuard`: an allowlisted email (`PLATFOR
 
 Columns read the source with regular expressions (see the script): **Audit** and **System access** are per controller; **Used by** searches the front ends for the path and can miss dynamic paths.
 
-Total: 116 routes; used by the admin app: 96; by the web app only: 5; by neither: 15.
+Total: 125 routes; used by the admin app: 108; by the web app only: 3; by neither: 14.
 
 | Method | Path | Controller | Throttled | Audit | System access | Used by |
 |---|---|---|---|---|---|---|
@@ -32,6 +32,10 @@ Total: 116 routes; used by the admin app: 96; by the web app only: 5; by neither
 | GET | `platform/revenue` | PlatformLifecycleController | yes | yes | yes | admin, web |
 | POST | `platform/subscriptions/backfill-invoices` | PlatformSubscriptionsController | global only | yes | yes | admin |
 | GET | `platform/subscriptions/dashboard` | PlatformSubscriptionsController | global only | yes | yes | admin, web |
+| GET | `platform/support-sessions` | PlatformUsersController | yes | yes | yes | admin, web |
+| POST | `platform/support-sessions` | PlatformUsersController | yes | yes | yes | admin, web |
+| GET | `platform/support-sessions/:id` | PlatformUsersController | yes | yes | yes | admin, web |
+| POST | `platform/support-sessions/:id/end` | PlatformUsersController | yes | yes | yes | admin, web |
 | GET | `platform/support/admins` | PlatformSupportController | yes | yes | yes | admin |
 | GET | `platform/support/canned-replies` | PlatformSupportController | yes | yes | yes | admin |
 | PUT | `platform/support/canned-replies` | PlatformSupportController | yes | yes | yes | admin |
@@ -116,13 +120,18 @@ Total: 116 routes; used by the admin app: 96; by the web app only: 5; by neither
 | GET | `platform/tenants/:companyId/workflows/conditions` | PlatformWorkflowsController | yes | yes | no | admin |
 | GET | `platform/tenants/:companyId/workflows/fields` | PlatformWorkflowsController | yes | yes | no | none |
 | GET | `platform/tenants/:companyId/workflows/triggers` | PlatformWorkflowsController | yes | yes | no | admin |
+| GET | `platform/users` | PlatformUsersController | yes | yes | yes | admin, web |
+| GET | `platform/users/:userId` | PlatformUsersController | yes | yes | yes | admin, web |
+| POST | `platform/users/:userId/mfa/reset` | PlatformUsersController | yes | yes | yes | admin |
+| POST | `platform/users/:userId/sessions/end` | PlatformUsersController | yes | yes | yes | admin |
+| POST | `platform/users/:userId/unlock` | PlatformUsersController | yes | yes | yes | admin |
 | GET | `platform/workspace-mail` | PlatformWorkspaceMailController | global only | no | yes | web |
 | POST | `platform/workspace-mail/:companyId/pause` | PlatformWorkspaceMailController | global only | no | yes | none |
 | POST | `platform/workspace-mail/:companyId/resume` | PlatformWorkspaceMailController | global only | no | yes | none |
 | GET | `queues/health` | QueueMetricsController | global only | no | no | none |
 | GET | `queues/stats` | QueueMetricsController | global only | no | no | none |
 | GET | `queues/stats/:queueName` | QueueMetricsController | global only | no | no | none |
-| POST | `support-sessions` | SupportSessionController | global only | no | yes | web |
+| POST | `support-sessions` | SupportSessionController | global only | no | yes | admin, web |
 | POST | `support-sessions/:id/activate` | SupportSessionController | global only | no | yes | web |
-| POST | `support-sessions/:id/end` | SupportSessionController | global only | no | yes | none |
-| GET | `support-sessions/mine` | SupportSessionController | global only | no | yes | web |
+| POST | `support-sessions/:id/end` | SupportSessionController | global only | no | yes | admin, web |
+| GET | `support-sessions/mine` | SupportSessionController | global only | no | yes | admin, web |

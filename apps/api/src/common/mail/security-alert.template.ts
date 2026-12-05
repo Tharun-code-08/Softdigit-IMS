@@ -17,7 +17,10 @@ export type SecurityAlertKind =
   | 'backup_code_used'
   | 'google_linked'
   | 'api_key_created'
-  | 'email_changed';
+  | 'email_changed'
+  | 'account_unlocked'
+  | 'mfa_reset'
+  | 'signed_out_by_support';
 
 /** Where and how the change happened, as far as the request tells us. */
 export type SecurityAlertContext = {
@@ -173,6 +176,43 @@ export function describeSecurityAlert(
         paragraphs: ['Two-step sign-in is now on for your account: signing in also needs a code from your authenticator app. Keep your backup codes somewhere safe.'],
         details: [when, device, ip],
         callout: notYou("If you didn't do this, reset your password now and tell your administrator."),
+      };
+    // Control Center actions: say what SoftDigit support did, never why (no investigation details).
+    case 'account_unlocked':
+      return {
+        ...base,
+        subject: 'Your sign-in was unlocked – SoftdigitIMS',
+        title: 'Sign-in unlocked',
+        preheader: 'SoftdigitIMS support unlocked signing in to your account.',
+        paragraphs: ['SoftdigitIMS support unlocked signing in to your account. You can sign in again now.'],
+        details: [when],
+        callout: notYou("If you didn't ask for this, reset your password now."),
+        button: reset,
+      };
+    case 'mfa_reset':
+      return {
+        ...base,
+        subject: 'Two-step sign-in was reset – SoftdigitIMS',
+        title: 'Two-step sign-in was reset',
+        preheader: 'Your authenticator and backup codes were removed. Set two-step sign-in up again when you next sign in.',
+        paragraphs: [
+          'SoftdigitIMS support removed the authenticator app and backup codes from your account, and signed you out everywhere.',
+          'When you next sign in with your password, you will be asked to set up two-step sign-in again.',
+        ],
+        details: [when],
+        callout: notYou("If you didn't ask for this, reset your password now and contact SoftdigitIMS support."),
+        button: reset,
+      };
+    case 'signed_out_by_support':
+      return {
+        ...base,
+        subject: 'You were signed out everywhere – SoftdigitIMS',
+        title: 'Signed out everywhere',
+        preheader: 'SoftdigitIMS support signed your account out on every device.',
+        paragraphs: ['SoftdigitIMS support signed your account out on every device. Sign in again on the devices you use.'],
+        details: [when],
+        callout: notYou("If you didn't expect this, reset your password now."),
+        button: reset,
       };
     case 'mfa_disabled':
       return {

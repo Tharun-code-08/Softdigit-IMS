@@ -44,7 +44,13 @@ export type PlatformAuditAction =
   | 'platform_tenant_trial_extend'
   | 'platform_tenant_note'
   | 'platform_invoice_view'
-  | 'platform_tenant_usage_set';
+  | 'platform_tenant_usage_set'
+  | 'platform_user_view'
+  | 'platform_user_unlock'
+  | 'platform_user_mfa_reset'
+  | 'platform_user_sessions_end'
+  | 'platform_support_session_request'
+  | 'platform_support_session_end';
 
 export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
 
@@ -81,13 +87,22 @@ export class PlatformAuditService {
      * internal note on their support chat; the platform trail still records the company.
      */
     tenantCopy?: boolean;
+    /**
+     * Write the tenant copy into each of these companies instead of `companyId` (an action on a person, who can work
+     * in several). The platform trail keeps one row.
+     */
+    copyCompanyIds?: string[];
   }) {
     const meta = auditRequestMetadata();
     await this.writePlatformTrail(args, meta);
     if (args.tenantCopy === false) return;
+    for (const companyId of args.copyCompanyIds ?? [args.companyId ?? null]) await this.writeTenantCopy(args, companyId, meta);
+  }
+
+  private async writeTenantCopy(args: Parameters<PlatformAuditService['logPlatformAction']>[0], companyId: string | null, meta: ReturnType<typeof auditRequestMetadata>) {
     await this.audit.log({
       userId: args.userId,
-      companyId: args.companyId ?? null,
+      companyId,
       action: args.auditAction ?? AuditAction.EXPORT_AUDIT,
       entityType: args.entityType ?? 'PlatformAdmin',
       entityId: args.entityId ?? args.userId,

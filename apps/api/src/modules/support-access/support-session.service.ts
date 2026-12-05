@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { AuditAction, SupportSessionStatus } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import type { RequestUser } from '../../common/types/request-user';
@@ -72,7 +72,8 @@ export class SupportSessionService {
       requestedPermissions: dto.requestedPermissions, requestedResources: dto.requestedResources,
       startsAt, expiresAt, status: SupportSessionStatus.PENDING_APPROVAL,
     } }));
-    await this.audit.logRequired({ companyId: dto.companyId, userId: operator.id, action: AuditAction.SUPPORT_SESSION_REQUESTED, entityType: 'SupportSession', entityId: session.id, reason: dto.justification.trim(), metadata: { purpose: dto.purpose.trim(), requestedPermissions: dto.requestedPermissions, requestedResources: dto.requestedResources, window: { startsAt, expiresAt }, ...auditRequestMetadata() } });
+    // The operator's request is scoped to their own company: the tenant's row needs system access (RLS).
+    await TenantContext.runWithSystemAccess(() => this.audit.logRequired({ companyId: dto.companyId, userId: operator.id, action: AuditAction.SUPPORT_SESSION_REQUESTED, entityType: 'SupportSession', entityId: session.id, reason: dto.justification.trim(), metadata: { purpose: dto.purpose.trim(), requestedPermissions: dto.requestedPermissions, requestedResources: dto.requestedResources, window: { startsAt, expiresAt }, ...auditRequestMetadata() } }));
     this.tell(dto.companyId, (n) => ({
       type: 'support_requested',
       operatorName: n.operator,
@@ -174,6 +175,29 @@ export class SupportSessionService {
       byWorkspace: false,
     }), { operator: operator.id });
     return { id, status: SupportSessionStatus.REVOKED };
+  }
+
+  /**
+   * Control Center: any platform admin may end any support session that is still open (pending, approved or active),
+   * not only their own, with a reason. The tenant is told, as when the operator ends it.
+   */
+  async endByPlatform(admin: RequestUser, id: string, reason: string) {
+    const open = [SupportSessionStatus.PENDING_APPROVAL, SupportSessionStatus.APPROVED, SupportSessionStatus.ACTIVE];
+    const session = await TenantContext.runWithSystemAccess(() => this.prisma.supportSession.findUnique({ where: { id }, select: { companyId: true, operatorId: true, status: true } }));
+    if (!session) throw new NotFoundException('Support session not found');
+    const result = await TenantContext.runWithSystemAccess(() => this.prisma.supportSession.updateMany({
+      where: { id, status: { in: open } },
+      data: { status: SupportSessionStatus.REVOKED, revokedAt: new Date(), revokedById: admin.id, revocationReason: reason.trim() },
+    }));
+    if (result.count !== 1) throw new ConflictException({ code: 'SUPPORT_SESSION_CLOSED', message: 'This support session has already ended.' });
+    await TenantContext.runWithSystemAccess(() => this.audit.logRequired({ companyId: session.companyId, userId: admin.id, action: AuditAction.SUPPORT_SESSION_REVOKED, entityType: 'SupportSession', entityId: id, reason: reason.trim(), metadata: { previousStatus: session.status, ...auditRequestMetadata() } }));
+    this.tell(session.companyId, (n) => ({
+      type: 'support_ended',
+      operatorName: n.operator,
+      endedBy: n.admin,
+      byWorkspace: false,
+    }), { operator: session.operatorId, admin: admin.id });
+    return { id, status: SupportSessionStatus.REVOKED, previousStatus: session.status, companyId: session.companyId };
   }
 
   async auditHistory(tenantAdmin: RequestUser, page = 1, limit = 25) {

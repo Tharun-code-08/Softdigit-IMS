@@ -28,6 +28,10 @@ import { FeatureFlagsPage } from '@/pages/FeatureFlagsPage';
 import { AiAllowancePage } from '@/pages/AiAllowancePage';
 import { AssistantFeedbackPage } from '@/pages/AssistantFeedbackPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { SupportAccessPage } from '@/pages/support-access/SupportAccessPage';
+import { SupportSessionPage } from '@/pages/support-access/SupportSessionPage';
+import { UserDetailPage } from '@/pages/users/UserDetailPage';
+import { UsersPage } from '@/pages/users/UsersPage';
 
 export function App() {
   return (
@@ -46,6 +50,10 @@ export function App() {
           <Route path="/assistant-feedback" element={<AssistantFeedbackPage />} />
           <Route path="/support" element={<SupportInboxPage />} />
           <Route path="/support/:id" element={<SupportConversationPage />} />
+          <Route path="/users" element={<UsersPage />} />
+          <Route path="/users/:userId" element={<UserDetailPage />} />
+          <Route path="/support-access" element={<SupportAccessPage />} />
+          <Route path="/support-access/:id" element={<SupportSessionPage />} />
           <Route path="/tenants/:companyId" element={<TenantLayout />}>
             <Route index element={<TenantDetailPage />} />
             <Route path="modules" element={<ModulesPage />} />
@@ -62,6 +70,8 @@ export function App() {
             <Route path="ai-allowance" element={<AiAllowancePage />} />
             <Route path="billing" element={<TenantBillingPage />} />
             <Route path="lifecycle" element={<TenantLifecyclePage />} />
+            <Route path="people" element={<UsersPage />} />
+            <Route path="support-access" element={<SupportAccessPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Route>

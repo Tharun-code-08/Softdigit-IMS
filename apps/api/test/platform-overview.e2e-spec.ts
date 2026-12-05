@@ -101,7 +101,8 @@ describe('Platform overview, tenant 360 and audit (e2e)', () => {
     const tenants = (await api.get('/api/v1/platform/overview/tenants').query({ days: 30 })).body.data;
     const total = await asSystem(() => prisma.company.count());
     expect(tenants.total).toBe(total);
-    expect(tenants.active + tenants.dormant + tenants.suspended).toBe(total);
+    // Every company is in exactly one bucket (release 4 split "billing stopped" from "suspended").
+    expect(tenants.active + tenants.dormant + tenants.suspended + tenants.billingSuspended).toBe(total);
     expect(tenants.active).toBeGreaterThanOrEqual(1);
     expect(tenants.newInRange).toBeGreaterThanOrEqual(1);
     if (tenants.conversion.ended < 5) expect(tenants.conversion.rate).toBeNull();

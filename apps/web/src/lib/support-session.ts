@@ -26,3 +26,22 @@ export function clearActiveSupportSessionId() {
   window.sessionStorage.removeItem(KEY);
   window.dispatchEvent(new Event('support-session-changed'));
 }
+
+/**
+ * Ends the support session on the server, then forgets it here. Clearing only this tab would leave the access open
+ * until it expires. If the server refuses (it already ended or expired), it is forgotten here all the same.
+ */
+export async function endSupportSession(post: (url: string) => Promise<unknown>): Promise<boolean> {
+  const id = activeSupportSessionId();
+  let ended = false;
+  if (id) {
+    try {
+      await post(`/support-sessions/${id}/end`);
+      ended = true;
+    } catch {
+      ended = false;
+    }
+  }
+  clearActiveSupportSessionId();
+  return ended;
+}

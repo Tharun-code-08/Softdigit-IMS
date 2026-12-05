@@ -1,6 +1,6 @@
 ﻿import { BadRequestException, ForbiddenException, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AuthChallengePurpose, MfaMethod } from '@prisma/client';
+import { AuthChallengePurpose, MfaMethod, OnboardingStage } from '@prisma/client';
 import { mfaRequiredFor, stageAfterSecurity } from '../../common/auth/onboarding-stage';
 import * as bcrypt from 'bcrypt';
 import { generateSecret, generateURI, verifySync } from 'otplib';
@@ -11,6 +11,7 @@ import {
   createHash,
   randomBytes,
 } from 'crypto';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthService, type LoginContext } from './auth.service';
 import { MfaEnrollVerifyDto } from './dto/mfa-enroll-verify.dto';
@@ -556,6 +557,41 @@ export class MfaService {
       method: null,
       enrolledAt: null,
     };
+  }
+
+  /**
+   * Control Center MFA reset, for a person who lost their authenticator: removes it, the backup codes and trusted
+   * devices, and sends the person to SECURITY so their next password sign-in asks them to enrol again (Google and phone
+   * sign-ins follow their existing rule). No code is asked for: a platform admin acts with a reason, and the caller
+   * ends every session and tells the person.
+   */
+  async resetBySupport(userId: string): Promise<{ wasEnabled: boolean }> {
+    return TenantContext.runWithSystemAccess(async () => {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { mfaEnabled: true, mfaSecretEncrypted: true, onboardingStage: true, securityReturnStage: true },
+      });
+      if (!user) throw new BadRequestException('Account not found.');
+      const wasEnabled = user.mfaEnabled || !!user.mfaSecretEncrypted;
+      const now = new Date();
+      await this.prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            mfaEnabled: false,
+            mfaMethod: null,
+            mfaEnrolledAt: null,
+            mfaSecretEncrypted: null,
+            ...(wasEnabled && user.onboardingStage !== OnboardingStage.SECURITY
+              ? { onboardingStage: OnboardingStage.SECURITY, securityReturnStage: user.onboardingStage }
+              : {}),
+          },
+        });
+        await tx.userBackupCode.deleteMany({ where: { userId } });
+        await tx.trustedMfaDevice.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+      });
+      return { wasEnabled };
+    });
   }
 
   private async verifyLoginFactor(dto: MfaLoginVerifyDto, ctx: LoginContext = {}) {
