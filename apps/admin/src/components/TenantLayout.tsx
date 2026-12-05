@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { TenantActions } from '@/components/TenantActions';
 import { CopyField } from '@/components/ui/CopyField';
 import { InlineError } from '@/components/ui/InlineError';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { day } from '@/lib/lifecycle-api';
 import { TENANT_GROUPS } from '@/lib/navigation';
 import { platformApi } from '@/lib/platform-api';
 
@@ -31,9 +33,22 @@ export function TenantLayout() {
             <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{tenant.data.companyName}</h1>
             <StatusBadge status={tenant.data.subscriptionStatus} />
             {!tenant.data.isActive && <StatusBadge status="INACTIVE" tone="danger" label="inactive" />}
-            <span className="text-sm text-slate-500">{tenant.data.subscriptionPlan}</span>
+            {tenant.data.suspendedAt && <StatusBadge status="SUSPENDED" tone="danger" label="suspended by SoftDigit" />}
+            <span className="text-sm text-slate-500">
+              {tenant.data.subscriptionPlan}
+              {tenant.data.complimentary && ' · complimentary'}
+            </span>
+            <span className="ml-auto">
+              <TenantActions tenant={tenant.data} />
+            </span>
             <span className="w-full" />
             <CopyField label="Code" value={tenant.data.companyCode} />
+            {tenant.data.suspendedAt && (
+              <div role="status" className="mt-2 w-full rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+                <strong>Suspended on {day(tenant.data.suspendedAt)}.</strong> No one can sign in or use this workspace; its API keys are refused. Billing is unchanged.
+                {tenant.data.suspendedReason && <> Reason: {tenant.data.suspendedReason}</>}
+              </div>
+            )}
           </div>
         ) : (
           <>

@@ -1,5 +1,9 @@
+import { SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+
+export const TENANT_STATES = ['working', 'suspended', 'inactive', 'complimentary'] as const;
+export const TENANT_SORTS = ['created', 'name', 'trial_end', 'paid_until'] as const;
 
 export class SetDraftModuleDto {
   /** `null` inherits (registry default, or the company value for a shop row). */
@@ -53,6 +57,32 @@ export class ListTenantsQueryDto {
   @IsOptional()
   @IsUUID()
   cursor?: string;
+
+  @IsOptional()
+  @IsIn(Object.values(SubscriptionPlan))
+  plan?: SubscriptionPlan;
+
+  @IsOptional()
+  @IsIn(Object.values(SubscriptionStatus))
+  status?: SubscriptionStatus;
+
+  /** working: open to its users; suspended: by a platform admin; inactive: deleted; complimentary: plan granted free. */
+  @IsOptional()
+  @IsIn(TENANT_STATES)
+  state?: (typeof TENANT_STATES)[number];
+
+  /** Trials ending within this many days (from now). */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(90)
+  trialEndingDays?: number;
+
+  /** created (newest first), name, trial_end (soonest first, trials with a date only), paid_until (soonest first, with a date only). */
+  @IsOptional()
+  @IsIn(TENANT_SORTS)
+  sort?: (typeof TENANT_SORTS)[number];
 }
 
 export class EffectiveConfigQueryDto {

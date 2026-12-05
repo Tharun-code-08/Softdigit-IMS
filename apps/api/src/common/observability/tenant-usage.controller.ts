@@ -1,3 +1,4 @@
+import { PlatformAuditService } from '../../modules/platform/platform-audit.service';
 import { BadRequestException, NotFoundException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../decorators/current-user.decorator';
 import { AuthenticatedOnly } from '../decorators/authenticated-only.decorator';
@@ -40,7 +41,11 @@ export class TenantUsageController {
 @UseGuards(PlatformAdminGuard)
 @Controller('platform/tenant-usage')
 export class OperatorUsageController {
-  constructor(private readonly usage: TenantUsageService, private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly operational: OperationalAlertsService, private readonly activity: TenantActivityService) {}
+  constructor(private readonly usage: TenantUsageService, private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly operational: OperationalAlertsService, private readonly activity: TenantActivityService, private readonly platformAudit: PlatformAuditService) {}
+  /** Writes also go to the platform trail (the tenant copy is the logRequired row above each change). */
+  private platformTrail(user: RequestUser, companyId: string, setting: string, newValues?: unknown) {
+    return this.platformAudit.logPlatformAction({ userId: user.id, adminEmail: user.email, companyId, action: 'platform_tenant_usage_set', entityType: setting, entityId: companyId, auditAction: AuditAction.UPDATE, extra: newValues === undefined ? undefined : { [setting]: newValues as Record<string, unknown> }, tenantCopy: false });
+  }
   private async requireTenant(companyId: string) {
     const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { id: true, subscriptionPlan: true } });
     if (!company) throw new NotFoundException('Organisation not found');
@@ -74,6 +79,7 @@ export class OperatorUsageController {
       await this.requireTenant(companyId);
       await this.auditTenantAccess({ companyId, userId: user.id, action: AuditAction.UPDATE, entityType: 'TENANT_RATE_OVERRIDE', newValues: policy.data });
       await this.prisma.companySetting.upsert({ where: { companyId_key: { companyId, key: 'tenant-rate-overrides-v1' } }, create: { companyId, key: 'tenant-rate-overrides-v1', value: JSON.stringify(policy.data) }, update: { value: JSON.stringify(policy.data) } });
+      await this.platformTrail(user, companyId, 'TENANT_RATE_OVERRIDE', policy.data);
       return { policy: policy.data };
     });
   }
@@ -116,6 +122,7 @@ export class OperatorUsageController {
         await tx.companySetting.upsert({ where: { companyId_key: { companyId, key: 'tenant-operational-alerts-v1' } }, create: { companyId, key: 'tenant-operational-alerts-v1', value: JSON.stringify(parsed.data) }, update: { value: JSON.stringify(parsed.data) } });
         await tx.tenantUsageAlert.updateMany({ where: { companyId, category: 'operational', fingerprint: { startsWith: 'operational:' }, status: { not: 'RESOLVED' } }, data: { status: 'RESOLVED', resolvedAt: new Date() } });
       });
+      await this.platformTrail(user, companyId, 'TENANT_OPERATIONAL_ALERT_POLICY', parsed.data);
       return this.operational.policy(companyId);
     });
   }
@@ -143,7 +150,11 @@ export class OperatorUsageController {
   }
   @Post(':companyId/alerts/:id/acknowledge')
   acknowledge(@CurrentUser() user: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string, @Param('id', ParseUUIDPipe) id: string) {
-    return TenantContext.runWithSystemAccess(async () => this.usage.acknowledgeAlert({ ...user, companyId, role: 'ADMIN' }, id));
+    return TenantContext.runWithSystemAccess(async () => {
+      const result = await this.usage.acknowledgeAlert({ ...user, companyId, role: 'ADMIN' }, id);
+      await this.platformTrail(user, companyId, 'TENANT_USAGE_ALERT_ACKNOWLEDGED', { alertId: id });
+      return result;
+    });
   }
   @Get(':companyId/correlations/:id')
   correlation(@CurrentUser() user: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string, @Param('id', ParseUUIDPipe) id: string) {
@@ -168,6 +179,7 @@ export class OperatorUsageController {
       await this.requireTenant(companyId);
       await this.auditTenantAccess({ companyId, userId: user.id, action: AuditAction.UPDATE, entityType: 'TENANT_QUOTA_OVERRIDE', newValues: policies });
       await this.prisma.companySetting.upsert({ where: { companyId_key: { companyId, key: 'tenant-quota-overrides-v1' } }, create: { companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify(policies) }, update: { value: JSON.stringify(policies) } });
+      await this.platformTrail(user, companyId, 'TENANT_QUOTA_OVERRIDE', policies);
       return { policies };
     });
   }

@@ -14,7 +14,17 @@ export type TenantSummary = {
   subscriptionStatus: SubscriptionStatus;
   createdAt: string;
   activeConfig: { version: number; publishedAt: string } | null;
+  // Release 4 (an older API omits them).
+  billingCycle?: 'MONTHLY' | 'YEARLY' | null;
+  trialEndsAt?: string | null;
+  subscriptionEndsAt?: string | null;
+  suspendedAt?: string | null;
+  complimentary?: boolean;
 };
+
+export type TenantState = 'working' | 'suspended' | 'inactive' | 'complimentary';
+export type TenantSort = 'created' | 'name' | 'trial_end' | 'paid_until';
+export type TenantFilters = { plan?: SubscriptionPlan; status?: string; state?: TenantState; sort?: TenantSort; trialEndingDays?: number };
 
 export type TenantPage = {
   items: TenantSummary[];
@@ -25,6 +35,7 @@ export type TenantDetail = Omit<TenantSummary, 'createdAt' | 'activeConfig'> & {
   shops: { id: string; shopNumber: string; shopName: string; isActive: boolean }[];
   activeConfig: { version: number; publishedAt: string; publishedBy: string } | null;
   draftCount: number;
+  suspendedReason?: string | null;
 };
 
 export type LoginResult =
@@ -62,9 +73,15 @@ export const authApi = {
 };
 
 export const platformApi = {
-  async listTenants(params: { search?: string; cursor?: string; take?: number }): Promise<TenantPage> {
+  async listTenants(params: { search?: string; cursor?: string; take?: number } & TenantFilters): Promise<TenantPage> {
+    const { search, cursor, take, ...filters } = params;
     const res = await api.get('/platform/tenants', {
-      params: { search: params.search || undefined, cursor: params.cursor, take: params.take ?? 25 },
+      params: {
+        search: search || undefined,
+        cursor,
+        take: take ?? 25,
+        ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== undefined && v !== '')),
+      },
     });
     return unwrap<TenantPage>(res.data);
   },

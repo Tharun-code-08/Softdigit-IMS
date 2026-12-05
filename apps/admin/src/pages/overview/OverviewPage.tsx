@@ -50,14 +50,14 @@ export function OverviewPage() {
       />
 
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-        <Card title="Revenue" source="Subscriptions" range="Now (paid plans)" query={revenue} link={{ to: '/tenants', label: 'Tenants' }}>
+        <Card title="Revenue" source="Subscriptions" range="Now (paid plans)" query={revenue} link={{ to: '/revenue', label: 'Revenue' }}>
           {(d) => (
             <>
               <Figures
                 items={[
                   ['MRR', inr(d.kpis.mrrInr)],
                   ['ARR', inr(d.kpis.arrInr)],
-                  ['Paid tenants', d.kpis.paidSubscribers],
+                  ['Paid tenants', d.kpis.paidSubscribers, d.kpis.complimentary ? `Plus ${d.kpis.complimentary} complimentary, not counted` : undefined],
                   ['Expired (churn)', d.kpis.churnExpired],
                 ]}
               />
@@ -75,7 +75,8 @@ export function OverviewPage() {
                 items={[
                   ['Active', d.active, 'Signed in within 30 days, not suspended'],
                   ['Dormant', d.dormant, 'No sign-in for 30 days'],
-                  ['Suspended', d.suspended],
+                  ['Suspended', d.suspended, 'By SoftDigit, or deleted: no one can sign in'],
+                  ...(d.billingSuspended !== undefined ? [['Billing stopped', d.billingSuspended, 'Read-only until paid'] as [string, number, string]] : []),
                   ['New', d.newInRange, `Created in the last ${d.rangeDays} days`],
                 ]}
               />

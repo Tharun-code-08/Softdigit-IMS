@@ -1,4 +1,5 @@
 import { usePlatformDashboard } from '@/hooks/use-platform-dashboard';
+import { controlCenterUrl } from '@/lib/control-center';
 import {
   useMarkAllPlatformNotificationsRead,
   useMarkPlatformNotificationRead,
@@ -60,6 +61,7 @@ export function PlatformSubscriptionsPage() {
   }
 
   const { kpis } = data;
+  const adminUrl = controlCenterUrl();
 
   return (
     <AppLayout active="Platform Admin">
@@ -69,6 +71,13 @@ export function PlatformSubscriptionsPage() {
           <p className="mt-1 text-sm text-muted-foreground">
             Trial conversion, paid subscribers, renewals, revenue alerts, and infrastructure health.
           </p>
+          {adminUrl ? (
+            <p className="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground" role="note">
+              Tenant billing, plans and suspensions have moved to the{' '}
+              <a className="font-medium text-primary underline" href={`${adminUrl}/revenue`} target="_blank" rel="noopener noreferrer">Control Center</a>.
+              This page stays for email analytics and lifecycle stages until they move too.
+            </p>
+          ) : null}
           {(unreadQuery.data ?? 0) > 0 ? (
             <p className="mt-2 text-sm font-medium text-primary">
               {unreadQuery.data} unread platform notification{(unreadQuery.data ?? 0) === 1 ? '' : 's'}

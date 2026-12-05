@@ -6,7 +6,7 @@ Every route below is behind `PlatformAdminGuard`: an allowlisted email (`PLATFOR
 
 Columns read the source with regular expressions (see the script): **Audit** and **System access** are per controller; **Used by** searches the front ends for the path and can miss dynamic paths.
 
-Total: 106 routes; used by the admin app: 85; by the web app only: 5; by neither: 16.
+Total: 116 routes; used by the admin app: 96; by the web app only: 5; by neither: 15.
 
 | Method | Path | Controller | Throttled | Audit | System access | Used by |
 |---|---|---|---|---|---|---|
@@ -29,7 +29,8 @@ Total: 106 routes; used by the admin app: 85; by the web app only: 5; by neither
 | GET | `platform/notifications/unread-count` | PlatformNotificationController | global only | yes | yes | admin, web |
 | GET | `platform/overview/tenants` | PlatformOverviewController | yes | yes | yes | admin, web |
 | GET | `platform/policy-vocabulary` | PlatformPolicyVocabularyController | global only | yes | no | admin, web |
-| POST | `platform/subscriptions/backfill-invoices` | PlatformSubscriptionsController | global only | yes | yes | none |
+| GET | `platform/revenue` | PlatformLifecycleController | yes | yes | yes | admin, web |
+| POST | `platform/subscriptions/backfill-invoices` | PlatformSubscriptionsController | global only | yes | yes | admin |
 | GET | `platform/subscriptions/dashboard` | PlatformSubscriptionsController | global only | yes | yes | admin, web |
 | GET | `platform/support/admins` | PlatformSupportController | yes | yes | yes | admin |
 | GET | `platform/support/canned-replies` | PlatformSupportController | yes | yes | yes | admin |
@@ -47,21 +48,21 @@ Total: 106 routes; used by the admin app: 85; by the web app only: 5; by neither
 | POST | `platform/support/conversations/:id/take-over` | PlatformSupportController | yes | yes | yes | admin |
 | GET | `platform/support/counts` | PlatformSupportController | yes | yes | yes | admin |
 | GET | `platform/templates` | PlatformTemplatesController | yes | yes | yes | admin, web |
-| GET | `platform/tenant-usage` | OperatorUsageController | global only | no | yes | admin, web |
-| GET | `platform/tenant-usage/:companyId` | OperatorUsageController | global only | no | yes | admin, web |
-| GET | `platform/tenant-usage/:companyId/activity` | OperatorUsageController | global only | no | yes | admin (via UsageActivity) |
-| GET | `platform/tenant-usage/:companyId/alert-policy` | OperatorUsageController | global only | no | yes | admin |
-| PUT | `platform/tenant-usage/:companyId/alert-policy` | OperatorUsageController | global only | no | yes | admin |
-| GET | `platform/tenant-usage/:companyId/alerts` | OperatorUsageController | global only | no | yes | admin, web |
-| POST | `platform/tenant-usage/:companyId/alerts/:id/acknowledge` | OperatorUsageController | global only | no | yes | admin, web |
-| GET | `platform/tenant-usage/:companyId/correlations/:id` | OperatorUsageController | global only | no | yes | admin, web |
-| GET | `platform/tenant-usage/:companyId/history` | OperatorUsageController | global only | no | yes | admin (via UsageActivity) |
-| GET | `platform/tenant-usage/:companyId/operations` | OperatorUsageController | global only | no | yes | admin (via UsageActivity) |
-| GET | `platform/tenant-usage/:companyId/performance` | OperatorUsageController | global only | no | yes | admin, web |
-| PUT | `platform/tenant-usage/:companyId/quotas` | OperatorUsageController | global only | no | yes | none |
-| GET | `platform/tenant-usage/:companyId/rate-policy` | OperatorUsageController | global only | no | yes | none |
-| PUT | `platform/tenant-usage/:companyId/rate-policy` | OperatorUsageController | global only | no | yes | none |
-| GET | `platform/tenant-usage/:companyId/storage` | OperatorUsageController | global only | no | yes | none |
+| GET | `platform/tenant-usage` | OperatorUsageController | global only | yes | yes | admin, web |
+| GET | `platform/tenant-usage/:companyId` | OperatorUsageController | global only | yes | yes | admin, web |
+| GET | `platform/tenant-usage/:companyId/activity` | OperatorUsageController | global only | yes | yes | admin (via UsageActivity) |
+| GET | `platform/tenant-usage/:companyId/alert-policy` | OperatorUsageController | global only | yes | yes | admin |
+| PUT | `platform/tenant-usage/:companyId/alert-policy` | OperatorUsageController | global only | yes | yes | admin |
+| GET | `platform/tenant-usage/:companyId/alerts` | OperatorUsageController | global only | yes | yes | admin, web |
+| POST | `platform/tenant-usage/:companyId/alerts/:id/acknowledge` | OperatorUsageController | global only | yes | yes | admin, web |
+| GET | `platform/tenant-usage/:companyId/correlations/:id` | OperatorUsageController | global only | yes | yes | admin, web |
+| GET | `platform/tenant-usage/:companyId/history` | OperatorUsageController | global only | yes | yes | admin (via UsageActivity) |
+| GET | `platform/tenant-usage/:companyId/operations` | OperatorUsageController | global only | yes | yes | admin (via UsageActivity) |
+| GET | `platform/tenant-usage/:companyId/performance` | OperatorUsageController | global only | yes | yes | admin, web |
+| PUT | `platform/tenant-usage/:companyId/quotas` | OperatorUsageController | global only | yes | yes | none |
+| GET | `platform/tenant-usage/:companyId/rate-policy` | OperatorUsageController | global only | yes | yes | none |
+| PUT | `platform/tenant-usage/:companyId/rate-policy` | OperatorUsageController | global only | yes | yes | none |
+| GET | `platform/tenant-usage/:companyId/storage` | OperatorUsageController | global only | yes | yes | none |
 | GET | `platform/tenants` | ConfigAdminController | yes | yes | yes | admin |
 | GET | `platform/tenants/:companyId` | ConfigAdminController | yes | yes | yes | admin |
 | GET | `platform/tenants/:companyId/ai-allowance` | PlatformAiAllowanceController | yes | yes | yes | admin |
@@ -69,6 +70,8 @@ Total: 106 routes; used by the admin app: 85; by the web app only: 5; by neither
 | POST | `platform/tenants/:companyId/ai-allowance/users/:userId/top-ups` | PlatformAiAllowanceController | yes | yes | yes | admin |
 | DELETE | `platform/tenants/:companyId/ai-allowance/users/:userId/top-ups/:grantId` | PlatformAiAllowanceController | yes | yes | yes | admin |
 | GET | `platform/tenants/:companyId/audit` | ConfigAdminController | yes | yes | yes | admin, web |
+| GET | `platform/tenants/:companyId/billing` | PlatformLifecycleController | yes | yes | yes | admin, web |
+| GET | `platform/tenants/:companyId/billing/invoices/:invoiceId/pdf` | PlatformLifecycleController | yes | yes | yes | admin, web |
 | GET | `platform/tenants/:companyId/draft/custom-fields` | PlatformCustomFieldsController | yes | yes | no | admin, web |
 | POST | `platform/tenants/:companyId/draft/custom-fields` | PlatformCustomFieldsController | yes | yes | no | admin, web |
 | PATCH | `platform/tenants/:companyId/draft/custom-fields/:id` | PlatformCustomFieldsController | yes | yes | no | admin, web |
@@ -84,13 +87,20 @@ Total: 106 routes; used by the admin app: 85; by the web app only: 5; by neither
 | GET | `platform/tenants/:companyId/effective` | ConfigAdminController | yes | yes | yes | admin |
 | GET | `platform/tenants/:companyId/features` | PlatformFeatureFlagsController | yes | yes | no | admin, web |
 | PUT | `platform/tenants/:companyId/features/:feature` | PlatformFeatureFlagsController | yes | yes | no | admin, web |
+| GET | `platform/tenants/:companyId/lifecycle` | PlatformLifecycleController | yes | yes | yes | admin, web |
+| POST | `platform/tenants/:companyId/lifecycle/preview` | PlatformLifecycleController | yes | yes | yes | admin |
+| POST | `platform/tenants/:companyId/notes` | PlatformLifecycleController | yes | yes | yes | admin, web |
 | GET | `platform/tenants/:companyId/overview` | PlatformOverviewController | yes | yes | yes | admin, web |
+| POST | `platform/tenants/:companyId/plan` | PlatformLifecycleController | yes | yes | yes | admin, web |
 | GET | `platform/tenants/:companyId/policies` | PlatformPoliciesController | yes | yes | no | admin, web |
 | POST | `platform/tenants/:companyId/policies` | PlatformPoliciesController | yes | yes | no | admin, web |
 | DELETE | `platform/tenants/:companyId/policies/:id` | PlatformPoliciesController | yes | yes | no | admin, web |
 | PUT | `platform/tenants/:companyId/policies/:id` | PlatformPoliciesController | yes | yes | no | admin, web |
 | PUT | `platform/tenants/:companyId/policies/order` | PlatformPoliciesController | yes | yes | no | admin |
 | POST | `platform/tenants/:companyId/publish` | ConfigAdminController | yes | yes | yes | admin, web |
+| POST | `platform/tenants/:companyId/reactivate` | PlatformLifecycleController | yes | yes | yes | admin |
+| POST | `platform/tenants/:companyId/suspend` | PlatformLifecycleController | yes | yes | yes | admin |
+| POST | `platform/tenants/:companyId/trial/extend` | PlatformLifecycleController | yes | yes | yes | admin |
 | GET | `platform/tenants/:companyId/versions` | ConfigAdminController | yes | yes | yes | admin, web |
 | GET | `platform/tenants/:companyId/versions/:from/diff/:to` | ConfigAdminController | yes | yes | yes | admin |
 | GET | `platform/tenants/:companyId/versions/:version` | ConfigAdminController | yes | yes | yes | admin, web |

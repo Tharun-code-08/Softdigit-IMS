@@ -9,7 +9,10 @@ export type TenantCounts = {
   total: number;
   active: number;
   dormant: number;
+  /** Suspended by SoftDigit or deleted: no one can sign in. */
   suspended: number;
+  /** Billing stopped (failed renewal, refund, unpaid): read-only. Release 4; an older API omits it. */
+  billingSuspended?: number;
   newInRange: number;
   trials: { running: number; endingIn7Days: number };
   conversion: { ended: number; converted: number; rate: number | null };
@@ -36,6 +39,8 @@ export type SubscriptionDashboard = {
     mrrInr: number;
     arrInr: number;
     churnExpired: number;
+    /** Plans granted without payment; not in paid tenants or MRR. Release 4. */
+    complimentary?: number;
   };
   failedPayments: { id: string; companyName: string; plan: string; amountPaise: number; failureReason: string | null; createdAt: string }[];
 };

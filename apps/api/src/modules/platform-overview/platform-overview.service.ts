@@ -9,7 +9,8 @@ const DAY = 86_400_000;
 /** Below this many items a share or median is "not enough data" (docs/platform-admin/metrics.md). */
 export const MIN_SAMPLE = 5;
 const ACTIVE_WINDOW_DAYS = 30;
-const SUSPENDED: SubscriptionStatus[] = [SubscriptionStatus.SUSPENDED, SubscriptionStatus.CANCELLED];
+/** Billing states that make a workspace read-only. An admin suspension (suspendedAt) is a separate, full block. */
+const BILLING_SUSPENDED: SubscriptionStatus[] = [SubscriptionStatus.SUSPENDED, SubscriptionStatus.CANCELLED];
 const OPEN_SUPPORT: SupportStatus[] = [SupportStatus.BOT, SupportStatus.WAITING_HUMAN, SupportStatus.HUMAN, SupportStatus.PENDING_CUSTOMER];
 
 const startOfUtcMonth = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
@@ -47,12 +48,13 @@ export class PlatformOverviewService {
     return this.sys(async () => {
       const from = new Date(now.getTime() - days * DAY);
       const companies = await this.prisma.company.findMany({
-        select: { id: true, isActive: true, subscriptionPlan: true, subscriptionStatus: true, trialEndsAt: true, paidActivatedAt: true, createdAt: true },
+        select: { id: true, isActive: true, suspendedAt: true, subscriptionPlan: true, subscriptionStatus: true, trialEndsAt: true, paidActivatedAt: true, createdAt: true },
       });
       const signedIn = await this.signedInCompanies(new Date(now.getTime() - ACTIVE_WINDOW_DAYS * DAY));
       let active = 0;
       let dormant = 0;
       let suspended = 0;
+      let billingSuspended = 0;
       let trialsRunning = 0;
       let trialsEnding7d = 0;
       let trialsEnded = 0;
@@ -60,8 +62,10 @@ export class PlatformOverviewService {
       let newInRange = 0;
       for (const c of companies) {
         if (c.createdAt >= from) newInRange++;
-        if (!c.isActive || SUSPENDED.includes(c.subscriptionStatus)) {
+        if (!c.isActive || c.suspendedAt) {
           suspended++;
+        } else if (BILLING_SUSPENDED.includes(c.subscriptionStatus)) {
+          billingSuspended++;
         } else if (signedIn.has(c.id)) active++;
         else dormant++;
         const trialEnd = c.trialEndsAt?.getTime();
@@ -82,6 +86,7 @@ export class PlatformOverviewService {
         active,
         dormant,
         suspended,
+        billingSuspended,
         newInRange,
         trials: { running: trialsRunning, endingIn7Days: trialsEnding7d },
         conversion: {
@@ -168,6 +173,9 @@ export class PlatformOverviewService {
           trialEndsAt: true,
           subscriptionEndsAt: true,
           paidActivatedAt: true,
+          suspendedAt: true,
+          suspendedReason: true,
+          complimentary: true,
         },
       });
       if (!company) throw new NotFoundException('That tenant does not exist.');
@@ -215,8 +223,12 @@ export class PlatformOverviewService {
       const micros = (purpose: AiUsagePurpose) => Number(ai.find((r) => r.purpose === purpose)?._sum.costMicros ?? 0);
 
       const signals: Signal[] = [];
-      if (!company.isActive || SUSPENDED.includes(company.subscriptionStatus)) {
-        signals.push({ key: 'suspended', tone: 'danger', label: 'Suspended: the workspace is read-only (sign-in still works until release 4)' });
+      if (company.suspendedAt) {
+        signals.push({ key: 'suspended', tone: 'danger', label: `Suspended by SoftDigit on ${company.suspendedAt.toISOString().slice(0, 10)}: no one can sign in` });
+      } else if (!company.isActive) {
+        signals.push({ key: 'inactive', tone: 'danger', label: 'Deleted workspace: no one can sign in' });
+      } else if (BILLING_SUSPENDED.includes(company.subscriptionStatus)) {
+        signals.push({ key: 'billing_suspended', tone: 'warning', label: 'Billing suspended: the workspace is read-only' });
       }
       if (company.subscriptionStatus === SubscriptionStatus.EXPIRED) signals.push({ key: 'expired', tone: 'danger', label: 'Subscription expired' });
       if (!lastSignInAt || lastSignInAt.getTime() < now.getTime() - 14 * DAY) {
@@ -243,7 +255,7 @@ export class PlatformOverviewService {
 
       return {
         generatedAt: now.toISOString(),
-        company: { ...company, mrrInr: company.subscriptionStatus === SubscriptionStatus.ACTIVE && company.isActive ? mrrForCompany(company.subscriptionPlan, company.billingCycle) : 0 },
+        company: { ...company, mrrInr: company.subscriptionStatus === SubscriptionStatus.ACTIVE && company.isActive && !company.complimentary ? mrrForCompany(company.subscriptionPlan, company.billingCycle) : 0 },
         users: { active: members, signedIn30d: signedInUsers.length, lastSignInAt },
         recentSignIns: signIns.map((s) => ({ at: s.createdAt, userId: s.user?.id ?? null, name: s.user?.name ?? null })),
         shops: { total: shopCount, active: activeShops },

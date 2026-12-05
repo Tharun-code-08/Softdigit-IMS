@@ -157,6 +157,6 @@ describe('admin app', () => {
     await screen.findByRole('link', { name: 'Acme Retail' });
 
     await user.type(screen.getByLabelText('Search tenants'), 'acme');
-    await waitFor(() => expect(list).toHaveBeenLastCalledWith({ search: 'acme', cursor: undefined }));
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'acme', cursor: undefined })));
   });
 });

@@ -62,7 +62,7 @@ function setup(opts: { user: ReturnType<typeof person>; memberships: Member[] })
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn(),
     },
-    company: { findFirst: jest.fn(async ({ where }: { where: { companyCode: { equals: string } } }) => ({ ACO: { id: 'A' }, BCO: { id: 'B' } } as Record<string, { id: string }>)[where.companyCode.equals.toUpperCase()] ?? null) },
+    company: { findUnique: jest.fn().mockResolvedValue({ suspendedAt: null, isActive: true }), findFirst: jest.fn(async ({ where }: { where: { companyCode: { equals: string } } }) => ({ ACO: { id: 'A' }, BCO: { id: 'B' } } as Record<string, { id: string }>)[where.companyCode.equals.toUpperCase()] ?? null) },
     companySetting: { findMany: jest.fn().mockResolvedValue([]) },
     systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn(async (work: (tx: unknown) => unknown) => work({ user: { update: jest.fn() } })),

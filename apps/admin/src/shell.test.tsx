@@ -57,11 +57,12 @@ describe('admin shell', () => {
   it('shows the grouped sidebar and only sections that have shipped', async () => {
     renderAt('/tenants');
     const nav = screen.getAllByRole('navigation', { name: 'Platform' })[0];
-    for (const label of ['Overview', 'Tenants', 'Support', 'Operational usage', 'Assistant feedback', 'Email designs', 'Audit trail']) {
+    for (const label of ['Overview', 'Tenants', 'Support', 'Revenue', 'Operational usage', 'Assistant feedback', 'Email designs', 'Audit trail']) {
       expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
     }
-    // Release 4 adds billing; until then there is no empty page to land on.
-    expect(within(nav).queryByRole('link', { name: /Billing/ })).toBeNull();
+    // Release 4: the Billing group holds Revenue.
+    expect(within(nav).getByText('Billing')).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Revenue' })).toHaveAttribute('href', '/revenue');
     expect(within(nav).getByRole('link', { name: 'Tenants' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main');
   });
@@ -138,6 +139,8 @@ describe('admin shell', () => {
     expect(await screen.findByRole('heading', { name: 'Acme Retail' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Tenant sections' });
     expect(within(nav).getByText('Releases')).toBeInTheDocument();
+    expect(within(nav).getByText('Billing & lifecycle')).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Lifecycle & notes' })).toHaveAttribute('href', '/tenants/c1/lifecycle');
     expect(within(nav).getByRole('link', { name: 'Versions' })).toHaveAttribute('aria-current', 'page');
     const picker = screen.getByRole('combobox', { name: 'Tenant section' });
     expect(picker).toHaveValue('versions');

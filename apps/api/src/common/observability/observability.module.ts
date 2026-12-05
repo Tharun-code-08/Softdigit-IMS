@@ -15,6 +15,7 @@ import { TenantUsageService } from './tenant-usage.service';
 import { TenantUsageWorker } from './tenant-usage.worker';
 import { OperatorUsageController, TenantUsageController } from './tenant-usage.controller';
 import { AuditModule } from '../../modules/audit/audit.module';
+import { PlatformAuditService } from '../../modules/platform/platform-audit.service';
 import { MetricsController } from './metrics.controller';
 import { MetricsMiddleware } from './metrics.middleware';
 import { MetricsService } from './metrics.service';
@@ -27,6 +28,8 @@ import { MetricsService } from './metrics.service';
     MetricsService,
     TenantUsageService, TenantUsageWorker, WorkerInstrumentation, TenantStorageService, OperationalAlertsService, StorageReconciliationService, StorageReconciliationWorker, TenantActivityService, SourceSnapshotService, SourceSnapshotWorker,
     MetricsMiddleware, StorageInventoryService,
+    // The operator controller's quota and policy writes also go to the platform audit trail (release 4).
+    PlatformAuditService,
   ],
   exports: [MetricsService, MetricsMiddleware, TenantUsageService, TenantStorageService],
 })

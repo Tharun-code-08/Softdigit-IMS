@@ -13,6 +13,7 @@ import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { AuditAction, MembershipStatus, OnboardingStage, RoleName } from '@prisma/client';
 import { lastUsedCompanyId, markLastUsed, memberOf, roleInCompany } from '../../common/auth/company-members';
+import { assertCompanyOpen, lastUsableCompanyId } from '../../common/auth/company-suspension';
 import { mfaRecommendedFor, mfaRequiredFor, securityStageUpdateFor, storedSignInMethod, type SignInMethod } from '../../common/auth/onboarding-stage';
 import {
   appSessionExpiry,
@@ -243,7 +244,8 @@ export class AuthService {
    */
   private async chooseSignInCompany(userId: string): Promise<string | null> {
     return TenantContext.runWithSystemAccess(async () => {
-      const companyId = await lastUsedCompanyId(this.prisma, userId);
+      // Suspended workspaces are skipped; if every one is suspended, WORKSPACE_SUSPENDED (release 4).
+      const companyId = await lastUsableCompanyId(this.prisma, userId);
       if (companyId) await markLastUsed(this.prisma, userId, companyId);
       return companyId;
     });
@@ -283,6 +285,7 @@ export class AuthService {
     await TenantContext.runWithSystemAccess(async () => {
       const membership = await this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: actor.id, companyId } } });
       if (!membership || membership.status !== MembershipStatus.ACTIVE) throw new ForbiddenException('You are not a member of that workspace.');
+      await assertCompanyOpen(this.prisma, companyId);
       const updated = await this.prisma.session.updateMany({ where: { id: payload.sid, userId: actor.id, revokedAt: null }, data: { activeCompanyId: companyId } });
       if (updated.count !== 1) throw new UnauthorizedException('Invalid refresh token');
       await markLastUsed(this.prisma, actor.id, companyId);
@@ -509,6 +512,8 @@ export class AuthService {
         this.logger.log(JSON.stringify({ requestId: ctx.requestId, event: 'LOGIN_FAILED', reason: 'NOT_A_MEMBER_OF_COMPANY_CODE', userId: user.id }));
         throw new UnauthorizedException(generic);
       }
+      // A suspended workspace is refused by name rather than silently opening another one.
+      await assertCompanyOpen(this.prisma, membership.companyId);
       // It becomes the last-used workspace, so the session that follows (now, or after
       // the MFA step) opens it.
       await TenantContext.runWithSystemAccess(() => markLastUsed(this.prisma, user.id, membership.companyId));
@@ -604,7 +609,9 @@ export class AuthService {
 
     // The session's active company; a session without one (opened before the person had a
     // workspace) takes their last-used one.
-    const activeCompanyId = session.activeCompanyId ?? (await this.lastUsedCompany(user.id));
+    // A suspended company ends the refresh with WORKSPACE_SUSPENDED (release 4).
+    const activeCompanyId = session.activeCompanyId ?? (await TenantContext.runWithSystemAccess(() => lastUsableCompanyId(this.prisma, user.id)));
+    await assertCompanyOpen(this.prisma, activeCompanyId);
     await this.applySecurityPolicy({ ...user, role: await this.roleForPolicy(user, activeCompanyId) }, storedSignInMethod(session.authMethod), user);
     const policy = await this.sessionPolicy(activeCompanyId);
     const idleFor = inactiveMs(session.lastSeenAt, ctx.idleMs);
@@ -783,6 +790,22 @@ export class AuthService {
     });
     if (sessions.count > 0) this.alert(userId, 'sessions_revoked', ctx);
     return { signedOut: sessions.count };
+  }
+
+  /**
+   * Ends every session working in a company (a platform-admin suspension). Sessions without a company whose owner last
+   * used it are ended too. Their access tokens stop at CompanySuspensionGuard on the next request. Run with system
+   * access: it spans the company's people.
+   */
+  async revokeAllForCompany(companyId: string): Promise<{ revoked: number }> {
+    const members = await this.prisma.companyMembership.findMany({ where: { companyId }, select: { userId: true } });
+    const legacyUsers: string[] = [];
+    for (const m of members) if ((await this.lastUsedCompany(m.userId)) === companyId) legacyUsers.push(m.userId);
+    const result = await this.prisma.session.updateMany({
+      where: { revokedAt: null, OR: [{ activeCompanyId: companyId }, ...(legacyUsers.length ? [{ activeCompanyId: null, userId: { in: legacyUsers } }] : [])] },
+      data: { revokedAt: new Date() },
+    });
+    return { revoked: result.count };
   }
 
   /**

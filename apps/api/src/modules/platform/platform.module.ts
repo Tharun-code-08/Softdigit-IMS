@@ -10,6 +10,6 @@ import { PlatformSubscriptionsService } from './platform-subscriptions.service';
   imports: [PrismaModule, SubscriptionLifecycleModule],
   controllers: [PlatformSubscriptionsController],
   providers: [PlatformSubscriptionsService, PlatformAdminGuard, PlatformAuditService],
-  exports: [PlatformAdminGuard, PlatformAuditService],
+  exports: [PlatformAdminGuard, PlatformAuditService, PlatformSubscriptionsService],
 })
 export class PlatformModule {}

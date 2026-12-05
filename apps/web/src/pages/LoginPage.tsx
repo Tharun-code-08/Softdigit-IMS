@@ -185,7 +185,9 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
     }
   }
 
-  const sessionExpired = new URLSearchParams(location.search).get('reason') === 'session-expired';
+  const signedOutReason = new URLSearchParams(location.search).get('reason');
+  const sessionExpired = signedOutReason === 'session-expired';
+  const workspaceSuspended = signedOutReason === 'workspace-suspended';
   return <AuthLayout>
     <div className="auth-form-heading">
       <span className="auth-eyebrow">{step === 'mfa' ? 'ONE MORE STEP' : signup ? 'GET STARTED' : 'WELCOME BACK'}</span>
@@ -193,6 +195,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
       <p>{step === 'mfa' ? (useBackupCode ? 'Use one of your single-use backup codes.' : 'Enter the code from your authenticator app.') : signup ? (googleUnavailable ? 'New accounts are set up with our help for now.' : 'Continue with Google. No forms: you choose a plan right after.') : googleUnavailable ? 'Sign in with your email and password.' : 'Continue with Google, or use your email and password.'}</p>
     </div>
     {sessionExpired && <p className="auth-notice" role="status">Your session has expired. Sign in again to continue where you left off.</p>}
+    {workspaceSuspended && <p className="auth-notice" role="alert">This workspace has been suspended. Contact SoftDigit support.</p>}
     {step === 'mfa' && <AuthStepIndicator steps={steps} current={step} />}
     {step === 'credentials' && (
       <div className="mb-5 space-y-3">

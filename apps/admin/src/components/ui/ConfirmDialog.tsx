@@ -14,6 +14,8 @@ export type ConfirmDialogProps = {
   /** Ask for a reason; `required` blocks confirming without one. Sent trimmed. */
   reason?: { label?: string; required?: boolean; maxLength?: number; placeholder?: string };
   busy?: boolean;
+  /** Confirming is not possible (for example the impact preview says the action is blocked or is still loading). */
+  disabled?: boolean;
   error?: string | null;
   onConfirm: (reason: string) => void;
   onCancel: () => void;
@@ -32,6 +34,7 @@ export function ConfirmDialog({
   requireText,
   reason,
   busy = false,
+  disabled = false,
   error,
   onConfirm,
   onCancel,
@@ -41,7 +44,7 @@ export function ConfirmDialog({
   const sending = useRef(false);
   const typedOk = !requireText || typed.trim() === requireText;
   const reasonOk = !reason?.required || why.trim().length > 0;
-  const ready = typedOk && reasonOk && !busy;
+  const ready = typedOk && reasonOk && !busy && !disabled;
   if (!busy) sending.current = false;
 
   return (

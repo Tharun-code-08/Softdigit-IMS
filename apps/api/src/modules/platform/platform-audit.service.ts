@@ -37,7 +37,14 @@ export type PlatformAuditAction =
   | 'platform_support_reopen'
   | 'platform_support_canned_replies_set'
   | 'platform_tenant_view'
-  | 'platform_audit_export';
+  | 'platform_audit_export'
+  | 'platform_tenant_suspend'
+  | 'platform_tenant_reactivate'
+  | 'platform_tenant_plan_change'
+  | 'platform_tenant_trial_extend'
+  | 'platform_tenant_note'
+  | 'platform_invoice_view'
+  | 'platform_tenant_usage_set';
 
 export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
 

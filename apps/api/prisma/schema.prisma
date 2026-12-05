@@ -445,6 +445,13 @@ model Company {
   platformMarketingOptOut Boolean                  @default(false) @map("platform_marketing_opt_out")
   razorpaySubscriptionId  String?                  @map("razorpay_subscription_id")
   paidActivatedAt         DateTime?                @map("paid_activated_at") @db.Timestamptz(6)
+  /// Suspended by a platform admin: no one can sign in or use the workspace. Separate from subscriptionStatus, which
+  /// billing sets on its own (failed renewal, refund, unpaid sign-up) and only makes the workspace read-only.
+  suspendedAt             DateTime?                @map("suspended_at") @db.Timestamptz(6)
+  suspendedReason         String?                  @map("suspended_reason") @db.VarChar(500)
+  suspendedById           String?                  @map("suspended_by") @db.Uuid
+  /// A paid plan granted by a platform admin without payment. Cleared by any paid activation; excluded from MRR.
+  complimentary           Boolean                  @default(false)
   createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById             String?                  @map("created_by") @db.Uuid
@@ -11183,6 +11190,19 @@ model SupportNote {
 
   @@index([conversationId, createdAt])
   @@map("support_notes")
+}
+
+/// A platform admin's note on a tenant. Admins only: system access reads and writes it, tenants never see it.
+/// Append-only (no update or delete policy).
+model CompanyNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  body      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([companyId, createdAt])
+  @@map("company_notes")
 }
 
 /// What happened to a conversation, in order (status changes, take-over, assignment, a discarded bot reply). No message

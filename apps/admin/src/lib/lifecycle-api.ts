@@ -1,0 +1,101 @@
+import { api, unwrap } from './api';
+import type { SubscriptionPlan } from './platform-api';
+
+/** Control Center release 4: tenant lifecycle actions, admins-only notes, billing reads and revenue. */
+
+export type LifecycleAction = 'suspend' | 'reactivate' | 'plan' | 'trial_extend';
+export type PaidPlan = 'PRO' | 'PLUS';
+export type BillingCycle = 'MONTHLY' | 'YEARLY';
+
+export type LifecycleSnapshot = {
+  subscriptionPlan: SubscriptionPlan;
+  billingCycle: BillingCycle | null;
+  subscriptionStatus: string;
+  trialEndsAt: string | null;
+  subscriptionEndsAt: string | null;
+  complimentary: boolean;
+  suspendedAt: string | null;
+};
+
+export type LifecycleParams = { plan?: PaidPlan; billingCycle?: BillingCycle; complimentaryUntil?: string; days?: number };
+
+export type LifecyclePreview = {
+  company: { id: string; companyCode: string; companyName: string; paidActivatedAt: string | null; suspendedReason: string | null } & LifecycleSnapshot;
+  action: LifecycleAction;
+  change: { before: Partial<LifecycleSnapshot>; after: Partial<LifecycleSnapshot> } | null;
+  /** Why the action cannot run as asked (the same rule the action applies). */
+  blocked: { code: string; message: string } | null;
+  impact: { members: number; activeSessions: number; plants: number; products: number; exceeded: { limit: string; current: number; max: number }[] };
+};
+
+export type LifecycleResult = { action: LifecycleAction; company: { id: string; companyCode: string } & Partial<LifecycleSnapshot>; replayed: boolean; sessionsEnded?: number };
+
+export type CompanyNote = { id: string; companyId: string; authorId: string; authorName: string | null; body: string; createdAt: string };
+
+export type LifecycleHistory = {
+  company: { id: string; companyCode: string; companyName: string; suspendedReason: string | null } & LifecycleSnapshot;
+  actions: { id: string; createdAt: string; platformAction: string; reason: string | null; outcome: string | null; oldValues: Record<string, unknown> | null; newValues: Record<string, unknown> | null; adminName: string | null }[];
+  notes: CompanyNote[];
+  milestones: { at: string; label: string }[];
+};
+
+export type TenantBilling = {
+  invoices: { id: string; invoiceNumber: string; plan: string; billingCycle: string | null; totalPaise: number; currency: string; issuedAt: string }[];
+  payments: {
+    id: string;
+    plan: string;
+    billingCycle: string | null;
+    amountPaise: number;
+    currency: string;
+    status: string;
+    failureReason: string | null;
+    renewalAttempt: number | null;
+    razorpayPaymentId: string | null;
+    invoiceId: string | null;
+    createdAt: string;
+    consumedAt: string | null;
+  }[];
+};
+
+export type RevenueMonth = { month: string; collectedPaise: number; byPlan: Record<string, number>; paidCount: number; failedCount: number; refundedCount: number };
+export type Revenue = { generatedAt: string; months: RevenueMonth[]; mrrInr: number; arrInr: number; paidSubscribers: number; complimentary: number };
+
+const base = (companyId: string) => `/platform/tenants/${encodeURIComponent(companyId)}`;
+const post = async <T>(url: string, body: unknown) => unwrap<T>((await api.post(url, body)).data);
+const get = async <T>(url: string, params?: Record<string, unknown>) => unwrap<T>((await api.get(url, params ? { params } : undefined)).data);
+
+export const lifecycleApi = {
+  preview: (companyId: string, action: LifecycleAction, params: LifecycleParams = {}) => post<LifecyclePreview>(`${base(companyId)}/lifecycle/preview`, { action, ...params }),
+  suspend: (companyId: string, body: { reason: string; requestId: string; confirmCode: string }) => post<LifecycleResult>(`${base(companyId)}/suspend`, body),
+  reactivate: (companyId: string, body: { reason: string; requestId: string }) => post<LifecycleResult>(`${base(companyId)}/reactivate`, body),
+  changePlan: (companyId: string, body: { reason: string; requestId: string; plan: PaidPlan; billingCycle: BillingCycle; complimentaryUntil?: string }) =>
+    post<LifecycleResult>(`${base(companyId)}/plan`, body),
+  extendTrial: (companyId: string, body: { reason: string; requestId: string; days: number }) => post<LifecycleResult>(`${base(companyId)}/trial/extend`, body),
+  history: (companyId: string) => get<LifecycleHistory>(`${base(companyId)}/lifecycle`),
+  addNote: (companyId: string, body: string) => post<CompanyNote>(`${base(companyId)}/notes`, { body }),
+  billing: (companyId: string) => get<TenantBilling>(`${base(companyId)}/billing`),
+  /** The invoice PDF. Each download is recorded on the platform audit trail. */
+  async invoicePdf(companyId: string, invoiceId: string): Promise<{ blob: Blob; filename: string }> {
+    const res = await api.get(`${base(companyId)}/billing/invoices/${encodeURIComponent(invoiceId)}/pdf`, { responseType: 'blob' });
+    const disposition = (res.headers as Record<string, string | undefined>)['content-disposition'] ?? '';
+    return { blob: res.data as Blob, filename: /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'invoice.pdf' };
+  },
+  revenue: (months = 12) => get<Revenue>('/platform/revenue', { months }),
+  backfillInvoices: (reason: string) => post<{ companies: number; invoices: number }>('/platform/subscriptions/backfill-invoices', { reason }),
+};
+
+/** Paise as rupees: "INR 3,999". */
+export const paise = (value: number) => `INR ${(value / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+/** A date for people: "5 Dec 2026", or a dash. */
+export const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+
+/** Saves a downloaded file in the browser. */
+export function saveFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}

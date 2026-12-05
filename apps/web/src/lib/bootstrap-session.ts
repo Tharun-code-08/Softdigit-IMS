@@ -1,4 +1,4 @@
-import { api, applyAccessToken, isSessionRejected, refreshRequestOnce } from '@/api/client';
+import { api, applyAccessToken, isSessionRejected, isWorkspaceSuspended, leaveSuspendedWorkspace, refreshRequestOnce } from '@/api/client';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { apiData } from '@/lib/api-data';
@@ -26,7 +26,10 @@ export async function bootstrapSession() {
     const currentToken = useAuthStore.getState().accessToken;
     // A concurrent successful sign-in wins. Temporary outages retain the cached
     // session; rejected credentials are cleared without granting new access.
-    if (isSessionRejected(error) && (!currentToken || currentToken === tokenAtStart)) {
+    if (isWorkspaceSuspended(error) && (!currentToken || currentToken === tokenAtStart)) {
+      // The workspace was suspended by SoftDigit: sign out and say so on the sign-in page.
+      leaveSuspendedWorkspace();
+    } else if (isSessionRejected(error) && (!currentToken || currentToken === tokenAtStart)) {
       applyAccessToken(null);
       useAuthStore.getState().clear();
     }

@@ -3,6 +3,9 @@ import { SupportConversationPage } from './pages/support/SupportConversationPage
 import { SupportInboxPage } from './pages/support/SupportInboxPage';
 import { OverviewPage } from './pages/overview/OverviewPage';
 import { PlatformAuditPage } from './pages/audit/PlatformAuditPage';
+import { RevenuePage } from './pages/billing/RevenuePage';
+import { TenantBillingPage } from './pages/billing/TenantBillingPage';
+import { TenantLifecyclePage } from './pages/billing/TenantLifecyclePage';
 import { Layout } from '@/components/Layout';
 import { RequirePlatformAdmin } from '@/components/RequirePlatformAdmin';
 import { TenantLayout } from '@/components/TenantLayout';
@@ -37,6 +40,7 @@ export function App() {
           <Route path="/overview" element={<OverviewPage />} />
           <Route path="/tenants" element={<TenantsPage />} />
           <Route path="/audit" element={<PlatformAuditPage />} />
+          <Route path="/revenue" element={<RevenuePage />} />
           <Route path="/usage" element={<NoisyTenantsPage />} />
           <Route path="/emails" element={<EmailPreviewsPage />} />
           <Route path="/assistant-feedback" element={<AssistantFeedbackPage />} />
@@ -56,6 +60,8 @@ export function App() {
             <Route path="policies" element={<PolicyRulesPage />} />
             <Route path="features" element={<FeatureFlagsPage />} />
             <Route path="ai-allowance" element={<AiAllowancePage />} />
+            <Route path="billing" element={<TenantBillingPage />} />
+            <Route path="lifecycle" element={<TenantLifecyclePage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Route>

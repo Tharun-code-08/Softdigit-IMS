@@ -66,7 +66,7 @@ export class OnboardingBillingService {
       const payment = await tx.subscriptionPayment.updateMany({ where: { razorpayOrderId: orderId, companyId: intent.companyId, plan: intent.plan, billingCycle: intent.billingCycle, amountPaise: intent.amountPaise, consumedAt: null, status: { notIn: ['refunded', 'cancelled'] } }, data: { razorpayPaymentId: paymentId, verifiedAt: now, consumedAt: now, status: 'paid', failureReason: null } });
       if (payment.count !== 1) throw new ConflictException('Payment already used or does not match this signup.');
       const renewalStart = company.subscriptionPlan === intent.plan && company.subscriptionEndsAt && company.subscriptionEndsAt > now ? company.subscriptionEndsAt : now;
-      await tx.company.update({ where: { id: company.id }, data: { subscriptionPlan: intent.plan, billingCycle: intent.billingCycle, subscriptionStatus: 'ACTIVE', subscriptionEndsAt: subscriptionEndDate(intent.plan, intent.billingCycle, renewalStart), trialEndsAt: null, paidActivatedAt: company.paidActivatedAt ?? now } });
+      await tx.company.update({ where: { id: company.id }, data: { subscriptionPlan: intent.plan, billingCycle: intent.billingCycle, subscriptionStatus: 'ACTIVE', complimentary: false, subscriptionEndsAt: subscriptionEndDate(intent.plan, intent.billingCycle, renewalStart), trialEndsAt: null, paidActivatedAt: company.paidActivatedAt ?? now } });
       await tx.signupIntent.update({ where: { id: intent.id }, data: { status: 'SUBSCRIPTION_ACTIVE' } });
       // Paid: the workspace opens. A user still in onboarding finishes it here.
       await tx.user.update({ where: { id: intent.userId! }, data: { onboardingRequired: false } });

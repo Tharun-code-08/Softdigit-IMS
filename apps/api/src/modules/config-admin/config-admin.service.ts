@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { SubscriptionPlan, SubscriptionStatus, TenantModuleConfig } from '@prisma/client';
+import { Prisma, SubscriptionPlan, SubscriptionStatus, TenantModuleConfig } from '@prisma/client';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { ConfigDraftService, DraftRevisionConflictException } from '../../common/config/config-draft.service';
 import { ConfigPublishService } from '../../common/config/config-publish.service';
@@ -29,6 +29,12 @@ type TenantSummary = {
   isActive: boolean;
   subscriptionPlan: SubscriptionPlan;
   subscriptionStatus: SubscriptionStatus;
+  billingCycle?: Prisma.CompanyGetPayload<{ select: { billingCycle: true } }>['billingCycle'];
+  trialEndsAt?: Date | null;
+  subscriptionEndsAt?: Date | null;
+  suspendedAt?: Date | null;
+  suspendedReason?: string | null;
+  complimentary?: boolean;
 };
 
 /**
@@ -78,32 +84,52 @@ export class ConfigAdminService {
   async listTenants(query: ListTenantsQueryDto) {
     const search = query.search?.trim();
     const { take, skip, cursor } = prismaCursorArgs({ take: query.take ?? 20, cursor: query.cursor });
+    const now = new Date();
+    const where: Prisma.CompanyWhereInput = {
+      ...(search ? { OR: [{ companyName: { contains: search, mode: 'insensitive' } }, { companyCode: { contains: search, mode: 'insensitive' } }] } : {}),
+      ...(query.plan ? { subscriptionPlan: query.plan } : {}),
+      ...(query.status ? { subscriptionStatus: query.status } : {}),
+      ...(query.state === 'working' ? { isActive: true, suspendedAt: null } : {}),
+      ...(query.state === 'suspended' ? { suspendedAt: { not: null } } : {}),
+      ...(query.state === 'inactive' ? { isActive: false } : {}),
+      ...(query.state === 'complimentary' ? { complimentary: true } : {}),
+      ...(query.trialEndingDays ? { subscriptionPlan: SubscriptionPlan.TRIAL, trialEndsAt: { gt: now, lte: new Date(now.getTime() + query.trialEndingDays * 86_400_000) } } : {}),
+    };
+    // Date sorts list only rows that have the date, so cursor paging never meets a NULL in the sort key.
+    if (query.sort === 'trial_end') where.trialEndsAt = { ...(where.trialEndsAt as Prisma.DateTimeNullableFilter | undefined), not: null };
+    if (query.sort === 'paid_until') where.subscriptionEndsAt = { not: null };
+    const orderBy: Prisma.CompanyOrderByWithRelationInput[] =
+      query.sort === 'name'
+        ? [{ companyName: 'asc' }, { id: 'asc' }]
+        : query.sort === 'trial_end'
+          ? [{ trialEndsAt: 'asc' }, { id: 'asc' }]
+          : query.sort === 'paid_until'
+            ? [{ subscriptionEndsAt: 'asc' }, { id: 'asc' }]
+            : [{ createdAt: 'desc' }, { id: 'asc' }];
     // Listing tenants is the one cross-company read here; companies has forced RLS.
     const rows = await TenantContext.runWithSystemAccess(() =>
       this.prisma.company.findMany({
-      take,
-      skip,
-      cursor,
-      where: search
-        ? {
-            OR: [
-              { companyName: { contains: search, mode: 'insensitive' } },
-              { companyCode: { contains: search, mode: 'insensitive' } },
-            ],
-          }
-        : undefined,
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-      select: {
-        id: true,
-        companyCode: true,
-        companyName: true,
-        isActive: true,
-        subscriptionPlan: true,
-        subscriptionStatus: true,
-        createdAt: true,
-        configVersions: { orderBy: { version: 'desc' }, take: 1, select: { version: true, publishedAt: true } },
-      },
-    }),
+        take,
+        skip,
+        cursor,
+        where,
+        orderBy,
+        select: {
+          id: true,
+          companyCode: true,
+          companyName: true,
+          isActive: true,
+          subscriptionPlan: true,
+          subscriptionStatus: true,
+          billingCycle: true,
+          trialEndsAt: true,
+          subscriptionEndsAt: true,
+          suspendedAt: true,
+          complimentary: true,
+          createdAt: true,
+          configVersions: { orderBy: { version: 'desc' }, take: 1, select: { version: true, publishedAt: true } },
+        },
+      }),
     );
     const { items, meta } = buildMeta(rows, take - 1);
     return {
@@ -394,7 +420,20 @@ export class ConfigAdminService {
     return TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
       const company = await this.prisma.company.findUnique({
         where: { id: companyId },
-        select: { id: true, companyCode: true, companyName: true, isActive: true, subscriptionPlan: true, subscriptionStatus: true },
+        select: {
+          id: true,
+          companyCode: true,
+          companyName: true,
+          isActive: true,
+          subscriptionPlan: true,
+          subscriptionStatus: true,
+          billingCycle: true,
+          trialEndsAt: true,
+          subscriptionEndsAt: true,
+          suspendedAt: true,
+          suspendedReason: true,
+          complimentary: true,
+        },
       });
       if (!company) throw new NotFoundException('Company not found');
       return work(company);

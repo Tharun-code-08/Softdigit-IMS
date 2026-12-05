@@ -87,6 +87,8 @@ describe('Platform subscriptions across tenants (e2e)', () => {
           isActive: true,
           subscriptionPlan: { in: [SubscriptionPlan.PRO, SubscriptionPlan.PLUS] },
           subscriptionStatus: SubscriptionStatus.ACTIVE,
+          // Release 4: a plan granted by an admin without payment is counted separately, not as paid.
+          complimentary: false,
         },
       }),
     ]);

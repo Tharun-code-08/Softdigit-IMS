@@ -419,6 +419,8 @@ export class SubscriptionService {
           subscriptionPlan: args.plan,
           billingCycle: args.billingCycle,
           subscriptionStatus: SubscriptionStatus.ACTIVE,
+          // Paid now: no longer a complimentary plan.
+          complimentary: false,
           trialEndsAt: null,
           subscriptionEndsAt: subscriptionEndDate(
             args.plan,
@@ -524,6 +526,8 @@ export class SubscriptionService {
           subscriptionPlan: payment.plan,
           billingCycle: payment.billingCycle,
           subscriptionStatus: SubscriptionStatus.ACTIVE,
+          // Paid now: no longer a complimentary plan.
+          complimentary: false,
           trialEndsAt: null,
           subscriptionEndsAt: subscriptionEndDate(
             payment.plan,

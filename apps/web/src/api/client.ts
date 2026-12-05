@@ -160,6 +160,24 @@ export function refreshRequestOnce(): Promise<AxiosResponse> {
   return refreshInFlight;
 }
 
+/** Control Center release 4: the API refuses every request into a workspace SoftDigit suspended with this code. */
+export const WORKSPACE_SUSPENDED = 'WORKSPACE_SUSPENDED';
+export const WORKSPACE_SUSPENDED_LOGIN = '/login?reason=workspace-suspended';
+
+/** True when the API refused because the workspace is suspended (not an expired session). */
+export function isWorkspaceSuspended(error: unknown): boolean {
+  const failure = error as { response?: { status?: number; data?: { error?: { code?: string }; code?: string } } };
+  const data = failure.response?.data;
+  return failure.response?.status === 403 && (data?.error?.code ?? data?.code) === WORKSPACE_SUSPENDED;
+}
+
+/** Ends the local session and opens the sign-in page with the suspension notice. */
+export function leaveSuspendedWorkspace(): void {
+  applyAccessToken(null);
+  useAuthStore.getState().clear();
+  if (typeof window !== 'undefined' && window.location.pathname !== '/login') window.location.assign(WORKSPACE_SUSPENDED_LOGIN);
+}
+
 /** True when a refresh failed because the server rejected the session. */
 export function isSessionRejected(error: unknown): boolean {
   const failure = error as { isAxiosError?: boolean; response?: { status?: number } };
@@ -194,6 +212,13 @@ api.interceptors.response.use(
       }
     }
 
+    // A suspended workspace refuses every signed-in request: not an expired session, so say why on the sign-in page.
+    // (A sign-in attempt itself gets the same code; the sign-in form shows the server's message.)
+    if (isWorkspaceSuspended(error) && requestHadAuthorization(original) && !isPublicAuthEndpoint(original)) {
+      leaveSuspendedWorkspace();
+      return Promise.reject(error);
+    }
+
     if (status === 401 && !original?.__isRetry && requestHadAuthorization(original) && !isPublicAuthEndpoint(original)) {
       original.__isRetry = true;
       try {
@@ -206,7 +231,9 @@ api.interceptors.response.use(
       } catch (refreshError) {
         // Only a rejected refresh ends the session; a network error or a
         // gateway error during a deploy leaves the user signed in.
-        if (isSessionRejected(refreshError)) {
+        if (isWorkspaceSuspended(refreshError)) {
+          leaveSuspendedWorkspace();
+        } else if (isSessionRejected(refreshError)) {
           applyAccessToken(null);
           useAuthStore.getState().clear();
           const returnTo = window.location.pathname + window.location.search;

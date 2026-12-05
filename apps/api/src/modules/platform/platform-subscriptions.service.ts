@@ -30,6 +30,7 @@ export class PlatformSubscriptionsService {
         billingCycle: true,
         createdAt: true,
         paidActivatedAt: true,
+        complimentary: true,
       },
       // Every active company: KPIs (MRR, paid, churn) must not drop the oldest
       // customers. Only a handful of columns are selected per row.
@@ -44,6 +45,7 @@ export class PlatformSubscriptionsService {
     const paid: typeof companies = [];
     let trialStarts30d = 0;
     let churnExpired = 0;
+    let complimentary = 0;
 
     for (const c of companies) {
       if (c.subscriptionPlan === SubscriptionPlan.TRIAL) {
@@ -58,7 +60,9 @@ export class PlatformSubscriptionsService {
         }
         if (c.trialStartsAt && c.trialStartsAt >= thirtyDays) trialStarts30d++;
       } else if (c.subscriptionStatus === SubscriptionStatus.ACTIVE) {
-        paid.push(c);
+        // A plan an admin granted without payment is not revenue (release 4).
+        if (c.complimentary) complimentary++;
+        else paid.push(c);
       }
       if (c.subscriptionStatus === SubscriptionStatus.EXPIRED) churnExpired++;
     }
@@ -127,6 +131,7 @@ export class PlatformSubscriptionsService {
         mrrInr: mrr,
         arrInr: mrr * 12,
         churnExpired,
+        complimentary,
       },
       upcomingRenewals,
       failedPayments: failedPayments.map((p) => ({

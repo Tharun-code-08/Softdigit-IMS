@@ -27,6 +27,7 @@ Two-step verification is now required by default. **Both admin accounts must tur
 - **Verified.** `Company.isActive = false` is not checked at sign-in (`chooseSignInCompany` does not filter on it) or in `JwtStrategy` (`jwt.strategy.ts` checks only `user.isActive` and onboarding).
 - **Verified.** `subscriptionStatus = SUSPENDED` (outside a trial) makes the workspace read-only through the global `SubscriptionWriteGuard` (`modules/billing/guards/subscription-write.guard.ts`). Reads and sign-in still work.
 - **Decision.** Release 4 adds one enforcement point used by sign-in, token refresh, workspace switch and the JWT strategy, with e2e tests that a suspended company is refused on all four and restored on reactivation. Until then, "suspend" in the admin means "read-only", and the admin screens must say so.
+- **Fixed in release 4.** One decision (`common/auth/company-suspension.ts`: closed when `suspendedAt` is set or `isActive = false`) is used at sign-in (every method, through `issueSessionForUser`; a person with another open workspace lands there), at token refresh, at workspace switch, and on every request by the global `CompanySuspensionGuard`, which also covers existing access tokens and API keys. Refusals are 403 `WORKSPACE_SUSPENDED`. Suspending also ends the company's open sessions. Billing's `SUSPENDED` status is separate and still means read-only. Platform support sessions (read-only) and sign-out stay allowed. **Verified** in `test/platform-lifecycle.e2e-spec.ts`; a probe with the guard check removed failed that test.
 
 ## 4. Audit trail
 
@@ -42,8 +43,8 @@ Two-step verification is now required by default. **Both admin accounts must tur
   | `POST platform/email-previews/send` | no audit | release 7 |
   | `DELETE platform/email-suppressions/:email` | no audit | release 7 |
   | `POST platform/workspace-mail/:companyId/pause`, `/resume` | no audit for pause or resume | release 7 |
-  | `PUT platform/tenant-usage/:companyId/alert-policy`, `/quotas`, `/rate-policy`; `POST .../alerts/:id/acknowledge` | tenant `AuditLog` only (`logRequired`) | release 3 (tenant 360) |
-  | `POST support-sessions`, `/:id/activate`, `/:id/end` | tenant `AuditLog` only | release 5 |
+  | `PUT platform/tenant-usage/:companyId/alert-policy`, `/quotas`, `/rate-policy`; `POST .../alerts/:id/acknowledge` | tenant `AuditLog` only (`logRequired`) | **fixed in release 4**: also `platform_tenant_usage_set` on the platform trail (e2e verified) |
+  | `POST support-sessions`, `/:id/activate`, `/:id/end` | tenant `AuditLog` only | release 5. Release 4 fixed a related bug: the tenant row for activate, expiry and end was written from the operator's own company scope, so RLS refused it and the first activate failed with a database error (the status changed, the audit row was lost). It is now written with system access (e2e verified). |
 
 ## 5. System access reachable from platform routes
 

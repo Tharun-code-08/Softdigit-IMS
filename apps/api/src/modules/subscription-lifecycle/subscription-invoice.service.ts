@@ -106,6 +106,7 @@ export class SubscriptionInvoiceService {
         billingCycle: true,
         paidActivatedAt: true,
         createdAt: true,
+        complimentary: true,
       },
     });
     if (!company) return 0;
@@ -144,7 +145,8 @@ export class SubscriptionInvoiceService {
       company.subscriptionPlan === SubscriptionPlan.PRO ||
       company.subscriptionPlan === SubscriptionPlan.PLUS;
 
-    if (created === 0 && isPaidPlan) {
+    // A complimentary plan (granted by a platform admin, no payment) is never invoiced: nothing was paid.
+    if (created === 0 && isPaidPlan && !company.complimentary) {
       const existing = await this.prisma.subscriptionInvoice.count({ where: { companyId } });
       if (existing === 0 && company.billingCycle) {
         const planId = subscriptionPlanToPlanId(company.subscriptionPlan);
@@ -187,8 +189,9 @@ export class SubscriptionInvoiceService {
     return { companies: companies.length, invoices };
   }
 
-  async listForCompany(companyId: string) {
-    await this.backfillInvoicesForCompany(companyId);
+  /** `backfill: false` only reads (the Control Center must not create invoices by looking). */
+  async listForCompany(companyId: string, options: { backfill?: boolean } = {}) {
+    if (options.backfill !== false) await this.backfillInvoicesForCompany(companyId);
 
     return this.prisma.subscriptionInvoice.findMany({
       where: { companyId },

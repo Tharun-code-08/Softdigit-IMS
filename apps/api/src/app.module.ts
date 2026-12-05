@@ -1,3 +1,4 @@
+import { CompanySuspensionGuard } from './common/guards/company-suspension.guard';
 import { BullModule } from '@nestjs/bullmq';
 import { ExecutionContext, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -98,6 +99,7 @@ import { DocumentsModule } from './modules/documents/documents.module';
 import { AgentPlatformModule } from './modules/agent-platform/agent-platform.module';
 import { SupportChatModule } from './modules/support-chat/support-chat.module';
 import { PlatformOverviewModule } from './modules/platform-overview/platform-overview.module';
+import { PlatformLifecycleModule } from './modules/platform-lifecycle/platform-lifecycle.module';
 import { PlatformModule } from './modules/platform/platform.module';
 import { StatementsModule } from './modules/statements/statements.module';
 import { StoreClosingModule } from './modules/store-closing/store-closing.module';
@@ -276,6 +278,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     AgentPlatformModule,
     SupportChatModule,
     PlatformOverviewModule,
+    PlatformLifecycleModule,
     PlatformModule,
     StatementsModule,
     StoreClosingModule,
@@ -303,6 +306,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     { provide: APP_GUARD, useClass: StepUpGuard },
     { provide: APP_GUARD, useClass: TenantUsageGuard },
     { provide: APP_GUARD, useClass: SupportSessionGuard },
+    // After support access is resolved: a workspace a platform admin suspended is closed to everyone else.
+    { provide: APP_GUARD, useClass: CompanySuspensionGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
     // Runs after auth so req.user is known; expired plans become read-only.
     { provide: APP_GUARD, useClass: SubscriptionWriteGuard },

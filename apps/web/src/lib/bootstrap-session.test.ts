@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { bootstrapSession } from './bootstrap-session';
-import { api, applyAccessToken, refreshRequestOnce } from '@/api/client';
+import { api, applyAccessToken, leaveSuspendedWorkspace, refreshRequestOnce } from '@/api/client';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 
 vi.mock('@/api/client', () => ({
   api: { get: vi.fn() }, applyAccessToken: vi.fn(), refreshRequestOnce: vi.fn(),
   isSessionRejected: (error: { response?: { status?: number } }) => [401,403].includes(error.response?.status ?? 0),
+  isWorkspaceSuspended: (error: { response?: { status?: number; data?: { error?: { code?: string } } } }) => error.response?.status === 403 && error.response?.data?.error?.code === 'WORKSPACE_SUSPENDED',
+  leaveSuspendedWorkspace: vi.fn(),
 }));
 vi.mock('@/lib/session', () => ({ initializeSessionFromAuthResponse: vi.fn() }));
 const user: AuthUser = { id:'owner', name:'Owner', email:'owner@example.test', role:'OWNER', permissions:[], shopId:null };
@@ -43,6 +45,20 @@ describe('session startup validation', () => {
     useAuthStore.getState().setSession('expired', user);
     vi.mocked(api.get).mockRejectedValueOnce({ response:{ status:401 } });
     await bootstrapSession();
+    expect(useAuthStore.getState().accessToken).toBeNull();
+  });
+  it('a suspended workspace signs out with the suspension notice, not as an expired session', async () => {
+    localStorage.setItem('retail-ims-auth-state', '{}');
+    vi.mocked(refreshRequestOnce).mockRejectedValueOnce({ response:{ status:403, data:{ error:{ code:'WORKSPACE_SUSPENDED' } } } });
+    await bootstrapSession();
+    expect(leaveSuspendedWorkspace).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().initialized).toBe(true);
+  });
+  it('an ordinary 403 still clears the session without the suspension notice', async () => {
+    useAuthStore.getState().setSession('cached', user);
+    vi.mocked(api.get).mockRejectedValueOnce({ response:{ status:403, data:{ error:{ code:'FORBIDDEN' } } } });
+    await bootstrapSession();
+    expect(leaveSuspendedWorkspace).not.toHaveBeenCalled();
     expect(useAuthStore.getState().accessToken).toBeNull();
   });
   it('retains the cached session during a server outage', async () => {

@@ -162,6 +162,8 @@ export class PlatformRevenueService {
         isActive: true,
         subscriptionPlan: { in: [SubscriptionPlan.PLUS, SubscriptionPlan.PRO] },
         subscriptionStatus: SubscriptionStatus.ACTIVE,
+        // Complimentary plans (granted by an admin) are not revenue.
+        complimentary: false,
       },
       select: { subscriptionPlan: true, billingCycle: true },
     });

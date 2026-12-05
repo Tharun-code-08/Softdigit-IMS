@@ -1,0 +1,216 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { LifecycleDialog } from '@/components/TenantActions';
+import { TenantLayout } from '@/components/TenantLayout';
+import { lifecycleApi, type LifecyclePreview } from '@/lib/lifecycle-api';
+import { platformApi } from '@/lib/platform-api';
+import { RevenuePage } from './billing/RevenuePage';
+import { TenantBillingPage } from './billing/TenantBillingPage';
+import { TenantLifecyclePage } from './billing/TenantLifecyclePage';
+import { TenantsPage } from './TenantsPage';
+
+const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
+const tenant = { id: CO, companyCode: 'ACME', companyName: 'Acme Traders', subscriptionPlan: 'PLUS' as const, suspendedAt: null };
+
+function Where() {
+  const loc = useLocation();
+  return <output data-testid="where">{loc.pathname + loc.search}</output>;
+}
+
+function wrap(ui: React.ReactNode, path = '/') {
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}>
+        {ui}
+        <Where />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const snapshot = { subscriptionPlan: 'PLUS' as const, billingCycle: 'YEARLY' as const, subscriptionStatus: 'ACTIVE', trialEndsAt: null, subscriptionEndsAt: '2027-06-01T00:00:00.000Z', complimentary: false, suspendedAt: null };
+const preview = (over: Partial<LifecyclePreview> = {}): LifecyclePreview => ({
+  company: { id: CO, companyCode: 'ACME', companyName: 'Acme Traders', paidActivatedAt: null, suspendedReason: null, ...snapshot },
+  action: 'suspend',
+  change: { before: { suspendedAt: null }, after: { suspendedAt: '2026-12-05T10:00:00.000Z' } },
+  blocked: null,
+  impact: { members: 6, activeSessions: 3, plants: 2, products: 40, exceeded: [] },
+  ...over,
+});
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  let n = 0;
+  vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `00000000-0000-4000-8000-00000000000${++n}` as `${string}-${string}-${string}-${string}-${string}`);
+});
+
+describe('tenant directory filters', () => {
+  it('keeps filters in the address and sends them to the API', async () => {
+    const list = vi.spyOn(platformApi, 'listTenants').mockResolvedValue({
+      items: [{ id: CO, companyCode: 'ACME', companyName: 'Acme Traders', isActive: true, subscriptionPlan: 'TRIAL', subscriptionStatus: 'ACTIVE', createdAt: '2026-01-01T00:00:00Z', activeConfig: null, trialEndsAt: '2026-12-20T00:00:00Z', suspendedAt: '2026-12-01T00:00:00Z' }],
+      meta: { nextCursor: null, limit: 25, hasMore: false },
+    });
+    wrap(<Routes><Route path="/tenants" element={<TenantsPage />} /></Routes>, '/tenants?state=suspended');
+    expect(await screen.findByText('suspended by SoftDigit')).toBeInTheDocument();
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'suspended' }));
+    expect(screen.getByText(/Trial ends/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Plan'), { target: { value: 'TRIAL' } });
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ plan: 'TRIAL', state: 'suspended' })));
+    expect(screen.getByTestId('where').textContent).toContain('plan=TRIAL');
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'trial_end' } });
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'trial_end' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/tenants'));
+  });
+});
+
+describe('lifecycle dialogs', () => {
+  it('suspend: shows the impact first, needs the typed code and a reason, and sends one request id', async () => {
+    vi.spyOn(lifecycleApi, 'preview').mockResolvedValue(preview());
+    const suspend = vi
+      .spyOn(lifecycleApi, 'suspend')
+      .mockRejectedValueOnce(Object.assign(new Error('Network Error'), { isAxiosError: true }))
+      .mockResolvedValueOnce({ action: 'suspend', company: { id: CO, companyCode: 'ACME' }, replayed: false, sessionsEnded: 3 });
+    const onClose = vi.fn();
+    wrap(<LifecycleDialog tenant={tenant} action="suspend" onClose={onClose} />);
+
+    expect(await screen.findByText(/3 open sessions that will end/)).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Suspend tenant' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'Chargeback, ticket 12' } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/Type ACME to confirm/), { target: { value: 'ACME' } });
+    expect(confirm).toBeEnabled();
+
+    fireEvent.click(confirm);
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    // A retry after a failure reuses the same request id, so the server cannot apply it twice.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Suspend tenant' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(suspend).toHaveBeenCalledTimes(2);
+    const [first, second] = suspend.mock.calls.map((c) => c[1]);
+    expect(first).toEqual({ reason: 'Chargeback, ticket 12', requestId: '00000000-0000-4000-8000-000000000001', confirmCode: 'ACME' });
+    expect(second.requestId).toBe(first.requestId);
+  });
+
+  it('a blocked action says why and cannot be confirmed', async () => {
+    vi.spyOn(lifecycleApi, 'preview').mockResolvedValue(preview({ change: null, blocked: { code: 'TENANT_HAS_PLATFORM_ADMIN', message: 'A platform admin works in this tenant.' } }));
+    const suspend = vi.spyOn(lifecycleApi, 'suspend');
+    wrap(<LifecycleDialog tenant={tenant} action="suspend" onClose={() => {}} />);
+    expect(await screen.findByText('A platform admin works in this tenant.')).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'x' } });
+    fireEvent.change(within(dialog).getByLabelText(/Type ACME to confirm/), { target: { value: 'ACME' } });
+    expect(within(dialog).getByRole('button', { name: 'Suspend tenant' })).toBeDisabled();
+    expect(suspend).not.toHaveBeenCalled();
+  });
+
+  it('change plan on a lapsed trial asks for a complimentary end date and warns about limits', async () => {
+    const trial = { ...tenant, subscriptionPlan: 'TRIAL' as const };
+    const previewSpy = vi.spyOn(lifecycleApi, 'preview').mockImplementation(async (_id, _action, params) =>
+      params?.complimentaryUntil
+        ? preview({ action: 'plan', change: { before: { subscriptionPlan: 'TRIAL', complimentary: false }, after: { subscriptionPlan: 'PLUS', complimentary: true } }, impact: { members: 9, activeSessions: 1, plants: 2, products: 40, exceeded: [{ limit: 'users', current: 9, max: 5 }] } })
+        : preview({ action: 'plan', change: null, blocked: { code: 'COMP_REQUIRED', message: 'A trial needs a complimentary end date.' } }),
+    );
+    const change = vi.spyOn(lifecycleApi, 'changePlan').mockResolvedValue({ action: 'plan', company: { id: CO, companyCode: 'ACME' }, replayed: false });
+    const onClose = vi.fn();
+    wrap(<LifecycleDialog tenant={trial} action="plan" onClose={onClose} />);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByLabelText('Complimentary until')).toBeInTheDocument();
+    expect(await within(dialog).findByText(/users 9 of 5/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('rowheader', { name: 'Complimentary' })).toBeInTheDocument();
+    expect(previewSpy).toHaveBeenCalledWith(CO, 'plan', expect.objectContaining({ complimentaryUntil: expect.any(String) }));
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'Pilot customer' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change plan' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(change.mock.calls[0][1]).toMatchObject({ plan: 'PLUS', billingCycle: 'MONTHLY', reason: 'Pilot customer', complimentaryUntil: expect.any(String) });
+  });
+});
+
+describe('tenant header', () => {
+  it('shows a suspended banner with the reason and offers Reactivate instead of Suspend', async () => {
+    vi.spyOn(platformApi, 'getTenant').mockResolvedValue({
+      id: CO, companyCode: 'ACME', companyName: 'Acme Traders', isActive: true, subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE',
+      shops: [], activeConfig: null, draftCount: 0, suspendedAt: '2026-12-04T09:00:00Z', suspendedReason: 'Chargeback dispute',
+    });
+    wrap(<Routes><Route path="/tenants/:companyId" element={<TenantLayout />} /></Routes>, `/tenants/${CO}`);
+    expect(await screen.findByText(/Reason: Chargeback dispute/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Actions/ }));
+    const menu = screen.getByRole('group', { name: 'Tenant actions' });
+    expect(within(menu).getByRole('button', { name: 'Reactivate…' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('button', { name: 'Suspend…' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('button', { name: 'Extend trial…' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Billing' })).toHaveAttribute('href', `/tenants/${CO}/billing`);
+  });
+});
+
+describe('billing and lifecycle pages', () => {
+  it('lists invoices and payments and downloads a PDF', async () => {
+    vi.spyOn(lifecycleApi, 'billing').mockResolvedValue({
+      invoices: [{ id: 'i1', invoiceNumber: 'SINV-202612-0001', plan: 'PLUS', billingCycle: 'YEARLY', totalPaise: 399900, currency: 'INR', issuedAt: '2026-12-01T00:00:00Z' }],
+      payments: [{ id: 'p1', plan: 'PLUS', billingCycle: 'YEARLY', amountPaise: 399900, currency: 'INR', status: 'failed', failureReason: 'card_declined', renewalAttempt: 2, razorpayPaymentId: null, invoiceId: null, createdAt: '2026-11-01T00:00:00Z', consumedAt: null }],
+    });
+    const pdf = vi.spyOn(lifecycleApi, 'invoicePdf').mockResolvedValue({ blob: new Blob(['%PDF']), filename: 'SINV-202612-0001.pdf' });
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    wrap(<Routes><Route path="/tenants/:companyId/billing" element={<TenantBillingPage />} /></Routes>, `/tenants/${CO}/billing`);
+    expect(await screen.findByText('SINV-202612-0001')).toBeInTheDocument();
+    expect(screen.getByText('card_declined')).toBeInTheDocument();
+    expect(screen.getByText(/renewal try 2/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download SINV-202612-0001 as PDF' }));
+    await waitFor(() => expect(pdf).toHaveBeenCalledWith(CO, 'i1'));
+  });
+
+  it('shows history and adds an admins-only note', async () => {
+    const history = vi.spyOn(lifecycleApi, 'history').mockResolvedValue({
+      company: { id: CO, companyCode: 'ACME', companyName: 'Acme Traders', suspendedReason: null, ...snapshot },
+      actions: [{ id: 'a1', createdAt: '2026-12-03T10:00:00Z', platformAction: 'platform_tenant_plan_change', reason: 'Asked by email', outcome: 'success', oldValues: { subscriptionPlan: 'PLUS', billingCycle: 'YEARLY' }, newValues: { subscriptionPlan: 'PRO', billingCycle: 'MONTHLY' }, adminName: 'Admin One' }],
+      notes: [],
+      milestones: [{ at: '2026-01-01T00:00:00Z', label: 'Workspace created' }],
+    });
+    const add = vi.spyOn(lifecycleApi, 'addNote').mockResolvedValue({ id: 'n1', companyId: CO, authorId: 'a', authorName: 'Admin One', body: 'Call on Monday', createdAt: '2026-12-05T00:00:00Z' });
+    wrap(<Routes><Route path="/tenants/:companyId/lifecycle" element={<TenantLifecyclePage />} /></Routes>, `/tenants/${CO}/lifecycle`);
+    expect(await screen.findByText(/plan plus → pro, cycle yearly → monthly · Reason: Asked by email/)).toBeInTheDocument();
+    expect(screen.getByText('Workspace created')).toBeInTheDocument();
+    expect(screen.getByText('Admins only, never shown to the tenant')).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: 'Add note' });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Add a note/), { target: { value: '  Call on Monday ' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(add).toHaveBeenCalledWith(CO, 'Call on Monday'));
+    await waitFor(() => expect(history).toHaveBeenCalledTimes(2));
+  });
+
+  it('revenue: months table, MRR, complimentary count; backfill needs a reason', async () => {
+    vi.spyOn(lifecycleApi, 'revenue').mockResolvedValue({
+      generatedAt: '2026-12-05T10:00:00Z',
+      months: [
+        { month: '2026-11', collectedPaise: 79900, byPlan: { PRO: 79900, PLUS: 0 }, paidCount: 1, failedCount: 1, refundedCount: 0 },
+        { month: '2026-12', collectedPaise: 399900, byPlan: { PRO: 0, PLUS: 399900 }, paidCount: 1, failedCount: 0, refundedCount: 0 },
+      ],
+      mrrInr: 15874,
+      arrInr: 190488,
+      paidSubscribers: 26,
+      complimentary: 3,
+    });
+    const backfill = vi.spyOn(lifecycleApi, 'backfillInvoices').mockResolvedValue({ companies: 26, invoices: 2 });
+    wrap(<RevenuePage />);
+    const table = await screen.findByRole('table', { name: 'Collected per month' });
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    expect(screen.getByText('INR 15,874')).toBeInTheDocument();
+    expect(screen.getByText('Complimentary').nextSibling).toHaveTextContent('3');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Backfill invoices…' }));
+    const dialog = screen.getByRole('dialog');
+    const run = within(dialog).getByRole('button', { name: 'Run backfill' });
+    expect(run).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'Missing invoices after outage' } });
+    fireEvent.click(run);
+    await waitFor(() => expect(backfill).toHaveBeenCalledWith('Missing invoices after outage'));
+  });
+});

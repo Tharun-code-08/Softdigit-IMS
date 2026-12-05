@@ -34,6 +34,12 @@ async function fill(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('Password'), 'test-password-123');
 }
 describe('enterprise login integration', () => {
+  it('explains a suspended workspace when sent here for that reason', async () => {
+    useAuthStore.setState({ accessToken: null, user: null });
+    render_('/login?reason=workspace-suspended');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This workspace has been suspended. Contact SoftDigit support.');
+    expect(screen.queryByText(/session has expired/)).not.toBeInTheDocument();
+  });
   it('someone already signed in goes straight to the app instead of the sign-in form', async () => {
     useAuthStore.setState({ accessToken: 'token', initialized: true, user: { id:'owner', email:'owner@example.test', name:'Owner', role:'OWNER', shopId:null, permissions:[], onboardingStage:'DONE' } as never });
     setup();

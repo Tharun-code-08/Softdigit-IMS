@@ -39,6 +39,8 @@ function setup(row: ReturnType<typeof userRow>) {
     user: { findUnique: jest.fn().mockResolvedValue(row), update: jest.fn() },
     session: { create: jest.fn().mockResolvedValue({ id: 's1' }) },
     companySetting: { findMany: jest.fn().mockResolvedValue([]) },
+    // Release 4: refresh and switch check the company is not suspended.
+    company: { findUnique: jest.fn().mockResolvedValue({ suspendedAt: null, isActive: true }) },
     systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn(async (work: (tx: unknown) => unknown) => work({ user: { update: jest.fn() } })),
   };

@@ -165,7 +165,8 @@ export class SupportSessionService {
       data: { status: SupportSessionStatus.REVOKED, revokedAt: new Date(), revokedById: operator.id, revocationReason: 'Ended by support operator' },
     }));
     if (result.count !== 1) throw new ForbiddenException('Support session cannot be ended');
-    await this.audit.logRequired({ companyId: session.companyId, userId: operator.id, action: AuditAction.SUPPORT_SESSION_REVOKED, entityType: 'SupportSession', entityId: id, reason: 'Ended by support operator', metadata: auditRequestMetadata() });
+    // The operator's request is scoped to their own company: the tenant's row needs system access (RLS).
+    await TenantContext.runWithSystemAccess(() => this.audit.logRequired({ companyId: session.companyId, userId: operator.id, action: AuditAction.SUPPORT_SESSION_REVOKED, entityType: 'SupportSession', entityId: id, reason: 'Ended by support operator', metadata: auditRequestMetadata() }));
     this.tell(session.companyId, (n) => ({
       type: 'support_ended',
       operatorName: n.operator,
@@ -194,7 +195,8 @@ export class SupportSessionService {
       if (([SupportSessionStatus.APPROVED, SupportSessionStatus.ACTIVE] as SupportSessionStatus[]).includes(session.status)) {
         const expired = await TenantContext.runWithSystemAccess(() => this.prisma.supportSession.updateMany({ where: { id, status: { in: [SupportSessionStatus.APPROVED, SupportSessionStatus.ACTIVE] } }, data: { status: SupportSessionStatus.EXPIRED } }));
         if (expired.count > 0) {
-          await this.audit.logRequired({ companyId: session.companyId, userId: operatorId, action: AuditAction.SUPPORT_SESSION_EXPIRED, entityType: 'SupportSession', entityId: id, metadata: { window: { startsAt: session.startsAt, expiresAt: session.expiresAt }, ...auditRequestMetadata() } });
+          // The operator's request is scoped to their own company: the tenant's row needs system access (RLS).
+          await TenantContext.runWithSystemAccess(() => this.audit.logRequired({ companyId: session.companyId, userId: operatorId, action: AuditAction.SUPPORT_SESSION_EXPIRED, entityType: 'SupportSession', entityId: id, metadata: { window: { startsAt: session.startsAt, expiresAt: session.expiresAt }, ...auditRequestMetadata() } }));
         }
       }
       throw new ForbiddenException('Support session has expired');
@@ -202,7 +204,8 @@ export class SupportSessionService {
     if (session.startsAt > now || !([SupportSessionStatus.APPROVED, SupportSessionStatus.ACTIVE] as SupportSessionStatus[]).includes(session.status)) throw new ForbiddenException('Support session is not active');
     if (session.status === SupportSessionStatus.APPROVED) {
       await TenantContext.runWithSystemAccess(() => this.prisma.supportSession.updateMany({ where: { id, status: SupportSessionStatus.APPROVED }, data: { status: SupportSessionStatus.ACTIVE, activatedAt: now } }));
-      await this.audit.logRequired({ companyId: session.companyId, userId: operatorId, action: AuditAction.SUPPORT_SESSION_ACTIVATED, entityType: 'SupportSession', entityId: id, metadata: auditRequestMetadata() });
+      // The operator's request is scoped to their own company: the tenant's row needs system access (RLS).
+      await TenantContext.runWithSystemAccess(() => this.audit.logRequired({ companyId: session.companyId, userId: operatorId, action: AuditAction.SUPPORT_SESSION_ACTIVATED, entityType: 'SupportSession', entityId: id, metadata: auditRequestMetadata() }));
     }
     const shops = await TenantContext.runWithSystemAccess(() => this.prisma.shop.findMany({ where: { companyId: session.companyId }, select: { id: true } }));
     const granted = Array.isArray(session.grantedPermissions) ? session.grantedPermissions.filter((value): value is string => typeof value === 'string' && this.allowedPermissions().has(value)) : [];
