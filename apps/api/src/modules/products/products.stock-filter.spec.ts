@@ -75,6 +75,17 @@ describe('ProductsService.list stock_status filter', () => {
     expect(result.data).toEqual([]);
   });
 
+  it('leaves out the PO and POS service line placeholders, in the rows and the total', async () => {
+    const { service, prisma } = makeService(['p1']);
+    await service.list(user, { stock_status: 'out_of_stock' });
+    const where = prisma.product.findMany.mock.calls[0][0].where;
+    expect(where.NOT).toEqual({
+      productCode: { startsWith: 'SVC-' },
+      description: { in: ['Service line (PO)', 'Service line (POS)'] },
+    });
+    expect(prisma.product.count.mock.calls[0][0].where).toEqual(where);
+  });
+
   it('runs no stock query without the filter', async () => {
     const { service, prisma } = makeService([]);
     await service.list(user, {});
