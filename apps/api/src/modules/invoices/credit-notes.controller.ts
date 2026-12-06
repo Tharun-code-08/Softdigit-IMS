@@ -1,6 +1,6 @@
 import { RequireStepUp } from '../../common/auth/step-up';
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -11,6 +11,7 @@ import { CreditNotesService } from './credit-notes.service';
 import { CreateCreditNoteDto, ListCreditNotesDto, VoidCreditNoteDto } from './dto/credit-note.dto';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
+import { parsePaperSize } from '../../common/pdf/paper-size';
 
 /** Credit notes: listed and read like invoices; made (without a return) and voided by those who make invoices. */
 @ApiTags('credit-notes')
@@ -61,8 +62,9 @@ export class CreditNotesController {
   @Throttle({ global: { ttl: 60_000, limit: 10 } })
   @Get(':id/pdf')
   @ApiOperation({ summary: 'The credit note as a PDF' })
-  async pdf(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Res() res: Response) {
-    const result = await this.creditNotes.pdf(user, id);
+  @ApiQuery({ name: 'paper', required: false, description: "half-a4 or a4; the company's invoice paper when omitted" })
+  async pdf(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Res() res: Response, @Query('paper') paper?: string) {
+    const result = await this.creditNotes.pdf(user, id, parsePaperSize(paper));
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${result.filename}"`, 'Content-Length': result.buffer.length });
     res.send(result.buffer);
   }

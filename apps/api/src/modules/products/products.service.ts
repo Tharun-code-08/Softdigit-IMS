@@ -80,6 +80,16 @@ type BulkUpsertRowResult = {
  */
 const BULK_TX_OPTIONS = { timeout: 120_000, maxWait: 10_000 } as const;
 
+/**
+ * The placeholder products PO and POS service lines are booked against (one per shop, code SVC-…).
+ * They hold no stock, so product lists and their counts leave them out.
+ */
+export const SERVICE_PLACEHOLDER_DESCRIPTIONS = ['Service line (PO)', 'Service line (POS)'];
+export const SERVICE_PLACEHOLDER_WHERE: Prisma.ProductWhereInput = {
+  productCode: { startsWith: 'SVC-' },
+  description: { in: SERVICE_PLACEHOLDER_DESCRIPTIONS },
+};
+
 @Injectable()
 export class ProductsService {
   constructor(
@@ -446,6 +456,8 @@ export class ProductsService {
           : { shop: { companyId } };
 
     const where: Prisma.ProductWhereInput = {
+      // The per-shop placeholders that PO and POS service lines are booked against are not products.
+      NOT: SERVICE_PLACEHOLDER_WHERE,
       ...(query.category ? { category: query.category } : {}),
       ...(query.is_active !== undefined ? { isActive: query.is_active } : {}),
       ...(query.hide_variants ? { templateId: null } : {}),

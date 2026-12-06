@@ -11,6 +11,14 @@ type LineLike = {
   product?: { productCode?: string | null; description?: string | null; category?: string | null } | null;
 };
 
+/** The till's own placeholder (code SVC-POS-…): POS service lines sell against it, with their text on the invoice lines. */
+export const POS_SERVICE_LINE_PRODUCT_DESCRIPTION = 'Service line (POS)';
+
+/** A per-shop placeholder product service lines are booked against (PO or till): never offered as a product to pick. */
+export function isServiceLinePlaceholder(product: { description?: string | null }): boolean {
+  return product.description === SERVICE_LINE_PRODUCT_DESCRIPTION || product.description === POS_SERVICE_LINE_PRODUCT_DESCRIPTION;
+}
+
 export function isPoServiceLine(line: LineLike): boolean {
   if (line.lineCategory?.trim().toLowerCase() === 'service' && line.lineDescription?.trim()) return true;
   return line.product?.description === SERVICE_LINE_PRODUCT_DESCRIPTION;

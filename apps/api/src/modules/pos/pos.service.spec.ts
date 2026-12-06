@@ -9,7 +9,7 @@ describe('PosService', () => {
     const tx: any = {
       idempotencyKey: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
       shop: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'shop1', companyId: 'company1', taxId: null, costingMethod: 'AVERAGE' }),
+        findUnique: jest.fn().mockResolvedValue({ id: 'shop1', shopNumber: 'S-01', companyId: 'company1', taxId: null, costingMethod: 'AVERAGE' }),
         findFirst: jest.fn().mockResolvedValue({ id: 'shop1', taxId: null, gstRegistration: null }),
       },
       taxRule: { findMany: jest.fn().mockResolvedValue([]) },
@@ -19,7 +19,14 @@ describe('PosService', () => {
         upsert: jest.fn().mockResolvedValue({ id: 'walkin', shopId: 'shop1', customerCode: 'WALK-IN', customerName: 'Walk-in customer', taxId: null, isActive: true }),
         findUnique: jest.fn().mockResolvedValue({ id: 'c2', shopId: 'shop1', customerCode: 'C-0002', customerName: 'Meena Stores', taxId: null, isActive: true, salesPersonId: null }),
       },
-      product: { findMany: jest.fn().mockResolvedValue([{ id: 'p1', productCode: 'SKU-1', description: 'Product', uom: 'UNIT', sellingPrice: 100, gstRate: 18, hsnCode: null, companyId: 'company1' }]) },
+      product: {
+        findMany: jest.fn().mockImplementation(async ({ where }: any) => [{ id: 'p1', productCode: 'SKU-1', description: 'Product', uom: 'UNIT', sellingPrice: 100, gstRate: 18, hsnCode: null, companyId: 'company1' }].filter((p) => where.id.in.includes(p.id))),
+        // The shop's service placeholder: made on its first service sale.
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'svc', productCode: data.productCode, description: data.description, uom: data.uom, sellingPrice: 0, gstRate: null, hsnCode: null, companyId: data.companyId, isSerialised: false })),
+      },
+      productPlant: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
+      invoiceItem: { createMany: jest.fn() },
       // Prices exclusive of GST here (the MRP basis is covered by its own tests).
       companySetting: { findUnique: jest.fn().mockResolvedValue({ value: 'false' }) },
       hsnCode: { findMany: jest.fn().mockResolvedValue([]) },
@@ -117,6 +124,43 @@ describe('PosService', () => {
     const { service, stock, tx } = setup();
     stock.resolveBalance.mockResolvedValue(new Prisma.Decimal(0));
     await expect(service.completeSale(user, { shopId: 'shop1', lines: [{ productId: 'p1', quantity: 1 }], payments: [{ method: 'cash', amount: 118 }] } as any)).rejects.toThrow('Insufficient stock');
+    expect(tx.salesOrderHeader.create).not.toHaveBeenCalled();
+  });
+
+  it('sells a service line as typed: no stock, its own text, SAC and GST on the invoice lines', async () => {
+    const { service, stock, valuation, tx } = setup();
+    // 1 × 100 + 18% = 118 for the product; 2 × 250 + 18% = 590 for the fitting.
+    await service.completeSale(user, { shopId: 'shop1', lines: [{ productId: 'p1', quantity: 1 }, { service: { description: ' Fitting charges ', unitPrice: 250, gstRate: 18, hsnCode: '998714', uom: 'hrs' }, quantity: 2 }], payments: [{ method: 'cash', amount: 708 }] } as any);
+    expect(stock.resolveBalance).toHaveBeenCalledTimes(1);
+    expect(stock.resolveBalance).toHaveBeenCalledWith(tx, 'shop1', 'p1');
+    expect(valuation.postOutflow).toHaveBeenCalledTimes(1);
+    // The order line sells against the shop's service placeholder.
+    expect(tx.product.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ productCode: 'SVC-POS-S01', category: 'Service' }) }));
+    expect(tx.salesOrderItem.create.mock.calls[1][0].data).toEqual(expect.objectContaining({ productId: 'svc', uom: 'HRS' }));
+    const rows = tx.invoiceItem.createMany.mock.calls[0][0].data;
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toEqual(expect.objectContaining({ lineNo: 1, productId: 'p1', description: 'Product' }));
+    expect(rows[1]).toEqual(expect.objectContaining({ lineNo: 2, productId: null, description: 'Fitting charges', hsnCode: '998714', uom: 'HRS' }));
+    expect(rows[1].gstRate.toString()).toBe('18');
+    expect(rows[1].lineValue.toString()).toBe('590');
+  });
+
+  it('sells a service on its own with nothing in stock, and writes no invoice lines for a product-only sale', async () => {
+    const { service, stock, tx } = setup();
+    stock.resolveBalance.mockResolvedValue(new Prisma.Decimal(0));
+    await service.completeSale(user, { shopId: 'shop1', lines: [{ service: { description: 'Repair', unitPrice: 100 }, quantity: 1 }], payments: [{ method: 'cash', amount: 100 }] } as any);
+    expect(stock.resolveBalance).not.toHaveBeenCalled();
+    expect(tx.invoiceItem.createMany).toHaveBeenCalledTimes(1);
+
+    const second = setup();
+    await second.service.completeSale(user, { shopId: 'shop1', lines: [{ productId: 'p1', quantity: 1 }], payments: [{ method: 'cash', amount: 118 }] } as any);
+    expect(second.tx.invoiceItem.createMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses a line that is neither a product nor a service, or a free service', async () => {
+    const { service, tx } = setup();
+    await expect(service.completeSale(user, { shopId: 'shop1', lines: [{ quantity: 1 }], payments: [{ method: 'cash', amount: 1 }] } as any)).rejects.toThrow('choose a product or enter a service');
+    await expect(service.completeSale(user, { shopId: 'shop1', lines: [{ service: { description: 'X', unitPrice: 1 }, isFree: true, quantity: 1 }], payments: [{ method: 'cash', amount: 1 }] } as any)).rejects.toThrow('cannot be a free line');
     expect(tx.salesOrderHeader.create).not.toHaveBeenCalled();
   });
 });
