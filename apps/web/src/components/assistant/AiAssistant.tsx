@@ -21,6 +21,7 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAssistantStore } from '@/lib/assistant-store';
 import { cn } from '@/lib/cn';
+import { useSupportStore } from '@/lib/support-store';
 import { useAuthStore } from '@/store/authStore';
 import { AssistantMark } from './AssistantMark';
 import { ChatHistory, ChatSkeleton, Composer, ConfirmDialog, DraftCard, Greeting, MessageRow, ThinkingRow, UsageBar, UsageNotice, UsageRing, WritingRow, resetDay, type MessageLike } from './assistant-parts';
@@ -215,6 +216,11 @@ export function AiAssistant() {
   useEffect(() => {
     if (open && view === 'chat' && !confirmDelete) inputRef.current?.focus();
   }, [open, mode, view, activeId, confirmDelete]);
+
+  // The support chat shares the bottom-right corner: opening the assistant closes it.
+  useEffect(() => {
+    if (open && useSupportStore.getState().open) useSupportStore.getState().setOpen(false);
+  }, [open]);
 
   // Full screen covers the page: the page behind must not scroll.
   useEffect(() => {

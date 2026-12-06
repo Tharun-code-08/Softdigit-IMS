@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, Loader2, MessageCircle, Send, Star, User, X } from '@/components/ui/icons';
 import { supportApi, SUPPORT_MESSAGE_MAX, type SupportConversation, type SupportMessage, type SupportStatus } from '@/api/support';
+import { useAssistantStore } from '@/lib/assistant-store';
 import { cn } from '@/lib/cn';
 import { loadSupportDraft, saveSupportDraft, useSupportStore } from '@/lib/support-store';
 
@@ -59,12 +60,14 @@ function usePageVisible(): boolean {
 
 /**
  * The support chat. Mounted once in the app layout and shown only where the workspace has support chat turned on.
- * Opened from Help & Support; while a conversation is in progress, a small button at the bottom left brings it back
- * (the assistant has the bottom right). Messages are retried with the same key, so a retry never sends twice.
+ * A Support button sits just above the Ask AI button in the bottom-right corner (hidden while the assistant is open),
+ * and Help & Support opens it too. Only one of the two panels is open at a time. Messages are retried with the same
+ * key, so a retry never sends twice.
  */
 export function SupportChat() {
   const open = useSupportStore((s) => s.open);
-  const setOpen = useSupportStore((s) => s.setOpen);
+  const setSupportOpen = useSupportStore((s) => s.setOpen);
+  const assistantOpen = useAssistantStore((s) => s.open);
   const visible = usePageVisible();
   const { data: availability } = useQuery({ queryKey: ['support', 'availability'], queryFn: supportApi.availability, staleTime: 5 * 60_000, retry: false });
   const available = availability?.available === true;
@@ -132,6 +135,11 @@ export function SupportChat() {
   }, [available, visible, open, active, loaded, refresh]);
 
   useEffect(() => saveSupportDraft(draft), [draft]);
+
+  // The two panels share the bottom-right corner: opening support closes the assistant.
+  useEffect(() => {
+    if (open && useAssistantStore.getState().open) useAssistantStore.getState().setOpen(false);
+  }, [open]);
 
   // Opening the panel marks every reply as seen, on the server: the mobile app then shows it as read too.
   const newest = messages.at(-1)?.id ?? null;
@@ -203,16 +211,17 @@ export function SupportChat() {
   const status = conversation?.status ?? null;
 
   if (!open) {
-    if (!active) return null;
+    if (assistantOpen) return null;
     return (
       <button
         type="button"
-        onClick={() => setOpen(true)}
-        className="fixed bottom-5 left-5 z-40 flex h-11 items-center gap-2 rounded-full border border-border bg-card pl-3 pr-4 text-sm font-semibold text-foreground shadow-lg transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        onClick={() => setSupportOpen(true)}
+        data-testid="support-launcher"
+        className="fixed bottom-20 right-5 z-40 flex h-11 items-center gap-2 rounded-full border border-border bg-card pl-3 pr-4 text-sm font-semibold text-foreground shadow-lg transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-sm:pr-3"
         aria-label={unread ? 'Support chat, new reply' : 'Support chat'}
       >
         <MessageCircle className="h-4 w-4" />
-        Support
+        <span className="hidden sm:inline">Support</span>
         {unread && <span className="h-2 w-2 rounded-full bg-primary" aria-hidden="true" />}
       </button>
     );
@@ -222,7 +231,7 @@ export function SupportChat() {
     <section
       role="dialog"
       aria-label="Support chat"
-      className="fixed inset-x-2 bottom-2 top-16 z-[60] flex flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl sm:inset-x-auto sm:bottom-5 sm:left-5 sm:top-auto sm:h-[560px] sm:max-h-[calc(100vh-7rem)] sm:w-[380px]"
+      className="fixed inset-x-2 bottom-2 top-16 z-[60] flex flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl sm:inset-x-auto sm:bottom-20 sm:right-5 sm:top-auto sm:h-[560px] sm:max-h-[calc(100vh-7rem)] sm:w-[380px]"
     >
       <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0">
@@ -231,7 +240,7 @@ export function SupportChat() {
             {statusLine(conversation)}
           </p>
         </div>
-        <button type="button" onClick={() => setOpen(false)} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close support chat">
+        <button type="button" onClick={() => setSupportOpen(false)} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close support chat">
           <X className="h-4 w-4" />
         </button>
       </header>
