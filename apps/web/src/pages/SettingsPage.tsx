@@ -118,6 +118,7 @@ import { apiData } from '@/lib/api-data';
 import { UserShopAccessCard } from '@/components/settings/UserShopAccessCard';
 import { ChangeEmailDialog } from '@/components/settings/ChangeEmailDialog';
 import { EmailPreferencesCard } from '@/components/settings/EmailPreferencesCard';
+import { InvoicePaperCard } from '@/components/settings/InvoicePaperCard';
 
 const profileSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -1817,7 +1818,8 @@ export function SettingsPage() {
           )}
 
           {isAdmin && (
-            <TabsContent value="branding" className="mt-0">
+            <TabsContent value="branding" className="mt-0 space-y-4">
+              <InvoicePaperCard />
               <BrandingTab />
             </TabsContent>
           )}

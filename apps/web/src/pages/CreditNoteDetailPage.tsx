@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -10,6 +11,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { downloadCreditNotePdf } from '@/hooks/use-credit-notes';
 import { useCreditNoteDetail } from '@/hooks/use-document-detail';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { PaperSizeToggle } from '@/components/shared/PaperSizeToggle';
+import { useInvoicePaperSize, type PaperSize } from '@/hooks/use-invoice-paper';
 
 /** A credit note's page (apps plan S11a) at /credit-notes/:id: details and ledger, with its invoice and return. */
 
@@ -17,6 +20,9 @@ import { getApiErrorMessage } from '@/lib/api-error';
 export function CreditNoteDetailPage() {
   const { id } = useParams();
   const q = useCreditNoteDetail(id);
+  // Credit notes print on the company's invoice paper; this download can pick the other size.
+  const companyPaper = useInvoicePaperSize();
+  const [paperChoice, setPaperChoice] = useState<PaperSize | null>(null);
   const note = q.data;
   const tax = note ? num(note.cgstAmount) + num(note.sgstAmount) + num(note.igstAmount) + num(note.cessAmount) : 0;
 
@@ -30,9 +36,12 @@ export function CreditNoteDetailPage() {
           description={`Credit note for ${note.customer?.customerName ?? 'a customer'}`}
           badges={<Badge variant={note.status === 'VOID' ? 'destructive' : 'outline'}>{note.status.charAt(0) + note.status.slice(1).replace(/_/g, ' ').toLowerCase()}</Badge>}
           actions={
-            <Button variant="outline" size="sm" onClick={() => downloadCreditNotePdf(note.id, note.creditNumber).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download the PDF')))}>
-              Download PDF
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <PaperSizeToggle value={paperChoice ?? companyPaper} onChange={setPaperChoice} label="Paper size for this PDF" />
+              <Button variant="outline" size="sm" onClick={() => downloadCreditNotePdf(note.id, note.creditNumber, paperChoice ?? undefined).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download the PDF')))}>
+                Download PDF
+              </Button>
+            </div>
           }
           back={{ to: '/credit-notes', label: 'Credit notes' }}
           ledger={{ sourceType: 'CREDIT_NOTE', sourceId: note.id }}

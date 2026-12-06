@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import { Download, Send } from '@/components/ui/icons';
+import { PaperSizeToggle } from '@/components/shared/PaperSizeToggle';
+import { useInvoicePaperSize, type PaperSize } from '@/hooks/use-invoice-paper';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DocumentEmailHistoryPanel } from '@/components/shared/DocumentEmailHistoryPanel';
@@ -24,10 +27,15 @@ export function DocumentDetailActions({
 }: DocumentDetailActionsProps) {
   const sendMut = useSendDocumentEmail(kind);
   const emailHistoryQuery = useDocumentEmailHistory(kind, id);
+  // Invoices print on the company's paper (Settings › Branding); this download can pick the other size.
+  const companyPaper = useInvoicePaperSize();
+  const [paperChoice, setPaperChoice] = useState<PaperSize | null>(null);
+  const isInvoice = kind === 'invoice';
+  const paper = paperChoice ?? companyPaper;
 
   const onDownload = async () => {
     try {
-      await downloadDocumentPdf(kind, id);
+      await downloadDocumentPdf(kind, id, isInvoice && paperChoice ? { paper: paperChoice } : {});
       toast.success('PDF downloaded');
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to download PDF'));
@@ -52,6 +60,7 @@ export function DocumentDetailActions({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
+        {isInvoice ? <PaperSizeToggle value={paper} onChange={setPaperChoice} label="Paper size for this PDF" /> : null}
         <Button variant="outline" size="sm" onClick={onDownload}>
           <Download className="mr-2 h-4 w-4" />
           Download PDF

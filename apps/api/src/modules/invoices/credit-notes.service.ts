@@ -26,6 +26,7 @@ import type { CreateCreditNoteDto, ListCreditNotesDto } from './dto/credit-note.
 import { emitInvoicePaid } from './invoice-paid.event';
 import { buildInvoiceLines, totalsOf } from './invoice-lines';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
+import { companyInvoicePaperSize, type PaperSize } from '../../common/pdf/paper-size';
 
 const detail = {
   customer: { select: { id: true, customerName: true, customerCode: true } },
@@ -284,10 +285,13 @@ export class CreditNotesService {
     });
   }
 
-  async pdf(user: RequestUser, id: string) {
+  /** The credit note as a PDF, on the company's invoice paper (half A4 unless it chose full A4) or the one asked for. */
+  async pdf(user: RequestUser, id: string, paper?: PaperSize | null) {
     const note = await this.get(user, id);
     const viewModel = await buildCreditNotePdfViewModel(this.prisma, note.id);
-    return { buffer: await renderHtmlToPdfBuffer(renderCreditNoteHtml(viewModel)), filename: creditNotePdfFilename(note.creditNumber) };
+    const shop = await this.prisma.shop.findUnique({ where: { id: note.shopId }, select: { companyId: true } });
+    const size = paper ?? (await companyInvoicePaperSize(this.prisma, shop?.companyId));
+    return { buffer: await renderHtmlToPdfBuffer(renderCreditNoteHtml(viewModel), { paper: size }), filename: creditNotePdfFilename(note.creditNumber) };
   }
 }
 

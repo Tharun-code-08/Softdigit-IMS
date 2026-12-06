@@ -1,5 +1,6 @@
 import { api } from '@/api/client';
 import { getApiErrorMessage, readApiErrorFromBlob } from '@/lib/api-error';
+import { paperParam, type PaperSize } from '@/hooks/use-invoice-paper';
 
 export type DocumentPdfKind =
   | 'purchase-order'
@@ -49,10 +50,12 @@ function triggerDownload(blob: Blob, filename: string) {
 }
 
 /** Download a document PDF from the unified API and trigger a browser save. */
-export async function downloadDocumentPdf(kind: DocumentPdfKind, id: string): Promise<void> {
+export async function downloadDocumentPdf(kind: DocumentPdfKind, id: string, options: { paper?: PaperSize } = {}): Promise<void> {
   try {
+    // Invoices: a paper size for this download only; without one the server uses the company's.
     const response = await api.get(`/documents/${kind}/${id}/pdf`, {
       responseType: 'blob',
+      ...(options.paper ? { params: { paper: paperParam(options.paper) } } : {}),
     });
     const blob = response.data as Blob;
     await rejectIfErrorBlob(blob, response.status);

@@ -112,7 +112,7 @@ import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { mapPoFormToCreatePayload } from '@/lib/payload-mappers';
 import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { parsePoRemarks } from '@/lib/po-document';
-import { isPoServiceLine, poLineDisplay } from '@/lib/po-service-line';
+import { isPoServiceLine, isServiceLinePlaceholder, poLineDisplay } from '@/lib/po-service-line';
 import { resolvePoDeliveryAddress } from '@/lib/po-document-defaults';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
 import { DEPARTMENT_OPTIONS } from '@/lib/po-form-options';
@@ -657,6 +657,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
   const selectableProducts = useMemo(() => products, [products]);
   const productMap = useMemo(() => new Map(selectableProducts.map((p) => [p.id, p])), [selectableProducts]);
+  // The service-line placeholder product is how the server stores a service line, not something to order.
+  const pickerProducts = useMemo(() => selectableProducts.filter((p) => !isServiceLinePlaceholder(p)), [selectableProducts]);
   const normalizedWatchedItems = useMemo(
     () =>
       watchedItems.map((item) => ({
@@ -2008,7 +2010,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         name={`items.${idx}.productId`}
                         render={({ field: f }) => (
                           <ProductPicker
-                            products={selectableProducts}
+                            products={pickerProducts}
                             value={f.value}
                             price="purchase"
                             ariaLabel={`Product, line ${idx + 1}`}
@@ -2020,10 +2022,12 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                             className={cn('w-full max-w-full', PO_CELL_FIELD)}
                             leadingOption={{
                               label: 'Service line',
-                              onSelect: () => {
+                              typedLabel: (typed) => `Add “${typed}” as a service line`,
+                              onSelect: (typed) => {
                                 f.onChange('');
                                 form.setValue(`items.${idx}.lineCategory`, 'Service', { shouldDirty: true });
                                 form.setValue(`items.${idx}.rfqItemId`, undefined, { shouldDirty: true });
+                                if (typed) form.setValue(`items.${idx}.lineDescription`, typed, { shouldDirty: true });
                               },
                             }}
                             onSelect={(picked) => {
