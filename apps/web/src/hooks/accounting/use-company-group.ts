@@ -19,6 +19,17 @@ export type GroupColumn = { kind: 'company' | 'removed' | 'total'; companyId: st
 /** A pair of companies: what each shows of the other (the second's sign turned) and the difference. */
 export type GroupMatch = { a: { companyId: string; code: string; name: string }; b: { companyId: string; code: string; name: string }; aShows: string; bShows: string; difference: string };
 export type UnmatchedAccount = { companyId: string; companyCode: string; accountId: string; code: string; name: string };
+export type GroupRateShown = { rateDate: string; rate: string };
+/** A company with books in another currency, converted with the parent's rates (slice 10.2c): the rates used. */
+export type GroupConversion = {
+  companyId: string;
+  code: string;
+  name: string;
+  currency: string;
+  endRate: GroupRateShown | null;
+  startRate: GroupRateShown | null;
+  dailyRates: { count: number; first: GroupRateShown | null; last: GroupRateShown | null };
+};
 type GroupHeader = {
   group: { id: string; name: string; baseCurrency: string };
   from: string;
@@ -28,9 +39,10 @@ type GroupHeader = {
   eliminations: boolean;
   linkedParties: number;
   matching: GroupMatch[];
+  conversions: GroupConversion[];
 };
 export type GroupTrialBalance = GroupHeader & {
-  rows: { kind?: 'difference'; accountId: string; code: string; name: string; rootType: string; opening: Sides; period: Sides; closing: Sides }[];
+  rows: { kind?: 'difference' | 'exchange'; accountId: string; code: string; name: string; rootType: string; opening: Sides; period: Sides; closing: Sides }[];
   totals: { opening: Sides; period: Sides; closing: Sides };
   balanced: boolean;
 };
@@ -48,6 +60,7 @@ export type GroupBalanceSheet = GroupHeader & {
   liability: StatementSection;
   equity: StatementSection;
   provisionalProfit: string[];
+  exchangeDifference: string[] | null;
   differenceBetweenCompanies: string[] | null;
   totalLiabilitiesAndEquity: string[];
   difference: string[];

@@ -15,17 +15,30 @@ type Row = { accountId: string; code: string; name: string; amounts: string[] };
 type Section = { rows: Row[]; total: string[] };
 type Column = { kind: string; companyId: string | null; code: string | null; label: string };
 type Match = { a: { companyId: string }; b: { companyId: string }; aShows: string; bShows: string; difference: string };
+type Conversion = { companyId: string; currency: string; endRate: { rateDate: string; rate: string } | null; startRate: { rateDate: string; rate: string } | null; dailyRates: { count: number; first: { rateDate: string } | null; last: { rateDate: string } | null } };
 type Header = {
   group: { name: string; baseCurrency: string };
-  companies: { companyId: string }[];
+  companies: { companyId: string; baseCurrency: string }[];
+  conversions: Conversion[];
   unmatched: { companyCode: string; code: string; name: string }[];
   eliminations: boolean;
   linkedParties: number;
   matching: Match[];
 };
 type Pnl = Header & { columns: Column[]; income: Section; expense: Section; differenceBetweenCompanies: string[] | null; netProfit: string[] };
-type BalanceSheet = Header & { columns: Column[]; asset: Section; liability: Section; difference: string[]; provisionalProfit: string[]; differenceBetweenCompanies: string[] | null; totalLiabilitiesAndEquity: string[] };
-type TrialBalance = Header & { rows: { kind?: string; accountId: string; code: string; name: string; closing: { debit: string; credit: string } }[]; balanced: boolean };
+type BalanceSheet = Header & {
+  columns: Column[];
+  asset: Section;
+  liability: Section;
+  equity: Section;
+  difference: string[];
+  provisionalProfit: string[];
+  exchangeDifference: string[] | null;
+  differenceBetweenCompanies: string[] | null;
+  totalLiabilitiesAndEquity: string[];
+};
+type Side = { debit: string; credit: string };
+type TrialBalance = Header & { rows: { kind?: string; accountId: string; code: string; name: string; opening: Side; period: Side; closing: Side }[]; balanced: boolean };
 type Parties = { group: { name: string } | null; companies: { companyId: string }[]; links: { partyType: string; partyId: string; groupCompanyId: string; company: { code: string } | null }[] };
 
 /**
@@ -160,12 +173,12 @@ describe('Company groups and consolidated reports (e2e)', () => {
     expect(messageOf(denied)).toContain(`Missing: ${coB.companyCode} ${coB.companyName}`);
     await system(() => prisma.companyMembership.update({ where: { id: inB.id }, data: { roleId: owner.id } }));
 
-    // A company whose books moved to another currency stops the reports until it is sorted out.
+    // A company with books in another currency is converted with the parent's rates (10.2c): with none, no report.
     await system(() => prisma.accountingSettings.update({ where: { companyId: b.companyId }, data: { baseCurrency: 'USD' } }));
     const mixed = await apiA.get('/api/v1/accounting/group/reports/balance-sheet');
     expect(mixed.status).toBe(409);
-    expect(codeOf(mixed)).toBe('GROUP_CURRENCY_MISMATCH');
-    expect(messageOf(mixed)).toContain(`${coB.companyCode} ${coB.companyName} uses USD`);
+    expect(codeOf(mixed)).toBe('GROUP_RATE_MISSING');
+    expect(messageOf(mixed)).toContain(`Group reports convert ${coB.companyCode} ${coB.companyName} from USD with the exchange rates of ${coA.companyCode} ${coA.companyName}. Add a USD rate on or before`);
     await system(() => prisma.accountingSettings.update({ where: { companyId: b.companyId }, data: { baseCurrency: 'INR' } }));
 
     // B's own audit trail records joining; A's records the group's changes.
@@ -271,5 +284,100 @@ describe('Company groups and consolidated reports (e2e)', () => {
     expect(alone.columns.map((x) => x.kind)).toEqual(['company', 'total']);
     expect(ok<Parties>(await apiA.get('/api/v1/accounting/group/parties')).links).toEqual([expect.objectContaining({ partyId: a.customerId, company: null })]);
     expect(ok<Parties>(await apiA.put('/api/v1/accounting/group/parties').send({ partyType: 'CUSTOMER', partyId: a.customerId, groupCompanyId: null })).links).toEqual([]);
+  });
+  /** A journal posted on a day; party lines name the customer or supplier. */
+  const postOn = async (ctx: WorkflowContext, postingDate: string, lines: { accountId: string; debit?: number; credit?: number; partyType?: 'CUSTOMER' | 'SUPPLIER'; partyId?: string }[]) => {
+    const api = authed(app, ctx.token);
+    const draft = ok<{ id: string }>(await api.post('/api/v1/accounting/journal-entries').send({ remarks: 'Group currencies', postingDate, lines: lines.map((l) => ({ ...l, shopId: ctx.shopId })) }));
+    ok(await api.post(`/api/v1/accounting/journal-entries/${draft.id}/submit`).send({}));
+  };
+
+  it('converts a company with books in another currency with the parent’s rates (10.2c)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const booksA = await activateBooks(app, a);
+    const booksB = await activateBooks(app, b);
+    const apiA = authed(app, a.token);
+    const apiB = authed(app, b.token);
+    const [coA, coB] = await system(() => Promise.all([a, b].map((x) => prisma.company.findUniqueOrThrow({ where: { id: x.companyId }, select: { companyCode: true, companyName: true } }))));
+    // B keeps its books in US dollars; both sets of books start on 1 Oct 2026 so November can be posted.
+    const start = new Date('2026-10-01T00:00:00.000Z');
+    await system(() => prisma.accountingSettings.update({ where: { companyId: b.companyId }, data: { baseCurrency: 'USD', booksStartDate: start } }));
+    await system(() => prisma.accountingSettings.update({ where: { companyId: a.companyId }, data: { booksStartDate: start } }));
+    const owner = await system(() => prisma.role.findFirstOrThrow({ where: { name: RoleName.OWNER } }));
+    await system(() => prisma.companyMembership.create({ data: { userId: a.user.id, companyId: b.companyId, roleId: owner.id, defaultShopId: b.shopId } }));
+    ok(await apiA.post('/api/v1/accounting/group').send({ name: 'World group' }));
+    // Its books being in dollars no longer keeps it out.
+    expect(ok<Candidate[]>(await apiA.get('/api/v1/accounting/group/candidates')).find((x) => x.companyId === b.companyId)?.reason).toBeNull();
+    ok(await apiA.post('/api/v1/accounting/group/members').send({ companyId: b.companyId }));
+
+    // B pays $100 rent on 2 Nov and $50 on 16 Nov. On 16 Nov A bills B ₹8,200 and B enters it as $100, not yet paid.
+    const accB = booksB.accounts;
+    const accA = booksA.accounts;
+    await postOn(b, '2026-11-02', [{ accountId: accB.office_rent, debit: 100 }, { accountId: accB.cash, credit: 100 }]);
+    await postOn(b, '2026-11-16', [{ accountId: accB.office_rent, debit: 50 }, { accountId: accB.cash, credit: 50 }]);
+    await postOn(a, '2026-11-16', [{ accountId: accA.debtors, debit: 8200, partyType: 'CUSTOMER', partyId: a.customerId }, { accountId: accA.sales, credit: 8200 }]);
+    await postOn(b, '2026-11-16', [{ accountId: accB.office_rent, debit: 100 }, { accountId: accB.creditors, credit: 100, partyType: 'SUPPLIER', partyId: b.supplierId }]);
+    ok(await apiA.put('/api/v1/accounting/group/parties').send({ partyType: 'CUSTOMER', partyId: a.customerId, groupCompanyId: b.companyId }));
+    ok(await apiB.put('/api/v1/accounting/group/parties').send({ partyType: 'SUPPLIER', partyId: b.supplierId, groupCompanyId: a.companyId }));
+    const range = 'from=2026-11-01&to=2026-11-30';
+
+    // A has no dollar rates yet: refused, naming the first day that needs one. Never converted at 1.
+    const noRate = await apiA.get(`/api/v1/accounting/group/reports/profit-and-loss?${range}`);
+    expect(noRate.status).toBe(409);
+    expect(codeOf(noRate)).toBe('GROUP_RATE_MISSING');
+    expect(messageOf(noRate)).toBe(
+      `Group reports convert ${coB.companyCode} ${coB.companyName} from USD with the exchange rates of ${coA.companyCode} ${coA.companyName}. Add a USD rate on or before 2 Nov 2026 on its Exchange rates page`,
+    );
+    // A's dollar rates: 80 from 1 Nov, 82 from 15 Nov, 85 from 30 Nov. B's own rates play no part.
+    for (const [rateDate, rate] of [['2026-11-01', 80], ['2026-11-15', 82], ['2026-11-30', 85]] as const) ok(await apiA.post('/api/v1/accounting/exchange-rates').send({ currency: 'USD', rateDate, rate }));
+
+    // Profit and loss: each day's dollars at that day's rate. 100 × 80 + 50 × 82 + 100 × 82 = 20,300 of rent.
+    const pnl = ok<Pnl>(await apiA.get(`/api/v1/accounting/group/reports/profit-and-loss?${range}`));
+    expect(pnl.companies.map((x) => x.baseCurrency)).toEqual(['INR', 'USD']);
+    expect(pnl.expense.rows.find((r) => r.accountId === accA.office_rent)?.amounts).toEqual(['0.00', '20300.00', '-8200.00', '12100.00']);
+    expect(pnl.income.rows.find((r) => r.accountId === accA.sales)?.amounts).toEqual(['8200.00', '0.00', '-8200.00', '0.00']);
+    // The bill converted at 16 Nov's rate is what A billed: they agree.
+    expect(pnl.matching).toEqual([expect.objectContaining({ aShows: '8200.00', bShows: '8200.00', difference: '0.00' })]);
+    expect(pnl.netProfit).toEqual(['8200.00', '-20300.00', '0.00', '-12100.00']);
+    expect(pnl.conversions).toEqual([
+      expect.objectContaining({ companyId: b.companyId, currency: 'USD', endRate: null, startRate: null, dailyRates: { count: 2, first: { rateDate: '2026-11-01', rate: '80' }, last: { rateDate: '2026-11-15', rate: '82' } } }),
+    ]);
+
+    // Balance sheet at 30 Nov: B's balances at 85. Cash -$150 = -12,750; the $100 owed to A = 8,500; its rent stays at
+    // the daily rates (20,300), so 950 is left over from converting at different rates, in equity.
+    const bs = ok<BalanceSheet>(await apiA.get(`/api/v1/accounting/group/reports/balance-sheet?${range}`));
+    expect(bs.asset.rows.find((r) => r.accountId === accA.cash)?.amounts).toEqual(['0.00', '-12750.00', '0.00', '-12750.00']);
+    expect(bs.liability.rows.find((r) => r.accountId === accA.creditors)?.amounts).toEqual(['0.00', '8500.00', '-8500.00', '0.00']);
+    expect(bs.provisionalProfit).toEqual(['8200.00', '-20300.00', '0.00', '-12100.00']);
+    expect(bs.exchangeDifference).toEqual(['0.00', '-950.00', '0.00', '-950.00']);
+    // A shows ₹8,200 receivable; B's $100 payable reads ₹8,500 at the end rate: the 300 shows, and it still balances.
+    expect(bs.matching).toEqual([expect.objectContaining({ aShows: '8200.00', bShows: '8500.00', difference: '-300.00' })]);
+    expect(bs.differenceBetweenCompanies).toEqual(['0.00', '0.00', '300.00', '300.00']);
+    expect(bs.difference).toEqual(['0.00', '0.00', '0.00', '0.00']);
+    expect(bs.conversions[0]).toMatchObject({ endRate: { rateDate: '2026-11-30', rate: '85' }, startRate: null });
+
+    // Trial balance: B had nothing before 1 Nov, so no opening rate is needed (none is entered for 31 Oct).
+    const tb = ok<TrialBalance>(await apiA.get(`/api/v1/accounting/group/reports/trial-balance?${range}`));
+    expect(tb.balanced).toBe(true);
+    expect(tb.rows.find((r) => r.accountId === accA.office_rent)?.closing).toEqual({ debit: '20300.00', credit: '0.00' });
+    expect(tb.rows.find((r) => r.accountId === accA.cash)?.closing).toEqual({ debit: '0.00', credit: '12750.00' });
+    expect(tb.rows.find((r) => r.kind === 'exchange')).toMatchObject({ name: 'Exchange difference on converting', opening: { debit: '0.00', credit: '0.00' }, closing: { debit: '950.00', credit: '0.00' } });
+    expect(tb.rows.find((r) => r.kind === 'difference')).toMatchObject({ closing: { debit: '0.00', credit: '300.00' } });
+    expect(tb.conversions[0]).toMatchObject({ startRate: null, endRate: { rateDate: '2026-11-30', rate: '85' } });
+
+    // From 10 Nov: B's opening cash (-$100) at 9 Nov's rate (80); the closing at 85; still balanced.
+    const later = ok<TrialBalance>(await apiA.get('/api/v1/accounting/group/reports/trial-balance?from=2026-11-10&to=2026-11-30'));
+    expect(later.balanced).toBe(true);
+    expect(later.rows.find((r) => r.accountId === accA.cash)).toMatchObject({ opening: { debit: '0.00', credit: '8000.00' }, closing: { debit: '0.00', credit: '12750.00' } });
+    expect(later.rows.find((r) => r.kind === 'exchange')).toMatchObject({ opening: { debit: '0.00', credit: '0.00' }, closing: { debit: '950.00', credit: '0.00' } });
+    expect(later.conversions[0]).toMatchObject({ startRate: { rateDate: '2026-11-01', rate: '80' } });
+
+    // With nothing taken out, B's own books still balance once converted.
+    const asIs = ok<BalanceSheet>(await apiA.get(`/api/v1/accounting/group/reports/balance-sheet?${range}&eliminate=false`));
+    expect(asIs.columns.map((x) => x.kind)).toEqual(['company', 'company', 'total']);
+    expect(asIs.exchangeDifference).toEqual(['0.00', '-950.00', '-950.00']);
+    expect(asIs.difference).toEqual(['0.00', '0.00', '0.00']);
   });
 });

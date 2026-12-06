@@ -123,9 +123,27 @@ export class CreateInvoiceDto {
   @Min(0.00000001)
   exchangeRate?: number;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'The customer billed. Leave it out with `walkIn`, which bills the plant\'s walk-in customer.' })
+  @ValidateIf((o: CreateInvoiceDto) => !o.walkIn || o.customerId !== undefined)
   @IsUUID()
   customerId!: string;
+
+  @ApiPropertyOptional({ description: "A walk-in sale: billed to the plant's walk-in customer (made on first use); `walkInName` is required." })
+  @IsOptional()
+  @IsBoolean()
+  walkIn?: boolean;
+
+  @ApiPropertyOptional({ maxLength: 120, description: "The walk-in buyer's name, printed as the Bill To party (walk-in sales only)." })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  walkInName?: string;
+
+  @ApiPropertyOptional({ maxLength: 20, example: '+91 98765 43210', description: "The walk-in buyer's mobile number, optional (walk-in sales only)." })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  walkInPhone?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

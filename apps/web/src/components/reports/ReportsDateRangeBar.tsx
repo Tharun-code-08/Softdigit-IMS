@@ -1,4 +1,4 @@
-import { cn } from '@/lib/cn';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 export type ReportsDatePreset =
   | 'today'
@@ -24,7 +24,7 @@ function formatDateInput(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-function rangeForPreset(preset: ReportsDatePreset): { from: string; to: string } {
+export function rangeForPreset(preset: ReportsDatePreset): { from: string; to: string } {
   const today = new Date();
   const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const endOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -50,6 +50,17 @@ function rangeForPreset(preset: ReportsDatePreset): { from: string; to: string }
   return { from: formatDateInput(lastMonthStart), to: formatDateInput(lastMonthEnd) };
 }
 
+const PRESETS: Array<{ key: ReportsDatePreset; label: string }> = [
+  { key: 'today', label: 'Today' },
+  { key: '7d', label: 'Last 7 days' },
+  { key: '30d', label: 'Last 30 days' },
+  { key: '90d', label: 'Last 90 days' },
+  { key: 'this-month', label: 'This month' },
+  { key: 'last-month', label: 'Last month' },
+  { key: 'custom', label: 'Custom dates' },
+];
+
+/** The period of a report: one dropdown; the two dates show only for custom dates. */
 export function ReportsDateRangeBar({
   preset,
   dateFrom,
@@ -57,61 +68,47 @@ export function ReportsDateRangeBar({
   onPresetChange,
   onCustomChange,
 }: ReportsDateRangeBarProps) {
-  const presets: Array<{ key: ReportsDatePreset; label: string }> = [
-    { key: 'today', label: 'Today' },
-    { key: '7d', label: '7d' },
-    { key: '30d', label: '30d' },
-    { key: '90d', label: '90d' },
-    { key: 'this-month', label: 'This Month' },
-    { key: 'last-month', label: 'Last Month' },
-    { key: 'custom', label: 'Custom' },
-  ];
-
+  const dateInput = 'h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground';
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-card p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {presets.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => {
-              if (item.key === 'custom') {
-                onPresetChange('custom', { from: dateFrom, to: dateTo });
-                return;
-              }
-              onPresetChange(item.key, rangeForPreset(item.key));
-            }}
-            className={cn(
-              'rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] transition',
-              preset === item.key
-                ? 'border-primary/70 bg-primary/10 text-primary'
-                : 'border-border/60 text-muted-foreground hover:border-primary/30 hover:text-foreground',
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="text-xs font-medium text-muted-foreground">
-          From
+    <div className="flex flex-wrap items-center gap-2">
+      <Select
+        value={preset}
+        onValueChange={(value) => {
+          const next = value as ReportsDatePreset;
+          if (next === 'custom') onPresetChange('custom', { from: dateFrom, to: dateTo });
+          else onPresetChange(next, rangeForPreset(next));
+        }}
+      >
+        <SelectTrigger className="h-9 w-[160px]" aria-label="Period">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {PRESETS.map((item) => (
+            <SelectItem key={item.key} value={item.key}>{item.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {preset === 'custom' && (
+        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <input
             type="date"
-            className="ml-2 h-9 rounded-lg border border-border/70 bg-background px-2 text-sm"
+            aria-label="From date"
+            className={dateInput}
             value={dateFrom ?? ''}
+            max={dateTo || undefined}
             onChange={(e) => onCustomChange(e.target.value || undefined, dateTo)}
           />
-        </label>
-        <label className="text-xs font-medium text-muted-foreground">
-          To
+          <span aria-hidden="true">to</span>
           <input
             type="date"
-            className="ml-2 h-9 rounded-lg border border-border/70 bg-background px-2 text-sm"
+            aria-label="To date"
+            className={dateInput}
             value={dateTo ?? ''}
+            min={dateFrom || undefined}
             onChange={(e) => onCustomChange(dateFrom, e.target.value || undefined)}
           />
-        </label>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

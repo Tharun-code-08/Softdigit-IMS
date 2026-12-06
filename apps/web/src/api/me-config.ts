@@ -26,7 +26,7 @@ export type MeUserPreferences = {
 export type ModuleBlock = 'config' | 'plan' | 'role' | 'permission';
 
 /** The launcher's apps (apps/api/src/common/config/module-registry.ts APPS). */
-export type AppId = 'inventory' | 'accounting' | 'compliance' | 'admin';
+export type AppId = 'inventory' | 'accounting' | 'compliance' | 'reports' | 'admin';
 export type ModuleApp = AppId | 'shared';
 
 export type MeConfig = {

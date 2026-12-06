@@ -83,7 +83,7 @@ export default function MaterialRequestScreen() {
               ordering ? (
                 <>
                   <Subtitle>Order from</Subtitle>
-                  <SupplierPicker onPick={(s) => void run({ kind: 'purchase-order', id: request.id, supplier: s.supplierName }, 'Draft purchase order made')} />
+                  <SupplierPicker excludeOneTime onPick={(s) => void run({ kind: 'purchase-order', id: request.id, supplier: s.supplierName }, 'Draft purchase order made')} />
                 </>
               ) : (
                 <Button label="Turn into a purchase order" icon="document-text-outline" onPress={() => setOrdering(true)} />

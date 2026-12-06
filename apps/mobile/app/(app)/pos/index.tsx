@@ -21,6 +21,7 @@ import { draftKey } from '@/lib/form-draft';
 import { formatMoney } from '@/lib/format';
 import { useIsOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
+import { sellsToWalkIn, walkInProblem } from '@/lib/pos/walk-in';
 import { addToCart, changeDue, methodLabel, tillLines, tillMethods, tillPayments, tillRefusal, type CartLine } from '@/lib/pos/till';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { useAuthStore } from '@/store/authStore';
@@ -30,6 +31,11 @@ type Draft = {
   shopId: string;
   tillId: string;
   customer: { id: string; customerName: string } | null;
+  /** Sell to the walk-in customer even though the till has another default customer. */
+  walkIn: boolean;
+  /** A walk-in buyer's name (asked for) and mobile number (optional), printed on the bill. */
+  walkInName: string;
+  walkInPhone: string;
   cart: CartLine[];
   method: string;
   split: { method: string; amount: string } | null;
@@ -40,7 +46,7 @@ type Draft = {
   unconfirmed: boolean;
 };
 
-const freshSale = (shopId: string, tillId = '', method = ''): Draft => ({ shopId, tillId, customer: null, cart: [], method, split: null, received: '', key: newDocumentKey('pos'), unconfirmed: false });
+const freshSale = (shopId: string, tillId = '', method = ''): Draft => ({ shopId, tillId, customer: null, walkIn: false, walkInName: '', walkInPhone: '', cart: [], method, split: null, received: '', key: newDocumentKey('pos'), unconfirmed: false });
 
 /**
  * Inventory › Sales › Point of sale (mobile 3.1, S1): scan or search products, the server's total, payment by the
@@ -60,7 +66,7 @@ export default function TillScreen() {
   const drafts = useFormDraft<Draft>({
     key: draftKey('pos-sale', user?.id),
     value: draft,
-    isEmpty: (d) => d.cart.length === 0 && !d.customer,
+    isEmpty: (d) => d.cart.length === 0 && !d.customer && !d.walkInName?.trim() && !d.walkInPhone?.trim(),
     restore: (d) => setDraft(d),
   });
 
@@ -79,8 +85,13 @@ export default function TillScreen() {
   const method = methods.includes(draft.method) ? draft.method : methods[0];
 
   const lines = tillLines(draft.cart);
+  // A walk-in sale (no customer, and no other till default or "Sell to walk-in" asked for) names its buyer.
+  const walkIn = sellsToWalkIn(draft, till);
   const body: SaleBody | null =
-    draft.shopId && lines.lines ? { shopId: draft.shopId, ...(till ? { posProfileId: till.id } : {}), ...(draft.customer ? { customerId: draft.customer.id } : {}), lines: lines.lines } : null;
+    draft.shopId && lines.lines
+      ? { shopId: draft.shopId, ...(till ? { posProfileId: till.id } : {}), ...(draft.customer ? { customerId: draft.customer.id } : walkIn ? { walkIn: true } : {}), lines: lines.lines }
+      : null;
+  const walkInIssue = walkIn ? walkInProblem(draft.walkInName, draft.walkInPhone) : null;
   const preview = useDocumentPreview<SalePreview>('/pos/sales/preview', body);
   const current = body !== null && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
   const p = preview.data;
@@ -128,7 +139,11 @@ export default function TillScreen() {
     }
     try {
       // The serials go with the sale (not the preview, which would be asked again at every scan).
-      const withSerials = { ...body, lines: body.lines.map((l, i) => (needsSerials(l.productId) ? { ...l, serialNumbers: draft.cart[i]?.serials ?? [] } : l)) };
+      const withSerials = {
+        ...body,
+        ...(walkIn ? { walkInName: (draft.walkInName ?? '').trim(), ...((draft.walkInPhone ?? '').trim() ? { walkInPhone: (draft.walkInPhone ?? '').trim() } : {}) } : {}),
+        lines: body.lines.map((l, i) => (needsSerials(l.productId) ? { ...l, serialNumbers: draft.cart[i]?.serials ?? [] } : l)),
+      };
       const sale = await complete.mutateAsync({ key: draft.key, body: withSerials, payments: payments.payments });
       await drafts.clear();
       setDraft(freshSale(draft.shopId, till?.id ?? '', method));
@@ -172,6 +187,8 @@ export default function TillScreen() {
             ? `Open a shift on ${till?.name ?? 'this till'} before selling.`
             : serialIssue
               ? serialIssue
+              : walkInIssue
+                ? walkInIssue
               : p?.shortfalls.length
                 ? `Not enough stock: ${p.shortfalls.map((s) => `${s.productCode} (${Number(s.available)} left)`).join(', ')}.`
                 : payments?.problem
@@ -243,19 +260,43 @@ export default function TillScreen() {
           {draft.customer ? (
             <Card>
               <Text style={styles.strong}>{draft.customer.customerName}</Text>
-              {editable ? <Button label="Sell to walk-in instead" variant="ghost" size="sm" onPress={() => set({ customer: null })} /> : null}
+              {editable ? <Button label="Sell to walk-in instead" variant="ghost" size="sm" onPress={() => set({ customer: null, walkIn: true })} /> : null}
             </Card>
           ) : pickCustomer && editable ? (
             <CustomerPicker
               onPick={(c) => {
-                set({ customer: { id: c.id, customerName: c.customerName } });
+                set({ customer: { id: c.id, customerName: c.customerName }, walkIn: false });
                 setPickCustomer(false);
               }}
             />
+          ) : walkIn ? (
+            <Card>
+              <Text style={styles.strong}>Walk-in customer</Text>
+              <Input
+                label="Customer’s name"
+                value={draft.walkInName ?? ''}
+                editable={editable}
+                maxLength={120}
+                autoCapitalize="words"
+                autoComplete="off"
+                onChangeText={(walkInName) => set({ walkInName })}
+              />
+              <Input
+                label="Mobile number (optional)"
+                keyboardType="phone-pad"
+                value={draft.walkInPhone ?? ''}
+                editable={editable}
+                maxLength={20}
+                autoComplete="off"
+                onChangeText={(walkInPhone) => set({ walkInPhone })}
+              />
+              {editable ? <Button label="Choose a customer" variant="ghost" size="sm" onPress={() => setPickCustomer(true)} /> : null}
+            </Card>
           ) : (
             <Card>
               <Muted>{p ? p.customer.customerName : (till?.defaultCustomer?.customerName ?? 'Walk-in customer')}</Muted>
               {editable ? <Button label="Choose a customer" variant="ghost" size="sm" onPress={() => setPickCustomer(true)} /> : null}
+              {editable ? <Button label="Sell to walk-in" variant="ghost" size="sm" onPress={() => set({ walkIn: true })} /> : null}
             </Card>
           )}
 

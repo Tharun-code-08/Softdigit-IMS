@@ -60,8 +60,9 @@ export async function buildPaymentReceiptPdfViewModel(
     companyName: ctx.companyName,
     companyLines: ctx.companyLines,
     partyLabel: 'Received From',
-    partyName: customer.customerName,
-    partyLines: customerPartyLines(customer),
+    // A walk-in buyer, by their own name and mobile number (as on the invoice).
+    partyName: invoice.walkInName ?? customer.customerName,
+    partyLines: invoice.walkInName ? (invoice.walkInPhone ? [`Mobile: ${invoice.walkInPhone}`] : []) : customerPartyLines(customer),
     metaRows,
     lines: [
       {

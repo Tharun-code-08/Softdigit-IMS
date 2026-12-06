@@ -33,7 +33,8 @@ export type GroupCandidate = { companyId: string; code: string; name: string; ba
  * Company groups for consolidated reports (accounting roadmap 2, slice 10.2a). The parent company owns its group and
  * lists the companies in it, itself included; a company is in at most one group. Adding a company needs the right to
  * close the books in the parent and in that company, so no one pulls in a company's figures without the say of
- * someone who runs its books. Every company keeps its books in the parent's currency.
+ * someone who runs its books. A company may keep its books in another currency: group reports convert its figures
+ * with the parent's exchange rates (slice 10.2c).
  */
 @Injectable()
 export class CompanyGroupsService {
@@ -147,7 +148,7 @@ export class CompanyGroupsService {
 
   /**
    * The person's other companies, each with why it cannot be added, if it cannot: the person must be able to close
-   * its books, it must use accounting with its books set up in the group's currency, and be in no group yet.
+   * its books, it must use accounting with its books set up (in any currency), and be in no group yet.
    */
   async candidates(user: RequestUser, companyId: string): Promise<GroupCandidate[]> {
     CompanyGroupsService.assertPerson(user);
@@ -161,11 +162,10 @@ export class CompanyGroupsService {
       TenantContext.runWithSystemAccess(() => this.prisma.companyGroupMember.findMany({ where: { memberCompanyId: { in: ids } }, select: { memberCompanyId: true, groupId: true } })),
     ]);
     const inGroup = new Map(taken.map((t) => [t.memberCompanyId, t.groupId]));
-    const [parent] = await this.companies([companyId]);
     const out: GroupCandidate[] = [];
     for (const company of companies.sort((a, b) => a.code.localeCompare(b.code))) {
       const groupId = inGroup.get(company.companyId);
-      const reason = groupId === group.id ? 'Already in this group' : groupId ? 'In another group' : await this.refusal(user, company, parent.baseCurrency);
+      const reason = groupId === group.id ? 'Already in this group' : groupId ? 'In another group' : await this.refusal(user, company);
       out.push({ ...company, reason });
     }
     return out;
@@ -178,12 +178,11 @@ export class CompanyGroupsService {
     if ((await this.prisma.companyGroupMember.count({ where: { groupId: group.id } })) >= MAX_GROUP_COMPANIES) {
       throw new BadRequestException(`A group can have at most ${MAX_GROUP_COMPANIES} companies`);
     }
-    const [parent] = await this.companies([companyId]);
     const [member] = await this.companies([memberCompanyId]);
     // An unknown company and one the person does not belong to read the same, so neither tells which companies exist.
     const access = (await this.asMemberOf(user, [memberCompanyId])).get(memberCompanyId);
     if (!member || !access) throw new ForbiddenException('You can only add a company you belong to');
-    const reason = await this.refusal(user, member, parent.baseCurrency, access);
+    const reason = await this.refusal(user, member, access);
     if (reason) throw new BadRequestException(`${member.code} ${member.name} cannot join the group: ${reason[0].toLowerCase()}${reason.slice(1)}`);
     try {
       await this.prisma.companyGroupMember.create({ data: { companyId, groupId: group.id, memberCompanyId, addedById: user.id } });
@@ -218,12 +217,11 @@ export class CompanyGroupsService {
   }
 
   /** Why a company the person belongs to cannot join, or null when it can. */
-  private async refusal(user: RequestUser, company: GroupCompany, currency: string | null, known?: RequestUser | null): Promise<string | null> {
+  private async refusal(user: RequestUser, company: GroupCompany, known?: RequestUser | null): Promise<string | null> {
     const access = known === undefined ? (await this.asMemberOf(user, [company.companyId])).get(company.companyId) : known;
     if (!access || !holdsPermission(access.permissions, 'accounting:close')) return 'You need the right to close the books there';
     if (!(await this.modules.isEnabled(company.companyId, null, 'accounting'))) return 'Accounting is not turned on there';
     if (!company.baseCurrency) return 'Its books are not set up';
-    if (company.baseCurrency !== currency) return `Its books are in ${company.baseCurrency}; the group's are in ${currency}`;
     return null;
   }
 

@@ -175,3 +175,72 @@ describe('PurchaseOrdersService sendToSupplierSafe', () => {
     expect(result.message).toMatch(/Supplier email is missing/);
   });
 });
+
+describe('PurchaseOrdersService one-time supplier', () => {
+  const make = (prisma: any = {}) =>
+    new PurchaseOrdersService(
+      prisma,
+      {} as any,
+      {} as any,
+      { assertFeature: jest.fn().mockResolvedValue(undefined) } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any,
+    );
+  const db = () => ({ supplier: { upsert: jest.fn().mockResolvedValue({ id: 'ots', supplierName: 'One Time Supplier', supplierCode: 'ONE-TIME' }) } });
+  const link = (service: PurchaseOrdersService, tx: any, dto: Record<string, unknown>) => (service as any).oneTimeSupplierLink(tx, 'co-1', 'u1', dto);
+
+  it('books the order to the company\'s One Time Supplier record and keeps the seller\'s own details', async () => {
+    const tx = db();
+    const result = await link(make(), tx, { oneTimeSupplierName: ' Ravi  Traders ', oneTimeSupplierPhone: '+91 98765 43210', oneTimeSupplierEmail: 'Ravi@Example.com' });
+    expect(tx.supplier.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId_supplierCode: { companyId: 'co-1', supplierCode: 'ONE-TIME' } } }));
+    expect(result).toEqual({
+      supplierId: 'ots',
+      supplier: 'One Time Supplier',
+      oneTimeSupplierName: 'Ravi Traders',
+      oneTimeSupplierPhone: '+919876543210',
+      oneTimeSupplierEmail: 'ravi@example.com',
+    });
+  });
+
+  it('needs a name and mobile number, and takes the email as optional', async () => {
+    const service = make();
+    await expect(link(service, db(), { oneTimeSupplierName: 'Ravi Traders' })).rejects.toThrow(/mobile number/);
+    await expect(link(service, db(), { oneTimeSupplierName: 'Ravi Traders', oneTimeSupplierPhone: '9876543210', oneTimeSupplierEmail: 'not-an-email' })).rejects.toThrow(/valid email/);
+    await expect(link(service, db(), { oneTimeSupplierName: 'Ravi Traders', oneTimeSupplierPhone: '9876543210' })).resolves.toEqual(expect.objectContaining({ oneTimeSupplierEmail: null }));
+  });
+
+  it('refuses an RFQ or contract order, and another supplier\'s id', async () => {
+    const service = make();
+    const details = { oneTimeSupplierName: 'Ravi Traders', oneTimeSupplierPhone: '9876543210' };
+    await expect(link(service, db(), { ...details, rfqId: 'rfq-1' })).rejects.toThrow(/direct order/);
+    await expect(link(service, db(), { ...details, supplierId: 'sup-9' })).rejects.toThrow(/leave supplierId out/);
+  });
+
+  it('blocks changing the one-time supplier once receipts or bills exist, but not re-sending the same name', async () => {
+    const prisma = {
+      goodsReceiptHeader: { count: jest.fn().mockResolvedValue(1) },
+      supplierBillHeader: { count: jest.fn().mockResolvedValue(0) },
+      supplierPayment: { count: jest.fn().mockResolvedValue(0) },
+      supplierReturn: { count: jest.fn().mockResolvedValue(0) },
+    };
+    const service = make(prisma);
+    const existing = { supplier: 'One Time Supplier', rfqId: null, shopId: 'shop-1', oneTimeSupplierName: 'Ravi Traders' };
+    await expect(
+      (service as any).assertPoMutationAllowed({ poId: 'po-1', action: 'update', existing, dto: { oneTimeSupplierName: 'Someone Else' } }),
+    ).rejects.toThrow(/Cannot change the one-time supplier/);
+    await expect(
+      (service as any).assertPoMutationAllowed({ poId: 'po-1', action: 'update', existing, dto: { oneTimeSupplierName: ' Ravi  Traders ' } }),
+    ).resolves.not.toThrow();
+  });
+
+  it('will not send a one-time order that has no email address', async () => {
+    const prisma = { shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1', company: { companyName: 'Buyer' } }) }, supplier: { findFirst: jest.fn() } };
+    const service = make(prisma);
+    jest.spyOn(service, 'get').mockResolvedValue({ id: 'po-1', shopId: 'shop-1', status: PurchaseOrderStatus.CONFIRMED, supplier: 'One Time Supplier', oneTimeSupplierName: 'Ravi Traders', oneTimeSupplierEmail: null } as any);
+    await expect(service.sendToSupplier({ id: 'u1' } as any, 'po-1')).rejects.toThrow(/No email for the one-time supplier "Ravi Traders"/);
+    expect(prisma.supplier.findFirst).not.toHaveBeenCalled();
+  });
+});

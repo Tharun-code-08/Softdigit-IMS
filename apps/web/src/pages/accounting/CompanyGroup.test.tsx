@@ -88,19 +88,37 @@ describe('CompanyGroupPage', () => {
     expect(mutate.removeMember).toHaveBeenCalledWith('c-b', expect.anything());
   });
 
+  it('marks a company whose books are in another currency as converted', () => {
+    const group = withGroup();
+    group.group!.members[1] = { ...group.group!.members[1], baseCurrency: 'USD' };
+    state.value = group;
+    renderAt(<CompanyGroupPage />);
+    const list = screen.getByRole('list', { name: 'Companies in the group' });
+    expect(within(list).getAllByRole('listitem')[1]).toHaveTextContent('Books in USD, converted');
+    expect(within(list).getAllByRole('listitem')[0]).not.toHaveTextContent('converted');
+  });
+
   it('offers only companies that can join, saying why the others cannot', () => {
     state.value = withGroup();
     candidates.list = [
       { ...company('c-b', 'CO-B', 'Beta Traders'), reason: 'Already in this group' },
       { ...company('c-c', 'CO-C', 'Gamma'), reason: null },
-      { ...company('c-d', 'CO-D', 'Delta'), reason: 'Its books are in USD; the group’s are in INR' },
+      { ...company('c-d', 'CO-D', 'Delta'), reason: 'Accounting is not turned on there' },
+      { ...company('c-e', 'CO-E', 'Echo Inc'), baseCurrency: 'USD', reason: null },
     ];
     renderAt(<CompanyGroupPage />);
     const select = screen.getByLabelText('Company to add');
     const options = within(select).getAllByRole('option');
-    expect(options.map((o) => o.textContent)).toEqual(['Choose a company', 'CO-C Gamma', 'CO-D Delta (its books are in usd; the group’s are in inr)']);
+    expect(options.map((o) => o.textContent)).toEqual(['Choose a company', 'CO-C Gamma', 'CO-D Delta (accounting is not turned on there)', 'CO-E Echo Inc (books in USD)']);
     expect(options[2]).toBeDisabled();
+    expect(options[3]).not.toBeDisabled();
+    // Books in another currency can join, with a word on how they are converted.
+    fireEvent.change(select, { target: { value: 'c-e' } });
+    const warning = screen.getByTestId('currency-warning');
+    expect(warning).toHaveTextContent('Its books are in USD. Group reports convert them with Acme’s exchange rates, so keep USD rates up to date on the Exchange rates page.'.replace('’', "'"));
+    expect(within(warning).getByRole('link', { name: 'Exchange rates' })).toHaveAttribute('href', '/accounting/exchange-rates');
     fireEvent.change(select, { target: { value: 'c-c' } });
+    expect(screen.queryByTestId('currency-warning')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add to group' }));
     expect(mutate.add).toHaveBeenCalledWith('c-c', expect.anything());
   });
@@ -165,6 +183,7 @@ describe('GroupReportsPage', () => {
     eliminations: true,
     linkedParties: 0,
     matching: [],
+    conversions: [],
   };
   const columns = [
     { kind: 'company', companyId: 'c-a', code: 'CO-A', label: 'Acme' },
@@ -243,6 +262,70 @@ describe('GroupReportsPage', () => {
     const matching = screen.getByTestId('group-matching');
     expect(within(matching).getAllByRole('row')[1]).toHaveTextContent('Acme and Beta Traders');
     expect(within(matching).getAllByRole('row')[1].lastElementChild).toHaveTextContent('300');
+  });
+
+  it('labels a converted company, says which rates were used, and shows the exchange difference', () => {
+    const usd = { ...company('c-b', 'CO-B', 'Beta Traders'), baseCurrency: 'USD' };
+    report.mockReturnValue({
+      isLoading: false,
+      error: null,
+      data: {
+        ...header,
+        companies: [header.companies[0], usd],
+        unmatched: [],
+        linkedParties: 2,
+        conversions: [
+          {
+            companyId: 'c-b',
+            code: 'CO-B',
+            name: 'Beta Traders',
+            currency: 'USD',
+            endRate: { rateDate: '2026-11-30', rate: '85' },
+            startRate: null,
+            dailyRates: { count: 2, first: { rateDate: '2026-11-01', rate: '80' }, last: { rateDate: '2026-11-15', rate: '82' } },
+          },
+        ],
+        columns,
+        asset: { rows: [{ accountId: 'p-cash', code: '1131', name: 'Cash', depth: 0, isGroup: false, amounts: ['0.00', '-12750.00', '-12750.00'] }], total: ['0.00', '-12750.00', '-12750.00'] },
+        liability: { rows: [], total: ['0.00', '0.00', '0.00'] },
+        equity: { rows: [], total: ['0.00', '0.00', '0.00'] },
+        provisionalProfit: ['0.00', '-11800.00', '-11800.00'],
+        exchangeDifference: ['0.00', '-950.00', '-950.00'],
+        differenceBetweenCompanies: null,
+        totalLiabilitiesAndEquity: ['0.00', '-12750.00', '-12750.00'],
+        difference: ['0.00', '0.00', '0.00'],
+        matching: [{ a: { companyId: 'c-a', code: 'CO-A', name: 'Acme' }, b: { companyId: 'c-b', code: 'CO-B', name: 'Beta Traders' }, aShows: '8200.00', bShows: '8500.00', difference: '-300.00' }],
+      },
+    });
+    renderAt(<GroupReportsPage />, '/accounting/reports/group?view=balance-sheet');
+    expect(within(screen.getByTestId('group-bs-asset')).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Assets', 'Acme', 'Beta Traders (USD, converted)', 'Group total']);
+    expect(screen.getByTestId('group-conversion')).toHaveTextContent(
+      "Beta Traders keeps its books in USD, converted with Acme's rates: balances at 85 (the rate of 30 Nov 2026); income, expenses and equity at each day's rate (2 rates, from 1 Nov 2026 to 15 Nov 2026).",
+    );
+    expect(screen.getByTestId('group-bs-exchange')).toHaveTextContent('Exchange difference on converting');
+    expect(screen.getByTestId('group-bs-exchange')).toHaveTextContent('950');
+    expect(screen.getByTestId('group-matching')).toHaveTextContent('a difference can also come from the rates used');
+  });
+
+  it('marks the exchange difference row in the trial balance', () => {
+    const sides = (debit: string, credit: string) => ({ debit, credit });
+    report.mockReturnValue({
+      isLoading: false,
+      error: null,
+      data: {
+        ...header,
+        unmatched: [],
+        rows: [
+          { accountId: 'p-rent', code: '5202', name: 'Office Rent', rootType: 'EXPENSE', opening: sides('0.00', '0.00'), period: sides('950.00', '0.00'), closing: sides('950.00', '0.00') },
+          { kind: 'exchange', accountId: 'exchange-difference', code: '', name: 'Exchange difference on converting', rootType: 'EQUITY', opening: sides('0.00', '0.00'), period: sides('0.00', '950.00'), closing: sides('0.00', '950.00') },
+        ],
+        totals: { opening: sides('0.00', '0.00'), period: sides('950.00', '950.00'), closing: sides('950.00', '950.00') },
+        balanced: true,
+      },
+    });
+    renderAt(<GroupReportsPage />, '/accounting/reports/group?view=trial-balance');
+    expect(screen.getByTestId('group-tb-exchange')).toHaveTextContent('Exchange difference on converting');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('points to making a group when the company has none, and shows a refusal as the server words it', () => {

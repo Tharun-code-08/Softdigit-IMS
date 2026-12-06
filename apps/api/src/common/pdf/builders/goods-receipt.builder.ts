@@ -11,6 +11,7 @@ import {
   type DocumentLayoutViewModel,
 } from '../templates/document-layout.template';
 import { loadShopCompanyContext, supplierPartyLines } from './shop-company';
+import { ONE_TIME_SUPPLIER_SELECT, oneTimeSupplierLines } from '../../utils/casual-parties';
 
 const MIN_ROWS = 8;
 
@@ -19,7 +20,7 @@ export async function loadGoodsReceiptForPdf(prisma: PrismaService, id: string) 
     where: { id },
     include: {
       shop: { select: { shopName: true } },
-      purchaseOrder: { select: { poNumber: true } },
+      purchaseOrder: { select: { poNumber: true, ...ONE_TIME_SUPPLIER_SELECT } },
       items: { include: { product: { select: { productCode: true, description: true } } } },
     },
   });
@@ -90,8 +91,11 @@ export async function buildGoodsReceiptPdfViewModel(
     companyName: ctx.companyName,
     companyLines: ctx.companyLines,
     partyLabel: 'Supplier',
-    partyName: supplierRow?.supplierName ?? gr.supplierName,
-    partyLines: supplierRow ? supplierPartyLines(supplierRow) : [gr.supplierName],
+    // A one-time supplier's receipt names the seller from their purchase order.
+    partyName: gr.purchaseOrder?.oneTimeSupplierName ?? supplierRow?.supplierName ?? gr.supplierName,
+    partyLines: gr.purchaseOrder?.oneTimeSupplierName
+      ? [...oneTimeSupplierLines(gr.purchaseOrder), 'One-time supplier']
+      : supplierRow ? supplierPartyLines(supplierRow) : [gr.supplierName],
     metaRows,
     lines,
     showExtraColumn: false,

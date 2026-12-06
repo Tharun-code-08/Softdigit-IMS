@@ -1193,7 +1193,7 @@ function BrandingTab() {
   // Query shop branding
   const [companyForm, setCompanyForm] = useState({
     companyName: companyBranding.data?.profile?.companyName || '',
-    gstNumber: companyBranding.data?.profile?.gstNumber || '',
+    gstNumber: companyBranding.data?.profile?.gstNumber || companyBranding.data?.profile?.taxId || '',
     address: companyBranding.data?.profile?.address || '',
     phone: companyBranding.data?.profile?.phone || '',
     email: companyBranding.data?.profile?.email || '',
@@ -1213,7 +1213,7 @@ function BrandingTab() {
     if (companyBranding.data?.profile) {
       setCompanyForm({
         companyName: companyBranding.data.profile.companyName || '',
-        gstNumber: companyBranding.data.profile.gstNumber || '',
+        gstNumber: companyBranding.data.profile.gstNumber || companyBranding.data.profile.taxId || '',
         address: companyBranding.data.profile.address || '',
         phone: companyBranding.data.profile.phone || '',
         email: companyBranding.data.profile.email || '',
@@ -1691,7 +1691,7 @@ export function SettingsPage() {
       items: [
         { value: 'customization', label: 'Customization', icon: SlidersHorizontal, show: isAdmin },
         { value: 'integrations', label: 'Integrations', icon: Link2, show: canIntegrate },
-        { value: 'whatsapp', label: 'WhatsApp AI', icon: MessageCircle, show: true },
+        { value: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, show: true },
         { value: 'backups', label: 'Backups', icon: DatabaseBackup, show: isAdmin && backupEnabled },
       ],
     },

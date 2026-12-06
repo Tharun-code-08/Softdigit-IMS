@@ -1,0 +1,96 @@
+import { consentReply, failureReason, keywordText, statusesBefore, WhatsAppInboundService } from './whatsapp-inbound.service';
+
+const COMPANY = '11111111-1111-4111-8111-111111111111';
+
+function setup() {
+  const prisma = {
+    documentWhatsAppOutbox: {
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findMany: jest.fn().mockResolvedValue([{ customerId: 'cust-1' }]),
+    },
+    customerContactChannel: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn().mockResolvedValue(null),
+      upsert: jest.fn().mockResolvedValue({}),
+    },
+    company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Ram Stores' }) },
+  };
+  const business = {
+    workspaceOfNumber: jest.fn().mockResolvedValue(COMPANY),
+    credentialsFor: jest.fn().mockResolvedValue({ companyId: COMPANY, wabaId: 'w', phoneNumberId: '2000002', accessToken: 'token' }),
+  };
+  const graph = { sendText: jest.fn().mockResolvedValue('wamid.reply') };
+  return { service: new WhatsAppInboundService(prisma as never, business as never, graph as never), prisma, business, graph };
+}
+
+describe('delivery report helpers', () => {
+  it('never moves a message back', () => {
+    expect(statusesBefore('DELIVERED')).toEqual(['QUEUED', 'SENT']);
+    expect(statusesBefore('READ')).toEqual(['QUEUED', 'SENT', 'DELIVERED']);
+    expect(statusesBefore('SENT')).toEqual(['QUEUED']);
+    expect(statusesBefore('FAILED')).toEqual(['QUEUED', 'SENT']);
+  });
+
+  it('uses Meta’s most specific reason', () => {
+    expect(failureReason({ errors: [{ code: 131026, title: 'Message undeliverable', error_data: { details: 'Not on WhatsApp' } }] })).toBe('Not on WhatsApp (131026)');
+    expect(failureReason({})).toBe('WhatsApp could not deliver the message.');
+  });
+
+  it('reads keywords from text and quick-reply buttons', () => {
+    expect(keywordText({ type: 'text', text: { body: 'STOP' } })).toBe('STOP');
+    expect(keywordText({ type: 'button', button: { text: 'Stop' } })).toBe('Stop');
+    expect(keywordText({ type: 'image' })).toBeNull();
+    expect(consentReply('OPT_OUT', 'Ram Stores')).toContain('Reply START');
+  });
+});
+
+describe('WhatsAppInboundService', () => {
+  it('ticks a send as delivered, only from an earlier state', async () => {
+    const { service, prisma } = setup();
+    await service.handleChange({ metadata: { phone_number_id: '2000002' }, statuses: [{ id: 'wamid.1', status: 'delivered', timestamp: '1796465529' }] });
+    expect(prisma.documentWhatsAppOutbox.updateMany).toHaveBeenCalledWith({
+      where: { companyId: COMPANY, providerMessageId: 'wamid.1', status: { in: ['QUEUED', 'SENT'] } },
+      data: { status: 'DELIVERED', deliveredAt: new Date(1796465529 * 1000) },
+    });
+  });
+
+  it('records why Meta could not deliver', async () => {
+    const { service, prisma } = setup();
+    await service.recordStatus(COMPANY, { id: 'wamid.1', status: 'failed', errors: [{ code: 131049, message: 'Not delivered to keep engagement healthy' }] });
+    expect(prisma.documentWhatsAppOutbox.updateMany.mock.calls[0][0].data).toEqual({ status: 'FAILED', lastError: 'Not delivered to keep engagement healthy (131049)' });
+  });
+
+  it('ignores numbers that are no workspace’s', async () => {
+    const { service, prisma, business } = setup();
+    business.workspaceOfNumber.mockResolvedValue(null);
+    await service.handleChange({ metadata: { phone_number_id: '9' }, statuses: [{ id: 'wamid.1', status: 'read' }] });
+    expect(prisma.documentWhatsAppOutbox.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('opts the customer out on STOP and confirms it to them', async () => {
+    const { service, prisma, graph } = setup();
+    await service.handleChange({ metadata: { phone_number_id: '2000002' }, messages: [{ from: '919876543210', type: 'text', text: { body: ' stop ' } }] });
+    expect(prisma.customerContactChannel.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { customerId_channel: { customerId: 'cust-1', channel: 'WHATSAPP' } },
+        create: expect.objectContaining({ consentState: 'OPTED_OUT', address: '919876543210', companyId: COMPANY }),
+      }),
+    );
+    expect(graph.sendText).toHaveBeenCalledWith('2000002', 'token', '919876543210', expect.stringContaining('no longer get messages from Ram Stores'));
+  });
+
+  it('leaves ordinary messages and unknown senders alone', async () => {
+    const { service, prisma, graph } = setup();
+    await service.handleMessage(COMPANY, { from: '919876543210', type: 'text', text: { body: 'Thanks, received' } });
+    prisma.documentWhatsAppOutbox.findMany.mockResolvedValue([]);
+    await service.handleMessage(COMPANY, { from: '910000000000', type: 'text', text: { body: 'STOP' } });
+    expect(prisma.customerContactChannel.upsert).not.toHaveBeenCalled();
+    expect(graph.sendText).not.toHaveBeenCalled();
+  });
+
+  it('never throws into the webhook', async () => {
+    const { service, business } = setup();
+    business.workspaceOfNumber.mockRejectedValue(new Error('database down'));
+    await expect(service.handleChange({ metadata: { phone_number_id: '2000002' } })).resolves.toBeUndefined();
+  });
+});

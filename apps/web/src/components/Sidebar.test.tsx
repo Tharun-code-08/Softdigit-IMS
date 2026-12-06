@@ -60,7 +60,7 @@ describe('simple sidebar', () => {
 
   it('shows the eight fixed entries in order, then Help and Settings', () => {
     renderAt('/dashboard');
-    expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']);
+    expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'More tools']);
     expect(screen.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/help');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
     expect(screen.getByRole('button', { name: 'Open account menu' })).toBeInTheDocument();
@@ -73,7 +73,6 @@ describe('simple sidebar', () => {
     ['Buying', '/tools?section=buying'],
     ['Selling', '/tools?section=selling'],
     ['People', '/tools?section=people'],
-    ['Reports', '/reports'],
     ['More tools', '/tools'],
   ])('%s opens %s directly', (label, path) => {
     renderAt('/help');
@@ -100,8 +99,6 @@ describe('simple sidebar', () => {
     ['/eway-bills', 'Selling'],
     ['/customers', 'People'],
     ['/suppliers', 'People'],
-    ['/reports', 'Reports'],
-    ['/reports/enterprise', 'Reports'],
     ['/tools', 'More tools'],
     ['/tools?section=buying', 'Buying'],
   ])('marks the entry for %s as %s', (url, label) => {
@@ -140,6 +137,13 @@ describe('simple sidebar', () => {
       renderAt('/accounting/tds/challans');
       expect(appLabels('Compliance')).toEqual(['Home', 'GST', 'TDS', 'E-way bills']);
       expect(appActive('Compliance')).toBe('TDS');
+    });
+
+    it('shows the Reports app sidebar on report pages, not the Inventory one', () => {
+      renderAt('/reports/enterprise');
+      expect(appLabels('Reports')).toEqual(['Reports', 'Enterprise']);
+      expect(appActive('Reports')).toBe('Enterprise');
+      expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull();
     });
 
     it('shows the Admin sidebar on Settings, with the footer Settings marked', () => {
@@ -182,7 +186,7 @@ describe('simple sidebar', () => {
   it('shows the everyday entries as an icon with its name under it in the mini sidebar', () => {
     const { container } = renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
     expect(container.querySelector('aside')).toHaveAttribute('data-sidebar-mode', 'mini');
-    // People, Reports and More tools only show once the sidebar is opened.
+    // People and More tools only show once the sidebar is opened.
     expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling']);
     expect(container.querySelectorAll('.simple-nav-link.mini .simple-mini-label')).toHaveLength(5);
     expect(activeLabel()).toBe('Products');
@@ -193,7 +197,7 @@ describe('simple sidebar', () => {
     useWalkthroughStore.setState({ open: true });
     try {
       renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
-      expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']);
+      expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'More tools']);
     } finally {
       useWalkthroughStore.setState({ open: false });
     }
@@ -203,7 +207,7 @@ describe('simple sidebar', () => {
     const { container } = renderAt('/products');
     expect(container.querySelector('aside')).toHaveAttribute('data-sidebar-mode', 'full');
     expect(container.querySelector('.simple-nav-link.mini')).toBeNull();
-    expect(container.querySelectorAll('.simple-nav-link strong')).toHaveLength(8);
+    expect(container.querySelectorAll('.simple-nav-link strong')).toHaveLength(7);
   });
 
   it('switches between full and mini from the menu button, like YouTube', () => {
@@ -339,7 +343,8 @@ describe('application launcher', () => {
     renderAt('/eway-bills', <ApplicationLauncher />);
     fireEvent.click(screen.getByRole('button', { name: 'Open application launcher' }));
     const tiles = within(screen.getByTestId('app-launcher')).getAllByRole('button');
-    expect(tiles.map((t) => t.querySelector('strong')?.textContent)).toEqual(['Inventory', 'Accounting', 'Compliance', 'Admin']);
+    // Reports is an app of its own; Admin is not a tile (its pages open from Settings).
+    expect(tiles.map((t) => t.querySelector('strong')?.textContent)).toEqual(['Inventory', 'Accounting', 'Compliance', 'Reports']);
     expect(tiles[2]).toHaveAttribute('aria-current', 'true');
   });
 

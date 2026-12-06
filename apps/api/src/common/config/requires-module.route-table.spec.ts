@@ -70,6 +70,7 @@ const EXEMPT: Record<string, string> = {
   BackupController: 'data portability must stay reachable',
   ExportController: 'exports across modules',
   DocumentsController: 'PDF documents across modules',
+  WhatsAppDocumentsController: 'WhatsApp sends of documents across modules, like DocumentsController; each checks the document’s own access',
   DocumentDesignController: 'PDF designs across document kinds, like DocumentsController; DocumentDesignService requires a tenant administrator',
   FormStudioController: 'form designs for any customisable module (owner/admin); FormStudioService checks the module supports visual forms',
   AlertsController: 'stock alerts across modules',

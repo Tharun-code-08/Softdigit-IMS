@@ -1,4 +1,5 @@
 import { mailFromProblem } from '../common/mail/platform-sender';
+import { webLinkProblem } from '../common/mail/web-link-config';
 import { readAwsSmsConfig } from '../common/otp/aws-sms-config';
 import * as Joi from 'joi';
 import { parseModelPrices } from '../modules/agent-platform/ai/usage/model-cost';
@@ -26,7 +27,11 @@ export const envValidationSchema = Joi.object({
   INVITE_TTL_HOURS: Joi.number().integer().min(1).max(168).default(72),
 
   WEB_ORIGIN: Joi.string().optional(),
-  /** Public SPA base URL for links in outbound emails (defaults to first WEB_ORIGIN). */
+  /**
+   * The address of the web app, which every link in an email starts with (invitations, password
+   * resets, quote portals, plan mails, unsubscribe). Defaults to the first WEB_ORIGIN entry.
+   * Production refuses to start unless it is an https address (webLinkProblem).
+   */
   PUBLIC_WEB_URL: Joi.string().uri().optional(),
   ALLOW_TUNNEL_ORIGINS: Joi.boolean().truthy('true', '1').falsy('false', '0').default(false),
   /** Serve Swagger UI at /api/docs in production (always on in other environments). */
@@ -134,7 +139,7 @@ export const envValidationSchema = Joi.object({
   SMTP_CREDENTIALS_KEY: Joi.string().trim().empty('').optional(),
   /** Old SMTP_CREDENTIALS_KEY during a rotation; passwords are re-encrypted on boot. */
   SMTP_CREDENTIALS_KEY_PREVIOUS: Joi.string().trim().empty('').optional(),
-  /** Signs supplier portal links; falls back to JWT_SECRET. */
+  /** Signs supplier portal (RFQ) links. Required: RFQ links cannot be signed or checked without it. */
   SUPPLIER_PORTAL_SECRET: Joi.string().trim().empty('').optional(),
   /** Optional Cloudflare Turnstile; empty string in .env is treated as unset. */
   TURNSTILE_SITE_KEY: Joi.string().trim().empty('').optional(),
@@ -184,6 +189,11 @@ export const envValidationSchema = Joi.object({
   WHATSAPP_ACCESS_TOKEN: Joi.string().trim().empty('').optional(),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: Joi.string().trim().empty('').optional(),
   WHATSAPP_APP_SECRET: Joi.string().trim().empty('').optional(),
+  // Workspaces connecting their own WhatsApp Business number (Meta Embedded Signup): the Meta
+  // app id (same app as WHATSAPP_APP_SECRET) and the Embedded Signup configuration id.
+  META_APP_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_BUSINESS_GRAPH_URL: Joi.string().uri().optional(),
 
   // Agent Platform — AI layer. Provider-neutral config: switching providers is
   // env-only (AI_PROVIDER selects the implementation behind the DI token).
@@ -253,7 +263,7 @@ export const envValidationSchema = Joi.object({
   BACKUP_ENCRYPTION_KEYS: Joi.string().trim().empty('').optional(),
   BACKUP_ENCRYPTION_ACTIVE_KEY: Joi.string().trim().empty('').optional(),
 }).custom((env: Record<string, unknown>) => {
-  const problem = secretProblem(env) ?? backupKeyProblem(env) ?? otpProviderProblem(env) ?? mailFromProblem(env);
+  const problem = secretProblem(env) ?? backupKeyProblem(env) ?? otpProviderProblem(env) ?? mailFromProblem(env) ?? webLinkProblem(env);
   if (problem) throw new Error(problem);
   return env;
 });

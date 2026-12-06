@@ -28,7 +28,8 @@ export default function ReceiptScreen() {
         {invoice ? (
           <>
             <Card>
-              <DetailField label="Customer" value={invoice.customer?.customerName ?? '—'} />
+              <DetailField label="Customer" value={invoice.walkInName ?? invoice.customer?.customerName ?? '—'} />
+              {invoice.walkInPhone ? <DetailField label="Mobile" value={invoice.walkInPhone} /> : null}
               {(invoice.payments ?? []).map((p) => (
                 <DetailField key={p.id} label={p.method ? methodLabel(p.method) : 'Payment'} value={formatMoney(p.amount, invoice.currency)} />
               ))}

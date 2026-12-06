@@ -33,7 +33,7 @@ export default function PurchaseOrderDetailScreen() {
 
   function onSend() {
     if (!po) return;
-    confirmAlert('Email to the supplier', `Send ${po.poNumber} to ${po.supplier} with its PDF?`, [
+    confirmAlert('Email to the supplier', `Send ${po.poNumber} to ${po.oneTimeSupplierName ?? po.supplier} with its PDF?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Send',
@@ -107,7 +107,10 @@ export default function PurchaseOrderDetailScreen() {
               </View>
 
               <Card>
-                <DetailField label="Supplier" value={po.supplier} />
+                <DetailField label="Supplier" value={po.oneTimeSupplierName ?? po.supplier} />
+                {po.oneTimeSupplierName ? (
+                  <DetailField label="One-time supplier" value={[po.oneTimeSupplierPhone, po.oneTimeSupplierEmail].filter(Boolean).join(' · ') || '—'} />
+                ) : null}
                 <DetailField label="Order date" value={formatDate(po.poDate)} />
                 <DetailField label="Shop" value={po.shop?.shopName ?? po.shopId} />
                 <DetailField label="Currency" value={po.currency} />

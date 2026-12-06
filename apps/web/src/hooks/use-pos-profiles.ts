@@ -21,7 +21,7 @@ export type PosProfile = {
   requiresShift?: boolean;
   shop?: { id: string; shopName: string };
   priceList?: { id: string; name: string } | null;
-  defaultCustomer?: { id: string; customerName: string } | null;
+  defaultCustomer?: { id: string; customerName: string; customerCode?: string } | null;
 };
 export type PosProfileInput = Partial<Omit<PosProfile, 'id' | 'shop' | 'priceList' | 'defaultCustomer'>>;
 

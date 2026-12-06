@@ -64,7 +64,7 @@ export default function PurchaseOrdersScreen() {
               <Link href={`/purchase-orders/${item.id}`} asChild>
                 <ListRow
                   left={<IconCircle name="document-text-outline" tone="default" size={40} />}
-                  title={`${item.poNumber} · ${item.supplier}`}
+                  title={`${item.poNumber} · ${item.oneTimeSupplierName ? `${item.oneTimeSupplierName} (one-time)` : item.supplier}`}
                   subtitle={`${formatDate(item.poDate)} · ${formatMoney(item.totalValue, item.currency)}`}
                   right={<StatusBadge status={item.status} />}
                 />

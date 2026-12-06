@@ -19,7 +19,7 @@ import type { AuthUser } from '@/store/authStore';
  */
 
 export type NavGroupId = 'stock' | 'buying' | 'selling' | 'people';
-export type SidebarItemId = 'home' | 'products' | NavGroupId | 'reports' | 'more';
+export type SidebarItemId = 'home' | 'products' | NavGroupId | 'more';
 
 type Access = 'show' | 'locked' | 'hide';
 
@@ -240,7 +240,6 @@ export function sidebarItems(user: AuthUser | null | undefined, config?: MeConfi
     const group = resolveGroup(def.id, user, config);
     if (group) items.push({ id: def.id, label: def.title, path: group.home, icon: groupIcons[def.id] });
   }
-  if (allowed('reports') || allowed('enterprise-reports')) items.push({ id: 'reports', label: 'Reports', path: '/reports', icon: menuIcons.reports });
   items.push({ id: 'more', label: 'More tools', path: '/tools', icon: MoreHorizontal });
   return items;
 }
@@ -258,7 +257,6 @@ export function activeSidebarItem(pathname: string, search = ''): SidebarItemId 
   if (startsAt(pathname, '/products')) return 'products';
   const group = groupForPath(pathname);
   if (group) return group;
-  if (startsAt(pathname, '/reports') || startsAt(pathname, '/statements')) return 'reports';
   if (pathname === '/' || UNLISTED.some((prefix) => startsAt(pathname, prefix))) return null;
   return 'more';
 }

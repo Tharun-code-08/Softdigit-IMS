@@ -128,7 +128,7 @@ export default function NewPurchaseOrderScreen() {
               {editable ? <Button label="Change supplier" variant="secondary" size="sm" onPress={() => set({ supplier: null })} /> : null}
             </Card>
           ) : (
-            <SupplierPicker onPick={(s) => set({ supplier: { id: s.id, supplierName: s.supplierName } })} />
+            <SupplierPicker excludeOneTime onPick={(s) => set({ supplier: { id: s.id, supplierName: s.supplierName } })} />
           )}
           <DateField label="Order date" value={draft.poDate} onChange={(poDate) => editable && set({ poDate })} />
           <SaleLinesEditor

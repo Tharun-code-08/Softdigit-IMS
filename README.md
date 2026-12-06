@@ -257,7 +257,8 @@ secrets. The main variable groups:
 | `SMTP_*`, `MAIL_FROM` | Platform email |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Payments (optional) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-up and Drive backups (optional) |
-| `WEB_ORIGIN`, `PUBLIC_WEB_URL` | CORS and links in emails |
+| `WEB_ORIGIN` | Browser origins allowed to call the API (CORS) |
+| `PUBLIC_WEB_URL` | The web app's https address: every link in an email starts with it (production refuses to start without it) |
 
 Integrations you don't configure stay disabled. Every variable is documented in
 `apps/api/.env.example`.

@@ -16,6 +16,7 @@ import { BACKUP_QUEUE, BACKUP_SCHEMA_VERSION } from './backup.constants';
 import { GoogleDriveService } from './google-drive.service';
 import { TenantBackupService } from './tenant-backup.service';
 import { MailService } from '../../common/mail/mail.service';
+import { resolvePublicWebOrigin } from '../../common/mail/portal-url';
 import { isEncryptedBackup } from './backup-crypto';
 import { TenantStorageService } from '../../common/observability/tenant-storage.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
@@ -488,9 +489,7 @@ export class BackupService {
   }
 
   googleRedirectSuccessUrl() {
-    const web = this.config.get<string>('PUBLIC_WEB_URL') ?? this.config.get<string>('WEB_ORIGIN') ?? '';
-    const base = web.split(',')[0]?.trim() || 'http://localhost:5173';
-    return `${base.replace(/\/$/, '')}/settings?tab=backups&drive=connected`;
+    return `${resolvePublicWebOrigin(this.config)}/settings?tab=backups&drive=connected`;
   }
 
   // ---- Scheduled backups (B1.3) ----
@@ -609,8 +608,6 @@ export class BackupService {
   }
 
   googleRedirectErrorUrl() {
-    const web = this.config.get<string>('PUBLIC_WEB_URL') ?? this.config.get<string>('WEB_ORIGIN') ?? '';
-    const base = web.split(',')[0]?.trim() || 'http://localhost:5173';
-    return `${base.replace(/\/$/, '')}/settings?tab=backups&drive=error`;
+    return `${resolvePublicWebOrigin(this.config)}/settings?tab=backups&drive=error`;
   }
 }

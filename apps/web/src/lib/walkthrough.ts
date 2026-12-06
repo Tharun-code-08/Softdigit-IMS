@@ -62,9 +62,9 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   },
   {
     id: 'reports',
-    navId: 'reports',
-    title: 'Reports',
-    body: 'Sales, stock, purchasing, GST and cash reports with date and store filters and CSV export, all from your real transactions.',
+    target: '.erp-launcher-trigger',
+    title: 'Reports and other apps',
+    body: 'Open the app launcher here to switch to Reports, Accounting or Compliance. Reports has your sales, stock and buying reports for any period and store, with CSV export.',
   },
   {
     id: 'more',

@@ -38,7 +38,7 @@ export function mapPoFormToCreatePayload(args: {
   values: PoFormValues;
   resolvedShopId: string;
   shop?: Shop | null;
-  sourceType: 'DIRECT' | 'RFQ' | 'CONTRACT';
+  sourceType: 'DIRECT' | 'RFQ' | 'CONTRACT' | 'ONE_TIME';
   sourceContractId?: string;
   sourceRfqId?: string;
 }): CreatePurchaseOrderPayload {

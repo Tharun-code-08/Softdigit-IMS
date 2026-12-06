@@ -20,7 +20,7 @@ function modulesWith(usable: ModuleKey[]): MeConfigResponse['modules'] {
 
 /** `admin`: hold the Admin permissions an owner holds; otherwise only a sales user's. */
 const apps = (usable: ModuleKey[], admin: boolean | string[]) =>
-  (['inventory', 'accounting', 'compliance', 'admin'] as const).filter((app) =>
+  (['inventory', 'accounting', 'compliance', 'reports', 'admin'] as const).filter((app) =>
     appUsable(app, modulesWith(usable), Array.isArray(admin) ? admin : admin ? ['settings:read', 'user:manage', 'company:read'] : ['shop:read', 'company:read', 'audit_log:read']),
   );
 
@@ -34,6 +34,8 @@ describe('appUsable', () => {
     expect(apps(['eway-bills'], false)).toEqual(['compliance']);
     // Customers are shared with Accounting.
     expect(apps(['customers'], false)).toEqual(['inventory', 'accounting']);
+    // Reports is an app of its own (statements also show under Accounting).
+    expect(apps(['products', 'reports'], false)).toEqual(['inventory', 'accounting', 'reports']);
   });
 
   it('keeps Admin for holders of an Admin permission even though settings is always usable', () => {

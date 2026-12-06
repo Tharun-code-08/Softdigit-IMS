@@ -3,6 +3,7 @@ import { MediaAssetType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { computeCompanyInitials } from './branding-utils';
+import { resolveBrandingIdentity } from './branding-identity';
 import type { BrandingSnapshot, ResolvedBrandingProfile } from './branding.types';
 
 type BrandingProfileRow = {
@@ -13,10 +14,16 @@ type BrandingProfileRow = {
   sealAssetId?: string | null;
   signatureAssetId?: string | null;
   letterheadAssetId?: string | null;
+  companyName?: string | null;
+  gstNumber?: string | null;
+  address?: string | null;
   footerText?: string | null;
   email?: string | null;
   phone?: string | null;
   website?: string | null;
+  primaryColor?: string | null;
+  secondaryColor?: string | null;
+  accentColor?: string | null;
 };
 
 @Injectable()
@@ -123,7 +130,9 @@ export class BrandingResolverService {
       logoUrl = this.storage.getPublicUrl(logoAsset.assetKey, { version: logoVersion });
     }
 
-    const companyName = snapshot?.companyName ?? shop.company.companyName;
+    // Settings → Branding (shop, then company) wins over the bare company and shop records.
+    const identity = resolveBrandingIdentity({ company: shop.company, companyProfile, shop, shopProfile });
+    const companyName = snapshot?.companyName ?? identity.companyName;
     const initials = computeCompanyInitials(companyName);
     const brandingVersion = snapshot?.brandingVersion ?? shopProfile?.brandingVersion ?? companyProfile?.brandingVersion ?? null;
 
@@ -132,8 +141,8 @@ export class BrandingResolverService {
       logoVersion,
       initials,
       companyName,
-      address: this.resolveField([shop.address, shop.company.address]),
-      taxId: shop.taxId ?? null,
+      address: identity.address,
+      taxId: identity.gstin,
       email: this.resolveField([shopProfile?.email, companyProfile?.email, shop.email]),
       phone: this.resolveField([shopProfile?.phone, companyProfile?.phone, shop.mobile]),
       website: this.resolveField([shopProfile?.website, companyProfile?.website]),
@@ -177,20 +186,25 @@ export class BrandingResolverService {
       letterheadAssetId: profile?.letterheadAssetId,
     });
 
-    const initials = computeCompanyInitials(company.companyName);
+    const identity = resolveBrandingIdentity({ company, companyProfile: profile });
+    const initials = computeCompanyInitials(identity.companyName);
     const logoUrl = logoAsset ? this.storage.getPublicUrl(logoAsset.assetKey, { version: logoAsset.version }) : null;
 
     return {
       logoUrl,
       logoVersion: logoAsset?.version ?? null,
       initials,
-      companyName: company.companyName,
-      address: company.address,
-      taxId: null,
+      companyName: identity.companyName,
+      address: identity.address,
+      taxId: identity.gstin,
+      gstNumber: identity.gstin,
       email: profile?.email ?? null,
       phone: profile?.phone ?? null,
       website: profile?.website ?? null,
       footerText: profile?.footerText ?? null,
+      primaryColor: profile?.primaryColor ?? null,
+      secondaryColor: profile?.secondaryColor ?? null,
+      accentColor: profile?.accentColor ?? null,
       watermarkUrl: watermarkAsset
         ? this.storage.getPublicUrl(watermarkAsset.assetKey, { version: watermarkAsset.version })
         : null,

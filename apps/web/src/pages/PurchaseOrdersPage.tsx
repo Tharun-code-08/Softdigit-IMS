@@ -102,6 +102,7 @@ import { useProducts, type Product } from '@/hooks/use-products';
 import { VariantGridDialog } from '@/components/products/VariantGridDialog';
 import { placeVariantLines, type VariantPick } from '@/lib/variant-lines';
 import { withSupplierLink } from '@/lib/po-supplier-link';
+import { isOneTimeSupplier, ONE_TIME_SUPPLIER_NAME, oneTimeSupplierProblem, supplierDisplayName } from '@/lib/casual-parties';
 import { useRfqs } from '@/hooks/use-rfqs';
 import { useContracts } from '@/hooks/use-contracts';
 import { useSuppliers, useCreateSupplier } from '@/hooks/use-suppliers';
@@ -111,6 +112,7 @@ import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { mapPoFormToCreatePayload } from '@/lib/payload-mappers';
 import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { parsePoRemarks } from '@/lib/po-document';
+import { isPoServiceLine, poLineDisplay } from '@/lib/po-service-line';
 import { resolvePoDeliveryAddress } from '@/lib/po-document-defaults';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
 import { DEPARTMENT_OPTIONS } from '@/lib/po-form-options';
@@ -211,6 +213,10 @@ type POFormValues = z.infer<typeof poFormSchema>;
 
 const PAGE_SIZE = 10;
 const CREATE_SUPPLIER_OPTION = '__create_supplier__';
+/** Direct, from an RFQ or a contract, or to a one-time supplier (not kept in the supplier master). */
+type PoSourceType = 'DIRECT' | 'RFQ' | 'CONTRACT' | 'ONE_TIME';
+type OneTimeSupplierForm = { name: string; phone: string; email: string };
+const EMPTY_ONE_TIME_SUPPLIER: OneTimeSupplierForm = { name: '', phone: '', email: '' };
 /** Compact listboxes in the PO create sheet */
 /** Header dropdowns use the shared field size; line-item cells are a little shorter. */
 const PO_SELECT_TRIGGER = '';
@@ -415,7 +421,11 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     plantSelection.preferredShopId,
   );
   const deliveryPlantLocked = isShopScopedRole(user?.role) || shops.length <= 1;
-  const [sourceType, setSourceType] = useState<'DIRECT' | 'RFQ' | 'CONTRACT'>('DIRECT');
+  const [sourceType, setSourceType] = useState<PoSourceType>('DIRECT');
+  // A one-time supplier's details: the order is booked to the company's One Time Supplier record, so the seller is not
+  // added to the supplier master.
+  const [oneTimeSupplier, setOneTimeSupplier] = useState<OneTimeSupplierForm>(EMPTY_ONE_TIME_SUPPLIER);
+  const oneTime = sourceType === 'ONE_TIME';
   const poFields = useModuleFields('purchase-orders');
   const [sourceRfqId, setSourceRfqId] = useState('');
   const [sourceContractId, setSourceContractId] = useState('');
@@ -669,7 +679,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     const ok = exportModuleCsv('purchase-orders.csv', filteredPoList, visibleCsvColumns([
       { header: 'PO Number', value: (po) => po.poNumber },
       { header: 'PO Date', value: (po) => csvDate(po.poDate) },
-      { header: 'Supplier', value: (po) => po.supplier },
+      { header: 'Supplier', value: (po) => supplierDisplayName(po.supplier, po) },
+      { header: 'Supplier Mobile', value: (po) => po.oneTimeSupplierPhone ?? '' },
       { header: 'Plant', value: (po) => po.shop?.shopName ?? '' },
       { header: 'Status', value: (po) => po.lifecycleStatus ?? po.status },
       {
@@ -697,7 +708,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       const ok = exportModuleCsv(`${po.poNumber}.csv`, po.items.map((item, index) => ({ po, item, index })), visibleCsvColumns([
         { header: 'PO Number', value: ({ po: current }) => current.poNumber },
         { header: 'PO Date', value: ({ po: current }) => csvDate(current.poDate) },
-        { header: 'Supplier', value: ({ po: current }) => current.supplier },
+        { header: 'Supplier', value: ({ po: current }) => supplierDisplayName(current.supplier, current) },
         { header: 'Plant', value: ({ po: current }) => current.shop?.shopName ?? '' },
         { header: 'Status', value: ({ po: current }) => current.lifecycleStatus ?? current.status },
         {
@@ -764,6 +775,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       items: [defaultPoLineItem()],
     });
     setSourceType('DIRECT');
+    setOneTimeSupplier(EMPTY_ONE_TIME_SUPPLIER);
     setSourceRfqId('');
     setSourceContractId('');
   }, [form, resetCustomFields, shopId, shops, user?.name]);
@@ -911,9 +923,16 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       } else if (po.contractId) {
         setSourceType('CONTRACT');
         setSourceContractId(po.contractId);
+      } else if (po.oneTimeSupplierName) {
+        setSourceType('ONE_TIME');
       } else {
         setSourceType('DIRECT');
       }
+      setOneTimeSupplier(
+        po.oneTimeSupplierName
+          ? { name: po.oneTimeSupplierName, phone: po.oneTimeSupplierPhone ?? '', email: po.oneTimeSupplierEmail ?? '' }
+          : EMPTY_ONE_TIME_SUPPLIER,
+      );
       resetCustomFields(po);
       form.reset({
         poDate: po.poDate.slice(0, 10),
@@ -933,10 +952,12 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             savedTaxPercent,
             productMap,
           );
+          // A service line comes back on its placeholder product: edit it as a service line again.
+          const service = isPoServiceLine(it);
           return {
-            productId: it.productId,
-          lineDescription: it.lineDescription ?? it.product?.description ?? '',
-          lineCategory: it.lineCategory ?? it.product?.category ?? '',
+            productId: service ? '' : it.productId,
+            lineDescription: service ? (it.lineDescription ?? '') : it.lineDescription ?? it.product?.description ?? '',
+            lineCategory: service ? 'Service' : it.lineCategory ?? it.product?.category ?? '',
             rfqItemId: (it as { rfqItemId?: string | null }).rfqItemId ?? undefined,
             currentStock: it.currentStock,
             minStock: it.minStock,
@@ -1072,6 +1093,15 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         toast.error('Enter a PO number or disable manual numbering.');
         return;
       }
+      const oneTimeIssue = oneTime ? oneTimeSupplierProblem(oneTimeSupplier) : null;
+      if (oneTimeIssue) {
+        toast.error(oneTimeIssue);
+        return;
+      }
+      if (oneTime && sendNow && !oneTimeSupplier.email.trim()) {
+        toast.error("Add the one-time supplier's email to send them the purchase order.");
+        return;
+      }
       const normalizedValues: POFormValues = {
         ...values,
         items: values.items.map((item) => {
@@ -1133,10 +1163,23 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         sourceRfqId,
         sourceContractId,
       });
-      // B3.4b: the supplier record picked (the list is by name), so the order links to it.
-      const payload = withSupplierLink(withoutHiddenFields(mappedPayload, poFields.isHidden, 'items'), suppliers, normalizedValues.supplier);
+      // B3.4b: the supplier record picked (the list is by name), so the order links to it. A one-time supplier's order
+      // is booked by the server to the One Time Supplier record, with the seller's details; a regular supplier on an
+      // order that was one-time ends that (null).
+      const payload = oneTime
+        ? {
+            ...withoutHiddenFields(mappedPayload, poFields.isHidden, 'items'),
+            supplier: ONE_TIME_SUPPLIER_NAME,
+            oneTimeSupplierName: oneTimeSupplier.name.trim(),
+            oneTimeSupplierPhone: oneTimeSupplier.phone.trim(),
+            oneTimeSupplierEmail: oneTimeSupplier.email.trim() || null,
+          }
+        : {
+            ...withSupplierLink(withoutHiddenFields(mappedPayload, poFields.isHidden, 'items'), suppliers, normalizedValues.supplier),
+            ...(editingPO?.oneTimeSupplierName ? { oneTimeSupplierName: null } : {}),
+          };
 
-      if (sendNow) {
+      if (sendNow && !oneTime) {
         const supplier = suppliers.find((s) => s.supplierName === normalizedValues.supplier);
         // Only block if the supplier record is loaded AND confirmed to have no email.
         // If suppliers haven't loaded yet (empty array), skip the check and let the
@@ -1238,12 +1281,13 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   const watchedFormValues = form.watch();
   const draft = useFormDraft(
     createOnly && !openedWithPrefill ? 'purchase-order' : null,
-    { form: watchedFormValues, sourceType, sourceRfqId, sourceContractId },
+    { form: watchedFormValues, sourceType, sourceRfqId, sourceContractId, oneTimeSupplier },
     (saved) => {
       // Keep the blank form as the baseline, so Cancel asks before throwing restored entries away.
       form.reset(saved.form, { keepDefaultValues: true });
       replace(saved.form.items ?? []);
       setSourceType(saved.sourceType ?? 'DIRECT');
+      setOneTimeSupplier(saved.oneTimeSupplier ?? EMPTY_ONE_TIME_SUPPLIER);
       setSourceRfqId(saved.sourceRfqId ?? '');
       setSourceContractId(saved.sourceContractId ?? '');
     },
@@ -1419,12 +1463,22 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         <FormRows>
       {!editingPO && (
         <>
-            <div className="fr-sm">
+            {/* Wide enough for "One Time Supplier" without cutting it off. */}
+            <div className="fr-sm" style={{ '--fr-w': '190px' } as React.CSSProperties}>
               <Label htmlFor="po-type">PO Type</Label>
-              <Select value={sourceType} onValueChange={(v: 'DIRECT' | 'RFQ' | 'CONTRACT') => setSourceType(v)}>
+              <Select
+                value={sourceType}
+                onValueChange={(v: PoSourceType) => {
+                  setSourceType(v);
+                  // The supplier field stands for the One Time Supplier record while the order is one-time.
+                  if (v === 'ONE_TIME') form.setValue('supplier', ONE_TIME_SUPPLIER_NAME, { shouldValidate: true });
+                  else if (form.getValues('supplier') === ONE_TIME_SUPPLIER_NAME) form.setValue('supplier', '');
+                }}
+              >
                 <SelectTrigger id="po-type" className={PO_SELECT_TRIGGER}><SelectValue /></SelectTrigger>
                 <SelectContent className={PO_SELECT_CONTENT}>
                   <SelectItem value="DIRECT">Direct PO</SelectItem>
+                  <SelectItem value="ONE_TIME">One Time Supplier</SelectItem>
                   {!poFields.isHidden('rfqId') && <SelectItem value="RFQ">From RFQ</SelectItem>}
                   {!poFields.isHidden('contractId') && <SelectItem value="CONTRACT">From Contract</SelectItem>}
                 </SelectContent>
@@ -1531,6 +1585,45 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             )}
         </>
       )}
+          {oneTime ? (
+            <>
+              <div className="fr-md" data-testid="po-one-time-supplier">
+                <Label htmlFor="po-one-time-name">Supplier name *</Label>
+                <Input
+                  id="po-one-time-name"
+                  required
+                  maxLength={120}
+                  autoComplete="off"
+                  value={oneTimeSupplier.name}
+                  onChange={(e) => setOneTimeSupplier((p) => ({ ...p, name: e.target.value }))}
+                />
+              </div>
+              <div className="fr-sm">
+                <Label htmlFor="po-one-time-phone">Mobile number *</Label>
+                <Input
+                  id="po-one-time-phone"
+                  type="tel"
+                  inputMode="tel"
+                  required
+                  maxLength={20}
+                  autoComplete="off"
+                  value={oneTimeSupplier.phone}
+                  onChange={(e) => setOneTimeSupplier((p) => ({ ...p, phone: e.target.value }))}
+                />
+              </div>
+              <div className="fr-md">
+                <Label htmlFor="po-one-time-email">Email (optional)</Label>
+                <Input
+                  id="po-one-time-email"
+                  type="email"
+                  maxLength={254}
+                  autoComplete="off"
+                  value={oneTimeSupplier.email}
+                  onChange={(e) => setOneTimeSupplier((p) => ({ ...p, email: e.target.value }))}
+                />
+              </div>
+            </>
+          ) : (
           <div className="fr-lg">
             <Label htmlFor="supplier">Supplier *</Label>
             <Controller
@@ -1560,7 +1653,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                     <SelectItem value={CREATE_SUPPLIER_OPTION} className="font-medium text-primary">
                       + Create new supplier
                     </SelectItem>
-                    {suppliers.map((s) => (
+                    {/* The One Time Supplier record is chosen with the PO type, not from this list. */}
+                    {suppliers.filter((s) => !isOneTimeSupplier(s)).map((s) => (
                       <SelectItem key={s.id} value={s.supplierName}>
                         {s.supplierName}
                       </SelectItem>
@@ -1573,6 +1667,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               <p className="text-xs text-destructive">{form.formState.errors.supplier.message}</p>
             )}
           </div>
+          )}
           <div className="fr-md">
             <Label htmlFor="po-delivery-plant">Delivery Plant *</Label>
             <Controller
@@ -1871,17 +1966,17 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
         {/* Items table */}
         <div className="relative overflow-x-auto rounded-md border">
-          <Table className="table-fixed w-full min-w-[760px] [&_td]:align-top">
+          <Table className="table-fixed w-full min-w-[860px] [&_td]:align-top">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[24%]">Product</TableHead>
-                <TableHead className="w-[7%] text-right">Stock</TableHead>
-                <TableHead className="w-[20%]">Description</TableHead>
-                <TableHead className="w-[10%] text-right">Order Qty</TableHead>
-                <TableHead className="w-[8%]">UOM</TableHead>
+                <TableHead className="w-[22%]">Product</TableHead>
+                <TableHead className="w-[6%] text-right">Stock</TableHead>
+                <TableHead className="w-[19%]">Description</TableHead>
+                <TableHead className="w-[9%] text-right">Order Qty</TableHead>
+                <TableHead className="w-[9%]">UOM</TableHead>
                 <TableHead className="w-[11%] text-right">Rate</TableHead>
-                <TableHead className="w-[7%] text-right">Tax %</TableHead>
-                <TableHead className="w-[13%] text-right">Line Total</TableHead>
+                <TableHead className="w-[9%] text-right">GST %</TableHead>
+                <TableHead className="w-[12%] text-right">Line Total</TableHead>
                 <TableHead className="w-10"><span className="sr-only">Remove</span></TableHead>
               </TableRow>
             </TableHeader>
@@ -1917,7 +2012,11 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                             value={f.value}
                             price="purchase"
                             ariaLabel={`Product, line ${idx + 1}`}
-                            placeholder="Type product name or code (optional)…"
+                            placeholder={
+                              !f.value && row.lineCategory === 'Service'
+                                ? 'Service line (type to pick a product instead)'
+                                : 'Type product name or code (optional)…'
+                            }
                             className={cn('w-full max-w-full', PO_CELL_FIELD)}
                             leadingOption={{
                               label: 'Service line',
@@ -2050,7 +2149,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         max={100}
                         step={0.01}
                         aria-label={`Tax percent, line ${idx + 1}`}
-                        className="h-9 w-full text-right"
+                        className="h-9 w-full px-2 text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                         placeholder={isNonTaxable ? 'Fixed at 0' : '0'}
                         value={
                           isNonTaxable
@@ -2195,11 +2294,15 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       key: 'supplier',
       label: 'Supplier',
       cellClassName: 'max-w-[160px] truncate',
-      cell: (po) => (
-        <>
-          {po.supplier}
-        </>
-      ),
+      cell: (po) =>
+        po.oneTimeSupplierName ? (
+          <span title={[po.oneTimeSupplierName, po.oneTimeSupplierPhone].filter(Boolean).join(' · ')}>
+            {po.oneTimeSupplierName}
+            <span className="ml-1.5 text-xs text-muted-foreground">one-time</span>
+          </span>
+        ) : (
+          <>{po.supplier}</>
+        ),
     },
     {
       key: 'items',
@@ -2615,7 +2718,18 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Supplier</p>
-                  <p className="font-medium">{detailPO.supplier}</p>
+                  {detailPO.oneTimeSupplierName ? (
+                    <div data-testid="po-detail-one-time">
+                      <p className="font-medium">{detailPO.oneTimeSupplierName}</p>
+                      <p className="text-xs text-muted-foreground">
+                        One-time supplier
+                        {detailPO.oneTimeSupplierPhone ? ` · ${detailPO.oneTimeSupplierPhone}` : ''}
+                        {detailPO.oneTimeSupplierEmail ? ` · ${detailPO.oneTimeSupplierEmail}` : ''}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="font-medium">{detailPO.supplier}</p>
+                  )}
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Status</p>
@@ -2677,8 +2791,20 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                       <TableRow key={item.id}>
                         <TableCell className="text-muted-foreground">{i + 1}</TableCell>
                         <TableCell>
-                          <span className="font-medium">{item.product?.productCode}</span>
-                          <span className="ml-2 text-sm text-muted-foreground">{item.product?.description}</span>
+                          {(() => {
+                            const shown = poLineDisplay(item);
+                            return shown.service ? (
+                              <>
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">Service</span>
+                                <span className="ml-2 text-sm">{shown.description}</span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="font-medium">{shown.code}</span>
+                                <span className="ml-2 text-sm text-muted-foreground">{shown.description}</span>
+                              </>
+                            );
+                          })()}
                         </TableCell>
                         <TableCell className="text-right">{item.currentStock}</TableCell>
                         <TableCell className="text-right font-medium">
@@ -2742,10 +2868,15 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         <TableBody>
                           {(() => {
                             const codeByProductId = new Map(
-                              detailPO.items.map((item) => [item.productId, item.product?.productCode]),
+                              detailPO.items.map((item) => [
+                                item.productId,
+                                isPoServiceLine(item) ? 'Service lines' : item.product?.productCode,
+                              ]),
                             );
                             return (detailPO as PurchaseOrder).receiptProgress!.map((row) => {
-                              const productCode = row.productCode ?? codeByProductId.get(row.productId);
+                              const productCode = codeByProductId.get(row.productId) === 'Service lines'
+                                ? 'Service lines'
+                                : row.productCode ?? codeByProductId.get(row.productId);
                               return (
                                 <TableRow key={row.productId}>
                                   <TableCell className="font-mono text-xs">

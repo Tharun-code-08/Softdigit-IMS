@@ -40,6 +40,8 @@ export type GoodsReceipt = {
   shopId: string;
   supplierName: string;
   purchaseOrderId?: string;
+  /** Its purchase order: the number, and a one-time supplier's own details (the receipt is to the One Time Supplier). */
+  purchaseOrder?: { poNumber: string; oneTimeSupplierName?: string | null; oneTimeSupplierPhone?: string | null; oneTimeSupplierEmail?: string | null } | null;
   receiptType?: 'FULL' | 'PARTIAL';
   receiptSource?: 'PURCHASE_ORDER' | 'OUTSIDE';
   inwardShift?: 'DAY_SHIFT' | 'NIGHT_SHIFT' | null;
@@ -111,7 +113,7 @@ export function useGoodsReceipts(filters: GoodsReceiptFilters = {}) {
       const term = filters.search?.trim().toLowerCase();
       const matched = term
         ? all.filter((gr) =>
-            [gr.grNumber, gr.supplierName, gr.supplierRef].some((v) =>
+            [gr.grNumber, gr.supplierName, gr.supplierRef, gr.purchaseOrder?.oneTimeSupplierName].some((v) =>
               String(v ?? '').toLowerCase().includes(term),
             ),
           )

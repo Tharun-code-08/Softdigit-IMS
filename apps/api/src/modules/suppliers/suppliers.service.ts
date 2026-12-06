@@ -1,4 +1,6 @@
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
+import { isOneTimeSupplier, ONE_TIME_SUPPLIER_CODE, ONE_TIME_SUPPLIER_SELECT } from '../../common/utils/casual-parties';
+import { shopListWhere } from '../../common/utils/shop-scope';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -18,6 +20,9 @@ import { CreateSupplierDto } from './dto/create-supplier.dto';
 import { UpdateSupplierDto } from './dto/update-supplier.dto';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
+
+/** The most one-time orders the One Time Supplier record lists. */
+const ONE_TIME_PARTY_ORDER_LIMIT = 1000;
 
 const SUPPLIER_DELETE_TOKEN_TYP = 'supplier-delete-confirm';
 
@@ -123,6 +128,7 @@ export class SuppliersService {
     }
     // Codes are unique per company; pick the next free SUP-nnnn if none given.
     let code = dto.supplierCode?.trim();
+    if (code?.toUpperCase() === ONE_TIME_SUPPLIER_CODE) throw new BadRequestException(`${ONE_TIME_SUPPLIER_CODE} is kept for the One Time Supplier record`);
     if (!code) {
       const count = await this.prisma.supplier.count({ where: { companyId } });
       for (let n = count + 1; ; n += 1) {
@@ -241,8 +247,47 @@ export class SuppliersService {
     return supplier;
   }
 
+  /**
+   * The One Time Supplier record's sellers: each person its purchase orders were for (by name and mobile number), with
+   * their orders, newest first. Only the plants the caller can see.
+   */
+  async oneTimeParties(user: RequestUser, id: string) {
+    const supplier = await this.get(user, id);
+    if (!isOneTimeSupplier(supplier)) throw new BadRequestException('Only the One Time Supplier record has one-time suppliers');
+    const orders = await this.prisma.purchaseOrderHeader.findMany({
+      where: { supplierId: id, oneTimeSupplierName: { not: null }, shop: shopListWhere(user) },
+      orderBy: [{ poDate: 'desc' }, { createdAt: 'desc' }],
+      take: ONE_TIME_PARTY_ORDER_LIMIT,
+      select: { id: true, poNumber: true, poDate: true, status: true, totalValue: true, currency: true, ...ONE_TIME_SUPPLIER_SELECT },
+    });
+    type Party = { name: string; phone: string | null; email: string | null; orderCount: number; orders: Array<{ id: string; poNumber: string; poDate: Date; status: string; totalValue: string | null; currency: string }> };
+    const parties = new Map<string, Party>();
+    for (const order of orders) {
+      const name = order.oneTimeSupplierName!;
+      const key = `${name.toLowerCase()}|${order.oneTimeSupplierPhone ?? ''}`;
+      const party = parties.get(key) ?? { name, phone: order.oneTimeSupplierPhone, email: null, orderCount: 0, orders: [] };
+      // The newest order's email (orders come newest first).
+      party.email ??= order.oneTimeSupplierEmail;
+      party.orderCount += 1;
+      party.orders.push({ id: order.id, poNumber: order.poNumber, poDate: order.poDate, status: order.status, totalValue: order.totalValue?.toString() ?? null, currency: order.currency });
+      parties.set(key, party);
+    }
+    return { data: [...parties.values()], truncated: orders.length === ONE_TIME_PARTY_ORDER_LIMIT };
+  }
+
   async update(user: RequestUser, id: string, dto: UpdateSupplierDto) {
-    await this.get(user, id);
+    const existing = await this.get(user, id);
+    // The One Time Supplier record is found by its code, and its name is the supplier text on one-time orders,
+    // receipts and bills: those stay, and it stays active. Its other details may be edited.
+    if (isOneTimeSupplier(existing)) {
+      const renamed = dto.supplierName !== undefined && dto.supplierName.trim() !== existing.supplierName;
+      const recoded = dto.supplierCode !== undefined && dto.supplierCode.trim() !== existing.supplierCode;
+      if (renamed || recoded || dto.isActive === false) {
+        throw new BadRequestException('The One Time Supplier record keeps its name and code and stays active: one-time purchase orders are booked to it');
+      }
+    } else if (dto.supplierCode?.trim().toUpperCase() === ONE_TIME_SUPPLIER_CODE) {
+      throw new BadRequestException(`${ONE_TIME_SUPPLIER_CODE} is kept for the One Time Supplier record`);
+    }
     return this.prisma.supplier.update({
       where: { id },
       data: {
@@ -361,6 +406,9 @@ export class SuppliersService {
 
   async requestDeletion(user: RequestUser, id: string) {
     const impact = await this.getDeletionImpact(user, id);
+    if (isOneTimeSupplier(impact.supplier)) {
+      throw new BadRequestException('The One Time Supplier record cannot be deleted: one-time purchase orders are booked to it');
+    }
 
     if (!this.mail.isConfigured()) {
       throw new BadRequestException(

@@ -20,6 +20,8 @@ import { PartyFinancePanel } from '@/components/parties/PartyFinancePanel';
 import { PartyBookPanel } from '@/components/parties/PartyBookPanel';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader, SearchInput, ConfirmDialog, CreatePageLayout, LoadingSkeleton, EmptyState } from '@/components/shared';
+import { OneTimeSuppliersPanel } from '@/components/suppliers/OneTimeSuppliersPanel';
+import { isOneTimeSupplier } from '@/lib/casual-parties';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useSuccessPulse } from '@/hooks/use-success-pulse';
 import { showActionSuccess } from '@/lib/action-feedback';
@@ -988,6 +990,8 @@ function SuppliersListView() {
                             >
                               <Pencil className="h-4 w-4" />
                             </Button>
+                            {/* The One Time Supplier record stays: one-time purchase orders are booked to it. */}
+                            {isOneTimeSupplier(s) ? null : (
                             <Button
                               variant="ghost"
                               size="icon"
@@ -998,6 +1002,7 @@ function SuppliersListView() {
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -1081,6 +1086,7 @@ function SuppliersListView() {
                   </div>
                 ))}
               </dl>
+              {isOneTimeSupplier(viewSupplier) ? <OneTimeSuppliersPanel supplierId={viewSupplier.id} /> : null}
               <PartyFinancePanel kind="supplier" partyId={viewSupplier.id} />
               <PartyBookPanel kind="supplier" partyId={viewSupplier.id} />
               <CustomFieldValuesList fields={customFieldFilters.fields} values={viewSupplier.customFields} />

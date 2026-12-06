@@ -650,8 +650,20 @@ export class MailService implements OnModuleInit {
       };
     }
 
+    // A workspace with no verified sender of its own sends invites from the platform address
+    // (like team invites), so RFQ works before any sender is connected. A sender that exists
+    // but is misconfigured still reports its problem rather than silently switching address.
+    let usePlatformSender = false;
     try {
-      if (!this.useJsonTransport()) await this.emailSenders!.resolveTenantSender(args.companyId);
+      if (!this.useJsonTransport()) {
+        if (await this.emailSenders!.hasVerifiedPrimarySender(args.companyId)) {
+          await this.emailSenders!.resolveTenantSender(args.companyId);
+        } else if (this.isConfigured()) {
+          usePlatformSender = true;
+        } else {
+          throw new Error(NO_VERIFIED_SENDER_MESSAGE);
+        }
+      }
     } catch (err) {
       const message = (err as Error).message;
       return {
@@ -713,7 +725,7 @@ export class MailService implements OnModuleInit {
       }
 
       try {
-        const delivery = await this.sendTenantMail(args.companyId, {
+        const mailArgs = {
           to: email,
           subject: prepared?.enabled ? prepared.subject : rfqInviteSubject(content),
           text: prepared?.enabled ? prepared.text : rfqInviteText(content),
@@ -721,7 +733,10 @@ export class MailService implements OnModuleInit {
           cc: prepared?.enabled ? prepared.cc : undefined,
           bcc: prepared?.enabled ? prepared.bcc : undefined,
           attachments: args.attachments,
-        });
+        };
+        const delivery = usePlatformSender
+          ? await this.sendPlatformMail(mailArgs)
+          : await this.sendTenantMail(args.companyId, mailArgs);
         results.push({
           supplierId: recipient.supplierId,
           supplierName: recipient.supplierName,

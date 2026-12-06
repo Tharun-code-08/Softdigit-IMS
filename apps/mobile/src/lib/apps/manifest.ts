@@ -101,7 +101,9 @@ export const PHONE_APPS: PhoneApp[] = [
       {
         id: 'insights',
         title: 'Insights',
-        links: [{ id: 'reports', webId: 'reports', label: 'Reports', icon: 'bar-chart-outline', route: r('/reports'), module: 'reports', permission: 'report:view', feature: 'mobileReports' }],
+        // On the website Reports is now an app of its own; the phone has only Inventory and Accounting,
+        // so it keeps Reports here and it is not a mirrored (webId) page.
+        links: [{ id: 'reports', label: 'Reports', icon: 'bar-chart-outline', route: r('/reports'), module: 'reports', permission: 'report:view', feature: 'mobileReports' }],
       },
       WORKSPACE,
     ],

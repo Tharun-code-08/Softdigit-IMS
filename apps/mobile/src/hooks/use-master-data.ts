@@ -60,6 +60,9 @@ export type Invoice = {
   remarks?: string | null;
   salesOrderId?: string | null;
   customer?: { id: string; customerCode?: string; customerName: string } | null;
+  /** A walk-in sale's buyer: their name and, if given, mobile number. */
+  walkInName?: string | null;
+  walkInPhone?: string | null;
   /** GST invoice type (REGULAR, EXPORT_WITH_TAX, …); an export's e-way bill needs the port of export. */
   invoiceType?: string | null;
   salesOrder?: { id: string; soNumber?: string } | null;
@@ -160,6 +163,8 @@ function toInvoice(r: Record<string, unknown>): Invoice {
     remarks: (r.remarks as string) ?? null,
     salesOrderId: (r.salesOrderId as string) ?? null,
     customer: (r.customer as Invoice['customer']) ?? null,
+    walkInName: (r.walkInName as string) ?? null,
+    walkInPhone: (r.walkInPhone as string) ?? null,
     salesOrder: (r.salesOrder as Invoice['salesOrder']) ?? null,
     items: Array.isArray(r.items)
       ? (r.items as Record<string, unknown>[]).map((i) => ({

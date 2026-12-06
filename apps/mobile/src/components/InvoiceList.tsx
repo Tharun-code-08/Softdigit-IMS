@@ -61,7 +61,7 @@ export function InvoiceList({ inTab = false }: { inTab?: boolean } = {}) {
                 <Link href={`/invoices/${item.id}` as Href} asChild>
                   <ListRow
                     left={<IconCircle name="receipt-outline" tone="default" size={40} />}
-                    title={`${item.invoiceNumber} · ${item.customer?.customerName ?? 'Customer'}`}
+                    title={`${item.invoiceNumber} · ${item.walkInName ?? item.customer?.customerName ?? 'Customer'}`}
                     subtitle={[
                       formatDate(item.invoiceDate),
                       formatMoney(item.totalValue, item.currency),

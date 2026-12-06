@@ -3,6 +3,7 @@ import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { assignableNode } from '../crm-groups/crm-nodes';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { DocumentWhatsAppService } from '../whatsapp-business/document-whatsapp.service';
 import {
   AuditAction,
   CostingMethod,
@@ -76,6 +77,8 @@ export class SalesOrdersService {
     private readonly modules: ModuleAccessService,
     /** B3.7b: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
+    /** Customer documents on the workspace's own WhatsApp number; absent in hand-built unit tests. */
+    @Optional() private readonly documentWhatsApp?: DocumentWhatsAppService,
   ) {}
 
   async list(user: RequestUser, query: SalesOrderListQuery = {}) {
@@ -714,6 +717,7 @@ export class SalesOrdersService {
     });
 
     await this.autoSendSalesOrderEmail(user, confirmed).catch(() => undefined);
+    await this.documentWhatsApp?.queueAuto(user.id, 'sales-order', confirmed.id);
     return confirmed;
   }
 

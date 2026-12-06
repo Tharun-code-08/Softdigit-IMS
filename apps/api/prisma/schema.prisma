@@ -523,27 +523,30 @@ model Company {
   extensionAuditEvents      ExtensionAuditEvent[]
 
   // Agent Platform (WhatsApp assistant)
-  channelAccounts        ChannelAccount[]
-  userChannelLinks       UserChannelLink[]
-  whatsAppLinkTokens     WhatsAppLinkToken[]
-  whatsAppDevices        WhatsAppDevice[]
-  conversations          Conversation[]
-  aiSettings             AiSettings?
-  aiPromptHistory        AiPromptHistory[]
-  aiUsageLogs            AiUsageLog[]
-  assistantFeedback      AssistantFeedback[]
-  aiAllowanceLimit       AiAllowanceCompanyLimit?
-  aiAllowanceGrants      AiAllowanceGrant[]
-  supportConversations   SupportConversation[]
-  agentTasks             AgentTask[]
-  storeClosingSessions   StoreClosingSession[]
-  supportSessions        SupportSession[]
-  connectorExecutions    ConnectorExecution[]
-  tenantSecrets          TenantSecret[]
-  integrationConnections IntegrationConnection[]
-  integrationSyncs       IntegrationSync[]
-  integrationLinks       IntegrationLink[]
-  supportSessionActions  SupportSessionAction[]
+  channelAccounts          ChannelAccount[]
+  whatsAppDocumentSettings WhatsAppDocumentSettings?
+  whatsAppMessageTemplates WhatsAppMessageTemplate[]
+  documentWhatsAppOutbox   DocumentWhatsAppOutbox[]
+  userChannelLinks         UserChannelLink[]
+  whatsAppLinkTokens       WhatsAppLinkToken[]
+  whatsAppDevices          WhatsAppDevice[]
+  conversations            Conversation[]
+  aiSettings               AiSettings?
+  aiPromptHistory          AiPromptHistory[]
+  aiUsageLogs              AiUsageLog[]
+  assistantFeedback        AssistantFeedback[]
+  aiAllowanceLimit         AiAllowanceCompanyLimit?
+  aiAllowanceGrants        AiAllowanceGrant[]
+  supportConversations     SupportConversation[]
+  agentTasks               AgentTask[]
+  storeClosingSessions     StoreClosingSession[]
+  supportSessions          SupportSession[]
+  connectorExecutions      ConnectorExecution[]
+  tenantSecrets            TenantSecret[]
+  integrationConnections   IntegrationConnection[]
+  integrationSyncs         IntegrationSync[]
+  integrationLinks         IntegrationLink[]
+  supportSessionActions    SupportSessionAction[]
 
   // Tenant onboarding and initial data migration (E21)
   onboarding                  TenantOnboarding?
@@ -2582,6 +2585,12 @@ model PurchaseOrderHeader {
   supplierId     String?   @map("supplier_id") @db.Uuid
   linkedSupplier Supplier? @relation("PurchaseOrderSupplier", fields: [supplierId], references: [id], onDelete: SetNull)
 
+  /// A one-time supplier's own details: the order is for the company's single "One Time Supplier" record (code
+  /// ONE-TIME), so occasional sellers are not added to the supplier master. Its receipts and bills read them from here.
+  oneTimeSupplierName  String? @map("one_time_supplier_name") @db.VarChar(120)
+  oneTimeSupplierPhone String? @map("one_time_supplier_phone") @db.VarChar(20)
+  oneTimeSupplierEmail String? @map("one_time_supplier_email") @db.VarChar(254)
+
   @@unique([shopId, poNumber])
   @@index([supplierId])
   @@index([materialRequestId])
@@ -3541,6 +3550,10 @@ model InvoiceHeader {
   /// against Temporary Opening, left out of the GST registers and sales reports.
   isOpening          Boolean        @default(false) @map("is_opening")
   remarks            String?
+  /// A sale to the plant's walk-in customer (code WALK-IN): the buyer's name and, if given, mobile number. Printed as
+  /// the Bill To party; the books still post to the one walk-in customer.
+  walkInName         String?        @map("walk_in_name") @db.VarChar(120)
+  walkInPhone        String?        @map("walk_in_phone") @db.VarChar(20)
   /// Accounting dimensions (slice 10.1b): { dimensionId: valueId } for its income lines.
   dimensions         Json           @default("{}")
   /// Set when an unpaid invoice is voided (status VOID); the invoice is kept, never deleted.
@@ -5397,6 +5410,16 @@ model ChannelAccount {
   /// Encrypted; HMAC app secret for webhook signature verification.
   webhookSecret     String?              @map("webhook_secret")
   status            ChannelAccountStatus @default(ACTIVE)
+  /// The name WhatsApp shows customers for this number (Meta's verified name).
+  verifiedName      String?              @map("verified_name")
+  /// CLOUD: the number is on the Cloud API only. COEXISTENCE: also still in the WhatsApp Business app.
+  onboardingMode    String?              @map("onboarding_mode")
+  /// Encrypted two-step verification PIN set when a Cloud-only number was registered.
+  registrationPin   String?              @map("registration_pin")
+  /// The last thing that went wrong with this number (registration, a token Meta no longer accepts).
+  lastError         String?              @map("last_error")
+  connectedById     String?              @map("connected_by_id") @db.Uuid
+  disconnectedAt    DateTime?            @map("disconnected_at") @db.Timestamptz(6)
   createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -5405,6 +5428,78 @@ model ChannelAccount {
   @@unique([channel, phoneNumberId])
   @@index([companyId])
   @@map("channel_accounts")
+}
+
+/// A message template in a workspace's own WhatsApp Business account, one per document kind.
+/// Meta must approve a template before it can be sent.
+model WhatsAppMessageTemplate {
+  id             String   @id @default(uuid()) @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  wabaId         String   @map("waba_id")
+  /// Document kind, e.g. "invoice" (see whatsapp-business.constants.ts).
+  kind           String
+  name           String
+  language       String
+  /// Meta's id for the template, once created.
+  metaTemplateId String?  @map("meta_template_id")
+  /// PENDING | APPROVED | REJECTED | PAUSED | DISABLED | FAILED (FAILED: could not be created).
+  status         String   @default("PENDING")
+  rejectedReason String?  @map("rejected_reason")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, wabaId, kind])
+  @@map("whatsapp_message_templates")
+}
+
+/// A customer document sent (or to be sent) on a workspace's own WhatsApp number.
+model DocumentWhatsAppOutbox {
+  id                String    @id @default(uuid()) @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  /// Document kind, e.g. "invoice", "payment".
+  entityType        String    @map("entity_type")
+  entityId          String    @map("entity_id") @db.Uuid
+  documentNumber    String    @map("document_number")
+  customerId        String?   @map("customer_id") @db.Uuid
+  /// The customer's number, E.164 digits without "+"; null when the customer has none.
+  recipient         String?
+  /// QUEUED | SENT | DELIVERED | READ | FAILED | SKIPPED
+  status            String    @default("QUEUED")
+  /// AUTO | MANUAL | RESEND
+  trigger           String    @default("AUTO")
+  attempts          Int       @default(0)
+  lastError         String?   @map("last_error")
+  providerMessageId String?   @map("provider_message_id")
+  sentAt            DateTime? @map("sent_at") @db.Timestamptz(6)
+  deliveredAt       DateTime? @map("delivered_at") @db.Timestamptz(6)
+  readAt            DateTime? @map("read_at") @db.Timestamptz(6)
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([entityType, entityId, createdAt(sort: Desc)])
+  @@index([providerMessageId])
+  @@index([companyId, createdAt])
+  @@index([companyId, recipient])
+  @@map("document_whatsapp_outbox")
+}
+
+/// Which customer documents a workspace sends on its own WhatsApp number automatically.
+model WhatsAppDocumentSettings {
+  companyId     String   @id @map("company_id") @db.Uuid
+  /// Document kinds, e.g. "invoice", "payment" (see whatsapp-business.constants.ts).
+  documentKinds String[] @default([]) @map("document_kinds")
+  updatedById   String?  @map("updated_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("whatsapp_document_settings")
 }
 
 /// Verified binding of an ERP user to a channel identity (phone number).

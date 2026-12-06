@@ -81,6 +81,23 @@ export class CompletePosSaleDto {
   @IsUUID()
   customerId?: string;
 
+  @ApiPropertyOptional({ description: "Sell to the shop's walk-in customer even when the till has another default customer. A sale needs `walkInName`; a preview does not." })
+  @IsOptional()
+  @IsBoolean()
+  walkIn?: boolean;
+
+  @ApiPropertyOptional({ maxLength: 120, description: "The walk-in buyer's name, printed on the bill (walk-in sales only)." })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  walkInName?: string;
+
+  @ApiPropertyOptional({ maxLength: 20, description: "The walk-in buyer's mobile number, optional (walk-in sales only)." })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  walkInPhone?: string;
+
   @ApiProperty({ type: [PosSaleLineDto] })
   @IsArray()
   @ArrayMinSize(1)

@@ -69,7 +69,17 @@ function Details({ inv }: { inv: InvoiceDetail }) {
         <CardContent className="pt-6">
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Field label="Customer">
-              {inv.customer ? <Link to={`/customers?record=${inv.customerId}&app=accounting`} className="hover:underline">{inv.customer.customerName}</Link> : '—'}
+              {inv.walkInName ? (
+                // A walk-in buyer: their own name and mobile number (booked to the plant's walk-in customer).
+                <>
+                  {inv.walkInName}
+                  <span className="block text-xs text-muted-foreground">Walk-in customer{inv.walkInPhone ? ` · ${inv.walkInPhone}` : ''}</span>
+                </>
+              ) : inv.customer ? (
+                <Link to={`/customers?record=${inv.customerId}&app=accounting`} className="hover:underline">{inv.customer.customerName}</Link>
+              ) : (
+                '—'
+              )}
             </Field>
             <Field label="Invoice date">{day(inv.invoiceDate)}</Field>
             <Field label="Due date">{day(inv.dueDate)}</Field>
@@ -245,7 +255,7 @@ export function InvoiceDetailPage() {
       {inv ? (
         <DocumentDetailLayout
           title={inv.invoiceNumber}
-          description={`${isDebit ? 'Debit note' : 'Invoice'} for ${inv.customer?.customerName ?? 'a customer'}`}
+          description={`${isDebit ? 'Debit note' : 'Invoice'} for ${inv.walkInName ?? inv.customer?.customerName ?? 'a customer'}`}
           badges={
             <>
               <Badge variant="outline">{sentenceCase(inv.status)}</Badge>

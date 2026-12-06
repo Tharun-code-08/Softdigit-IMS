@@ -112,4 +112,15 @@ describe('invoice PDF', () => {
     expect(html).toContain('<div class="co-name">Ravi &amp; Sons</div>');
     expect(html).toContain('Payment is due within 30 days.');
   });
+
+  it("bills a walk-in buyer by their own name, with the mobile number when given", async () => {
+    const walkIn = { customer: { customerName: 'Walk-in customer', customerCode: 'WALK-IN', street: null, city: null, country: null } };
+    const vm = await buildInvoicePdfViewModel(prisma, invoice({ ...walkIn, walkInName: 'Ravi Kumar', walkInPhone: '+919876543210' }));
+    expect(vm.partyName).toBe('Ravi Kumar');
+    expect(vm.partyLines).toEqual(['Mobile: +919876543210']);
+    const noPhone = await buildInvoicePdfViewModel(prisma, invoice({ ...walkIn, walkInName: 'Ravi Kumar', walkInPhone: null }));
+    expect(noPhone.partyName).toBe('Ravi Kumar');
+    expect(noPhone.partyLines).toEqual([]);
+    expect(renderInvoiceHtml(vm)).toContain('Ravi Kumar');
+  });
 });

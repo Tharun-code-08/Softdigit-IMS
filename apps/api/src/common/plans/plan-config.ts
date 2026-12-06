@@ -143,7 +143,8 @@ export type PlanFeature =
   | 'customization'
   | 'backup_automation'
   | 'report_export'
-  | 'workspace_mail';
+  | 'workspace_mail'
+  | 'whatsapp_documents';
 
 /**
  * What each plan includes. supplier_portal and vendor_portal are one feature: the
@@ -242,6 +243,13 @@ export const CUSTOM_FIELDS_PER_MODULE: Readonly<Record<SubscriptionPlan, number>
  * (a trial connects its own mail server). Every workspace sends in the platform's name, so
  * each has a daily cap on recipients; the day is the Indian calendar day.
  */
+/**
+ * whatsapp_documents: sending customer documents from the workspace's own WhatsApp Business
+ * number, starting at Pro. Meta bills the workspace's own WhatsApp account for each message,
+ * so there is no cap.
+ */
+export const WHATSAPP_DOCUMENTS_FEATURE: PlanFeature = 'whatsapp_documents';
+
 export const WORKSPACE_MAIL_DAILY_CAP: Readonly<Record<SubscriptionPlan, number>> = {
   TRIAL: 0,
   PRO: 200,

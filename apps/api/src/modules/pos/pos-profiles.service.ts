@@ -23,7 +23,7 @@ export class PosProfilesService {
     if (shopId) await verifyShopInTenant(this.prisma, user, shopId);
     return this.prisma.posProfile.findMany({
       where: { companyId, ...(shopId ? { shopId } : {}) },
-      include: { shop: { select: { id: true, shopName: true } }, priceList: { select: { id: true, name: true } }, defaultCustomer: { select: { id: true, customerName: true } } },
+      include: { shop: { select: { id: true, shopName: true } }, priceList: { select: { id: true, name: true } }, defaultCustomer: { select: { id: true, customerName: true, customerCode: true } } },
       orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
     });
   }

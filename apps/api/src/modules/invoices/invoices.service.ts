@@ -3,6 +3,7 @@ import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import { toStockLines, withEntries } from '../units/unit-conversion';
 import { assignableNode } from '../crm-groups/crm-nodes';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { DocumentWhatsAppService } from '../whatsapp-business/document-whatsapp.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { invoiceCreatedEvent } from './invoice-created-event';
 import { LinePricingService } from '../pricing/line-pricing.service';
@@ -40,6 +41,7 @@ import { documentTaxTemplate, templateAccounts } from '../accounting/tax/documen
 import { formatPlaceOfSupply } from '../../common/utils/gst-states';
 import { exportDetails, type ExportDetails, INVOICE_TYPE_LABEL, isExport, underLut } from '../../common/utils/gst-invoice-type';
 import { isValidGstin } from '../../common/utils/gstin';
+import { isWalkInCustomer, walkInCustomerFor, walkInDetails } from '../../common/utils/casual-parties';
 import { lutFor } from '../accounting/tax/gst-luts.service';
 import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { buildInvoiceLines, linesFromDeliveryNote, linesFromSalesOrder, totalsOf, type InvoiceLineRow, type InvoiceTotals } from './invoice-lines';
@@ -75,6 +77,8 @@ export class InvoicesService {
     private readonly linePricing: LinePricingService,
     /** invoice.created for webhooks; absent in hand-built unit tests. */
     @Optional() private readonly outbox?: OutboxService,
+    /** Customer documents on the workspace's own WhatsApp number; absent in hand-built unit tests. */
+    @Optional() private readonly documentWhatsApp?: DocumentWhatsAppService,
   ) {}
 
   async list(user: RequestUser, query: InvoiceListQuery = {}) {
@@ -92,6 +96,9 @@ export class InvoicesService {
       where.OR = [
         { invoiceNumber: { contains: term, mode: 'insensitive' } },
         { customer: { customerName: { contains: term, mode: 'insensitive' } } },
+        // A walk-in buyer, by name or mobile number.
+        { walkInName: { contains: term, mode: 'insensitive' } },
+        { walkInPhone: { contains: term } },
       ];
     }
     if (query.date_from || query.date_to) {
@@ -128,6 +135,8 @@ export class InvoicesService {
         invoiceType: true,
         // A credit note on it starts from its accounting dimensions (10.1b).
         dimensions: true,
+        walkInName: true,
+        walkInPhone: true,
         customer: { select: { id: true, customerCode: true, customerName: true } },
       },
     });
@@ -226,13 +235,27 @@ export class InvoicesService {
     assertShopScope(user, shopId);
     await this.subscriptions.assertFeatureForShop(shopId, 'invoices');
 
+    // A walk-in sale is billed to the plant's walk-in customer (made on first use, as the POS does).
+    if (dto.walkIn) {
+      if (dto.customerId) throw new BadRequestException('A walk-in sale is billed to the walk-in customer: leave customerId out');
+      const walkInCustomer = await walkInCustomerFor(this.prisma, shopId, user.id);
+      dto = { ...dto, customerId: walkInCustomer.id };
+    }
+
     const customer = await this.prisma.customer.findUnique({
       where: { id: dto.customerId },
-      select: { shopId: true, taxId: true, customerName: true, salesPersonId: true },
+      select: { shopId: true, taxId: true, customerName: true, salesPersonId: true, customerCode: true },
     });
     if (!customer || customer.shopId !== shopId) {
       throw new BadRequestException('Customer must belong to the selected shop');
     }
+    // The walk-in buyer's name (required on a walk-in sale; a debit note takes its invoice's buyer) and mobile number,
+    // printed as the Bill To party. An invoice to the walk-in customer by its id (older clients) may leave them out.
+    const namesGiven = Boolean(dto.walkInName?.trim() || dto.walkInPhone?.trim());
+    if (namesGiven && !isWalkInCustomer(customer)) {
+      throw new BadRequestException("A buyer's name and mobile number are only kept for the walk-in customer");
+    }
+    let walkIn: { walkInName: string | null; walkInPhone: string | null } = namesGiven ? walkInDetails(dto) : { walkInName: null, walkInPhone: null };
 
     // B3.5c: a delivered delivery note is invoiced as part of its order (all the order's rules apply), with the
     // note's lines as delivered.
@@ -261,7 +284,7 @@ export class InvoicesService {
     if (debitNote) {
       if (!dto.againstInvoiceId) throw new BadRequestException('A debit note names the invoice it charges on');
       if (!dto.items?.length || dto.salesOrderId) throw new BadRequestException('A debit note needs its own lines (not a sales order)');
-      const original = await this.prisma.invoiceHeader.findUnique({ where: { id: dto.againstInvoiceId }, select: { customerId: true, shopId: true, status: true, kind: true, placeOfSupply: true, invoiceType: true, exportCountry: true } });
+      const original = await this.prisma.invoiceHeader.findUnique({ where: { id: dto.againstInvoiceId }, select: { customerId: true, shopId: true, status: true, kind: true, placeOfSupply: true, invoiceType: true, exportCountry: true, walkInName: true, walkInPhone: true } });
       if (!original || original.customerId !== dto.customerId || original.shopId !== shopId) {
         throw new BadRequestException("The debit note's invoice must be the same customer's, in the same shop");
       }
@@ -280,9 +303,13 @@ export class InvoicesService {
       }
       invoiceType = original.invoiceType;
       originalCountry = original.exportCountry;
+      // A walk-in buyer's debit note is to the same buyer, unless named again.
+      if (!walkIn.walkInName && original.walkInName) walkIn = { walkInName: original.walkInName, walkInPhone: original.walkInPhone };
     } else if (dto.againstInvoiceId) {
       throw new BadRequestException('Only a debit note names an earlier invoice');
     }
+    // A walk-in sale names its buyer (asks for the name when none was given or carried over).
+    if (dto.walkIn && !walkIn.walkInName) walkIn = walkInDetails(dto);
     if (!dto.items?.length && !dto.salesOrderId && dto.totalValue === undefined) {
       throw new BadRequestException("Give the invoice's lines, a sales order to invoice, or a total");
     }
@@ -329,7 +356,7 @@ export class InvoicesService {
       ? await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId, date: invoiceDate }, sent.items)
       : undefined;
 
-    return { shopId, customer, deliveryNote, givenPlace, overTheCounter, invoiceType, debitNote, clientTotal, now, invoiceDate, exportFields, givenSalesPerson, sent, pricing, dimensions, dto };
+    return { shopId, customer, deliveryNote, givenPlace, overTheCounter, invoiceType, debitNote, clientTotal, now, invoiceDate, exportFields, givenSalesPerson, sent, pricing, dimensions, walkIn, dto };
   }
 
   /** The lines sent, priced and taxed by the server (create and preview). */
@@ -359,7 +386,7 @@ export class InvoicesService {
     internal?: { skipCreditLimit?: boolean; afterCreate?: (tx: Prisma.TransactionClient, invoice: { id: string; invoiceNumber: string; totalValue: Prisma.Decimal }) => Promise<void> },
   ) {
     const prepared = await this.prepareCreate(user, dto);
-    const { shopId, customer, deliveryNote, givenPlace, overTheCounter, invoiceType, debitNote, clientTotal, now, invoiceDate, exportFields, givenSalesPerson, sent, dimensions } = prepared;
+    const { shopId, customer, deliveryNote, givenPlace, overTheCounter, invoiceType, debitNote, clientTotal, now, invoiceDate, exportFields, givenSalesPerson, sent, dimensions, walkIn } = prepared;
     dto = prepared.dto;
 
     const idempotencyScope = user.companyId
@@ -544,6 +571,7 @@ export class InvoicesService {
           paidValue: new Prisma.Decimal(0),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           remarks: dto.remarks ?? null,
+          ...walkIn,
           dimensions,
           taxTemplateId: tax.templateId,
           placeOfSupply,
@@ -644,6 +672,7 @@ export class InvoicesService {
     // e-invoice worker once the IRN is generated.
     if (!replayed && !emailHeld) {
       await this.autoSendInvoiceCreatedEmail(user, invoice).catch(() => undefined);
+      await this.documentWhatsApp?.queueAuto(user.id, 'invoice', invoice.id);
     }
     return invoice;
   }
@@ -656,6 +685,7 @@ export class InvoicesService {
     const invoice = await this.prisma.invoiceHeader.findUnique({ where: { id: invoiceId }, include: { customer: true } });
     if (!invoice || invoice.status === InvoiceStatus.VOID) return;
     await this.autoSendInvoiceCreatedEmail({ id: actorId } as RequestUser, invoice);
+    await this.documentWhatsApp?.queueAuto(actorId, 'invoice', invoice.id);
   }
 
   async sendToCustomer(user: RequestUser, id: string, options?: { resend?: boolean }) {

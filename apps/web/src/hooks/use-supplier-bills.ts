@@ -17,7 +17,8 @@ export type SupplierBill = {
   shopId: string;
   supplierId: string;
   supplier?: { id: string; supplierCode?: string; supplierName: string };
-  purchaseOrder?: { poNumber: string } | null;
+  /** Its purchase order: a one-time supplier's order carries the seller's own details. */
+  purchaseOrder?: { poNumber: string; oneTimeSupplierName?: string | null; oneTimeSupplierPhone?: string | null; oneTimeSupplierEmail?: string | null } | null;
   /** The supplier's own invoice number and date. */
   supplierInvoiceNumber?: string | null;
   supplierInvoiceDate?: string | null;
