@@ -7,16 +7,62 @@ import {
   IsBoolean,
   IsOptional,
   IsString,
+  IsNotEmpty,
   IsUUID,
+  Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
+/**
+ * A service sold at the till (fitting, repair, labour): no product and no stock, priced and taxed as typed.
+ * The price is on the same basis as the till's product prices (GST included under MRP pricing).
+ */
+export class PosServiceLineDto {
+  @ApiProperty({ description: 'What the service is, as it prints on the bill' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(300)
+  description!: string;
+
+  @ApiProperty({ description: 'Price for one unit of the service' })
+  @Type(() => Number)
+  @Min(0)
+  unitPrice!: number;
+
+  @ApiPropertyOptional({ description: 'Combined GST % (e.g. 18); 0 when omitted' })
+  @IsOptional()
+  @Type(() => Number)
+  @Min(0)
+  @Max(100)
+  gstRate?: number;
+
+  @ApiPropertyOptional({ description: 'SAC or HSN code' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  hsnCode?: string;
+
+  @ApiPropertyOptional({ description: 'Unit the quantity is in (e.g. NOS, HRS); NOS when omitted' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  uom?: string;
+}
+
 export class PosSaleLineDto {
-  @ApiProperty()
+  @ApiPropertyOptional({ description: 'The product sold; omit for a service line' })
+  @ValidateIf((line: PosSaleLineDto) => !line.service)
   @IsUUID()
-  productId!: string;
+  productId?: string;
+
+  @ApiPropertyOptional({ type: PosServiceLineDto, description: 'A service line (no product, no stock) with its own text, price and GST' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PosServiceLineDto)
+  service?: PosServiceLineDto;
 
   @ApiProperty()
   @Type(() => Number)

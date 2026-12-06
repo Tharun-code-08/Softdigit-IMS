@@ -8,10 +8,12 @@ import { PosPage } from './PosPage';
 const post = vi.fn();
 const profileState: { profiles: unknown[] } = { profiles: [] };
 const products = [
-  { id: 'p-shirt', productCode: 'SHIRT', description: 'Cotton shirt', sellingPrice: 100, gstRate: 18, effectiveGstRate: 18, effectiveCessRate: 0, effectiveCessPerUnit: 0 },
-  { id: 'p-cola', productCode: 'COLA', description: 'Cola 1 L', sellingPrice: 50, gstRate: 28, effectiveGstRate: 28, effectiveCessRate: 12, effectiveCessPerUnit: 0 },
+  { id: 'p-shirt', productCode: 'SHIRT', description: 'Cotton shirt', uom: 'PCS', sellingPrice: 100, gstRate: 18, effectiveGstRate: 18, effectiveCessRate: 0, effectiveCessPerUnit: 0, currentStock: 10, plants: [{ shopId: 's-1', minStockLevel: 8 }] },
+  { id: 'p-cola', productCode: 'COLA', description: 'Cola 1 L', sellingPrice: 50, gstRate: 28, effectiveGstRate: 28, effectiveCessRate: 12, effectiveCessPerUnit: 0, currentStock: 1 },
   { id: 'p-rice', productCode: 'RICE', description: 'Loose rice', sellingPrice: 60, gstRate: 0, effectiveGstRate: 0, reservedStock: 4, availableStock: 6 },
   { id: 'p-phone', productCode: 'PHONE', description: 'Phone', sellingPrice: 1000, gstRate: 0, effectiveGstRate: 0, isSerialised: true },
+  // The till's service placeholder: never offered as a product.
+  { id: 'p-svc', productCode: 'SVC-POS-S1', description: 'Service line (POS)', sellingPrice: 0, gstRate: 0, effectiveGstRate: 0 },
   { id: 'p-tee', productCode: 'TEE', description: 'Tee', sellingPrice: 200, gstRate: 5, effectiveGstRate: 5, effectiveCessRate: 0, effectiveCessPerUnit: 0, isTemplate: true },
 ];
 const productFilters: unknown[] = [];
@@ -243,5 +245,65 @@ describe('PosPage totals', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0][1].lines[0]).not.toHaveProperty('serialNumbers');
+  });
+
+  it('shows the stock left on each product and in the cart, counting what is already in the cart', () => {
+    renderPage();
+    const shirt = screen.getByRole('button', { name: /^Cotton shirt/ });
+    expect(within(shirt).getByTestId('pos-stock-left')).toHaveTextContent('10 PCS left');
+    fireEvent.click(shirt);
+    fireEvent.click(shirt);
+    // 8 left is at the shop's minimum: amber.
+    expect(within(shirt).getByTestId('pos-stock-left')).toHaveTextContent('8 PCS left');
+    expect(within(shirt).getByTestId('pos-stock-left').className).toContain('amber');
+    expect(screen.getByTestId('pos-cart-stock-left')).toHaveTextContent('8 PCS left');
+    const cola = screen.getByRole('button', { name: /^Cola 1 L/ });
+    fireEvent.click(cola);
+    expect(within(cola).getByTestId('pos-stock-left')).toHaveTextContent('No stock left');
+    fireEvent.click(cola);
+    expect(within(cola).getByTestId('pos-stock-left')).toHaveTextContent('1 more than in stock');
+    expect(within(cola).getByTestId('pos-stock-left').className).toContain('destructive');
+    // Free / reserved stock: what is left to sell.
+    expect(within(screen.getByRole('button', { name: /Loose rice/ })).getByTestId('pos-stock-left')).toHaveTextContent('6 left');
+    expect(screen.queryByRole('button', { name: /Service line \(POS\)/ })).not.toBeInTheDocument();
+  });
+
+  it('sells a service line with everything on it typed at the till, and no stock', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Service line' }));
+    const line = screen.getByTestId('pos-service-line');
+    expect(within(line).queryByTestId('pos-cart-stock-left')).not.toBeInTheDocument();
+    fireEvent.change(within(line).getByLabelText('Service description'), { target: { value: 'Fitting charges' } });
+    fireEvent.change(within(line).getByLabelText('Quantity for Fitting charges'), { target: { value: '2' } });
+    fireEvent.change(within(line).getByLabelText('Price for Fitting charges'), { target: { value: '250' } });
+    fireEvent.change(within(line).getByLabelText('SAC or HSN for Fitting charges'), { target: { value: '998714' } });
+    fireEvent.change(within(line).getByLabelText('Unit for Fitting charges'), { target: { value: 'hrs' } });
+    // 2 × 250 at the default 18%.
+    expect(within(totals()).getByText('Before tax').nextSibling).toHaveTextContent('500');
+    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('590');
+    fireEvent.change(within(line).getByLabelText('GST for Fitting charges'), { target: { value: '5' } });
+    fireEvent.change(within(line).getByLabelText('Discount for Fitting charges'), { target: { value: '50' } });
+    // (500 − 50) + 5% = 472.50.
+    expect(within(totals()).getByText('Before tax').nextSibling).toHaveTextContent('450');
+    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('472.5');
+    fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1].lines).toEqual([
+      { service: { description: 'Fitting charges', unitPrice: 250, gstRate: 5, uom: 'hrs', hsnCode: '998714' }, quantity: 2, discountAmount: 50 },
+      { productId: 'p-shirt', quantity: 1, discountAmount: 0 },
+    ]);
+    expect(post.mock.calls[0][1].payments).toEqual([{ method: 'CASH', amount: 590.5 }]);
+  });
+
+  it('will not sell a service line until it says what the service is', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Service line' }));
+    fireEvent.change(screen.getByLabelText('Price for Service'), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    expect(post).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledWith('Service line: Describe the service');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Service' }));
+    expect(screen.getByText('Your cart is empty.')).toBeInTheDocument();
   });
 });
