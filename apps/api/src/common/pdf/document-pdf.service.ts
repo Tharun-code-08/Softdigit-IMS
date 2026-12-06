@@ -14,6 +14,7 @@ import { BrandingResolverService } from '../branding/branding-resolver.service';
 import type { BrandingSnapshot } from '../branding/branding.types';
 
 import { renderHtmlToPdfBuffer } from './html-to-pdf.service';
+import { companyInvoicePaperSize, type PaperSize } from './paper-size';
 import { inlineUploadAsset } from './inline-upload-asset';
 
 import {
@@ -441,6 +442,8 @@ export class DocumentPdfService {
 
     id: string,
 
+    options: { paper?: PaperSize | null } = {},
+
   ): Promise<DocumentPdfRenderResult> {
 
     if (!isDocumentPdfKind(kind)) {
@@ -463,7 +466,7 @@ export class DocumentPdfService {
 
       case 'invoice':
 
-        return this.renderInvoicePdf(user, id);
+        return this.renderInvoicePdf(user, id, options.paper);
 
       case 'sales-order':
 
@@ -507,6 +510,12 @@ export class DocumentPdfService {
 
 
 
+  /** The paper the shop's company prints invoices on (half A4 unless it chose full A4). */
+  async invoicePaper(shopId: string): Promise<PaperSize> {
+    const shop = await this.prisma.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
+    return companyInvoicePaperSize(this.prisma, shop?.companyId);
+  }
+
   async renderPurchaseOrderPdf(user: RequestUser, id: string): Promise<DocumentPdfRenderResult> {
 
     const po = await loadPurchaseOrderForPdf(this.prisma, id);
@@ -548,7 +557,7 @@ export class DocumentPdfService {
 
 
 
-  async renderInvoicePdf(user: RequestUser, id: string): Promise<DocumentPdfRenderResult> {
+  async renderInvoicePdf(user: RequestUser, id: string, paper?: PaperSize | null): Promise<DocumentPdfRenderResult> {
 
     const invoice = await loadInvoiceForPdf(this.prisma, id);
 
@@ -565,7 +574,7 @@ export class DocumentPdfService {
       viewModel,
     });
 
-    const buffer = await renderHtmlToPdfBuffer(renderInvoiceHtml(viewModel));
+    const buffer = await renderHtmlToPdfBuffer(renderInvoiceHtml(viewModel), { paper: paper ?? (await this.invoicePaper(invoice.shopId)) });
 
     return {
 
@@ -750,7 +759,7 @@ export class DocumentPdfService {
 
 
 
-  async renderInvoicePdfById(id: string): Promise<DocumentPdfRenderResult> {
+  async renderInvoicePdfById(id: string, paper?: PaperSize | null): Promise<DocumentPdfRenderResult> {
 
     const invoice = await loadInvoiceForPdf(this.prisma, id);
 
@@ -765,7 +774,7 @@ export class DocumentPdfService {
       viewModel,
     });
 
-    const buffer = await renderHtmlToPdfBuffer(renderInvoiceHtml(viewModel));
+    const buffer = await renderHtmlToPdfBuffer(renderInvoiceHtml(viewModel), { paper: paper ?? (await this.invoicePaper(invoice.shopId)) });
 
     return {
 

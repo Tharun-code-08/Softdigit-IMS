@@ -3,6 +3,7 @@ import type { EinvoiceStatus } from '@/hooks/accounting/use-gst-portal';
 import { api } from '@/api/client';
 import type { InvoiceLinePayload } from '@/lib/invoice-lines';
 import { apiData } from '@/lib/api-data';
+import { paperParam, type PaperSize } from '@/hooks/use-invoice-paper';
 
 export type CreditNoteStatus = 'DRAFT' | 'ISSUED' | 'APPLIED' | 'VOID';
 
@@ -75,8 +76,8 @@ export function useVoidCreditNote() {
 }
 
 /** Download a credit note's PDF through the API client (it carries the session). */
-export async function downloadCreditNotePdf(id: string, creditNumber: string) {
-  const res = await api.get(`/credit-notes/${id}/pdf`, { responseType: 'blob' });
+export async function downloadCreditNotePdf(id: string, creditNumber: string, paper?: PaperSize) {
+  const res = await api.get(`/credit-notes/${id}/pdf`, { responseType: 'blob', ...(paper ? { params: { paper: paperParam(paper) } } : {}) });
   const url = URL.createObjectURL(res.data as Blob);
   const a = document.createElement('a');
   a.href = url;
