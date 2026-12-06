@@ -35,6 +35,8 @@ import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
 
 /** What a sale is made of, without its payments (a preview needs no payments). */
 type PosSaleInput = Omit<CompletePosSaleDto, 'payments' | 'idempotencyKey'>;
+/** Description of the product service lines sell against (it never prints: the invoice lines carry the service's text). */
+export const POS_SERVICE_PLACEHOLDER = 'Service line (POS)';
 
 /** The walk-in customer a preview assumes before the shop's first sale makes it (no GSTIN: sold over the counter). */
 const WALK_IN_STAND_IN = (shopId: string) => ({ id: 'walk-in', shopId, customerName: 'Walk-in customer', isActive: true, taxId: null, state: null, salesPersonId: null });
@@ -87,10 +89,11 @@ export class PosService {
         placeOfSupply: priced.placeOfSupply,
         lines: priced.lines.map((line, index) => ({
           lineNo: index + 1,
-          productId: line.product.id,
-          productCode: line.product.productCode,
-          description: line.product.description,
-          uom: line.product.uom,
+          productId: line.service ? null : line.product.id,
+          productCode: line.service ? 'SERVICE' : line.product.productCode,
+          description: line.service?.description ?? line.product.description,
+          uom: line.service?.uom ?? line.product.uom,
+          isService: Boolean(line.service),
           quantity: line.computed.quantity,
           unitPrice: line.computed.unitPrice,
           discountAmount: line.computed.discountAmount,
@@ -103,7 +106,7 @@ export class PosService {
           cessAmount: line.computed.cessAmount,
           lineValue: line.computed.lineValue,
           /** Sold only with its serial numbers. */
-          needsSerials: serialsOn && line.product.isSerialised,
+          needsSerials: !line.service && serialsOn && line.product.isSerialised,
         })),
         totals: {
           totalValue: priced.total,
@@ -129,8 +132,15 @@ export class PosService {
     // B4a: the till's profile: its payment methods, default customer and price list.
     const profile = await this.profiles.forSale(user, dto.posProfileId, shopId);
     const customerId = dto.customerId ?? profile?.defaultCustomerId ?? undefined;
+    dto.lines.forEach((line, index) => {
+      const at = `Line ${index + 1}`;
+      if (line.service && line.productId) throw new BadRequestException(`${at}: a line is a product or a service, not both`);
+      if (!line.service && !line.productId) throw new BadRequestException(`${at}: choose a product or enter a service`);
+      if (line.service && line.isFree) throw new BadRequestException(`${at}: a service line cannot be a free line`);
+      if (line.service && line.serialNumbers?.length) throw new BadRequestException(`${at}: a service line has no serial numbers`);
+    });
     // B3.1c-3: a line sold in another unit of its product (a box) works in the stock unit (12 pieces).
-    const units = await toStockLines(this.prisma, requireCompanyId(user), dto.lines.map((line) => ({ productId: line.productId, quantity: line.quantity, uom: line.uom, isFree: line.isFree })));
+    const units = await toStockLines(this.prisma, requireCompanyId(user), dto.lines.map((line) => (line.service ? { productId: undefined, quantity: line.quantity, uom: undefined, isFree: false } : { productId: line.productId, quantity: line.quantity, uom: line.uom, isFree: line.isFree })));
     // B2.1c: with the pricing module on, a sale charges the suggested price (POS never takes a price from the till).
     const pricing = await this.linePricing.priceDocumentLines(
       user,
@@ -142,9 +152,10 @@ export class PosService {
   }
 
   /** What each product on the sale needs from stock, summing lines that repeat a product. */
-  private demandOf(lines: { product: { id: string; productCode: string }; computed: { quantity: Prisma.Decimal } }[]) {
+  private demandOf(lines: { product: { id: string; productCode: string }; computed: { quantity: Prisma.Decimal }; service?: unknown }[]) {
     const demand = new Map<string, { productCode: string; qty: Prisma.Decimal }>();
     for (const line of lines) {
+      if (line.service) continue;
       const prior = demand.get(line.product.id);
       demand.set(line.product.id, { productCode: line.product.productCode, qty: (prior?.qty ?? new Prisma.Decimal(0)).add(line.computed.quantity) });
     }
@@ -163,7 +174,7 @@ export class PosService {
     opts: { preview: boolean },
   ) {
     const { shopId, customerId, units, pricing } = prepared;
-    const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { id: true, companyId: true, taxId: true, costingMethod: true, gstRegistration: { select: { stateCode: true } } } });
+    const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { id: true, shopNumber: true, companyId: true, taxId: true, costingMethod: true, gstRegistration: { select: { stateCode: true } } } });
     if (!shop) throw new NotFoundException('Shop not found');
     // The sale, its invoice and receipts are in the tenant's base currency.
     const currency = await baseCurrencyFor(tx, shop.companyId);
@@ -179,7 +190,7 @@ export class PosService {
           });
     if (!customer || customer.shopId !== shopId || !customer.isActive) throw new BadRequestException('Customer must belong to the selected shop');
 
-    const productIds = [...new Set(dto.lines.map((line) => line.productId))];
+    const productIds = [...new Set(dto.lines.flatMap((line) => (line.service || !line.productId ? [] : [line.productId])))];
     const products = await tx.product.findMany({ where: { id: { in: productIds }, isActive: true }, select: { id: true, productCode: true, description: true, uom: true, sellingPrice: true, gstRate: true, hsnCode: true, companyId: true, isSerialised: true } });
     const productMap = new Map(products.map((product) => [product.id, product]));
     if (products.length !== productIds.length) throw new BadRequestException('One or more products are unavailable');
@@ -193,8 +204,34 @@ export class PosService {
     const hsnRates = await loadHsnRates(tx, shop.companyId);
     // MRP pricing (the company's basis): the till total is the shelf price × quantity.
     const pricesIncludeTax = await companyPricesIncludeTax(tx, shop.companyId);
+    // Service lines sell against the shop's service placeholder (an order line needs a product); a preview only looks it up.
+    const servicePlaceholder = dto.lines.some((line) => line.service) ? await this.servicePlaceholder(tx, shop, user.id, opts.preview) : null;
     const lines = dto.lines.map((input, index) => {
-      const product = productMap.get(input.productId)!;
+      if (input.service) {
+        const at = `Line ${index + 1} (service)`;
+        const service = {
+          description: input.service.description.trim(),
+          hsnCode: input.service.hsnCode?.trim() || null,
+          uom: input.service.uom?.trim().toUpperCase() || 'NOS',
+        };
+        if (!service.description) throw new BadRequestException(`${at}: describe the service`);
+        const gst = forLine(at, () => productGstRateToLinePercents(Number(input.service!.gstRate ?? 0), supplyType));
+        const computed = forLine(at, () =>
+          computeSalesOrderLineTotals({
+            quantity: units.items[index].quantity,
+            unitPrice: Number(input.service!.unitPrice),
+            discountAmount: input.discountAmount ?? 0,
+            cgstRate: gst.cgstPercent,
+            sgstRate: gst.sgstPercent,
+            igstRate: gst.igstPercent,
+            cessRate: 0,
+            cessPerUnit: 0,
+            pricesIncludeTax,
+          }, supplyType),
+        );
+        return { product: servicePlaceholder!, input, computed, columns: NO_PRICING as Omit<(typeof pricing)[number], 'unitPrice'>, entry: null, service };
+      }
+      const product = productMap.get(input.productId!)!;
       const at = `Line ${index + 1} (${product.productCode})`;
       const { unitPrice: priced, ...columns } = pricing[index] ?? { unitPrice: null, ...NO_PRICING };
       const tax = itemTaxFor(hsnRates, { hsnCode: product.hsnCode, productRate: product.gstRate });
@@ -212,7 +249,7 @@ export class PosService {
           pricesIncludeTax,
         }, supplyType),
       );
-      return { product, input, computed, columns, entry: units.entries[index] };
+      return { product, input, computed, columns, entry: units.entries[index], service: null };
     });
     const total = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.lineValue), new Prisma.Decimal(0)));
     const totalDiscount = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.discountAmount), new Prisma.Decimal(0)));
@@ -222,6 +259,39 @@ export class PosService {
     const totalIgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.igstAmount), new Prisma.Decimal(0)));
     const totalCess = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.cessAmount), new Prisma.Decimal(0)));
     return { shop, currency, customer, lines, total, totalDiscount, totalTax, totalCgst, totalSgst, totalIgst, totalCess, placeOfSupply, supplyType, pricesIncludeTax };
+  }
+
+  /**
+   * The shop's service placeholder product (SVC-POS-<shop>): order lines need a product, and a service sold at the
+   * till has none. It holds no stock; the line's own text, price and GST are on the invoice line. A preview never
+   * creates it.
+   */
+  private async servicePlaceholder(tx: Prisma.TransactionClient, shop: { id: string; shopNumber: string; companyId: string | null }, userId: string, preview: boolean) {
+    if (!shop.companyId) throw new BadRequestException('The shop is not linked to a company');
+    const productCode = `SVC-POS-${shop.shopNumber.replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'GEN'}`;
+    const select = { id: true, productCode: true, description: true, uom: true, sellingPrice: true, gstRate: true, hsnCode: true, companyId: true, isSerialised: true } as const;
+    const existing = await tx.product.findUnique({ where: { companyId_productCode: { companyId: shop.companyId, productCode } }, select });
+    if (preview) return existing ?? { id: '', productCode, description: POS_SERVICE_PLACEHOLDER, uom: 'NOS', sellingPrice: new Prisma.Decimal(0), gstRate: null, hsnCode: null, companyId: shop.companyId, isSerialised: false };
+    if (existing) {
+      const plant = await tx.productPlant.findFirst({ where: { productId: existing.id, shopId: shop.id } });
+      if (!plant) await tx.productPlant.create({ data: { productId: existing.id, shopId: shop.id, minStockLevel: new Prisma.Decimal(0), isActive: true, createdById: userId } });
+      return existing;
+    }
+    return tx.product.create({
+      data: {
+        companyId: shop.companyId,
+        productCode,
+        description: POS_SERVICE_PLACEHOLDER,
+        uom: 'NOS',
+        category: 'Service',
+        purchasePrice: new Prisma.Decimal(0),
+        sellingPrice: new Prisma.Decimal(0),
+        isActive: true,
+        createdById: userId,
+        plants: { create: { shopId: shop.id, minStockLevel: new Prisma.Decimal(0), isActive: true, createdById: userId } },
+      },
+      select,
+    });
   }
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
@@ -283,7 +353,7 @@ export class PosService {
       // discounted), and each must leave stock and be costed separately.
       const items = [] as Prisma.SalesOrderItemGetPayload<object>[];
       for (const line of lines) {
-        items.push(await tx.salesOrderItem.create({ data: { lineNo: items.length + 1, ...(line.entry ? { entryUom: line.entry.entryUom, entryFactor: line.entry.entryFactor, entryQuantity: line.entry.entryQuantity, entryRate: line.entry.entryRate ?? enteredRate(line.computed.taxable, line.computed.discountAmount, line.entry.entryQuantity) } : {}), soHeaderId: header.id, productId: line.product.id, quantity: line.computed.quantity, shippedQty: line.computed.quantity, uom: line.product.uom, unitPrice: line.computed.unitPrice, discountAmount: line.computed.discountAmount, cgstRate: line.computed.cgstRate, sgstRate: line.computed.sgstRate, igstRate: line.computed.igstRate, taxRate: line.computed.taxRate, taxAmount: line.computed.taxAmount, cessRate: line.computed.cessRate, cessPerUnit: line.computed.cessPerUnit, cessAmount: line.computed.cessAmount, lineValue: line.computed.lineValue, ...pricingColumns(line.columns), createdById: user.id } }));
+        items.push(await tx.salesOrderItem.create({ data: { lineNo: items.length + 1, ...(line.entry ? { entryUom: line.entry.entryUom, entryFactor: line.entry.entryFactor, entryQuantity: line.entry.entryQuantity, entryRate: line.entry.entryRate ?? enteredRate(line.computed.taxable, line.computed.discountAmount, line.entry.entryQuantity) } : {}), soHeaderId: header.id, productId: line.product.id, quantity: line.computed.quantity, shippedQty: line.computed.quantity, uom: line.service?.uom ?? line.product.uom, unitPrice: line.computed.unitPrice, discountAmount: line.computed.discountAmount, cgstRate: line.computed.cgstRate, sgstRate: line.computed.sgstRate, igstRate: line.computed.igstRate, taxRate: line.computed.taxRate, taxAmount: line.computed.taxAmount, cessRate: line.computed.cessRate, cessPerUnit: line.computed.cessPerUnit, cessAmount: line.computed.cessAmount, lineValue: line.computed.lineValue, ...pricingColumns(line.columns), createdById: user.id } }));
       }
       const order = { ...header, items };
 
@@ -294,6 +364,8 @@ export class PosService {
       for (let i = 0; i < lines.length; i += 1) {
         const line = lines[i];
         const item = items[i];
+        // A service leaves no stock and has no serials or cost.
+        if (line.service) continue;
         if (serialsOn) {
           const sold = await this.serials!.sell(tx, { companyId: shop.companyId!, shopId, productId: line.product.id, quantity: line.computed.quantity, serials: dto.lines[i].serialNumbers, customerId: customer.id, date: saleDate, document: { type: 'POS_SALE', id: order.id, number: invoiceNumber }, userId: user.id, label: `Line ${i + 1}` });
           if (sold.length) await tx.salesOrderItem.update({ where: { id: item.id }, data: { serialNumbers: sold } });
@@ -321,6 +393,34 @@ export class PosService {
       // The tax template the rules pick for the sale (as its GST was charged): its accounts take the tax.
       const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
       const invoice = await tx.invoiceHeader.create({ data: { pricesIncludeTax, invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, salesPersonId: customer.salesPersonId, posShiftId: shift?.id ?? null, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
+      // A sale with a service line keeps its own invoice lines, so the bill, e-invoice and GST returns carry the
+      // service's own text and SAC (the order line only knows the service placeholder).
+      if (lines.some((line) => line.service)) {
+        await tx.invoiceItem.createMany({
+          data: lines.map((line, i) => ({
+            invoiceId: invoice.id,
+            lineNo: i + 1,
+            productId: line.service ? null : line.product.id,
+            description: line.service?.description ?? line.product.description,
+            hsnCode: line.service ? line.service.hsnCode : line.product.hsnCode ?? null,
+            quantity: line.computed.quantity,
+            uom: line.service?.uom ?? line.product.uom,
+            unitPrice: line.computed.unitPrice,
+            discountAmount: line.computed.discountAmount,
+            gstRate: new Prisma.Decimal(line.computed.cgstRate).add(line.computed.sgstRate).add(line.computed.igstRate),
+            taxableValue: line.computed.taxable,
+            cgstAmount: line.computed.cgstAmount,
+            sgstAmount: line.computed.sgstAmount,
+            igstAmount: line.computed.igstAmount,
+            cessRate: line.computed.cessRate,
+            cessPerUnit: line.computed.cessPerUnit,
+            cessAmount: line.computed.cessAmount,
+            lineValue: line.computed.lineValue,
+            ...pricingColumns(line.columns),
+            ...(line.entry ? { entryUom: line.entry.entryUom, entryFactor: line.entry.entryFactor, entryQuantity: line.entry.entryQuantity, entryRate: items[i].entryRate } : {}),
+          })),
+        });
+      }
       await this.outbox?.emit(tx, invoiceCreatedEvent(invoice, requireCompanyId(user), 'POS'));
       const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;
       for (let i = 0; i < dto.payments.length; i += 1) {
