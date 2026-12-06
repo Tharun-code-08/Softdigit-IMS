@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { SupportConversation, SupportMessage } from '@/api/support';
+import { useAssistantStore } from '@/lib/assistant-store';
 import { useSupportStore } from '@/lib/support-store';
 import { humanMinutes, SupportChat } from './SupportChat';
 
@@ -53,6 +54,7 @@ describe('SupportChat', () => {
     Object.values(mocks).forEach((m) => m.mockReset());
     sessionStorage.clear();
     useSupportStore.setState({ open: true });
+    useAssistantStore.setState({ open: false });
     mocks.availability.mockResolvedValue({ available: true });
     mocks.current.mockResolvedValue({ conversation: null, messages: [] });
     mocks.after.mockImplementation(async () => ({ conversation: conv(), messages: [] }));
@@ -152,7 +154,7 @@ describe('SupportChat', () => {
     }
   });
 
-  it('shows a way back to a chat in progress when the panel is closed, with the unread count the server keeps', async () => {
+  it('opens from the Support button with the unread count the server keeps', async () => {
     useSupportStore.setState({ open: false });
     const reply = message('AGENT', 'We are on it');
     mocks.current.mockResolvedValue({ conversation: conv({ status: 'HUMAN', unread: 1 }), messages: [reply] });
@@ -172,6 +174,44 @@ describe('SupportChat', () => {
     renderChat();
     expect(await screen.findByRole('button', { name: 'Support chat' })).toBeInTheDocument();
     expect(mocks.read).not.toHaveBeenCalled();
+  });
+
+  it('always shows the Support button above Ask AI, even with no chat yet', async () => {
+    useSupportStore.setState({ open: false });
+    renderChat();
+    const button = await screen.findByTestId('support-launcher');
+    expect(button).toHaveAccessibleName('Support chat');
+    expect(button.className).toContain('bottom-20');
+    expect(button.className).toContain('right-5');
+    fireEvent.click(button);
+    expect(useSupportStore.getState().open).toBe(true);
+  });
+
+  it('hides the Support button while the assistant is open', async () => {
+    useSupportStore.setState({ open: false });
+    useAssistantStore.setState({ open: true });
+    renderChat();
+    await waitFor(() => expect(mocks.current).toHaveBeenCalled());
+    expect(screen.queryByTestId('support-launcher')).not.toBeInTheDocument();
+    act(() => useAssistantStore.setState({ open: false }));
+    expect(await screen.findByTestId('support-launcher')).toBeInTheDocument();
+  });
+
+  it('closes the assistant when support opens', async () => {
+    useSupportStore.setState({ open: false });
+    useAssistantStore.setState({ open: true });
+    renderChat();
+    act(() => useSupportStore.getState().setOpen(true));
+    await waitFor(() => expect(useAssistantStore.getState().open).toBe(false));
+    expect(await screen.findByRole('dialog', { name: 'Support chat' })).toBeInTheDocument();
+  });
+
+  it('shows nothing where support chat is off', async () => {
+    useSupportStore.setState({ open: false });
+    mocks.availability.mockResolvedValue({ available: false });
+    renderChat();
+    await waitFor(() => expect(mocks.availability).toHaveBeenCalled());
+    expect(screen.queryByTestId('support-launcher')).not.toBeInTheDocument();
   });
 
   it('formats the response expectation', () => {
