@@ -88,79 +88,148 @@
     <link rel="manifest" href="/manifest.webmanifest?v=4" />
 
     <title>Softdigit Consulting | Retail operations &amp; SoftdigitIMS</title>
-    <!-- Visible boot shell: paints before the JS bundle (fixes empty-root NO_FCP in Lighthouse). Replaced on React mount. -->
+    <!-- Boot shell: paints before the JS bundle (keeps first paint fast) and is replaced when React mounts.
+         On the home page it is the landing page's loading skeleton (same shapes as LandingSkeleton.tsx);
+         elsewhere it is the logo on a blank page. The words stay for search engines, hidden from view. -->
+    <script>
+      if (location.pathname === '/') document.documentElement.classList.add('boot-landing');
+    </script>
     <style>
-      #app-boot-shell {
-        box-sizing: border-box;
-        margin: 0;
-        min-height: 100vh;
-        padding: 0 1.25rem 2rem;
-        font-family: 'SF Pro', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
-        -webkit-font-smoothing: antialiased;
-        line-height: 1.5;
-        color: #0f172a;
-        background: #f8fafc;
+      body { margin: 0; }
+      #app-boot-shell { box-sizing: border-box; min-height: 100vh; margin: 0; background: #fff; }
+      #app-boot-shell *, #app-boot-shell *::before, #app-boot-shell *::after { box-sizing: border-box; }
+      html.dark:not(.boot-landing) #app-boot-shell { background: #0c1018; }
+      #app-boot-shell .bs-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+      #app-boot-shell .bs-logo-only { display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+      #app-boot-shell .bs-logo-only img { height: 40px; width: auto; animation: bs-pulse 1.6s ease-in-out infinite; }
+      #app-boot-shell .bs-landing { display: none; }
+      html.boot-landing #app-boot-shell .bs-landing { display: block; }
+      html.boot-landing #app-boot-shell .bs-logo-only { display: none; }
+      .bs-landing .bs-pulse { animation: bs-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+      @keyframes bs-pulse { 50% { opacity: 0.5; } }
+      @media (prefers-reduced-motion: reduce) { #app-boot-shell .bs-pulse, #app-boot-shell .bs-logo-only img { animation: none; } }
+      .bs-landing .b { border-radius: 9999px; background: rgba(23, 62, 115, 0.08); }
+      .bs-landing .wrap { max-width: 72rem; margin: 0 auto; padding: 0 1rem; }
+      .bs-landing .head { border-bottom: 1px solid rgba(226, 232, 240, 0.7); background: #fff; }
+      .bs-landing .head .wrap { display: flex; height: 64px; align-items: center; justify-content: space-between; }
+      .bs-landing .head img { height: 32px; width: auto; display: block; }
+      .bs-landing .row { display: flex; align-items: center; gap: 24px; }
+      .bs-landing .links, .bs-landing .signin { display: none; }
+      .bs-landing .hero { position: relative; }
+      .bs-landing .band { position: absolute; inset: 0 0 auto 0; height: 78%; background: #eef3fa; }
+      .bs-landing .hero .wrap { position: relative; padding-top: 64px; padding-bottom: 40px; }
+      .bs-landing .col { display: flex; flex-direction: column; align-items: center; }
+      .bs-landing .t1 { height: 40px; width: 85%; max-width: 40rem; border-radius: 16px; }
+      .bs-landing .t2 { margin-top: 16px; height: 40px; width: 60%; max-width: 28rem; border-radius: 16px; background: rgba(23, 62, 115, 0.12); }
+      .bs-landing .l1 { margin-top: 32px; height: 16px; width: 80%; max-width: 36rem; }
+      .bs-landing .l2 { margin-top: 12px; height: 16px; width: 55%; max-width: 24rem; }
+      .bs-landing .btns { margin-top: 36px; display: flex; gap: 12px; }
+      .bs-landing .btn { height: 48px; width: 144px; }
+      .bs-landing .btn.solid { background: rgba(23, 62, 115, 0.2); }
+      .bs-landing .btn.line { background: #fff; box-shadow: inset 0 0 0 1px #e2e8f0; }
+      .bs-landing .ticks { margin-top: 24px; display: flex; gap: 24px; }
+      .bs-landing .tick { height: 12px; width: 96px; }
+      .bs-landing .tick.wide-only { display: none; }
+      .bs-landing .frame { margin: 56px auto 0; max-width: 64rem; overflow: hidden; border-radius: 16px; background: #fff; box-shadow: 0 40px 80px -40px rgba(15, 23, 42, 0.35), 0 0 0 1px #e2e8f0; }
+      .bs-landing .bar { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #f1f5f9; padding: 12px 16px; }
+      .bs-landing .dot { height: 10px; width: 10px; border-radius: 9999px; background: #e2e8f0; }
+      .bs-landing .url { margin: 0 auto; height: 16px; width: 192px; }
+      .bs-landing .body { display: flex; }
+      .bs-landing .side { display: none; width: 176px; flex-shrink: 0; border-right: 1px solid #f1f5f9; padding: 20px; }
+      .bs-landing .side .b { height: 12px; margin-top: 16px; }
+      .bs-landing .side .b:first-child { height: 24px; width: 112px; margin-top: 0; border-radius: 8px; }
+      .bs-landing .main { flex: 1; padding: 20px; background: rgba(248, 250, 252, 0.6); }
+      .bs-landing .main > .title { height: 20px; width: 192px; }
+      .bs-landing .cards { margin-top: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .bs-landing .card { border-radius: 12px; background: #fff; padding: 16px; box-shadow: 0 0 0 1px #f1f5f9; }
+      .bs-landing .card .b:first-child { height: 12px; width: 64px; }
+      .bs-landing .card .b:last-child { margin-top: 12px; height: 24px; width: 80px; border-radius: 8px; }
+      .bs-landing .chart { margin-top: 20px; height: 160px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px #f1f5f9; }
+      @media (min-width: 640px) {
+        .bs-landing .wrap { padding: 0 1.5rem; }
+        .bs-landing .signin { display: block; }
+        .bs-landing .band { height: 72%; }
+        .bs-landing .hero .wrap { padding-top: 96px; }
+        .bs-landing .t1, .bs-landing .t2 { height: 64px; }
+        .bs-landing .tick.wide-only { display: block; }
+        .bs-landing .frame { margin-top: 64px; }
+        .bs-landing .side { display: block; }
+        .bs-landing .main { padding: 28px; }
+        .bs-landing .chart { height: 192px; }
       }
-      #app-boot-shell header {
-        border-bottom: 1px solid #e2e8f0;
-        background: #fff;
-        margin: 0 -1.25rem 1.5rem;
-        padding: 1rem 1.25rem;
-      }
-      #app-boot-shell .brand {
-        font-size: 0.875rem;
-        font-weight: 600;
-        color: #0f172a;
-      }
-      #app-boot-shell .tag {
-        font-size: 0.75rem;
-        color: #475569;
-        margin-top: 0.25rem;
-      }
-      #app-boot-shell main {
-        max-width: 72rem;
-        margin: 0 auto;
-      }
-      #app-boot-shell h1 {
-        font-size: clamp(1.75rem, 4vw, 2.5rem);
-        font-weight: 600;
-        line-height: 1.2;
-        margin: 0 0 1rem;
-        max-width: 40rem;
-      }
-      #app-boot-shell p {
-        margin: 0 0 1rem;
-        max-width: 36rem;
-        color: #475569;
-      }
-      #app-boot-shell a {
-        color: #4338ca;
-        font-weight: 600;
-        text-decoration: underline;
-        text-underline-offset: 2px;
-      }
-      #app-boot-shell a:focus-visible {
-        outline: 2px solid #4f46e5;
-        outline-offset: 2px;
+      @media (min-width: 768px) {
+        .bs-landing .links { display: flex; }
+        .bs-landing .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       }
     </style>
   </head>
   <body>
     <div id="root">
-      <div id="app-boot-shell">
-        <header style="display:flex;align-items:center;gap:0.75rem;">
-          <img src="/LandingPageLogo.svg" width="160" height="40" alt="Softdigit Consulting" style="height:40px;width:auto;" />
-        </header>
-        <main id="main">
-          <h1>Run your entire retail operation from one source of truth.</h1>
-          <p>
-            SoftdigitIMS connects procurement, inventory, sales, and finance into a single, GST-ready platform — from
-            RFQ and purchase orders to barcoded goods receipts, invoices, and payments. Every plant, SKU, and document
-            stays in sync.
-          </p>
-          <p style="font-size:0.875rem;color:#64748b;">Powered by softdigits</p>
+      <div id="app-boot-shell" role="status" aria-busy="true">
+        <!-- For search engines and screen readers; hidden from view. -->
+        <div class="bs-hidden">
+          <h1>Stock, billing and GST. One simple app.</h1>
+          <p>Manage stock across stores, buy from suppliers, bill with GST and track payments. One app for the whole shop.</p>
           <p><a href="/signup?plan=trial">Start free trial</a> · <a href="/login">Sign in to SoftdigitIMS</a></p>
-        </main>
+          <p>Loading SoftdigitIMS…</p>
+        </div>
+        <div class="bs-logo-only" aria-hidden="true"><img src="/favicon.svg" width="40" height="40" alt="" /></div>
+        <div class="bs-landing" aria-hidden="true">
+          <div class="bs-pulse">
+            <div class="head">
+              <div class="wrap">
+                <img src="/LandingPageLogo.svg" width="160" height="40" alt="" />
+                <div class="row">
+                  <div class="row links">
+                    <div class="b" style="height:12px;width:64px"></div>
+                    <div class="b" style="height:12px;width:40px"></div>
+                    <div class="b" style="height:12px;width:56px"></div>
+                    <div class="b" style="height:12px;width:40px"></div>
+                  </div>
+                  <div class="b signin" style="height:12px;width:48px"></div>
+                  <div class="b" style="height:36px;width:96px;background:rgba(23,62,115,0.2)"></div>
+                </div>
+              </div>
+            </div>
+            <div class="hero">
+              <div class="band"></div>
+              <div class="wrap">
+                <div class="col">
+                  <div class="b t1"></div>
+                  <div class="b t2"></div>
+                  <div class="b l1"></div>
+                  <div class="b l2"></div>
+                  <div class="btns"><div class="b btn solid"></div><div class="b btn line"></div></div>
+                  <div class="ticks"><div class="b tick"></div><div class="b tick"></div><div class="b tick wide-only"></div></div>
+                </div>
+                <div class="frame">
+                  <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><div class="b url"></div></div>
+                  <div class="body">
+                    <div class="side">
+                      <div class="b"></div>
+                      <div class="b" style="width:96px"></div>
+                      <div class="b" style="width:112px"></div>
+                      <div class="b" style="width:64px"></div>
+                      <div class="b" style="width:96px"></div>
+                      <div class="b" style="width:80px"></div>
+                      <div class="b" style="width:72px"></div>
+                    </div>
+                    <div class="main">
+                      <div class="b title"></div>
+                      <div class="cards">
+                        <div class="card"><div class="b"></div><div class="b"></div></div>
+                        <div class="card"><div class="b"></div><div class="b"></div></div>
+                        <div class="card"><div class="b"></div><div class="b"></div></div>
+                        <div class="card"><div class="b"></div><div class="b"></div></div>
+                      </div>
+                      <div class="chart"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

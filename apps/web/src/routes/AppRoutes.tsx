@@ -6,6 +6,7 @@ import { dashboardHomePath, isOrgAdminUser, isPlatformAdminUser } from '@/lib/ro
 import { isMarketingOnlyHost } from '@/lib/marketing-links';
 import { PageFallback } from '@/components/shared/page-fallback';
 import { lazyPage } from '@/lib/lazy-page';
+import { LandingSkeleton } from '@/components/marketing/LandingSkeleton';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { useSubscription } from '@/hooks/use-subscription';
 import { FeatureGate } from '@/components/FeatureGate';
@@ -14,6 +15,7 @@ import { moduleKeyForPath } from '@/lib/module-routes';
 import { preloadForCurrentRoute } from '@/lib/route-preload';
 import { hasPermission } from '@/lib/permissions';
 const HomePage = lazyPage(() => import('@/pages/HomePage'), 'HomePage');
+const NotFoundPage = lazyPage(() => import('@/pages/NotFoundPage'), 'NotFoundPage');
 const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
 const TermsOfServicePage = lazyPage(() => import('@/pages/TermsOfServicePage'), 'TermsOfServicePage');
 const CancellationPolicyPage = lazyPage(() => import('@/pages/CancellationPolicyPage'), 'CancellationPolicyPage');
@@ -323,6 +325,15 @@ function AuthPageFallback() {
   );
 }
 
+/** The landing page, with a skeleton of itself while its code downloads. */
+function LandingRoute() {
+  return (
+    <Suspense fallback={<LandingSkeleton />}>
+      <HomePage />
+    </Suspense>
+  );
+}
+
 function AuthRoute({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<AuthPageFallback />}>{children}</Suspense>;
 }
@@ -345,11 +356,11 @@ export function AppRoutes() {
       <AppErrorBoundary>
         <Suspense fallback={<PageFallbackRoute />}>
           <Routes>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={<LandingRoute />} />
             <Route path="/privacy" element={<PrivacyPolicyPage />} />
             <Route path="/terms" element={<TermsOfServicePage />} />
             <Route path="/cancellation" element={<CancellationPolicyPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>
       </AppErrorBoundary>
@@ -362,7 +373,7 @@ export function AppRoutes() {
       <Suspense fallback={<PageFallbackRoute />}>
         <Routes>
           {/* Preview the existing public landing page during local development. */}
-          <Route path="/" element={import.meta.env.DEV ? <HomePage /> : <AppHome />} />
+          <Route path="/" element={import.meta.env.DEV ? <LandingRoute /> : <AppHome />} />
           <Route path="/login"          element={<AuthRoute><LoginPage /></AuthRoute>} />
           <Route path="/session-expired" element={<AuthRoute><AuthStatusPage expired /></AuthRoute>} />
           <Route path="/access-denied" element={<AuthRoute><AuthStatusPage /></AuthRoute>} />
@@ -815,7 +826,7 @@ export function AppRoutes() {
           <Route path="/pricing" element={<Protected><PricingPage /></Protected>} />
           <Route path="/crm" element={<Protected><CrmPage /></Protected>} />
           <Route path="/profile" element={<Navigate to="/settings" replace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
     </AppErrorBoundary>
