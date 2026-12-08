@@ -55,8 +55,9 @@ export class TaxMastersService {
 
   // ---------------------------------------------------------------- overview
 
+  /** `booksSetUp`: false while the company has no books, so it has no tax templates or rules (they point at ledger accounts). */
   async overview(companyId: string) {
-    const [registrations, shops, itemTaxTemplates, hsnCodes, categories, templates, rules] = await Promise.all([
+    const [registrations, shops, itemTaxTemplates, hsnCodes, categories, templates, rules, books] = await Promise.all([
       this.prisma.gstRegistration.findMany({ where: { companyId }, orderBy: [{ isDefault: 'desc' }, { gstin: 'asc' }] }),
       this.prisma.shop.findMany({ where: { companyId }, orderBy: { shopName: 'asc' }, select: { id: true, shopName: true, taxId: true, gstRegistrationId: true } }),
       this.prisma.itemTaxTemplate.findMany({ where: { companyId }, orderBy: [{ gstRate: 'asc' }, { name: 'asc' }], include: { _count: { select: { hsnCodes: true } } } }),
@@ -72,9 +73,11 @@ export class TaxMastersService {
         orderBy: [{ kind: 'desc' }, { priority: 'asc' }, { createdAt: 'asc' }],
         include: { template: { select: { name: true } }, category: { select: { name: true } }, registration: { select: { gstin: true } } },
       }),
+      this.prisma.accountingSettings.findUnique({ where: { companyId }, select: { companyId: true } }),
     ]);
     const order: GstComponent[] = ['CGST', 'SGST', 'IGST', 'CESS'];
     return {
+      booksSetUp: Boolean(books),
       registrations: registrations.map((r) => ({ ...r, shops: shops.filter((s) => s.gstRegistrationId === r.id).map((s) => ({ id: s.id, name: s.shopName })) })),
       shops,
       itemTaxTemplates: itemTaxTemplates.map(({ _count, ...t }) => ({ ...t, gstRate: t.gstRate.toString(), cessRate: t.cessRate.toString(), cessPerUnit: t.cessPerUnit.toString(), hsnCodes: _count.hsnCodes })),

@@ -4,7 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { ComplianceService } from './compliance.service';
 
-/** Compliance home (B1.1). The service checks that e-way bills or accounting is on. */
+/** Compliance home (B1.1). The service checks that e-way bills or GST & TDS (the compliance module) is on. */
 @ApiTags('compliance')
 @ApiBearerAuth()
 @Controller('compliance')

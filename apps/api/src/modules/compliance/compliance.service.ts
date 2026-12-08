@@ -73,12 +73,17 @@ export class ComplianceService {
     return { ewayBills, einvoices };
   }
 
-  async taxIdentity(user: RequestUser): Promise<TaxIdentity & { einvoicingAvailable: boolean }> {
+  /**
+   * `einvoicingAvailable`: GST & TDS is on, so GST set-up is where a GSTIN, legal name or address is fixed.
+   * `booksAvailable`: Accounting is on, so the PAN is one of the books' settings; else it is in the business profile.
+   */
+  async taxIdentity(user: RequestUser): Promise<TaxIdentity & { einvoicingAvailable: boolean; booksAvailable: boolean }> {
     const companyId = user.companyId;
     if (!companyId) throw new ForbiddenException('Company context is required');
-    const [ewayBillsOn, gstOn] = await Promise.all([
+    const [ewayBillsOn, gstOn, booksOn] = await Promise.all([
       this.modules.isEnabled(companyId, user.shopId, 'eway-bills'),
       this.modules.isEnabled(companyId, user.shopId, 'compliance'),
+      this.modules.isEnabled(companyId, user.shopId, 'accounting'),
     ]);
     if (!ewayBillsOn && !gstOn) {
       throw new ForbiddenException({ code: 'MODULE_DISABLED', message: 'Compliance needs e-way bills or GST & TDS switched on' });
@@ -108,6 +113,6 @@ export class ComplianceService {
       shops: shops.map((s) => ({ name: s.shopName, taxId: s.taxId })),
       ewayBillsOn,
     });
-    return { ...result, einvoicingAvailable: gstOn };
+    return { ...result, einvoicingAvailable: gstOn, booksAvailable: booksOn };
   }
 }

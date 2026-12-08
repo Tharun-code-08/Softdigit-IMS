@@ -163,6 +163,24 @@ describe('@RequiresModule route table', () => {
     for (const c of withMore) for (const key of c.also as string[]) expect({ file: c.file, valid: isModuleKey(key) && key !== c.module }).toEqual({ file: c.file, valid: true });
   });
 
+  it('leaves what document forms ask about TDS with the books alone', () => {
+    // A handler's own @RequiresModule replaces its controller's. Among the Compliance controllers only these two do so:
+    // the supplier form lists the TDS sections and a payment entry previews its deduction, with GST & TDS on or off.
+    const own = all
+      .filter((c) => c.module === 'compliance')
+      .flatMap((c) => {
+        const cls = Object.values(require(join(__dirname, '..', '..', c.file)) as Record<string, unknown>).find((v) => typeof v === 'function' && v.name === c.name) as { prototype: Record<string, unknown> };
+        return Object.getOwnPropertyNames(cls.prototype)
+          .filter((name) => name !== 'constructor' && typeof cls.prototype[name] === 'function')
+          .map((name) => ({ route: `${c.name}.${name}`, module: Reflect.getMetadata(REQUIRES_MODULE_KEY, cls.prototype[name] as object) as unknown, also: Reflect.getMetadata(ALSO_REQUIRES_MODULES_KEY, cls.prototype[name] as object) as unknown }))
+          .filter((h) => h.module !== undefined);
+      });
+    expect(own.sort((a, b) => a.route.localeCompare(b.route))).toEqual([
+      { route: 'TdsController.overview', module: 'accounting', also: undefined },
+      { route: 'TdsController.preview', module: 'accounting', also: undefined },
+    ]);
+  });
+
   it('exempt controllers do not also declare a module, and every exemption still exists', () => {
     const names = new Set(all.map((c) => c.name));
     expect(Object.keys(EXEMPT).filter((name) => !names.has(name))).toEqual([]);

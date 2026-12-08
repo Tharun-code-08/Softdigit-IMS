@@ -4,6 +4,7 @@ import { IsBoolean, IsDateString, IsIn, IsNumber, IsOptional, IsString, IsUUID, 
 import type { Response } from 'express';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { RequireAnyPermission } from '../../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
@@ -156,7 +157,13 @@ export class TdsReportQueryDto {
   supplierId?: string;
 }
 
-/** TDS masters: reading needs compliance:read; changing them needs compliance:write. The computation report needs compliance:report. */
+/**
+ * TDS masters: reading needs compliance:read; changing them needs compliance:write. The computation report needs compliance:report.
+ *
+ * TDS belongs to Compliance and reads the books, so its routes need both modules. Two of them are asked by document forms
+ * (the supplier form lists the sections, a payment entry previews what it will deduct): they follow the books alone and also
+ * open to accounting:read, so that switching GST & TDS off never changes what a document says it will deduct.
+ */
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('compliance', 'accounting')
@@ -166,7 +173,8 @@ export class TdsReportQueryDto {
 export class TdsController {
   constructor(private readonly tds: TdsService) {}
 
-  @RequirePermission('compliance:read')
+  @RequiresModule('accounting')
+  @RequireAnyPermission('compliance:read', 'accounting:read')
   @Get()
   @ApiOperation({ summary: "The TDS sections, and suppliers' lower deduction certificates with how much of each is used" })
   overview(@CurrentUser() user: RequestUser) {
@@ -191,7 +199,8 @@ export class TdsController {
     res.send(file.content);
   }
 
-  @RequirePermission('compliance:read')
+  @RequiresModule('accounting')
+  @RequireAnyPermission('compliance:read', 'accounting:read')
   @Post('preview')
   @ApiOperation({ summary: 'The TDS a payment to a supplier (its unallocated part) or a bill would deduct; saves nothing' })
   preview(@CurrentUser() user: RequestUser, @Body() dto: TdsPreviewDto) {
