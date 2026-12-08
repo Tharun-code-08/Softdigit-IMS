@@ -2,7 +2,10 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
-import { formatAmount, useJournalEntries, type JournalEntryStatus } from '@/hooks/accounting/use-journal-entries';
+import { formatAmount, useJournalEntriesPage, type JournalEntryStatus } from '@/hooks/accounting/use-journal-entries';
+import { DataTablePagination } from '@/components/shared/data-table-pagination';
+import { Input } from '@/components/ui/input';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
@@ -29,10 +32,17 @@ const FILTERS: { value: JournalEntryStatus | undefined; label: string }[] = [
   { value: 'CANCELLED', label: 'Cancelled' },
 ];
 
-/** Journal entries, newest first, filtered by status. */
+/** Journal entries, newest first, filtered by status and searched on the server, one page at a time. */
 export function JournalEntriesPage() {
   const [status, setStatus] = useState<JournalEntryStatus | undefined>(undefined);
-  const { data: entries, isLoading, isError } = useJournalEntries(status);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
+  const q = useDebouncedValue(search.trim(), 300);
+  const query = useJournalEntriesPage({ status, page, limit, q });
+  const { isLoading, isError } = query;
+  const entries = query.data?.rows;
+  const totalCount = query.data?.pagination.totalCount ?? 0;
   const canPost = hasPermission(useAuthStore((s) => s.user), 'accounting:post');
 
   return (
@@ -50,13 +60,16 @@ export function JournalEntriesPage() {
         </div>
       </PageHeader>
 
-      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by status">
+      <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
         {FILTERS.map((filter) => (
           <button
             key={filter.label}
             type="button"
             aria-pressed={status === filter.value}
-            onClick={() => setStatus(filter.value)}
+            onClick={() => {
+              setStatus(filter.value);
+              setPage(1);
+            }}
             className={cn(
               'rounded-full border px-3 py-1 text-sm transition-colors',
               status === filter.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:bg-accent',
@@ -65,6 +78,17 @@ export function JournalEntriesPage() {
             {filter.label}
           </button>
         ))}
+        <Input
+          type="search"
+          className="h-8 w-full sm:ml-auto sm:w-64"
+          placeholder="Search number, remarks or reference"
+          aria-label="Search journal entries"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+        />
       </div>
 
       {isError ? (
@@ -75,12 +99,14 @@ export function JournalEntriesPage() {
         <div className="h-48 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading journal entries" />
       ) : !entries || entries.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-          {status
+          {q
+            ? 'No journal entry matches this search.'
+            : status
             ? 'No journal entries with this status.'
             : `No journal entries yet.${canPost ? ' Use New journal entry for adjustments that invoices, bills and payments do not post on their own.' : ''}`}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <div className={cn('overflow-x-auto rounded-xl border border-border bg-card transition-opacity', query.isPlaceholderData && 'opacity-60')}>
           <table className="w-full text-sm">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
@@ -109,6 +135,17 @@ export function JournalEntriesPage() {
               ))}
             </tbody>
           </table>
+          <DataTablePagination
+            page={page}
+            totalPages={Math.max(1, Math.ceil(totalCount / limit))}
+            total={totalCount}
+            limit={limit}
+            onPageChange={setPage}
+            onLimitChange={(next) => {
+              setLimit(next);
+              setPage(1);
+            }}
+          />
         </div>
       )}
     </div>

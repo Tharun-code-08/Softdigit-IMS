@@ -50,18 +50,36 @@ export class JournalEntryService {
     @Optional() private readonly approvals?: ApprovalService,
   ) {}
 
-  list(companyId: string, query: ListJournalEntriesDto) {
-    return this.prisma.journalEntry.findMany({
-      where: {
-        companyId,
-        ...(query.status ? { status: query.status } : {}),
-        ...(query.from || query.to
-          ? { postingDate: { ...(query.from ? { gte: dateOnly(query.from) } : {}), ...(query.to ? { lte: dateOnly(query.to) } : {}) } }
-          : {}),
-      },
-      orderBy: [{ postingDate: 'desc' }, { entryNumber: 'desc' }],
-      take: 200,
-    });
+  /**
+   * The newest 200 entries as a plain list; with `page`, one page of every match as
+   * `{ rows, pagination }`, searchable by number, remarks and reference (`q`).
+   */
+  async list(companyId: string, query: ListJournalEntriesDto) {
+    const q = query.q?.trim();
+    const where: Prisma.JournalEntryWhereInput = {
+      companyId,
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.from || query.to
+        ? { postingDate: { ...(query.from ? { gte: dateOnly(query.from) } : {}), ...(query.to ? { lte: dateOnly(query.to) } : {}) } }
+        : {}),
+      ...(query.page && q
+        ? {
+            OR: [
+              { entryNumber: { contains: q, mode: 'insensitive' } },
+              { remarks: { contains: q, mode: 'insensitive' } },
+              { reference: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const orderBy: Prisma.JournalEntryOrderByWithRelationInput[] = [{ postingDate: 'desc' }, { entryNumber: 'desc' }];
+    if (!query.page) return this.prisma.journalEntry.findMany({ where, orderBy, take: 200 });
+    const limit = Math.min(query.limit ?? 50, 200);
+    const [rows, totalCount] = await Promise.all([
+      this.prisma.journalEntry.findMany({ where, orderBy, skip: (query.page - 1) * limit, take: limit }),
+      this.prisma.journalEntry.count({ where }),
+    ]);
+    return { rows, pagination: { page: query.page, limit, totalCount } };
   }
 
   /** Active users of the company who may approve journal entries (accounting:approve), other than `excludeUserId`. */

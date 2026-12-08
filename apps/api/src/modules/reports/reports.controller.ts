@@ -13,6 +13,41 @@ import { GstSummaryService } from './gst-summary.service';
 import { normalizeExportPayload, toCsv, toExcel, toPdf } from './report-export';
 import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 
+/**
+ * Paging only when `page` is sent; older callers (phone app, desktop, API keys) keep getting the plain
+ * array. `q` (search) works either way, so a download matches the list on screen.
+ */
+function paging(page?: string, limit?: string, q?: string) {
+  if (!page && !q) return undefined;
+  return { page: page ? Number(page) || 1 : undefined, limit: limit ? Number(limit) : undefined, q };
+}
+
+/** Writes rows as a CSV (default), Excel or PDF download; flags a file cut at the row cap. */
+async function sendReportFile(
+  response: Response,
+  name: string,
+  format: string | undefined,
+  result: { rows: Record<string, unknown>[]; truncated: boolean },
+) {
+  const stamp = new Date().toISOString().slice(0, 10);
+  const data = { rows: result.rows };
+  if (result.truncated) response.setHeader('X-Export-Truncated', 'true');
+  if (format === 'excel') {
+    response.setHeader('Content-Type', 'application/vnd.ms-excel; charset=utf-8');
+    response.setHeader('Content-Disposition', `attachment; filename="${name}-${stamp}.xls"`);
+    return response.send(toExcel(data, name));
+  }
+  if (format === 'pdf') {
+    const buffer = await toPdf(data, name);
+    response.setHeader('Content-Type', 'application/pdf');
+    response.setHeader('Content-Disposition', `attachment; filename="${name}-${stamp}.pdf"`);
+    return response.send(buffer);
+  }
+  response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  response.setHeader('Content-Disposition', `attachment; filename="${name}-${stamp}.csv"`);
+  return response.send(toCsv(data));
+}
+
 @ApiTags('reports')
 @ApiBearerAuth()
 @RequiresModule('reports')
@@ -154,6 +189,56 @@ export class ReportsController {
     });
   }
 
+  /** Every purchase order the filters match, as a file (report:export on top of report:view). */
+  @RequirePermission('report:view', 'report:export')
+  @Get('po-summary/export')
+  async poSummaryExport(
+    @CurrentUser() user: RequestUser,
+    @Res() response: Response,
+    @Query('shop_id') shopId?: string,
+    @Query('date_from') dateFrom?: string,
+    @Query('date_to') dateTo?: string,
+    @Query('po_number') poNumber?: string,
+    @Query('supplier') supplier?: string,
+    @Query('status') status?: string,
+    @Query('format') format?: string,
+  ) {
+    const result = await this.reports.purchaseOrderExport(user, {
+      shop_id: shopId,
+      date_from: dateFrom,
+      date_to: dateTo,
+      po_number: poNumber,
+      supplier,
+      status,
+    });
+    return sendReportFile(response, 'po-report', format, result);
+  }
+
+  /** Every sales order the filters match, as a file (report:export on top of report:view). */
+  @RequirePermission('report:view', 'report:export')
+  @Get('sales-summary/export')
+  async salesSummaryExport(
+    @CurrentUser() user: RequestUser,
+    @Res() response: Response,
+    @Query('shop_id') shopId?: string,
+    @Query('date_from') dateFrom?: string,
+    @Query('date_to') dateTo?: string,
+    @Query('order_number') orderNumber?: string,
+    @Query('customer') customer?: string,
+    @Query('status') status?: string,
+    @Query('format') format?: string,
+  ) {
+    const result = await this.reports.salesOrderExport(user, {
+      shop_id: shopId,
+      date_from: dateFrom,
+      date_to: dateTo,
+      order_number: orderNumber,
+      customer,
+      status,
+    });
+    return sendReportFile(response, 'sales-report', format, result);
+  }
+
   @RequirePermission('report:view')
   @Get('inventory')
   inventory(
@@ -175,8 +260,11 @@ export class ReportsController {
     @CurrentUser() user: RequestUser,
     @Query('shop_id') shopId?: string,
     @Query('category') category?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('q') q?: string,
   ) {
-    return this.reports.lowStock(user, shopId, category);
+    return this.reports.lowStock(user, shopId, category, paging(page, limit, q));
   }
 
   @RequirePermission('report:view')
@@ -319,6 +407,9 @@ export class ReportsController {
     @Query('status') status?: string,
     @Query('product_id') productId?: string,
     @Query('category') category?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('q') q?: string,
   ) {
     return this.reports.grRegister(user, {
       date_from: dateFrom,
@@ -328,7 +419,7 @@ export class ReportsController {
       status,
       product_id: productId,
       category,
-    });
+    }, paging(page, limit, q));
   }
 
   @RequirePermission('report:view')
@@ -338,8 +429,12 @@ export class ReportsController {
     @Query('date_from') dateFrom?: string,
     @Query('date_to') dateTo?: string,
     @Query('shop_id') shopId?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('q') q?: string,
+    @Query('reason') reason?: string,
   ) {
-    return this.reports.giRegister(user, dateFrom, dateTo, shopId);
+    return this.reports.giRegister(user, dateFrom, dateTo, shopId, { ...paging(page, limit, q), reason });
   }
 
   @RequirePermission('report:view')
@@ -374,8 +469,11 @@ export class ReportsController {
     @Query('date_from') dateFrom?: string,
     @Query('date_to') dateTo?: string,
     @Query('shop_id') shopId?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('q') q?: string,
   ) {
-    return this.reports.stockLedger(user, productId, dateFrom, dateTo, shopId);
+    return this.reports.stockLedger(user, productId, dateFrom, dateTo, shopId, paging(page, limit, q));
   }
 
   @RequirePermission('report:view')
