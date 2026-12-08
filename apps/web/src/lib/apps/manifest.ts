@@ -7,8 +7,9 @@ import type { AppId, AppManifest } from './types';
  * `alsoInApps`); module-routes.test.ts keeps the two in step.
  *
  * Billing documents (invoices, credit notes, receipts, supplier bills and payments)
- * live in Accounting only. GST, TDS and e-invoicing pages are gated by the accounting
- * module but live in Compliance; e-way bills stand on their own.
+ * live in Accounting only. GST, TDS and e-invoicing pages live in Compliance behind its
+ * own module (`compliance`); TDS also needs the accounting module. E-way bills stand on
+ * their own.
  */
 export const APP_MANIFEST: AppManifest[] = [
   {
