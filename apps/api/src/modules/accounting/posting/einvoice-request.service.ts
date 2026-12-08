@@ -3,7 +3,7 @@ import { CreditNoteStatus, EinvoiceDocumentType, EinvoiceStatus, GstInvoiceType,
 import { OutboxService } from '../../../common/event-platform/outbox.service';
 import { isExport } from '../../../common/utils/gst-invoice-type';
 import { isValidGstin } from '../../../common/utils/gstin';
-import { isForeignDocument } from '../posting/document-fx';
+import { isForeignDocument } from './document-fx';
 
 export const EINVOICE_REQUESTED = 'einvoice.requested';
 

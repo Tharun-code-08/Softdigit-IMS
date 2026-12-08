@@ -2,7 +2,7 @@ import { GlPartyType, Prisma } from '@prisma/client';
 import { isInterStateSupply, resolveGstSupplyType } from '../../../common/utils/gst-supply-type';
 import { roundMoney } from '../../../common/utils/money';
 import { tagged } from '../dimensions/dimension-rules';
-import type { TaxAccounts } from '../tax/document-tax';
+import type { TaxAccounts } from '../../../common/tax/document-tax';
 import type { AccountKey, VoucherLine } from './document-voucher.service';
 
 const ZERO = new Prisma.Decimal(0);

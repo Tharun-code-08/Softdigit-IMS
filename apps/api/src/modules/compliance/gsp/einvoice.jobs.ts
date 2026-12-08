@@ -5,7 +5,7 @@ import type { EventConsumer } from '../../../common/event-platform/event-bus';
 import type { EventEnvelope } from '../../../common/event-platform/event-envelope';
 import { runJobAsCompany } from '../../../common/tenant/job-tenant';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { EINVOICE_REQUESTED } from './einvoice-request.service';
+import { EINVOICE_REQUESTED } from '../../accounting/posting/einvoice-request.service';
 import { EinvoiceService } from './einvoice.service';
 
 export const EINVOICE_QUEUE = 'einvoice';

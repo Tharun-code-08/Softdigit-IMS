@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { seedTdsSectionsInTx } from '../tax/tds.service';
+import { seedTdsSectionsInTx } from '../../compliance/tds/tds.service';
 import { AccountingBooksStatus, AuditAction, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -16,7 +16,7 @@ import { CHART_TEMPLATES, ChartOfAccountsService } from '../chart/chart-of-accou
 import { CostCenterService } from '../chart/cost-center.service';
 import { FiscalYearService } from '../periods/fiscal-year.service';
 import { TermsService } from '../terms/terms.service';
-import { TaxMastersService } from '../tax/tax-masters.service';
+import { TaxMastersService } from '../../compliance/gst/tax-masters.service';
 import { parseBuckets } from '../reports/aging-rules';
 import { assertBooksSetUp, lockBooksConfig } from './books-guards';
 import type { SetUpBooksDto, UpdateBooksSettingsDto } from './dto/set-up-books.dto';

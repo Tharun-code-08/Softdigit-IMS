@@ -11,7 +11,7 @@ import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
-import { itemTaxFor, loadHsnRates, type HsnRates } from '../accounting/tax/item-tax';
+import { itemTaxFor, loadHsnRates, type HsnRates } from '../../common/tax/item-tax';
 import { DocumentNumberService } from '../stock/document-number.service';
 import type { ProductSortField, ProductStockStatus, SortDirection } from './dto/list-products.dto';
 import { DocumentSeriesService } from '../document-series/document-series.service';

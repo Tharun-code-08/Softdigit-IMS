@@ -8,11 +8,11 @@ import { AuditService } from '../../audit/audit.service';
 import { InvoicesService } from '../../invoices/invoices.service';
 import { isExport } from '../../../common/utils/gst-invoice-type';
 import { isValidGstin } from '../../../common/utils/gstin';
-import { toBase } from '../fx/exchange-rates';
-import { documentRate } from '../posting/document-fx';
-import { salesOrderLine, storedLine } from '../tax/gst-registers';
+import { toBase } from '../../accounting/fx/exchange-rates';
+import { documentRate } from '../../accounting/posting/document-fx';
+import { salesOrderLine, storedLine } from '../gst/gst-registers';
 import { buildEinvoicePayload, type EinvoiceLine, type EinvoiceSource } from './einvoice-payload';
-import { EinvoiceRequestService } from './einvoice-request.service';
+import { EinvoiceRequestService } from '../../accounting/posting/einvoice-request.service';
 import { GspError, type IrnCancelReason, type IrnResult } from './gst-portal.provider';
 import { GstPortalService } from './gst-portal.service';
 

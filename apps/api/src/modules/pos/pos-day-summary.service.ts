@@ -6,7 +6,7 @@ import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
-import { GstRegistersService } from '../accounting/tax/gst-registers.service';
+import { GstRegistersService } from '../compliance/gst/gst-registers.service';
 import { shopTakings } from '../store-closing/day-takings';
 import { PosShiftsService } from './pos-shifts.service';
 

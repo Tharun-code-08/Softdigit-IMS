@@ -1,8 +1,8 @@
 import { type GstInvoiceType, Prisma } from '@prisma/client';
 import { isExport, isSez } from '../../../common/utils/gst-invoice-type';
 import { isValidGstin } from '../../../common/utils/gstin';
-import type { RegisterLine } from '../tax/gst-registers';
-import { uqcFor } from '../tax/gstr1';
+import type { RegisterLine } from '../gst/gst-registers';
+import { uqcFor } from '../gst/gstr1';
 import type { EinvoiceExportDetails, EinvoiceItem, EinvoiceParty, EinvoicePayload, EinvoiceSupplyType } from './gst-portal.provider';
 
 const ZERO = new Prisma.Decimal(0);

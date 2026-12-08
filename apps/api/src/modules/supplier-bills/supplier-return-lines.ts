@@ -4,8 +4,8 @@ import { roundMoney } from '../../common/utils/money';
 import { partyGstStateCode, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import type { VoucherLine } from '../accounting/posting/document-voucher.service';
 import { taxLine } from '../accounting/posting/sales-lines';
-import type { TaxAccounts } from '../accounting/tax/document-tax';
-import { loadHsnRates, type ItemTax } from '../accounting/tax/item-tax';
+import type { TaxAccounts } from '../../common/tax/document-tax';
+import { loadHsnRates, type ItemTax } from '../../common/tax/item-tax';
 import { billLineTax, blockedInputTax, INPUT_KEYS, RCM_INPUT_KEYS, RCM_OUTPUT_KEYS, supplierIsRegistered, taxOnValue } from './supplier-bill-lines';
 
 const ZERO = new Prisma.Decimal(0);

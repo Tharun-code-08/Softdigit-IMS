@@ -7,7 +7,7 @@ import { billVoucherLines } from '../../supplier-bills/supplier-bill-lines';
 import { LedgerPostingService, toLedgerHttpError } from '../ledger/ledger-posting.service';
 import { DocumentVoucherService, REPOST_PREFIX, type VoucherLine } from '../posting/document-voucher.service';
 import { creditNoteLines, invoiceGst, invoiceLines, receiptLines } from '../posting/sales-lines';
-import { templateAccounts } from '../tax/document-tax';
+import { templateAccounts } from '../../../common/tax/document-tax';
 import { describeLines, liveVoucher, voucherLines, type DescribedLine } from '../ledger/voucher-lookup';
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);

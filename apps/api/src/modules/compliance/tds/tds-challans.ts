@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { roundMoney } from '../../../common/utils/money';
-import type { VoucherLine } from '../posting/document-voucher.service';
+import type { VoucherLine } from '../../accounting/posting/document-voucher.service';
 import { reportCsvCell } from '../../reports/report-csv';
 
 /**

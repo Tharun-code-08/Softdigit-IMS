@@ -5,7 +5,7 @@ import { assertShopScope } from '../../../common/utils/shop-scope';
 import { shopToday } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { DocumentVoucherService } from '../posting/document-voucher.service';
+import { DocumentVoucherService } from '../../accounting/posting/document-voucher.service';
 import {
   assessmentYearOf,
   challanHeader,

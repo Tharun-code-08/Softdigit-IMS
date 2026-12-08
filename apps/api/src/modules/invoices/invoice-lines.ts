@@ -9,7 +9,7 @@ import { roundMoney } from '../../common/utils/money';
 import { placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
 import { servicePeriod } from '../accounting/deferred/deferred-schedule';
-import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
+import { itemTaxFor, loadHsnRates } from '../../common/tax/item-tax';
 
 export type InvoiceLineInput = {
   productId?: string;

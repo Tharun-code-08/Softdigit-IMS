@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { GstSupplyType, Prisma } from '@prisma/client';
-import type { GstComponent } from '../../../common/utils/gst-engine';
-import { gstStateCodeFromTaxId } from '../../../common/utils/gst-supply-type';
+import type { GstComponent } from '../utils/gst-engine';
+import { gstStateCodeFromTaxId } from '../utils/gst-supply-type';
 import { pickRule, supplyBetween, type TaxKind } from './tax-rule-match';
 
 type Db = Pick<Prisma.TransactionClient, 'shop' | 'gstRegistration' | 'taxRule' | 'taxTemplate'>;

@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { isValidPan } from '../core/required-accounts';
+import { isValidPan } from '../utils/pan';
 
 const ZERO = new Prisma.Decimal(0);
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);

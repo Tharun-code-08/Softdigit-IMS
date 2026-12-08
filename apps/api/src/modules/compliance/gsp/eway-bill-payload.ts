@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { businessDate } from '../../../common/utils/business-date';
 import { isValidGstin } from '../../../common/utils/gstin';
-import { uqcFor } from '../tax/gstr1';
+import { uqcFor } from '../gst/gstr1';
 import { portalDate } from './einvoice-payload';
 import type { EwayBillItemPayload, EwayBillPayload } from './gst-portal.provider';
 

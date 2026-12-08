@@ -3,7 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import type { Response } from 'supertest';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { gstinCheckChar } from '../src/common/utils/gstin';
-import { MockGstPortalProvider } from '../src/modules/accounting/gsp/mock-gst-portal.provider';
+import { MockGstPortalProvider } from '../src/modules/compliance/gsp/mock-gst-portal.provider';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { activateBooks } from './helpers/accounting-books';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';

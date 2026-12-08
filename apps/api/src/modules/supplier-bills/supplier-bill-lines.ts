@@ -11,8 +11,8 @@ import { tagged } from '../accounting/dimensions/dimension-rules';
 import { linesInBase } from '../accounting/posting/document-fx';
 import type { AccountKey, VoucherLine } from '../accounting/posting/document-voucher.service';
 import { taxLine } from '../accounting/posting/sales-lines';
-import type { TaxAccounts } from '../accounting/tax/document-tax';
-import { itemTaxFor, loadHsnRates, type HsnRates, type ItemTax, type ItemTaxSource } from '../accounting/tax/item-tax';
+import type { TaxAccounts } from '../../common/tax/document-tax';
+import { itemTaxFor, loadHsnRates, type HsnRates, type ItemTax, type ItemTaxSource } from '../../common/tax/item-tax';
 
 const ZERO = new Prisma.Decimal(0);
 

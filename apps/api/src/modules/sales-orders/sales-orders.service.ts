@@ -22,7 +22,7 @@ import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/b
 import { formatPlaceOfSupply } from '../../common/utils/gst-states';
 import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
-import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
+import { itemTaxFor, loadHsnRates } from '../../common/tax/item-tax';
 import { exactUnitRate, toStockLines } from '../units/unit-conversion';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { AuditService } from '../audit/audit.service';

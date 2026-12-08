@@ -27,7 +27,7 @@ import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { GST_COMPONENTS, type GstComponent } from '../../../common/utils/gst-engine';
 import { REGISTRATION_TYPES, TaxMastersService } from './tax-masters.service';
 import { TaxResolverService } from './tax-resolver.service';
-import { RULE_PARTY, RULE_SUPPLY, TAX_KINDS, type TaxKind } from './tax-rule-match';
+import { RULE_PARTY, RULE_SUPPLY, TAX_KINDS, type TaxKind } from '../../../common/tax/tax-rule-match';
 
 export class RegistrationDto {
   @ApiProperty({ example: '29AAACW1234K1Z5' })

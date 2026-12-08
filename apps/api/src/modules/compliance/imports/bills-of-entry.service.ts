@@ -6,10 +6,10 @@ import { assertShopScope, shopListWhere } from '../../../common/utils/shop-scope
 import { shopToday } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { documentRate } from '../posting/document-fx';
-import { DocumentVoucherService } from '../posting/document-voucher.service';
-import { itemTaxFor, loadHsnRates } from '../tax/item-tax';
-import { shopGstin } from '../tax/gst-luts.service';
+import { documentRate } from '../../accounting/posting/document-fx';
+import { DocumentVoucherService } from '../../accounting/posting/document-voucher.service';
+import { itemTaxFor, loadHsnRates } from '../../../common/tax/item-tax';
+import { shopGstin } from '../../../common/tax/lut';
 import { billOfEntryHeader, billOfEntryVoucherLines, buildBillOfEntryLines, type BillOfEntryLineInput } from './bill-of-entry-lines';
 
 type Tx = Prisma.TransactionClient;

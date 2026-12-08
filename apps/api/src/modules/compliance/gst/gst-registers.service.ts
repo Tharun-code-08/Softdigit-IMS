@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { toBase } from '../fx/exchange-rates';
-import { documentRate } from '../posting/document-fx';
+import { toBase } from '../../accounting/fx/exchange-rates';
+import { documentRate } from '../../accounting/posting/document-fx';
 import { BillOfEntryStatus, CreditNoteStatus, InvoiceKind, InvoiceStatus, Prisma, ReturnStatus, SupplierBillStatus } from '@prisma/client';
 import { businessDate, calendarDateIn, DEFAULT_TIME_ZONE, isValidTimeZone, toDateOnly } from '../../../common/utils/business-date';
 import { isValidGstin } from '../../../common/utils/gstin';

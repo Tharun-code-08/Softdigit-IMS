@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { BudgetControlService } from '../budgets/budget-control.service';
 import { DeferredService } from '../deferred/deferred.service';
-import { EinvoiceRequestService } from '../gsp/einvoice-request.service';
+import { EinvoiceRequestService } from './einvoice-request.service';
 import { LedgerPostingService } from '../ledger/ledger-posting.service';
 import { DocumentTermsService } from './document-terms.service';
 import { DocumentVoucherService } from './document-voucher.service';

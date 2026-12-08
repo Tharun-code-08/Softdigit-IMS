@@ -6,7 +6,7 @@ import { assertShopScope } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { assertAllowedGstRate, type GstComponent } from '../../../common/utils/gst-engine';
-import type { TaxKind } from './tax-rule-match';
+import type { TaxKind } from '../../../common/tax/tax-rule-match';
 
 export const REGISTRATION_TYPES = ['REGULAR', 'COMPOSITION', 'SEZ'] as const;
 const HSN_PATTERN = /^\d{4,8}$/;

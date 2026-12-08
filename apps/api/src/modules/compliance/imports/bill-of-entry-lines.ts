@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { isValidGstin } from '../../../common/utils/gstin';
 import { roundMoney } from '../../../common/utils/money';
-import type { VoucherLine } from '../posting/document-voucher.service';
+import type { VoucherLine } from '../../accounting/posting/document-voucher.service';
 
 const ZERO = new Prisma.Decimal(0);
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);

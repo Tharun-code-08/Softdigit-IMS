@@ -6,7 +6,7 @@ import type { Response } from 'supertest';
 import { REDIS_CLIENT } from '../src/common/cache/redis.provider';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { gstinCheckChar } from '../src/common/utils/gstin';
-import { PartyGstinProcessor } from '../src/modules/accounting/gsp/party-gstins.jobs';
+import { PartyGstinProcessor } from '../src/modules/compliance/gsp/party-gstins.jobs';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { activateBooks } from './helpers/accounting-books';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';

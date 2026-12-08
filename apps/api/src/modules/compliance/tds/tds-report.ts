@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { reportCsvCell } from '../../reports/report-csv';
-import { isIndividualPan } from './tds';
+import { isIndividualPan } from '../../../common/tax/tds';
 
 const ZERO = new Prisma.Decimal(0);
 

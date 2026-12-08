@@ -4,9 +4,9 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { assertShopScope } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { componentsCharged, computeGst } from '../../../common/utils/gst-engine';
-import { resolveDocumentTax } from './document-tax';
-import { itemTaxFor, loadHsnRates, type ItemTax } from './item-tax';
-import type { TaxKind } from './tax-rule-match';
+import { resolveDocumentTax } from '../../../common/tax/document-tax';
+import { itemTaxFor, loadHsnRates, type ItemTax } from '../../../common/tax/item-tax';
+import type { TaxKind } from '../../../common/tax/tax-rule-match';
 
 type Db = Prisma.TransactionClient | PrismaService;
 export type PreviewLine = { productId?: string; hsnCode?: string; description?: string; quantity: number; unitPrice: number; discountAmount?: number; gstRate?: number };
