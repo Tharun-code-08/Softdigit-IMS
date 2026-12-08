@@ -72,10 +72,8 @@ export const MODULE_APP: Record<string, 'inventory' | 'accounting' | 'compliance
   approvals: 'shared',
 };
 
-/** Other apps that show pages of a module (mirrors `alsoInApps`). */
+/** Other apps that show pages of a module (mirrors `alsoInApps`): account statements sit under Accounting. */
 export const MODULE_ALSO_IN: Record<string, ('inventory' | 'accounting' | 'compliance' | 'reports' | 'admin')[]> = {
-  customers: ['accounting'],
-  suppliers: ['accounting'],
   reports: ['accounting'],
 };
 

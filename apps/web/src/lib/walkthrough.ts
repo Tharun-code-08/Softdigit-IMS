@@ -40,19 +40,19 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     id: 'stock',
     navId: 'stock',
     title: 'Stock',
-    body: 'See what you have in every store and storage area. Move stock between stores, print barcode labels and count stock. Every change is recorded in the stock ledger.',
+    body: 'See what you have in every store and storage area. Move stock between stores, record goods issues, print barcode labels and count stock. Every change is recorded in the stock ledger.',
   },
   {
     id: 'buying',
     navId: 'buying',
     title: 'Buying',
-    body: 'Raise purchase orders, receive deliveries, record goods issues, return items to suppliers, ask suppliers for prices, and keep track of supplier bills and payments.',
+    body: 'Raise purchase orders, receive deliveries, return items to suppliers, ask suppliers for prices and keep supplier agreements. Supplier bills and payments are in the Accounting app.',
   },
   {
     id: 'selling',
     navId: 'selling',
     title: 'Selling',
-    body: 'Sell at the counter with point of sale, take sales orders and quotations, raise GST invoices, record payments, create e-way bills, handle returns and close the day.',
+    body: 'Sell at the counter with point of sale, set prices, take sales orders and prepare quotations. Invoices, payments, credit notes and store closing are in the Accounting app; e-way bills are in Compliance.',
   },
   {
     id: 'people',
@@ -64,7 +64,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     id: 'reports',
     target: '.erp-launcher-trigger',
     title: 'Reports and other apps',
-    body: 'Open the app launcher here to switch to Reports, Accounting or Compliance. Reports has your sales, stock and buying reports for any period and store, with CSV export.',
+    body: 'Open the app launcher here to switch to Reports, Accounting or Compliance. Reports lists every report in one place: sales, stock and buying for any period and store with CSV export, and the accounts and tax reports.',
   },
   {
     id: 'more',

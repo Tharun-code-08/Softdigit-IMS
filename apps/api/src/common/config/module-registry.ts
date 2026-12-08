@@ -103,7 +103,7 @@ export interface ModuleDefinition {
   sidebarSection: SidebarSectionId;
   /** The app its pages belong to (`shared`: header and global pages). */
   app: ModuleApp;
-  /** Other apps that also show pages of this module (customers in Accounting, account statements in Accounting). */
+  /** Other apps that also show pages of this module (account statements, a Reports page, sit under Accounting). */
   alsoInApps: AppId[];
   sidebarPath: string;
   /** Key in the web app's `menuIcons` map. */
@@ -264,7 +264,6 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     dependsOn: ['products'],
   }),
   suppliers: defineModule('suppliers', {
-    alsoInApps: ['accounting'],
     label: 'Suppliers',
     description: 'Supplier master and vendor profiles',
     sidebarSection: 'master-data',
@@ -274,7 +273,6 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     supportsCustomFields: true,
   }),
   customers: defineModule('customers', {
-    alsoInApps: ['accounting'],
     label: 'Customers',
     description: 'Customer master and contacts',
     sidebarSection: 'master-data',

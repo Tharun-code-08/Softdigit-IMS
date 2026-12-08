@@ -33,7 +33,7 @@ export function PaymentDetailPage() {
               <CardContent className="pt-6">
                 <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                   <Field label="Customer">
-                    {customer ? <Link to={`/customers?record=${customer.id}&app=accounting`} className="hover:underline">{customer.customerName}</Link> : '—'}
+                    {customer ? <Link to={`/customers?record=${customer.id}`} className="hover:underline">{customer.customerName}</Link> : '—'}
                   </Field>
                   <Field label="Invoice">
                     {p.invoice ? <Link to={`/invoices/${p.invoice.id}`} className="hover:underline">{p.invoice.invoiceNumber}</Link> : '—'}

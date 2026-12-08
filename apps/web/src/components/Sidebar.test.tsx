@@ -85,18 +85,16 @@ describe('simple sidebar', () => {
     ['/products', 'Products'],
     ['/products/new', 'Products'],
     ['/warehouse', 'Stock'],
-    ['/goods-issues', 'Buying'],
-    ['/goods-issues/new', 'Buying'],
+    ['/goods-issues', 'Stock'],
+    ['/goods-issues/new', 'Stock'],
     ['/stock-transfers', 'Stock'],
     ['/storage-locations', 'Stock'],
     ['/barcode-print', 'Stock'],
     ['/goods-receipts', 'Buying'],
     ['/goods-receipts/new', 'Buying'],
     ['/purchase-orders', 'Buying'],
-    ['/supplier-bills', 'Buying'],
     ['/pos', 'Selling'],
-    ['/invoices', 'Selling'],
-    ['/eway-bills', 'Selling'],
+    ['/quotations/new', 'Selling'],
     ['/customers', 'People'],
     ['/suppliers', 'People'],
     ['/tools', 'More tools'],
@@ -153,18 +151,40 @@ describe('simple sidebar', () => {
       expect(screen.getByRole('link', { name: 'Settings' })).toHaveClass('active');
     });
 
-    it('keeps the Inventory sidebar on Selling pages that also sit in Accounting', () => {
-      renderAt('/invoices');
-      expect(activeLabel()).toBe('Selling');
+    // One app per page: the tab last showing Inventory does not keep its sidebar on another app's page.
+    it.each([
+      ['/invoices', 'Accounting', 'Receivables'],
+      ['/credit-notes', 'Accounting', 'Receivables'],
+      ['/payments', 'Accounting', 'Receivables'],
+      ['/store-closing', 'Accounting', 'Receivables'],
+      ['/supplier-bills', 'Accounting', 'Payables'],
+      ['/supplier-payments', 'Accounting', 'Payables'],
+      ['/eway-bills', 'Compliance', 'E-way bills'],
+    ])('shows %s with the %s sidebar, on %s', (url, app, section) => {
+      sessionStorage.setItem('softdigit:sidebar-app', 'inventory');
+      renderAt(url);
+      expect(appActive(app)).toBe(section);
+      expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull();
     });
 
-    it('keeps the Accounting sidebar, and its tabs, when Customer bills is opened from it', () => {
-      sessionStorage.setItem('softdigit:sidebar-app', 'accounting');
+    it('shows the Receivables tabs on Customer bills, with Store closing among them', () => {
+      sessionStorage.setItem('softdigit:sidebar-app', 'inventory');
       renderAt('/invoices', <><Sidebar collapsed={false} onCollapsedChange={vi.fn()} /><ModuleNavigation /></>);
       expect(appActive('Accounting')).toBe('Receivables');
       const tabs = screen.getByRole('navigation', { name: 'Receivables navigation' });
       expect(within(tabs).getByRole('link', { name: 'Customer bills' })).toHaveAttribute('aria-current', 'page');
+      expect(within(tabs).getAllByRole('link').map((l) => l.textContent).slice(0, 6)).toEqual(['Receivables', 'Customer bills', 'Credit notes', 'Customer payments', 'Store closing', 'Account statements']);
+      expect(within(tabs).queryByRole('link', { name: 'Customers' })).toBeNull();
       expect(screen.queryByRole('navigation', { name: 'Selling navigation' })).toBeNull();
+    });
+
+    it('opens customers and suppliers with the Inventory sidebar, even from Accounting', () => {
+      sessionStorage.setItem('softdigit:sidebar-app', 'accounting');
+      sessionStorage.setItem('softdigit:last-app', 'accounting');
+      renderAt('/customers?app=accounting', <><Sidebar collapsed={false} onCollapsedChange={vi.fn()} /><ModuleNavigation /></>);
+      expect(activeLabel()).toBe('People');
+      expect(screen.getByRole('navigation', { name: 'People navigation' })).toBeInTheDocument();
+      expect(screen.queryByRole('navigation', { name: 'Accounting navigation' })).toBeNull();
     });
 
     it('shows each section as an icon with its name under it in the mini sidebar', () => {
@@ -263,30 +283,53 @@ describe('section tabs', () => {
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   });
 
-  it('shows the Stock pages on stock pages, without Products, Goods Receipt or Goods Issues', () => {
+  it('shows the Stock pages on stock pages, with Goods Issues, without Products or Goods Receipt', () => {
     renderAt('/stock-transfers', <ModuleNavigation />);
     const tabs = tabLinks('Stock navigation');
-    expect(tabs).toEqual(['Stock overview', 'Move stock', 'Storage areas', 'Print labels', 'Stock counts']);
+    expect(tabs).toEqual(['Stock overview', 'Move stock', 'Goods Issues', 'Storage areas', 'Print labels', 'Stock counts']);
     expect(within(screen.getByRole('navigation', { name: 'Stock navigation' })).getByRole('link', { name: 'Move stock' })).toHaveClass('module-active');
   });
 
-  it('shows Goods Issues among the Buying pages', () => {
+  it('shows Goods Issues among the Stock pages, not the Buying ones', () => {
     renderAt('/goods-issues', <ModuleNavigation />);
-    const nav = within(screen.getByRole('navigation', { name: 'Buying navigation' }));
+    const nav = within(screen.getByRole('navigation', { name: 'Stock navigation' }));
     expect(nav.getByRole('link', { name: 'Goods Issues' })).toHaveClass('module-active');
+    expect(screen.queryByRole('navigation', { name: 'Buying navigation' })).toBeNull();
   });
 
   it('shows the Buying pages on Goods Receipt, with the group landing first', () => {
     renderAt('/goods-receipts/new', <ModuleNavigation />);
-    expect(tabLinks('Buying navigation')).toEqual(['Buying', 'Purchase orders', 'Goods Receipt', 'Goods Issues', 'Return items', 'RFQ', 'Supplier agreements', 'Supplier bills', 'Pay suppliers', 'Supplier portal']);
+    // Supplier bills and payments are Accounting pages (Payables); Goods Issues is a Stock page.
+    expect(tabLinks('Buying navigation')).toEqual(['Buying', 'Purchase orders', 'Goods Receipt', 'Return items', 'RFQ', 'Supplier agreements', 'Supplier portal']);
     const nav = within(screen.getByRole('navigation', { name: 'Buying navigation' }));
     expect(nav.getByRole('link', { name: 'Goods Receipt' })).toHaveClass('module-active');
     expect(nav.getByRole('link', { name: 'Goods Receipt' })).toHaveAttribute('href', '/goods-receipts');
   });
 
   it('shows the Selling pages on a selling page', () => {
-    renderAt('/payments', <ModuleNavigation />);
-    expect(tabLinks('Selling navigation')).toEqual(['Selling', 'Point of sale', 'Pricing', 'Sales', 'Quotations', 'Invoices', 'Payments', 'E-Way Bills', 'Returns & refunds', 'Store closing']);
+    renderAt('/sales', <ModuleNavigation />);
+    // Invoices, payments, credit notes and store closing are Accounting pages; e-way bills a Compliance page.
+    expect(tabLinks('Selling navigation')).toEqual(['Selling', 'Point of sale', 'Pricing', 'Sales', 'Quotations']);
+  });
+
+  it('shows the Payables tabs on Supplier bills, not the Buying ones', () => {
+    renderAt('/supplier-bills', <ModuleNavigation />);
+    expect(tabLinks('Payables navigation')).toEqual(['Payables', 'Supplier bills', 'Pay suppliers', 'Payment orders']);
+    expect(screen.queryByRole('navigation', { name: 'Buying navigation' })).toBeNull();
+  });
+
+  it('shows the Receivables tabs on Store closing and on Customer payments, not the Selling ones', () => {
+    const { unmount } = renderAt('/store-closing', <ModuleNavigation />);
+    expect(within(screen.getByRole('navigation', { name: 'Receivables navigation' })).getByRole('link', { name: 'Store closing' })).toHaveClass('module-active');
+    unmount();
+    renderAt('/payments/new', <ModuleNavigation />);
+    expect(within(screen.getByRole('navigation', { name: 'Receivables navigation' })).getByRole('link', { name: 'Customer payments' })).toHaveClass('module-active');
+    expect(screen.queryByRole('navigation', { name: 'Selling navigation' })).toBeNull();
+  });
+
+  it('shows no Selling tabs on e-way bills, the one Transport page of Compliance', () => {
+    renderAt('/eway-bills', <ModuleNavigation />);
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   });
 
   it('shows People without Users and roles (those live in Settings)', () => {
@@ -314,20 +357,29 @@ describe('group landing pages', () => {
     const link = (name: string) => screen.getByRole('link', { name: new RegExp(`^${name}`) });
     expect(link('Goods Receipt')).toHaveAttribute('href', '/goods-receipts');
     expect(link('Purchase orders')).toHaveAttribute('href', '/purchase-orders');
-    expect(link('Pay suppliers')).toHaveAttribute('href', '/supplier-payments');
+    // Supplier bills and payments are in Accounting; Goods Issues is under Stock.
+    for (const name of ['Pay suppliers', 'Supplier bills', 'Goods Issues']) expect(screen.queryByRole('link', { name: new RegExp(`^${name}`) })).toBeNull();
     expect(screen.getByRole('link', { name: 'See all tools' })).toHaveAttribute('href', '/tools');
   });
 
-  it('opens Goods Issues from the Buying group', () => {
-    renderAt('/tools?section=buying', <ToolsPage />);
+  it('opens Goods Issues from the Stock group', () => {
+    renderAt('/tools?section=stock', <ToolsPage />);
     fireEvent.click(screen.getByRole('link', { name: /^Goods Issues/ }));
     expect(screen.getByTestId('where')).toHaveTextContent('/goods-issues');
   });
 
   it('filters tasks by the search box', () => {
     renderAt('/tools?section=selling', <ToolsPage />);
-    fireEvent.change(screen.getByPlaceholderText(/Find a task/), { target: { value: 'e-way' } });
-    expect(screen.getAllByRole('link').filter((l) => l.classList.contains('tool-link')).map((l) => l.querySelector('strong')?.textContent)).toEqual(['E-Way Bills']);
+    const tasks = () => screen.queryAllByRole('link').filter((l) => l.classList.contains('tool-link')).map((l) => l.querySelector('strong')?.textContent);
+    expect(tasks()).toEqual(['Point of sale', 'Pricing', 'Sales', 'Quotations']);
+    fireEvent.change(screen.getByPlaceholderText(/Find a task/), { target: { value: 'offer' } });
+    expect(tasks()).toEqual(['Pricing', 'Quotations']);
+    // E-way bills are a Compliance page and invoices an Accounting one: Selling no longer lists them.
+    for (const word of ['e-way', 'invoice', 'store closing']) {
+      fireEvent.change(screen.getByPlaceholderText(/Find a task/), { target: { value: word } });
+      expect(tasks()).toEqual([]);
+    }
+    expect(screen.getByRole('heading', { name: 'No matching tasks' })).toBeInTheDocument();
   });
 });
 

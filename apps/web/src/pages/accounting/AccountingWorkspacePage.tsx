@@ -34,16 +34,14 @@ export type FinanceOverview = {
 const body = <T,>(res: { data: unknown }) => apiData<T>(res);
 export const money = (v: string) => formatMoney(Math.round(Number(v)));
 
-/** The main areas of accounting, one click from the hub. GST and TDS are pages of the Compliance app and follow its switch. */
-const SECTIONS: { label: string; hint: string; to: string; module?: string }[] = [
+/** The main areas of accounting, one click from the hub. GST and TDS are not among them: they open from the Compliance app. */
+const SECTIONS: { label: string; hint: string; to: string }[] = [
   { label: 'Ledger', hint: 'Journals, chart of accounts, general ledger', to: '/accounting/reports/general-ledger' },
   { label: 'Receivables', hint: 'What customers owe, by how overdue', to: '/aging' },
   { label: 'Payables', hint: 'What you owe suppliers, by how overdue', to: '/aging?side=PAYABLE' },
   { label: 'Cash and bank', hint: 'Bank accounts, statements and reconciliation', to: '/accounting/banking' },
   { label: 'Reports', hint: 'Profit and loss, balance sheet, trial balance', to: '/accounting/reports/profit-and-loss' },
   { label: 'Setup', hint: 'Books setup, readiness and ledger health', to: '/accounting/setup' },
-  { label: 'GST', hint: 'GST registrations, registers and returns', to: '/compliance/gst', module: 'compliance' },
-  { label: 'TDS', hint: 'TDS sections, deductions and challans', to: '/compliance/tds', module: 'compliance' },
 ];
 
 function Kpi({ label, value, detail, testId, tone }: { label: string; value: ReactNode; detail?: string; testId: string; tone?: 'warn' }) {
@@ -149,7 +147,7 @@ export function AccountingWorkspacePage() {
         <nav aria-label="Sections" className="mt-6">
           <h2 className="mb-2 text-sm font-semibold">Sections</h2>
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {SECTIONS.filter((section) => !section.module || usable(section.module)).map((section) => (
+            {SECTIONS.map((section) => (
               <li key={section.label}>
                 <Link to={section.to} className="block h-full rounded-xl border border-border bg-card p-4 hover:bg-accent">
                   <span className="block text-sm font-medium">{section.label}</span>

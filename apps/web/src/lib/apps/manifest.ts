@@ -1,4 +1,4 @@
-import type { AppId, AppManifest } from './types';
+import type { AppManifest } from './types';
 
 /**
  * Every page of the product, by app and section: the single list the sidebar, the
@@ -6,10 +6,12 @@ import type { AppId, AppManifest } from './types';
  * `module` must belong to the same app in the API registry (or list it in
  * `alsoInApps`); module-routes.test.ts keeps the two in step.
  *
- * Billing documents (invoices, credit notes, receipts, supplier bills and payments)
- * live in Accounting only. GST, TDS and e-invoicing pages live in Compliance behind its
- * own module (`compliance`); TDS also needs the accounting module. E-way bills stand on
- * their own.
+ * Every page sits in exactly one app. Billing documents (invoices, credit notes,
+ * receipts, supplier bills and payments) and store closing live in Accounting. GST, TDS
+ * and e-invoicing pages live in Compliance behind its own module (`compliance`); TDS
+ * also needs the accounting module, and e-way bills stand on their own there. Customers
+ * and suppliers live in Inventory. Point of sale is an Inventory page gated by the
+ * Invoices module, as its API is.
  */
 export const APP_MANIFEST: AppManifest[] = [
   {
@@ -43,6 +45,7 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'warehouse', label: 'Stock', hint: 'See what is available and where it is kept', path: '/warehouse', module: 'warehouse', permission: 'report:view' },
           { id: 'stocktakes', label: 'Stocktakes', hint: 'Count stock and correct the differences', path: '/stocktakes', module: 'warehouse', keywords: ['count', 'physical'] },
           { id: 'goods-receipts', label: 'Goods Receipt', hint: 'Record items arriving from a supplier', path: '/goods-receipts', module: 'goods-receipts', keywords: ['GRN', 'goods receipt'], actions: [{ label: 'New goods receipt', path: '/goods-receipts/new' }] },
+          { id: 'goods-issues', label: 'Goods Issues', hint: 'Record items leaving your storage', path: '/goods-issues', module: 'goods-issues', permission: 'goods_issue:read', keywords: ['goods issue', 'send stock'], actions: [{ label: 'New goods issue', path: '/goods-issues/new' }] },
           { id: 'landed-costs', label: 'Landed costs', hint: 'Add freight, duty and insurance to the cost of goods received', path: '/landed-costs', module: 'goods-receipts', permission: 'goods_receipt:read', keywords: ['freight', 'duty', 'landed cost', 'LCV'] },
           { id: 'serial-numbers', label: 'Serial numbers', hint: 'Find a unit by its serial: where it is, its warranty and history', path: '/serial-numbers', module: 'serials', permission: 'shop:read', keywords: ['serial', 'IMEI', 'warranty', 'unit'] },
           { id: 'stock-transfers', label: 'Move stock', hint: 'Move items between your locations', path: '/stock-transfers', module: 'stock-transfers', permission: 'stock_transfer:read', keywords: ['transfer'], actions: [{ label: 'New stock transfer', path: '/stock-transfers/new' }] },
@@ -54,7 +57,6 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'purchaseOrders',
         links: [
           { id: 'purchase-orders', label: 'Purchase orders', hint: 'Order items from a supplier', path: '/purchase-orders', module: 'purchase-orders', permission: 'purchase_order:read', keywords: ['PO'], actions: [{ label: 'New purchase order', path: '/purchase-orders/new' }] },
-          { id: 'goods-issues', label: 'Goods Issues', hint: 'Record items leaving your storage', path: '/goods-issues', module: 'goods-issues', permission: 'goods_issue:read', keywords: ['goods issue', 'send stock'], actions: [{ label: 'New goods issue', path: '/goods-issues/new' }] },
           { id: 'material-requests', label: 'Material requests', hint: 'Ask for goods to buy or move, with approval', path: '/material-requests', module: 'purchase-orders', permission: 'shop:read', keywords: ['MR', 'indent', 'requisition'] },
           { id: 'rfqs', label: 'RFQ', hint: 'Request a price quote from suppliers', path: '/rfqs', module: 'rfqs', permission: 'rfq:read', keywords: ['RFQ', 'ask for prices', 'quote request'], actions: [{ label: 'New price request', path: '/rfqs/new' }] },
           { id: 'contracts', label: 'Supplier agreements', hint: 'Manage the terms agreed with suppliers', path: '/contracts', module: 'contracts', permission: 'contract:read', actions: [{ label: 'New supplier agreement', path: '/contracts/new' }] },
@@ -71,7 +73,6 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'delivery-notes', label: 'Delivery notes', hint: 'Deliver confirmed orders, in part or in full', path: '/delivery-notes', module: 'dispatch', permission: 'shop:read', keywords: ['delivery', 'DLV', 'dispatch', 'challan'] },
           { id: 'sales', label: 'Customer orders', hint: 'Track what your customers have ordered', path: '/sales', module: 'sales', keywords: ['sales order', 'SO'], actions: [{ label: 'New sales order', path: '/sales/new' }] },
           { id: 'quotations', label: 'Price quotes', hint: 'Prepare a price offer for a customer', path: '/quotations', module: 'sales-quotations', keywords: ['quotation'], actions: [{ label: 'New quotation', path: '/quotations/new' }] },
-          { id: 'store-closing', label: 'Store closing', hint: 'Count the cash and close the day', path: '/store-closing', module: 'payments', keywords: ['cash', 'day end'] },
         ],
       },
       {
@@ -109,7 +110,7 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'invoices', label: 'Customer bills', hint: 'Create and manage customer invoices', path: '/invoices', module: 'invoices', keywords: ['invoice', 'debit note'], actions: [{ label: 'New invoice', path: '/invoices/new' }] },
           { id: 'credit-notes', label: 'Credit notes', hint: 'Credit customers for returns and corrections', path: '/credit-notes', module: 'invoices' },
           { id: 'payments', label: 'Customer payments', hint: 'Record money received from customers', path: '/payments', module: 'payments', keywords: ['receipt'], actions: [{ label: 'Record a customer payment', path: '/payments/new' }] },
-          { id: 'acc-customers', label: 'Customers', hint: 'People and businesses you sell to', path: '/customers', module: 'customers' },
+          { id: 'store-closing', label: 'Store closing', hint: 'Count the cash and close the day', path: '/store-closing', module: 'payments', keywords: ['cash', 'day end'] },
           { id: 'statements', label: 'Account statements', hint: 'A customer or supplier statement with running balances', path: '/statements', module: 'reports' },
           { id: 'aging', label: 'Aging', hint: 'What customers and suppliers owe, by how overdue', path: '/aging', module: 'accounting', permission: 'accounting:report', keywords: ['outstanding', 'receivables', 'payables', 'overdue', 'customer aging'] },
           { id: 'collections', label: 'Statements and payment requests', hint: 'Email statements, ask for payment, charge late fees', path: '/accounting/collections', module: 'accounting', keywords: ['dunning', 'late fee'] },
@@ -124,7 +125,6 @@ export const APP_MANIFEST: AppManifest[] = [
         links: [
           { id: 'supplier-bills', label: 'Supplier bills', hint: 'Track the money you owe suppliers', path: '/supplier-bills', module: 'supplier-bills', keywords: ['purchase invoice'] },
           { id: 'supplier-payments', label: 'Pay suppliers', hint: 'Record payments made to suppliers', path: '/supplier-payments', module: 'supplier-payments' },
-          { id: 'acc-suppliers', label: 'Suppliers', hint: 'People and businesses you buy from', path: '/suppliers', module: 'suppliers', permission: 'supplier:read' },
           { id: 'payment-orders', label: 'Payment orders', hint: 'Pay several suppliers in one batch', path: '/accounting/payment-orders', module: 'accounting' },
         ],
       },
@@ -260,7 +260,7 @@ export const APP_MANIFEST: AppManifest[] = [
   {
     id: 'reports',
     title: 'Reports',
-    description: 'Sales, stock and buying reports, with CSV export',
+    description: 'Sales, stock, buying, accounts and tax reports in one place',
     icon: 'reports',
     sections: [
       {
@@ -268,7 +268,7 @@ export const APP_MANIFEST: AppManifest[] = [
         title: 'Reports',
         icon: 'reports',
         links: [
-          { id: 'reports', label: 'All reports', hint: 'Sales, stock and buying reports for any period and store', path: '/reports', module: 'reports', permission: 'report:view', keywords: ['sales report', 'stock report', 'low stock', 'stock ledger', 'purchase report'] },
+          { id: 'reports', label: 'All reports', hint: 'Every report by area; sales, stock and buying for any period and store', path: '/reports', module: 'reports', permission: 'report:view', keywords: ['sales report', 'stock report', 'low stock', 'stock ledger', 'purchase report'] },
         ],
       },
       {
@@ -353,16 +353,7 @@ export const APP_MANIFEST: AppManifest[] = [
 ];
 
 /**
- * Pages that belong to no single app: they keep the sidebar of the app the user came
- * from (see resolveActiveApp). Customers and suppliers sit in both Inventory and
- * Accounting; the rest are global.
+ * Pages that belong to no app: they keep the sidebar of the app the user came from
+ * (see resolveActiveApp). Every other page sits in exactly one app.
  */
-export const SHARED_PATHS: Record<string, AppId[] | 'all'> = {
-  '/customers': ['inventory', 'accounting'],
-  '/suppliers': ['inventory', 'accounting'],
-  '/approvals': 'all',
-  '/notifications': 'all',
-  '/help': 'all',
-  '/tools': 'all',
-  '/profile': 'all',
-};
+export const SHARED_PATHS: readonly string[] = ['/approvals', '/notifications', '/help', '/tools', '/profile'];

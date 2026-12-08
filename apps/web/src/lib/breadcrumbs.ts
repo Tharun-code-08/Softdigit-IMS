@@ -64,6 +64,17 @@ const reportTabMeta: Record<string, { label: string; subtitle: string }> = {
   },
 };
 
+/** "dead-stock" to "Dead stock": the name of an open report that has no entry in `reportTabMeta`. */
+const reportNameFromTab = (tab: string) => {
+  const words = tab.replace(/-/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+/** The report a Reports address opens (`?tab=`), or null on the list of all reports. */
+const openReportTab = (ctx: BreadcrumbContext) => {
+  const tab = ctx.searchParams.get('tab');
+  return tab && /^[a-z0-9-]{1,40}$/.test(tab) ? tab : null;
+};
+
 const homeItem = (ctx: BreadcrumbContext): BreadcrumbItem => ({
   label: 'Home',
   href: ctx.homeHref,
@@ -236,12 +247,12 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
   },
   {
     path: '/supplier-bills',
-    buildItems: (ctx) => [homeItem(ctx), procurementItem(), { label: 'Supplier Bills' }],
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Supplier Bills' }],
     subtitle: () => 'Track bills received from suppliers.',
   },
   {
     path: '/supplier-payments',
-    buildItems: (ctx) => [homeItem(ctx), procurementItem(), { label: 'Supplier Payments' }],
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Supplier Payments' }],
     subtitle: () => 'Manage payments to suppliers.',
   },
   {
@@ -286,32 +297,32 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
   },
   {
     path: '/invoices/new',
-    buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Invoices', href: '/invoices' }, { label: 'New Invoice' }],
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Invoices', href: '/invoices' }, { label: 'New Invoice' }],
     subtitle: () => 'Create a new customer invoice.',
   },
   {
     path: '/invoices',
-    buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Invoices' }],
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Invoices' }],
     subtitle: () => 'Issue and track customer invoices.',
   },
   {
     path: '/credit-notes',
-    buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Invoices', href: '/invoices' }, { label: 'Credit notes' }],
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Invoices', href: '/invoices' }, { label: 'Credit notes' }],
     subtitle: () => 'Credit for returns, price adjustments and discounts.',
   },
   {
     path: '/payments/new',
-    buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Payments', href: '/payments' }, { label: 'Record Payment' }],
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Payments', href: '/payments' }, { label: 'Record Payment' }],
     subtitle: () => 'Record a new payment receipt.',
   },
   {
     path: '/payments',
-    buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Payments' }],
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Payments' }],
     subtitle: () => 'Track inbound customer payments.',
   },
   {
     path: '/statements',
-    buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Account statements' }],
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Account statements' }],
     subtitle: () => 'A customer or supplier statement with running balances.',
   },
   {
@@ -601,14 +612,15 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
   },
   {
     path: '/reports',
+    // Without `tab` the page lists every report; with one it shows that report.
     buildItems: (ctx) => {
-      const tab = ctx.searchParams.get('tab') ?? 'executive-summary';
-      const label = reportTabMeta[tab]?.label ?? reportTabMeta['executive-summary'].label;
-      return [homeItem(ctx), reportsItem(), { label }];
+      const tab = openReportTab(ctx);
+      if (!tab) return [homeItem(ctx), { label: 'All reports' }];
+      return [homeItem(ctx), reportsItem(), { label: reportTabMeta[tab]?.label ?? reportNameFromTab(tab) }];
     },
     subtitle: (ctx) => {
-      const tab = ctx.searchParams.get('tab') ?? 'executive-summary';
-      return reportTabMeta[tab]?.subtitle ?? reportTabMeta['executive-summary'].subtitle;
+      const tab = openReportTab(ctx);
+      return tab ? reportTabMeta[tab]?.subtitle : 'Every report of the workspace, by area.';
     },
   },
   {

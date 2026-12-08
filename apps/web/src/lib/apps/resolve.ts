@@ -135,15 +135,12 @@ const PREFIXES = APP_MANIFEST.flatMap((app) =>
 
 /**
  * The app and page a URL belongs to, by the longest matching path prefix. A shared
- * page (customers, approvals…) reports the apps it can sit in instead of one app.
+ * page (approvals, notifications…) belongs to no app: any app's sidebar can show it.
  */
-export function appForPath(pathname: string): { app: AppId | null; link: AppLink | null; shared: AppId[] | 'all' | null } {
-  const sharedKey = Object.keys(SHARED_PATHS)
-    .sort((a, b) => b.length - a.length)
-    .find((prefix) => startsAt(pathname, prefix));
+export function appForPath(pathname: string): { app: AppId | null; link: AppLink | null; shared: boolean } {
   const match = PREFIXES.find((p) => startsAt(pathname, p.prefix));
-  if (sharedKey) return { app: null, link: match?.link ?? null, shared: SHARED_PATHS[sharedKey] };
-  return { app: match?.app ?? null, link: match?.link ?? null, shared: null };
+  if (SHARED_PATHS.some((prefix) => startsAt(pathname, prefix))) return { app: null, link: match?.link ?? null, shared: true };
+  return { app: match?.app ?? null, link: match?.link ?? null, shared: false };
 }
 
 /** The app a user lands in when nothing else says: Accounting for accountants, Inventory otherwise (never Admin). */
@@ -172,11 +169,9 @@ export function resolveActiveApp(input: {
     if (can(app)) return app;
     return can(homeAppFor(input.role)) ? homeAppFor(input.role) : (input.visible[0] ?? null);
   }
-  const allowedHere = (id: string | null | undefined): id is AppId => can(id) && (shared === 'all' || shared.includes(id as AppId));
   const fromLink = new URLSearchParams(input.search ?? '').get('app');
-  if (allowedHere(fromLink)) return fromLink;
-  if (allowedHere(input.lastApp)) return input.lastApp;
+  if (can(fromLink)) return fromLink;
+  if (can(input.lastApp)) return input.lastApp;
   const home = homeAppFor(input.role);
-  if (allowedHere(home)) return home;
-  return input.visible.find((id) => allowedHere(id)) ?? input.visible[0] ?? null;
+  return can(home) ? home : (input.visible[0] ?? null);
 }

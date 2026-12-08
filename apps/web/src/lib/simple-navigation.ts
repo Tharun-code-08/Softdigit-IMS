@@ -1,6 +1,6 @@
 import type { MeConfig } from '@/api/me-config';
 import type { LucideIcon } from '@/components/ui/icons';
-import { CalendarClock, ClipboardList, CornerDownLeft, MoreHorizontal, ScanBarcode } from '@/components/ui/icons';
+import { ClipboardList, MoreHorizontal, ScanBarcode } from '@/components/ui/icons';
 import { menuIcons } from '@/config/iconMap';
 import { APP_MANIFEST } from '@/lib/apps/manifest';
 import { linkState } from '@/lib/apps/resolve';
@@ -16,6 +16,10 @@ import type { AuthUser } from '@/store/authStore';
  * user's plan, modules and permissions allow it (the same rules as search and
  * More tools). Each page appears in exactly one group: stock operations live under
  * Stock (Goods Receipt under Buying), never under Products.
+ *
+ * Only Inventory pages sit in the groups. Bills, payments, credit notes and store
+ * closing are Accounting pages and e-way bills a Compliance page: they open from
+ * their own app's sidebar, never from Buying or Selling.
  */
 
 export type NavGroupId = 'stock' | 'buying' | 'selling' | 'people';
@@ -73,10 +77,11 @@ export const NAV_GROUPS: NavGroupDef[] = [
   {
     id: 'stock',
     title: 'Stock',
-    description: 'See what you have, move it between places, count it and print labels.',
+    description: 'See what you have, move it between places, issue goods, count it and print labels.',
     entries: [
       { id: 'warehouse', linkId: 'warehouse', label: 'Stock overview', icon: menuIcons.warehouseOps },
       { id: 'stock-transfers', linkId: 'stock-transfers', label: 'Move stock', icon: menuIcons.stockTransfers },
+      { id: 'goods-issues', linkId: 'goods-issues', label: 'Goods Issues', icon: menuIcons.goodsIssue },
       { id: 'storage-locations', linkId: 'storage-locations', label: 'Storage areas', icon: menuIcons.storageLocations },
       { id: 'barcode-print', linkId: 'barcode-print', label: 'Print labels', icon: menuIcons.printLabels },
       { id: 'stocktakes', linkId: 'stocktakes', label: 'Stock counts', icon: ClipboardList },
@@ -85,33 +90,27 @@ export const NAV_GROUPS: NavGroupDef[] = [
   {
     id: 'buying',
     title: 'Buying',
-    description: 'Order items, receive deliveries, issue goods and pay suppliers.',
+    // Supplier bills and payments are Accounting pages (Payables).
+    description: 'Order items, receive deliveries and return items to suppliers.',
     entries: [
       { id: 'purchase-orders', linkId: 'purchase-orders', label: 'Purchase orders', icon: menuIcons.purchaseOrders },
       { id: 'goods-receipts', linkId: 'goods-receipts', label: 'Goods Receipt', icon: menuIcons.goodsReceipt },
-      { id: 'goods-issues', linkId: 'goods-issues', label: 'Goods Issues', icon: menuIcons.goodsIssue },
       { id: 'returns', linkId: 'returns', label: 'Return items', icon: menuIcons.goodsReturns },
       { id: 'rfqs', linkId: 'rfqs', label: 'RFQ', icon: menuIcons.rfqs },
       { id: 'contracts', linkId: 'contracts', label: 'Supplier agreements', icon: menuIcons.contracts },
-      { id: 'supplier-bills', linkId: 'supplier-bills', label: 'Supplier bills', icon: menuIcons.supplierBills },
-      { id: 'supplier-payments', linkId: 'supplier-payments', label: 'Pay suppliers', icon: menuIcons.supplierPayments },
       { id: 'supplier-portal', linkId: 'supplier-portal', label: 'Supplier portal', icon: menuIcons.supplierPortal },
     ],
   },
   {
     id: 'selling',
     title: 'Selling',
-    description: 'Sell at the counter, take orders, bill customers and collect payments.',
+    // Invoices, payments, credit notes and store closing are Accounting pages (Receivables); e-way bills are in Compliance.
+    description: 'Sell at the counter, set prices, take orders and prepare price quotes.',
     entries: [
       { id: 'pos', linkId: 'pos', label: 'Point of sale', icon: ScanBarcode },
       { id: 'pricing', linkId: 'pricing', label: 'Pricing', icon: menuIcons.pricing },
       { id: 'sales', linkId: 'sales', label: 'Sales', icon: menuIcons.sales },
       { id: 'quotations', linkId: 'quotations', label: 'Quotations', icon: menuIcons.salesQuotations },
-      { id: 'invoices', linkId: 'invoices', label: 'Invoices', icon: menuIcons.invoices },
-      { id: 'payments', linkId: 'payments', label: 'Payments', icon: menuIcons.payments },
-      { id: 'eway-bills', linkId: 'eway-bills', label: 'E-Way Bills', icon: menuIcons.ewayBills },
-      { id: 'credit-notes', linkId: 'credit-notes', label: 'Returns & refunds', icon: CornerDownLeft },
-      { id: 'store-closing', linkId: 'store-closing', label: 'Store closing', icon: CalendarClock },
     ],
   },
   {
@@ -131,8 +130,8 @@ const MANIFEST_LINKS = new Map<string, AppLink>();
 for (const app of APP_MANIFEST) {
   for (const section of app.sections) {
     for (const link of section.links) {
-      // The first app that lists a page owns it (customers sit in Inventory and Accounting).
-      if (!MANIFEST_LINKS.has(link.id)) MANIFEST_LINKS.set(link.id, link);
+      // Link ids are unique across the manifest: each page sits in one app.
+      MANIFEST_LINKS.set(link.id, link);
     }
   }
 }
