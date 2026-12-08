@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import { humanizeEnum } from '@/lib/labels';
+import { QueryErrorLine } from '@/components/shared/query-state';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
+import { useConfirm } from '@/hooks/use-confirm';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { CONNECTION_KIND_LABELS, GOOGLE_SHEETS_API_URL, integrationKeys, integrationsApi, RAZORPAY_API_URL, SMTP_PORTS, ZOHO_DATA_CENTRES, ZOHO_SCOPES, type Connection, type ConnectionKind } from '@/api/integrations';
@@ -458,6 +462,7 @@ function ZohoGrantDialog({ connection, onOpenChange }: { connection: Connection 
 
 /** The company's connections, with their last test and last run. */
 export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; secrets: string[] }) {
+  const { confirm, confirmDialog } = useConfirm();
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [granting, setGranting] = useState<Connection | null>(null);
@@ -496,8 +501,11 @@ export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; se
         )}
       </CardHeader>
       <CardContent>
-        {connections.isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+        {confirmDialog}
+        {connections.isError ? (
+          <QueryErrorLine error={connections.error} what="connections" onRetry={() => void connections.refetch()} />
+        ) : connections.isLoading ? (
+          <LoadingSkeleton rows={3} cols={4} />
         ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">No connections yet. Add your Shopify or WooCommerce store, your Zoho Books organization, your mail server, or another system's API.</p>
         ) : (
@@ -528,7 +536,7 @@ export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; se
                       <span className="text-muted-foreground">Not tested</span>
                     )}
                   </TableCell>
-                  <TableCell className="text-sm">{c.lastRun ? `${c.lastRun.status} · ${formatWhen(c.lastRun.at)}` : <span className="text-muted-foreground">Never</span>}</TableCell>
+                  <TableCell className="text-sm">{c.lastRun ? `${humanizeEnum(c.lastRun.status)} · ${formatWhen(c.lastRun.at)}` : <span className="text-muted-foreground">Never</span>}</TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1.5">
                       {canChange && c.kind === 'ZOHO_BOOKS' && (
@@ -545,11 +553,12 @@ export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; se
                           variant="ghost"
                           aria-label={`Delete ${c.name}`}
                           disabled={remove.isPending}
-                          onClick={() => {
-                            if (window.confirm(`Delete the connection ${c.name}?`)) remove.mutate(c);
+                          onClick={async () => {
+                            const ok = await confirm({ title: `Delete the connection ${c.name}?`, description: 'Syncs that use it stop running.', confirmLabel: 'Delete connection', variant: 'destructive' });
+                            if (ok) remove.mutate(c);
                           }}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </Button>
                       )}
                     </div>

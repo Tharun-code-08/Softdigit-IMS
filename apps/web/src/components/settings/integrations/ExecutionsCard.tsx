@@ -1,4 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { humanizeEnum } from '@/lib/labels';
+import { QueryErrorLine } from '@/components/shared/query-state';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { toast } from 'sonner';
 import { integrationKeys, integrationsApi, isRetryable, type Execution } from '@/api/integrations';
 import { Badge } from '@/components/ui/badge';
@@ -41,7 +44,11 @@ export function ExecutionsCard({ canChange }: { canChange: boolean }) {
         </Button>
       </CardHeader>
       <CardContent>
-        {rows.length === 0 ? (
+        {executions.isError ? (
+          <QueryErrorLine error={executions.error} what="run history" onRetry={() => void executions.refetch()} />
+        ) : executions.isLoading ? (
+          <LoadingSkeleton rows={3} cols={4} />
+        ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing has run yet.</p>
         ) : (
           <Table>
@@ -59,10 +66,10 @@ export function ExecutionsCard({ canChange }: { canChange: boolean }) {
                 <TableRow key={e.id}>
                   <TableCell className="whitespace-nowrap text-sm">{formatWhen(e.updatedAt)}</TableCell>
                   <TableCell>
-                    <Badge variant={STATUS_VARIANT[e.status] ?? 'outline'}>{e.status.replace('_', ' ').toLowerCase()}</Badge>
+                    <Badge variant={STATUS_VARIANT[e.status] ?? 'outline'}>{humanizeEnum(e.status)}</Badge>
                   </TableCell>
                   <TableCell className="text-sm">
-                    <div>{e.actionType}</div>
+                    <div>{humanizeEnum(e.actionType)}</div>
                     <div className="text-xs text-muted-foreground">
                       {e.workflow.key}
                       {e.connection ? ` → ${e.connection}` : ''}

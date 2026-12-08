@@ -35,6 +35,13 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { api } from '@/api/client';
 import { BackupScheduleCard } from './BackupScheduleCard';
 import { formatRegionalDateTime } from '@/lib/format-money';
+import { SettingsSectionHeader } from './SettingsSectionHeader';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useConfirm } from '@/hooks/use-confirm';
+import { humanizeEnum, labelFor, PROVIDER_LABELS } from '@/lib/labels';
+import { useAuthStore } from '@/store/authStore';
+import { isPlatformAdminUser } from '@/lib/roles';
 
 function formatDate(value: string | null | undefined) {
   if (!value) return 'Never';
@@ -58,6 +65,8 @@ export function SettingsBackupTab() {
   const automationAllowed = subQuery.data?.features?.backupAutomation ?? true;
   const statusQuery = useBackupStatus(allowed);
   const artifactsQuery = useBackupArtifacts(allowed);
+  const isPlatformAdmin = isPlatformAdminUser(useAuthStore((s) => s.user));
+  const { confirm, confirmDialog } = useConfirm();
   const createBackup = useCreateBackupJob();
   const connectDrive = useConnectGoogleDrive();
   const disconnectDrive = useDisconnectGoogleDrive();
@@ -241,45 +250,39 @@ export function SettingsBackupTab() {
     }
   }
 
+  const statsLoading = statusQuery.isLoading || artifactsQuery.isLoading;
+  const restoreConfirmed = confirmText.trim().toUpperCase() === 'RESTORE';
+
   return (
-    <div className="space-y-3 rounded-2xl bg-card p-4 text-foreground shadow-xs ring-1 ring-border">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-            <DatabaseBackup className="h-4 w-4" />
-            Backup & restore
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Protect your ERP data — export, download, and recover anytime.
-          </p>
-        </div>
-        <div className="flex gap-2 text-xs text-foreground">
-          <span className="rounded-full bg-emerald-50 dark:bg-emerald-500/10 px-3 py-1 text-emerald-700 dark:text-emerald-300">Pro</span>
-          <span className="rounded-full bg-muted px-3 py-1 text-muted-foreground">
-            backup & restore
-          </span>
-        </div>
-      </div>
+    <div className="space-y-3 text-foreground">
+      {confirmDialog}
+      <SettingsSectionHeader
+        title="Backup & restore"
+        description="Export, download and recover your company data at any time."
+        className="mb-2"
+      />
 
       <div className="grid gap-3 md:grid-cols-3">
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground">Last backup</p>
-            <p className="text-lg font-semibold text-foreground">{formatDate(lastBackupAt)}</p>
+            {statsLoading ? <Skeleton className="mt-1 h-7 w-24" /> : <p className="text-lg font-semibold text-foreground">{formatDate(lastBackupAt)}</p>}
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground">Total backups</p>
-            <p className="text-lg font-semibold text-foreground">{totalBackups}</p>
+            {statsLoading ? <Skeleton className="mt-1 h-7 w-24" /> : <p className="text-lg font-semibold text-foreground">{totalBackups}</p>}
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground">Storage used</p>
-            <p className="text-lg font-semibold text-foreground">
-              {storageUsed != null ? formatBytes(storageUsed) : '—'}
-            </p>
+            {statsLoading ? (
+              <Skeleton className="mt-1 h-7 w-24" />
+            ) : (
+              <p className="text-lg font-semibold text-foreground">{storageUsed != null ? formatBytes(storageUsed) : '—'}</p>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -287,13 +290,21 @@ export function SettingsBackupTab() {
       {/* Two columns so the whole page fits on one screen: schedule, new backup and history on the left; upload and restore on the right. */}
       <div className="grid items-start gap-3 xl:grid-cols-2">
         <div className="space-y-3">
-          {statusQuery.data ? <BackupScheduleCard status={statusQuery.data} automationAllowed={automationAllowed} /> : null}
+          {statusQuery.data ? (
+            <BackupScheduleCard status={statusQuery.data} automationAllowed={automationAllowed} />
+          ) : statusQuery.isError ? (
+            <FormErrorBanner
+              message={getApiErrorMessage(statusQuery.error, 'Could not load the backup settings.')}
+              onRetry={() => void statusQuery.refetch()}
+            />
+          ) : (
+            <Skeleton className="h-40 w-full rounded-xl" />
+          )}
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base">Create a new backup</CardTitle>
                 <Button
-                  className="bg-emerald-700 text-white hover:bg-emerald-600"
                   onClick={() => handleCreateBackup(deliveryMethod)}
                   disabled={
                     createBackup.isPending ||
@@ -381,7 +392,7 @@ export function SettingsBackupTab() {
                   {automationAllowed && driveSetupNeeded ? (
                     <div className="mt-1 space-y-1 text-[11px] text-amber-700 dark:text-amber-300">
                       <p>Connect Google Drive to enable.</p>
-                      {status?.googleDriveConfigMissing?.length ? (
+                      {isPlatformAdmin && status?.googleDriveConfigMissing?.length ? (
                         <p>Missing: {status.googleDriveConfigMissing.join(', ')}</p>
                       ) : null}
                       <Button
@@ -404,9 +415,15 @@ export function SettingsBackupTab() {
                       size="sm"
                       variant="ghost"
                       className="mt-2 h-7 px-0 text-xs text-emerald-700 dark:text-emerald-300 hover:text-emerald-600"
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
-                        disconnectDrive.mutate();
+                        const ok = await confirm({
+                          title: 'Disconnect Google Drive?',
+                          description: 'Scheduled backups to Google Drive stop until you connect it again. Backups already in your Drive stay there.',
+                          confirmLabel: 'Disconnect',
+                          variant: 'destructive',
+                        });
+                        if (ok) disconnectDrive.mutate();
                       }}
                       disabled={disconnectDrive.isPending}
                     >
@@ -432,7 +449,17 @@ export function SettingsBackupTab() {
               </div>
             </CardHeader>
             <CardContent className="space-y-2">
-              {artifacts.length === 0 ? (
+              {artifactsQuery.isError ? (
+                <FormErrorBanner
+                  message={getApiErrorMessage(artifactsQuery.error, 'Could not load the backup history.')}
+                  onRetry={() => void artifactsQuery.refetch()}
+                />
+              ) : artifactsQuery.isLoading ? (
+                <div className="space-y-2" role="status" aria-label="Loading backup history">
+                  <Skeleton className="h-14 w-full" />
+                  <Skeleton className="h-14 w-full" />
+                </div>
+              ) : artifacts.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No backups yet.</p>
               ) : (
                 artifacts.map((artifact) => (
@@ -445,7 +472,7 @@ export function SettingsBackupTab() {
                       <div>
                         <p className="text-sm font-semibold text-foreground">{artifact.fileName}</p>
                         <p className="text-[11px] text-muted-foreground">
-                          {formatDate(artifact.createdAt)} · {artifact.provider} ·{' '}
+                          {formatDate(artifact.createdAt)} · {labelFor(PROVIDER_LABELS, artifact.provider)} ·{' '}
                           {formatBytes(Number(artifact.fileSize))}
                         </p>
                       </div>
@@ -464,8 +491,9 @@ export function SettingsBackupTab() {
                         variant="outline"
                         className="border-border"
                         onClick={() => handleDownload(artifact.id, artifact.fileName)}
+                        aria-label={`Download ${artifact.fileName}`}
                       >
-                        <Download className="h-4 w-4" />
+                        <Download className="h-4 w-4" aria-hidden="true" />
                       </Button>
                     </div>
                   </div>
@@ -506,7 +534,7 @@ export function SettingsBackupTab() {
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <p className="text-foreground">
-                Active company data cannot be replaced. Dry-run inspection is available; isolated recovery requires a separately verified recovery workflow.
+                Start with a dry-run: it checks the backup file and shows what it contains without changing anything. Applying is offered only when the backup can be restored safely.
               </p>
               {selectedArtifact ? (
                 <p className="text-xs text-foreground">
@@ -518,7 +546,7 @@ export function SettingsBackupTab() {
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="outline"
-                  className="border-amber-500 text-amber-700 dark:text-amber-300 hover:bg-amber-100"
+                  className="border-amber-500 text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-500/15"
                   onClick={handleDryRun}
                   disabled={dryRun.isPending || !selectedArtifactId}
                 >
@@ -532,7 +560,7 @@ export function SettingsBackupTab() {
                   <ul className="mt-2 list-disc pl-5 text-foreground">
                     {Object.entries(restoreReport.counts).map(([key, value]) => (
                       <li key={key}>
-                        {key}: {value}
+                        {humanizeEnum(key.replace(/([a-z])([A-Z])/g, '$1_$2'))}: {value}
                       </li>
                     ))}
                   </ul>
@@ -553,14 +581,20 @@ export function SettingsBackupTab() {
                     />
                     <Button
                       variant="destructive"
-                      disabled={!restoreReport.canApply || applyRestore.isPending}
+                      disabled={!restoreReport.canApply || !restoreConfirmed}
+                      loading={applyRestore.isPending}
+                      loadingLabel="Restoring…"
                       onClick={handleApplyRestore}
                     >
                       Apply restore
                     </Button>
+                    {!restoreReport.canApply ? (
+                      <p className="text-xs text-muted-foreground">This backup can be inspected but not applied here.</p>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
+              {isPlatformAdmin ? (
               <div className="rounded-lg border border-dashed border-amber-200 dark:border-amber-500/30 p-3 text-xs text-foreground">
                 <p className="font-medium text-foreground">Full database disaster recovery</p>
                 <p className="mt-1">
@@ -568,6 +602,7 @@ export function SettingsBackupTab() {
                   <code>deploy/postgres/scripts/pg-restore-full.sh</code> and uploaded backup artifacts.
                 </p>
               </div>
+              ) : null}
             </CardContent>
           </Card>
         </div>

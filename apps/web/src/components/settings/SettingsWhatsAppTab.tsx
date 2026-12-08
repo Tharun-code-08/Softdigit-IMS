@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useConfirm } from '@/hooks/use-confirm';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
@@ -104,6 +105,7 @@ export function SettingsWhatsAppTab() {
     onError: (err) => toast.error(getApiErrorMessage(err, 'Failed to generate link code')),
   });
 
+  const { confirm, confirmDialog } = useConfirm();
   const revoke = useMutation({
     mutationFn: async (deviceId: string) => {
       await api.delete(`/agent-platform/whatsapp/link/devices/${deviceId}`);
@@ -148,6 +150,7 @@ export function SettingsWhatsAppTab() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <WhatsAppBusinessCard canManage={canManage} />
       <Card className="max-w-2xl">
         <CardHeader>
@@ -183,7 +186,7 @@ export function SettingsWhatsAppTab() {
               </Button>
             </div>
           ) : (
-            <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-border dark:bg-muted/40">
+            <div className="space-y-4 rounded-xl border border-border bg-muted/40 p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-xs uppercase tracking-wide text-muted-foreground">Your link code</p>
@@ -240,7 +243,7 @@ export function SettingsWhatsAppTab() {
                   <div className="min-w-0 flex-1 space-y-2">
                     <p className="font-medium">Send this message, exactly as it is</p>
                     <div className="flex flex-wrap items-center gap-2">
-                      <code className="rounded bg-slate-200 px-2 py-1 font-mono text-base dark:bg-slate-800">{message}</code>
+                      <code className="rounded bg-muted px-2 py-1 font-mono text-base">{message}</code>
                       <Button variant="outline" size="sm" onClick={() => void copy('message')}>
                         {copied === 'message' ? <Check className="mr-2 h-3.5 w-3.5" /> : <Copy className="mr-2 h-3.5 w-3.5" />}
                         Copy message
@@ -324,12 +327,11 @@ export function SettingsWhatsAppTab() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="text-red-600 hover:text-red-700 dark:text-red-400"
+                        className="text-destructive hover:text-destructive"
                         disabled={revoke.isPending}
-                        onClick={() => {
-                          if (window.confirm('Remove this device? Its next message will be rejected.')) {
-                            revoke.mutate(device.id);
-                          }
+                        onClick={async () => {
+                          const ok = await confirm({ title: 'Remove this device?', description: 'Its next message will be rejected.', confirmLabel: 'Remove device', variant: 'destructive' });
+                          if (ok) revoke.mutate(device.id);
                         }}
                       >
                         <Trash2 className="mr-1 h-3.5 w-3.5" />

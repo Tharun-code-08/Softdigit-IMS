@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useConfirm } from '@/hooks/use-confirm';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Loader2, MessageCircle } from '@/components/ui/icons';
@@ -58,6 +59,7 @@ export function WhatsAppBusinessCard({ canManage }: { canManage: boolean }) {
 function Connection({ overview, canManage }: { overview: WhatsAppBusinessOverview; canManage: boolean }) {
   const connect = useConnectWhatsAppBusiness();
   const disconnect = useDisconnectWhatsAppBusiness();
+  const { confirm, confirmDialog } = useConfirm();
   const [opening, setOpening] = useState(false);
   const busy = opening || connect.isPending;
 
@@ -81,10 +83,11 @@ function Connection({ overview, canManage }: { overview: WhatsAppBusinessOvervie
   if (connection) {
     return (
       <div className="space-y-3">
+        {confirmDialog}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
           <div>
             <p className="font-medium">{connection.verifiedName ?? 'Your WhatsApp Business number'}</p>
-            <p className="text-muted-foreground">{connection.displayPhone ?? connection.phoneNumberId}</p>
+            <p className="text-muted-foreground">{connection.displayPhone ?? 'Phone number not shown yet'}</p>
           </div>
           <div className="flex items-center gap-2">
             {connection.lastError ? <Badge variant="destructive">Needs attention</Badge> : <Badge variant="secondary">Connected</Badge>}
@@ -108,8 +111,9 @@ function Connection({ overview, canManage }: { overview: WhatsAppBusinessOvervie
               size="sm"
               variant="outline"
               disabled={disconnect.isPending || busy}
-              onClick={() => {
-                if (!window.confirm('Disconnect this number? Customers will stop getting documents on WhatsApp.')) return;
+              onClick={async () => {
+                const ok = await confirm({ title: 'Disconnect this number?', description: 'Customers will stop getting documents on WhatsApp.', confirmLabel: 'Disconnect', variant: 'destructive' });
+                if (!ok) return;
                 disconnect.mutate(undefined, {
                   onSuccess: () => toast.success('WhatsApp disconnected'),
                   onError: (err) => toast.error(getApiErrorMessage(err, 'Could not disconnect')),

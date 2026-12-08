@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useConfirm } from '@/hooks/use-confirm';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { useSearchParams } from 'react-router-dom';
 import { Eye, Mail, Save } from '@/components/ui/icons';
 import { toast } from 'sonner';
@@ -111,7 +114,8 @@ export function EmailNotificationsSection() {
   const scopeShopId = searchParams.get('shopId') || COMPANY_SCOPE;
   const selectedShopId = scopeShopId === COMPANY_SCOPE ? undefined : scopeShopId;
 
-  const { data, isLoading, refetch } = useEmailNotifications(selectedShopId);
+  const { data, isLoading, isError, error, refetch } = useEmailNotifications(selectedShopId);
+  const { confirm, confirmDialog } = useConfirm();
   const updateConfig = useUpdateEmailNotifications(selectedShopId);
   const previewTemplate = usePreviewEmailTemplate();
 
@@ -154,7 +158,18 @@ export function EmailNotificationsSection() {
     setPreview(null);
   };
 
-  const onScopeChange = (value: string) => {
+  const dirty = Boolean(draft && data?.config && JSON.stringify(draft) !== JSON.stringify(data.config));
+
+  const onScopeChange = async (value: string) => {
+    if (dirty) {
+      const ok = await confirm({
+        title: 'Discard unsaved changes?',
+        description: 'Switching scope loads that scope’s settings and drops the changes you have not saved.',
+        confirmLabel: 'Discard changes',
+        variant: 'destructive',
+      });
+      if (!ok) return;
+    }
     const next = new URLSearchParams(searchParams);
     next.set('tab', 'customization');
     next.set('section', 'email-notifications');
@@ -225,17 +240,22 @@ export function EmailNotificationsSection() {
   const selectedDefinition =
     view.kind === 'template' ? definitions.find((def) => def.id === view.id) : undefined;
 
+  if (isError) {
+    return <FormErrorBanner message={getApiErrorMessage(error, 'Could not load the email notification settings.')} onRetry={() => void refetch()} />;
+  }
   if (isLoading || !draft || !sender) {
-    return <div className="text-sm text-muted-foreground">Loading email notifications…</div>;
+    return <LoadingSkeleton rows={4} cols={3} />;
   }
 
   return (
     <div className="space-y-3">
       <SettingsSectionHeader
-        title="Email Notifications"
+        title="Email notifications"
         description="Configure sender preferences, editable templates, payment reminders, and internal alert emails."
       >
-        <Select value={scopeShopId} onValueChange={onScopeChange}>
+        {confirmDialog}
+        {dirty ? <span className="text-xs text-amber-700 dark:text-amber-300">Unsaved changes</span> : null}
+        <Select value={scopeShopId} onValueChange={(v) => void onScopeChange(v)}>
           <SelectTrigger className="w-full sm:w-[220px]" aria-label="Settings scope">
             <SelectValue placeholder="Scope" />
           </SelectTrigger>
@@ -248,17 +268,17 @@ export function EmailNotificationsSection() {
             ))}
           </SelectContent>
         </Select>
-        <Button onClick={save} disabled={updateConfig.isPending}>
-          <Save className="mr-2 h-4 w-4" />
+        <Button onClick={save} disabled={!dirty} loading={updateConfig.isPending} loadingLabel="Saving…">
+          {updateConfig.isPending ? null : <Save className="mr-2 h-4 w-4" aria-hidden="true" />}
           Save
         </Button>
       </SettingsSectionHeader>
 
       {draft.isOverride ? (
         <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-950 dark:text-amber-300">
-          <p className="font-medium">Plant override active</p>
+          <p className="font-medium">Location override active</p>
           <p className="mt-1 text-amber-900 dark:text-amber-300">
-            You are editing plant-specific email settings. Unset values inherit company defaults.
+            You are editing email settings for one location. Unset values inherit company defaults.
           </p>
         </div>
       ) : null}

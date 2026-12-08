@@ -68,6 +68,9 @@ import {
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PageHeader } from '@/components/shared/page-header';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
+import { SettingsSectionHeader } from '@/components/settings/SettingsSectionHeader';
+import { useConfirm } from '@/hooks/use-confirm';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { useShops, useUpdateShop, type Shop } from '@/hooks/use-shops';
 import { useProductCategories } from '@/hooks/use-product-categories';
@@ -311,11 +314,11 @@ function ProfileTab() {
             <div>
               <div className="font-semibold">{user?.name}</div>
               <div className="text-sm text-muted-foreground">{user?.email}</div>
-              <label className="mt-1 inline-flex min-h-6 cursor-pointer items-center gap-1.5 py-1 text-xs text-primary hover:underline">
+              <label className="mt-1 inline-flex min-h-6 cursor-pointer items-center gap-1.5 rounded py-1 text-xs text-primary hover:underline focus-within:ring-2 focus-within:ring-ring">
                 <input
                   type="file"
                   accept="image/*"
-                  className="hidden"
+                  className="sr-only"
                   onChange={(e) =>
                     setAvatarFile(e.target.files?.[0] ?? null)
                   }
@@ -331,7 +334,7 @@ function ProfileTab() {
               </button>
               {avatarFile && (
                 <span className="ml-2 text-xs text-muted-foreground">
-                  {avatarFile.name}
+                  {avatarFile.name} · save your profile to upload it
                 </span>
               )}
               {showAnimalPicker && (
@@ -624,8 +627,8 @@ function ShopDetailsTab() {
             {editingId === shop.id ? (
               <div className="space-y-3">
                 <div className="space-y-2">
-                  <Label>Shop Name</Label>
-                  <Input
+                  <Label htmlFor="shopdetails-shop-name">Shop Name</Label>
+                  <Input id="shopdetails-shop-name"
                     value={editForm.shopName}
                     onChange={(e) =>
                       setEditForm((f) => ({ ...f, shopName: e.target.value }))
@@ -633,8 +636,8 @@ function ShopDetailsTab() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>Shop Code</Label>
-                  <Input
+                  <Label htmlFor="shopdetails-shop-code">Shop Code</Label>
+                  <Input id="shopdetails-shop-code"
                     value={editForm.shopNumber}
                     onChange={(e) =>
                       setEditForm((f) => ({ ...f, shopNumber: e.target.value }))
@@ -642,8 +645,8 @@ function ShopDetailsTab() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>Address</Label>
-                  <Input
+                  <Label htmlFor="shopdetails-address">Address</Label>
+                  <Input id="shopdetails-address"
                     value={editForm.address}
                     onChange={(e) =>
                       setEditForm((f) => ({ ...f, address: e.target.value }))
@@ -936,8 +939,8 @@ function UsersTab() {
           </DialogHeader>
           <form onSubmit={inviteForm.handleSubmit(onInviteSubmit)} className="space-y-4">
             <div className="space-y-2">
-              <Label>Email</Label>
-              <Input type="email" {...inviteForm.register('email')} />
+              <Label htmlFor="users-email">Email</Label>
+              <Input id="users-email" type="email" {...inviteForm.register('email')} />
               {inviteForm.formState.errors.email && (
                 <p className="text-sm text-destructive">
                   {inviteForm.formState.errors.email.message}
@@ -945,16 +948,16 @@ function UsersTab() {
               )}
             </div>
             <div className="space-y-2">
-              <Label>Display name (optional)</Label>
-              <Input {...inviteForm.register('name')} />
+              <Label htmlFor="users-display-name-optional">Display name (optional)</Label>
+              <Input id="users-display-name-optional" {...inviteForm.register('name')} />
             </div>
             <div className="space-y-2">
-              <Label>Role</Label>
+              <Label htmlFor="invite-role">Role</Label>
               <Select
                 value={inviteForm.watch('roleId')}
                 onValueChange={(v) => inviteForm.setValue('roleId', v)}
               >
-                <SelectTrigger>
+                <SelectTrigger id="invite-role">
                   <SelectValue placeholder="Select role" />
                 </SelectTrigger>
                 <SelectContent>
@@ -972,12 +975,12 @@ function UsersTab() {
               )}
             </div>
             <div className="space-y-2">
-              <Label>Shop</Label>
+              <Label htmlFor="invite-shop">Shop</Label>
               <Select
                 value={inviteForm.watch('shopId')}
                 onValueChange={(v) => inviteForm.setValue('shopId', v)}
               >
-                <SelectTrigger>
+                <SelectTrigger id="invite-shop">
                   <SelectValue placeholder="Select shop" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1026,8 +1029,8 @@ function UsersTab() {
           </DialogHeader>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <div className="space-y-2">
-              <Label>Name</Label>
-              <Input {...form.register('name')} />
+              <Label htmlFor="users-name">Name</Label>
+              <Input id="users-name" {...form.register('name')} />
               {form.formState.errors.name && (
                 <p className="text-sm text-destructive">
                   {form.formState.errors.name.message}
@@ -1035,8 +1038,8 @@ function UsersTab() {
               )}
             </div>
             <div className="space-y-2">
-              <Label>Email</Label>
-              <Input
+              <Label htmlFor="users-email-2">Email</Label>
+              <Input id="users-email-2"
                 type="email"
                 {...form.register('email')}
                 readOnly={!!editingUser}
@@ -1049,18 +1052,18 @@ function UsersTab() {
               )}
             </div>
             <div className="space-y-2">
-              <Label>
+              <Label htmlFor="user-password">
                 Password{editingUser ? ' (leave blank to keep current)' : ''}
               </Label>
-              <Input type="password" {...form.register('password')} />
+              <Input id="user-password" type="password" autoComplete="new-password" {...form.register('password')} />
             </div>
             <div className="space-y-2">
-              <Label>Role</Label>
+              <Label htmlFor="user-role">Role</Label>
               <Select
                 value={form.watch('roleId')}
                 onValueChange={(v) => form.setValue('roleId', v)}
               >
-                <SelectTrigger>
+                <SelectTrigger id="user-role">
                   <SelectValue placeholder="Select role" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1078,12 +1081,12 @@ function UsersTab() {
               )}
             </div>
             <div className="space-y-2">
-              <Label>Shop</Label>
+              <Label htmlFor="user-shop">Shop</Label>
               <Select
                 value={form.watch('shopId')}
                 onValueChange={(v) => form.setValue('shopId', v)}
               >
-                <SelectTrigger>
+                <SelectTrigger id="user-shop">
                   <SelectValue placeholder="Select shop" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1103,10 +1106,11 @@ function UsersTab() {
             </div>
             <div className="flex items-center gap-3">
               <Switch
+                id="user-active"
                 checked={form.watch('isActive')}
                 onCheckedChange={(v) => form.setValue('isActive', v)}
               />
-              <Label>Active</Label>
+              <Label htmlFor="user-active">Active</Label>
             </div>
             <DialogFooter>
               <Button
@@ -1184,8 +1188,10 @@ function BrandingTab() {
         const res = await api.get(`/companies/${company.id}/branding`);
         return apiData(res);
       } catch (err) {
-        console.error('Failed to fetch company branding:', err);
-        return null;
+        // No branding saved yet is a normal starting point; anything else is a real failure
+        // and must not show an empty form that Save would write back over the real branding.
+        if ((err as { response?: { status?: number } })?.response?.status === 404) return null;
+        throw err;
       }
     },
     enabled: !!company?.id,
@@ -1207,7 +1213,6 @@ function BrandingTab() {
 
   const [companyLogoFile, setCompanyLogoFile] = useState<File | null>(null);
   const [companyLogoPreview, setCompanyLogoPreview] = useState<string | null>(null);
-  const [shopUseCompanyBranding, setShopUseCompanyBranding] = useState(true);
 
   // Update form when data loads
   useEffect(() => {
@@ -1273,6 +1278,23 @@ function BrandingTab() {
   // Branding health status
   const healthStatus = companyBranding.data?.health;
   const isHealthy = healthStatus?.score === 100;
+
+  if (companyBranding.isError) {
+    return (
+      <FormErrorBanner
+        message={getApiErrorMessage(companyBranding.error, 'Could not load your branding.')}
+        onRetry={() => void companyBranding.refetch()}
+      />
+    );
+  }
+  if (!company || companyBranding.isLoading) {
+    return (
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" role="status" aria-label="Loading branding">
+        <Skeleton className="h-[32rem] w-full rounded-xl" />
+        <Skeleton className="h-48 w-full rounded-xl" />
+      </div>
+    );
+  }
 
   return (
     // Company branding on the left; the health check and shop branding beside it, so it fits on one screen.
@@ -1452,13 +1474,16 @@ function BrandingTab() {
           <Separator />
 
           {/* Save Button */}
-          <Button
-            onClick={() => updateCompanyBranding.mutate()}
-            disabled={updateCompanyBranding.isPending}
-            className="w-full sm:w-auto"
-          >
-            {updateCompanyBranding.isPending ? 'Saving…' : 'Save Company Branding'}
-          </Button>
+          <div className="flex justify-end">
+            <Button
+              onClick={() => updateCompanyBranding.mutate()}
+              loading={updateCompanyBranding.isPending}
+              loadingLabel="Saving…"
+              className="w-full sm:w-auto"
+            >
+              Save company branding
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -1490,53 +1515,12 @@ function BrandingTab() {
           {/* Shop Branding Section */}
           <Card>
             <CardHeader>
-              <CardTitle>Shop Branding</CardTitle>
+              <CardTitle className="text-base">Shop branding</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-3">
-                <Label className="text-base font-semibold">Branding Strategy</Label>
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      id="useCompany"
-                      name="shopBranding"
-                      checked={shopUseCompanyBranding}
-                      onChange={() => setShopUseCompanyBranding(true)}
-                      className="h-4 w-4"
-                    />
-                    <Label htmlFor="useCompany" className="font-normal cursor-pointer">
-                      Use Company Branding
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      id="useCustom"
-                      name="shopBranding"
-                      checked={!shopUseCompanyBranding}
-                      onChange={() => setShopUseCompanyBranding(false)}
-                      className="h-4 w-4"
-                    />
-                    <Label htmlFor="useCustom" className="font-normal cursor-pointer">
-                      Custom Shop Branding
-                    </Label>
-                  </div>
-                </div>
-              </div>
-
-              {shopUseCompanyBranding ? (
-                <div className="rounded-lg border border-border bg-muted p-4 text-sm text-muted-foreground">
-                  <p>This shop uses company-wide branding settings.</p>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Any changes to company branding above will automatically apply to this shop.
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 p-4 text-sm text-blue-700 dark:text-blue-300">
-                  <p>Custom shop branding is not available here. Select Company Branding to use your organisation’s settings.</p>
-                </div>
-              )}
+            <CardContent>
+              <p className="text-sm text-muted-foreground">
+                Every shop uses the company branding above. Changes you save there apply to all shops' bills and documents.
+              </p>
             </CardContent>
           </Card>
       </div>
@@ -1584,28 +1568,44 @@ function CategoriesTab() {
     toast.success('Category added');
   };
 
-  const onDelete = (code: string) => {
+  const { confirm, confirmDialog } = useConfirm();
+  const onDelete = async (code: string, name: string) => {
+    const ok = await confirm({
+      title: `Delete the category "${name}"?`,
+      description: 'Products already in this category keep it; it just stops being offered for new products.',
+      confirmLabel: 'Delete category',
+      variant: 'destructive',
+    });
+    if (!ok) return;
     saveCategories(categories.filter((c) => c.code !== code));
+    toast.success('Category deleted');
   };
 
   return (
     <div className="space-y-4">
+      {confirmDialog}
+      <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+        Categories are saved in this browser only for now. Other admins and other devices won't see changes made here.
+      </p>
       <Card>
-        <CardHeader><CardTitle className="text-base">Add Product Category</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base">Add product category</CardTitle></CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-4">
           <div className="space-y-1"><Label htmlFor="category-name">Category name</Label><Input id="category-name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} /></div>
           <div className="space-y-1"><Label htmlFor="category-code">Code</Label><Input id="category-code" value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))} /></div>
           <div className="space-y-1"><Label htmlFor="category-sku-prefix">SKU prefix</Label><Input id="category-sku-prefix" value={form.skuPrefix} onChange={(e) => setForm((p) => ({ ...p, skuPrefix: e.target.value }))} /></div>
           <div className="space-y-1"><Label htmlFor="category-description">Description</Label><Input id="category-description" value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} /></div>
           <div className="md:col-span-4">
-            <Button size="sm" onClick={onAdd}><Plus className="h-4 w-4 mr-1" />Add Category</Button>
+            <Button size="sm" onClick={onAdd}><Plus className="h-4 w-4 mr-1" />Add category</Button>
           </div>
         </CardContent>
       </Card>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Product Categories</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base">Product categories</CardTitle></CardHeader>
         <CardContent>
+          {categories.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">No categories yet. Add one above.</p>
+          ) : (
           <Table>
             <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Code</TableHead><TableHead>SKU Prefix</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
             <TableBody>
@@ -1616,7 +1616,7 @@ function CategoriesTab() {
                   <TableCell>{c.skuPrefix}</TableCell>
                   <TableCell>{c.description ?? '-'}</TableCell>
                   <TableCell className="text-right">
-                    <Button variant="ghost" size="icon" aria-label={`Delete category ${c.name}`} onClick={() => onDelete(c.code)}>
+                    <Button variant="ghost" size="icon" aria-label={`Delete category ${c.name}`} onClick={() => void onDelete(c.code, c.name)}>
                       <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
                     </Button>
                   </TableCell>
@@ -1624,6 +1624,7 @@ function CategoriesTab() {
               ))}
             </TableBody>
           </Table>
+          )}
         </CardContent>
       </Card>
     </div>
@@ -1667,8 +1668,8 @@ export function SettingsPage() {
       title: 'Your account',
       items: [
         { value: 'profile', label: 'Profile', icon: UserIcon, show: true },
-        { value: 'shop', label: 'My Location', icon: Store, show: true },
-        { value: 'cookies', label: 'Cookie Preferences', icon: Cookie, show: true },
+        { value: 'shop', label: 'My location', icon: Store, show: true },
+        { value: 'cookies', label: 'Cookie preferences', icon: Cookie, show: true },
       ],
     },
     {
@@ -1684,7 +1685,7 @@ export function SettingsPage() {
       title: 'Users & access',
       items: [
         { value: 'users', label: 'Users', icon: UsersIcon, show: isAdmin },
-        { value: 'roles', label: 'Roles & Permissions', icon: Shield, show: isAdmin },
+        { value: 'roles', label: 'Roles & permissions', icon: Shield, show: isAdmin },
       ],
     },
     {
@@ -1699,6 +1700,7 @@ export function SettingsPage() {
   ];
   const moreLinks = isAdmin
     ? [
+        { to: '/settings/regional', label: 'Regional formats' },
         { to: '/settings/usage', label: 'Usage and quotas' },
         { to: '/settings/dashboard-builder', label: 'Dashboard builder' },
         { to: '/settings/document-templates', label: 'Document templates' },
@@ -1734,7 +1736,7 @@ export function SettingsPage() {
                 if (items.length === 0) return null;
                 return (
                   <div key={group.title} role="presentation" className="contents lg:block lg:pb-1 lg:last:pb-0">
-                    <p role="presentation" className="hidden px-3 pb-0.5 pt-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground lg:block">{group.title}</p>
+                    <p role="presentation" className="flex shrink-0 items-center pl-2 pr-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground lg:block lg:px-3 lg:pb-0.5 lg:pt-1.5">{group.title}</p>
                     {items.map(({ value, label, icon: Icon }) => (
                       <TabsTrigger
                         key={value}
@@ -1770,16 +1772,19 @@ export function SettingsPage() {
 
           <div className="settings-panel min-w-0">
           <TabsContent value="profile" className="mt-0">
+            <SettingsSectionHeader title="Profile" description="Your name, photo, password and sign-in security." />
             <ProfileTab />
           </TabsContent>
           {canOrganisation && <TabsContent value="organisation" className="mt-0 space-y-4"><AccountingSettingsCard /><CompaniesListView /></TabsContent>}
           {canLocations && <TabsContent value="locations" className="mt-0"><PlantsListView /></TabsContent>}
 
           <TabsContent value="shop" className="mt-0">
+            <SettingsSectionHeader title="My location" description="The shop or warehouse you work from, and its details." />
             <ShopDetailsTab />
           </TabsContent>
 
           <TabsContent value="cookies" className="mt-0">
+            <SettingsSectionHeader title="Cookie preferences" description="Choose which optional cookies this browser may use." />
             <CookiePreferencesTab />
           </TabsContent>
 
@@ -1790,12 +1795,22 @@ export function SettingsPage() {
           )}
 
           <TabsContent value="whatsapp" className="mt-0">
+            <SettingsSectionHeader title="WhatsApp" description="Send bills and documents to customers from your own number, and manage linked devices." />
             <SettingsWhatsAppTab />
           </TabsContent>
 
           {canIntegrate && (
             <TabsContent value="integrations" className="mt-0">
-              <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+              <SettingsSectionHeader title="Integrations" description="Connect stores, accounting and other systems, and keep data in sync." />
+              <Suspense
+                fallback={
+                  <div className="space-y-4" role="status" aria-label="Loading integrations">
+                    <Skeleton className="h-40 w-full rounded-xl" />
+                    <Skeleton className="h-40 w-full rounded-xl" />
+                    <Skeleton className="h-40 w-full rounded-xl" />
+                  </div>
+                }
+              >
                 <SettingsIntegrationsTab />
               </Suspense>
             </TabsContent>
@@ -1803,22 +1818,21 @@ export function SettingsPage() {
 
           {isAdmin && (
             <TabsContent value="users" className="mt-0">
-              <Card>
-                <CardContent className="pt-6">
-                  <UsersTab />
-                </CardContent>
-              </Card>
+              <SettingsSectionHeader title="Users" description="Invite people, set their role and the locations they can work in." />
+              <UsersTab />
             </TabsContent>
           )}
 
           {isAdmin && (
             <TabsContent value="categories" className="mt-0">
+              <SettingsSectionHeader title="Categories" description="Product categories, their codes and SKU prefixes." />
               <CategoriesTab />
             </TabsContent>
           )}
 
           {isAdmin && (
             <TabsContent value="branding" className="mt-0 space-y-4">
+              <SettingsSectionHeader title="Branding" description="Your logo, company details and colours on bills and documents, and the paper they print on." />
               <InvoicePaperCard />
               <BrandingTab />
             </TabsContent>
@@ -1826,6 +1840,7 @@ export function SettingsPage() {
 
           {isAdmin && (
             <TabsContent value="roles" className="mt-0">
+              <SettingsSectionHeader title="Roles & permissions" description="What each role can see and do." />
               <SettingsRolesTab />
             </TabsContent>
           )}
