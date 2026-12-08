@@ -4,6 +4,7 @@ import { InvoiceStatus, Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { formatEmailMoney } from '../../common/mail/email-formatters';
 import { toE164 } from '../../common/otp/phone';
+import { isWalkInCustomer } from '../../common/utils/casual-parties';
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -24,8 +25,9 @@ import { WhatsAppTemplatesService } from './whatsapp-templates.service';
 /** What sending a document needs to know about it, read fresh when it is queued and when it is sent. */
 export type DocumentFacts = DocumentMessageFacts & {
   companyId: string;
-  customerId: string;
-  /** The customer's mobile number as stored (any format). */
+  /** Null for a walk-in buyer: the shop's walk-in customer is shared, so nothing is kept against it. */
+  customerId: string | null;
+  /** The buyer's mobile number as stored (any format). */
   phone: string | null;
   /** Why this document must not be sent now (e.g. a voided invoice); null when it may. */
   blocked: string | null;
@@ -89,7 +91,7 @@ export class DocumentWhatsAppService {
       if (!facts || facts.blocked) return null;
       if (!(await this.business.credentialsFor(facts.companyId, kind, options))) return null;
       const recipient = whatsAppRecipient(facts.phone);
-      if (!recipient || (await this.customerOptedOut(facts.customerId))) return null;
+      if (!recipient || (await this.optedOut(facts))) return null;
       return `+${recipient}`;
     } catch (err) {
       this.logger.warn(`Checking WhatsApp for ${kind} ${entityId} failed: ${(err as Error).message}`);
@@ -108,7 +110,7 @@ export class DocumentWhatsAppService {
     if (!(await this.business.credentialsFor(facts.companyId, kind, { anyKind: true }))) {
       throw new BadRequestException('Connect your WhatsApp Business number in Settings → WhatsApp first.');
     }
-    if (await this.customerOptedOut(facts.customerId)) throw new BadRequestException('The customer asked not to get WhatsApp messages.');
+    if (await this.optedOut(facts)) throw new BadRequestException('The customer asked not to get WhatsApp messages.');
     if (!whatsAppRecipient(facts.phone)) throw new BadRequestException('Add the customer’s mobile number first.');
     const earlier = await this.prisma.documentWhatsAppOutbox.count({ where: { entityType: kind, entityId, status: { not: 'SKIPPED' } } });
     const row = await this.queue_(actorId, kind, entityId, earlier > 0 ? 'RESEND' : 'MANUAL', facts);
@@ -127,7 +129,7 @@ export class DocumentWhatsAppService {
     if (!(await this.business.credentialsFor(facts.companyId, kind, { anyKind: trigger !== 'AUTO' }))) return null;
 
     const recipient = whatsAppRecipient(facts.phone);
-    const optedOut = await this.customerOptedOut(facts.customerId);
+    const optedOut = await this.optedOut(facts);
     const skipped = optedOut ? 'The customer asked not to get WhatsApp messages.' : !recipient ? 'The customer has no valid mobile number.' : null;
 
     let row;
@@ -177,7 +179,7 @@ export class DocumentWhatsAppService {
     const facts = await this.loadFacts(kind, row.entityId);
     if (!facts) return void (await finish('SKIPPED', 'The document no longer exists.'));
     if (facts.blocked) return void (await finish('SKIPPED', facts.blocked));
-    if (await this.customerOptedOut(facts.customerId)) return void (await finish('SKIPPED', 'The customer asked not to get WhatsApp messages.'));
+    if (await this.optedOut(facts)) return void (await finish('SKIPPED', 'The customer asked not to get WhatsApp messages.'));
 
     const template = await this.templates.ensure(creds, kind);
     if (WhatsAppTemplatesService.isRefused(template)) {
@@ -226,7 +228,8 @@ export class DocumentWhatsAppService {
   /** The document's WhatsApp sends, newest first, and whether it can be sent from its page now. */
   async history(companyId: string, kind: WhatsAppDocumentKind, entityId: string) {
     const [rows, available] = await Promise.all([
-      this.prisma.documentWhatsAppOutbox.findMany({ where: { entityType: kind, entityId }, orderBy: { createdAt: 'desc' }, take: 20 }),
+      // An invoice made at the till also shows the bill sent for it.
+      this.prisma.documentWhatsAppOutbox.findMany({ where: { entityType: kind === 'invoice' ? { in: ['invoice', 'pos-bill'] } : kind, entityId }, orderBy: { createdAt: 'desc' }, take: 20 }),
       this.business.canSendDocuments(companyId),
     ]);
     return { available, history: rows.map((row) => this.toHistoryRow(row)) };
@@ -293,6 +296,15 @@ export class DocumentWhatsAppService {
     return this.consent(companyId, customerId);
   }
 
+  /** A walk-in buyer's STOP is kept by number; a customer's on their record. */
+  private async optedOut(facts: DocumentFacts): Promise<boolean> {
+    if (facts.customerId) return this.customerOptedOut(facts.customerId);
+    const number = whatsAppRecipient(facts.phone);
+    if (!number) return false;
+    const settings = await this.prisma.whatsAppDocumentSettings.findUnique({ where: { companyId: facts.companyId }, select: { optedOutNumbers: true } });
+    return Boolean(settings?.optedOutNumbers.includes(number));
+  }
+
   private async customerOptedOut(customerId: string): Promise<boolean> {
     const row = await this.prisma.customerContactChannel.findUnique({
       where: { customerId_channel: { customerId, channel: 'WHATSAPP' } },
@@ -311,22 +323,38 @@ export class DocumentWhatsAppService {
         return this.documentPdf.renderSalesOrderPdfByIdWithRetry(entityId);
       case 'sales-quotation':
         return this.documentPdf.renderSalesQuotationPdfByIdWithRetry(entityId);
+      case 'pos-bill':
+        return this.documentPdf.renderPosBillPdfByIdWithRetry(entityId);
     }
   }
 
   /** The facts a message about this document needs; null when the document does not exist. */
   async loadFacts(kind: WhatsAppDocumentKind, entityId: string): Promise<DocumentFacts | null> {
-    const customer = { select: { id: true, customerName: true, phone: true } } as const;
+    const customer = { select: { id: true, customerCode: true, customerName: true, phone: true } } as const;
     const shop = { select: { companyId: true, company: { select: { companyName: true } } } } as const;
-    const base = (row: { customer: { id: string; customerName: string; phone: string | null }; shop: { companyId: string | null; company: { companyName: string } | null } }) =>
-      row.shop.companyId
-        ? { companyId: row.shop.companyId, customerId: row.customer.id, customerName: row.customer.customerName, phone: row.customer.phone, businessName: row.shop.company?.companyName ?? '' }
-        : null;
+    const walkInBuyer = { walkInName: true, walkInPhone: true } as const;
+    const base = (row: {
+      customer: { id: string; customerCode: string; customerName: string; phone: string | null };
+      shop: { companyId: string | null; company: { companyName: string } | null };
+      walkIn?: { walkInName: string | null; walkInPhone: string | null };
+    }) => {
+      if (!row.shop.companyId) return null;
+      // A walk-in buyer's name and number are on the sale, not on the shared walk-in customer.
+      const walkIn = isWalkInCustomer(row.customer);
+      return {
+        companyId: row.shop.companyId,
+        customerId: walkIn ? null : row.customer.id,
+        customerName: (walkIn && row.walkIn?.walkInName) || row.customer.customerName,
+        phone: walkIn ? (row.walkIn?.walkInPhone ?? null) : row.customer.phone,
+        businessName: row.shop.company?.companyName ?? '',
+      };
+    };
 
     switch (kind) {
-      case 'invoice': {
-        const row = await this.prisma.invoiceHeader.findUnique({ where: { id: entityId }, select: { invoiceNumber: true, totalValue: true, status: true, customer, shop } });
-        const common = row && base(row);
+      case 'invoice':
+      case 'pos-bill': {
+        const row = await this.prisma.invoiceHeader.findUnique({ where: { id: entityId }, select: { invoiceNumber: true, totalValue: true, status: true, customer, shop, ...walkInBuyer } });
+        const common = row && base({ ...row, walkIn: row });
         if (!row || !common) return null;
         const blocked = row.status === InvoiceStatus.VOID ? 'The invoice was voided.' : row.status === InvoiceStatus.DRAFT ? 'The invoice is still a draft.' : null;
         return { ...common, documentNumber: row.invoiceNumber, amount: formatEmailMoney(row.totalValue), blocked };
@@ -334,9 +362,9 @@ export class DocumentWhatsAppService {
       case 'payment': {
         const row = await this.prisma.paymentReceipt.findUnique({
           where: { id: entityId },
-          select: { receiptNumber: true, amount: true, reversedAt: true, shop, invoice: { select: { invoiceNumber: true, customer } } },
+          select: { receiptNumber: true, amount: true, reversedAt: true, shop, invoice: { select: { invoiceNumber: true, customer, ...walkInBuyer } } },
         });
-        const common = row && base({ customer: row.invoice.customer, shop: row.shop });
+        const common = row && base({ customer: row.invoice.customer, shop: row.shop, walkIn: row.invoice });
         if (!row || !common) return null;
         return {
           ...common,

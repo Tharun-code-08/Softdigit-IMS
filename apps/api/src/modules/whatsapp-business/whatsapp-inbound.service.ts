@@ -126,7 +126,10 @@ export class WhatsAppInboundService {
     if (!action) return;
 
     const customerIds = await this.customersWithNumber(companyId, message.from);
-    if (customerIds.length === 0) return;
+    // A walk-in buyer has no customer record of their own: only the number is known.
+    const sentTo = customerIds.length > 0 || (await this.prisma.documentWhatsAppOutbox.count({ where: { companyId, recipient: message.from } })) > 0;
+    if (!sentTo) return;
+    await this.recordNumber(companyId, message.from, action);
     const now = new Date();
     for (const customerId of customerIds) {
       const existing = await this.prisma.customerContactChannel.findUnique({
@@ -141,6 +144,18 @@ export class WhatsAppInboundService {
       });
     }
     await this.confirm(companyId, message.from, action);
+  }
+
+  /** Keeps the numbers that said STOP, for walk-in buyers who have no customer record. */
+  private async recordNumber(companyId: string, number: string, action: ConsentAction): Promise<void> {
+    const row = await this.prisma.whatsAppDocumentSettings.findUnique({ where: { companyId }, select: { optedOutNumbers: true } });
+    const others = (row?.optedOutNumbers ?? []).filter((n) => n !== number);
+    const optedOutNumbers = action === 'OPT_OUT' ? [...others, number] : others;
+    await this.prisma.whatsAppDocumentSettings.upsert({
+      where: { companyId },
+      create: { companyId, optedOutNumbers },
+      update: { optedOutNumbers },
+    });
   }
 
   /** Customers this number belongs to: those sent a document on it, and those with it on record. */

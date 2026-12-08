@@ -55,7 +55,8 @@ export class WhatsAppDocumentsController {
 
   private async access(user: RequestUser, kind: string, id: string): Promise<WhatsAppDocumentKind> {
     if (!isWhatsAppDocumentKind(kind)) throw new BadRequestException(`Documents of kind ${kind} are not sent on WhatsApp`);
-    await this.documentPdf.assertDocumentAccess(user, kind, id);
+    // A till bill is the sale's invoice: the same access.
+    await this.documentPdf.assertDocumentAccess(user, kind === 'pos-bill' ? 'invoice' : kind, id);
     return kind;
   }
 }

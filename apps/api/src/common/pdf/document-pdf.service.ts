@@ -14,6 +14,7 @@ import { BrandingResolverService } from '../branding/branding-resolver.service';
 import type { BrandingSnapshot } from '../branding/branding.types';
 
 import { renderHtmlToPdfBuffer } from './html-to-pdf.service';
+import { loadPosBill, posBillFilename, posBillHtml } from './builders/pos-bill';
 import { companyInvoicePaperSize, type PaperSize } from './paper-size';
 import { inlineUploadAsset } from './inline-upload-asset';
 
@@ -1079,6 +1080,15 @@ export class DocumentPdfService {
   }
 
 
+
+  /** The till's bill for a POS sale (80 mm roll), as WhatsApp sends it to the buyer. */
+  async renderPosBillPdfByIdWithRetry(id: string, maxAttempts = 3, delayMs = 500): Promise<DocumentPdfRenderResult> {
+    return this.renderWithRetry(async () => {
+      const bill = await loadPosBill(this.prisma, id);
+      const buffer = await renderHtmlToPdfBuffer(posBillHtml(bill), { rollWidthMm: 80 });
+      return { buffer, filename: posBillFilename(bill.invoiceNumber), contentType: 'application/pdf' as const };
+    }, maxAttempts, delayMs);
+  }
 
   async renderWithRetry(
 

@@ -7,6 +7,11 @@ function setup() {
     documentWhatsAppOutbox: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findMany: jest.fn().mockResolvedValue([{ customerId: 'cust-1' }]),
+      count: jest.fn().mockResolvedValue(0),
+    },
+    whatsAppDocumentSettings: {
+      findUnique: jest.fn().mockResolvedValue({ optedOutNumbers: ['910000000001'] }),
+      upsert: jest.fn().mockResolvedValue({}),
     },
     customerContactChannel: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -86,6 +91,19 @@ describe('WhatsAppInboundService', () => {
     await service.handleMessage(COMPANY, { from: '910000000000', type: 'text', text: { body: 'STOP' } });
     expect(prisma.customerContactChannel.upsert).not.toHaveBeenCalled();
     expect(graph.sendText).not.toHaveBeenCalled();
+  });
+
+  it('keeps a walk-in buyer’s STOP and START by number', async () => {
+    const { service, prisma, graph } = setup();
+    prisma.documentWhatsAppOutbox.findMany.mockResolvedValue([]);
+    prisma.documentWhatsAppOutbox.count.mockResolvedValue(1);
+    await service.handleMessage(COMPANY, { from: '919488300000', type: 'text', text: { body: 'STOP' } });
+    expect(prisma.whatsAppDocumentSettings.upsert.mock.calls[0][0].update).toEqual({ optedOutNumbers: ['910000000001', '919488300000'] });
+    expect(prisma.customerContactChannel.upsert).not.toHaveBeenCalled();
+    expect(graph.sendText).toHaveBeenCalledTimes(1);
+    prisma.whatsAppDocumentSettings.findUnique.mockResolvedValue({ optedOutNumbers: ['910000000001', '919488300000'] });
+    await service.handleMessage(COMPANY, { from: '919488300000', type: 'text', text: { body: 'START' } });
+    expect(prisma.whatsAppDocumentSettings.upsert.mock.calls[1][0].update).toEqual({ optedOutNumbers: ['910000000001'] });
   });
 
   it('never throws into the webhook', async () => {

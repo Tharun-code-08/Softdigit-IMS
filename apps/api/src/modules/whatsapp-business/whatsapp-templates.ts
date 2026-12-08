@@ -51,6 +51,12 @@ export const WHATSAPP_DOCUMENT_TEMPLATES: Record<WhatsAppDocumentKind, TemplateD
     values: (f) => [f.customerName, f.documentNumber, f.businessName, f.amount],
     example: ['Ravi', 'QT-0042', 'Ram Stores', '₹8,750.00'],
   },
+  'pos-bill': {
+    name: 'softdigit_pos_bill_v1',
+    body: 'Hello {{1}}, your bill {{2}} from {{3}} for {{4}} is attached. Thank you for shopping with us.',
+    values: (f) => [f.customerName, f.documentNumber, f.businessName, f.amount],
+    example: ['Ravi', 'INV-1042', 'Ram Stores', '₹450.00'],
+  },
 };
 
 /** Meta refuses empty or multi-line parameter values, and long ones. */

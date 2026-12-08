@@ -5493,6 +5493,8 @@ model WhatsAppDocumentSettings {
   companyId     String   @id @map("company_id") @db.Uuid
   /// Document kinds, e.g. "invoice", "payment" (see whatsapp-business.constants.ts).
   documentKinds String[] @default([]) @map("document_kinds")
+  /// Numbers that replied STOP (walk-in buyers have no customer record to mark).
+  optedOutNumbers String[] @default([]) @map("opted_out_numbers")
   updatedById   String?  @map("updated_by_id") @db.Uuid
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
