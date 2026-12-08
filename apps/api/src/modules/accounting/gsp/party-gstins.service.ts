@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { ConflictException, HttpException, Inject, Injectable, Logger } from '@nestjs/common';
-import { AccountingBooksStatus, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../../../common/cache/redis.provider';
 import { isValidGstin, looksLikeGstin } from '../../../common/utils/gstin';
@@ -174,14 +174,13 @@ export class PartyGstinsService {
     return result;
   }
 
-  /** Companies whose books are active with a GSTIN whose portal credentials are verified; read with system access by the nightly run. */
+  /**
+   * Companies with a GSTIN whose portal credentials are verified, with or without the books (GST works without
+   * them); read with system access by the nightly run, which then skips a company that has GST & TDS switched off.
+   */
   async companiesThatCanCheck(): Promise<string[]> {
-    const [rows, books] = await Promise.all([
-      this.prisma.gstRegistration.findMany({ where: { isActive: true, gspVerifiedAt: { not: null }, gspProvider: { not: null } }, select: { companyId: true }, distinct: ['companyId'] }),
-      this.prisma.accountingSettings.findMany({ where: { status: AccountingBooksStatus.ACTIVE }, select: { companyId: true } }),
-    ]);
-    const active = new Set(books.map((b) => b.companyId));
-    return rows.map((r) => r.companyId).filter((id) => active.has(id));
+    const rows = await this.prisma.gstRegistration.findMany({ where: { isActive: true, gspVerifiedAt: { not: null }, gspProvider: { not: null } }, select: { companyId: true }, distinct: ['companyId'] });
+    return rows.map((r) => r.companyId);
   }
 
   /** How the company uses the GST portal over the last `days`: by operation, by day (in the company's time zone), by GSTIN, and the latest failures. */

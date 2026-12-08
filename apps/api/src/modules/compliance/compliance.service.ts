@@ -11,7 +11,7 @@ export type EwayBillItem = { id: string; ewayBillNumber: string; toName: string;
 export type ComplianceSummary = {
   /** Null when e-way bills are off. */
   ewayBills: { active: number; expiringIn24h: number; lapsed: number; expiring: EwayBillItem[]; lapsedList: EwayBillItem[] } | null;
-  /** Null unless accounting is on and the user may read the books. */
+  /** Null unless GST & TDS (the compliance module) is on and the user holds compliance:read. */
   einvoices: { pending: number; failed: number } | null;
 };
 
@@ -36,12 +36,12 @@ export class ComplianceService {
   async summary(user: RequestUser, now = new Date()): Promise<ComplianceSummary> {
     const companyId = user.companyId;
     if (!companyId) throw new ForbiddenException('Company context is required');
-    const [ewayOn, accountingOn] = await Promise.all([
+    const [ewayOn, gstOn] = await Promise.all([
       this.modules.isEnabled(companyId, user.shopId, 'eway-bills'),
-      this.modules.isEnabled(companyId, user.shopId, 'accounting'),
+      this.modules.isEnabled(companyId, user.shopId, 'compliance'),
     ]);
-    if (!ewayOn && !accountingOn) {
-      throw new ForbiddenException({ code: 'MODULE_DISABLED', message: 'Compliance needs e-way bills or accounting switched on' });
+    if (!ewayOn && !gstOn) {
+      throw new ForbiddenException({ code: 'MODULE_DISABLED', message: 'Compliance needs e-way bills or GST & TDS switched on' });
     }
     const select = { id: true, ewayBillNumber: true, toName: true, vehicleNumber: true, validUpto: true } as const;
     const item = (b: { id: string; ewayBillNumber: string; toName: string; vehicleNumber: string | null; validUpto: Date | null }): EwayBillItem => ({ ...b, validUpto: b.validUpto?.toISOString() ?? null });
@@ -62,7 +62,7 @@ export class ComplianceService {
         })()
       : null;
     const einvoices =
-      accountingOn && holdsPermission(user.permissions ?? [], 'accounting:read')
+      gstOn && holdsPermission(user.permissions ?? [], 'compliance:read')
         ? await this.prisma.einvoiceDocument
             .groupBy({ by: ['status'], where: { companyId, status: { in: [EinvoiceStatus.PENDING, EinvoiceStatus.FAILED] } }, _count: { _all: true } })
             .then((rows) => ({
@@ -76,18 +76,18 @@ export class ComplianceService {
   async taxIdentity(user: RequestUser): Promise<TaxIdentity & { einvoicingAvailable: boolean }> {
     const companyId = user.companyId;
     if (!companyId) throw new ForbiddenException('Company context is required');
-    const [ewayBillsOn, accountingOn] = await Promise.all([
+    const [ewayBillsOn, gstOn] = await Promise.all([
       this.modules.isEnabled(companyId, user.shopId, 'eway-bills'),
-      this.modules.isEnabled(companyId, user.shopId, 'accounting'),
+      this.modules.isEnabled(companyId, user.shopId, 'compliance'),
     ]);
-    if (!ewayBillsOn && !accountingOn) {
-      throw new ForbiddenException({ code: 'MODULE_DISABLED', message: 'Compliance needs e-way bills or accounting switched on' });
+    if (!ewayBillsOn && !gstOn) {
+      throw new ForbiddenException({ code: 'MODULE_DISABLED', message: 'Compliance needs e-way bills or GST & TDS switched on' });
     }
     const [company, settings, onboarding, registrations, shops] = await Promise.all([
       this.prisma.company.findUnique({ where: { id: companyId }, select: { companyName: true, address: true } }),
       this.prisma.accountingSettings.findUnique({ where: { companyId }, select: { pan: true } }),
       this.prisma.tenantOnboarding.findUnique({ where: { companyId }, select: { businessProfile: true } }),
-      accountingOn
+      gstOn
         ? this.prisma.gstRegistration.findMany({
             where: { companyId },
             select: { gstin: true, legalName: true, address: true, pincode: true, isActive: true, einvoiceEnabled: true, ewaybillEnabled: true },
@@ -108,6 +108,6 @@ export class ComplianceService {
       shops: shops.map((s) => ({ name: s.shopName, taxId: s.taxId })),
       ewayBillsOn,
     });
-    return { ...result, einvoicingAvailable: accountingOn };
+    return { ...result, einvoicingAvailable: gstOn };
   }
 }

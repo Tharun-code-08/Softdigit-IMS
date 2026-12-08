@@ -83,44 +83,44 @@ export class BillOfEntryListQueryDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) take?: number;
 }
 
-/** Bills of entry (slice 9.4): reading needs accounting:read; recording or voiding one, accounting:tax. */
+/** Bills of entry (slice 9.4): reading needs compliance:read; recording or voiding one, compliance:write. */
 @ApiTags('accounting')
 @ApiBearerAuth()
-@RequiresModule('accounting')
+@RequiresModule('compliance')
 // Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
 @RequiresPlanFeature('accounting_standard')
 @Controller('accounting/bills-of-entry')
 export class BillsOfEntryController {
   constructor(private readonly billsOfEntry: BillsOfEntryService) {}
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get()
   @ApiOperation({ summary: 'Bills of entry, newest first' })
   list(@CurrentUser() user: RequestUser, @Query() query: BillOfEntryListQueryDto) {
     return this.billsOfEntry.list(user, requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get('from-bill/:billId')
   @ApiOperation({ summary: "What a bill of entry for an import bill's goods starts from: its lines, values in rupees and HSN rates" })
   draftFromBill(@CurrentUser() user: RequestUser, @Param('billId', new ParseUUIDPipe()) billId: string) {
     return this.billsOfEntry.draftFromBill(user, requireCompanyId(user), billId);
   }
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get(':id')
   get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.billsOfEntry.get(user, requireCompanyId(user), id);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post()
   @ApiOperation({ summary: 'Record a bill of entry and post it: Dr Input IGST/Cess and the duty account, Cr Customs Duty Payable or the bank it was paid from' })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateBillOfEntryDto) {
     return this.billsOfEntry.create(user, requireCompanyId(user), dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post(':id/void')
   @HttpCode(200)
   @ApiOperation({ summary: 'Void a bill of entry: its voucher is reversed and its credit leaves GSTR-3B' })

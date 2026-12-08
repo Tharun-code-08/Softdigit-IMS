@@ -16,7 +16,7 @@ const modules = MODULE_KEYS.map((key) => MODULE_REGISTRY[key]);
 const WEB_SRC = resolve(__dirname, '../../../../web/src');
 
 describe('MODULE_REGISTRY', () => {
-  it('puts every module in an app, billing in Accounting and e-way bills in Compliance', () => {
+  it('puts every module in an app: billing in Accounting; e-way bills, GST and TDS in Compliance', () => {
     const appIds = APPS.map((app) => app.id) as string[];
     for (const mod of modules) {
       expect([...appIds, 'shared']).toContain(mod.app);
@@ -26,7 +26,9 @@ describe('MODULE_REGISTRY', () => {
       }
     }
     for (const key of ['invoices', 'payments', 'supplier-bills', 'supplier-payments', 'accounting'] as const) expect(MODULE_REGISTRY[key].app).toBe('accounting');
-    expect(MODULE_REGISTRY.accounting.alsoInApps).toEqual(['compliance']);
+    // GST and TDS have their own module (module partition): accounting shows nothing in Compliance any more.
+    expect(MODULE_REGISTRY.accounting.alsoInApps).toEqual([]);
+    expect(MODULE_REGISTRY.compliance).toMatchObject({ app: 'compliance', alsoInApps: [], label: 'GST & TDS', defaultEnabled: true, alwaysEnabled: false, planGate: null, requiredPermission: 'compliance:read', inSidebar: false, dependsOn: [] });
     expect(MODULE_REGISTRY['eway-bills'].app).toBe('compliance');
     for (const key of ['customers', 'suppliers'] as const) expect(MODULE_REGISTRY[key]).toMatchObject({ app: 'inventory', alsoInApps: ['accounting'] });
     for (const key of ['settings', 'companies', 'plants', 'upgrade'] as const) expect(MODULE_REGISTRY[key].app).toBe('admin');

@@ -66,7 +66,7 @@ export class PartyGstinProcessor extends WorkerHost {
     const total = { companies: 0, checked: 0, refused: 0, failed: 0, stopped: [] as { companyId: string; reason: string }[] };
     for (const companyId of companies) {
       try {
-        if (!(await this.modules.isEnabled(companyId, null, 'accounting'))) continue;
+        if (!(await this.modules.isEnabled(companyId, null, 'compliance'))) continue;
         total.companies += 1;
         const r = await runJobAsCompany('party-gstin-check', () => companyId, () => this.parties.checkDue(companyId, { limit: PARTY_GSTIN_CHECK_LIMIT }), this.logger);
         total.checked += r.checked;

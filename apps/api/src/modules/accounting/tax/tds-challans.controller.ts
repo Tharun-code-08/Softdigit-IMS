@@ -88,41 +88,41 @@ export class Form16aDto {
  */
 @ApiTags('accounting')
 @ApiBearerAuth()
-@RequiresModule('accounting')
+@RequiresModule('compliance', 'accounting')
 // Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
 @RequiresPlanFeature('accounting_standard')
 @Controller('accounting/tds')
 export class TdsChallansController {
   constructor(private readonly challans: TdsChallansService) {}
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get('challans')
   @ApiOperation({ summary: 'TDS challans, newest first, with how much of each is matched to deductions' })
   list(@CurrentUser() user: RequestUser, @Query() query: TdsChallanListQueryDto) {
     return this.challans.list(requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get('challans/deductions')
   @ApiOperation({ summary: 'The deductions under a section that no challan has paid yet' })
   unpaid(@CurrentUser() user: RequestUser, @Query() query: UnpaidDeductionsQueryDto) {
     return this.challans.unpaidDeductions(requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get('challans/:id')
   get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.challans.get(requireCompanyId(user), id);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post('challans')
   @ApiOperation({ summary: 'Record a TDS challan and post it: Dr TDS Payable (and interest, fee), Cr the bank; with the deductions it paid' })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateTdsChallanDto) {
     return this.challans.create(user, requireCompanyId(user), dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post('challans/:id/void')
   @HttpCode(200)
   @ApiOperation({ summary: 'Void a TDS challan: its voucher is reversed and the deductions it paid are free again' })
@@ -130,7 +130,7 @@ export class TdsChallansController {
     return this.challans.void(user, requireCompanyId(user), id, dto.reason);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post('challans/:id/allocations')
   @HttpCode(200)
   @ApiOperation({ summary: 'Add deductions a challan paid' })
@@ -138,21 +138,21 @@ export class TdsChallansController {
     return this.challans.allocate(user, requireCompanyId(user), id, dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Delete('challans/:id/allocations/:allocationId')
   @ApiOperation({ summary: 'Take a deduction off a challan' })
   deallocate(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Param('allocationId', new ParseUUIDPipe()) allocationId: string) {
     return this.challans.deallocate(user, requireCompanyId(user), id, allocationId);
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get('26q')
   @ApiOperation({ summary: "Form 26Q's data for a quarter: the deductor, challans, deductions with their challans, Form 16A, and what to look at" })
   form26q(@CurrentUser() user: RequestUser, @Query() query: Form26qQueryDto) {
     return this.challans.form26q(requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   // Downloading a report starts at Pro; the trial reads it on screen.
   @RequiresPlanFeature('report_export', { reads: true })
   @Get('26q/csv')
@@ -163,14 +163,14 @@ export class TdsChallansController {
     res.send(file.content);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Put('16a')
   @ApiOperation({ summary: 'Record (or change) the Form 16A issued to a supplier for a quarter' })
   recordForm16a(@CurrentUser() user: RequestUser, @Body() dto: Form16aDto) {
     return this.challans.recordForm16a(user, requireCompanyId(user), dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Delete('16a/:id')
   removeForm16a(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.challans.removeForm16a(user, requireCompanyId(user), id);

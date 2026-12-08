@@ -5,7 +5,6 @@ import { isValidGstin } from '../../../common/utils/gstin';
 import { assertShopScope } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { assertBooksSetUp } from '../core/books-guards';
 import { assertAllowedGstRate, type GstComponent } from '../../../common/utils/gst-engine';
 import type { TaxKind } from './tax-rule-match';
 
@@ -99,17 +98,22 @@ export class TaxMastersService {
    * shops linked), the notified rates as item tax templates, In-State and
    * Out-of-State categories, sales and purchase templates on the chart's tax
    * accounts, and a rule for each (when there are none yet). Safe to run again.
+   *
+   * GST works without the books (module partition): then only the part that needs no
+   * ledger account is started (registrations, rates, categories), and `booksSetUp` says
+   * so. The templates and rules follow when the books are set up, which runs seedInTx.
    */
   async seedDefaults(user: RequestUser, companyId: string) {
     const result = await this.prisma.$transaction(async (tx) => {
-      await assertBooksSetUp(tx, companyId);
-      return this.seedInTx(tx, companyId, user.id);
+      const booksSetUp = Boolean(await tx.accountingSettings.findUnique({ where: { companyId }, select: { companyId: true } }));
+      return { ...(await this.seedInTx(tx, companyId, user.id, { ledger: booksSetUp })), booksSetUp };
     });
     await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'GST_MASTERS', entityId: companyId, newValues: result });
     return result;
   }
 
-  async seedInTx(tx: Prisma.TransactionClient, companyId: string, actorId: string | null) {
+  /** `ledger: false` leaves out the tax templates and rules, which point at ledger accounts (no books yet). */
+  async seedInTx(tx: Prisma.TransactionClient, companyId: string, actorId: string | null, options: { ledger?: boolean } = {}) {
     const counts = { registrations: 0, shopsLinked: 0, rates: 0, categories: 0, templates: 0, rules: 0 };
     // Registrations from the shops' GSTINs.
     const shops = await tx.shop.findMany({ where: { companyId }, select: { id: true, taxId: true, gstRegistrationId: true } });
@@ -140,6 +144,8 @@ export class TaxMastersService {
       }
       categoryId.set(name, category.id);
     }
+    // A template made before the chart exists would have no accounts and would never get them.
+    if (options.ledger === false) return counts;
     const accounts = new Map(
       (await tx.glAccount.findMany({ where: { companyId, templateKey: { not: null }, isGroup: false }, select: { id: true, templateKey: true } })).map((a) => [a.templateKey!, a.id]),
     );

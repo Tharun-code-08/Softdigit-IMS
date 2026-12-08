@@ -29,12 +29,18 @@ export class ModuleAccessService {
     return this.registry.isEnabledInConfig(key, config);
   }
 
-  async assertEnabled(companyId: string, shopId: string | null, key: ModuleKey): Promise<void> {
-    if (!(await this.isEnabled(companyId, shopId, key))) {
+  /** Refuses with 403 MODULE_DISABLED, naming the first of `keys` the company's config has switched off. */
+  async assertEnabled(companyId: string, shopId: string | null, ...keys: [ModuleKey, ...ModuleKey[]]): Promise<void> {
+    const config = await TenantContext.run(
+      { companyId, inRLSTx: false, systemAccess: false },
+      async () => await this.resolver.resolve({ shopId }),
+    );
+    const off = keys.find((key) => !this.registry.isEnabledInConfig(key, config));
+    if (off) {
       throw new ForbiddenException({
         code: 'MODULE_DISABLED',
-        message: `${MODULE_REGISTRY[key].label} is not enabled for this organisation`,
-        module: key,
+        message: `${MODULE_REGISTRY[off].label} is not enabled for this organisation`,
+        module: off,
       });
     }
   }

@@ -75,6 +75,7 @@ export const MODULE_KEYS = [
   'eway-bills',
   'payments',
   'accounting',
+  'compliance',
   'stock-transfers',
   'warehouse',
   'reports',
@@ -102,7 +103,7 @@ export interface ModuleDefinition {
   sidebarSection: SidebarSectionId;
   /** The app its pages belong to (`shared`: header and global pages). */
   app: ModuleApp;
-  /** Other apps that also show pages of this module (customers in Accounting, GST pages in Compliance). */
+  /** Other apps that also show pages of this module (customers in Accounting, account statements in Accounting). */
   alsoInApps: AppId[];
   sidebarPath: string;
   /** Key in the web app's `menuIcons` map. */
@@ -482,8 +483,6 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
   // does not start posting (that waits for the books to be activated).
   accounting: defineModule('accounting', {
     app: 'accounting',
-    // GST, TDS and e-invoicing pages are gated by the accounting module and live in Compliance.
-    alsoInApps: ['compliance'],
     label: 'Accounting',
     description: 'Chart of accounts, journals, ledgers and financial statements',
     sidebarSection: 'accounting',
@@ -492,6 +491,23 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     defaultEnabled: false,
     planGate: 'accounting',
     requiredPermission: 'accounting:read',
+  }),
+  // GST and TDS (module partition): GST set-up, registers and returns, e-invoicing and bills of
+  // entry work without the books. TDS is part of it and needs the books as well, so its routes
+  // say @RequiresModule('compliance', 'accounting'); a `dependsOn` would refuse to publish for
+  // every company that has accounting off. E-way bills keep their own module, so the Compliance
+  // app is hidden only when both are off. On for everyone: a published config without the key
+  // reads as this default. Its routes keep their /accounting/... paths.
+  compliance: defineModule('compliance', {
+    app: 'compliance',
+    label: 'GST & TDS',
+    description: 'GST set-up, registers and returns, e-invoicing, bills of entry and TDS',
+    sidebarSection: 'accounting',
+    sidebarPath: '/compliance',
+    sidebarIcon: 'invoices',
+    // Reached from the Compliance app; the default sidebar is unchanged.
+    inSidebar: false,
+    requiredPermission: 'compliance:read',
   }),
   'stock-transfers': defineModule('stock-transfers', {
     label: 'Stock Transfers',
