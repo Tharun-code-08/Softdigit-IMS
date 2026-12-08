@@ -6,6 +6,7 @@ import {
   IsArray,
   IsBoolean,
   IsOptional,
+  IsNumber,
   IsString,
   IsNotEmpty,
   IsUUID,
@@ -143,6 +144,12 @@ export class CompletePosSaleDto {
   @IsString()
   @MaxLength(20)
   walkInPhone?: string;
+
+  @ApiPropertyOptional({ description: 'What the buyer handed over (at least the total), printed on the bill with the change given back.' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  amountReceived?: number;
 
   @ApiProperty({ type: [PosSaleLineDto] })
   @IsArray()

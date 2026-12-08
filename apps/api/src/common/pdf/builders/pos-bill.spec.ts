@@ -15,6 +15,8 @@ const bill: PosBill = {
   tax: 126.46,
   total: 829,
   payments: [{ method: 'Cash', amount: 829 }],
+  amountReceived: 1000,
+  change: 171,
   footer: 'Thank you, visit again',
 };
 
@@ -30,7 +32,12 @@ describe('POS bill', () => {
     expect(html).toContain('1 × free');
     expect(html).toContain('₹829.00');
     expect(html).toContain('Eight Hundred Twenty-nine only');
-    expect(html).toContain('Paid by Cash');
+    expect(html).toContain('(Original for Recipient)');
+    expect(html).toContain('Order Date:');
+    expect(html).toMatch(/Paid by<\/td><td class="r">Cash/);
+    expect(html).toContain('₹1,000.00');
+    expect(html).toContain('₹171.00');
+    expect(html).toContain('Authorized Signatory');
     expect(html).toContain('Thank you, visit again');
   });
 

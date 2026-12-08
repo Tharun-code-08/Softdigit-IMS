@@ -400,7 +400,7 @@ export class PosService {
 
       // The tax template the rules pick for the sale (as its GST was charged): its accounts take the tax.
       const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
-      const invoice = await tx.invoiceHeader.create({ data: { pricesIncludeTax, invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, salesPersonId: customer.salesPersonId, posShiftId: shift?.id ?? null, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', ...walkIn, taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
+      const invoice = await tx.invoiceHeader.create({ data: { pricesIncludeTax, invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, salesPersonId: customer.salesPersonId, posShiftId: shift?.id ?? null, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', ...walkIn, posAmountReceived: dto.amountReceived !== undefined && asMoney(dto.amountReceived).gte(total) ? roundMoney(asMoney(dto.amountReceived)) : null, taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
       // A sale with a service line keeps its own invoice lines, so the bill, e-invoice and GST returns carry the
       // service's own text and SAC (the order line only knows the service placeholder).
       if (lines.some((line) => line.service)) {

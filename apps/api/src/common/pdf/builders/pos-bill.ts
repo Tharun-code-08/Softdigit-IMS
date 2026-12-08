@@ -31,6 +31,9 @@ export type PosBill = {
   tax: number;
   total: number;
   payments: { method: string; amount: number }[];
+  /** What the buyer handed over; the total when the till did not say. */
+  amountReceived: number;
+  change: number;
   footer: string | null;
 };
 
@@ -152,6 +155,8 @@ export async function loadPosBill(prisma: PrismaService, invoiceId: string): Pro
     tax: Number(invoice.taxAmount),
     total: Number(invoice.totalValue),
     payments: invoice.payments.map((p) => ({ method: methodLabel(p.method), amount: Number(p.amount) })),
+    amountReceived: Number(invoice.posAmountReceived ?? invoice.totalValue),
+    change: Math.max(0, Number(invoice.posAmountReceived ?? invoice.totalValue) - Number(invoice.totalValue)),
     footer: profile?.receiptFooter ?? null,
   };
 }
@@ -202,56 +207,83 @@ function amountInWords(amount: number): string {
   return `${wholeInWords(whole)}${paise ? ` and ${belowHundred(paise)} Paise` : ''} only`;
 }
 
+/** The till's 80 mm bill, laid out as the till prints it (apps/web/src/lib/pos-receipt.ts, THERMAL_80). */
 export function posBillHtml(bill: PosBill): string {
   const { seller, buyer } = bill;
-  const row = (label: string, value: string) => `<div><span class="strong">${label}</span> ${esc(value)}</div>`;
   const sellerBlock = [
-    `<div class="strong">Sold By :</div><div class="strong">${esc(seller.name)}</div>`,
+    `<div class="label">Sold By :</div>`,
+    `<div class="strong">${esc(seller.name)}</div>`,
     seller.tradeName && seller.tradeName !== seller.name ? `<div>${esc(seller.tradeName)}</div>` : '',
     seller.shopName && seller.shopName !== seller.name ? `<div>${esc(seller.shopName)}</div>` : '',
     seller.address ? `<div>${esc(seller.address)}</div>` : '',
-    seller.pan ? row('PAN No:', seller.pan) : '',
-    seller.gstin ? row('GST Registration No:', seller.gstin) : '',
+    seller.pan ? `<div><span class="strong">PAN No:</span> ${esc(seller.pan)}</div>` : '',
+    seller.gstin ? `<div><span class="strong">GST Registration No:</span> ${esc(seller.gstin)}</div>` : '',
   ].join('');
-  const buyerBlock = [
-    `<div class="strong">Billing Address :</div><div class="strong">${esc(buyer.name || 'Walk-in customer')}</div>`,
-    buyer.address ? `<div>${esc(buyer.address)}</div>` : '',
-    buyer.phone ? `<div>Phone: ${esc(buyer.phone)}</div>` : '',
-    buyer.gstin ? `<div>GSTIN: ${esc(buyer.gstin)}</div>` : '',
+  const buyerBlock = buyer.name
+    ? [
+        `<div class="label">Billing Address :</div>`,
+        `<div class="strong">${esc(buyer.name)}</div>`,
+        buyer.address ? `<div>${esc(buyer.address)}</div>` : '',
+        buyer.phone ? `<div>Phone: ${esc(buyer.phone)}</div>` : '',
+        buyer.gstin ? `<div>GSTIN: ${esc(buyer.gstin)}</div>` : '',
+      ].join('')
+    : `<div class="label">Billing Address :</div><div>Walk-in customer</div>`;
+  const orderBlock = [
+    bill.orderNumber ? `<div><span class="strong">Order Number:</span> ${esc(bill.orderNumber)}</div>` : '',
+    `<div><span class="strong">Order Date:</span> ${esc(bill.date)}</div>`,
+  ].join('');
+  const invoiceBlock = [
+    `<div><span class="strong">Invoice Number :</span> ${esc(bill.invoiceNumber)}</div>`,
+    `<div><span class="strong">Invoice Date :</span> ${esc(bill.date)}</div>`,
   ].join('');
   const items = bill.lines
     .map((l, i) => {
-      const free = l.total === 0;
+      const free = l.total === 0 && l.amount === 0;
       const detail = free ? `${l.quantity} × free` : `${l.quantity} × ${money(l.rate)}${l.discount ? ` − ${money(l.discount)}` : ''} = ${money(l.amount)}`;
       const tax = free ? '' : `<br><span class="muted">${bill.taxType} ${pct(l.taxRate)}: ${money(l.taxAmount)}</span>`;
       return `<tr><td>${i + 1}. ${esc(l.description)}${l.hsn ? `<br><span class="muted">HSN: ${esc(l.hsn)}</span>` : ''}<br><span class="muted">${detail}</span>${tax}</td><td class="r">${money(l.total)}</td></tr>`;
     })
     .join('');
-  const paid = bill.payments.map((p) => `<tr><td>Paid by ${esc(p.method)}</td><td class="r">${rupees(p.amount)}</td></tr>`).join('');
+  const method = bill.payments.length ? [...new Set(bill.payments.map((p) => p.method))].join(' + ') : 'Other';
+  const paidRows = [
+    `<tr><td>Paid by</td><td class="r">${esc(method)}</td></tr>`,
+    `<tr><td>Amount received</td><td class="r">${rupees(bill.amountReceived)}</td></tr>`,
+    `<tr class="strong"><td>Change returned</td><td class="r">${rupees(bill.change)}</td></tr>`,
+  ].join('');
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(bill.invoiceNumber)}</title><style>
 html, body { margin: 0; padding: 0; }
-body { font-family: ui-monospace, Consolas, "DejaVu Sans Mono", monospace; font-size: 10.5px; color: #000; width: 80mm; }
+body { font-family: ui-monospace, Consolas, "DejaVu Sans Mono", monospace; font-size: 10.5px; width: 80mm; color: #000; }
 .bill { padding: 4mm; }
-.center { text-align: center; } .brand { font-size: 13px; font-weight: 700; } .strong { font-weight: 700; }
-.block { margin-top: 6px; } .r { text-align: right; white-space: nowrap; } .muted { color: #444; font-size: 0.9em; }
-table { width: 100%; border-collapse: collapse; } td { padding: 3px 0; vertical-align: top; }
-.rule { border-top: 1px dashed #000; margin: 6px 0; } .total td { font-weight: 700; font-size: 1.05em; }
+.head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+.brand { font-size: 13px; font-weight: 700; }
+.doc { text-align: center; font-weight: 600; }
+.cols { display: block; margin-top: 10px; }
+.cols > div { margin-top: 6px; }
+.label { font-weight: 700; } .strong { font-weight: 700; }
+.c { text-align: center; } .r { text-align: right; white-space: nowrap; } .muted { color: #444; font-size: 0.9em; }
+table { width: 100%; border-collapse: collapse; } td { padding: 2px 0; vertical-align: top; }
+.items td { padding: 3px 0; }
+.rule { border-top: 1px dashed #000; margin: 6px 0; } .total td { font-weight: bold; font-size: 1.05em; }
+.words { margin-top: 10px; }
+.sign { margin-top: 10px; text-align: right; } .sign .space { height: 18px; }
+.pay { margin-top: 8px; }
 </style></head><body><div class="bill">
-<div class="center"><div class="brand">${esc(seller.tradeName || seller.name)}</div><div class="strong">Tax Invoice/Bill of Supply/Cash Memo</div></div>
-<div class="block">${sellerBlock}</div>
-<div class="block">${buyerBlock}</div>
-<div class="block">${bill.orderNumber ? row('Order Number:', bill.orderNumber) : ''}${row('Invoice Number :', bill.invoiceNumber)}${row('Invoice Date :', bill.date)}</div>
+<div class="head"><div class="brand">${esc(seller.tradeName || seller.name)}</div><div class="doc">Tax Invoice/Bill of Supply/Cash Memo<br><span class="muted">(Original for Recipient)</span></div></div>
+<div class="cols"><div>${sellerBlock}</div><div>${buyerBlock}</div></div>
+<div class="cols"><div>${orderBlock}</div><div>${invoiceBlock}</div></div>
 <div class="rule"></div>
-<table>${items}</table>
+<table class="items">${items}</table>
 <div class="rule"></div>
 <table>
 <tr><td>Before tax</td><td class="r">${money(bill.beforeTax)}</td></tr>
 <tr><td>${bill.taxType}</td><td class="r">${money(bill.tax)}</td></tr>
 <tr class="total"><td>TOTAL</td><td class="r">${rupees(bill.total)}</td></tr>
 </table>
-<div class="block"><span class="strong">Amount in Words:</span><br>${esc(amountInWords(bill.total))}</div>
-${paid ? `<div class="rule"></div><table>${paid}</table>` : ''}
-${bill.footer ? `<div class="rule"></div><div class="center">${esc(bill.footer)}</div>` : ''}
+<div class="words"><span class="strong">Amount in Words:</span><br>${esc(amountInWords(bill.total))}</div>
+<div class="rule"></div>
+<table class="pay">${paidRows}</table>
+<div class="sign"><div class="strong">For ${esc(seller.name)}:</div><div class="space"></div><div>Authorized Signatory</div></div>
+${bill.footer ? `<div class="rule"></div><div class="c">${esc(bill.footer)}</div>` : ''}
 </div></body></html>`;
 }
