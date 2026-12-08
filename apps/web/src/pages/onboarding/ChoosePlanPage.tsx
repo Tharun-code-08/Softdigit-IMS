@@ -3,11 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { OtpCodeInput } from '@/components/auth/OtpCodeInput';
 import { TurnstileField } from '@/components/TurnstileField';
+import { CouponBox, formatPaise } from '@/components/billing/CouponBox';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Check, X } from '@/components/ui/icons';
 import { api } from '@/api/client';
+import { useCouponQuotes } from '@/hooks/use-coupon-quotes';
 import { useRazorpayCheckout } from '@/hooks/use-razorpay-checkout';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
@@ -22,7 +24,7 @@ type PlanSnapshot = {
   /** method: how the trial is proven. 'google' (no SMS provider) needs no phone step. */
   trial: { available: boolean; method?: 'phone' | 'google' | null; testMode: boolean; eligible: boolean };
   preselect: { plan: Paid; billing: BillingInterval } | null;
-  pendingCheckout: { plan: Paid; billing: BillingInterval; amountPaise: number; status: string; hasOrder: boolean } | null;
+  pendingCheckout: { plan: Paid; billing: BillingInterval; amountPaise: number; status: string; hasOrder: boolean; couponCode?: string | null } | null;
 };
 
 const unwrap = <T,>(response: { data: unknown }): T => (((response.data as { data?: T }).data ?? response.data) as T);
@@ -51,6 +53,7 @@ export function ChoosePlanPage() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
+  const coupon = useCouponQuotes('/welcome/coupon-quote', billing);
 
   const load = useCallback(async () => {
     const state = unwrap<PlanSnapshot>(await api.get('/welcome/plan'));
@@ -113,14 +116,14 @@ export function ChoosePlanPage() {
     });
   };
 
-  const buy = (plan: Paid) => {
+  const buy = (plan: Paid, couponCode = coupon.codeFor(plan)) => {
     if (needConsent()) return;
     void run('Preparing secure checkout…', async () => {
       try {
         await checkout({
           plan, billing,
           orderEndpoint: '/welcome/checkout',
-          orderBody: { plan, billing, agreedToTerms: true, marketingOptIn: marketing },
+          orderBody: { plan, billing, agreedToTerms: true, marketingOptIn: marketing, ...(couponCode ? { couponCode } : {}) },
           verifyEndpoint: '/welcome/payment/verify',
           prefill: { name: user?.name, email: user?.email },
           onSuccess: enterWorkspace,
@@ -161,7 +164,7 @@ export function ChoosePlanPage() {
     {pending && <div role="status" className="mb-5 rounded-xl border border-amber-300/60 bg-amber-50 p-4 text-sm dark:border-amber-500/30 dark:bg-amber-500/10">
       <p className="font-medium">You have an unfinished {pending.plan === 'pro' ? 'Pro' : 'Plus'} ({pending.billing}) checkout of {inr(pending.amountPaise / 100)}.</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" disabled={disabled} onClick={() => { setAgreed(true); buy(pending.plan); }}>Resume payment</Button>
+        <Button size="sm" disabled={disabled} onClick={() => { setAgreed(true); buy(pending.plan, pending.couponCode ?? undefined); }}>Resume payment</Button>
         <Button size="sm" variant="outline" disabled={disabled} onClick={checkStatus}>Check payment status</Button>
         <Button size="sm" variant="ghost" disabled={disabled} onClick={switchPlan}>Choose a different plan</Button>
       </div>
@@ -184,6 +187,8 @@ export function ChoosePlanPage() {
         <span>Send me product tips and offers by email (optional).</span></label>
     </div>
 
+    <CouponBox coupon={coupon} disabled={disabled} className="mb-5" />
+
     <div className="grid gap-4 md:grid-cols-3">
       <PlanCard
         title="Free trial" price={inr(0)} period={`for ${TRIAL_DAYS} days`} features={PLAN_CATALOG.trial.features}
@@ -196,7 +201,9 @@ export function ChoosePlanPage() {
           title={PLAN_CATALOG[plan].name} badge={plan === 'pro' ? PLAN_CATALOG.pro.badge : undefined}
           price={inr(planPrice(plan, billing))} period={billing === 'yearly' ? '/month, billed yearly' : '/month'}
           features={PLAN_CATALOG[plan].features}
-          note={billing === 'yearly' ? `${inr(planPrice(plan, 'yearly') * 12)} today, renews yearly` : `${inr(planPrice(plan, 'monthly'))} today, renews monthly`}
+          note={coupon.quotes[plan]
+            ? `${formatPaise(coupon.quotes[plan]!.amountPaise)} today with ${coupon.applied} (was ${formatPaise(coupon.quotes[plan]!.baseAmountPaise)})`
+            : billing === 'yearly' ? `${inr(planPrice(plan, 'yearly') * 12)} today, renews yearly` : `${inr(planPrice(plan, 'monthly'))} today, renews monthly`}
           selected={snapshot?.preselect?.plan === plan && !pending}
           action={<Button className="w-full" disabled={disabled} onClick={() => buy(plan)}>Choose {PLAN_CATALOG[plan].name}</Button>}
         />

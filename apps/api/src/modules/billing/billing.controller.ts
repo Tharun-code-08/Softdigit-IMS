@@ -27,6 +27,8 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
 import { SubscriptionInvoiceService } from '../subscription-lifecycle/subscription-invoice.service';
+import { CouponService } from '../coupons/coupon.service';
+import { CouponQuoteDto } from '../coupons/dto/coupon.dto';
 import { CreateOrderDto, VerifyPaymentDto } from './dto/billing.dto';
 import { notifySubscriptionActivated } from './notify-activation';
 import { RazorpayService } from './razorpay.service';
@@ -41,7 +43,18 @@ export class BillingController {
     private readonly prisma: PrismaService,
     private readonly lifecycle: LifecycleOrchestratorService,
     private readonly invoices: SubscriptionInvoiceService,
+    private readonly coupons: CouponService,
   ) {}
+
+  @Post('coupon-quote')
+  @RequirePermission('billing:manage')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Check a coupon code for an upgrade and show the discounted price' })
+  async couponQuote(@CurrentUser() user: RequestUser, @Body() dto: CouponQuoteDto) {
+    const companyId = await this.subscriptions.resolveCompanyIdForUser(user);
+    if (!companyId) throw new BadRequestException('No organisation linked to this account');
+    return this.coupons.quote({ code: dto.code, plan: dto.plan, billing: dto.billing, companyId });
+  }
 
   @Post('upgrade-order')
   @RequirePermission('billing:manage')
@@ -73,7 +86,10 @@ export class BillingController {
     if (!this.razorpay.isConfigured()) {
       throw new BadRequestException('Payment gateway is not configured');
     }
-    const amountPaise = orderAmountPaise(dto.plan, dto.billing);
+    const coupon = dto.couponCode?.trim()
+      ? await this.coupons.quote({ code: dto.couponCode, plan: dto.plan, billing: dto.billing, companyId })
+      : null;
+    const amountPaise = coupon ? coupon.amountPaise : orderAmountPaise(dto.plan, dto.billing);
     const receipt = `rcpt_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
     try {
       const order = await this.razorpay.createOrder({ amountPaise, receipt });
@@ -83,6 +99,7 @@ export class BillingController {
           plan: toSubscriptionPlan(dto.plan),
           billingCycle: toBillingCycle(dto.billing),
           amountPaise,
+          couponId: coupon?.couponId ?? null,
           razorpayOrderId: order.orderId,
           status: 'created',
         },

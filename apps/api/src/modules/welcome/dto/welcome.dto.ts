@@ -45,4 +45,6 @@ export class WelcomeCheckoutDto {
   @IsIn(['monthly', 'yearly']) billing!: 'monthly' | 'yearly';
   @Equals(true) agreedToTerms!: boolean;
   @IsOptional() @IsBoolean() marketingOptIn?: boolean;
+  /** Coupon code from the Control Center; the price on the order is already discounted. */
+  @IsOptional() @IsString() @MaxLength(64) couponCode?: string;
 }

@@ -16,6 +16,7 @@ import { orderAmountPaise, toBillingCycle, toSubscriptionPlan, trialEndDate } fr
 import { hashOAuthValue } from '../auth/google-identity.service';
 import type { LoginContext } from '../auth/auth.service';
 import { OnboardingBillingService } from '../billing/onboarding-billing.service';
+import { CouponService } from '../coupons/coupon.service';
 import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
 import { TrialGoogleDto, TrialStartDto, TrialVerifiedPhoneDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
 
@@ -36,7 +37,8 @@ type Tx = Prisma.TransactionClient;
 export class WelcomeService {
   private readonly logger = new Logger(WelcomeService.name);
   constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly otp: OtpService,
-    private readonly billing: OnboardingBillingService, private readonly lifecycle: LifecycleOrchestratorService) {}
+    private readonly billing: OnboardingBillingService, private readonly lifecycle: LifecycleOrchestratorService,
+    private readonly coupons: CouponService) {}
 
   private system<T>(fn: () => Promise<T>) { return TenantContext.runWithSystemAccess(fn); }
 
@@ -110,7 +112,7 @@ export class WelcomeService {
           phoneVerified, phoneMasked: phoneVerified ? maskPhone(user.phoneE164!) : null,
         },
         preselect: preselect && preselect.plan !== SubscriptionPlan.TRIAL ? { plan: preselect.plan.toLowerCase(), billing: preselect.billingCycle.toLowerCase() } : null,
-        pendingCheckout: checkout ? { plan: checkout.plan.toLowerCase(), billing: checkout.billingCycle.toLowerCase(), amountPaise: checkout.amountPaise, status: checkout.status, hasOrder: Boolean(checkout.orderId) } : null,
+        pendingCheckout: checkout ? { plan: checkout.plan.toLowerCase(), billing: checkout.billingCycle.toLowerCase(), amountPaise: checkout.amountPaise, status: checkout.status, hasOrder: Boolean(checkout.orderId), couponCode: checkout.coupon?.code ?? null } : null,
       };
     });
   }
@@ -119,6 +121,7 @@ export class WelcomeService {
     return tx.signupIntent.findFirst({
       where: { userId, purpose: SignupPurpose.SIGNUP, amountPaise: { gt: 0 }, status: { in: [...OPEN_CHECKOUT] }, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
+      include: { coupon: { select: { code: true } } },
     });
   }
 
@@ -326,8 +329,11 @@ export class WelcomeService {
       this.assertCreator(user);
       this.assertStage(user, OnboardingStage.PROFILE, OnboardingStage.PLAN);
       const plan = toSubscriptionPlan(dto.plan), billingCycle = toBillingCycle(dto.billing);
+      const coupon = dto.couponCode?.trim()
+        ? await this.coupons.quote({ code: dto.couponCode, plan: dto.plan, billing: dto.billing, companyId: user.workspace?.company.id ?? null })
+        : null;
       const open = await this.openCheckout(user.id, tx);
-      if (open && open.plan === plan && open.billingCycle === billingCycle) return open.id;
+      if (open && open.plan === plan && open.billingCycle === billingCycle && (open.couponId ?? null) === (coupon?.couponId ?? null)) return open.id;
       if (open) await tx.signupIntent.updateMany({ where: { id: open.id, status: { in: [...OPEN_CHECKOUT] } }, data: { status: 'CANCELLED' } });
       const company = user.workspace?.company ?? await this.ensureWorkspace(tx, user, {
         // Suspended until payment is verified server-side (the trial-eligibility backfill
@@ -338,7 +344,8 @@ export class WelcomeService {
       const now = Date.now();
       const intent = await tx.signupIntent.create({ data: {
         purpose: SignupPurpose.SIGNUP, status: 'CHECKOUT_PENDING', userId: user.id, companyId: company.id,
-        plan, billingCycle, amountPaise: orderAmountPaise(dto.plan, dto.billing), pricingVersion: 'catalog-2026-01-tax-zero',
+        plan, billingCycle, amountPaise: coupon ? coupon.amountPaise : orderAmountPaise(dto.plan, dto.billing), pricingVersion: 'catalog-2026-01-tax-zero',
+        couponId: coupon?.couponId ?? null,
         // Session columns are unique and required; a checkout is driven by the signed-in user, not a cookie.
         sessionHash: hashOAuthValue(token()), stateHash: hashOAuthValue(token()), nonceHash: hashOAuthValue(token()),
         oauthExpiresAt: new Date(now), expiresAt: new Date(now + CHECKOUT_WINDOW_MS),
@@ -346,6 +353,12 @@ export class WelcomeService {
       return intent.id;
     }));
     return this.system(() => this.billing.checkout(intentId));
+  }
+
+  /** Checks a coupon code on the plan step and returns the discounted price. */
+  async couponQuote(actor: RequestUser, dto: { code: string; plan: 'pro' | 'plus'; billing: 'monthly' | 'yearly' }) {
+    const user = await this.system(() => this.loadUser(actor.id));
+    return this.coupons.quote({ code: dto.code, plan: dto.plan, billing: dto.billing, companyId: user.workspace?.company.id ?? null });
   }
 
   /** The browser's Razorpay success callback; the webhook may already have done the work. */

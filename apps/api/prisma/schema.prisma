@@ -1148,14 +1148,48 @@ model SubscriptionPayment {
   invoiceId         String?          @map("invoice_id") @db.Uuid
   failureReason     String?          @map("failure_reason")
   renewalAttempt    Int              @default(0) @map("renewal_attempt")
+  /// Coupon applied to this order; amountPaise is already the discounted price.
+  couponId          String?          @map("coupon_id") @db.Uuid
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
   company Company?             @relation(fields: [companyId], references: [id], onDelete: SetNull)
   invoice SubscriptionInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  coupon  SubscriptionCoupon?  @relation(fields: [couponId], references: [id], onDelete: SetNull)
 
   @@index([companyId])
   @@index([invoiceId])
+  @@index([couponId])
   @@map("subscription_payments")
+}
+
+/// Discount code created in the Control Center and entered at checkout.
+/// A redemption is a paid SubscriptionPayment carrying the coupon; each workspace may redeem a code once.
+model SubscriptionCoupon {
+  id             String    @id @default(uuid()) @db.Uuid
+  /// Upper-case code the customer types.
+  code           String    @unique
+  description    String?
+  /// PERCENT or AMOUNT.
+  discountType   String    @map("discount_type")
+  percentOff     Int?      @map("percent_off")
+  amountOffPaise Int?      @map("amount_off_paise")
+  /// How many workspaces may use the code; null = no limit.
+  maxRedemptions Int?      @map("max_redemptions")
+  /// Plans the code works on ('pro', 'plus'); empty = all.
+  plans          String[]  @default([])
+  /// Billing cycles the code works on ('monthly', 'yearly'); empty = all.
+  billingCycles  String[]  @default([]) @map("billing_cycles")
+  validFrom      DateTime? @map("valid_from") @db.Timestamptz(6)
+  validUntil     DateTime? @map("valid_until") @db.Timestamptz(6)
+  active         Boolean   @default(true)
+  createdByEmail String?   @map("created_by_email")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  payments      SubscriptionPayment[]
+  signupIntents SignupIntent[]
+
+  @@map("subscription_coupons")
 }
 
 model SubscriptionInvoice {
@@ -1529,6 +1563,8 @@ model SignupIntent {
   billingCycle       BillingCycle       @map("billing_cycle")
   amountPaise        Int                @map("amount_paise")
   pricingVersion     String             @map("pricing_version")
+  /// Coupon applied at checkout; amountPaise is already the discounted price.
+  couponId           String?            @map("coupon_id") @db.Uuid
   status             SignupIntentStatus @default(OAUTH_PENDING)
   sessionHash        String             @unique @map("session_hash")
   stateHash          String             @unique @map("state_hash")
@@ -1568,6 +1604,7 @@ model SignupIntent {
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   user               User?              @relation(fields: [userId], references: [id])
   company            Company?           @relation(fields: [companyId], references: [id])
+  coupon             SubscriptionCoupon? @relation(fields: [couponId], references: [id], onDelete: SetNull)
 
   @@index([expiresAt])
   @@index([userId])

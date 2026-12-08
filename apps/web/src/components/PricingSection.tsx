@@ -14,6 +14,8 @@ import {
   type PlanId,
 } from '@/lib/plans';
 import { useRazorpayCheckout } from '@/hooks/use-razorpay-checkout';
+import { useCouponQuotes } from '@/hooks/use-coupon-quotes';
+import { CouponBox, formatPaise } from '@/components/billing/CouponBox';
 import { trackEvent } from '@/lib/analytics';
 import { resolveAuthHref } from '@/lib/marketing-links';
 import { useLandingSession } from '@/hooks/use-landing-session';
@@ -47,6 +49,9 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
   const isUpgrade = variant === 'upgrade';
   const session = useLandingSession();
   const lightSurface = variant === 'landing' || isUpgrade;
+  // Coupons apply to the signed-in upgrade only; the public pricing sends people to sign-up.
+  const coupon = useCouponQuotes('/billing/coupon-quote', billing);
+  const couponsOn = Boolean(onPaidUpgrade);
 
   async function handlePlanClick(plan: PlanId) {
     // Public (unauthenticated) flow: send users to signup with plan context.
@@ -73,10 +78,12 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
     try {
       // The order is bound to this organisation, so the plan is applied even if
       // the tab closes after paying.
+      const couponCode = coupon.codeFor(plan);
       await checkout({
         plan,
         billing,
         orderEndpoint: '/billing/upgrade-order',
+        orderBody: { plan, billing, ...(couponCode ? { couponCode } : {}) },
         onSuccess: async (response) => {
           await onPaidUpgrade({
             orderId: response.razorpay_order_id,
@@ -153,6 +160,11 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
               </span>
             </button>
           </div>
+          {couponsOn ? (
+            <div className="mt-4 flex justify-center">
+              <CouponBox coupon={coupon} disabled={loading} className="text-left" />
+            </div>
+          ) : null}
         </Reveal>
 
         <div className="mt-10 grid gap-6 lg:grid-cols-3">
@@ -222,6 +234,14 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
                         ? '/month · billed yearly'
                         : '/month · billed monthly'}
                   </p>
+                  {couponsOn && planId !== 'trial' && coupon.quotes[planId as 'pro' | 'plus'] ? (
+                    <p className="mt-2 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+                      {formatPaise(coupon.quotes[planId as 'pro' | 'plus']!.amountPaise)} today with {coupon.applied}{' '}
+                      <span className="font-normal text-slate-500 line-through dark:text-slate-400">
+                        {formatPaise(coupon.quotes[planId as 'pro' | 'plus']!.baseAmountPaise)}
+                      </span>
+                    </p>
+                  ) : null}
                 </div>
 
                 <ul className="mt-6 flex-1 space-y-3">

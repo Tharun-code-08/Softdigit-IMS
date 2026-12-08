@@ -129,4 +129,36 @@ describe('Choose a plan', () => {
     await user.click(await screen.findByRole('button', { name: 'Check payment status' }));
     expect(await screen.findByText('Dashboard')).toBeInTheDocument();
   });
+
+  it('a coupon shows the discounted price and goes with the order', async () => {
+    checkout.mockImplementation(async (args: { onSuccess: () => Promise<void> }) => args.onSuccess());
+    vi.mocked(api.post).mockImplementation(async (url: string, body?: unknown) => {
+      const { plan: p } = (body ?? {}) as { plan?: string };
+      if (url === '/welcome/coupon-quote' && p === 'pro') {
+        return { data: { data: { couponId: 'c1', code: 'LAUNCH50', description: null, baseAmountPaise: 418800, discountPaise: 209400, amountPaise: 209400 } } };
+      }
+      if (url === '/welcome/coupon-quote') throw { response: { data: { error: { message: 'This coupon does not apply to the Plus plan.' } } } };
+      return { data: { data: {} } };
+    });
+    const user = setup();
+    await user.click(await screen.findByRole('checkbox', { name: /I agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Have a coupon code?' }));
+    await user.type(screen.getByLabelText('Coupon code'), 'launch50');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await within(card('Pro')).findByText(/₹2,094.*today with LAUNCH50/)).toBeInTheDocument();
+    expect(screen.getByText(/Plus: This coupon does not apply/)).toBeInTheDocument();
+    await user.click(within(card('Pro')).getByRole('button', { name: 'Choose Pro' }));
+    await waitFor(() => expect(checkout).toHaveBeenCalledWith(expect.objectContaining({
+      orderBody: { plan: 'pro', billing: 'yearly', agreedToTerms: true, marketingOptIn: false, couponCode: 'LAUNCH50' },
+    })));
+  });
+
+  it('a code that fits no plan shows why', async () => {
+    vi.mocked(api.post).mockRejectedValue({ response: { data: { error: { message: 'This coupon has expired.' } } } });
+    const user = setup();
+    await user.click(await screen.findByRole('button', { name: 'Have a coupon code?' }));
+    await user.type(screen.getByLabelText('Coupon code'), 'OLD');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText('This coupon has expired.')).toBeInTheDocument();
+  });
 });

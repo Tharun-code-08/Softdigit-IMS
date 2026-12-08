@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class CreateOrderDto {
   @ApiProperty({ enum: ['pro', 'plus'] })
@@ -9,6 +9,12 @@ export class CreateOrderDto {
   @ApiProperty({ enum: ['monthly', 'yearly'] })
   @IsIn(['monthly', 'yearly'])
   billing!: 'monthly' | 'yearly';
+
+  @ApiPropertyOptional({ description: 'Coupon code from the Control Center' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  couponCode?: string;
 }
 
 export class VerifyPaymentDto {

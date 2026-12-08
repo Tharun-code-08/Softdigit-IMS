@@ -8,7 +8,7 @@ export type NavGroup = { label: string; items: NavItem[] };
 export const NAV_GROUPS: NavGroup[] = [
   { label: 'Overview', items: [{ to: '/overview', label: 'Overview' }] },
   { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }, { to: '/users', label: 'Users' }, { to: '/support', label: 'Support' }] },
-  { label: 'Billing', items: [{ to: '/revenue', label: 'Revenue' }] },
+  { label: 'Billing', items: [{ to: '/revenue', label: 'Revenue' }, { to: '/coupons', label: 'Coupons' }] },
   {
     label: 'Operations',
     items: [

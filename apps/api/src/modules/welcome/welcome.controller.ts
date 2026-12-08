@@ -9,6 +9,7 @@ import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.
 import { isNativeBearerRequest, NativeOrCsrfGuard } from '../../common/guards/csrf.guard';
 import type { RequestUser } from '../../common/types/request-user';
 import { VerifyPaymentDto } from '../billing/dto/billing.dto';
+import { CouponQuoteDto } from '../coupons/dto/coupon.dto';
 import { TrialGoogleDto, TrialStartDto, TrialVerifiedPhoneDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
 import { WelcomeService } from './welcome.service';
 
@@ -70,6 +71,12 @@ export class WelcomeController {
   @Post('checkout') @UseGuards(NativeOrCsrfGuard)
   @ApiOperation({ summary: 'Pro or Plus: suspended workspace, consent and a Razorpay order (resumed if open)' })
   checkout(@CurrentUser() user: RequestUser, @Body() dto: WelcomeCheckoutDto, @Req() req: Request) { return this.welcome.checkout(user, dto, this.ctx(req)); }
+
+  @AllowDuringOnboarding(...WELCOME_STAGES)
+  @Post('coupon-quote') @UseGuards(NativeOrCsrfGuard)
+  @Throttle({ auth: { ttl: 60_000, limit: 20 } })
+  @ApiOperation({ summary: 'Check a coupon code on the plan step and show the discounted price' })
+  couponQuote(@CurrentUser() user: RequestUser, @Body() dto: CouponQuoteDto) { return this.welcome.couponQuote(user, dto); }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)
   @Post('payment/verify') @UseGuards(NativeOrCsrfGuard)
