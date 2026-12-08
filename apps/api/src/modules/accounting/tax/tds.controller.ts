@@ -4,6 +4,7 @@ import { IsBoolean, IsDateString, IsIn, IsNumber, IsOptional, IsString, IsUUID, 
 import type { Response } from 'express';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { RequireAnyPermission } from '../../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
@@ -156,31 +157,38 @@ export class TdsReportQueryDto {
   supplierId?: string;
 }
 
-/** TDS masters: reading needs accounting:read; changing them needs accounting:tax. The computation report needs accounting:report. */
+/**
+ * TDS masters: reading needs compliance:read; changing them needs compliance:write. The computation report needs compliance:report.
+ *
+ * TDS belongs to Compliance and reads the books, so its routes need both modules. Two of them are asked by document forms
+ * (the supplier form lists the sections, a payment entry previews what it will deduct): they follow the books alone and also
+ * open to accounting:read, so that switching GST & TDS off never changes what a document says it will deduct.
+ */
 @ApiTags('accounting')
 @ApiBearerAuth()
-@RequiresModule('accounting')
+@RequiresModule('compliance', 'accounting')
 // Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
 @RequiresPlanFeature('accounting_standard')
 @Controller('accounting/tds')
 export class TdsController {
   constructor(private readonly tds: TdsService) {}
 
-  @RequirePermission('accounting:read')
+  @RequiresModule('accounting')
+  @RequireAnyPermission('compliance:read', 'accounting:read')
   @Get()
   @ApiOperation({ summary: "The TDS sections, and suppliers' lower deduction certificates with how much of each is used" })
   overview(@CurrentUser() user: RequestUser) {
     return this.tds.overview(requireCompanyId(user));
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get('report')
   @ApiOperation({ summary: 'TDS computation: bills and advances under each section in a period, per section and supplier, and TDS Payable' })
   report(@CurrentUser() user: RequestUser, @Query() query: TdsReportQueryDto) {
     return this.tds.report(requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   // Downloading a report starts at Pro; the trial reads it on screen.
   @RequiresPlanFeature('report_export', { reads: true })
   @Get('report/csv')
@@ -191,42 +199,43 @@ export class TdsController {
     res.send(file.content);
   }
 
-  @RequirePermission('accounting:read')
+  @RequiresModule('accounting')
+  @RequireAnyPermission('compliance:read', 'accounting:read')
   @Post('preview')
   @ApiOperation({ summary: 'The TDS a payment to a supplier (its unallocated part) or a bill would deduct; saves nothing' })
   preview(@CurrentUser() user: RequestUser, @Body() dto: TdsPreviewDto) {
     return this.tds.preview(requireCompanyId(user), dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post('seed-defaults')
   @ApiOperation({ summary: 'Add the standard sections (194C, 194J, 194H, 194I, 194Q) the company does not have yet' })
   seed(@CurrentUser() user: RequestUser) {
     return this.tds.seedDefaults(user, requireCompanyId(user));
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post('sections')
   @ApiOperation({ summary: 'Add a TDS section' })
   createSection(@CurrentUser() user: RequestUser, @Body() dto: TdsSectionDto) {
     return this.tds.createSection(user, requireCompanyId(user), dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Patch('sections/:id')
   @ApiOperation({ summary: 'Change a TDS section (bills from now on)' })
   updateSection(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateTdsSectionDto) {
     return this.tds.updateSection(user, requireCompanyId(user), id, dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post('certificates')
   @ApiOperation({ summary: "Record a supplier's lower deduction certificate (section 197)" })
   createCertificate(@CurrentUser() user: RequestUser, @Body() dto: TdsCertificateDto) {
     return this.tds.createCertificate(user, requireCompanyId(user), dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Patch('certificates/:id')
   @ApiOperation({ summary: "Change a lower deduction certificate's rate, limit or dates" })
   updateCertificate(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateTdsCertificateDto) {

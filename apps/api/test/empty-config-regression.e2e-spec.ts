@@ -295,6 +295,8 @@ const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[]
       'billing:write', 'eway_bill:write',
       // Changing a suggested price (B2.1c), granted to the roles that write sales documents.
       'pricing:override',
+      // GST and TDS pages have their own permissions (module partition), granted with their accounting twins.
+      'compliance:read', 'compliance:report', 'compliance:write',
     ],
   },
 ];

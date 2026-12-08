@@ -110,7 +110,7 @@ function PartyTable({ rows }: { rows: PartyGstinRow[] }) {
 
 export function PartyGstinsPage() {
   const user = useAuthStore((s) => s.user);
-  const canCheck = hasPermission(user, 'accounting:tax');
+  const canCheck = hasPermission(user, 'compliance:write');
   const [filter, setFilter] = useState<PartyGstinFilter>('problems');
   const report = usePartyGstins(filter);
   const check = useCheckPartyGstins();
@@ -142,7 +142,7 @@ export function PartyGstinsPage() {
 
       {report.data && !report.data.canCheck ? (
         <p className="rounded-md border border-border bg-muted/40 p-3 text-sm" data-testid="no-credentials">
-          GSTINs are checked on the GST portal through your own credentials. <Link className="text-primary hover:underline" to="/accounting/gst/einvoicing">Save and verify them</Link> first.
+          GSTINs are checked on the GST portal through your own credentials. <Link className="text-primary hover:underline" to="/compliance/gst/einvoicing">Save and verify them</Link> first.
         </p>
       ) : null}
 

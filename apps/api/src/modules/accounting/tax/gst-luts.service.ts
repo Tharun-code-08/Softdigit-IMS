@@ -40,8 +40,8 @@ export async function lutFor(db: Db, shopId: string, date: Date): Promise<{ id: 
 }
 
 /**
- * Letters of undertaking (form GST RFD-11), one per GSTIN and financial year (slice 9.3). Reading needs accounting:read,
- * changing them accounting:tax. One an invoice was made under cannot be deleted, nor narrowed to leave that invoice out.
+ * Letters of undertaking (form GST RFD-11), one per GSTIN and financial year (slice 9.3). Reading needs compliance:read,
+ * changing them compliance:write. One an invoice was made under cannot be deleted, nor narrowed to leave that invoice out.
  */
 @Injectable()
 export class GstLutsService {

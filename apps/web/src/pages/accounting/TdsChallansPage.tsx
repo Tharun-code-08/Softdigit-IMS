@@ -571,7 +571,7 @@ function ChallansTable({ rows, onOpen }: { rows: TdsChallan[]; onOpen: (id: stri
 
 export function TdsChallansPage() {
   const user = useAuthStore((s) => s.user);
-  const canAct = hasPermission(user, 'accounting:tax');
+  const canAct = hasPermission(user, 'compliance:write');
   const [params, setParams] = useSearchParams();
   const challanId = params.get('challan');
   const [creating, setCreating] = useState(false);
@@ -581,7 +581,7 @@ export function TdsChallansPage() {
     <div className="space-y-6">
       <PageHeader title="TDS challans" description="TDS paid to the government: each challan's BSR code, serial number and date, and the deductions it paid.">
         <Button variant="outline" asChild>
-          <Link to="/accounting/tds/26q">Form 26Q</Link>
+          <Link to="/compliance/tds/26q">Form 26Q</Link>
         </Button>
         {canAct && !creating ? <Button onClick={() => setCreating(true)}>Record a challan</Button> : null}
       </PageHeader>

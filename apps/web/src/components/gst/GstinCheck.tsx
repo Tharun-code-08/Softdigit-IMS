@@ -22,14 +22,14 @@ export const gstStateNameOf = (code: string | null | undefined) => GST_STATES.fi
 /**
  * Checks a GSTIN on the GST portal, through the company's credentials (accounting roadmap 4.5c): who it belongs to,
  * whether it is still active, its registration and principal place, with an offer to fill the form from it. Shown
- * only where accounting is in use.
+ * only to people who can use Compliance (GST & TDS), whose switch the portal routes follow.
  */
 export function GstinCheck({ gstin, onUse }: { gstin: string; onUse?: (details: GstinLookupResult) => void }) {
   const usable = useModuleUsable();
   const lookup = useGstinLookup();
   const [result, setResult] = useState<GstinLookupResult | null>(null);
   const value = gstin.trim().toUpperCase();
-  if (!usable('accounting')) return null;
+  if (!usable('compliance')) return null;
 
   const check = (refresh = false) =>
     lookup.mutate({ gstin: value, refresh }, { onSuccess: setResult, onError: (e) => toast.error(getApiErrorMessage(e, 'Could not check the GSTIN on the GST portal')) });

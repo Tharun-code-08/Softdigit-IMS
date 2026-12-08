@@ -8,7 +8,7 @@ import { ComplianceService } from './compliance.service';
 const now = new Date('2026-11-17T06:00:00Z');
 const bill = (n: string, validUpto: string | null) => ({ id: n, ewayBillNumber: n, toName: 'Asha Stores', vehicleNumber: 'KA01AB1234', validUpto: validUpto ? new Date(validUpto) : null });
 
-function setup(modules: string[], permissions: string[] = ['accounting:read']) {
+function setup(modules: string[], permissions: string[] = ['compliance:read']) {
   const prisma = {
     ewayBill: {
       count: jest.fn().mockResolvedValueOnce(7).mockResolvedValueOnce(2).mockResolvedValueOnce(1),
@@ -34,17 +34,20 @@ describe('ComplianceService.summary', () => {
     expect(expiringWhere.shop.AND[0]).toEqual({ companyId: 'co-1' });
   });
 
-  it('adds e-invoices waiting for an IRN or refused with accounting on', async () => {
-    const { svc, user } = setup(['accounting']);
+  it('adds e-invoices waiting for an IRN or refused with GST & TDS on, with or without the books', async () => {
+    const { svc, user } = setup(['compliance']);
     const r = await svc.summary(user, now);
     expect(r.ewayBills).toBeNull();
     expect(r.einvoices).toEqual({ pending: 3, failed: 1 });
   });
 
-  it('leaves e-invoices out without accounting:read, and is refused with neither module', async () => {
-    const noRead = setup(['accounting'], []);
+  it('leaves e-invoices out without compliance:read, and is refused with neither module', async () => {
+    const noRead = setup(['compliance'], []);
     expect((await noRead.svc.summary(noRead.user, now)).einvoices).toBeNull();
     const none = setup([]);
     await expect(none.svc.summary(none.user, now)).rejects.toBeInstanceOf(ForbiddenException);
+    // The books alone no longer open it: GST and TDS are their own module.
+    const booksOnly = setup(['accounting'], ['accounting:read', 'compliance:read']);
+    await expect(booksOnly.svc.summary(booksOnly.user, now)).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

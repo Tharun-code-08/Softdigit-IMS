@@ -100,7 +100,7 @@ describe('Gstr2bPage', () => {
     expect(screen.getByRole('heading', { name: /Oct 2026 · 29AAACW1234K1Z9/ })).toBeInTheDocument();
     expect(screen.getByText('Credit in GSTR-2B')).toBeInTheDocument();
     // GSTR-3B for the month and this 2B's GSTIN, so table 4 comes from it.
-    expect(screen.getByRole('link', { name: 'GSTR-3B for Oct 2026' })).toHaveAttribute('href', '/accounting/gst/registers?tab=gstr3b&from=2026-10-01&to=2026-10-31&registrationId=reg-29');
+    expect(screen.getByRole('link', { name: 'GSTR-3B for Oct 2026' })).toHaveAttribute('href', '/compliance/gst/registers?tab=gstr3b&from=2026-10-01&to=2026-10-31&registrationId=reg-29');
     // A 2B uploaded before its import section was read says to upload it again.
     expect(screen.getByText(/Not reconciled here yet: 2 imported goods \(Bills of Entry\) documents\. Upload this GSTR-2B again to match its bills of entry/)).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Needs attention (3)' })).toHaveAttribute('aria-selected', 'true');
@@ -165,11 +165,11 @@ describe('Gstr2bPage', () => {
     expect(linkMutate).toHaveBeenCalledWith(expect.objectContaining({ documentId: 'e2', book: expect.objectContaining({ id: 'boe-3', kind: 'BILL_OF_ENTRY' }) }), expect.anything());
 
     fireEvent.click(screen.getByRole('tab', { name: 'All (3)' }));
-    expect(within(screen.getByTestId('gstr2b-row-4567890')).getByRole('link', { name: 'Bill of entry 4567890' })).toHaveAttribute('href', '/accounting/gst/bills-of-entry?record=boe-1');
+    expect(within(screen.getByTestId('gstr2b-row-4567890')).getByRole('link', { name: 'Bill of entry 4567890' })).toHaveAttribute('href', '/compliance/gst/bills-of-entry?record=boe-1');
 
     fireEvent.click(screen.getByRole('tab', { name: 'Bills not in GSTR-2B (1)' }));
     const missing = screen.getByTestId('gstr2b-missing');
-    expect(within(missing).getByRole('link', { name: 'Bill of entry 1111111' })).toHaveAttribute('href', '/accounting/gst/bills-of-entry?record=boe-2');
+    expect(within(missing).getByRole('link', { name: 'Bill of entry 1111111' })).toHaveAttribute('href', '/compliance/gst/bills-of-entry?record=boe-2');
     expect(within(missing).getByText('port INDEL4')).toBeInTheDocument();
   });
 

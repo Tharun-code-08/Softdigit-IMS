@@ -332,7 +332,7 @@ export function EnterpriseReportsPage() {
     </PageHeader>
     {error && <FormErrorBanner message={error} onRetry={() => void load()} />}
     {exportError && <FormErrorBanner message={exportError} />}
-    {type === 'gst-summary' && <AcrossLink module="accounting" to="/accounting/gst/registers">GST registers and returns, GSTR-1 and GSTR-3B (Compliance) →</AcrossLink>}
+    {type === 'gst-summary' && <AcrossLink module="compliance" to="/compliance/gst/registers">GST registers and returns, GSTR-1 and GSTR-3B (Compliance) →</AcrossLink>}
     <Card>
       <CardContent className="flex flex-wrap items-end gap-3 p-4">
         <label className="grid w-full gap-1 text-sm font-medium sm:w-auto">Report

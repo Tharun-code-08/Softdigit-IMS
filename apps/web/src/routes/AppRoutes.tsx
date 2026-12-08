@@ -14,6 +14,7 @@ import { TrialFeatureGate } from '@/components/TrialFeatureGate';
 import { moduleKeyForPath } from '@/lib/module-routes';
 import { preloadForCurrentRoute } from '@/lib/route-preload';
 import { hasPermission } from '@/lib/permissions';
+import { MOVED_TO_COMPLIANCE, movedPageRoutes, RedirectKeepingQuery } from './moved-pages';
 const HomePage = lazyPage(() => import('@/pages/HomePage'), 'HomePage');
 const NotFoundPage = lazyPage(() => import('@/pages/NotFoundPage'), 'NotFoundPage');
 const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
@@ -224,6 +225,25 @@ function AccountingPage({ subscription, tier, children }: { subscription: React.
   );
 }
 
+/** What a TDS page needs besides Compliance. */
+const BOOKS = ['accounting'] as const;
+
+/**
+ * A GST or TDS page (module partition): the plan tiers of an accounting page, but it follows the Compliance switch,
+ * so it opens without the books. `needsBooks`: TDS, which reads the books and so needs Accounting switched on too.
+ * The module is named here because `/compliance` itself is not one module's page (it also opens for e-way bills alone).
+ */
+function CompliancePage({ subscription, tier, needsBooks, children }: { subscription: React.ComponentProps<typeof TrialFeatureGate>['subscription']; tier?: 'standard' | 'advanced'; needsBooks?: boolean; children: React.ReactNode }) {
+  const feature = tier === 'advanced' ? 'accountingAdvanced' : tier === 'standard' ? 'accountingStandard' : 'accounting';
+  return (
+    <Protected module="compliance" alsoNeeds={needsBooks ? BOOKS : undefined}>
+      <TrialFeatureGate subscription={subscription} feature={feature} module="compliance">
+        <AppLayout>{children}</AppLayout>
+      </TrialFeatureGate>
+    </Protected>
+  );
+}
+
 /** S16: the Reports page, except its old Customer Aging tab, which is now the one aging page. */
 function ReportsRoute() {
   const { search } = useLocation();
@@ -237,13 +257,6 @@ function ReportsRoute() {
   return <ReportsPage />;
 }
 
-/** S16: an old address of a page that moved; the query string (e.g. ?side=PAYABLE) comes along. */
-function RedirectKeepingQuery({ to }: { to: string }) {
-  const { search } = useLocation();
-  return <Navigate to={`${to}${search}`} replace />;
-}
-
-/** `module`: the module the page needs; by default from the URL, `null` for a page that gates itself. */
 /**
  * The app host's "/" (the landing page's "Go to Dashboard" opens it): a signed-in person
  * goes to their home page, or the onboarding step they are on; anyone else to sign-in.
@@ -257,7 +270,8 @@ function AppHome() {
   return <Navigate to={onboardingPath(user.onboardingStage) ?? dashboardHomePath(user.role)} replace />;
 }
 
-function Protected({ children, module }: { children: React.ReactNode; module?: string | null }) {
+/** `module`: the module the page needs; by default from the URL, `null` for a page that gates itself. `alsoNeeds`: further modules it needs. */
+function Protected({ children, module, alsoNeeds }: { children: React.ReactNode; module?: string | null; alsoNeeds?: readonly string[] }) {
   const { pathname } = useLocation();
   const initialized = useAuthStore((s) => s.initialized);
   const token = useAuthStore((s) => s.accessToken);
@@ -270,7 +284,7 @@ function Protected({ children, module }: { children: React.ReactNode; module?: s
   const onboarding = onboardingPath(user.onboardingStage);
   if (onboarding) return <Navigate to={onboarding} replace />;
   // Every module page: a module the organisation's config switched off is not reachable by URL either.
-  return <FeatureGate module={module === undefined ? moduleKeyForPath(pathname) : module}>{children}</FeatureGate>;
+  return <FeatureGate module={module === undefined ? moduleKeyForPath(pathname) : module} alsoNeeds={alsoNeeds}>{children}</FeatureGate>;
 }
 
 /**
@@ -755,8 +769,6 @@ export function AppRoutes() {
           <Route path="/aging" element={<Protected module={null}><AppLayout><AgingHubPage subscription={subscription} /></AppLayout></Protected>} />
           <Route path="/accounting/collections" element={<AccountingPage subscription={subscription} tier="standard"><CollectionsPage /></AccountingPage>} />
           <Route path="/accounting/payment-orders" element={<AccountingPage subscription={subscription} tier="advanced"><PaymentOrdersPage /></AccountingPage>} />
-          <Route path="/accounting/gst" element={<AccountingPage subscription={subscription}><GstSetupPage /></AccountingPage>} />
-          <Route path="/accounting/gst/einvoicing" element={<AccountingPage subscription={subscription} tier="advanced"><EinvoicingPage /></AccountingPage>} />
           <Route path="/accounting/banking" element={<AccountingPage subscription={subscription}><BankAccountsPage /></AccountingPage>} />
           <Route path="/accounting/banking/reconcile" element={<AccountingPage subscription={subscription} tier="standard"><BankReconciliationPage /></AccountingPage>} />
           <Route path="/accounting/banking/rules" element={<AccountingPage subscription={subscription} tier="standard"><BankRulesPage /></AccountingPage>} />
@@ -769,15 +781,6 @@ export function AppRoutes() {
           <Route path="/accounting/reports/budget-variance" element={<AccountingPage subscription={subscription} tier="advanced"><BudgetVariancePage /></AccountingPage>} />
           <Route path="/accounting/group" element={<AccountingPage subscription={subscription} tier="advanced"><CompanyGroupPage /></AccountingPage>} />
           <Route path="/accounting/reports/group" element={<AccountingPage subscription={subscription} tier="advanced"><GroupReportsPage /></AccountingPage>} />
-          <Route path="/accounting/gst/registers" element={<AccountingPage subscription={subscription}><GstRegistersPage /></AccountingPage>} />
-          <Route path="/accounting/gst/gstr-2b" element={<AccountingPage subscription={subscription} tier="standard"><Gstr2bPage /></AccountingPage>} />
-          <Route path="/accounting/gst/bills-of-entry" element={<AccountingPage subscription={subscription} tier="standard"><BillsOfEntryPage /></AccountingPage>} />
-          <Route path="/accounting/gst/parties" element={<AccountingPage subscription={subscription}><PartyGstinsPage /></AccountingPage>} />
-          <Route path="/accounting/gst/portal-usage" element={<AccountingPage subscription={subscription}><GspUsagePage /></AccountingPage>} />
-          <Route path="/accounting/tds" element={<AccountingPage subscription={subscription} tier="standard"><TdsSetupPage /></AccountingPage>} />
-          <Route path="/accounting/tds/report" element={<AccountingPage subscription={subscription} tier="standard"><TdsReportPage /></AccountingPage>} />
-          <Route path="/accounting/tds/challans" element={<AccountingPage subscription={subscription} tier="standard"><TdsChallansPage /></AccountingPage>} />
-          <Route path="/accounting/tds/26q" element={<AccountingPage subscription={subscription} tier="standard"><Form26qPage /></AccountingPage>} />
           <Route path="/accounting/reports/party-balances" element={<AccountingPage subscription={subscription}><PartyBalancesPage /></AccountingPage>} />
           <Route path="/accounting/reports/party-ledger" element={<AccountingPage subscription={subscription}><PartyLedgerPage /></AccountingPage>} />
           <Route path="/accounting/modes-of-payment" element={<AccountingPage subscription={subscription}><ModesOfPaymentPage /></AccountingPage>} />
@@ -795,7 +798,20 @@ export function AppRoutes() {
           <Route path="/settings/audit" element={<Protected><PermissionOnly permission="audit_log:read"><AuditLogPage /></PermissionOnly></Protected>} />
           <Route path="/settings/email-log" element={<Protected><PermissionOnly permission="audit_log:read"><EmailLogPage /></PermissionOnly></Protected>} />
           <Route path="/settings/jobs" element={<Protected><PermissionOnly permission="audit_log:read"><BackgroundJobsPage /></PermissionOnly></Protected>} />
+          {/* Module partition: GST and TDS pages moved from /accounting/... to /compliance/...; the old addresses keep working. */}
+          {movedPageRoutes(MOVED_TO_COMPLIANCE)}
           <Route path="/compliance" element={<Protected><ComplianceHomePage /></Protected>} />
+          <Route path="/compliance/gst" element={<CompliancePage subscription={subscription}><GstSetupPage /></CompliancePage>} />
+          <Route path="/compliance/gst/einvoicing" element={<CompliancePage subscription={subscription} tier="advanced"><EinvoicingPage /></CompliancePage>} />
+          <Route path="/compliance/gst/registers" element={<CompliancePage subscription={subscription}><GstRegistersPage /></CompliancePage>} />
+          <Route path="/compliance/gst/gstr-2b" element={<CompliancePage subscription={subscription} tier="standard"><Gstr2bPage /></CompliancePage>} />
+          <Route path="/compliance/gst/parties" element={<CompliancePage subscription={subscription}><PartyGstinsPage /></CompliancePage>} />
+          <Route path="/compliance/gst/portal-usage" element={<CompliancePage subscription={subscription}><GspUsagePage /></CompliancePage>} />
+          <Route path="/compliance/gst/bills-of-entry" element={<CompliancePage subscription={subscription} tier="standard"><BillsOfEntryPage /></CompliancePage>} />
+          <Route path="/compliance/tds" element={<CompliancePage subscription={subscription} tier="standard" needsBooks><TdsSetupPage /></CompliancePage>} />
+          <Route path="/compliance/tds/report" element={<CompliancePage subscription={subscription} tier="standard" needsBooks><TdsReportPage /></CompliancePage>} />
+          <Route path="/compliance/tds/challans" element={<CompliancePage subscription={subscription} tier="standard" needsBooks><TdsChallansPage /></CompliancePage>} />
+          <Route path="/compliance/tds/26q" element={<CompliancePage subscription={subscription} tier="standard" needsBooks><Form26qPage /></CompliancePage>} />
           <Route path="/settings/dashboard-builder" element={<Protected><PermissionOnly permission="settings:write"><DashboardBuilderPage /></PermissionOnly></Protected>} />
           <Route path="/settings/document-templates" element={<Protected><PermissionOnly permission="settings:write"><DocumentDesignerPage /></PermissionOnly></Protected>} />
           <Route path="/settings/industry-templates" element={<Protected><PermissionOnly permission="settings:write"><IndustryTemplatesPage /></PermissionOnly></Protected>} />

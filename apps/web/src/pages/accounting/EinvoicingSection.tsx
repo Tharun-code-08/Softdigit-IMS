@@ -61,7 +61,7 @@ export function EinvoicingSection({ canEdit }: { canEdit: boolean }) {
         {(data) => data.registrations.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No GSTINs yet. Add one under{' '}
-          <Link to="/accounting/gst" className="font-medium text-primary underline-offset-4 hover:underline">
+          <Link to="/compliance/gst" className="font-medium text-primary underline-offset-4 hover:underline">
             GST setup
           </Link>{' '}
           first.

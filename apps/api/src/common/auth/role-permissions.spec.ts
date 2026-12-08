@@ -30,6 +30,20 @@ describe('resolveRolePermissions', () => {
     const prisma = prismaWith({ SALES: [] });
     await expect(resolveRolePermissions(prisma, null, sales)).resolves.toEqual(['quote:read']);
   });
+
+  it('opens GST and TDS for a list saved before Compliance had its own permissions', async () => {
+    // A company list an older app saved: it knows the accounting names only.
+    const accountant = { name: RoleName.ACCOUNTANT, permissions: ['accounting:read'] };
+    const saved = prismaWith({ ACCOUNTANT: ['accounting:read', 'accounting:tax', 'shop:read'] });
+    await expect(resolveRolePermissions(saved, 'co-1', accountant)).resolves.toEqual(['accounting:read', 'accounting:tax', 'shop:read', 'compliance:read', 'compliance:write']);
+    // The shared row and the locked roles get the same treatment.
+    await expect(resolveRolePermissions(prismaWith(undefined), 'co-1', accountant)).resolves.toEqual(['accounting:read', 'compliance:read']);
+    const owner = { name: RoleName.OWNER, permissions: ['accounting:report'] };
+    await expect(resolveRolePermissions(prismaWith(undefined), 'co-1', owner)).resolves.toEqual(['accounting:report', 'compliance:report']);
+    // A compliance-only role stays compliance-only.
+    const consultant = prismaWith({ SALES: ['compliance:read', 'compliance:report'] });
+    await expect(resolveRolePermissions(consultant, 'co-1', sales)).resolves.toEqual(['compliance:read', 'compliance:report']);
+  });
 });
 
 describe('assertValidPermissions', () => {

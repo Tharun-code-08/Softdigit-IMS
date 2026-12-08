@@ -72,7 +72,7 @@ type Books = { books: BookDocument[]; voided: Map<string, string>; window: { fro
  * GSTR-2B reconciliation (accounting roadmap 2, slice 9.1). The GSTR-2B JSON downloaded from the GST portal is
  * uploaded per GSTIN and month; each supplier invoice and note in it is matched to the bill or supplier return it
  * was booked as (automatically by number, or by hand), and each bill with GST missing from it is listed. Reading needs
- * accounting:report; uploading, matching and accepting need accounting:tax. Nothing here posts to the ledger.
+ * compliance:report; uploading, matching and accepting need compliance:write. Nothing here posts to the ledger.
  */
 @Injectable()
 export class Gstr2bService {

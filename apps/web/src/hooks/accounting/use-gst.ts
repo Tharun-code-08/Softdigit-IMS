@@ -20,6 +20,8 @@ export type GstRegistration = {
   shops: { id: string; name: string }[];
 };
 export type GstOverview = {
+  /** False while the company has no books: then there are no tax templates or rules, which point at ledger accounts. Absent from older APIs. */
+  booksSetUp?: boolean;
   registrations: GstRegistration[];
   shops: { id: string; shopName: string; taxId: string | null; gstRegistrationId: string | null }[];
   itemTaxTemplates: { id: string; name: string; gstRate: string; cessRate: string; cessPerUnit: string; isActive: boolean; hsnCodes: number }[];
@@ -68,7 +70,9 @@ function useGstMutation<I, O = unknown>(fn: (input: I) => Promise<O>) {
   return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
-export const useSeedGstDefaults = () => useGstMutation(async () => unwrap<Record<string, number>>(await api.post('/accounting/tax/seed-defaults', {})));
+/** What "Add missing defaults" added. `booksSetUp` false: templates and rules were left for the books set-up. */
+export type GstSeedResult = Partial<Record<'registrations' | 'shopsLinked' | 'rates' | 'categories' | 'templates' | 'rules', number>> & { booksSetUp?: boolean };
+export const useSeedGstDefaults = () => useGstMutation(async () => unwrap<GstSeedResult>(await api.post('/accounting/tax/seed-defaults', {})));
 export const useCreateRegistration = () =>
   useGstMutation(async (input: { gstin: string; legalName?: string; registrationType?: string }) => unwrap<GstRegistration>(await api.post('/accounting/tax/registrations', input)));
 export const useUpdateRegistration = () =>

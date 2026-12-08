@@ -97,7 +97,7 @@ describe('Party GSTINs', () => {
     expect(box).toHaveTextContent('no such GSTIN');
   });
 
-  it('asks for portal credentials first, and hides the check without accounting:tax', () => {
+  it('asks for portal credentials first, and hides the check without compliance:write', () => {
     state.report = report({ canCheck: false });
     const { unmount } = page(<PartyGstinsPage />);
     expect(screen.getByTestId('no-credentials')).toBeInTheDocument();

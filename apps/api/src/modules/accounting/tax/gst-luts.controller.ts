@@ -34,37 +34,37 @@ export class CreateLutDto extends UpdateLutDto {
 
 /**
  * Letters of undertaking (accounting roadmap 2, slice 9.3), one per GSTIN and financial year, under which exports and SEZ
- * supplies are made without paying IGST: reading needs accounting:read; changing them, accounting:tax.
+ * supplies are made without paying IGST: reading needs compliance:read; changing them, compliance:write.
  */
 @ApiTags('accounting')
 @ApiBearerAuth()
-@RequiresModule('accounting')
+@RequiresModule('compliance')
 @Controller('accounting/tax/luts')
 export class GstLutsController {
   constructor(private readonly luts: GstLutsService) {}
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get()
   @ApiOperation({ summary: 'Letters of undertaking, newest financial year first, with how many invoices were made under each' })
   list(@CurrentUser() user: RequestUser) {
     return this.luts.list(requireCompanyId(user));
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post()
   @ApiOperation({ summary: "Records a GSTIN's letter of undertaking for a financial year" })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateLutDto) {
     return this.luts.create(user, requireCompanyId(user), dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Patch(':id')
   @ApiOperation({ summary: "Corrects a letter of undertaking's ARN or dates (never leaving out an invoice made under it)" })
   update(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateLutDto) {
     return this.luts.update(user, requireCompanyId(user), id, dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Delete(':id')
   @ApiOperation({ summary: 'Removes a letter of undertaking no invoice was made under' })
   remove(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {

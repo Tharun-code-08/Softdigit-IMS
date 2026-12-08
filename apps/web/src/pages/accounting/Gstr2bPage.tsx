@@ -47,7 +47,7 @@ const STATUS: Record<Gstr2bStatus, { label: string; tone: string }> = {
 };
 const TYPE_WORD = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note', BILL_OF_ENTRY: 'Bill of entry' } as const;
 /** Where a book document opens: a bill's page, or a bill of entry on the bills of entry page (slice 9.4b). */
-const bookHref = (book: { id: string; kind: string }) => (book.kind === 'BILL_OF_ENTRY' ? `/accounting/gst/bills-of-entry?record=${book.id}` : book.kind === 'BILL' ? `/supplier-bills/${book.id}` : null);
+const bookHref = (book: { id: string; kind: string }) => (book.kind === 'BILL_OF_ENTRY' ? `/compliance/gst/bills-of-entry?record=${book.id}` : book.kind === 'BILL' ? `/supplier-bills/${book.id}` : null);
 
 type Filter = 'attention' | 'all' | Gstr2bStatus | 'MISSING_IN_2B';
 /**
@@ -57,7 +57,7 @@ type Filter = 'attention' | 'all' | Gstr2bStatus | 'MISSING_IN_2B';
 const gstr3bLink = (period: string, registrationId?: string) => {
   const [y, m] = period.split('-').map(Number);
   const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-  return `/accounting/gst/registers?tab=gstr3b&from=${period}-01&to=${last}${registrationId ? `&registrationId=${registrationId}` : ''}`;
+  return `/compliance/gst/registers?tab=gstr3b&from=${period}-01&to=${last}${registrationId ? `&registrationId=${registrationId}` : ''}`;
 };
 const needsAttention = (d: Gstr2bDocument) => d.status === 'SUGGESTED' || ((d.status === 'MISMATCH' || d.status === 'MISSING_IN_BOOKS') && !d.accepted);
 
@@ -521,7 +521,7 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
  */
 export function Gstr2bPage() {
   const user = useAuthStore((s) => s.user);
-  const canAct = hasPermission(user, 'accounting:tax');
+  const canAct = hasPermission(user, 'compliance:write');
   const importsQuery = useGstr2bImports();
   const { data: imports } = importsQuery;
   const [params, setParams] = useSearchParams();
@@ -532,7 +532,7 @@ export function Gstr2bPage() {
     <div className="space-y-6">
       <PageHeader title="GSTR-2B reconciliation" description="Match the supplier invoices and notes in your GSTR-2B to your bills, and its bills of entry to yours. Input tax credit may only be taken on documents that appear in GSTR-2B.">
         <Button variant="outline" asChild>
-          <Link to="/accounting/gst/registers">GST registers and returns</Link>
+          <Link to="/compliance/gst/registers">GST registers and returns</Link>
         </Button>
       </PageHeader>
       {canAct ? <Upload onUploaded={select} /> : null}

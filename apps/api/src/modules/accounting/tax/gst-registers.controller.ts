@@ -79,22 +79,22 @@ const sendCsv = (res: Response, file: { filename: string; content: string }) => 
   res.send(file.content);
 };
 
-/** GST registers, the HSN summary, GSTR-1 and GSTR-3B; reading them needs accounting:report. */
+/** GST registers, the HSN summary, GSTR-1 and GSTR-3B; reading them needs compliance:report. */
 @ApiTags('accounting')
 @ApiBearerAuth()
-@RequiresModule('accounting')
+@RequiresModule('compliance')
 @Controller('accounting/gst-reports')
 export class GstRegistersController {
   constructor(private readonly registers: GstRegistersService) {}
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get('sales-register')
   @ApiOperation({ summary: 'Sales register: invoices, debit notes and credit notes with their GST, by document or by line' })
   sales(@CurrentUser() user: RequestUser, @Query() query: GstRegisterQueryDto) {
     return this.registers.salesRegister(requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   // Downloading a report starts at Pro; the trial reads it on screen.
   @RequiresPlanFeature('report_export', { reads: true })
   @Get('sales-register/csv')
@@ -103,14 +103,14 @@ export class GstRegistersController {
     sendCsv(res, await this.registers.salesRegisterCsv(requireCompanyId(user), query));
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get('purchase-register')
   @ApiOperation({ summary: 'Purchase register: supplier bills and returns with their GST and input tax credit, by document or by line' })
   purchases(@CurrentUser() user: RequestUser, @Query() query: GstRegisterQueryDto) {
     return this.registers.purchaseRegister(requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   // Downloading a report starts at Pro; the trial reads it on screen.
   @RequiresPlanFeature('report_export', { reads: true })
   @Get('purchase-register/csv')
@@ -119,14 +119,14 @@ export class GstRegistersController {
     sendCsv(res, await this.registers.purchaseRegisterCsv(requireCompanyId(user), query));
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get('hsn-summary')
   @ApiOperation({ summary: 'HSN summary of outward (B2B and B2C) or inward supplies, net of notes and returns' })
   hsn(@CurrentUser() user: RequestUser, @Query() query: HsnSummaryQueryDto) {
     return this.registers.hsnSummary(requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   // Downloading a report starts at Pro; the trial reads it on screen.
   @RequiresPlanFeature('report_export', { reads: true })
   @Get('hsn-summary/csv')
@@ -135,14 +135,14 @@ export class GstRegistersController {
     sendCsv(res, await this.registers.hsnSummaryCsv(requireCompanyId(user), query));
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get('gstr1')
   @ApiOperation({ summary: 'GSTR-1: B2B, B2CL, B2CS, credit and debit notes, nil-rated supplies, HSN summary and documents issued' })
   gstr1(@CurrentUser() user: RequestUser, @Query() query: GstReportQueryDto) {
     return this.registers.gstr1(requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get('gstr1/json')
   @ApiOperation({ summary: "GSTR-1 for one GSTIN and month in the GST portal's JSON" })
   async gstr1Json(@CurrentUser() user: RequestUser, @Query() query: ReturnMonthQueryDto, @Res() res: Response) {
@@ -151,14 +151,14 @@ export class GstRegistersController {
     res.send(file.content);
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get('gstr3b')
   @ApiOperation({ summary: "GSTR-3B: outward and reverse charge supplies, inter-state supplies to unregistered persons, input tax credit (from the month's GSTR-2B when uploaded), exempt inward supplies" })
   gstr3b(@CurrentUser() user: RequestUser, @Query() query: Gstr3bQueryDto) {
     return this.registers.gstr3b(requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get('gstr3b/json')
   @ApiOperation({ summary: "GSTR-3B for one GSTIN and month in the GST portal's JSON" })
   async gstr3bJson(@CurrentUser() user: RequestUser, @Query() query: ReturnMonthQueryDto, @Res() res: Response) {

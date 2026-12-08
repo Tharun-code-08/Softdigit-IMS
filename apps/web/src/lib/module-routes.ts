@@ -65,6 +65,7 @@ export const MODULE_APP: Record<string, 'inventory' | 'accounting' | 'compliance
   invoices: 'accounting',
   payments: 'accounting',
   accounting: 'accounting',
+  compliance: 'compliance',
   'eway-bills': 'compliance',
   reports: 'reports',
   notifications: 'shared',
@@ -75,7 +76,6 @@ export const MODULE_APP: Record<string, 'inventory' | 'accounting' | 'compliance
 export const MODULE_ALSO_IN: Record<string, ('inventory' | 'accounting' | 'compliance' | 'reports' | 'admin')[]> = {
   customers: ['accounting'],
   suppliers: ['accounting'],
-  accounting: ['compliance'],
   reports: ['accounting'],
 };
 

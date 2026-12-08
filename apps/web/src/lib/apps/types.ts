@@ -16,6 +16,12 @@ export type AppLink = {
    * module the page's API requires). Omitted for pages that are not part of a module.
    */
   module?: string;
+  /**
+   * Further modules the page needs switched on, as its API routes do (TDS belongs to
+   * Compliance and reads the books): the link hides when the company has one of them off
+   * and locks when the plan leaves one out. The user's permissions on them do not matter.
+   */
+  alsoNeeds?: string[];
   /** Extra permission checked on top of the module (and alone when there is no config yet). */
   permission?: string;
   /** Any one of these permissions is enough. */

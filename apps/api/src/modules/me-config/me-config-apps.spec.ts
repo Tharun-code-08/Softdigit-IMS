@@ -28,8 +28,9 @@ describe('appUsable', () => {
   it('opens an app when one of its modules is usable, including modules it shares', () => {
     // Billing without the books: Accounting is open (its own modules), Compliance is not.
     expect(apps(['products', 'invoices', 'payments'], false)).toEqual(['inventory', 'accounting']);
-    // The books on: Compliance opens through the accounting module's GST pages.
-    expect(apps(['products', 'accounting'], false)).toEqual(['inventory', 'accounting', 'compliance']);
+    // The books alone no longer open Compliance: GST and TDS have their own module there (module partition).
+    expect(apps(['products', 'accounting'], false)).toEqual(['inventory', 'accounting']);
+    expect(apps(['products', 'compliance'], false)).toEqual(['inventory', 'compliance']);
     // E-way bills alone open Compliance, without invoices.
     expect(apps(['eway-bills'], false)).toEqual(['compliance']);
     // Customers are shared with Accounting.

@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { AuditAction } from '@prisma/client';
 import { resolveRequestUser } from '../../common/auth/membership-resolver';
-import { holdsPermission, isSystemPermission } from '../../common/auth/permission-catalog';
+import { holdsPermission, isSystemPermission, withComplianceTwins } from '../../common/auth/permission-catalog';
 import { narrowPermissions } from '../../common/auth/shop-permissions';
 import { ModuleAccessService } from '../../common/config/module-access.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -182,7 +182,8 @@ export class ApiKeysService {
       const resolved = await resolveRequestUser(this.prisma, creator, key.companyId);
       if (!resolved || resolved.companyId !== key.companyId) return null;
       if (!key.lastUsedAt || now.getTime() - key.lastUsedAt.getTime() >= LAST_USED_EVERY_MS) this.touch(key.id, now, req.ip);
-      const allowed = key.permissions.filter((p) => !API_KEY_DENIED_PERMISSIONS.includes(p));
+      // A key made before Compliance had its own permissions keeps reaching GST and TDS (see COMPLIANCE_TWIN_OF).
+      const allowed = withComplianceTwins(key.permissions).filter((p) => !API_KEY_DENIED_PERMISSIONS.includes(p));
       const shopPermissions = resolved.shopPermissions ? Object.fromEntries(Object.entries(resolved.shopPermissions).map(([shopId, perms]) => [shopId, narrowPermissions(perms, allowed)])) : undefined;
       return {
         ...resolved,

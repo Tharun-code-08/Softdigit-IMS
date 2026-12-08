@@ -63,7 +63,7 @@ const detailInclude = {
  * Bills of entry (slice 9.4): the customs documents for imported goods. Each is posted when recorded (Dr Input IGST and
  * Cess for the credit that may be taken, Dr the duty account for the duty and any blocked credit, Cr Customs Duty
  * Payable or the bank it was paid from) and voided rather than changed. Its IGST and cess are GSTR-3B 4(A)(1). Reading
- * needs accounting:read; recording or voiding one, accounting:tax.
+ * needs compliance:read; recording or voiding one, compliance:write.
  */
 @Injectable()
 export class BillsOfEntryService {

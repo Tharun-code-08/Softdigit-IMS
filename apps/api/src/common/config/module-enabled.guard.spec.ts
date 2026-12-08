@@ -21,9 +21,18 @@ class OpenController {
   list() {}
 }
 
-function resolved(disabled: ModuleKey[] = []): ResolvedConfig {
+// TDS belongs to Compliance and needs the books as well (module partition).
+@RequiresModule('compliance', 'accounting')
+class TdsController {
+  list() {}
+  @RequiresModule('reports')
+  report() {}
+}
+
+function resolved(disabled: ModuleKey[] = [], enabled: ModuleKey[] = []): ResolvedConfig {
   const modules = structuredClone(compileSnapshot([], new Set(), 1).snapshot.company);
   for (const key of disabled) modules[key].enabled = false;
+  for (const key of enabled) modules[key].enabled = true;
   return { companyId: 'c1', version: 1, shopId: null, modules } as ResolvedConfig;
 }
 
@@ -77,6 +86,28 @@ describe('ModuleEnabledGuard', () => {
   it('lets a handler-level module override the controller module', async () => {
     const { guard } = setup(resolved(['purchase-orders']));
     await expect(guard.canActivate(ctx(PurchaseOrdersController, 'report', tenantUser))).resolves.toBe(true);
+  });
+
+  it('needs every module a route names, and says which one is off', async () => {
+    const refusal = async (config: ResolvedConfig) => {
+      const { guard, resolver } = setup(config);
+      const error = await guard.canActivate(ctx(TdsController, 'list', tenantUser)).catch((e: unknown) => e);
+      // One look at the config, however many modules the route names.
+      expect(resolver.resolve).toHaveBeenCalledTimes(1);
+      return error instanceof ForbiddenException ? error.getResponse() : error;
+    };
+    // Accounting is off unless a company switches it on: Compliance alone is not enough for TDS.
+    expect(await refusal(resolved())).toMatchObject({ code: 'MODULE_DISABLED', module: 'accounting', message: 'Accounting is not enabled for this organisation' });
+    expect(await refusal(resolved(['compliance'], ['accounting']))).toMatchObject({ code: 'MODULE_DISABLED', module: 'compliance', message: 'GST & TDS is not enabled for this organisation' });
+    expect(await refusal(resolved([], ['accounting']))).toBe(true);
+  });
+
+  it('a handler-level module replaces the controller one together with the further modules it named', async () => {
+    // The report handler belongs to reports alone: the books being off does not stop it.
+    const { guard } = setup(resolved(['compliance']));
+    await expect(guard.canActivate(ctx(TdsController, 'report', tenantUser))).resolves.toBe(true);
+    const off = setup(resolved(['reports'], ['accounting']));
+    await expect(off.guard.canActivate(ctx(TdsController, 'report', tenantUser))).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('ignores routes without @RequiresModule, users without a company and non-http contexts', async () => {

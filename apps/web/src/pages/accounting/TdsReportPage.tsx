@@ -35,7 +35,7 @@ export function TdsReportPage() {
     <div>
       <PageHeader title="TDS computation" description="TDS deducted on supplier bills and advances under each section, per supplier, and what is still to be paid over">
         <Button variant="outline" asChild>
-          <Link to="/accounting/tds">TDS sections</Link>
+          <Link to="/compliance/tds">TDS sections</Link>
         </Button>
       </PageHeader>
       <StatementFilterBar from={from} to={to} onFrom={setFrom} onTo={setTo} range={data?.period}>

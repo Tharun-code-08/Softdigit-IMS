@@ -54,32 +54,32 @@ export class Gstr3bLedgerQueryDto {
 
 /**
  * GSTR-3B months marked as filed and the 4(D)(1) reclaim ledger (accounting roadmap 2, slice 9.7): reading needs
- * accounting:report; marking a month as filed and undoing it need accounting:tax.
+ * compliance:report; marking a month as filed and undoing it need compliance:write.
  */
 @ApiTags('accounting')
 @ApiBearerAuth()
-@RequiresModule('accounting')
+@RequiresModule('compliance')
 // As GSTR-2B reconciliation, which the reclaims come from: Pro and Plus. Reads stay open after a downgrade.
 @RequiresPlanFeature('accounting_standard')
 @Controller('accounting/gst-reports/gstr3b/filings')
 export class Gstr3bFilingsController {
   constructor(private readonly filings: Gstr3bFilingsService) {}
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get()
   @ApiOperation({ summary: 'GSTR-3B months marked as filed, by GSTIN, with credit reversed under 4(B)(2), taken back under 4(D)(1), and the balance' })
   ledger(@CurrentUser() user: RequestUser, @Query() query: Gstr3bLedgerQueryDto) {
     return this.filings.ledger(requireCompanyId(user), query.gstin);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post()
   @ApiOperation({ summary: "Mark a GSTIN's GSTR-3B for a month as filed: records table 4 and what it reversed and took back" })
   markFiled(@CurrentUser() user: RequestUser, @Body() dto: MarkGstr3bFiledDto) {
     return this.filings.markFiled(user, requireCompanyId(user), dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post(':id/undo')
   @ApiOperation({ summary: "Undo the GSTIN's latest month marked as filed, with a reason" })
   undo(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UndoGstr3bFilingDto) {

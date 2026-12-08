@@ -78,7 +78,7 @@ describe('Form 26Q', () => {
     expect(screen.getByTestId('form26q-deductor')).toHaveTextContent('TAN not set · PAN AAACW1234K');
     expect(screen.getByTestId('form26q-deductor')).toHaveTextContent('Form 26Q is due by 31 Jan 2027; Form 16A by 15 Feb 2027');
     expect(screen.getByTestId('form26q-warnings')).toHaveTextContent('is on no challan');
-    expect(within(screen.getByTestId('form26q-challan-list')).getByRole('link', { name: '0510032 / 00123' })).toHaveAttribute('href', '/accounting/tds/challans?challan=ch-1');
+    expect(within(screen.getByTestId('form26q-challan-list')).getByRole('link', { name: '0510032 / 00123' })).toHaveAttribute('href', '/compliance/tds/challans?challan=ch-1');
     expect(screen.getByTestId('form26q-deductee-SBILL-00007')).toHaveTextContent('0510032 / 00123');
     const noPan = screen.getByTestId('form26q-deductee-PAY-00003');
     expect(noPan).toHaveTextContent('PANNOTAVBL');
@@ -97,7 +97,7 @@ describe('Form 26Q', () => {
   });
 
   it("leaves the TAN to those who manage the books' settings", () => {
-    // The TAN is one of the books' settings (accounting:close); recording Form 16A is tax work (accounting:tax).
+    // The TAN is one of the books' settings (accounting:close); recording Form 16A is tax work (compliance:write).
     denied.add('accounting:close');
     page();
     expect(screen.queryByRole('button', { name: 'Save TAN' })).toBeNull();

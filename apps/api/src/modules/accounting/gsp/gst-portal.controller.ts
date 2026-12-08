@@ -116,10 +116,10 @@ export class CancelEinvoiceDto {
   remark!: string;
 }
 
-/** The GST portal per GSTIN: provider credentials and e-invoicing. Reading needs accounting:read; changing it, accounting:tax. */
+/** The GST portal per GSTIN: provider credentials and e-invoicing. Reading needs compliance:read; changing it, compliance:write. */
 @ApiTags('accounting')
 @ApiBearerAuth()
-@RequiresModule('accounting')
+@RequiresModule('compliance')
 @Controller('accounting/gst-portal')
 export class GstPortalController {
   constructor(
@@ -127,7 +127,7 @@ export class GstPortalController {
     private readonly parties: PartyGstinsService,
   ) {}
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get()
   @ApiOperation({ summary: "The providers on offer and each GSTIN's portal set-up, what it lacks for e-invoicing, and its e-invoices by status" })
   overview(@CurrentUser() user: RequestUser) {
@@ -142,21 +142,21 @@ export class GstPortalController {
     return this.portal.lookupGstin(requireCompanyId(user), dto.gstin, { refresh: dto.refresh });
   }
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get('requests')
   @ApiOperation({ summary: 'Calls made to the provider, newest first' })
   requests(@CurrentUser() user: RequestUser, @Query() query: GspRequestsQueryDto) {
     return this.portal.requests(requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get('party-gstins')
   @ApiOperation({ summary: "Every customer's and supplier's GSTIN with its status from the last portal check, and counts by status" })
   partyGstins(@CurrentUser() user: RequestUser, @Query() query: PartyGstinsQueryDto) {
     return this.parties.report(requireCompanyId(user), query.filter ?? 'all');
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post('party-gstins/check')
   @HttpCode(200)
   @ApiOperation({ summary: 'Check on the GST portal the party GSTINs never checked or checked over a week ago (as the nightly run does)' })
@@ -164,21 +164,21 @@ export class GstPortalController {
     return this.parties.checkDue(requireCompanyId(user), { limit: dto.limit });
   }
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get('usage')
   @ApiOperation({ summary: 'GST portal calls over the last days: by operation, by day, by GSTIN, and the latest failures' })
   usage(@CurrentUser() user: RequestUser, @Query() query: GspUsageQueryDto) {
     return this.parties.usage(requireCompanyId(user), query.days ?? 30);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Put('registrations/:id/credentials')
   @ApiOperation({ summary: "Save a GSTIN's provider credentials once the provider accepts them (the password goes to the secret vault)" })
   saveCredentials(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: GspCredentialsDto) {
     return this.portal.saveCredentials(user, requireCompanyId(user), id, dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post('registrations/:id/verify')
   @HttpCode(200)
   @ApiOperation({ summary: 'Sign in again with the saved credentials' })
@@ -186,21 +186,21 @@ export class GstPortalController {
     return this.portal.verify(user, requireCompanyId(user), id);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Delete('registrations/:id/credentials')
   @ApiOperation({ summary: "Forget a GSTIN's credentials and switch its e-invoicing off" })
   removeCredentials(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.portal.removeCredentials(user, requireCompanyId(user), id);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Patch('registrations/:id/ewaybills')
   @ApiOperation({ summary: 'Generate e-way bills through the provider (once the credentials verify), or stop' })
   setEwaybills(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: EinvoicingDto) {
     return this.portal.setEwaybills(user, requireCompanyId(user), id, dto.enabled);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @RequiresPlanFeature('accounting_advanced')
   @Patch('registrations/:id/einvoicing')
   @ApiOperation({ summary: 'Switch e-invoicing on (once the credentials verify and the seller details are complete) or off' })
@@ -209,38 +209,38 @@ export class GstPortalController {
   }
 }
 
-/** E-invoices (IRNs): reading needs accounting:read; asking for one again or cancelling one, accounting:tax. */
+/** E-invoices (IRNs): reading needs compliance:read; asking for one again or cancelling one, compliance:write. */
 @ApiTags('accounting')
 @ApiBearerAuth()
-@RequiresModule('accounting')
+@RequiresModule('compliance')
 // Plus only: e-invoicing. The portal set-up itself stays open, since e-way bills use its credentials.
 @RequiresPlanFeature('accounting_advanced')
 @Controller('accounting/einvoices')
 export class EinvoicesController {
   constructor(private readonly einvoices: EinvoiceService) {}
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get()
   @ApiOperation({ summary: 'E-invoices, newest request first' })
   list(@CurrentUser() user: RequestUser, @Query() query: EinvoiceListQueryDto) {
     return this.einvoices.list(requireCompanyId(user), query);
   }
 
-  @RequirePermission('accounting:read')
+  @RequirePermission('compliance:read')
   @Get(':id')
   @ApiOperation({ summary: 'One e-invoice, with its signed QR code' })
   get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.einvoices.get(requireCompanyId(user), id);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post('generate')
   @ApiOperation({ summary: "Ask for a document's e-invoice: one it never had, a failed one again, or one whose request seems lost" })
   generate(@CurrentUser() user: RequestUser, @Body() dto: GenerateEinvoiceDto) {
     return this.einvoices.generate(user, requireCompanyId(user), dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post(':id/cancel')
   @HttpCode(200)
   @ApiOperation({ summary: 'Cancel an IRN at the portal (within 24 hours of its acknowledgement)' })

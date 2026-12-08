@@ -47,21 +47,29 @@ const REGISTRATION_TYPE_LABEL: Record<string, string> = { REGULAR: 'Regular', CO
 const fail = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
 const pct = (v: string) => `${Number(v)}%`;
 
-/** GST masters: registrations and shops, rates, HSN/SAC codes, templates and rules, and a preview of how a document would be taxed. */
+/**
+ * GST masters: registrations and shops, rates, HSN/SAC codes, templates and rules, and a preview of how a document would be taxed.
+ * It works without the books (module partition): then the templates and rules, which name ledger accounts, are left out.
+ */
 export function GstSetupPage() {
-  const canEdit = hasPermission(useAuthStore((s) => s.user), 'accounting:tax');
+  const canEdit = hasPermission(useAuthStore((s) => s.user), 'compliance:write');
   const overviewQuery = useGstOverview();
   const seed = useSeedGstDefaults();
   const onSeed = () =>
     seed.mutate(undefined, {
-      onSuccess: (r) => toast.success(`GST defaults: ${r.rates ?? 0} rates, ${r.templates ?? 0} templates, ${r.rules ?? 0} rules, ${r.registrations ?? 0} registrations added`),
+      onSuccess: (r) =>
+        toast.success(
+          r.booksSetUp === false
+            ? `GST defaults: ${r.rates ?? 0} rates, ${r.registrations ?? 0} registrations added. Tax templates and rules come with the books set-up.`
+            : `GST defaults: ${r.rates ?? 0} rates, ${r.templates ?? 0} templates, ${r.rules ?? 0} rules, ${r.registrations ?? 0} registrations added`,
+        ),
       onError: fail('Could not set up the GST defaults'),
     });
   return (
     <div className="space-y-6">
       <PageHeader title="GST setup" description="Your GSTINs and e-invoicing, the rates and HSN codes, and the rules that decide how documents are taxed">
         <Button variant="outline" asChild>
-          <Link to="/accounting/gst/registers">GST registers</Link>
+          <Link to="/compliance/gst/registers">GST registers</Link>
         </Button>
         {canEdit ? (
           <Button variant="outline" onClick={onSeed} disabled={seed.isPending}>
@@ -80,12 +88,12 @@ export function GstSetupPage() {
               <p className="text-sm text-muted-foreground">GST portal credentials, e-invoicing for each GSTIN, and every e-invoice with its IRN.</p>
             </div>
             <Button variant="outline" asChild>
-              <Link to="/accounting/gst/einvoicing">Open e-invoicing</Link>
+              <Link to="/compliance/gst/einvoicing">Open e-invoicing</Link>
             </Button>
           </section>
           <Rates data={data} canEdit={canEdit} />
           <HsnCodes data={data} canEdit={canEdit} />
-          <TemplatesAndRules data={data} canEdit={canEdit} />
+          {data.booksSetUp === false ? <NoBooksNote /> : <TemplatesAndRules data={data} canEdit={canEdit} />}
           <PreviewCalculator data={data} />
         </>
         )}
@@ -542,6 +550,20 @@ function HsnCodes({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
   );
 }
 
+/** In place of the templates and rules while the company has no books, and so no ledger accounts for them to name. */
+function NoBooksNote() {
+  return (
+    <section className={section} aria-labelledby="gst-rules-heading" data-testid="gst-no-books">
+      <h2 id="gst-rules-heading" className="font-semibold">
+        Templates and rules
+      </h2>
+      <p className="text-sm text-muted-foreground">
+        Tax templates and rules decide which ledger accounts GST is posted to. They are added when the books are set up in Accounting; tax on documents and the GST returns do not need them.
+      </p>
+    </section>
+  );
+}
+
 function TemplatesAndRules({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
   const create = useCreateRule();
   const remove = useDeleteRule();
@@ -694,6 +716,8 @@ function TemplatesAndRules({ data, canEdit }: { data: GstOverview; canEdit: bool
 
 function PreviewCalculator({ data }: { data: GstOverview }) {
   const preview = useTaxPreview();
+  // Without the books no rule can match and no template has accounts, which is not a fault to report.
+  const hasBooks = data.booksSetUp !== false;
   const [kind, setKind] = useState<TaxKind>('SALES');
   const [shopId, setShopId] = useState(data.shops[0]?.id ?? '');
   const [partyGstin, setPartyGstin] = useState('');
@@ -760,7 +784,7 @@ function PreviewCalculator({ data }: { data: GstOverview }) {
         <div className="space-y-1 text-sm" data-testid="gst-preview-result">
           <p>
             {result.supply === 'INTER_STATE' ? 'Out-of-state' : 'In-state'} ({result.ownStateCode ?? '?'} → {result.partyStateCode ?? 'same state'}) ·{' '}
-            {result.template ? result.template.name : <span className="text-destructive">no rule matches</span>} · rate {line.gstRate}% from{' '}
+            {hasBooks ? <>{result.template ? result.template.name : <span className="text-destructive">no rule matches</span>} · </> : null}rate {line.gstRate}% from{' '}
             {line.rateSource === 'HSN' ? `HSN ${line.hsnCode} (${line.rateName})` : line.rateSource === 'NONE' ? 'nowhere (no HSN entry)' : line.rateSource.toLowerCase()}
           </p>
           <p className="tabular-nums">
@@ -769,7 +793,7 @@ function PreviewCalculator({ data }: { data: GstOverview }) {
             {Number(line.igst) ? ` · IGST ${line.igst}` : ''}
             {Number(line.cess) ? ` · Cess ${line.cess}` : ''} · Total {line.lineValue}
           </p>
-          {result.missingComponents.length ? <p className="text-destructive">The template has no account for {result.missingComponents.join(', ')}.</p> : null}
+          {hasBooks && result.missingComponents.length ? <p className="text-destructive">The template has no account for {result.missingComponents.join(', ')}.</p> : null}
         </div>
       ) : null}
     </section>

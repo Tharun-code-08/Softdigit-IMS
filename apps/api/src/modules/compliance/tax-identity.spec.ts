@@ -67,14 +67,25 @@ describe('ComplianceService.taxIdentity', () => {
     shop: { findMany: jest.fn().mockResolvedValue([{ shopName: 'Main', taxId: GSTIN }]) },
   };
 
-  it('gathers stored facts, reading only GST registrations when accounting is on', async () => {
+  it('gathers stored facts, reading GST registrations only when GST & TDS is on', async () => {
     const modules = { isEnabled: jest.fn(async (_c: string, _s: string | null, key: string) => key === 'eway-bills') };
     const r = await new ComplianceService(prisma as never, modules as never).taxIdentity(user);
-    expect(r).toMatchObject({ applies: true, ready: true, einvoicingAvailable: false });
+    expect(r).toMatchObject({ applies: true, ready: true, einvoicingAvailable: false, booksAvailable: false });
     expect(prisma.gstRegistration.findMany).not.toHaveBeenCalled();
   });
 
-  it('is refused when neither e-way bills nor accounting is on', async () => {
+  it('says where each fix is made: GST set-up with GST & TDS on, the books for the PAN with Accounting on', async () => {
+    const on = (...keys: string[]) => ({ isEnabled: jest.fn(async (_c: string, _s: string | null, key: string) => keys.includes(key)) });
+    const gstOnly = await new ComplianceService(prisma as never, on('compliance') as never).taxIdentity(user);
+    expect(gstOnly).toMatchObject({ einvoicingAvailable: true, booksAvailable: false });
+    expect(prisma.gstRegistration.findMany).toHaveBeenCalled();
+    const both = await new ComplianceService(prisma as never, on('compliance', 'accounting') as never).taxIdentity(user);
+    expect(both).toMatchObject({ einvoicingAvailable: true, booksAvailable: true });
+    // Books alone do not open the page.
+    await expect(new ComplianceService(prisma as never, on('accounting') as never).taxIdentity(user)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('is refused when neither e-way bills nor GST & TDS is on', async () => {
     const modules = { isEnabled: jest.fn().mockResolvedValue(false) };
     await expect(new ComplianceService(prisma as never, modules as never).taxIdentity(user)).rejects.toBeInstanceOf(ForbiddenException);
   });

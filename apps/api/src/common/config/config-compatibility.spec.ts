@@ -150,8 +150,8 @@ describe('reconciling a stored snapshot with this release', () => {
 describe('historical snapshot fixtures', () => {
   const dir = join(__dirname, 'snapshot-fixtures');
   const expected: Record<string, { status: string; notes?: number; issues?: number }> = {
-    // Notes: modules added since (pricing, crm-groups, dispatch (B3.5a), serials (B3.7a), accounting, barcode-print, api-access (B6.2a), upgrade).
-    'v1-pre-custom-fields.json': { status: 'compatible', notes: 8 },
+    // Notes: modules added since (pricing, crm-groups, dispatch (B3.5a), serials (B3.7a), accounting, compliance (module partition), barcode-print, api-access (B6.2a), upgrade).
+    'v1-pre-custom-fields.json': { status: 'compatible', notes: 9 },
     'v1-shops-and-custom-fields.json': { status: 'compatible' },
   };
 

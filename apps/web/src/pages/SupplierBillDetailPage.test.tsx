@@ -101,12 +101,22 @@ describe('Payment pages', () => {
 
 describe('Supplier bill page for an import (slice 9.4)', () => {
   it('shows an import of goods with its bills of entry and a link to record one', async () => {
+    modules = ['supplier-bills', 'compliance'];
     show('/supplier-bills/b2', '/supplier-bills/:id', <SupplierBillDetailPage />);
     const card = await screen.findByTestId('bill-bills-of-entry');
     expect(screen.getByText('Import')).toBeInTheDocument();
-    expect(within(card).getByRole('link', { name: 'Record a bill of entry' })).toHaveAttribute('href', '/accounting/gst/bills-of-entry?bill=b2');
-    expect(within(card).getByRole('link', { name: /4567890/ })).toHaveAttribute('href', '/accounting/gst/bills-of-entry?record=boe1');
+    expect(within(card).getByRole('link', { name: 'Record a bill of entry' })).toHaveAttribute('href', '/compliance/gst/bills-of-entry?bill=b2');
+    expect(within(card).getByRole('link', { name: /4567890/ })).toHaveAttribute('href', '/compliance/gst/bills-of-entry?record=boe1');
     expect(card).not.toHaveTextContent('4567889');
+  });
+
+  it('lists the bills of entry without links for someone who cannot use GST & TDS', async () => {
+    // The books alone do not open a Compliance page.
+    modules = ['supplier-bills', 'accounting'];
+    show('/supplier-bills/b2', '/supplier-bills/:id', <SupplierBillDetailPage />);
+    const card = await screen.findByTestId('bill-bills-of-entry');
+    expect(card).toHaveTextContent('4567890');
+    expect(within(card).queryByRole('link')).toBeNull();
   });
 
   it('shows no bills of entry on a bill that is not an import', async () => {

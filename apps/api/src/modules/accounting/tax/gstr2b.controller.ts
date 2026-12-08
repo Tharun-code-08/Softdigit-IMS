@@ -53,26 +53,26 @@ export class Gstr2bCandidatesQueryDto {
 }
 
 /**
- * GSTR-2B reconciliation (accounting roadmap 2, slice 9.1): reading needs accounting:report; uploading, matching and
- * accepting need accounting:tax.
+ * GSTR-2B reconciliation (accounting roadmap 2, slice 9.1): reading needs compliance:report; uploading, matching and
+ * accepting need compliance:write.
  */
 @ApiTags('accounting')
 @ApiBearerAuth()
-@RequiresModule('accounting')
+@RequiresModule('compliance')
 // Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
 @RequiresPlanFeature('accounting_standard')
 @Controller('accounting/gstr2b')
 export class Gstr2bController {
   constructor(private readonly gstr2b: Gstr2bService) {}
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get()
   @ApiOperation({ summary: 'The GSTR-2Bs uploaded, newest month first' })
   list(@CurrentUser() user: RequestUser) {
     return this.gstr2b.list(requireCompanyId(user));
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post()
   @UseInterceptors(FilesInterceptor('files', 10, gstr2bUpload))
   @ApiConsumes('multipart/form-data')
@@ -82,14 +82,14 @@ export class Gstr2bController {
     return this.gstr2b.upload(user, requireCompanyId(user), files, dto.replace === 'true');
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get(':id')
   @ApiOperation({ summary: 'The reconciliation: each 2B document matched, mismatched, suggested or not in the books, bills not in the 2B, and the credit' })
   reconciliation(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.gstr2b.reconciliation(requireCompanyId(user), id);
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   // Downloading a report starts at Pro; the trial reads it on screen.
   @RequiresPlanFeature('report_export', { reads: true })
   @Get(':id/csv')
@@ -100,14 +100,14 @@ export class Gstr2bController {
     res.send(file.content);
   }
 
-  @RequirePermission('accounting:report')
+  @RequirePermission('compliance:report')
   @Get(':id/candidates')
   @ApiOperation({ summary: 'Bills (or returns, for a credit note) of the same supplier GSTIN a 2B document could be linked to' })
   candidates(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Query() query: Gstr2bCandidatesQueryDto) {
     return this.gstr2b.candidates(requireCompanyId(user), id, query.documentId);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post(':id/rematch')
   @HttpCode(200)
   @ApiOperation({ summary: 'Matches unlinked documents by number again, dropping links to voided bills' })
@@ -115,7 +115,7 @@ export class Gstr2bController {
     return this.gstr2b.rematch(user, requireCompanyId(user), id);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post(':id/documents/:documentId/link')
   @HttpCode(200)
   @ApiOperation({ summary: 'Links a 2B document to a bill or supplier return by hand' })
@@ -123,7 +123,7 @@ export class Gstr2bController {
     return this.gstr2b.link(user, requireCompanyId(user), id, documentId, dto);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post(':id/documents/:documentId/unlink')
   @HttpCode(200)
   @ApiOperation({ summary: "Removes a 2B document's link" })
@@ -131,7 +131,7 @@ export class Gstr2bController {
     return this.gstr2b.unlink(user, requireCompanyId(user), id, documentId);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post(':id/documents/:documentId/accept')
   @HttpCode(200)
   @ApiOperation({ summary: 'Accepts a mismatch, or a document not in the books, as it stands, with why' })
@@ -139,7 +139,7 @@ export class Gstr2bController {
     return this.gstr2b.accept(user, requireCompanyId(user), id, documentId, dto.note);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Post(':id/documents/:documentId/unaccept')
   @HttpCode(200)
   @ApiOperation({ summary: 'Withdraws an acceptance' })
@@ -147,7 +147,7 @@ export class Gstr2bController {
     return this.gstr2b.unaccept(user, requireCompanyId(user), id, documentId);
   }
 
-  @RequirePermission('accounting:tax')
+  @RequirePermission('compliance:write')
   @Delete(':id')
   @ApiOperation({ summary: 'Removes an uploaded GSTR-2B and its links (the bills are untouched)' })
   remove(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {

@@ -27,7 +27,7 @@ vi.mock('@/hooks/accounting/use-tds', () => ({
 vi.mock('@/hooks/use-suppliers', () => ({ useSuppliers: () => ({ data: [{ id: 'v-1', supplierName: 'Ravi Builders' }] }) }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
-vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { role: 'OWNER', permissions: ['accounting:tax', 'accounting:read'] } }) }));
+vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { role: 'OWNER', permissions: ['compliance:write', 'compliance:read'] } }) }));
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

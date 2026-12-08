@@ -42,7 +42,7 @@ export class PartyGstinScheduler implements OnApplicationBootstrap {
 }
 
 /**
- * For each company with active books, the accounting module on and a GSTIN whose portal credentials are verified, as
+ * For each company with GST & TDS switched on and a GSTIN whose portal credentials are verified (books or not), as
  * that company (RLS bounds it): checks the party GSTINs due (never checked, or a week ago or more), at most
  * PARTY_GSTIN_CHECK_LIMIT a night. A company whose check is already running (on demand) is skipped tonight.
  */
@@ -66,7 +66,7 @@ export class PartyGstinProcessor extends WorkerHost {
     const total = { companies: 0, checked: 0, refused: 0, failed: 0, stopped: [] as { companyId: string; reason: string }[] };
     for (const companyId of companies) {
       try {
-        if (!(await this.modules.isEnabled(companyId, null, 'accounting'))) continue;
+        if (!(await this.modules.isEnabled(companyId, null, 'compliance'))) continue;
         total.companies += 1;
         const r = await runJobAsCompany('party-gstin-check', () => companyId, () => this.parties.checkDue(companyId, { limit: PARTY_GSTIN_CHECK_LIMIT }), this.logger);
         total.checked += r.checked;

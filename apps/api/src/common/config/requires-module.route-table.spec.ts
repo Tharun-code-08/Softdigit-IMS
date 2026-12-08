@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'fs';
 import { join, relative } from 'path';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { isModuleKey } from './module-registry';
-import { REQUIRES_MODULE_KEY } from './requires-module.decorator';
+import { ALSO_REQUIRES_MODULES_KEY, REQUIRES_MODULE_KEY } from './requires-module.decorator';
 
 /**
  * Controllers that are deliberately not tied to a tenant module. Anything else
@@ -19,7 +19,7 @@ const EXEMPT: Record<string, string> = {
   WelcomeController: 'first-run plan choice before a company exists (no modules to gate yet)',
   UsersController: 'user admin and /users/me',
   SupportSessionController: 'support access review must stay reachable, like user admin',
-  ComplianceController: 'needs e-way bills or accounting (either); the service checks both and refuses when neither is on',
+  ComplianceController: 'needs e-way bills or GST & TDS (either); the service checks both and refuses when neither is on',
   FinanceOverviewController: 'one overview across invoices, bills, payments and accounting; each part is shown only when its own module is on',
   DeviceRegistrationController: 'personal devices',
   BillingController: 'subscription billing must stay reachable',
@@ -111,7 +111,7 @@ function controllerFiles(dir: string): string[] {
   });
 }
 
-function controllers(): { name: string; file: string; module: unknown }[] {
+function controllers(): { name: string; file: string; module: unknown; also: unknown }[] {
   const src = join(__dirname, '..', '..');
   return controllerFiles(src).flatMap((file) =>
     Object.values(require(file) as Record<string, unknown>)
@@ -121,6 +121,7 @@ function controllers(): { name: string; file: string; module: unknown }[] {
         name: cls.name,
         file: relative(src, file),
         module: Reflect.getMetadata(REQUIRES_MODULE_KEY, cls) as unknown,
+        also: Reflect.getMetadata(ALSO_REQUIRES_MODULES_KEY, cls) as unknown,
       })),
   );
 }
@@ -137,6 +138,47 @@ describe('@RequiresModule route table', () => {
     expect(missing).toEqual([]);
     const invalid = all.filter((c) => c.module !== undefined && !isModuleKey(String(c.module))).map((c) => c.file);
     expect(invalid).toEqual([]);
+  });
+
+  it('puts GST and TDS in the compliance module, and only TDS needs the books as well', () => {
+    const names = (list: typeof all) => list.map((c) => c.name).sort();
+    expect(names(all.filter((c) => c.module === 'compliance'))).toEqual([
+      'BillsOfEntryController',
+      'EinvoicesController',
+      'GstLutsController',
+      'GstPortalController',
+      'GstRegistersController',
+      'Gstr2bController',
+      'Gstr3bFilingsController',
+      'TaxController',
+      'TdsChallansController',
+      'TdsController',
+    ]);
+    // A second module is named only where a page needs two switched on; it must be a real, different module.
+    const withMore = all.filter((c) => c.also !== undefined);
+    expect(withMore.map((c) => ({ name: c.name, module: c.module, also: c.also })).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: 'TdsChallansController', module: 'compliance', also: ['accounting'] },
+      { name: 'TdsController', module: 'compliance', also: ['accounting'] },
+    ]);
+    for (const c of withMore) for (const key of c.also as string[]) expect({ file: c.file, valid: isModuleKey(key) && key !== c.module }).toEqual({ file: c.file, valid: true });
+  });
+
+  it('leaves what document forms ask about TDS with the books alone', () => {
+    // A handler's own @RequiresModule replaces its controller's. Among the Compliance controllers only these two do so:
+    // the supplier form lists the TDS sections and a payment entry previews its deduction, with GST & TDS on or off.
+    const own = all
+      .filter((c) => c.module === 'compliance')
+      .flatMap((c) => {
+        const cls = Object.values(require(join(__dirname, '..', '..', c.file)) as Record<string, unknown>).find((v) => typeof v === 'function' && v.name === c.name) as { prototype: Record<string, unknown> };
+        return Object.getOwnPropertyNames(cls.prototype)
+          .filter((name) => name !== 'constructor' && typeof cls.prototype[name] === 'function')
+          .map((name) => ({ route: `${c.name}.${name}`, module: Reflect.getMetadata(REQUIRES_MODULE_KEY, cls.prototype[name] as object) as unknown, also: Reflect.getMetadata(ALSO_REQUIRES_MODULES_KEY, cls.prototype[name] as object) as unknown }))
+          .filter((h) => h.module !== undefined);
+      });
+    expect(own.sort((a, b) => a.route.localeCompare(b.route))).toEqual([
+      { route: 'TdsController.overview', module: 'accounting', also: undefined },
+      { route: 'TdsController.preview', module: 'accounting', also: undefined },
+    ]);
   });
 
   it('exempt controllers do not also declare a module, and every exemption still exists', () => {

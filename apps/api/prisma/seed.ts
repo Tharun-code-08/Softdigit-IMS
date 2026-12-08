@@ -23,6 +23,12 @@ const ACCOUNTING_PERMISSIONS = [
   'accounting:report',
 ];
 
+/**
+ * Compliance (GST and TDS) apart from the books: see the pages, run registers and returns,
+ * change the set-up and file. Granted with the accounting permissions (OWNER, ADMIN, ACCOUNTANT).
+ */
+const COMPLIANCE_PERMISSIONS = ['compliance:read', 'compliance:report', 'compliance:write'];
+
 /** Admin, split into narrow permissions (apps plan S8b): OWNER and ADMIN only. */
 const ADMIN_AREA_PERMISSIONS = ['settings:read', 'settings:write', 'roles:manage', 'security:manage'];
 
@@ -75,6 +81,7 @@ const ALL_PERMISSIONS = [
   'data_import:write',
   'data_import:rollback',
   ...ACCOUNTING_PERMISSIONS,
+  ...COMPLIANCE_PERMISSIONS,
   ...ADMIN_AREA_PERMISSIONS,
   // Written out (not BILLING_WRITE / EWAY_BILL_WRITE) so permission-catalog.spec reads them.
   'billing:write',
@@ -90,6 +97,7 @@ const ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter((p) => p !== 'billing:manage');
 const INVENTORY_MANAGER_PERMISSIONS = ALL_PERMISSIONS.filter(
   (p) =>
     !ACCOUNTING_PERMISSIONS.includes(p) &&
+    !COMPLIANCE_PERMISSIONS.includes(p) &&
     !ADMIN_AREA_PERMISSIONS.includes(p) &&
     p !== BILLING_WRITE &&
     p !== 'user:manage' &&
@@ -178,6 +186,7 @@ const EMPLOYEE_PERMISSIONS = ['shop:read', 'company:read', 'product:read'];
 /** Company-wide finance role: the books plus read access to the documents they come from. */
 const ACCOUNTANT_PERMISSIONS = [
   ...ACCOUNTING_PERMISSIONS,
+  ...COMPLIANCE_PERMISSIONS,
   BILLING_WRITE,
   EWAY_BILL_WRITE,
   'pricing:override',

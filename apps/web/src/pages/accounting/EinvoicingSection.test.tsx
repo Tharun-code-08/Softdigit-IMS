@@ -195,7 +195,7 @@ describe('EinvoicingSection', () => {
     expect(einvoicesFilter).toHaveBeenLastCalledWith({ status: 'FAILED' });
   });
 
-  it('is read-only without accounting:tax', () => {
+  it('is read-only without compliance:write', () => {
     render(<EinvoicingSection canEdit={false} />);
     expect(screen.queryByRole('button', { name: 'Save and verify' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
