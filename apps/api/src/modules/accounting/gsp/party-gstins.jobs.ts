@@ -42,7 +42,7 @@ export class PartyGstinScheduler implements OnApplicationBootstrap {
 }
 
 /**
- * For each company with active books, the accounting module on and a GSTIN whose portal credentials are verified, as
+ * For each company with GST & TDS switched on and a GSTIN whose portal credentials are verified (books or not), as
  * that company (RLS bounds it): checks the party GSTINs due (never checked, or a week ago or more), at most
  * PARTY_GSTIN_CHECK_LIMIT a night. A company whose check is already running (on demand) is skipped tonight.
  */
