@@ -4,13 +4,15 @@ import { DocumentSeriesModule } from '../document-series/document-series.module'
 import { StockModule } from '../stock/stock.module';
 import { ProductImageStorageService } from '../../common/upload/product-image-storage.service';
 import { ProductsController } from './products.controller';
+import { ProductCategoriesController } from './product-categories.controller';
+import { ProductCategoriesService } from './product-categories.service';
 import { GstHsnService } from './gst-hsn.service';
 import { ProductsService } from './products.service';
 
 @Module({
   imports: [StockModule, BillingModule, DocumentSeriesModule],
-  controllers: [ProductsController],
-  providers: [ProductsService, GstHsnService, ProductImageStorageService],
+  controllers: [ProductsController, ProductCategoriesController],
+  providers: [ProductsService, GstHsnService, ProductImageStorageService, ProductCategoriesService],
   exports: [ProductsService],
 })
 export class ProductsModule {}

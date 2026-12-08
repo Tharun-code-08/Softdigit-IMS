@@ -3,7 +3,6 @@ import type { QueryClient } from '@tanstack/react-query';
 import { useAssistantStore } from '@/lib/assistant-store';
 import { useWalkthroughStore } from '@/lib/walkthrough';
 
-const TENANT_LOCAL_PREFIX = 'ims.productCategories';
 const LEGACY_AUTH_STORAGE_KEY = 'retail-ims-auth';
 
 export function resetClientSessionState(queryClient?: QueryClient) {
@@ -19,15 +18,7 @@ export function resetClientSessionState(queryClient?: QueryClient) {
 
   if (typeof window === 'undefined') return;
 
-  for (let i = localStorage.length - 1; i >= 0; i -= 1) {
-    const key = localStorage.key(i);
-    if (!key) continue;
-    if (key === LEGACY_AUTH_STORAGE_KEY) {
-      localStorage.removeItem(key);
-      continue;
-    }
-    if (key === TENANT_LOCAL_PREFIX || key.startsWith(`${TENANT_LOCAL_PREFIX}.`)) {
-      localStorage.removeItem(key);
-    }
-  }
+  localStorage.removeItem(LEGACY_AUTH_STORAGE_KEY);
+  // Old per-browser category lists ("ims.productCategories.<company>") are kept: they are sent to
+  // the server the next time someone of that company signs in here, then removed.
 }

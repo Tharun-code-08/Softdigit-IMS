@@ -1114,7 +1114,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     }
   }, [composedProductCode, editingProduct, form]);
 
-  function handleQuickCategoryCreate() {
+  async function handleQuickCategoryCreate() {
     const name = quickCategory.name.trim();
     if (!name) {
       toast.error('Category name is required');
@@ -1130,8 +1130,14 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
       quickCategory.description,
       quickCategory.defaultHsnCode,
     );
-    addCategory(entry);
-    form.setValue('category', entry.name, { shouldValidate: true, shouldDirty: true });
+    let saved;
+    try {
+      saved = await addCategory(entry);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Could not create the category'));
+      return;
+    }
+    form.setValue('category', saved.name, { shouldValidate: true, shouldDirty: true });
     setQuickCategory({ name: '', description: '', defaultHsnCode: '' });
     setHsnSuggestion(
       entry.defaultHsnCode
@@ -2254,7 +2260,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
               <Button type="button" variant="outline" onClick={() => setCategoryDialogOpen(false)}>
                 Cancel
               </Button>
-              <Button type="button" onClick={handleQuickCategoryCreate}>
+              <Button type="button" onClick={() => void handleQuickCategoryCreate()}>
                 Create & Select
               </Button>
             </DialogFooter>
