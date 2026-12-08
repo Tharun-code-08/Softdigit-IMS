@@ -32,6 +32,8 @@ import { EinvoiceRequestService } from '../accounting/gsp/einvoice-request.servi
 import { invoiceLines, receiptLines } from '../accounting/posting/sales-lines';
 import { SubscriptionService } from '../billing/subscription.service';
 import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
+import { DocumentWhatsAppService } from '../whatsapp-business/document-whatsapp.service';
+import { posSellerDetails } from '../../common/pdf/builders/pos-bill';
 import { isWalkInCustomer, WALK_IN_CUSTOMER_CODE, WALK_IN_CUSTOMER_NAME, walkInCustomerFor, walkInDetails } from '../../common/utils/casual-parties';
 
 /** What a sale is made of, without its payments (a preview needs no payments). */
@@ -60,6 +62,8 @@ export class PosService {
     @Optional() private readonly serials?: SerialNumbersService,
     /** invoice.created for webhooks; absent in hand-built unit tests. */
     @Optional() private readonly outbox?: OutboxService,
+    /** The bill on WhatsApp after a sale; absent in hand-built unit tests. */
+    @Optional() private readonly documentWhatsApp?: DocumentWhatsAppService,
   ) {}
 
   /**
@@ -467,47 +471,9 @@ export class PosService {
     });
     // Who sold it, for the till's printed tax invoice (name, address, GSTIN and PAN).
     // The sale is already saved: a lookup failure only leaves the bill without these details.
-    const seller = await this.sellerDetails(shopId).catch(() => null);
+    const seller = await posSellerDetails(this.prisma, shopId).catch(() => null);
+    // The till bill to the buyer's mobile on WhatsApp, when the workspace sends POS bills. Never fails the sale.
+    if (!result.replayed) await this.documentWhatsApp?.queueAuto(user.id, 'pos-bill', result.invoice.id);
     return { ...result, seller };
-  }
-
-  /**
-   * The selling business as a tax invoice shows it: the GST registration the shop sells under
-   * (else the company's default one), its legal name and address, falling back to the company
-   * and shop. The PAN is characters 3 to 12 of the GSTIN.
-   */
-  private async sellerDetails(shopId: string) {
-    const shop = await this.prisma.shop.findUnique({
-      where: { id: shopId },
-      select: {
-        shopName: true,
-        address: true,
-        taxId: true,
-        companyId: true,
-        company: { select: { companyName: true, address: true } },
-        gstRegistration: { select: { gstin: true, legalName: true, tradeName: true, address: true, location: true, pincode: true } },
-      },
-    });
-    if (!shop) return null;
-    const registration =
-      shop.gstRegistration ??
-      (shop.companyId
-        ? await this.prisma.gstRegistration.findFirst({
-            where: { companyId: shop.companyId, isActive: true },
-            orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
-            select: { gstin: true, legalName: true, tradeName: true, address: true, location: true, pincode: true },
-          })
-        : null);
-    const gstin = (registration?.gstin ?? shop.taxId ?? '').trim().toUpperCase() || null;
-    const pan = gstin && /^\d{2}[A-Z]{5}\d{4}[A-Z]/.test(gstin) ? gstin.slice(2, 12) : null;
-    const address = [registration?.address, registration?.location, registration?.pincode].filter((part) => part?.trim()).join(', ');
-    return {
-      name: registration?.legalName?.trim() || shop.company?.companyName || shop.shopName,
-      tradeName: registration?.tradeName?.trim() || null,
-      shopName: shop.shopName,
-      address: address || shop.address || shop.company?.address || '',
-      gstin,
-      pan,
-    };
   }
 }

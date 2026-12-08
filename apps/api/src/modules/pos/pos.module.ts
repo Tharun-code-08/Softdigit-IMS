@@ -1,4 +1,5 @@
 import { SerialsModule } from '../serials/serials.module';
+import { WhatsAppBusinessModule } from '../whatsapp-business/whatsapp-business.module';
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { StockModule } from '../stock/stock.module';
@@ -15,5 +16,5 @@ import { AccountingModule } from '../accounting/accounting.module';
 import { PosDaySummaryController } from './pos-day-summary.controller';
 import { PosDaySummaryService } from './pos-day-summary.service';
 
-@Module({ imports: [PrismaModule, StockModule, BillingModule, AuditModule, PricingModule, AccountingModule, SerialsModule], controllers: [PosController, PosProfilesController, PosShiftsController, PosDaySummaryController], providers: [PosService, PosProfilesService, PosShiftsService, PosDaySummaryService], exports: [PosService, PosProfilesService, PosShiftsService] })
+@Module({ imports: [PrismaModule, StockModule, BillingModule, AuditModule, PricingModule, AccountingModule, SerialsModule, WhatsAppBusinessModule], controllers: [PosController, PosProfilesController, PosShiftsController, PosDaySummaryController], providers: [PosService, PosProfilesService, PosShiftsService, PosDaySummaryService], exports: [PosService, PosProfilesService, PosShiftsService] })
 export class PosModule {}

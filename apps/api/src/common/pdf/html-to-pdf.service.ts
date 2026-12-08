@@ -95,16 +95,24 @@ export async function closePdfBrowser(): Promise<void> {
 /**
  * `pageSize: 'css'` takes the page size from the HTML's `@page` rule (a cheque leaf); A4 otherwise.
  * `paper: 'HALF_A4'` lays the HTML out for half an A4 sheet (invoices, see paper-size.ts).
+ * `rollWidthMm` makes one page that wide and as long as its content (a till bill).
  */
-export async function renderHtmlToPdfBuffer(html: string, options: { pageSize?: 'A4' | 'css'; paper?: PaperSize } = {}): Promise<Buffer> {
+export async function renderHtmlToPdfBuffer(html: string, options: { pageSize?: 'A4' | 'css'; paper?: PaperSize; rollWidthMm?: number } = {}): Promise<Buffer> {
   const paper = options.paper ? PAPER_PDF_OPTIONS[options.paper] : null;
   if (options.paper) html = htmlForPaper(html, options.paper);
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
     await page.setContent(html, { waitUntil: 'load', timeout: 45_000 });
+    let roll: { width: string; height: string } | null = null;
+    if (options.rollWidthMm) {
+      await page.setViewport({ width: Math.round((options.rollWidthMm * 96) / 25.4), height: 100 });
+      await page.emulateMediaType('print');
+      const height = await page.evaluate('Math.ceil(document.body.getBoundingClientRect().height)');
+      roll = { width: `${options.rollWidthMm}mm`, height: `${Number(height) + 2}px` };
+    }
     const pdf = await page.pdf({
-      ...(paper ? { width: paper.width, height: paper.height } : options.pageSize === 'css' ? { preferCSSPageSize: true } : { format: 'A4' as const }),
+      ...(roll ? roll : paper ? { width: paper.width, height: paper.height } : options.pageSize === 'css' ? { preferCSSPageSize: true } : { format: 'A4' as const }),
       printBackground: true,
       margin: paper?.margin ?? { top: '0', right: '0', bottom: '0', left: '0' },
       timeout: 45_000,

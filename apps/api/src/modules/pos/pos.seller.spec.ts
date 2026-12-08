@@ -1,4 +1,4 @@
-import { PosService } from './pos.service';
+import { posSellerDetails } from '../../common/pdf/builders/pos-bill';
 
 /** The seller block on the till's printed tax invoice. */
 function service(shop: unknown, fallbackRegistration: unknown = null) {
@@ -6,9 +6,7 @@ function service(shop: unknown, fallbackRegistration: unknown = null) {
     shop: { findUnique: jest.fn().mockResolvedValue(shop) },
     gstRegistration: { findFirst: jest.fn().mockResolvedValue(fallbackRegistration) },
   };
-  const none = {} as never;
-  const pos = new PosService(prisma as never, none, none, none, none, none, none, none, none, none, none);
-  return { seller: (shopId: string) => (pos as unknown as { sellerDetails(id: string): Promise<unknown> }).sellerDetails(shopId), prisma };
+  return { seller: (shopId: string) => posSellerDetails(prisma as never, shopId), prisma };
 }
 
 const shop = {

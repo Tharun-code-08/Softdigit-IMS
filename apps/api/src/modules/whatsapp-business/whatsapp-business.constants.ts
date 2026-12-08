@@ -7,6 +7,8 @@ export const WHATSAPP_DOCUMENT_KINDS = {
   payment: 'Payment receipts',
   'sales-order': 'Sales orders',
   'sales-quotation': 'Quotations',
+  /** The till's own bill, sent after a POS sale to the buyer's number. */
+  'pos-bill': 'POS bills',
 } as const;
 
 export type WhatsAppDocumentKind = keyof typeof WHATSAPP_DOCUMENT_KINDS;
