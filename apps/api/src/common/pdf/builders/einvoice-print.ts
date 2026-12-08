@@ -4,7 +4,7 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 import { formatDocumentDateTime } from '../document-pdf.formatters';
 import type { DocumentLayoutEinvoice } from '../templates/document-layout.template';
 
-/** The provider key of the mock GST portal (accounting/gsp), whose IRNs are tests. */
+/** The provider key of the mock GST portal (compliance/gsp), whose IRNs are tests. */
 const MOCK_PROVIDER = 'MOCK';
 
 /**

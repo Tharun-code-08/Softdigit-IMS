@@ -4,7 +4,7 @@ import { GstinCheck } from './GstinCheck';
 
 const lookup = vi.fn();
 const usable = vi.fn((_module: string) => true);
-vi.mock('@/hooks/accounting/use-gst-portal', () => ({ useGstinLookup: () => ({ mutate: lookup, isPending: false }) }));
+vi.mock('@/hooks/compliance/use-gst-portal', () => ({ useGstinLookup: () => ({ mutate: lookup, isPending: false }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => usable }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

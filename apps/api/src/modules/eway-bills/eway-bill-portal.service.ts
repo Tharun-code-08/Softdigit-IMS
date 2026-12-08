@@ -3,8 +3,8 @@ import { AuditAction, EwayBillStatus, EwayTransportMode, Prisma } from '@prisma/
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { buildEwayBillPayload, normaliseVehicleNumber, TRANSPORT_MODE, VEHICLE_NUMBER } from '../accounting/gsp/eway-bill-payload';
-import { portalDate } from '../accounting/gsp/einvoice-payload';
+import { buildEwayBillPayload, normaliseVehicleNumber, TRANSPORT_MODE, VEHICLE_NUMBER } from '../compliance/gsp/eway-bill-payload';
+import { portalDate } from '../compliance/gsp/einvoice-payload';
 import { isValidGstin } from '../../common/utils/gstin';
 import {
   EWB_CANCEL_REASONS,
@@ -14,9 +14,9 @@ import {
   type EwbCancelReason,
   type EwbExtensionReason,
   type EwbVehicleReason,
-} from '../accounting/gsp/gst-portal.provider';
-import { GstPortalService } from '../accounting/gsp/gst-portal.service';
-import { GspProviderRegistry } from '../accounting/gsp/gsp-providers';
+} from '../compliance/gsp/gst-portal.provider';
+import { GstPortalService } from '../compliance/gsp/gst-portal.service';
+import { GspProviderRegistry } from '../compliance/gsp/gsp-providers';
 import { EwayBillsService } from './eway-bills.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;

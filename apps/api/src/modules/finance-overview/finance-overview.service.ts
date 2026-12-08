@@ -7,7 +7,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../common/utils/business-date';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { assertSupplierInTenant, isShopScopedRole, shopListWhere } from '../../common/utils/shop-scope';
-import { supplierPan } from '../accounting/tax/tds';
+import { supplierPan } from '../../common/tax/tds';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GlBalancesService, withoutYearEnd } from '../accounting/reports/gl-balances.service';
 

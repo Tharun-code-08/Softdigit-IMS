@@ -1,15 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import {
-  businessDate,
-  calendarDateIn,
-  DEFAULT_FISCAL_YEAR_START_MONTH,
-  DEFAULT_TIME_ZONE,
-  fiscalYearOf,
-  isValidTimeZone,
-} from '../../../common/utils/business-date';
 import { type DimensionFilter, GlBalancesService, NO_TOTALS } from './gl-balances.service';
+import { reportRange } from './report-range';
 
 const ZERO = new Prisma.Decimal(0);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -78,17 +71,7 @@ export class AccountingReportsService {
 
   /** The date range a report covers: the given dates, or the current fiscal year to date. */
   async range(companyId: string, from?: string, to?: string): Promise<{ from: Date; to: Date }> {
-    const [settings, regional] = await Promise.all([
-      this.prisma.accountingSettings.findUnique({ where: { companyId }, select: { fiscalYearStartMonth: true } }),
-      this.prisma.tenantRegionalSettings.findUnique({ where: { companyId }, select: { timeZone: true } }),
-    ]);
-    const timeZone = isValidTimeZone(regional?.timeZone) ? regional!.timeZone : DEFAULT_TIME_ZONE;
-    const today = businessDate(new Date(), timeZone);
-    const fy = fiscalYearOf(calendarDateIn(new Date(), timeZone), settings?.fiscalYearStartMonth ?? DEFAULT_FISCAL_YEAR_START_MONTH);
-    const start = from ? new Date(`${from}T00:00:00.000Z`) : fy.start;
-    const end = to ? new Date(`${to}T00:00:00.000Z`) : today;
-    if (end < start) throw new BadRequestException('The end date is before the start date');
-    return { from: start, to: end };
+    return reportRange(this.prisma, companyId, from, to);
   }
 
   /**

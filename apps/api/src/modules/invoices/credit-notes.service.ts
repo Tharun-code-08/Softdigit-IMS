@@ -17,7 +17,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { documentDimensions, storedDimensions } from '../accounting/dimensions/dimension-rules';
 import { creditNoteLines } from '../accounting/posting/sales-lines';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
-import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } from '../accounting/gsp/einvoice-request.service';
+import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } from '../accounting/posting/einvoice-request.service';
 import { AuditService } from '../audit/audit.service';
 import { applyCreditToInvoice } from '../returns/returns.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -25,7 +25,7 @@ import { buildCreditNotePdfViewModel, creditNotePdfFilename, renderCreditNoteHtm
 import type { CreateCreditNoteDto, ListCreditNotesDto } from './dto/credit-note.dto';
 import { emitInvoicePaid } from './invoice-paid.event';
 import { buildInvoiceLines, totalsOf } from './invoice-lines';
-import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
+import { documentTaxTemplate, templateAccounts } from '../../common/tax/document-tax';
 import { companyInvoicePaperSize, type PaperSize } from '../../common/pdf/paper-size';
 
 const detail = {

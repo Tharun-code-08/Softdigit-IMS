@@ -5,7 +5,7 @@ import type { Response } from 'supertest';
 import { rolePermissionsKey } from '../src/common/auth/role-permissions';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { gstinCheckChar } from '../src/common/utils/gstin';
-import { assessmentYearOf, fiscalYearOf, fiscalYearOfAssessmentYear, quarterOf } from '../src/modules/accounting/tax/tds-challans';
+import { assessmentYearOf, fiscalYearOf, fiscalYearOfAssessmentYear, quarterOf } from '../src/modules/compliance/tds/tds-challans';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { accountBalance, activateBooks } from './helpers/accounting-books';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';

@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { TenantConfigModule } from '../../common/config/config.module';
-import { GspModule } from '../accounting/gsp/gsp.module';
+import { GspModule } from '../compliance/gsp/gsp.module';
 import { AuditModule } from '../audit/audit.module';
 import { EwayBillPortalService } from './eway-bill-portal.service';
 import { EwayBillsController } from './eway-bills.controller';

@@ -35,7 +35,7 @@ import { useFormDraft } from '@/hooks/use-form-draft';
 import { DraftNotice } from '@/components/shared/draft-notice';
 import { Input } from '@/components/ui/input';
 import { GstStateInput } from '@/components/shared/GstStateInput';
-import { useTdsOverview } from '@/hooks/accounting/use-tds';
+import { useTdsOverview } from '@/hooks/compliance/use-tds';
 import { Label } from '@/components/ui/label';
 import {
   Select,

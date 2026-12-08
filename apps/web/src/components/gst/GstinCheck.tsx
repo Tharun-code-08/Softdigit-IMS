@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { type GstinLookupResult, type GstinStatus, useGstinLookup } from '@/hooks/accounting/use-gst-portal';
+import { type GstinLookupResult, type GstinStatus, useGstinLookup } from '@/hooks/compliance/use-gst-portal';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';

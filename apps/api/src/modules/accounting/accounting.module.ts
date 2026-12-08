@@ -3,7 +3,6 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { TenantConfigModule } from '../../common/config/config.module';
 import { BullModule } from '@nestjs/bullmq';
 import { Module, OnModuleInit } from '@nestjs/common';
-import { EventBus } from '../../common/event-platform/event-bus';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { AuditModule } from '../audit/audit.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
@@ -52,42 +51,19 @@ import { CollectionsController } from './collections/collections.controller';
 import { CollectionsService } from './collections/collections.service';
 import { StatementsModule } from '../statements/statements.module';
 import { InvoicesModule } from '../invoices/invoices.module';
-import { TaxController } from './tax/tax.controller';
-import { GstRegistersController } from './tax/gst-registers.controller';
-import { GstRegistersService } from './tax/gst-registers.service';
-import { Gstr2bController } from './tax/gstr2b.controller';
-import { Gstr3bFilingsController } from './tax/gstr3b-filings.controller';
+import { ComplianceModule } from '../compliance/compliance.module';
 import { DimensionsController } from './dimensions/dimensions.controller';
 import { DimensionsService } from './dimensions/dimensions.service';
-import { Gstr3bFilingsService } from './tax/gstr3b-filings.service';
-import { Gstr3bReclaimsService } from './tax/gstr3b-reclaims.service';
-import { GstLutsController } from './tax/gst-luts.controller';
-import { GstLutsService } from './tax/gst-luts.service';
-import { BillsOfEntryController } from './imports/bills-of-entry.controller';
-import { BillsOfEntryService } from './imports/bills-of-entry.service';
-import { Gstr2bService } from './tax/gstr2b.service';
-import { TdsChallansController } from './tax/tds-challans.controller';
-import { TdsChallansService } from './tax/tds-challans.service';
-import { TdsController } from './tax/tds.controller';
-import { TdsService } from './tax/tds.service';
-import { TaxMastersService } from './tax/tax-masters.service';
-import { TaxResolverService } from './tax/tax-resolver.service';
 import { LateFeesController } from './collections/late-fees.controller';
 import { LateFeesService } from './collections/late-fees.service';
 import { PaymentOrdersController } from './payment-entries/payment-orders.controller';
 import { PaymentOrdersService } from './payment-entries/payment-orders.service';
 import { TermsService } from './terms/terms.service';
-import { EINVOICE_QUEUE, EinvoiceProcessor, EinvoiceRequestedConsumer } from './gsp/einvoice.jobs';
-import { EinvoiceService } from './gsp/einvoice.service';
-import { EinvoicesController, GstPortalController } from './gsp/gst-portal.controller';
-import { GspModule } from './gsp/gsp.module';
 import { BankAccountsController } from './banking/bank-accounts.controller';
 import { BankAccountsService } from './banking/bank-accounts.service';
 import { BankReconciliationController } from './banking/bank-reconciliation.controller';
 import { BankReconciliationService } from './banking/bank-reconciliation.service';
 import { BANK_AUTO_MATCH_QUEUE, BankAutoMatchProcessor, BankAutoMatchScheduler } from './banking/bank-auto-match.jobs';
-import { PARTY_GSTIN_QUEUE, PartyGstinProcessor, PartyGstinScheduler } from './gsp/party-gstins.jobs';
-import { PartyGstinsService } from './gsp/party-gstins.service';
 import { BankRulesController } from './banking/bank-rules.controller';
 import { BankRulesService } from './banking/bank-rules.service';
 import { BankGuaranteesController } from './banking/bank-guarantees.controller';
@@ -125,7 +101,8 @@ import { YearEndService } from './periods/year-end.service';
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
  * statements (accounting roadmap Phase 1+). The module is off by default; the
- * books post nothing until a company activates them.
+ * books post nothing until a company activates them. GST and TDS live in
+ * ComplianceModule, which the books set-up uses to seed tax accounts and sections.
  */
 @Module({
   imports: [
@@ -139,12 +116,10 @@ import { YearEndService } from './periods/year-end.service';
     StatementsModule,
     InvoicesModule,
     AccountingPostingModule,
-    GspModule,
+    ComplianceModule,
     BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE }),
     BullModule.registerQueue({ name: PERIOD_LOCK_REMINDER_QUEUE }),
-    BullModule.registerQueue({ name: EINVOICE_QUEUE }),
     BullModule.registerQueue({ name: BANK_AUTO_MATCH_QUEUE }),
-    BullModule.registerQueue({ name: PARTY_GSTIN_QUEUE }),
     BullModule.registerQueue({ name: DEFERRED_RECOGNITION_QUEUE }),
     BullModule.registerQueue({ name: RECURRING_JOURNALS_QUEUE }),
     BullModule.registerQueue({ name: ASSET_DEPRECIATION_QUEUE }),
@@ -172,17 +147,7 @@ import { YearEndService } from './periods/year-end.service';
     CollectionsController,
     LateFeesController,
     PaymentOrdersController,
-    TaxController,
-    TdsController,
-    TdsChallansController,
-    GstRegistersController,
-    Gstr2bController,
-    Gstr3bFilingsController,
     DimensionsController,
-    GstLutsController,
-    BillsOfEntryController,
-    GstPortalController,
-    EinvoicesController,
     BankAccountsController,
     BankReconciliationController,
     BankRulesController,
@@ -218,18 +183,7 @@ import { YearEndService } from './periods/year-end.service';
     CollectionsService,
     LateFeesService,
     PaymentOrdersService,
-    TaxMastersService,
-    TaxResolverService,
-    TdsService,
-    TdsChallansService,
-    GstRegistersService,
-    Gstr2bService,
-    Gstr3bReclaimsService,
-    Gstr3bFilingsService,
     DimensionsService,
-    GstLutsService,
-    BillsOfEntryService,
-    EinvoiceService,
     BankAccountsService,
     BankReconciliationService,
     BankRulesService,
@@ -242,11 +196,6 @@ import { YearEndService } from './periods/year-end.service';
     DeferredRecognitionProcessor,
     BankAutoMatchScheduler,
     BankAutoMatchProcessor,
-    PartyGstinsService,
-    PartyGstinScheduler,
-    PartyGstinProcessor,
-    EinvoiceRequestedConsumer,
-    EinvoiceProcessor,
     PaymentEntryApprovalHandler,
     OpeningBalancesService,
     OpeningInvoicesService,
@@ -274,24 +223,19 @@ import { YearEndService } from './periods/year-end.service';
     AccountMergeService,
     PartyReportsService,
   ],
-  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule, TaxResolverService, BankAccountsService, GstRegistersService],
+  // ComplianceModule is passed on, so a module that imports this one still gets the GST services (POS day summary).
+  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule, ComplianceModule, BankAccountsService],
 })
 export class AccountingModule implements OnModuleInit {
   constructor(
     private readonly approvalHandlers: ApprovalHandlerRegistry,
     private readonly journalApproval: JournalEntryApprovalHandler,
     private readonly paymentApproval: PaymentEntryApprovalHandler,
-    private readonly bus: EventBus,
-    private readonly einvoiceRequested: EinvoiceRequestedConsumer,
   ) {}
 
-  /**
-   * Approving a journal or payment entry from the inbox posts it; rejecting sends a journal back to draft, or rejects a
-   * payment. Each requested e-invoice becomes a job for the e-invoice worker.
-   */
+  /** Approving a journal or payment entry from the inbox posts it; rejecting sends a journal back to draft, or rejects a payment. */
   onModuleInit(): void {
     this.approvalHandlers.register(this.journalApproval);
     this.approvalHandlers.register(this.paymentApproval);
-    this.bus.register(this.einvoiceRequested);
   }
 }

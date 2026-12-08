@@ -31,7 +31,7 @@ import { DocumentNumberService } from '../../stock/document-number.service';
 import { assertBooksActive, assertCanApprove } from '../core/books-guards';
 import { toLedgerHttpError } from '../ledger/ledger-posting.service';
 import { DocumentVoucherService } from '../posting/document-voucher.service';
-import { advanceTds, assertAdvanceTdsUnused, assertTdsNotOnChallan } from '../tax/tds.service';
+import { advanceTds, assertAdvanceTdsUnused, assertTdsNotOnChallan } from '../../../common/tax/tds-deduction';
 import type { CreatePaymentEntryDto, ListPaymentEntriesDto, PaymentAllocationDto } from './payment-entry.dto';
 import { type AllocationRequest, checkAllocations, entryLines, partyTypeFor, settlementStatus } from './payment-entry-rules';
 

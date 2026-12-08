@@ -34,15 +34,15 @@ import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { DocumentTermsService } from '../accounting/posting/document-terms.service';
 import { DeferredService } from '../accounting/deferred/deferred.service';
-import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } from '../accounting/gsp/einvoice-request.service';
+import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } from '../accounting/posting/einvoice-request.service';
 import { documentDimensions } from '../accounting/dimensions/dimension-rules';
 import { invoiceGst, invoiceLines } from '../accounting/posting/sales-lines';
-import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
+import { documentTaxTemplate, templateAccounts } from '../../common/tax/document-tax';
 import { formatPlaceOfSupply } from '../../common/utils/gst-states';
 import { exportDetails, type ExportDetails, INVOICE_TYPE_LABEL, isExport, underLut } from '../../common/utils/gst-invoice-type';
 import { isValidGstin } from '../../common/utils/gstin';
 import { isWalkInCustomer, walkInCustomerFor, walkInDetails } from '../../common/utils/casual-parties';
-import { lutFor } from '../accounting/tax/gst-luts.service';
+import { lutFor } from '../../common/tax/lut';
 import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { buildInvoiceLines, linesFromDeliveryNote, linesFromSalesOrder, totalsOf, type InvoiceLineRow, type InvoiceTotals } from './invoice-lines';
 

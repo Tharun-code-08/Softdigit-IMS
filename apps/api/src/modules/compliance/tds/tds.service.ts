@@ -1,0 +1,370 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditAction, GlRootType, PaymentEntryStatus, PaymentEntryType, Prisma, SupplierBillStatus } from '@prisma/client';
+import type { RequestUser } from '../../../common/types/request-user';
+import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { AuditService } from '../../audit/audit.service';
+import { assertBooksSetUp } from '../../accounting/core/books-guards';
+import { reportRange } from '../../accounting/reports/report-range';
+import { STANDARD_TDS_SECTIONS, supplierPan } from '../../../common/tax/tds';
+import { advanceTds, billTds } from '../../../common/tax/tds-deduction';
+import { panKind, summarizeTds, tdsReportCsv, type TdsReportRow, type TdsReportSection } from './tds-report';
+
+const ZERO = new Prisma.Decimal(0);
+
+export type TdsSectionInput = {
+  code: string;
+  name: string;
+  rateIndividual: number;
+  rateOther: number;
+  rateNoPan: number;
+  singleThreshold?: number | null;
+  annualThreshold?: number | null;
+  onExcessOnly?: boolean;
+  accountId?: string | null;
+  isActive?: boolean;
+};
+
+export type TdsCertificateInput = {
+  supplierId: string;
+  sectionId: string;
+  certificateNumber: string;
+  rate: number;
+  limitAmount: number;
+  validFrom: string;
+  validTo: string;
+};
+
+/** The standard sections (194C, 194J, 194H, 194I, 194Q) a company does not have yet. Safe to run again. */
+export async function seedTdsSectionsInTx(tx: Prisma.TransactionClient, companyId: string, actorId: string | null): Promise<number> {
+  let created = 0;
+  for (const section of STANDARD_TDS_SECTIONS) {
+    if (await tx.tdsSection.findUnique({ where: { companyId_code: { companyId, code: section.code } }, select: { id: true } })) continue;
+    await tx.tdsSection.create({ data: { companyId, ...section, createdById: actorId } });
+    created++;
+  }
+  return created;
+}
+
+export type TdsReport = {
+  period: { from: string; to: string };
+  rows: TdsReportRow[];
+  sections: TdsReportSection[];
+  totals: { documents: number; taxable: string; tds: string };
+  /** The TDS Payable accounts over the period: credits are TDS deducted, debits TDS paid over (or reversed). */
+  payable: { accounts: { id: string; code: string; name: string }[]; opening: string; credited: string; debited: string; closing: string };
+};
+
+/** TDS masters (the sections deducted under, suppliers' lower deduction certificates) and the TDS computation report. */
+@Injectable()
+export class TdsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /**
+   * TDS computation: every live bill and posted advance under a TDS section in the period (by default the fiscal
+   * year to date), with what it paid or credited, what its TDS was worked out on and the TDS, totalled per section
+   * and supplier; and the TDS Payable accounts' movement, to see what is still to be paid over.
+   */
+  async report(companyId: string, query: { from?: string; to?: string; sectionId?: string; supplierId?: string }): Promise<TdsReport> {
+    const { from, to } = await reportRange(this.prisma, companyId, query.from, query.to);
+    const section = query.sectionId ?? { not: null };
+    const [bills, advances, sections] = await Promise.all([
+      this.prisma.supplierBillHeader.findMany({
+        where: { shop: { companyId }, status: { not: SupplierBillStatus.VOID }, billDate: { gte: from, lte: to }, tdsSectionId: section, ...(query.supplierId ? { supplierId: query.supplierId } : {}) },
+        select: { id: true, billNumber: true, supplierInvoiceNumber: true, billDate: true, supplierId: true, tdsSectionId: true, tdsCertificateId: true, tdsBase: true, tdsAdvanceBase: true, tdsRate: true, tdsAmount: true },
+        orderBy: [{ billDate: 'asc' }, { createdAt: 'asc' }],
+        take: 5000,
+      }),
+      this.prisma.paymentEntry.findMany({
+        where: {
+          companyId,
+          paymentType: PaymentEntryType.PAY,
+          status: PaymentEntryStatus.SUBMITTED,
+          postingDate: { gte: from, lte: to },
+          tdsSectionId: section,
+          ...(query.supplierId ? { partyId: query.supplierId } : {}),
+        },
+        select: { id: true, entryNumber: true, reference: true, postingDate: true, partyId: true, tdsSectionId: true, tdsCertificateId: true, tdsBase: true, tdsRate: true, tdsAmount: true },
+        orderBy: [{ postingDate: 'asc' }, { createdAt: 'asc' }],
+        take: 5000,
+      }),
+      this.prisma.tdsSection.findMany({ where: { companyId }, select: { id: true, code: true, name: true, accountId: true } }),
+    ]);
+    const supplierIds = [...new Set([...bills.map((b) => b.supplierId), ...advances.map((a) => a.partyId)])];
+    const certificateIds = [...new Set([...bills, ...advances].map((d) => d.tdsCertificateId).filter((id): id is string => Boolean(id)))];
+    const [suppliers, certificates] = await Promise.all([
+      supplierIds.length ? this.prisma.supplier.findMany({ where: { id: { in: supplierIds } }, select: { id: true, supplierName: true, vatNumber: true, taxId: true } }) : [],
+      certificateIds.length ? this.prisma.lowerDeductionCertificate.findMany({ where: { id: { in: certificateIds } }, select: { id: true, certificateNumber: true } }) : [],
+    ]);
+    const supplierOf = new Map(suppliers.map((s) => [s.id, { name: s.supplierName, pan: supplierPan(s) }]));
+    const sectionOf = new Map(sections.map((s) => [s.id, s]));
+    const certificateOf = new Map(certificates.map((c) => [c.id, c.certificateNumber]));
+    const row = (d: {
+      type: 'BILL' | 'ADVANCE';
+      id: string;
+      number: string;
+      reference: string | null;
+      date: Date;
+      supplierId: string;
+      sectionId: string | null;
+      certificateId: string | null;
+      base: Prisma.Decimal;
+      advanceBase: Prisma.Decimal;
+      rate: Prisma.Decimal;
+      tds: Prisma.Decimal;
+    }): TdsReportRow => {
+      const supplier = supplierOf.get(d.supplierId);
+      const pan = supplier?.pan ?? null;
+      return {
+        date: d.date.toISOString().slice(0, 10),
+        documentType: d.type,
+        documentId: d.id,
+        documentNumber: d.number,
+        reference: d.reference,
+        supplierId: d.supplierId,
+        supplierName: supplier?.name ?? 'Unknown',
+        pan,
+        panKind: panKind(pan),
+        sectionId: d.sectionId!,
+        sectionCode: sectionOf.get(d.sectionId!)?.code ?? '',
+        amount: d.base.toFixed(2),
+        taxedOnAdvance: d.advanceBase.toFixed(2),
+        taxable: d.base.sub(d.advanceBase).toFixed(2),
+        rate: d.rate.toString(),
+        tds: d.tds.toFixed(2),
+        certificateNumber: d.certificateId ? (certificateOf.get(d.certificateId) ?? null) : null,
+      };
+    };
+    const rows = [
+      ...bills.map((b) =>
+        row({ type: 'BILL', id: b.id, number: b.billNumber, reference: b.supplierInvoiceNumber, date: b.billDate, supplierId: b.supplierId, sectionId: b.tdsSectionId, certificateId: b.tdsCertificateId, base: b.tdsBase, advanceBase: b.tdsAdvanceBase, rate: b.tdsRate, tds: b.tdsAmount }),
+      ),
+      ...advances.map((a) =>
+        row({ type: 'ADVANCE', id: a.id, number: a.entryNumber, reference: a.reference, date: a.postingDate, supplierId: a.partyId, sectionId: a.tdsSectionId, certificateId: a.tdsCertificateId, base: a.tdsBase, advanceBase: ZERO, rate: a.tdsRate, tds: a.tdsAmount }),
+      ),
+    ].sort((a, b) => a.date.localeCompare(b.date) || a.documentNumber.localeCompare(b.documentNumber));
+    const summary = summarizeTds(rows, new Map(sections.map((s) => [s.id, s.name])));
+
+    // The TDS Payable accounts: the default one and any a section posts to instead.
+    const accountIds = [...new Set(sections.map((s) => s.accountId).filter((id): id is string => Boolean(id)))];
+    const accounts = await this.prisma.glAccount.findMany({
+      where: { companyId, OR: [{ templateKey: 'tds_payable' }, ...(accountIds.length ? [{ id: { in: accountIds } }] : [])] },
+      select: { id: true, code: true, name: true },
+      orderBy: { code: 'asc' },
+    });
+    const ids = accounts.map((a) => a.id);
+    const [before, during] = ids.length
+      ? await Promise.all([
+          this.prisma.glEntry.aggregate({ where: { companyId, accountId: { in: ids }, postingDate: { lt: from } }, _sum: { debit: true, credit: true } }),
+          this.prisma.glEntry.aggregate({ where: { companyId, accountId: { in: ids }, postingDate: { gte: from, lte: to } }, _sum: { debit: true, credit: true } }),
+        ])
+      : [null, null];
+    const opening = (before?._sum.credit ?? ZERO).sub(before?._sum.debit ?? ZERO);
+    const credited = during?._sum.credit ?? ZERO;
+    const debited = during?._sum.debit ?? ZERO;
+    return {
+      period: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) },
+      rows,
+      sections: summary.sections,
+      totals: summary.totals,
+      payable: { accounts, opening: opening.toFixed(2), credited: credited.toFixed(2), debited: debited.toFixed(2), closing: opening.add(credited).sub(debited).toFixed(2) },
+    };
+  }
+
+  /** The TDS computation report's rows as a CSV file. */
+  async reportCsv(companyId: string, query: { from?: string; to?: string; sectionId?: string; supplierId?: string }): Promise<{ filename: string; content: string }> {
+    const report = await this.report(companyId, query);
+    return { filename: `tds-${report.period.from}-to-${report.period.to}.csv`, content: tdsReportCsv(report.rows) };
+  }
+
+  async overview(companyId: string) {
+    const [sections, certificates] = await Promise.all([
+      this.prisma.tdsSection.findMany({ where: { companyId }, orderBy: { code: 'asc' }, include: { account: { select: { id: true, code: true, name: true } } } }),
+      this.prisma.lowerDeductionCertificate.findMany({
+        where: { companyId },
+        orderBy: [{ validTo: 'desc' }, { certificateNumber: 'asc' }],
+        include: { supplier: { select: { id: true, supplierName: true } }, section: { select: { id: true, code: true } } },
+      }),
+    ]);
+    // How much of each certificate's limit is used: the bases it taxed on live bills (less what advances taxed) and on
+    // posted advances.
+    const ids = certificates.map((c) => c.id);
+    const [onBills, onAdvances] = ids.length
+      ? await Promise.all([
+          this.prisma.supplierBillHeader.groupBy({
+            by: ['tdsCertificateId'],
+            where: { tdsCertificateId: { in: ids }, status: { not: SupplierBillStatus.VOID } },
+            _sum: { tdsBase: true, tdsAdvanceBase: true },
+          }),
+          this.prisma.paymentEntry.groupBy({ by: ['tdsCertificateId'], where: { tdsCertificateId: { in: ids }, status: PaymentEntryStatus.SUBMITTED }, _sum: { tdsBase: true } }),
+        ])
+      : [[], []];
+    const usedOf = new Map<string, Prisma.Decimal>();
+    for (const u of onBills) if (u.tdsCertificateId) usedOf.set(u.tdsCertificateId, (u._sum.tdsBase ?? ZERO).sub(u._sum.tdsAdvanceBase ?? ZERO));
+    for (const u of onAdvances) if (u.tdsCertificateId) usedOf.set(u.tdsCertificateId, (usedOf.get(u.tdsCertificateId) ?? ZERO).add(u._sum.tdsBase ?? ZERO));
+    return { sections, certificates: certificates.map((c) => ({ ...c, usedAmount: usedOf.get(c.id) ?? ZERO })) };
+  }
+
+  /**
+   * The TDS a payment to a supplier (its part not allocated to bills) or a bill would deduct, worked out as posting
+   * would, saving nothing. Null when no section applies.
+   */
+  async preview(companyId: string, args: { supplierId: string; sectionId?: string; base: number; date?: string; kind?: 'advance' | 'bill' }) {
+    return this.prisma.$transaction(async (tx) => {
+      const supplier = await tx.supplier.findFirst({ where: { id: args.supplierId, companyId }, select: { id: true, vatNumber: true, taxId: true, tdsSectionId: true } });
+      if (!supplier) throw new NotFoundException('Supplier not found');
+      const regional = await tx.tenantRegionalSettings.findUnique({ where: { companyId }, select: { timeZone: true } });
+      const date = args.date
+        ? new Date(`${args.date.slice(0, 10)}T00:00:00.000Z`)
+        : businessDate(new Date(), isValidTimeZone(regional?.timeZone) ? regional.timeZone : DEFAULT_TIME_ZONE);
+      const base = new Prisma.Decimal(args.base).toDecimalPlaces(2);
+      const tds =
+        args.kind === 'bill'
+          ? await billTds(tx, { companyId, supplier, sectionId: args.sectionId, billDate: date, base })
+          : await advanceTds(tx, { companyId, supplier, sectionId: args.sectionId, explicit: Boolean(args.sectionId), date, base });
+      if (!tds) return null;
+      return {
+        sectionId: tds.sectionId,
+        sectionCode: tds.sectionCode,
+        base: tds.base.toFixed(2),
+        advanceBase: tds.advanceBase.toFixed(2),
+        rate: tds.rate.toString(),
+        amount: tds.amount.toFixed(2),
+        certificateId: tds.certificateId,
+        note: tds.note,
+      };
+    });
+  }
+
+  async seedDefaults(user: RequestUser, companyId: string) {
+    const created = await this.prisma.$transaction(async (tx) => {
+      await assertBooksSetUp(tx, companyId);
+      return seedTdsSectionsInTx(tx, companyId, user.id);
+    });
+    await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'TDS_SECTION', entityId: companyId, newValues: { created } });
+    return { created };
+  }
+
+  private async assertAccount(companyId: string, accountId: string | null | undefined) {
+    if (!accountId) return;
+    const account = await this.prisma.glAccount.findFirst({ where: { id: accountId, companyId }, select: { name: true, rootType: true, isGroup: true, isActive: true } });
+    if (!account) throw new BadRequestException('Account not found');
+    if (account.isGroup || !account.isActive || account.rootType !== GlRootType.LIABILITY) {
+      throw new BadRequestException(`TDS is paid over from a liability account; ${account.name} cannot take it`);
+    }
+  }
+
+  private assertRates(input: Partial<TdsSectionInput>) {
+    for (const key of ['rateIndividual', 'rateOther', 'rateNoPan'] as const) {
+      const rate = input[key];
+      if (rate !== undefined && (rate < 0 || rate > 100)) throw new BadRequestException('A TDS rate is between 0% and 100%');
+    }
+  }
+
+  async createSection(user: RequestUser, companyId: string, dto: TdsSectionInput) {
+    this.assertRates(dto);
+    await this.assertAccount(companyId, dto.accountId);
+    const code = dto.code.trim();
+    if (await this.prisma.tdsSection.findUnique({ where: { companyId_code: { companyId, code } }, select: { id: true } })) {
+      throw new ConflictException(`Section ${code} already exists`);
+    }
+    const section = await this.prisma.tdsSection.create({
+      data: {
+        companyId,
+        code,
+        name: dto.name.trim(),
+        rateIndividual: dto.rateIndividual,
+        rateOther: dto.rateOther,
+        rateNoPan: dto.rateNoPan,
+        singleThreshold: dto.singleThreshold ?? null,
+        annualThreshold: dto.annualThreshold ?? null,
+        onExcessOnly: dto.onExcessOnly ?? false,
+        accountId: dto.accountId ?? null,
+        isActive: dto.isActive ?? true,
+        createdById: user.id,
+      },
+    });
+    await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'TDS_SECTION', entityId: section.id, newValues: { code: section.code } });
+    return section;
+  }
+
+  async updateSection(user: RequestUser, companyId: string, id: string, dto: Partial<TdsSectionInput>) {
+    const existing = await this.prisma.tdsSection.findFirst({ where: { id, companyId } });
+    if (!existing) throw new NotFoundException('TDS section not found');
+    this.assertRates(dto);
+    await this.assertAccount(companyId, dto.accountId);
+    // Bills keep the TDS they deducted; a change applies to bills from now on.
+    const section = await this.prisma.tdsSection.update({
+      where: { id },
+      data: {
+        name: dto.name?.trim(),
+        rateIndividual: dto.rateIndividual,
+        rateOther: dto.rateOther,
+        rateNoPan: dto.rateNoPan,
+        singleThreshold: dto.singleThreshold === undefined ? undefined : dto.singleThreshold,
+        annualThreshold: dto.annualThreshold === undefined ? undefined : dto.annualThreshold,
+        onExcessOnly: dto.onExcessOnly,
+        accountId: dto.accountId === undefined ? undefined : dto.accountId,
+        isActive: dto.isActive,
+        updatedById: user.id,
+      },
+    });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'TDS_SECTION', entityId: id, oldValues: { code: existing.code }, newValues: { ...dto } as Prisma.InputJsonObject });
+    return section;
+  }
+
+  private async assertCertificate(companyId: string, dto: Partial<TdsCertificateInput>) {
+    if (dto.supplierId && !(await this.prisma.supplier.findFirst({ where: { id: dto.supplierId, companyId }, select: { id: true } }))) {
+      throw new BadRequestException('Supplier not found');
+    }
+    if (dto.sectionId && !(await this.prisma.tdsSection.findFirst({ where: { id: dto.sectionId, companyId }, select: { id: true } }))) {
+      throw new BadRequestException('TDS section not found');
+    }
+    if (dto.rate !== undefined && (dto.rate < 0 || dto.rate > 100)) throw new BadRequestException('A TDS rate is between 0% and 100%');
+    if (dto.limitAmount !== undefined && dto.limitAmount <= 0) throw new BadRequestException('A certificate covers more than nothing');
+    if (dto.validFrom && dto.validTo && new Date(dto.validTo) < new Date(dto.validFrom)) throw new BadRequestException('A certificate ends after it starts');
+  }
+
+  async createCertificate(user: RequestUser, companyId: string, dto: TdsCertificateInput) {
+    await this.assertCertificate(companyId, dto);
+    const certificateNumber = dto.certificateNumber.trim();
+    if (await this.prisma.lowerDeductionCertificate.findUnique({ where: { companyId_certificateNumber: { companyId, certificateNumber } }, select: { id: true } })) {
+      throw new ConflictException(`Certificate ${certificateNumber} is already recorded`);
+    }
+    const certificate = await this.prisma.lowerDeductionCertificate.create({
+      data: {
+        companyId,
+        supplierId: dto.supplierId,
+        sectionId: dto.sectionId,
+        certificateNumber,
+        rate: dto.rate,
+        limitAmount: dto.limitAmount,
+        validFrom: new Date(dto.validFrom),
+        validTo: new Date(dto.validTo),
+        createdById: user.id,
+      },
+    });
+    await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'TDS_CERTIFICATE', entityId: certificate.id, newValues: { certificateNumber } });
+    return certificate;
+  }
+
+  async updateCertificate(user: RequestUser, companyId: string, id: string, dto: Partial<TdsCertificateInput>) {
+    const existing = await this.prisma.lowerDeductionCertificate.findFirst({ where: { id, companyId } });
+    if (!existing) throw new NotFoundException('Certificate not found');
+    await this.assertCertificate(companyId, { ...dto, validFrom: dto.validFrom ?? existing.validFrom.toISOString(), validTo: dto.validTo ?? existing.validTo.toISOString() });
+    const certificate = await this.prisma.lowerDeductionCertificate.update({
+      where: { id },
+      data: {
+        rate: dto.rate,
+        limitAmount: dto.limitAmount,
+        validFrom: dto.validFrom ? new Date(dto.validFrom) : undefined,
+        validTo: dto.validTo ? new Date(dto.validTo) : undefined,
+      },
+    });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'TDS_CERTIFICATE', entityId: id, newValues: { ...dto } as Prisma.InputJsonObject });
+    return certificate;
+  }
+}
