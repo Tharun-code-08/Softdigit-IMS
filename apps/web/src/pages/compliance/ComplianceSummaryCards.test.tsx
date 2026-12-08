@@ -7,7 +7,7 @@ import { ComplianceSummaryCards, gstr1Totals } from './ComplianceSummaryCards';
 
 vi.mock('@/api/client', () => ({ api: { get: vi.fn() } }));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => (key: string) => modules.includes(key) }));
-vi.mock('@/store/authStore', () => ({ useAuthStore: (select: (s: unknown) => unknown) => select({ user: { role: 'ACCOUNTANT', permissions: ['accounting:report', 'accounting:read'] } }) }));
+vi.mock('@/store/authStore', () => ({ useAuthStore: (select: (s: unknown) => unknown) => select({ user: { role: 'ACCOUNTANT', permissions: ['compliance:report', 'compliance:read'] } }) }));
 afterEach(cleanup);
 
 let modules: string[] = [];
@@ -37,8 +37,8 @@ describe('Compliance summary cards', () => {
     expect(api.get).not.toHaveBeenCalledWith('/accounting/gst-reports/gstr1');
   });
 
-  it("with Accounting: this month's GSTR-1 and 3B, and e-invoices waiting", async () => {
-    modules = ['accounting'];
+  it("with GST & TDS on, books or not: this month's GSTR-1 and 3B, and e-invoices waiting", async () => {
+    modules = ['compliance'];
     show({ ewayBills: null, einvoices: { pending: 2, failed: 1 } });
     expect(await screen.findByTestId('gstr1-documents')).toHaveTextContent('10');
     expect(screen.getByTestId('gstr1-tax')).toHaveTextContent('₹270');
@@ -47,7 +47,15 @@ describe('Compliance summary cards', () => {
     expect(screen.getByTestId('gstr3b-itc')).toHaveTextContent('₹100');
     expect(screen.getByTestId('gst-net')).toHaveTextContent('Tax on sales less input credit: ₹200');
     expect(screen.getByTestId('einvoice-pending')).toHaveTextContent('2');
-    expect(screen.getByRole('link', { name: 'E-invoicing' })).toHaveAttribute('href', '/accounting/gst/einvoicing');
+    expect(screen.getByRole('link', { name: 'E-invoicing' })).toHaveAttribute('href', '/compliance/gst/einvoicing');
+  });
+
+  it('leaves the GST returns out where only the books are on', async () => {
+    modules = ['accounting', 'eway-bills'];
+    show({ ewayBills: { active: 0, expiringIn24h: 0, lapsed: 0, expiring: [], lapsedList: [] }, einvoices: null });
+    await screen.findByTestId('eway-active');
+    expect(screen.queryByTestId('gst-this-month')).toBeNull();
+    expect(api.get).not.toHaveBeenCalledWith('/accounting/gst-reports/gstr1');
   });
 
   it('adds up GSTR-1 sections', () => {

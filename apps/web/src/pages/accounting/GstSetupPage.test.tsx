@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 import { GstSetupPage } from './GstSetupPage';
 
 const mutates = {
@@ -24,7 +25,7 @@ const luts = [
   { id: 'lut-1', gstin: '29AAACW1234K1Z5', financialYear: '2025-26', referenceNumber: 'AD290425000111X', validFrom: '2025-04-01', validTo: '2026-03-31', invoices: 4 },
   { id: 'lut-2', gstin: '33AAACW1234K1Z1', financialYear: '2025-26', referenceNumber: 'AD330425000222X', validFrom: '2025-04-01', validTo: '2026-03-31', invoices: 0 },
 ];
-const overview = {
+const overview: Record<string, unknown> & { booksSetUp?: boolean } = {
   registrations: [
     { id: 'r-ka', gstin: '29AAACW1234K1Z5', stateCode: '29', legalName: 'Welsolved Pvt Ltd', tradeName: null, registrationType: 'REGULAR', isDefault: true, isActive: true, shops: [{ id: 's1', name: 'Main Store' }] },
     { id: 'r-tn', gstin: '33AAACW1234K1Z1', stateCode: '33', legalName: null, tradeName: null, registrationType: 'REGULAR', isDefault: false, isActive: true, shops: [] },
@@ -80,7 +81,49 @@ const renderPage = () =>
   );
 
 describe('GstSetupPage', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete overview.booksSetUp;
+  });
+
+  it('without the books: leaves out the templates and rules, and says where they come from', () => {
+    overview.booksSetUp = false;
+    renderPage();
+    // Everything that needs no ledger account stays.
+    expect(screen.getByTestId('gst-registrations')).toBeInTheDocument();
+    expect(screen.getByTestId('gst-rates')).toBeInTheDocument();
+    expect(screen.getByTestId('gst-hsn')).toBeInTheDocument();
+    expect(screen.queryByTestId('gst-templates')).toBeNull();
+    expect(screen.queryByTestId('add-rule')).toBeNull();
+    expect(screen.getByTestId('gst-no-books')).toHaveTextContent('added when the books are set up in Accounting');
+
+    // The defaults say what was left for the books set-up.
+    mutates.seed.mockImplementation((_input, { onSuccess }) => onSuccess({ registrations: 1, rates: 7, templates: 0, rules: 0, booksSetUp: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add missing defaults' }));
+    expect(toast.success).toHaveBeenCalledWith('GST defaults: 7 rates, 1 registrations added. Tax templates and rules come with the books set-up.');
+
+    // "Try it" works out the tax without calling the missing rule a fault.
+    mutates.preview.mockImplementation((_input, { onSuccess }) =>
+      onSuccess({ supply: 'INTRA_STATE', ownStateCode: '29', partyStateCode: null, template: null, missingComponents: ['CGST', 'SGST'], lines: [{ hsnCode: '7113', rateSource: 'HSN', rateName: 'GST 3%', gstRate: '3', taxable: '1000.00', cgst: '15.00', sgst: '15.00', igst: '0.00', cess: '0.00', lineValue: '1030.00' }] }),
+    );
+    const form = screen.getByTestId('gst-preview-form');
+    fireEvent.change(within(form).getByLabelText('Preview price'), { target: { value: '1000' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Work out the tax' }));
+    const result = screen.getByTestId('gst-preview-result');
+    expect(result).toHaveTextContent('CGST 15.00 · SGST 15.00');
+    expect(result).not.toHaveTextContent('no rule matches');
+    expect(result).not.toHaveTextContent('has no account');
+  });
+
+  it('with the books: shows the templates and rules, and reports them in the defaults', () => {
+    overview.booksSetUp = true;
+    renderPage();
+    expect(screen.getByTestId('gst-templates')).toHaveTextContent('Output GST In-State');
+    expect(screen.queryByTestId('gst-no-books')).toBeNull();
+    mutates.seed.mockImplementation((_input, { onSuccess }) => onSuccess({ registrations: 0, rates: 7, templates: 4, rules: 4, booksSetUp: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add missing defaults' }));
+    expect(toast.success).toHaveBeenCalledWith('GST defaults: 7 rates, 4 templates, 4 rules, 0 registrations added');
+  });
 
   it('adds a GSTIN, links a shop to one, and makes another the default', () => {
     renderPage();

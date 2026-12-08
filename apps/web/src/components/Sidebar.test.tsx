@@ -134,7 +134,7 @@ describe('simple sidebar', () => {
     });
 
     it('shows the Compliance sidebar on its pages', () => {
-      renderAt('/accounting/tds/challans');
+      renderAt('/compliance/tds/challans');
       expect(appLabels('Compliance')).toEqual(['Home', 'GST', 'TDS', 'E-way bills']);
       expect(appActive('Compliance')).toBe('TDS');
     });

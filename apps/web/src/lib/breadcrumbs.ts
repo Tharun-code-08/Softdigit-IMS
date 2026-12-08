@@ -74,6 +74,7 @@ const procurementItem = (): BreadcrumbItem => ({ label: 'Procurement', href: '/r
 const salesItem = (): BreadcrumbItem => ({ label: 'Sales', href: '/sales' });
 const reportsItem = (): BreadcrumbItem => ({ label: 'Reports', href: '/reports' });
 const accountingItem = (): BreadcrumbItem => ({ label: 'Accounting', href: '/accounting' });
+const complianceItem = (): BreadcrumbItem => ({ label: 'Compliance', href: '/compliance' });
 const settingsItem = (): BreadcrumbItem => ({ label: 'Settings', href: '/settings' });
 
 export const breadcrumbRoutes: BreadcrumbRoute[] = [
@@ -509,58 +510,58 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Budget against actual, per cost center and account.',
   },
   {
-    path: '/accounting/gst',
-    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup' }],
+    path: '/compliance/gst',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'GST setup' }],
     subtitle: () => 'GSTINs, rates, HSN codes and tax rules.',
   },
   {
-    path: '/accounting/gst/registers',
-    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'GST registers' }],
+    path: '/compliance/gst/registers',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'GST setup', href: '/compliance/gst' }, { label: 'GST registers' }],
     subtitle: () => 'Sales and purchase registers, the HSN summary, GSTR-1 and GSTR-3B.',
   },
   {
-    path: '/accounting/gst/gstr-2b',
-    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'GSTR-2B reconciliation' }],
+    path: '/compliance/gst/gstr-2b',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'GST setup', href: '/compliance/gst' }, { label: 'GSTR-2B reconciliation' }],
     subtitle: () => 'Supplier invoices in GSTR-2B matched to your bills.',
   },
   {
-    path: '/accounting/gst/bills-of-entry',
-    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'Bills of entry' }],
+    path: '/compliance/gst/bills-of-entry',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'GST setup', href: '/compliance/gst' }, { label: 'Bills of entry' }],
     subtitle: () => 'Imported goods: the customs duty, IGST and cess paid at customs.',
   },
   {
-    path: '/accounting/gst/parties',
-    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'Party GSTINs' }],
+    path: '/compliance/gst/parties',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'GST setup', href: '/compliance/gst' }, { label: 'Party GSTINs' }],
     subtitle: () => 'Customer and supplier GSTINs as the GST portal last reported them.',
   },
   {
-    path: '/accounting/gst/portal-usage',
-    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'GST portal usage' }],
+    path: '/compliance/gst/portal-usage',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'GST setup', href: '/compliance/gst' }, { label: 'GST portal usage' }],
     subtitle: () => 'Calls made to the GST portal through your provider.',
   },
   {
-    path: '/accounting/gst/einvoicing',
-    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'E-invoicing' }],
+    path: '/compliance/gst/einvoicing',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'GST setup', href: '/compliance/gst' }, { label: 'E-invoicing' }],
     subtitle: () => 'IRNs and e-way bills generated through the GST portal.',
   },
   {
-    path: '/accounting/tds',
-    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS' }],
+    path: '/compliance/tds',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'TDS' }],
     subtitle: () => 'TDS sections, rates and thresholds, and lower deduction certificates.',
   },
   {
-    path: '/accounting/tds/report',
-    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS', href: '/accounting/tds' }, { label: 'TDS computation' }],
+    path: '/compliance/tds/report',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'TDS', href: '/compliance/tds' }, { label: 'TDS computation' }],
     subtitle: () => 'TDS deducted under each section and supplier, and what is still to pay over.',
   },
   {
-    path: '/accounting/tds/challans',
-    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS', href: '/accounting/tds' }, { label: 'TDS challans' }],
+    path: '/compliance/tds/challans',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'TDS', href: '/compliance/tds' }, { label: 'TDS challans' }],
     subtitle: () => 'TDS paid to the government, and the deductions each challan paid.',
   },
   {
-    path: '/accounting/tds/26q',
-    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS', href: '/accounting/tds' }, { label: 'Form 26Q' }],
+    path: '/compliance/tds/26q',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'TDS', href: '/compliance/tds' }, { label: 'Form 26Q' }],
     subtitle: () => "The quarter's TDS return data, and the Form 16A certificates issued.",
   },
   {

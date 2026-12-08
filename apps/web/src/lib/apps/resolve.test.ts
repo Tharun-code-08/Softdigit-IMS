@@ -4,7 +4,7 @@ import type { AuthUser } from '@/store/authStore';
 import { MODULE_ALSO_IN, MODULE_APP, MODULE_BY_SEGMENT_VALUES } from '@/lib/module-routes';
 import { documentPath } from './document-links';
 import { APP_MANIFEST, SHARED_PATHS } from './manifest';
-import { appForPath, homeAppFor, resolveActiveApp, visibleApps } from './resolve';
+import { appForPath, homeAppFor, linkState, resolveActiveApp, visibleApps } from './resolve';
 
 const user = (role: string, permissions: string[] = []) => ({ id: 'u', role, permissions }) as unknown as AuthUser;
 const owner = user('OWNER');
@@ -55,12 +55,12 @@ describe('app manifest', () => {
     }
     // Detail and "new" routes follow their list page; the longest prefix wins.
     expect(appForPath('/accounting/journals/abc').app).toBe('accounting');
-    expect(appForPath('/accounting/gst/registers').link?.id).toBe('gst-registers');
-    expect(appForPath('/accounting/gst/gstr-2b').link?.id).toBe('gstr2b');
-    expect(appForPath('/accounting/gst/bills-of-entry').link?.id).toBe('bills-of-entry');
-    expect(appForPath('/accounting/gst/parties').link?.id).toBe('party-gstins');
-    expect(appForPath('/accounting/gst/portal-usage').link?.id).toBe('gst-portal-usage');
-    expect(appForPath('/accounting/gst').app).toBe('compliance');
+    expect(appForPath('/compliance/gst/registers').link?.id).toBe('gst-registers');
+    expect(appForPath('/compliance/gst/gstr-2b').link?.id).toBe('gstr2b');
+    expect(appForPath('/compliance/gst/bills-of-entry').link?.id).toBe('bills-of-entry');
+    expect(appForPath('/compliance/gst/parties').link?.id).toBe('party-gstins');
+    expect(appForPath('/compliance/gst/portal-usage').link?.id).toBe('gst-portal-usage');
+    expect(appForPath('/compliance/gst').app).toBe('compliance');
     expect(appForPath('/sales/123').app).toBe('inventory');
     expect(appForPath('/settings/usage').link?.id).toBe('usage');
     expect(appForPath('/invoices/new').app).toBe('accounting');
@@ -77,7 +77,7 @@ describe('app manifest', () => {
 });
 
 describe('visibleApps', () => {
-  it('without the books: Accounting shows billing only, Compliance only e-way bills', () => {
+  it('without the books or GST & TDS: Accounting shows billing only, Compliance only e-way bills', () => {
     const apps = visibleApps(owner, config(['products', 'customers', 'invoices', 'payments', 'supplier-bills', 'eway-bills', 'settings', 'reports']), 'NOT_SET_UP');
     expect(apps.map((a) => a.id)).toEqual(['inventory', 'accounting', 'compliance', 'reports', 'admin']);
     expect(paths(apps, 'accounting')).toEqual(['/accounting', '/invoices', '/credit-notes', '/payments', '/customers', '/statements', '/supplier-bills']);
@@ -88,10 +88,35 @@ describe('visibleApps', () => {
   });
 
   it('with the books active: book sections, and GST and TDS in Compliance', () => {
-    const apps = visibleApps(owner, config(['invoices', 'accounting', 'eway-bills']), 'ACTIVE');
+    const apps = visibleApps(owner, config(['invoices', 'accounting', 'compliance', 'eway-bills']), 'ACTIVE');
     const accounting = apps.find((a) => a.id === 'accounting')!;
     expect(accounting.sections.map((s) => s.id)).toEqual(['overview', 'receivables', 'payables', 'cash-bank', 'ledger', 'assets-equity', 'planning', 'acc-reports', 'setup']);
-    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/accounting/gst', '/accounting/gst/einvoicing', '/accounting/gst/registers', '/accounting/gst/gstr-2b', '/accounting/gst/parties', '/accounting/gst/portal-usage', '/accounting/gst/bills-of-entry', '/accounting/tds', '/accounting/tds/report', '/accounting/tds/challans', '/accounting/tds/26q', '/eway-bills']);
+    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/compliance/gst', '/compliance/gst/einvoicing', '/compliance/gst/registers', '/compliance/gst/gstr-2b', '/compliance/gst/parties', '/compliance/gst/portal-usage', '/compliance/gst/bills-of-entry', '/compliance/tds', '/compliance/tds/report', '/compliance/tds/challans', '/compliance/tds/26q', '/eway-bills']);
+  });
+
+  it('GST & TDS without Accounting: the GST pages show, TDS waits for the books', () => {
+    const apps = visibleApps(owner, config(['invoices', 'compliance', 'eway-bills']), 'NOT_SET_UP');
+    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/compliance/gst', '/compliance/gst/einvoicing', '/compliance/gst/registers', '/compliance/gst/gstr-2b', '/compliance/gst/parties', '/compliance/gst/portal-usage', '/compliance/gst/bills-of-entry', '/eway-bills']);
+    // The books alone do not bring GST or TDS back once GST & TDS is switched off.
+    expect(paths(visibleApps(owner, config(['accounting', 'eway-bills']), 'ACTIVE'), 'compliance')).toEqual(['/compliance', '/eway-bills']);
+  });
+
+  it("a page that also needs another module follows that module's switch and plan, not the user's permission on it", () => {
+    const tds = allLinks.find((l) => l.link.id === 'tds')!.link;
+    expect(tds).toMatchObject({ module: 'compliance', alsoNeeds: ['accounting'] });
+    expect(linkState(tds, owner, config(['compliance', 'accounting']))).toBe('show');
+    expect(linkState(tds, owner, config(['compliance']))).toBe('hide');
+    expect(linkState(tds, owner, config(['compliance'], ['accounting']))).toBe('locked');
+    expect(linkState(tds, owner, config(['accounting']))).toBe('hide');
+    // Off wins over locked, whichever of the two modules it is.
+    expect(linkState(tds, owner, config([], ['compliance']))).toBe('hide');
+    // A tax consultant holds compliance:* only: Accounting is on for the company but not usable by them.
+    const consultant = config(['compliance']);
+    consultant.modules.accounting = { ...consultant.modules.accounting, blockedBy: 'permission' };
+    expect(linkState(tds, user('VIEWER', ['compliance:read']), consultant)).toBe('show');
+    // Before the config arrives: GST & TDS is on by default, Accounting is not.
+    expect(linkState(tds, owner, null)).toBe('hide');
+    expect(linkState(allLinks.find((l) => l.link.id === 'gst-setup')!.link, owner, null)).toBe('show');
   });
 
   it('hides book-only sections until the books are set up', () => {

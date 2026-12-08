@@ -450,7 +450,7 @@ function BillsOfEntryTable({ rows, onOpen }: { rows: BillOfEntry[]; onOpen: (id:
 
 export function BillsOfEntryPage() {
   const user = useAuthStore((s) => s.user);
-  const canAct = hasPermission(user, 'accounting:tax');
+  const canAct = hasPermission(user, 'compliance:write');
   const [params, setParams] = useSearchParams();
   const billId = params.get('bill');
   const recordId = params.get('record');

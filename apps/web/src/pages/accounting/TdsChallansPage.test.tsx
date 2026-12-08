@@ -46,7 +46,7 @@ vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unkno
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const page = (path = '/accounting/tds/challans') =>
+const page = (path = '/compliance/tds/challans') =>
   render(
     <MemoryRouter initialEntries={[path]}>
       <TdsChallansPage />
@@ -201,7 +201,7 @@ describe('TDS challans', () => {
       allocations: [{ ...deduction({ documentId: 'bill-1', documentNumber: 'SBILL-00007', tds: '2100.00' }), id: 'al-1', late: true }],
       vouchers: [{ id: 'v-1', reference: 'TDS 00123', sourceEvent: 'POST', postingDate: '2026-12-08' }],
     };
-    page('/accounting/tds/challans?challan=ch-1');
+    page('/compliance/tds/challans?challan=ch-1');
     const detail = screen.getByTestId('challan-detail');
     expect(detail).toHaveTextContent('paid late (due');
     expect(screen.getByTestId('challan-interest')).toHaveTextContent('interest of ₹63.00 may be due');

@@ -199,7 +199,7 @@ describe('GstRegistersPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'GSTR-3B' }));
     const source = screen.getByTestId('gstr3b-itc-source');
     expect(source).toHaveTextContent('Credit as the GSTR-2B for Nov 2026 shows it');
-    expect(within(source).getByRole('link', { name: 'Open the reconciliation' })).toHaveAttribute('href', '/accounting/gst/gstr-2b?id=imp-1');
+    expect(within(source).getByRole('link', { name: 'Open the reconciliation' })).toHaveAttribute('href', '/compliance/gst/gstr-2b?id=imp-1');
     expect(within(screen.getByTestId('gstr3b-itc')).getByText('(D)(2) Not available: section 16(4) and place of supply')).toBeInTheDocument();
     const reversed = screen.getByTestId('gstr3b-itc-reversed');
     expect(within(reversed).getByText('Credit notes from suppliers')).toBeInTheDocument();
@@ -299,7 +299,7 @@ describe('GstRegistersPage', () => {
 
   it('opens on the report and period a link gives', () => {
     render(
-      <MemoryRouter initialEntries={['/accounting/gst/registers?tab=gstr3b&from=2026-10-01&to=2026-10-31']}>
+      <MemoryRouter initialEntries={['/compliance/gst/registers?tab=gstr3b&from=2026-10-01&to=2026-10-31']}>
         <GstRegistersPage />
       </MemoryRouter>,
     );

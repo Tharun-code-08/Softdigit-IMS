@@ -10,7 +10,8 @@ import { apiData } from '@/lib/api-data';
 
 /**
  * Compliance home cards (apps plan S7): e-way bills in force or expiring, this
- * month's GSTR-1 and GSTR-3B (with Accounting), and e-invoices waiting for an IRN.
+ * month's GSTR-1 and GSTR-3B (with GST & TDS switched on; the books are not needed),
+ * and e-invoices waiting for an IRN.
  */
 
 export type EwayBillItem = { id: string; ewayBillNumber: string; toName: string; vehicleNumber: string | null; validUpto: string | null };
@@ -52,8 +53,7 @@ function Stat({ label, value, testId, warn }: { label: string; value: string | n
 export function ComplianceSummaryCards() {
   const usable = useModuleUsable();
   const user = useAuthStore((s) => s.user);
-  const accountingOn = usable('accounting');
-  const canReport = accountingOn && hasPermission(user, 'accounting:report');
+  const canReport = usable('compliance') && hasPermission(user, 'compliance:report');
   const summary = useQuery({ queryKey: ['compliance', 'summary'], queryFn: async () => body<ComplianceSummary>(await api.get('/compliance/summary')), retry: false });
   const gstr1 = useQuery({ queryKey: ['gst', 'gstr1', 'this-month'], queryFn: async () => body<Gstr1>(await api.get('/accounting/gst-reports/gstr1')), enabled: canReport, retry: false });
   const gstr3b = useQuery({ queryKey: ['gst', 'gstr3b', 'this-month'], queryFn: async () => body<Gstr3b>(await api.get('/accounting/gst-reports/gstr3b')), enabled: canReport, retry: false });
@@ -99,7 +99,7 @@ export function ComplianceSummaryCards() {
         <Card data-testid="gst-this-month">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-base">GST this month</CardTitle>
-            <Link to="/accounting/gst/registers" className={headerLink}>Registers and returns</Link>
+            <Link to="/compliance/gst/registers" className={headerLink}>Registers and returns</Link>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {gstr1.isError || gstr3b.isError ? <p role="alert" className="text-destructive">Could not load this month's returns.</p> : null}
@@ -131,7 +131,7 @@ export function ComplianceSummaryCards() {
         <Card data-testid="einvoice-summary">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-base">E-invoices</CardTitle>
-            <Link to="/accounting/gst/einvoicing" className={headerLink}>E-invoicing</Link>
+            <Link to="/compliance/gst/einvoicing" className={headerLink}>E-invoicing</Link>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-2">
             <Stat testId="einvoice-pending" label="Waiting for an IRN" value={einv.pending} warn={einv.pending > 0} />

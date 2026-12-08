@@ -1172,7 +1172,7 @@ function GrRegisterTab({
       {/* Receipts carry no tax: GST is worked out on the supplier bill made from each receipt, and
           the Purchase register lists it (Compliance, with Accounting on). */}
       <div className="empty:hidden print:hidden">
-        <AcrossLink module="accounting" to="/accounting/gst/registers?tab=purchases">
+        <AcrossLink module="compliance" to="/compliance/gst/registers?tab=purchases">
           Tax on these receipts: Purchase register, input GST and ITC by supplier bill (Compliance) →
         </AcrossLink>
       </div>

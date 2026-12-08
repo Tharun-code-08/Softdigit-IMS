@@ -36,7 +36,7 @@ vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unkno
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const page = (path = '/accounting/gst/bills-of-entry') =>
+const page = (path = '/compliance/gst/bills-of-entry') =>
   render(
     <MemoryRouter initialEntries={[path]}>
       <BillsOfEntryPage />
@@ -68,7 +68,7 @@ describe('bills of entry', () => {
       billsOfEntry: [],
       lines: [{ description: 'Cotton yarn', hsnCode: '52051210', quantity: '500', uom: 'KGS', assessableValue: '249000.00', customsDuty: '0.00', gstRate: '5' }],
     };
-    page('/accounting/gst/bills-of-entry?bill=bill-1');
+    page('/compliance/gst/bills-of-entry?bill=bill-1');
     const form = screen.getByTestId('boe-form');
     expect(form).toHaveTextContent('For the goods on supplier bill SB-0007 from Shenzhen Spindles Ltd');
     expect(screen.getByLabelText('Line 1 item')).toHaveValue('Cotton yarn');
@@ -104,7 +104,7 @@ describe('bills of entry', () => {
       billsOfEntry: [],
       lines: [{ description: null, hsnCode: '84483310', quantity: '100', uom: 'NOS', assessableValue: '252000.00', customsDuty: '0.00', gstRate: '18' }],
     };
-    page('/accounting/gst/bills-of-entry?bill=bill-2');
+    page('/compliance/gst/bills-of-entry?bill=bill-2');
     expect(screen.getByLabelText('Line 1 item')).toHaveValue('');
     fireEvent.change(screen.getByLabelText('Bill of entry number'), { target: { value: '4567890' } });
     fireEvent.change(screen.getByLabelText('Port code'), { target: { value: 'INMAA1' } });
@@ -132,7 +132,7 @@ describe('bills of entry', () => {
       payableAccount: { id: 'acc-payable', code: '2160', name: 'Customs Duty Payable' },
       vouchers: [{ id: 'v1', reference: 'BOE 4567890', sourceEvent: 'POST', postingDate: '2026-11-18' }],
     };
-    page('/accounting/gst/bills-of-entry?record=boe-1');
+    page('/compliance/gst/bills-of-entry?record=boe-1');
     expect(screen.getByTestId('boe-list')).toHaveTextContent('4567890');
     const detail = screen.getByTestId('boe-detail');
     expect(detail).toHaveTextContent('Duty charged to 5130 Customs Duty; customs 2160 Customs Duty Payable. Vouchers: posted 18 Nov 2026.');

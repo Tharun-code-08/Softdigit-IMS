@@ -214,6 +214,52 @@ describe('FeatureGate', () => {
     });
   });
 
+  describe('a page that needs more than one module (TDS: Compliance and Accounting)', () => {
+    const tds = (
+      <FeatureGate module="compliance" alsoNeeds={['accounting']}>
+        {page}
+      </FeatureGate>
+    );
+
+    it('opens when both are on, whatever the user may do in the other one', () => {
+      for (const accounting of [null, 'permission', 'role'] as const) {
+        withConfig({ compliance: null, accounting });
+        const { unmount } = renderGate(tds);
+        expect(screen.getByText('Module page')).toBeInTheDocument();
+        unmount();
+      }
+    });
+
+    it('names the module that is off, its own first', async () => {
+      withConfig({ compliance: null, accounting: 'config' });
+      const first = renderGate(tds);
+      expect(await screen.findByText(/accounting has been switched off/)).toBeInTheDocument();
+      expect(screen.queryByText('Module page')).not.toBeInTheDocument();
+      first.unmount();
+
+      withConfig({ compliance: 'config', accounting: 'config' });
+      renderGate(tds);
+      expect(screen.getByText(/compliance has been switched off/)).toBeInTheDocument();
+    });
+
+    it('asks for an upgrade when the plan leaves the other module out', async () => {
+      withConfig({ compliance: null, accounting: 'plan' });
+      renderGate(tds);
+      expect(await screen.findByText('Upgrade to access this feature')).toBeInTheDocument();
+    });
+
+    it('a GST page needs Compliance only: it opens without the books, at the plan tier of its feature', async () => {
+      withConfig({ compliance: null, accounting: 'config' });
+      // The module named on the gate replaces the feature's own module (accounting), which is off here.
+      const open = renderGate(<FeatureGate subscription={pro} feature="accountingStandard" module="compliance">{page}</FeatureGate>);
+      expect(screen.getByText('Module page')).toBeInTheDocument();
+      open.unmount();
+      // The plan tier still applies: the trial has no everyday accounting, so no GSTR-2B.
+      renderGate(<FeatureGate subscription={trial({ accounting: true })} feature="accountingStandard" module="compliance">{page}</FeatureGate>);
+      expect(screen.getByText('Upgrade to access this feature')).toBeInTheDocument();
+    });
+  });
+
   it('leaves everything else to existing checks: usable, permission, role, no config loaded', () => {
     for (const blockedBy of [null, 'permission', 'role'] as const) {
       withConfig({ contracts: blockedBy });

@@ -56,8 +56,10 @@ type Props = {
   subscription?: SubscriptionSnapshot | null;
   /** Plan feature to check, as before; also identifies the module. */
   feature?: TrialFeature;
-  /** Module registry key, for modules without a plan feature. */
+  /** Module registry key, for modules without a plan feature. Given with a feature, it replaces the feature's own module. */
   module?: string | null;
+  /** Further modules the page needs switched on (a TDS page belongs to Compliance and needs Accounting too). */
+  alsoNeeds?: readonly string[];
   children: React.ReactNode;
 };
 
@@ -77,11 +79,14 @@ export function planAllows(sub: SubscriptionSnapshot | null | undefined, feature
  * Gates a module page. A plan that does not include the feature or module gets an upgrade
  * prompt naming the plan that does. A module the organisation's published config switched
  * off shows a "not enabled" message with no upgrade prompt, since paying would not help.
+ * A page that needs several modules is refused by the first of them that is blocked.
  * Missing permissions are left to the existing route and API checks.
  */
-export function FeatureGate({ subscription, feature, module, children }: Props) {
+export function FeatureGate({ subscription, feature, module, alsoNeeds, children }: Props) {
   const meConfig = useMeConfig();
-  const key = module ?? (feature ? FEATURE_MODULE[feature] : null);
+  const needed = [module ?? (feature ? FEATURE_MODULE[feature] : null), ...(alsoNeeds ?? [])].filter((k): k is string => Boolean(k));
+  // The first module the page needs that the company's config or its plan blocks.
+  const key = needed.find((k) => meConfig?.modules[k]?.blockedBy === 'config' || meConfig?.modules[k]?.blockedBy === 'plan') ?? null;
   const entry = key ? meConfig?.modules[key] : undefined;
   const disabled = entry?.blockedBy === 'config';
   const planBlocked = entry?.blockedBy === 'plan';

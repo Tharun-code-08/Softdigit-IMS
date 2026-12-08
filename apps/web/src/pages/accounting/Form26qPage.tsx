@@ -90,7 +90,7 @@ function Form16aRecord({ row, fiscalYear, quarter, onDone }: { row: Form16aRow; 
 
 export function Form26qPage() {
   const user = useAuthStore((s) => s.user);
-  const canAct = hasPermission(user, 'accounting:tax');
+  const canAct = hasPermission(user, 'compliance:write');
   // The TAN is one of the books' settings, which those who may close the books change.
   const canSetTan = hasPermission(user, 'accounting:close');
   const [fiscalYear, setFiscalYear] = useState(fiscalYearOf(today()));
@@ -103,7 +103,7 @@ export function Form26qPage() {
     <div className="space-y-6">
       <PageHeader title="Form 26Q" description="The quarter's TDS return: who TDS was deducted from, on what, and the challans it was paid with; and the Form 16A certificates issued.">
         <Button variant="outline" asChild>
-          <Link to="/accounting/tds/challans">TDS challans</Link>
+          <Link to="/compliance/tds/challans">TDS challans</Link>
         </Button>
       </PageHeader>
 
@@ -187,7 +187,7 @@ export function Form26qPage() {
                     {data.challans.map((c) => (
                       <tr key={c.id} className="border-b border-border/60 last:border-0">
                         <td className="px-3 py-2">
-                          <Link to={`/accounting/tds/challans?challan=${c.id}`} className="font-medium text-primary hover:underline">
+                          <Link to={`/compliance/tds/challans?challan=${c.id}`} className="font-medium text-primary hover:underline">
                             {c.bsrCode} / {c.challanSerial}
                           </Link>
                           <span className="block text-xs text-muted-foreground">

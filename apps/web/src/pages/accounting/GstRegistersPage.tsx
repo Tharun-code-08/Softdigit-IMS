@@ -83,7 +83,7 @@ export function GstRegistersPage() {
     <div>
       <PageHeader title="GST registers" description="Sales and purchases with their GST, document by document or line by line, and the HSN summary">
         <Button variant="outline" asChild>
-          <Link to="/accounting/gst">GST setup</Link>
+          <Link to="/compliance/gst">GST setup</Link>
         </Button>
       </PageHeader>
 
@@ -657,7 +657,7 @@ function ItcSource({ data }: { data: Gstr3b }) {
     return (
       <p className="mb-2 rounded-md border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100" data-testid="gstr3b-itc-source">
         Credit as the GSTR-2B for {monthLabel(data.gstr2b.period)} shows it, reconciled with your bills.{' '}
-        <Link to={`/accounting/gst/gstr-2b?id=${data.gstr2b.id}`} className="font-medium underline underline-offset-4">
+        <Link to={`/compliance/gst/gstr-2b?id=${data.gstr2b.id}`} className="font-medium underline underline-offset-4">
           Open the reconciliation
         </Link>
       </p>
@@ -666,7 +666,7 @@ function ItcSource({ data }: { data: Gstr3b }) {
   return (
     <p className="mb-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100" data-testid="gstr3b-itc-source">
       Credit from the books.{' '}
-      <Link to="/accounting/gst/gstr-2b" className="font-medium underline underline-offset-4">
+      <Link to="/compliance/gst/gstr-2b" className="font-medium underline underline-offset-4">
         GSTR-2B reconciliation
       </Link>
     </p>
@@ -741,7 +741,7 @@ function ReclaimedDocuments({ rows }: { rows: Gstr3b['itcReclaimed'] }) {
  */
 function FilingPanel({ data, gstin, month, registrationId }: { data: Gstr3b; gstin: string; month: string; registrationId: string }) {
   const user = useAuthStore((s) => s.user);
-  const canAct = hasPermission(user, 'accounting:tax');
+  const canAct = hasPermission(user, 'compliance:write');
   const ledger = useGstr3bLedger(gstin);
   const mark = useMarkGstr3bFiled();
   const undo = useUndoGstr3bFiling();

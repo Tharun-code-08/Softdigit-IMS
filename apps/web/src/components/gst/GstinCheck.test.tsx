@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { GstinCheck } from './GstinCheck';
 
 const lookup = vi.fn();
-const usable = vi.fn(() => true);
+const usable = vi.fn((_module: string) => true);
 vi.mock('@/hooks/accounting/use-gst-portal', () => ({ useGstinLookup: () => ({ mutate: lookup, isPending: false }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => usable }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -59,9 +59,10 @@ describe('GstinCheck', () => {
     expect(lookup).toHaveBeenLastCalledWith({ gstin: '27AAPFU0939F1ZV', refresh: true }, expect.anything());
   });
 
-  it('is not shown where accounting is not in use', () => {
-    usable.mockReturnValue(false);
+  it('follows GST & TDS, not the books: hidden where the user cannot use Compliance', () => {
+    usable.mockImplementation((module) => module !== 'compliance');
     const { container } = render(<GstinCheck gstin="27AAPFU0939F1ZV" />);
     expect(container).toBeEmptyDOMElement();
+    expect(usable).toHaveBeenCalledWith('compliance');
   });
 });

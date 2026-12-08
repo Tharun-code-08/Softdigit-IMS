@@ -111,7 +111,7 @@ export function AccountingSetupPage() {
                   <p className="text-sm text-muted-foreground">What was owed when the books started, from the previous system</p>
                 </Link>
               ) : null}
-              <Link to="/accounting/gst" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+              <Link to="/compliance/gst" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">GST setup</p>
                 <p className="text-sm text-muted-foreground">GSTINs, rates and HSN codes, tax rules</p>
               </Link>

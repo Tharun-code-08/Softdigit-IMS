@@ -32,7 +32,7 @@ const numberOrNull = (v: string) => (v.trim() === '' ? null : Number(v));
 
 /** The sections TDS is deducted under, their rates and thresholds, and suppliers' lower deduction certificates. */
 export function TdsSetupPage() {
-  const canEdit = hasPermission(useAuthStore((s) => s.user), 'accounting:tax');
+  const canEdit = hasPermission(useAuthStore((s) => s.user), 'compliance:write');
   const overviewQuery = useTdsOverview();
   const seed = useSeedTdsSections();
   const onSeed = () => seed.mutate(undefined, { onSuccess: (r) => toast.success(r.created === 0 ? 'Every standard section is already there' : `${r.created} standard ${r.created === 1 ? 'section' : 'sections'} added`), onError: fail('Could not add the standard sections') });
@@ -43,7 +43,7 @@ export function TdsSetupPage() {
         description="The sections TDS is deducted under on supplier bills and advances: rates, thresholds and the TDS Payable account. Give a supplier its section (and PAN) on the supplier form."
       >
         <Button variant="outline" asChild>
-          <Link to="/accounting/tds/report">TDS computation</Link>
+          <Link to="/compliance/tds/report">TDS computation</Link>
         </Button>
         {canEdit ? (
           <Button variant="outline" onClick={onSeed} disabled={seed.isPending}>

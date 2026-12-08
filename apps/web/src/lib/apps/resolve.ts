@@ -18,7 +18,9 @@ const OFF_BY_DEFAULT = new Set(['accounting']);
  * already applied business config, plan, role and permission to the link's module:
  * usable shows it, plan-blocked shows it locked (an upgrade prompt), anything else
  * hides it. Without a config (first paint, older API) the link's own permission gates
- * apply. Role and permission rules on the link itself always apply on top.
+ * apply. Role and permission rules on the link itself always apply on top. A link that
+ * also needs other modules (`alsoNeeds`) hides when one is switched off, and otherwise
+ * locks when a plan leaves one out.
  */
 export function linkState(link: AppLink, user: AuthUser | null | undefined, config?: MeConfig | null): LinkState {
   if (link.requirePlatformAdmin && !isPlatformAdminUser(user)) return 'hide';
@@ -27,14 +29,26 @@ export function linkState(link: AppLink, user: AuthUser | null | undefined, conf
   // A page's own permission applies with or without a config: the module can be
   // usable while the page needs more (Admin pages share the always-on settings module).
   if (link.permission && !hasPermission(user, link.permission)) return 'hide';
+  let state: LinkState = 'show';
   const mod = link.module && config ? config.modules[link.module] : undefined;
-  if (mod) {
-    if (mod.usable) return 'show';
-    return mod.blockedBy === 'plan' ? 'locked' : 'hide';
+  if (mod && !mod.usable) {
+    if (mod.blockedBy !== 'plan') return 'hide';
+    state = 'locked';
   }
   // No config yet: modules that are off unless a tenant switches them on stay hidden.
-  if (link.module && OFF_BY_DEFAULT.has(link.module)) return 'hide';
-  return 'show';
+  if (!mod && link.module && OFF_BY_DEFAULT.has(link.module)) return 'hide';
+  // A further module the page needs: only the company's switch and the plan count, as on its API routes.
+  for (const key of link.alsoNeeds ?? []) {
+    const also = config?.modules[key];
+    if (!also) {
+      if (OFF_BY_DEFAULT.has(key)) return 'hide';
+      continue;
+    }
+    if (also.usable || also.blockedBy === 'role' || also.blockedBy === 'permission') continue;
+    if (also.blockedBy !== 'plan') return 'hide';
+    state = 'locked';
+  }
+  return state;
 }
 
 /** The home page of an app: its first link the user can open. */

@@ -69,8 +69,10 @@ vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], 
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 
 let accountingOn = false;
+// GST registers are a Compliance page: the link to them follows GST & TDS, whatever Accounting says.
+let complianceOn = false;
 vi.mock('@/hooks/use-module-config', () => ({
-  useModuleUsable: () => (key: string) => key !== 'accounting' || accountingOn,
+  useModuleUsable: () => (key: string) => (key === 'accounting' ? accountingOn : key === 'compliance' ? complianceOn : true),
 }));
 
 let permissions: string[] = ['report:view', 'report:export'];
@@ -94,6 +96,7 @@ function renderAt(path: string) {
 
 beforeEach(() => {
   accountingOn = false;
+  complianceOn = false;
   permissions = ['report:view', 'report:export'];
   role = 'ADMIN';
   userShopId = 'shop-1';
@@ -175,13 +178,14 @@ describe('ReportsPage', () => {
     expect(screen.getByRole('heading', { name: 'Stock' })).toBeInTheDocument();
   });
 
-  it('links goods receipts to the Purchase register for tax on receipts, when Accounting is on', () => {
-    accountingOn = true;
+  it('links goods receipts to the Purchase register for tax on receipts, when GST & TDS is on', () => {
+    complianceOn = true;
     renderAt('/reports?tab=gr-register');
-    expect(screen.getByRole('link', { name: /Purchase register/ })).toHaveAttribute('href', '/accounting/gst/registers?tab=purchases');
+    expect(screen.getByRole('link', { name: /Purchase register/ })).toHaveAttribute('href', '/compliance/gst/registers?tab=purchases');
   });
 
-  it('leaves the Purchase register link out while Accounting is off', () => {
+  it('leaves the Purchase register link out while GST & TDS is off, even with the books on', () => {
+    accountingOn = true;
     renderAt('/reports?tab=gr-register');
     expect(screen.queryByRole('link', { name: /Purchase register/ })).not.toBeInTheDocument();
   });

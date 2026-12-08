@@ -7,6 +7,7 @@ import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useSupplierBillDetail, type SupplierBillDetail } from '@/hooks/use-document-detail';
+import { useModuleUsable } from '@/hooks/use-module-config';
 import { getApiErrorMessage } from '@/lib/api-error';
 
 /** A supplier bill's page (apps plan S11b) at /supplier-bills/:id: details, ledger, payments and emails. */
@@ -25,16 +26,18 @@ export function billOpenAmount(bill: Pick<SupplierBillDetail, 'totalValue' | 'pa
 
 /**
  * An import of goods (accounting 9.4): its IGST and customs duty are paid at customs, on bills of entry, which take
- * the credit (GSTR-3B 4(A)(1)). Lists them, with a link to record one from this bill.
+ * the credit (GSTR-3B 4(A)(1)). Lists them, with a link to record one from this bill. Bills of entry are a Compliance
+ * page: someone who cannot use GST & TDS sees the list without the links.
  */
 function BillsOfEntry({ bill }: { bill: SupplierBillDetail }) {
   const recorded = (bill.billsOfEntry ?? []).filter((b) => b.status === 'POSTED');
+  const canOpen = useModuleUsable()('compliance');
   return (
     <Card data-testid="bill-bills-of-entry">
       <CardHeader className="flex flex-row items-center justify-between gap-3 pb-2">
         <CardTitle className="text-base">Bills of entry</CardTitle>
-        {bill.status !== 'VOID' ? (
-          <Link to={`/accounting/gst/bills-of-entry?bill=${bill.id}`} className="text-sm font-medium text-primary hover:underline">
+        {canOpen && bill.status !== 'VOID' ? (
+          <Link to={`/compliance/gst/bills-of-entry?bill=${bill.id}`} className="text-sm font-medium text-primary hover:underline">
             Record a bill of entry
           </Link>
         ) : null}
@@ -45,9 +48,15 @@ function BillsOfEntry({ bill }: { bill: SupplierBillDetail }) {
           <ul className="divide-y divide-border rounded-md border border-border">
             {recorded.map((b) => (
               <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <Link to={`/accounting/gst/bills-of-entry?record=${b.id}`} className="font-medium hover:underline">
-                  {b.number} · {day(b.date)} · {b.portCode}
-                </Link>
+                {canOpen ? (
+                  <Link to={`/compliance/gst/bills-of-entry?record=${b.id}`} className="font-medium hover:underline">
+                    {b.number} · {day(b.date)} · {b.portCode}
+                  </Link>
+                ) : (
+                  <span className="font-medium">
+                    {b.number} · {day(b.date)} · {b.portCode}
+                  </span>
+                )}
                 <span className="tabular-nums text-muted-foreground">Duty {money(b.customsDuty)} · IGST {money(b.igst)}</span>
               </li>
             ))}
