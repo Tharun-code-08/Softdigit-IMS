@@ -1,9 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
-import { ConfigDraftService } from '../../src/common/config/config-draft.service';
-import { ConfigPublishService } from '../../src/common/config/config-publish.service';
 import { TenantContext } from '../../src/common/tenant/tenant-context';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { authed, unwrap } from './e2e-http';
+import { setModule } from './module-config';
 import type { WorkflowContext } from './workflow-fixture';
 
 export type ActiveBooks = {
@@ -20,11 +19,7 @@ export type ActiveBooks = {
  */
 export async function activateBooks(app: INestApplication, ctx: WorkflowContext, options: { beforeActivate?: (accounts: Record<string, string>) => Promise<void> } = {}): Promise<ActiveBooks> {
   const api = authed(app, ctx.token);
-  await app.get(ConfigDraftService).create({ companyId: ctx.companyId, moduleKey: 'accounting', enabled: true, actorId: ctx.user.id });
-  const active = await TenantContext.runWithSystemAccess(() =>
-    app.get(PrismaService).configVersion.findFirst({ where: { companyId: ctx.companyId }, orderBy: { version: 'desc' }, select: { version: true } }),
-  );
-  await app.get(ConfigPublishService).publish({ companyId: ctx.companyId, expectedBaseVersion: active?.version ?? 0, actorId: ctx.user.id });
+  await setModule(app, ctx, 'accounting', true);
   await api.post('/api/v1/accounting/setup').send({}).expect(201);
   await api.patch('/api/v1/accounting/settings').send({ pan: 'AAACW1234K' }).expect(200);
   const list = unwrap<{ id: string; templateKey: string | null }[]>((await api.get('/api/v1/accounting/accounts').expect(200)).body);
