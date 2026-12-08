@@ -20,3 +20,38 @@ export function formatRegionalDate(value: Date | string, format: Pick<RegionalFo
 export function formatRegionalDateTime(value: Date | string, format: Pick<RegionalFormat, 'locale' | 'timeZone' | 'dateStyle'> = getRegionalFormat()): string {
   return new Intl.DateTimeFormat(format.locale, { timeZone: format.timeZone, dateStyle: format.dateStyle ?? 'medium', timeStyle: 'short' }).format(new Date(value));
 }
+
+/** Money with two decimals in the workspace's locale: ₹1,23,456.50, or 1,23,456.50 without the symbol. */
+export function formatAmountRegional(value: number, { currency = true }: { currency?: boolean } = {}, format: RegionalFormat = getRegionalFormat()): string {
+  return new Intl.NumberFormat(format.locale, {
+    ...(currency ? { style: 'currency' as const, currency: format.currency } : {}),
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+/**
+ * Short money for chart axes and tight tiles. Indian locales use lakh and crore
+ * (₹1.2 L, ₹3.4 Cr); others use the locale's compact notation (₹1.2M).
+ */
+export function formatCompactMoney(value: number, format: RegionalFormat = getRegionalFormat()): string {
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '-' : '';
+  if (format.locale.endsWith('-IN')) {
+    const symbol =
+      new Intl.NumberFormat(format.locale, { style: 'currency', currency: format.currency })
+        .formatToParts(0)
+        .find((p) => p.type === 'currency')?.value ?? '';
+    const short = (n: number) => String(Number(n.toFixed(n >= 100 ? 0 : 1)));
+    if (abs >= 1e7) return `${sign}${symbol}${short(abs / 1e7)} Cr`;
+    if (abs >= 1e5) return `${sign}${symbol}${short(abs / 1e5)} L`;
+    if (abs >= 1e3) return `${sign}${symbol}${short(abs / 1e3)}K`;
+    return `${sign}${symbol}${Math.round(abs)}`;
+  }
+  return new Intl.NumberFormat(format.locale, {
+    style: 'currency',
+    currency: format.currency,
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(value);
+}

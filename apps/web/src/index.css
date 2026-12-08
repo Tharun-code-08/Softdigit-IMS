@@ -155,6 +155,24 @@
   .sr-only:not(input, select, textarea, button, a) { left: 0; top: 0; }
 }
 
+/* Chart series colours, readable on light and dark backgrounds. */
+:root {
+  --chart-1: 215 70% 45%;
+  --chart-2: 160 60% 38%;
+  --chart-3: 35 90% 50%;
+  --chart-4: 350 70% 52%;
+  --chart-5: 265 55% 55%;
+  --chart-6: 190 70% 40%;
+}
+.dark {
+  --chart-1: 215 85% 66%;
+  --chart-2: 160 55% 52%;
+  --chart-3: 38 90% 60%;
+  --chart-4: 350 80% 68%;
+  --chart-5: 265 70% 72%;
+  --chart-6: 190 65% 55%;
+}
+
 /*
   Recharts draws with light-theme defaults (white tooltip, light grey hover
   cursor, #666 tick labels). Map them onto the theme in dark mode so every
