@@ -52,6 +52,8 @@ import { StatusBadge } from '@/components/shared/status-badge';
 import { Amount } from '@/components/shared/amount';
 import { ChartTooltip, CHART_COLORS } from '@/components/shared/chart-tooltip';
 import {
+  downloadOrderReport,
+  fetchRegisterForExport,
   useLowStockReport,
   useStockLedger,
   useGrRegister,
@@ -76,6 +78,7 @@ import { isOrgAdminUser } from '@/lib/roles';
 import { hasPermission } from '@/lib/permissions';
 import { AppLayout } from '@/components/AppLayout';
 import { exportReportCsv } from '@/lib/report-csv-export';
+import { checkExportAllowed } from '@/lib/export-gate';
 import type { CsvColumn } from '@/lib/csv';
 import { ReportsDateRangeBar, type ReportsDatePreset } from '@/components/reports/ReportsDateRangeBar';
 import { ReportsSavedFiltersBar } from '@/components/reports/ReportsSavedFiltersBar';
@@ -88,7 +91,7 @@ import {
   ReportPager,
   TabKpiCard,
   isPaged,
-  monthlySeries,
+  monthlyFromApi,
   reportFileName,
   usePageFor,
 } from '@/components/reports/report-parts';
@@ -166,6 +169,33 @@ function ReportExportButton({
 function exportToast(ok: boolean | null) {
   if (ok) toast.success('Report exported.');
   else if (ok === false) toast.error('No rows to export.');
+}
+
+/** A download the API builds from every matching row; the plan gate and messages match exportToast. */
+async function exportFromServer(rowCount: number, download: () => Promise<{ truncated: boolean }>) {
+  if (!checkExportAllowed()) return;
+  if (rowCount === 0) {
+    exportToast(false);
+    return;
+  }
+  try {
+    const { truncated } = await download();
+    if (truncated) toast.warning('Report exported. The file stops at the download row limit; narrow the period for the rest.');
+    else exportToast(true);
+  } catch (error) {
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    toast.error(status === 403 ? 'You do not have permission to export this report.' : 'Could not export this report. Please retry.');
+  }
+}
+
+/** Every row of a paged register, fetched for the CSV (the page only holds one page of rows). */
+async function exportAllRows<T>(load: () => Promise<T[]>, write: (rows: T[]) => boolean | null) {
+  if (!checkExportAllowed()) return;
+  try {
+    exportToast(write(await load()));
+  } catch {
+    toast.error('Could not export this report. Please retry.');
+  }
 }
 
 type TabShellProps = {
@@ -393,17 +423,11 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
     ].filter((d) => d.value > 0);
   }, [kpis]);
 
-  const monthlyPo = useMemo(() => monthlySeries(rows, (r) => r.poDate, (r) => Number(r.totalValue ?? 0)), [rows]);
-  const pageTotal = rows.reduce((sum, r) => sum + Number(r.totalValue ?? 0), 0);
+  // Whole period (every page), worked out by the API.
+  const monthlyPo = useMemo(() => monthlyFromApi(data?.monthly), [data]);
 
   const handleExport = () => {
-    exportToast(exportReportCsv(reportFileName('po-report', filters), rows, [
-      { header: 'PO Number', value: (r) => r.poNumber },
-      { header: 'Date', value: (r) => formatRegionalDate(r.poDate) },
-      { header: 'Supplier', value: (r) => r.supplier },
-      { header: 'Status', value: (r) => humanizeEnum(r.status) },
-      { header: 'Total Value', value: (r) => r.totalValue },
-    ]));
+    void exportFromServer(Number(kpis.totalCount ?? 0), () => downloadOrderReport('po', filters, reportFileName('po-report', filters)));
   };
 
   return (
@@ -504,8 +528,8 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
               {rows.length > 0 && (
                 <TableFooter>
                   <TableRow>
-                    <TableCell colSpan={4} className="font-medium">{isPaged(data?.pagination) ? 'Total (this page)' : 'Total'}</TableCell>
-                    <TableCell className="text-right font-semibold"><Amount value={pageTotal} /></TableCell>
+                    <TableCell colSpan={4} className="font-medium">{isPaged(data?.pagination) ? 'Total (all pages)' : 'Total'}</TableCell>
+                    <TableCell className="text-right font-semibold"><Amount value={Number(kpis.totalValue ?? 0)} /></TableCell>
                   </TableRow>
                 </TableFooter>
               )}
@@ -543,8 +567,8 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
   const kpis = useMemo(() => data?.kpis ?? {}, [data]);
   const statusValue = filters.salesStatus ?? ALL;
 
-  const monthlyRevenue = useMemo(() => monthlySeries(rows, (r) => r.orderDate, (r) => Number(r.totalValue ?? 0)), [rows]);
-  const pageTotal = rows.reduce((sum, r) => sum + Number(r.totalValue ?? 0), 0);
+  // Whole period (every page), worked out by the API.
+  const monthlyRevenue = useMemo(() => monthlyFromApi(data?.monthly), [data]);
 
   const statusData = useMemo(() => {
     const confirmed = Number(kpis.confirmedCount ?? 0);
@@ -559,13 +583,7 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
   }, [kpis]);
 
   const handleExport = () => {
-    exportToast(exportReportCsv(reportFileName('sales-report', filters), rows, [
-      { header: 'Order Number', value: (r) => r.orderNumber },
-      { header: 'Date', value: (r) => formatRegionalDate(r.orderDate) },
-      { header: 'Customer', value: (r) => r.customer },
-      { header: 'Status', value: (r) => humanizeEnum(r.status) },
-      { header: 'Total Value', value: (r) => r.totalValue },
-    ]));
+    void exportFromServer(Number(kpis.totalCount ?? 0), () => downloadOrderReport('sales', filters, reportFileName('sales-report', filters)));
   };
 
   return (
@@ -668,8 +686,8 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
               {rows.length > 0 && (
                 <TableFooter>
                   <TableRow>
-                    <TableCell colSpan={4} className="font-medium">{isPaged(data?.pagination) ? 'Total (this page)' : 'Total'}</TableCell>
-                    <TableCell className="text-right font-semibold"><Amount value={pageTotal} /></TableCell>
+                    <TableCell colSpan={4} className="font-medium">{isPaged(data?.pagination) ? 'Total (all pages)' : 'Total'}</TableCell>
+                    <TableCell className="text-right font-semibold"><Amount value={Number(kpis.totalValue ?? 0)} /></TableCell>
                   </TableRow>
                 </TableFooter>
               )}
@@ -861,40 +879,58 @@ function lowStockSeverity(currentStock: number, minStockLevel: number) {
   return { label, variant: (ratio < 0.25 ? 'destructive' : 'warning') as 'destructive' | 'warning' };
 }
 
+function RegisterSearch({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <Input
+      className="h-9 w-[220px]"
+      type="search"
+      placeholder={placeholder}
+      aria-label={placeholder}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
 function LowStockTab({
   filters,
   onChange,
   categoryOptions,
 }: Pick<TabShellProps, 'filters' | 'onChange' | 'categoryOptions'>) {
-  const query = useLowStockReport(filters);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = usePageFor({ ...filters, search });
+  const query = useLowStockReport({ ...filters, search, page });
   const { data, isLoading } = query;
-  const rows = useMemo(() => data ?? [], [data]);
+  const rows = useMemo(() => data?.rows ?? [], [data]);
+  const totalCount = data?.pagination?.totalCount ?? rows.length;
 
   const categoryValue = filters.category ?? ALL;
 
-  const severityData = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const item of rows) {
-      const sev = lowStockSeverity(item.currentStock, item.minStockLevel).label;
-      counts[sev] = (counts[sev] ?? 0) + 1;
-    }
-    return Object.entries(counts).map(([name, value]) => ({ name, value }));
-  }, [rows]);
+  // Bands cover every page, counted by the API.
+  const severityData = useMemo(
+    () => Object.entries(data?.summary.bands ?? {}).filter(([, value]) => value > 0).map(([name, value]) => ({ name, value })),
+    [data],
+  );
 
   const handleExport = () => {
-    exportToast(exportReportCsv('low-stock-report.csv', rows, [
-      { header: 'Product Code', value: (r) => r.productCode },
-      { header: 'Description', value: (r) => r.description },
-      { header: 'Category', value: (r) => r.category },
-      { header: 'Current Stock', value: (r) => r.currentStock },
-      { header: 'Min Level', value: (r) => r.minStockLevel },
-    ]));
+    void exportAllRows(
+      () => fetchRegisterForExport('low-stock', { ...filters, search }),
+      (all) =>
+        exportReportCsv('low-stock-report.csv', all, [
+          { header: 'Product Code', value: (r) => r.productCode },
+          { header: 'Description', value: (r) => r.description },
+          { header: 'Category', value: (r) => r.category },
+          { header: 'Current Stock', value: (r) => r.currentStock },
+          { header: 'Min Level', value: (r) => r.minStockLevel },
+        ]),
+    );
   };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-1">
+          <RegisterSearch value={search} onChange={setSearch} placeholder="Search product code or name" />
           <ColumnFilter
             label="CATEGORY"
             filterLabel="Filter by Category"
@@ -913,7 +949,7 @@ function LowStockTab({
           {!isLoading && severityData.length > 0 && (
             <Card className="surface-1">
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-semibold text-foreground">Severity breakdown · {rows.length} items</CardTitle>
+                <CardTitle className="text-sm font-semibold text-foreground">Severity breakdown · {countLabel(totalCount)} items</CardTitle>
               </CardHeader>
               <CardContent className="flex items-center justify-center">
                 <ResponsiveContainer width="100%" height={190}>
@@ -948,7 +984,7 @@ function LowStockTab({
               </TableHeader>
               <TableBody>
                 {rows.length === 0 ? (
-                  <EmptyRow colSpan={7} message="No product is below its minimum stock level." />
+                  <EmptyRow colSpan={7} message={search ? 'No low-stock product matches this search.' : 'No product is below its minimum stock level.'} />
                 ) : (
                   rows.map((item, index) => {
                     const shortfall = item.minStockLevel - item.currentStock;
@@ -975,6 +1011,7 @@ function LowStockTab({
               </TableBody>
             </Table>
           )}
+          <ReportPager pagination={data?.pagination} onPage={setPage} disabled={isLoading} />
         </ReportBody>
       )}
     </div>
@@ -982,49 +1019,50 @@ function LowStockTab({
 }
 
 function StockLedgerTab({ filters }: Pick<TabShellProps, 'filters'>) {
-  const [productFilter, setProductFilter] = useState(ALL);
-  const query = useStockLedger(filters);
+  const [productId, setProductId] = useState(ALL);
+  const [search, setSearch] = useState('');
+  const ledgerFilters = { ...filters, productId: productId === ALL ? undefined : productId, search };
+  const [page, setPage] = usePageFor(ledgerFilters);
+  const query = useStockLedger({ ...ledgerFilters, page });
   const { data, isLoading } = query;
-  const rows = useMemo(() => data ?? [], [data]);
-
-  const productOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const row of rows) {
-      const key = row.productCode;
-      if (key && !seen.has(key)) {
-        seen.set(key, `${row.productCode} — ${row.description}`);
-      }
-    }
-    return [...seen.entries()].map(([value, label]) => ({ value, label }));
-  }, [rows]);
-
-  const filtered =
-    productFilter === ALL
-      ? rows
-      : rows.filter((r) => r.productCode === productFilter);
+  const rows = useMemo(() => data?.rows ?? [], [data]);
+  const { data: productList } = useProducts({ limit: 200, shopId: filters.shopId, companyCatalog: true });
+  const productOptions = useMemo(
+    () =>
+      (productList?.items ?? productList?.data ?? []).map((p) => ({
+        value: p.id,
+        label: `${p.productCode} — ${p.description}`,
+      })),
+    [productList],
+  );
 
   const handleExport = () => {
-    exportToast(exportReportCsv(reportFileName('stock-ledger-report', filters), filtered, [
-      { header: 'Date', value: (r) => formatRegionalDate(r.date) },
-      { header: 'Product Code', value: (r) => r.productCode },
-      { header: 'Description', value: (r) => r.description },
-      { header: 'Type', value: (r) => humanizeEnum(r.type) },
-      { header: 'In Qty', value: (r) => r.inQty },
-      { header: 'Out Qty', value: (r) => r.outQty },
-      { header: 'Balance', value: (r) => r.balance },
-      { header: 'Reference', value: (r) => r.reference },
-    ]));
+    void exportAllRows(
+      () => fetchRegisterForExport('stock-ledger', ledgerFilters),
+      (all) =>
+        exportReportCsv(reportFileName('stock-ledger-report', filters), all, [
+          { header: 'Date', value: (r) => formatRegionalDate(r.date) },
+          { header: 'Product Code', value: (r) => r.productCode },
+          { header: 'Description', value: (r) => r.description },
+          { header: 'Type', value: (r) => humanizeEnum(r.type) },
+          { header: 'In Qty', value: (r) => r.inQty },
+          { header: 'Out Qty', value: (r) => r.outQty },
+          { header: 'Balance', value: (r) => r.balance },
+          { header: 'Reference', value: (r) => r.reference },
+        ]),
+    );
   };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-1">
+          <RegisterSearch value={search} onChange={setSearch} placeholder="Search product or reference" />
           <ColumnFilter
             label="PRODUCT"
             filterLabel="Filter by Product"
-            value={productFilter}
-            onChange={setProductFilter}
+            value={productId}
+            onChange={setProductId}
             options={productOptions}
           />
         </div>
@@ -1036,6 +1074,7 @@ function StockLedgerTab({ filters }: Pick<TabShellProps, 'filters'>) {
         <TableSkeleton />
       ) : (
         <ReportBody busy={query.isPlaceholderData}>
+          <p className="text-xs text-muted-foreground">Newest movements first.</p>
           <Table>
             <TableHeader>
               <TableRow>
@@ -1049,10 +1088,10 @@ function StockLedgerTab({ filters }: Pick<TabShellProps, 'filters'>) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.length === 0 ? (
-                <EmptyRow colSpan={7} message="No stock movements in this period." />
+              {rows.length === 0 ? (
+                <EmptyRow colSpan={7} message={search ? 'No stock movement matches this search.' : 'No stock movements in this period.'} />
               ) : (
-                filtered.map((row) => (
+                rows.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell>{formatRegionalDate(row.date)}</TableCell>
                     <TableCell>
@@ -1075,6 +1114,7 @@ function StockLedgerTab({ filters }: Pick<TabShellProps, 'filters'>) {
               )}
             </TableBody>
           </Table>
+          <ReportPager pagination={data?.pagination} onPage={setPage} disabled={isLoading} />
         </ReportBody>
       )}
     </div>
@@ -1086,9 +1126,11 @@ function GrRegisterTab({
   onChange,
   categoryOptions,
 }: Pick<TabShellProps, 'filters' | 'onChange' | 'categoryOptions'>) {
-  const query = useGrRegister(filters);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = usePageFor({ ...filters, search });
+  const query = useGrRegister({ ...filters, search, page });
   const { data, isLoading } = query;
-  const rows = data ?? [];
+  const rows = data?.rows ?? [];
   const { data: productList } = useProducts({
     limit: 200,
     shopId: filters.shopId,
@@ -1106,18 +1148,23 @@ function GrRegisterTab({
   const statusValue = filters.grStatus ?? ALL;
   const categoryValue = filters.category ?? ALL;
   const productValue = filters.productId ?? ALL;
-  const totalItems = rows.reduce((sum, r) => sum + Number(r.itemCount ?? 0), 0);
-  const totalValue = rows.reduce((sum, r) => sum + Number(r.totalValue ?? 0), 0);
+  // Totals of every page, from the API.
+  const totalItems = data?.summary.itemCount ?? 0;
+  const totalValue = data?.summary.totalValue ?? 0;
 
   const handleExport = () => {
-    exportToast(exportReportCsv(reportFileName('gr-register-report', filters), rows, [
-      { header: 'GR Number', value: (r) => r.grNumber },
-      { header: 'Date', value: (r) => formatRegionalDate(r.grDate) },
-      { header: 'Supplier', value: (r) => r.supplier },
-      { header: 'Items', value: (r) => r.itemCount },
-      { header: 'Total Value', value: (r) => r.totalValue },
-      { header: 'Status', value: (r) => humanizeEnum(r.status) },
-    ]));
+    void exportAllRows(
+      () => fetchRegisterForExport('gr-register', { ...filters, search }),
+      (all) =>
+        exportReportCsv(reportFileName('gr-register-report', filters), all, [
+          { header: 'GR Number', value: (r) => r.grNumber },
+          { header: 'Date', value: (r) => formatRegionalDate(r.grDate) },
+          { header: 'Supplier', value: (r) => r.supplier },
+          { header: 'Items', value: (r) => r.itemCount },
+          { header: 'Total Value', value: (r) => r.totalValue },
+          { header: 'Status', value: (r) => humanizeEnum(r.status) },
+        ]),
+    );
   };
 
   return (
@@ -1138,6 +1185,7 @@ function GrRegisterTab({
             value={filters.grNumber ?? ''}
             onChange={(e) => onChange({ grNumber: e.target.value || undefined })}
           />
+          <RegisterSearch value={search} onChange={setSearch} placeholder="Search supplier or reference" />
           <ColumnFilter
             label="PRODUCT"
             filterLabel="Filter by Product"
@@ -1184,7 +1232,7 @@ function GrRegisterTab({
             </TableHeader>
             <TableBody>
               {rows.length === 0 ? (
-                <EmptyRow colSpan={6} message="No goods received in this period." />
+                <EmptyRow colSpan={6} message={search ? 'No goods receipt matches this search.' : 'No goods received in this period.'} />
               ) : (
                 rows.map((row) => (
                   <TableRow key={row.id}>
@@ -1203,7 +1251,7 @@ function GrRegisterTab({
             {rows.length > 0 && (
               <TableFooter>
                 <TableRow>
-                  <TableCell colSpan={3} className="font-medium">Total</TableCell>
+                  <TableCell colSpan={3} className="font-medium">{isPaged(data?.pagination) ? 'Total (all pages)' : 'Total'}</TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{countLabel(totalItems)}</TableCell>
                   <TableCell className="text-right font-semibold"><Amount value={totalValue} /></TableCell>
                   <TableCell />
@@ -1211,6 +1259,7 @@ function GrRegisterTab({
               </TableFooter>
             )}
           </Table>
+          <ReportPager pagination={data?.pagination} onPage={setPage} disabled={isLoading} />
         </ReportBody>
       )}
     </div>
@@ -1219,34 +1268,40 @@ function GrRegisterTab({
 
 function GiRegisterTab({ filters }: Pick<TabShellProps, 'filters'>) {
   const [reasonFilter, setReasonFilter] = useState(ALL);
-  const query = useGiRegister(filters);
+  const [search, setSearch] = useState('');
+  const giFilters = { ...filters, search, giReason: reasonFilter === ALL ? undefined : reasonFilter };
+  const [page, setPage] = usePageFor(giFilters);
+  const query = useGiRegister({ ...giFilters, page });
   const { data, isLoading } = query;
-  const rows = useMemo(() => data ?? [], [data]);
+  const filtered = useMemo(() => data?.rows ?? [], [data]);
 
-  const reasonOptions = useMemo(() => {
-    const reasons = [...new Set(rows.map((r) => r.issueReason).filter(Boolean))].sort();
-    return reasons.map((r) => ({ value: r, label: humanizeEnum(r) }));
-  }, [rows]);
+  const reasonOptions = useMemo(
+    () => (data?.summary.reasons ?? []).map((r) => ({ value: r, label: humanizeEnum(r) })),
+    [data],
+  );
 
-  const filtered =
-    reasonFilter === ALL ? rows : rows.filter((r) => r.issueReason === reasonFilter);
-
-  const monthlyTotals = monthlySeries(filtered, (r) => r.giDate, () => 1);
+  // Every page of the period, counted by the API.
+  const monthlyTotals = useMemo(() => monthlyFromApi(data?.summary.monthly, (m) => m.count), [data]);
 
   const handleExport = () => {
-    exportToast(exportReportCsv(reportFileName('gi-register-report', filters), filtered, [
-      { header: 'GI Number', value: (r) => r.giNumber },
-      { header: 'Date', value: (r) => formatRegionalDate(r.giDate) },
-      { header: 'Reason', value: (r) => humanizeEnum(r.issueReason) },
-      { header: 'Items', value: (r) => r.itemCount },
-      { header: 'Status', value: (r) => humanizeEnum(r.status) },
-    ]));
+    void exportAllRows(
+      () => fetchRegisterForExport('gi-register', giFilters),
+      (all) =>
+        exportReportCsv(reportFileName('gi-register-report', filters), all, [
+          { header: 'GI Number', value: (r) => r.giNumber },
+          { header: 'Date', value: (r) => formatRegionalDate(r.giDate) },
+          { header: 'Reason', value: (r) => humanizeEnum(r.issueReason) },
+          { header: 'Items', value: (r) => r.itemCount },
+          { header: 'Status', value: (r) => humanizeEnum(r.status) },
+        ]),
+    );
   };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-1">
+          <RegisterSearch value={search} onChange={setSearch} placeholder="Search GI number or remarks" />
           <ColumnFilter
             label="REASON"
             filterLabel="Filter by Reason"
@@ -1275,7 +1330,7 @@ function GiRegisterTab({ filters }: Pick<TabShellProps, 'filters'>) {
             </TableHeader>
             <TableBody>
               {filtered.length === 0 ? (
-                <EmptyRow colSpan={5} message="No goods issued in this period." />
+                <EmptyRow colSpan={5} message={search ? 'No goods issue matches this search.' : 'No goods issued in this period.'} />
               ) : (
                 filtered.map((row) => (
                   <TableRow key={row.id}>
@@ -1291,6 +1346,7 @@ function GiRegisterTab({ filters }: Pick<TabShellProps, 'filters'>) {
               )}
             </TableBody>
           </Table>
+          <ReportPager pagination={data?.pagination} onPage={setPage} disabled={isLoading} />
 
           {monthlyTotals.length > 1 && (
             <Card className="mt-2">

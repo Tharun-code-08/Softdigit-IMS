@@ -87,7 +87,53 @@ export class PaymentEntryService {
 
   // ---------------------------------------------------------------- reads
 
-  async list(companyId: string, query: ListPaymentEntriesDto): Promise<PaymentEntryView[]> {
+  /**
+   * The newest entries as a plain list (`take`, at most 200); with `page`, one page of every
+   * match as `{ rows, pagination }`, searchable by number, reference, remarks and party name (`q`).
+   */
+  async list(companyId: string, query: ListPaymentEntriesDto): Promise<PaymentEntryView[] | { rows: PaymentEntryView[]; pagination: { page: number; limit: number; totalCount: number } }> {
+    const base: Prisma.PaymentEntryWhereInput = { companyId, paymentType: query.paymentType, partyId: query.partyId, status: query.status };
+    const orderBy: Prisma.PaymentEntryOrderByWithRelationInput[] = [{ postingDate: 'desc' }, { createdAt: 'desc' }];
+    if (!query.page) return this.recent(companyId, query);
+    const q = query.q?.trim();
+    let where = base;
+    if (query.unallocated === 'true') {
+      // Left to allocate = amount less its allocations, on posted entries only (as the views show it).
+      const open = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT pe.id FROM payment_entries pe
+        LEFT JOIN payment_entry_allocations a ON a.payment_entry_id = pe.id
+        WHERE pe.company_id = ${companyId}::uuid AND pe.status = 'SUBMITTED'
+        GROUP BY pe.id, pe.amount
+        HAVING pe.amount > COALESCE(SUM(a.amount), 0)`);
+      where = { ...where, id: { in: open.map((r) => r.id) } };
+    }
+    if (q) {
+      // Party names live on the customer or supplier, so matching parties are looked up first.
+      const [customers, suppliers] = await Promise.all([
+        this.prisma.customer.findMany({ where: { shop: { companyId }, customerName: { contains: q, mode: 'insensitive' } }, select: { id: true }, take: 500 }),
+        this.prisma.supplier.findMany({ where: { companyId, supplierName: { contains: q, mode: 'insensitive' } }, select: { id: true }, take: 500 }),
+      ]);
+      const partyIds = [...customers, ...suppliers].map((p) => p.id);
+      where = {
+        ...where,
+        OR: [
+          { entryNumber: { contains: q, mode: 'insensitive' } },
+          { reference: { contains: q, mode: 'insensitive' } },
+          { remarks: { contains: q, mode: 'insensitive' } },
+          ...(partyIds.length ? [{ partyId: { in: partyIds } }] : []),
+        ],
+      };
+    }
+    const limit = Math.min(query.limit ?? 50, 200);
+    const [entries, totalCount] = await Promise.all([
+      this.prisma.paymentEntry.findMany({ where, orderBy, skip: (query.page - 1) * limit, take: limit, include: withAllocations }),
+      this.prisma.paymentEntry.count({ where }),
+    ]);
+    return { rows: await this.views(this.prisma, entries), pagination: { page: query.page, limit, totalCount } };
+  }
+
+  /** The newest entries matching the filters (`take`, at most 200). */
+  private async recent(companyId: string, query: ListPaymentEntriesDto): Promise<PaymentEntryView[]> {
     const entries = await this.prisma.paymentEntry.findMany({
       where: { companyId, paymentType: query.paymentType, partyId: query.partyId, status: query.status },
       orderBy: [{ postingDate: 'desc' }, { createdAt: 'desc' }],
@@ -139,7 +185,7 @@ export class PaymentEntryService {
             total: b.totalValue.toFixed(2),
             open: supplierBillOpenBalance(b).toFixed(2),
           }));
-    const advances = (await this.list(companyId, { paymentType, partyId, status: PaymentEntryStatus.SUBMITTED, take: 200 })).filter((e) => Number(e.unallocated) > 0);
+    const advances = (await this.recent(companyId, { paymentType, partyId, status: PaymentEntryStatus.SUBMITTED, take: 200 })).filter((e) => Number(e.unallocated) > 0);
     return { documents: documents.filter((d) => Number(d.open) > 0), advances };
   }
 

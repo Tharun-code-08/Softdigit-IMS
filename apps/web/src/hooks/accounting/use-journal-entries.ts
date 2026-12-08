@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys, type GlAccount } from './use-accounting-status';
@@ -121,7 +121,6 @@ const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? '
 
 export const journalKeys = {
   all: [...accountingKeys.all, 'journals'] as const,
-  list: (tenant: string, status: string) => [...journalKeys.all, 'list', tenant, status] as const,
   detail: (tenant: string, id: string) => [...journalKeys.all, 'detail', tenant, id] as const,
   approvers: (tenant: string) => [...journalKeys.all, 'approvers', tenant] as const,
   trialBalance: (tenant: string, from: string, to: string, filter?: DimensionFilter) =>
@@ -130,11 +129,16 @@ export const journalKeys = {
     [...accountingKeys.all, 'general-ledger', tenant, accountId, from, to, filter?.dimensionId ?? '', filter?.dimensionValue ?? ''] as const,
 };
 
-export function useJournalEntries(status?: JournalEntryStatus) {
+export type ListPage<T> = { rows: T[]; pagination: { page: number; limit: number; totalCount: number } };
+
+/** One page of journal entries, newest first, searchable by number, remarks and reference. */
+export function useJournalEntriesPage(filters: { status?: JournalEntryStatus; page: number; limit: number; q?: string }) {
   const tenant = useTenant();
+  const params = { status: filters.status, page: filters.page, limit: filters.limit, q: filters.q || undefined };
   return useQuery({
-    queryKey: journalKeys.list(tenant, status ?? 'all'),
-    queryFn: async () => unwrap<JournalEntry[]>(await api.get('/accounting/journal-entries', { params: status ? { status } : undefined })),
+    queryKey: [...journalKeys.all, 'list', tenant, 'paged', params] as const,
+    queryFn: async () => unwrap<ListPage<JournalEntry>>(await api.get('/accounting/journal-entries', { params })),
+    placeholderData: keepPreviousData,
   });
 }
 

@@ -18,6 +18,52 @@ import { companyToday } from '../../common/utils/tenant-today';
 /** Upper bound on rows a single register request loads into memory. */
 const REGISTER_ROW_LIMIT = 5000;
 
+/** Rows a PO or sales report download holds at most (the same cap as enterprise exports). */
+export const EXPORT_ROW_LIMIT = 20_000;
+
+/**
+ * Per-day groups folded into calendar months ("2026-11"), oldest first. The dates are
+ * date columns (midnight UTC), so the UTC month is the document's month.
+ */
+export function monthlyTotals(groups: Array<{ date: Date; count: number; value: Prisma.Decimal | number | null }>) {
+  const months = new Map<string, { month: string; count: number; totalValue: number }>();
+  for (const g of groups) {
+    const month = g.date.toISOString().slice(0, 7);
+    const entry = months.get(month) ?? { month, count: 0, totalValue: 0 };
+    entry.count += g.count;
+    entry.totalValue += Number(g.value ?? 0);
+    months.set(month, entry);
+  }
+  return [...months.values()]
+    .sort((a, b) => a.month.localeCompare(b.month))
+    .map((m) => ({ ...m, totalValue: Math.round(m.totalValue * 100) / 100 }));
+}
+
+/** Opt-in paging for the registers: with `page` they return `{ rows, pagination }`, without it the old array. */
+export type RegisterPaging = { page?: number; limit?: number; q?: string };
+
+function pageOf(paging: RegisterPaging) {
+  const page = Math.max(Math.trunc(Number(paging.page) || 1), 1);
+  const limit = Math.min(Math.max(Math.trunc(Number(paging.limit) || 50), 1), 200);
+  return { page, limit, skip: (page - 1) * limit };
+}
+
+function searchText(paging?: RegisterPaging): string | undefined {
+  const q = paging?.q?.trim();
+  return q ? q.slice(0, 100) : undefined;
+}
+
+function emptyPage(paging: RegisterPaging) {
+  const { page, limit } = pageOf(paging);
+  return { rows: [], pagination: { page, limit, totalCount: 0 } };
+}
+
+/** Same bands the Low stock page shows: none left, under a quarter, under half, otherwise low. */
+export function lowStockBand(current: number, min: number): 'Out of stock' | 'Critical' | 'Very low' | 'Low' {
+  const ratio = min > 0 ? current / min : 0;
+  return ratio <= 0 ? 'Out of stock' : ratio < 0.25 ? 'Critical' : ratio < 0.5 ? 'Very low' : 'Low';
+}
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
 
@@ -573,19 +619,25 @@ export class ReportsService {
     }
   }
 
-  async inventory(user: RequestUser, filters: { shop_id?: string; category?: string; low_stock_only?: boolean }) {
+  async inventory(user: RequestUser, filters: { shop_id?: string; category?: string; low_stock_only?: boolean; q?: string }) {
     await this.assertReportsAllowed(user);
     const shopWhere = this.shopWhere(user, filters.shop_id);
     const lowOnly = filters.low_stock_only === true;
+    const q = searchText(filters);
     // Inventory is now per-plant. Drive the listing off ProductPlant so each
     // assignment becomes one row, even when a single Product is stocked at
     // many plants. Stock summary lookups stay (shopId, productId)-keyed.
     const assignments = await this.prisma.productPlant.findMany({
       where: {
         isActive: true,
+        // Only assignments with a minimum can be low, so the row cap is spent on those.
+        ...(lowOnly ? { minStockLevel: { gt: 0 } } : {}),
         product: {
           isActive: true,
           ...(filters.category ? { category: filters.category } : {}),
+          ...(q
+            ? { OR: [{ productCode: { contains: q, mode: 'insensitive' } }, { description: { contains: q, mode: 'insensitive' } }] }
+            : {}),
         },
         shop: shopWhere,
       },
@@ -620,9 +672,9 @@ export class ReportsService {
       );
   }
 
-  async lowStock(user: RequestUser, shop_id?: string, category?: string) {
-    const data = await this.inventory(user, { shop_id, category, low_stock_only: true });
-    return data.map((r) => ({
+  async lowStock(user: RequestUser, shop_id?: string, category?: string, paging?: RegisterPaging) {
+    const data = await this.inventory(user, { shop_id, category, low_stock_only: true, q: searchText(paging) });
+    const rows = data.map((r) => ({
       product_id: r.product_id,
       product_code: r.product_code,
       description: r.description,
@@ -630,6 +682,19 @@ export class ReportsService {
       current_stock: r.current_stock,
       min_stock_level: r.min_stock_level,
     }));
+    if (!paging?.page) return rows;
+    // Stock is worked out per product and shop, so the list is built whole and one page is sent.
+    const { page, limit, skip } = pageOf(paging);
+    const bands: Record<string, number> = {};
+    for (const r of rows) {
+      const band = lowStockBand(Number(r.current_stock), Number(r.min_stock_level));
+      bands[band] = (bands[band] ?? 0) + 1;
+    }
+    return {
+      rows: rows.slice(skip, skip + limit),
+      summary: { bands },
+      pagination: { page, limit, totalCount: rows.length },
+    };
   }
 
   async analyticsOverview(
@@ -709,6 +774,25 @@ export class ReportsService {
     };
   }
 
+  private async purchaseOrderWhere(
+    user: RequestUser,
+    filters: { shop_id?: string; date_from?: string; date_to?: string; po_number?: string; supplier?: string; status?: string },
+  ): Promise<Prisma.PurchaseOrderHeaderWhereInput> {
+    await this.assertReportsAllowed(user);
+    const shopIds = await this.resolveShopIds(user, filters.shop_id);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
+    const statusFilter = Object.values(PurchaseOrderStatus).includes(filters.status as PurchaseOrderStatus)
+      ? (filters.status as PurchaseOrderStatus)
+      : undefined;
+    return {
+      shopId: { in: shopIds },
+      poDate: { gte: from, lte: to },
+      ...(filters.po_number ? { poNumber: { contains: filters.po_number, mode: 'insensitive' } } : {}),
+      ...(filters.supplier ? { supplier: { contains: filters.supplier, mode: 'insensitive' } } : {}),
+      ...(statusFilter ? { status: statusFilter } : {}),
+    };
+  }
+
   async purchaseOrderSummary(
     user: RequestUser,
     filters: {
@@ -722,56 +806,22 @@ export class ReportsService {
       limit?: number;
     },
   ) {
-    await this.assertReportsAllowed(user);
-    const shopIds = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
+    const where = await this.purchaseOrderWhere(user, filters);
     const page = Math.max(filters.page ?? 1, 1);
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
 
-    const statusFilter = Object.values(PurchaseOrderStatus).includes(
-      filters.status as PurchaseOrderStatus,
-    )
-      ? (filters.status as PurchaseOrderStatus)
-      : undefined;
-
-    const where: Prisma.PurchaseOrderHeaderWhereInput = {
-      shopId: { in: shopIds },
-      poDate: { gte: from, lte: to },
-      ...(filters.po_number
-        ? { poNumber: { contains: filters.po_number, mode: 'insensitive' } }
-        : {}),
-      ...(filters.supplier
-        ? { supplier: { contains: filters.supplier, mode: 'insensitive' } }
-        : {}),
-      ...(statusFilter ? { status: statusFilter } : {}),
-    };
-
-    const [rows, totalCount, totals, statusGroups] = await Promise.all([
+    const [rows, totals, statusGroups, byDate] = await Promise.all([
       this.prisma.purchaseOrderHeader.findMany({
         where,
-        orderBy: { poDate: 'desc' },
+        orderBy: [{ poDate: 'desc' }, { poNumber: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
-        select: {
-          id: true,
-          poNumber: true,
-          poDate: true,
-          supplier: true,
-          status: true,
-          totalValue: true,
-        },
+        select: { id: true, poNumber: true, poDate: true, supplier: true, status: true, totalValue: true },
       }),
-      this.prisma.purchaseOrderHeader.count({ where }),
-      this.prisma.purchaseOrderHeader.aggregate({
-        _sum: { totalValue: true },
-        _count: { _all: true },
-        where,
-      }),
-      this.prisma.purchaseOrderHeader.groupBy({
-        by: ['status'],
-        where,
-        _count: { _all: true },
-      }),
+      this.prisma.purchaseOrderHeader.aggregate({ _sum: { totalValue: true }, _count: { _all: true }, where }),
+      this.prisma.purchaseOrderHeader.groupBy({ by: ['status'], where, _count: { _all: true } }),
+      // po_date is a date column, so this is at most one row per day of the range.
+      this.prisma.purchaseOrderHeader.groupBy({ by: ['poDate'], where, _count: { _all: true }, _sum: { totalValue: true } }),
     ]);
 
     const statusCounts = statusGroups.reduce<Record<string, number>>((acc, row) => {
@@ -787,6 +837,7 @@ export class ReportsService {
         draftCount: statusCounts[PurchaseOrderStatus.DRAFT] ?? 0,
         cancelledCount: statusCounts[PurchaseOrderStatus.CANCELLED] ?? 0,
       },
+      monthly: monthlyTotals(byDate.map((g) => ({ date: g.poDate, count: g._count._all, value: g._sum.totalValue }))),
       rows: rows.map((row) => ({
         id: row.id,
         poNumber: row.poNumber,
@@ -795,7 +846,50 @@ export class ReportsService {
         status: row.status,
         totalValue: Number(row.totalValue ?? 0),
       })),
-      pagination: { page, limit, totalCount },
+      pagination: { page, limit, totalCount: totals._count._all },
+    };
+  }
+
+  /** Every purchase order the filters match (up to EXPORT_ROW_LIMIT), with readable column names, for the file download. */
+  async purchaseOrderExport(
+    user: RequestUser,
+    filters: { shop_id?: string; date_from?: string; date_to?: string; po_number?: string; supplier?: string; status?: string },
+  ) {
+    const where = await this.purchaseOrderWhere(user, filters);
+    const found = await this.prisma.purchaseOrderHeader.findMany({
+      where,
+      orderBy: [{ poDate: 'desc' }, { poNumber: 'desc' }],
+      take: EXPORT_ROW_LIMIT + 1,
+      select: { poNumber: true, poDate: true, supplier: true, status: true, totalValue: true },
+    });
+    return {
+      truncated: found.length > EXPORT_ROW_LIMIT,
+      rows: found.slice(0, EXPORT_ROW_LIMIT).map((row) => ({
+        'PO Number': row.poNumber,
+        Date: row.poDate.toISOString().slice(0, 10),
+        Supplier: row.supplier,
+        Status: row.status,
+        'Total Value': Number(row.totalValue ?? 0),
+      })),
+    };
+  }
+
+  private async salesOrderWhere(
+    user: RequestUser,
+    filters: { shop_id?: string; date_from?: string; date_to?: string; order_number?: string; customer?: string; status?: string },
+  ): Promise<Prisma.SalesOrderHeaderWhereInput> {
+    await this.assertReportsAllowed(user);
+    const shopIds = await this.resolveShopIds(user, filters.shop_id);
+    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
+    const statusFilter = Object.values(SalesOrderStatus).includes(filters.status as SalesOrderStatus)
+      ? (filters.status as SalesOrderStatus)
+      : undefined;
+    return {
+      shopId: { in: shopIds },
+      orderDate: { gte: from, lte: to },
+      ...(filters.order_number ? { soNumber: { contains: filters.order_number, mode: 'insensitive' } } : {}),
+      ...(filters.customer ? { customer: { customerName: { contains: filters.customer, mode: 'insensitive' } } } : {}),
+      ...(statusFilter ? { status: statusFilter } : {}),
     };
   }
 
@@ -812,34 +906,14 @@ export class ReportsService {
       limit?: number;
     },
   ) {
-    await this.assertReportsAllowed(user);
-    const shopIds = await this.resolveShopIds(user, filters.shop_id);
-    const { from, to } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
+    const where = await this.salesOrderWhere(user, filters);
     const page = Math.max(filters.page ?? 1, 1);
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
 
-    const statusFilter = Object.values(SalesOrderStatus).includes(
-      filters.status as SalesOrderStatus,
-    )
-      ? (filters.status as SalesOrderStatus)
-      : undefined;
-
-    const where: Prisma.SalesOrderHeaderWhereInput = {
-      shopId: { in: shopIds },
-      orderDate: { gte: from, lte: to },
-      ...(filters.order_number
-        ? { soNumber: { contains: filters.order_number, mode: 'insensitive' } }
-        : {}),
-      ...(filters.customer
-        ? { customer: { customerName: { contains: filters.customer, mode: 'insensitive' } } }
-        : {}),
-      ...(statusFilter ? { status: statusFilter } : {}),
-    };
-
-    const [rows, totalCount, totals, statusGroups] = await Promise.all([
+    const [rows, totals, statusGroups, byDate] = await Promise.all([
       this.prisma.salesOrderHeader.findMany({
         where,
-        orderBy: { orderDate: 'desc' },
+        orderBy: [{ orderDate: 'desc' }, { soNumber: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
         select: {
@@ -851,17 +925,10 @@ export class ReportsService {
           customer: { select: { customerName: true } },
         },
       }),
-      this.prisma.salesOrderHeader.count({ where }),
-      this.prisma.salesOrderHeader.aggregate({
-        _sum: { totalValue: true },
-        _count: { _all: true },
-        where,
-      }),
-      this.prisma.salesOrderHeader.groupBy({
-        by: ['status'],
-        where,
-        _count: { _all: true },
-      }),
+      this.prisma.salesOrderHeader.aggregate({ _sum: { totalValue: true }, _count: { _all: true }, where }),
+      this.prisma.salesOrderHeader.groupBy({ by: ['status'], where, _count: { _all: true } }),
+      // order_date is a date column, so this is at most one row per day of the range.
+      this.prisma.salesOrderHeader.groupBy({ by: ['orderDate'], where, _count: { _all: true }, _sum: { totalValue: true } }),
     ]);
 
     const statusCounts = statusGroups.reduce<Record<string, number>>((acc, row) => {
@@ -877,6 +944,7 @@ export class ReportsService {
         fulfilledCount: statusCounts[SalesOrderStatus.FULFILLED] ?? 0,
         cancelledCount: statusCounts[SalesOrderStatus.CANCELLED] ?? 0,
       },
+      monthly: monthlyTotals(byDate.map((g) => ({ date: g.orderDate, count: g._count._all, value: g._sum.totalValue }))),
       rows: rows.map((row) => ({
         id: row.id,
         orderNumber: row.soNumber,
@@ -885,7 +953,31 @@ export class ReportsService {
         status: row.status,
         totalValue: Number(row.totalValue ?? 0),
       })),
-      pagination: { page, limit, totalCount },
+      pagination: { page, limit, totalCount: totals._count._all },
+    };
+  }
+
+  /** Every sales order the filters match (up to EXPORT_ROW_LIMIT), with readable column names, for the file download. */
+  async salesOrderExport(
+    user: RequestUser,
+    filters: { shop_id?: string; date_from?: string; date_to?: string; order_number?: string; customer?: string; status?: string },
+  ) {
+    const where = await this.salesOrderWhere(user, filters);
+    const found = await this.prisma.salesOrderHeader.findMany({
+      where,
+      orderBy: [{ orderDate: 'desc' }, { soNumber: 'desc' }],
+      take: EXPORT_ROW_LIMIT + 1,
+      select: { soNumber: true, orderDate: true, status: true, totalValue: true, customer: { select: { customerName: true } } },
+    });
+    return {
+      truncated: found.length > EXPORT_ROW_LIMIT,
+      rows: found.slice(0, EXPORT_ROW_LIMIT).map((row) => ({
+        'Order Number': row.soNumber,
+        Date: row.orderDate.toISOString().slice(0, 10),
+        Customer: row.customer?.customerName ?? '',
+        Status: row.status,
+        'Total Value': Number(row.totalValue ?? 0),
+      })),
     };
   }
 
@@ -1489,6 +1581,7 @@ COALESCE(
       product_id?: string;
       category?: string;
     },
+    paging?: RegisterPaging,
   ) {
     await this.assertReportsAllowed(user);
     const shopWhere = this.shopWhere(user, filters.shop_id);
@@ -1496,8 +1589,8 @@ COALESCE(
     const statusFilter = Object.values(DocumentStatus).includes(filters.status as DocumentStatus)
       ? (filters.status as DocumentStatus)
       : undefined;
-    return this.prisma.goodsReceiptHeader.findMany({
-      where: {
+    const q = searchText(paging);
+    const where: Prisma.GoodsReceiptHeaderWhereInput = {
         grDate: { gte: from, lte: to },
         shop: shopWhere,
         ...(filters.shop_id ? { shopId: filters.shop_id } : {}),
@@ -1517,30 +1610,114 @@ COALESCE(
               },
             }
           : {}),
-      },
-      orderBy: { grDate: 'desc' },
-      include: { shop: true, items: true },
-      take: REGISTER_ROW_LIMIT,
-    });
+        ...(q
+          ? {
+              OR: [
+                { grNumber: { contains: q, mode: 'insensitive' } },
+                { supplierName: { contains: q, mode: 'insensitive' } },
+                { supplierRef: { contains: q, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+    };
+    if (!paging?.page) {
+      return this.prisma.goodsReceiptHeader.findMany({
+        where,
+        orderBy: { grDate: 'desc' },
+        include: { shop: true, items: true },
+        take: REGISTER_ROW_LIMIT,
+      });
+    }
+    const { page, limit, skip } = pageOf(paging);
+    const [rows, totalCount, items] = await Promise.all([
+      this.prisma.goodsReceiptHeader.findMany({
+        where,
+        orderBy: [{ grDate: 'desc' }, { grNumber: 'desc' }],
+        include: { shop: true, items: true },
+        skip,
+        take: limit,
+      }),
+      this.prisma.goodsReceiptHeader.count({ where }),
+      // The page values each receipt by its lines, so the total does too.
+      this.prisma.goodsReceiptItem.aggregate({ where: { header: where }, _count: { _all: true }, _sum: { lineValue: true } }),
+    ]);
+    return {
+      rows,
+      summary: { totalValue: Number(items._sum.lineValue ?? 0), itemCount: items._count._all },
+      pagination: { page, limit, totalCount },
+    };
   }
 
-  async giRegister(user: RequestUser, date_from?: string, date_to?: string, shop_id?: string) {
+  async giRegister(
+    user: RequestUser,
+    date_from?: string,
+    date_to?: string,
+    shop_id?: string,
+    paging?: RegisterPaging & { reason?: string },
+  ) {
     await this.assertReportsAllowed(user);
     const shopWhere = this.shopWhere(user, shop_id);
     const { from, to } = await this.resolveDateRange(user, date_from, date_to);
-    return this.prisma.goodsIssueHeader.findMany({
-      where: {
-        giDate: { gte: from, lte: to },
-        shop: shopWhere,
-        ...(shop_id ? { shopId: shop_id } : {}),
+    const inRange: Prisma.GoodsIssueHeaderWhereInput = {
+      giDate: { gte: from, lte: to },
+      shop: shopWhere,
+      ...(shop_id ? { shopId: shop_id } : {}),
+    };
+    const q = searchText(paging);
+    const reason = paging?.reason?.trim() || undefined;
+    const where: Prisma.GoodsIssueHeaderWhereInput = {
+      ...inRange,
+      ...(reason ? { issueReason: reason } : {}),
+      ...(q
+        ? {
+            OR: [
+              { giNumber: { contains: q, mode: 'insensitive' } },
+              { remarks: { contains: q, mode: 'insensitive' } },
+              { otherReason: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    if (!paging?.page) {
+      return this.prisma.goodsIssueHeader.findMany({
+        where,
+        orderBy: { giDate: 'desc' },
+        include: { shop: true, items: true },
+        take: REGISTER_ROW_LIMIT,
+      });
+    }
+    const { page, limit, skip } = pageOf(paging);
+    const [rows, totalCount, byDate, reasons] = await Promise.all([
+      this.prisma.goodsIssueHeader.findMany({
+        where,
+        orderBy: [{ giDate: 'desc' }, { giNumber: 'desc' }],
+        include: { shop: true, items: true },
+        skip,
+        take: limit,
+      }),
+      this.prisma.goodsIssueHeader.count({ where }),
+      this.prisma.goodsIssueHeader.groupBy({ by: ['giDate'], where, _count: { _all: true } }),
+      // Every reason used in the period, for the filter (not narrowed by the reason itself).
+      this.prisma.goodsIssueHeader.groupBy({ by: ['issueReason'], where: inRange, orderBy: { issueReason: 'asc' } }),
+    ]);
+    return {
+      rows,
+      summary: {
+        monthly: monthlyTotals(byDate.map((g) => ({ date: g.giDate, count: g._count._all, value: 0 }))).map(({ month, count }) => ({ month, count })),
+        reasons: reasons.map((r) => r.issueReason).filter(Boolean),
       },
-      orderBy: { giDate: 'desc' },
-      include: { shop: true, items: true },
-      take: REGISTER_ROW_LIMIT,
-    });
+      pagination: { page, limit, totalCount },
+    };
   }
 
-  async stockLedger(user: RequestUser, product_id?: string, date_from?: string, date_to?: string, shop_id?: string) {
+  async stockLedger(
+    user: RequestUser,
+    product_id?: string,
+    date_from?: string,
+    date_to?: string,
+    shop_id?: string,
+    paging?: RegisterPaging,
+  ) {
     await this.assertReportsAllowed(user);
     const { from, to } = await this.resolveDateRange(user, date_from, date_to);
     const shopWhere = this.shopWhere(user, shop_id);
@@ -1552,38 +1729,40 @@ COALESCE(
         where: { id: product_id },
         include: { plants: { select: { shopId: true } } },
       });
-      if (!product) return [];
+      if (!product) return paging?.page ? emptyPage(paging) : [];
       // The product is master data now; "shop scope" means the user must be
       // assigned to at least one of the product's plants. If they passed a
       // shop_id, assert it explicitly; otherwise default to their own shop
       // when they have one.
       if (scopedShopId) {
         const assigned = product.plants.some((pp) => pp.shopId === scopedShopId);
-        if (!assigned) return [];
+        if (!assigned) return paging?.page ? emptyPage(paging) : [];
         validatedProductShopId = scopedShopId;
       } else if (user.shopId) {
         const assigned = product.plants.some((pp) => pp.shopId === user.shopId);
-        if (!assigned) return [];
+        if (!assigned) return paging?.page ? emptyPage(paging) : [];
         validatedProductShopId = user.shopId;
       }
     }
 
-    const rows = await this.prisma.stockLedger.findMany({
-      where: {
-        shop: shopWhere,
-        ...(product_id ? { productId: product_id } : {}),
-        ...((validatedProductShopId ?? scopedShopId) ? { shopId: validatedProductShopId ?? scopedShopId } : {}),
-        transactionDate: { gte: from, lte: to },
-      },
-      // Newest rows win when the range exceeds the cap; shown oldest first.
-      orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
-      include: {
-        product: { select: { productCode: true, description: true } },
-      },
-      take: REGISTER_ROW_LIMIT,
-    });
-    rows.reverse();
-    return rows.map((row) => ({
+    const q = searchText(paging);
+    const where: Prisma.StockLedgerWhereInput = {
+      shop: shopWhere,
+      ...(product_id ? { productId: product_id } : {}),
+      ...((validatedProductShopId ?? scopedShopId) ? { shopId: validatedProductShopId ?? scopedShopId } : {}),
+      transactionDate: { gte: from, lte: to },
+      ...(q
+        ? {
+            OR: [
+              { transactionRef: { contains: q, mode: 'insensitive' } },
+              { product: { productCode: { contains: q, mode: 'insensitive' } } },
+              { product: { description: { contains: q, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
+    };
+    const include = { product: { select: { productCode: true, description: true } } } as const;
+    const toRow = (row: Prisma.StockLedgerGetPayload<{ include: typeof include }>) => ({
       id: row.id,
       transaction_date: row.transactionDate,
       transaction_type: row.transactionType,
@@ -1593,7 +1772,31 @@ COALESCE(
       out_qty: row.outQty,
       balance_qty: row.balanceQty,
       reference_number: row.transactionRef,
-    }));
+    });
+    if (paging?.page) {
+      // Paged: newest first, so the first page is the latest movements.
+      const { page, limit, skip } = pageOf(paging);
+      const [rows, totalCount] = await Promise.all([
+        this.prisma.stockLedger.findMany({
+          where,
+          orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+          include,
+          skip,
+          take: limit,
+        }),
+        this.prisma.stockLedger.count({ where }),
+      ]);
+      return { rows: rows.map(toRow), pagination: { page, limit, totalCount } };
+    }
+    const rows = await this.prisma.stockLedger.findMany({
+      where,
+      // Newest rows win when the range exceeds the cap; shown oldest first.
+      orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
+      include,
+      take: REGISTER_ROW_LIMIT,
+    });
+    rows.reverse();
+    return rows.map(toRow);
   }
 
   /**

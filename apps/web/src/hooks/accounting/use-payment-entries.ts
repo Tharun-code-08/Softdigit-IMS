@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import type { ListPage } from './use-journal-entries';
 
 export type PaymentEntryType = 'RECEIVE' | 'PAY';
 export type PaymentEntryStatus = 'PENDING_APPROVAL' | 'SUBMITTED' | 'REJECTED' | 'CANCELLED';
@@ -103,6 +104,23 @@ export function usePaymentEntries(filters: { paymentType?: PaymentEntryType; sta
   return useQuery({
     queryKey: paymentKeys.list(tenant, filters),
     queryFn: async () => unwrap<PaymentEntry[]>(await api.get('/accounting/payment-entries', { params: filters })),
+  });
+}
+
+/** One page of payment entries, newest first, searchable by number, reference, remarks and party. */
+export function usePaymentEntriesPage(filters: { paymentType?: PaymentEntryType; unallocated?: boolean; page: number; limit: number; q?: string }) {
+  const tenant = useTenant();
+  const params = {
+    paymentType: filters.paymentType,
+    unallocated: filters.unallocated ? 'true' : undefined,
+    page: filters.page,
+    limit: filters.limit,
+    q: filters.q || undefined,
+  };
+  return useQuery({
+    queryKey: paymentKeys.list(tenant, { paged: true, ...params }),
+    queryFn: async () => unwrap<ListPage<PaymentEntry>>(await api.get('/accounting/payment-entries', { params })),
+    placeholderData: keepPreviousData,
   });
 }
 

@@ -3,7 +3,10 @@ import { Link } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
-import { type PaymentEntryStatus, type PaymentEntryType, usePaymentEntries } from '@/hooks/accounting/use-payment-entries';
+import { type PaymentEntryStatus, type PaymentEntryType, usePaymentEntriesPage } from '@/hooks/accounting/use-payment-entries';
+import { DataTablePagination } from '@/components/shared/data-table-pagination';
+import { Input } from '@/components/ui/input';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
@@ -35,9 +38,16 @@ const pill = (active: boolean) =>
 export function PaymentEntriesPage() {
   const [paymentType, setPaymentType] = useState<PaymentEntryType | undefined>(undefined);
   const [unallocatedOnly, setUnallocatedOnly] = useState(false);
-  const { data: entries, isLoading, isError } = usePaymentEntries({ paymentType });
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
+  const q = useDebouncedValue(search.trim(), 300);
+  // Filters and search run on the server, so they cover every entry, not just this page.
+  const query = usePaymentEntriesPage({ paymentType, unallocated: unallocatedOnly, page, limit, q });
+  const { isLoading, isError } = query;
   const canPost = hasPermission(useAuthStore((s) => s.user), 'accounting:post');
-  const shown = unallocatedOnly ? (entries ?? []).filter((e) => Number(e.unallocated) > 0) : entries ?? [];
+  const shown = query.data?.rows ?? [];
+  const totalCount = query.data?.pagination.totalCount ?? 0;
 
   return (
     <div>
@@ -63,14 +73,31 @@ export function PaymentEntriesPage() {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by kind">
           {TYPES.map((t) => (
-            <button key={t.label} type="button" aria-pressed={paymentType === t.value} onClick={() => setPaymentType(t.value)} className={pill(paymentType === t.value)}>
+            <button key={t.label} type="button" aria-pressed={paymentType === t.value} onClick={() => {
+                setPaymentType(t.value);
+                setPage(1);
+              }} className={pill(paymentType === t.value)}>
               {t.label}
             </button>
           ))}
         </div>
-        <button type="button" aria-pressed={unallocatedOnly} onClick={() => setUnallocatedOnly((v) => !v)} className={pill(unallocatedOnly)}>
+        <button type="button" aria-pressed={unallocatedOnly} onClick={() => {
+            setUnallocatedOnly((v) => !v);
+            setPage(1);
+          }} className={pill(unallocatedOnly)}>
           With money left to allocate
         </button>
+        <Input
+          type="search"
+          className="h-8 w-full sm:ml-auto sm:w-64"
+          placeholder="Search number, party or reference"
+          aria-label="Search payment entries"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+        />
       </div>
 
       {isError ? (
@@ -80,9 +107,9 @@ export function PaymentEntriesPage() {
       ) : isLoading ? (
         <div className="h-48 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading payment entries" />
       ) : shown.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No payment entries here yet.</p>
+        <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{q ? 'No payment entry matches this search.' : 'No payment entries here yet.'}</p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <div className={cn('overflow-x-auto rounded-xl border border-border bg-card transition-opacity', query.isPlaceholderData && 'opacity-60')}>
           <table className="w-full min-w-[48rem] text-sm">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
@@ -118,6 +145,17 @@ export function PaymentEntriesPage() {
               ))}
             </tbody>
           </table>
+          <DataTablePagination
+            page={page}
+            totalPages={Math.max(1, Math.ceil(totalCount / limit))}
+            total={totalCount}
+            limit={limit}
+            onPageChange={setPage}
+            onLimitChange={(next) => {
+              setLimit(next);
+              setPage(1);
+            }}
+          />
         </div>
       )}
     </div>

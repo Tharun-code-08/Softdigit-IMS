@@ -7,6 +7,8 @@ describe('report export authorization', () => {
 
   it('requires report:export, on top of report:view, to download a report file', () => {
     expect(permissionsOf('enterpriseExport')).toEqual(['report:view', 'report:export']);
+    expect(permissionsOf('poSummaryExport')).toEqual(['report:view', 'report:export']);
+    expect(permissionsOf('salesSummaryExport')).toEqual(['report:view', 'report:export']);
   });
 
   it('keeps viewing a report on report:view alone', () => {

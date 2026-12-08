@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { ReportsPage } from './ReportsPage';
 
 const lowStockArgs = vi.fn();
+const downloadOrderReport = vi.fn(async () => ({ truncated: false }));
 const poArgs = vi.fn();
 const poRefetch = vi.fn();
 let poFails = false;
@@ -22,7 +23,14 @@ vi.mock('@/hooks/use-reports', () => ({
   reportKeys: { all: ['reports'], savedFilters: (t: string) => ['reports', 'saved', t] },
   useLowStockReport: (filters: unknown) => {
     lowStockArgs(filters);
-    return { data: [{ id: 'p1', productCode: 'SKU-1', description: 'Widget', category: 'General', currentStock: 0, minStockLevel: 5 }], isLoading: false };
+    return {
+      data: {
+        rows: [{ id: 'p1', productCode: 'SKU-1', description: 'Widget', category: 'General', currentStock: 0, minStockLevel: 5 }],
+        summary: { bands: { 'Out of stock': 7 } },
+        pagination: { page: 1, limit: 50, totalCount: 7 },
+      },
+      isLoading: false,
+    };
   },
   usePoSummary: (filters: unknown) => {
     poArgs(filters);
@@ -30,12 +38,15 @@ vi.mock('@/hooks/use-reports', () => ({
     return {
       isLoading: false,
       data: {
-        kpis: { totalCount: 120 },
+        kpis: { totalCount: 120, totalValue: 98765 },
+        monthly: [{ month: '2026-10', count: 70, totalValue: 50000 }, { month: '2026-11', count: 50, totalValue: 48765 }],
         rows: [{ id: 'po-1', poNumber: 'PO-1', poDate: '2026-11-20', supplier: 'Acme', status: 'CONFIRMED', totalValue: 100 }],
         pagination: { page: (filters as { page?: number }).page ?? 1, limit: 50, totalCount: 120 },
       },
     };
   },
+  downloadOrderReport: (...args: unknown[]) => downloadOrderReport(...(args as [])),
+  fetchRegisterForExport: vi.fn(async () => []),
   useStockLedger: () => idle,
   useGrRegister: () => idle,
   useGiRegister: () => idle,
@@ -194,9 +205,22 @@ describe('ReportsPage', () => {
     expect(poRefetch).toHaveBeenCalled();
   });
 
-  it('totals the purchase orders on this page', () => {
+  it('totals every page of purchase orders from the API, not just the rows on screen', () => {
     renderAt('/reports?tab=purchase-orders');
-    expect(screen.getByText('Total (this page)')).toBeInTheDocument();
+    expect(screen.getByText('Total (all pages)')).toBeInTheDocument();
+    expect(screen.queryByText('Total (this page)')).not.toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /Total \(all pages\)/ })).toHaveTextContent('98,765');
+  });
+
+  it('downloads every purchase order through the API export, with the filters on screen', async () => {
+    renderAt('/reports?tab=purchase-orders');
+    fireEvent.click(screen.getByRole('button', { name: /Export CSV/ }));
+    await waitFor(() => expect(downloadOrderReport).toHaveBeenCalledWith('po', expect.objectContaining({ dateFrom: expect.any(String) }), expect.stringMatching(/^po-report_.*\.csv$/)));
+  });
+
+  it('counts low stock bands over every page', () => {
+    renderAt('/reports?tab=low-stock');
+    expect(screen.getByText(/Severity breakdown · 7 items/)).toBeInTheDocument();
   });
 
   it('opens reorder intelligence on the user’s own store when none is picked, for the period', () => {

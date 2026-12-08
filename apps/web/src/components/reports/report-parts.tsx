@@ -110,25 +110,21 @@ export function ChartEmpty({ message = 'No data for this period. Try a wider dat
   );
 }
 
-/**
- * Sums a value per calendar month, oldest first, labelled in the workspace's locale
- * ("Nov 26"). Grouping on YYYY-MM keeps months in order across years.
- */
-export function monthlySeries<T>(rows: T[], date: (row: T) => string | Date, value: (row: T) => number) {
-  const totals = new Map<string, number>();
-  for (const row of rows) {
-    const d = new Date(date(row));
-    if (Number.isNaN(d.getTime())) continue;
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    totals.set(key, (totals.get(key) ?? 0) + value(row));
-  }
+/** Monthly totals the API worked out ("2026-11"), labelled for the charts ("Nov 26"). */
+export function monthlyFromApi(months: unknown, value: (m: { count: number; totalValue: number }) => number = (m) => m.totalValue) {
+  const list = Array.isArray(months) ? (months as Array<{ month?: string; count?: number; totalValue?: number }>) : [];
   const formatter = new Intl.DateTimeFormat(getRegionalFormat().locale, { month: 'short', year: '2-digit' });
-  return [...totals.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, total]) => {
-      const [year, month] = key.split('-').map(Number);
-      return { key, month: formatter.format(new Date(year, month - 1, 1)), value: total };
-    });
+  return list
+    .filter((m) => typeof m.month === 'string' && /^\d{4}-\d{2}$/.test(m.month))
+    .map((m) => {
+      const [year, month] = (m.month as string).split('-').map(Number);
+      return {
+        key: m.month as string,
+        month: formatter.format(new Date(year, month - 1, 1)),
+        value: value({ count: Number(m.count ?? 0), totalValue: Number(m.totalValue ?? 0) }),
+      };
+    })
+    .sort((a, b) => a.key.localeCompare(b.key));
 }
 
 /** A CSV name that carries the period: "po-report_2026-11-08_2026-12-07.csv". */

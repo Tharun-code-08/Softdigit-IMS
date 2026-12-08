@@ -7,12 +7,14 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsISO8601,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -151,6 +153,32 @@ export class ListPaymentEntriesDto {
   @IsInt()
   @Min(1)
   take?: number;
+
+  @ApiPropertyOptional({ description: 'Page number. When sent, the reply is { rows, pagination } instead of a plain list.' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ default: 50, maximum: 200, description: 'Rows per page (with page).' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit?: number;
+
+  @ApiPropertyOptional({ description: 'Only posted entries with money left to allocate (with page).' })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  unallocated?: 'true' | 'false';
+
+  @ApiPropertyOptional({ description: 'Search text (with page).' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
 }
 
 export class OutstandingQueryDto {

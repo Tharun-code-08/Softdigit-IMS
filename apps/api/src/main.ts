@@ -82,7 +82,7 @@ function corsOptions(): CorsOptions {
     // Expose RFC 8594 deprecation headers and request-correlation headers so
     // the SPA can surface them in dev tools / log them, and request warnings
     // (X-Warnings, e.g. an expense over a budget) so it can show them.
-    exposedHeaders: ['Deprecation', 'Sunset', 'Link', 'x-request-id', 'traceparent', 'X-Warnings'],
+    exposedHeaders: ['Deprecation', 'Sunset', 'Link', 'x-request-id', 'traceparent', 'X-Warnings', 'X-Export-Truncated'],
   };
 }
 
