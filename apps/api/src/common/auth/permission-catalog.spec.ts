@@ -44,7 +44,7 @@ describe('system permission catalog', () => {
       expect(isSystemPermission(accounting)).toBe(true);
       expect(isSystemPermission(compliance)).toBe(true);
     }
-    const sql = readFileSync(join(__dirname, '..', '..', '..', 'prisma', 'migrations', '20270523000000_grant_compliance_permissions', 'migration.sql'), 'utf8');
+    const sql = readFileSync(join(__dirname, '..', '..', '..', 'prisma', 'migrations', '20270531000000_grant_compliance_permissions', 'migration.sql'), 'utf8');
     for (const [accounting, compliance] of Object.entries(COMPLIANCE_TWIN_OF)) {
       // The same pair is written out once per table the migration updates: roles, company role lists and API keys.
       expect(sql.split(`('${accounting}', '${compliance}')`).length - 1).toBe(3);

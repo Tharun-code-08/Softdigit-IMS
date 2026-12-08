@@ -6,7 +6,7 @@ import { type Prisma, PrismaClient, RoleName } from '@prisma/client';
 import { rolePermissionsKey } from '../src/common/auth/role-permissions';
 import { createPgAdapter } from '../src/prisma/pg-adapter';
 
-const MIGRATION = join(__dirname, '..', 'prisma', 'migrations', '20270523000000_grant_compliance_permissions', 'migration.sql');
+const MIGRATION = join(__dirname, '..', 'prisma', 'migrations', '20270531000000_grant_compliance_permissions', 'migration.sql');
 
 /** Ends the test's transaction without keeping anything it changed. */
 class Undo extends Error {}
