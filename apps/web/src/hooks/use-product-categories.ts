@@ -1,7 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
 
 export type ProductCategoryConfig = {
+  /** Set once the category is saved on the server. */
+  id?: string;
   name: string;
   code: string;
   skuPrefix: string;
@@ -10,20 +15,18 @@ export type ProductCategoryConfig = {
   defaultHsnCode?: string;
 };
 
+export type NewProductCategory = Omit<ProductCategoryConfig, 'id'>;
+
+/** Where categories lived before they moved to the server: one list per browser. */
 const STORAGE_KEY_PREFIX = 'ims.productCategories';
 
-function storageKeyForUser(userId: string | null | undefined, companyId: string | null | undefined) {
-  const scope = companyId ?? userId ?? 'anonymous';
-  return `${STORAGE_KEY_PREFIX}.${scope}`;
+export function legacyStorageKey(userId: string | null | undefined, companyId: string | null | undefined) {
+  return `${STORAGE_KEY_PREFIX}.${companyId ?? userId ?? 'anonymous'}`;
 }
 
-const DEFAULT_CATEGORIES: ProductCategoryConfig[] = [
-  { name: 'Grocery', code: 'GROC', skuPrefix: 'GRC', description: 'Daily groceries', defaultHsnCode: '10063010' },
-  { name: 'Household', code: 'HOUS', skuPrefix: 'HOU', description: 'Household items', defaultHsnCode: '34012000' },
-  { name: 'Beverages', code: 'BEV', skuPrefix: 'BEV', description: 'Beverage products', defaultHsnCode: '22021000' },
-  { name: 'Electronics', code: 'ELEC', skuPrefix: 'ELC', description: 'Electronic items', defaultHsnCode: '85171300' },
-  { name: 'Others', code: 'OTHR', skuPrefix: 'OTH', description: 'Miscellaneous' },
-];
+export const productCategoryKeys = {
+  list: (companyId: string | null | undefined) => ['product-categories', companyId ?? 'none'] as const,
+};
 
 function slugCategoryCode(name: string): string {
   const cleaned = name.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -47,7 +50,7 @@ export function buildProductCategoryEntry(
   existing: ProductCategoryConfig[],
   description?: string,
   defaultHsnCode?: string,
-): ProductCategoryConfig {
+): NewProductCategory {
   const trimmed = name.trim();
   const hsn = defaultHsnCode?.trim();
   return {
@@ -59,38 +62,115 @@ export function buildProductCategoryEntry(
   };
 }
 
-export function useProductCategories() {
-  const user = useAuthStore((s) => s.user);
-  const storageKey = storageKeyForUser(user?.id, user?.companyId ?? null);
-  const [categories, setCategories] = useState<ProductCategoryConfig[]>([]);
+/** The list this browser kept before categories moved to the server, if it still has one. */
+type LegacyEntry = Partial<NewProductCategory> & { name: string };
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (!raw) {
-        setCategories(DEFAULT_CATEGORIES);
-        return;
-      }
-      const parsed = JSON.parse(raw) as ProductCategoryConfig[];
-      setCategories(Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_CATEGORIES);
-    } catch {
-      setCategories(DEFAULT_CATEGORIES);
-    }
-  }, [storageKey]);
-
-  const saveCategories = (next: ProductCategoryConfig[]) => {
-    setCategories(next);
-    localStorage.setItem(storageKey, JSON.stringify(next));
-  };
-
-  const categoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
-
-  const addCategory = (entry: ProductCategoryConfig) => {
-    const next = [...categories, entry];
-    saveCategories(next);
-    return next;
-  };
-
-  return { categories, categoryNames, saveCategories, addCategory };
+function readLegacyList(key: string): LegacyEntry[] | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((c): c is LegacyEntry => !!c && typeof c === 'object' && typeof (c as LegacyEntry).name === 'string' && (c as LegacyEntry).name.trim() !== '')
+      .slice(0, 500)
+      .map((c) => ({
+        name: c.name.trim().slice(0, 80),
+        // Anything the server would refuse is left out, so one odd entry cannot block the rest;
+        // the server works out a missing code or prefix from the name.
+        ...(typeof c.code === 'string' && /^[A-Za-z0-9-]{1,12}$/.test(c.code) ? { code: c.code } : {}),
+        ...(typeof c.skuPrefix === 'string' && /^[A-Za-z0-9]{1,8}$/.test(c.skuPrefix) ? { skuPrefix: c.skuPrefix } : {}),
+        ...(typeof c.description === 'string' && c.description.trim() ? { description: c.description.trim().slice(0, 200) } : {}),
+        ...(typeof c.defaultHsnCode === 'string' && /^(\d{4}|\d{6}|\d{8})$/.test(c.defaultHsnCode) ? { defaultHsnCode: c.defaultHsnCode } : {}),
+      }));
+  } catch {
+    return [];
+  }
 }
 
+/** One import per key per page load, even when several screens mount the hook at once. */
+const imports = new Map<string, Promise<void>>();
+
+async function importLegacyList(key: string) {
+  const list = readLegacyList(key);
+  if (list === null) return;
+  if (list.length > 0) {
+    // The server skips names it already has, so a repeat after a lost reply adds nothing.
+    await api.post('/product-categories/import', { categories: list });
+  }
+  localStorage.removeItem(key);
+}
+
+function importOnce(key: string): Promise<void> {
+  let running = imports.get(key);
+  if (!running) {
+    running = importLegacyList(key).catch(() => {
+      // Keep the browser list to try again next time; the server list still shows.
+      imports.delete(key);
+    });
+    imports.set(key, running);
+  }
+  return running;
+}
+
+/** For tests: forget which browser lists were already brought over. */
+export function resetCategoryImportsForTests() {
+  imports.clear();
+}
+
+/**
+ * The company's product categories, kept on the server so every admin and device sees one list.
+ * A browser that still holds its old local list sends it over first (names the server already has
+ * are skipped), then forgets it.
+ */
+export function useProductCategories() {
+  const user = useAuthStore((s) => s.user);
+  const companyId = user?.companyId ?? null;
+  const queryClient = useQueryClient();
+  const key = productCategoryKeys.list(companyId);
+
+  const query = useQuery({
+    queryKey: key,
+    enabled: !!user,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      await importOnce(legacyStorageKey(user?.id, companyId));
+      return apiData<ProductCategoryConfig[]>(await api.get('/product-categories'));
+    },
+  });
+
+  const categories = useMemo(() => query.data ?? [], [query.data]);
+  const categoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
+
+  const create = useMutation({
+    mutationFn: async (entry: NewProductCategory) =>
+      apiData<ProductCategoryConfig>(await api.post('/product-categories', entry)),
+    onSuccess: (created) => {
+      queryClient.setQueryData<ProductCategoryConfig[]>(key, (old) => [...(old ?? []), created]);
+      void queryClient.invalidateQueries({ queryKey: key });
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/product-categories/${id}`);
+      return id;
+    },
+    onSuccess: (id) => {
+      queryClient.setQueryData<ProductCategoryConfig[]>(key, (old) => (old ?? []).filter((c) => c.id !== id));
+      void queryClient.invalidateQueries({ queryKey: key });
+    },
+  });
+
+  return {
+    categories,
+    categoryNames,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: query.refetch,
+    /** Saves a new category; resolves to it as the server stored it. */
+    addCategory: (entry: NewProductCategory) => create.mutateAsync(entry),
+    removeCategory: (id: string) => remove.mutateAsync(id),
+    isSaving: create.isPending || remove.isPending,
+  };
+}

@@ -1540,10 +1540,10 @@ function TableSkeleton({ rows = 5 }: { rows?: number }) {
 
 
 function CategoriesTab() {
-  const { categories, saveCategories } = useProductCategories();
+  const { categories, isLoading, isError, refetch, addCategory, removeCategory, isSaving } = useProductCategories();
   const [form, setForm] = useState({ name: '', code: '', skuPrefix: '', description: '' });
 
-  const onAdd = () => {
+  const onAdd = async () => {
     if (!form.name.trim() || !form.code.trim() || !form.skuPrefix.trim()) {
       toast.error('Name, code, and SKU prefix are required');
       return;
@@ -1555,21 +1555,23 @@ function CategoriesTab() {
       toast.error('Category name or code already exists');
       return;
     }
-    saveCategories([
-      ...categories,
-      {
+    try {
+      await addCategory({
         name: form.name.trim(),
         code: form.code.trim().toUpperCase(),
         skuPrefix: form.skuPrefix.trim().toUpperCase(),
         description: form.description.trim() || undefined,
-      },
-    ]);
-    setForm({ name: '', code: '', skuPrefix: '', description: '' });
-    toast.success('Category added');
+      });
+      setForm({ name: '', code: '', skuPrefix: '', description: '' });
+      toast.success('Category added');
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Could not add the category'));
+    }
   };
 
   const { confirm, confirmDialog } = useConfirm();
-  const onDelete = async (code: string, name: string) => {
+  const onDelete = async (id: string | undefined, name: string) => {
+    if (!id) return;
     const ok = await confirm({
       title: `Delete the category "${name}"?`,
       description: 'Products already in this category keep it; it just stops being offered for new products.',
@@ -1577,16 +1579,17 @@ function CategoriesTab() {
       variant: 'destructive',
     });
     if (!ok) return;
-    saveCategories(categories.filter((c) => c.code !== code));
-    toast.success('Category deleted');
+    try {
+      await removeCategory(id);
+      toast.success('Category deleted');
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Could not delete the category'));
+    }
   };
 
   return (
     <div className="space-y-4">
       {confirmDialog}
-      <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-        Categories are saved in this browser only for now. Other admins and other devices won't see changes made here.
-      </p>
       <Card>
         <CardHeader><CardTitle className="text-base">Add product category</CardTitle></CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-4">
@@ -1595,7 +1598,7 @@ function CategoriesTab() {
           <div className="space-y-1"><Label htmlFor="category-sku-prefix">SKU prefix</Label><Input id="category-sku-prefix" value={form.skuPrefix} onChange={(e) => setForm((p) => ({ ...p, skuPrefix: e.target.value }))} /></div>
           <div className="space-y-1"><Label htmlFor="category-description">Description</Label><Input id="category-description" value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} /></div>
           <div className="md:col-span-4">
-            <Button size="sm" onClick={onAdd}><Plus className="h-4 w-4 mr-1" />Add category</Button>
+            <Button size="sm" onClick={() => void onAdd()} disabled={isSaving}><Plus className="h-4 w-4 mr-1" />Add category</Button>
           </div>
         </CardContent>
       </Card>
@@ -1603,20 +1606,27 @@ function CategoriesTab() {
       <Card>
         <CardHeader><CardTitle className="text-base">Product categories</CardTitle></CardHeader>
         <CardContent>
-          {categories.length === 0 ? (
+          {isLoading ? (
+            <TableSkeleton rows={4} />
+          ) : isError ? (
+            <div className="py-6 text-center text-sm text-muted-foreground">
+              Could not load categories.{' '}
+              <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void refetch()}>Try again</Button>
+            </div>
+          ) : categories.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">No categories yet. Add one above.</p>
           ) : (
           <Table>
             <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Code</TableHead><TableHead>SKU Prefix</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
             <TableBody>
               {categories.map((c) => (
-                <TableRow key={c.code}>
+                <TableRow key={c.id ?? c.code}>
                   <TableCell>{c.name}</TableCell>
                   <TableCell>{c.code}</TableCell>
                   <TableCell>{c.skuPrefix}</TableCell>
                   <TableCell>{c.description ?? '-'}</TableCell>
                   <TableCell className="text-right">
-                    <Button variant="ghost" size="icon" aria-label={`Delete category ${c.name}`} onClick={() => void onDelete(c.code, c.name)}>
+                    <Button variant="ghost" size="icon" aria-label={`Delete category ${c.name}`} onClick={() => void onDelete(c.id, c.name)}>
                       <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
                     </Button>
                   </TableCell>

@@ -657,6 +657,7 @@ model Company {
   gstr3bFilings               Gstr3bFiling[]
   gstr3bFilingLines           Gstr3bFilingLine[]
   accountingDimensions        AccountingDimension[]
+  productCategories           ProductCategory[]
   accountingDimensionValues   AccountingDimensionValue[]
   glEntryDimensions           GlEntryDimension[]
   gstLuts                     GstLut[]
@@ -7400,6 +7401,32 @@ model CompanyGroupMember {
 
 /// A company's own way of slicing the books besides shop and cost center: project, department, region, ...
 /// (accounting roadmap 2, slice 10.1a). At most five per company.
+/// Product categories of a company (Settings › Categories and the product form), shared by every admin and
+/// device. Products keep their category as text. A deleted category keeps its row (deletedAt), so a company that
+/// removed them all is not given the starter list again. Names and codes are unique per company among live
+/// categories, ignoring case (partial indexes in the migration).
+model ProductCategory {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String    @map("company_id") @db.Uuid
+  name           String    @db.VarChar(80)
+  code           String    @db.VarChar(12)
+  skuPrefix      String    @map("sku_prefix") @db.VarChar(8)
+  description    String?   @db.VarChar(200)
+  /// Default HSN for products in this category (4, 6 or 8 digits).
+  defaultHsnCode String?   @map("default_hsn_code") @db.VarChar(8)
+  sortOrder      Int       @default(0) @map("sort_order")
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById    String?   @map("created_by") @db.Uuid
+  updatedById    String?   @map("updated_by") @db.Uuid
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("product_categories")
+}
+
 model AccountingDimension {
   id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId     String   @map("company_id") @db.Uuid
