@@ -25,6 +25,7 @@ import { signInDestination } from '@/lib/auth-navigation';
 import { onboardingPath } from '@/lib/onboarding-route';
 import { GoogleSignIn } from '@/components/auth/GoogleSignIn';
 import type { MfaChallenge } from '@/lib/google-onboarding';
+import { channelWords, useCountdown, type CodeChannel } from '@/components/auth/PhoneCodeSetup';
 import { apiData } from '@/lib/api-data';
 
 type LoginPayload =
@@ -32,15 +33,7 @@ type LoginPayload =
       accessToken: string;
       user: unknown;
     }
-  | {
-      mfaRequired: true;
-      challengeToken: string;
-      email: string;
-      expiresAt: string;
-      availableMethods: readonly string[];
-      allowRememberDevice?: boolean;
-      attemptsRemaining?: number;
-    };
+  | ({ mfaRequired: true } & MfaChallenge);
 
 /**
  * The one sign-in page. Google (One Tap and the button) is the primary way in; email and
@@ -61,6 +54,11 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
   const [challengeExpiry, setChallengeExpiry] = useState('');
   const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null);
   const [useBackupCode, setUseBackupCode] = useState(false);
+  const [mfaInfo, setMfaInfo] = useState<MfaChallenge | null>(null);
+  const [codeNote, setCodeNote] = useState('');
+  const [codeWait, restartCodeWait] = useCountdown();
+  const [sendingCode, setSendingCode] = useState(false);
+  const smsStep = mfaInfo?.method === 'sms';
   const [rememberDevice, setRememberDevice] = useState(true);
   const [err, setErr] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -104,6 +102,28 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
     setBackupCode('');
     setUseBackupCode(false);
     setRememberDevice(Boolean(challenge.allowRememberDevice ?? true) && functionalCookiesEnabled);
+    setMfaInfo(challenge);
+    setErr(challenge.method === 'sms' && !challenge.codeSent ? (challenge.sendError ?? 'We couldn’t send the code. Try Resend.') : '');
+    setCodeNote(challenge.method === 'sms' && challenge.codeSent ? `We sent a 6-digit code ${channelWords(challenge.channel ?? 'sms')} to ${challenge.phone}.` : '');
+    if (challenge.method === 'sms' && challenge.codeSent) restartCodeWait();
+  }
+
+  async function resendCode(channel: CodeChannel) {
+    if (sendingCode) return;
+    setSendingCode(true);
+    setErr('');
+    try {
+      const res = await api.post('/auth/mfa/login/send', { challengeToken, channel });
+      const sent = ((res.data as { data?: { channel: CodeChannel; phone: string } }).data ?? res.data) as { channel: CodeChannel; phone: string };
+      setCodeNote(`We sent a new code ${channelWords(sent.channel)} to ${sent.phone}.`);
+      setMfaInfo((info) => (info ? { ...info, channel: sent.channel } : info));
+      setOtpCode('');
+      restartCodeWait();
+    } catch (error) {
+      setErr(getApiErrorMessage(error, 'Could not send the code.'));
+    } finally {
+      setSendingCode(false);
+    }
   }
 
   // A Google sign-in finished on the continuation page may hand over its 2FA step.
@@ -179,7 +199,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
       });
       await finalizeSignIn(res.data);
     } catch (error) {
-      setErr(getApiErrorMessage(error, 'Could not verify your authenticator step.'));
+      setErr(getApiErrorMessage(error, 'Could not verify the code.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -192,7 +212,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
     <div className="auth-form-heading">
       <span className="auth-eyebrow">{step === 'mfa' ? 'ONE MORE STEP' : signup ? 'GET STARTED' : 'WELCOME BACK'}</span>
       <h1>{step === 'mfa' ? 'Verify your sign-in' : signup ? 'Create your workspace' : 'Sign in to your workspace'}</h1>
-      <p>{step === 'mfa' ? (useBackupCode ? 'Use one of your single-use backup codes.' : 'Enter the code from your authenticator app.') : signup ? (googleUnavailable ? 'New accounts are set up with our help for now.' : 'Continue with Google. No forms: you choose a plan right after.') : googleUnavailable ? 'Sign in with your email and password.' : 'Continue with Google, or use your email and password.'}</p>
+      <p>{step === 'mfa' ? (useBackupCode ? 'Use one of your single-use backup codes.' : smsStep ? 'Enter the code we sent to your mobile.' : 'Enter the code from your authenticator app.') : signup ? (googleUnavailable ? 'New accounts are set up with our help for now.' : 'Continue with Google. No forms: you choose a plan right after.') : googleUnavailable ? 'Sign in with your email and password.' : 'Continue with Google, or use your email and password.'}</p>
     </div>
     {sessionExpired && <p className="auth-notice" role="status">Your session has expired. Sign in again to continue where you left off.</p>}
     {workspaceSuspended && <p className="auth-notice" role="alert">This workspace has been suspended. Contact SoftDigit support.</p>}
@@ -281,10 +301,17 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                   {!useBackupCode ? (
                     <>
                       <div className="mb-4 text-center">
-                        <p className="text-sm font-medium text-foreground">Authenticator code</p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          This code expires at {new Date(challengeExpiry).toLocaleTimeString()}.
-                        </p>
+                        <p className="text-sm font-medium text-foreground">{smsStep ? 'Code from your mobile' : 'Authenticator code'}</p>
+                        {smsStep ? (
+                          <>
+                            {codeNote && <p className="mt-1 text-xs text-muted-foreground" role="status">{codeNote}</p>}
+                            {mfaInfo?.testCode && <p className="mt-1 text-xs text-muted-foreground">Test mode: the code is {mfaInfo.testCode}.</p>}
+                          </>
+                        ) : (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            This code expires at {new Date(challengeExpiry).toLocaleTimeString()}.
+                          </p>
+                        )}
                         {attemptsRemaining ? (
                           <p className="mt-1 text-xs font-medium text-muted-foreground">
                             {attemptsRemaining} attempt(s) before the challenge locks.
@@ -292,6 +319,23 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                         ) : null}
                       </div>
                       <OtpCodeInput value={otpCode} onChange={setOtpCode} hasError={!!err} autoFocus />
+                      {smsStep && (
+                        <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
+                          <button type="button" className="min-h-6 font-medium text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" disabled={sendingCode || codeWait > 0} onClick={() => void resendCode(mfaInfo?.channel ?? 'sms')}>
+                            {codeWait > 0 ? `Resend in ${codeWait}s` : 'Resend code'}
+                          </button>
+                          {mfaInfo?.availableMethods?.includes('whatsapp') && mfaInfo.channel !== 'whatsapp' && (
+                            <button type="button" className="min-h-6 font-medium text-primary hover:underline" disabled={sendingCode} onClick={() => void resendCode('whatsapp')}>
+                              Send on WhatsApp instead
+                            </button>
+                          )}
+                          {mfaInfo?.availableMethods?.includes('sms') && mfaInfo.channel === 'whatsapp' && (
+                            <button type="button" className="min-h-6 font-medium text-primary hover:underline" disabled={sendingCode || codeWait > 0} onClick={() => void resendCode('sms')}>
+                              Send a text message instead
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </>
                   ) : (
                     <div className="space-y-2">
@@ -324,7 +368,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                       <span className="block font-medium text-foreground">Remember this device for 7 days</span>
                       <span className="block text-xs text-muted-foreground">
                         {functionalCookiesEnabled
-                          ? 'Skip the authenticator step on this browser for the next 7 days.'
+                          ? 'Skip this step on this browser for the next 7 days.'
                           : 'Enable functional cookies in Cookie Preferences to use this convenience feature.'}
                       </span>
                     </span>
@@ -341,7 +385,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                       setRememberDevice(false);
                     }}
                   >
-                    {useBackupCode ? 'Use authenticator app instead' : 'Use a backup code instead'}
+                    {useBackupCode ? (smsStep ? 'Use the code from my mobile' : 'Use authenticator app instead') : 'Use a backup code instead'}
                   </button>
                   <button
                     type="button"

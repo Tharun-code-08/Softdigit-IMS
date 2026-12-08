@@ -15,6 +15,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'AuthController.inviteAccept': 'system',
   'AuthController.invitePreview': 'system',
   'AuthController.login': 'system',
+  'AuthController.mfaLoginSend': 'system',
   'AuthController.mfaLoginVerify': 'system',
   'AuthController.mobileGoogleConfirmSignup': 'system',
   'AuthController.mobileGoogleExchange': 'system',

@@ -4,6 +4,7 @@ import { Redirect, router, type Href } from 'expo-router';
 import { Button, Input, Muted, Screen, Title, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { completeMfaLogin } from '@/lib/session';
+import { api } from '@/api/client';
 import { isChallengeExpired, parseMfaFactor } from '@/lib/mfa';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useSignInStore } from '@/store/signInStore';
@@ -17,9 +18,29 @@ export default function TwoStepScreen() {
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sentNote, setSentNote] = useState<string | null>(null);
 
   if (!challenge) return <Redirect href={'/(auth)/sign-in' as Href} />;
   const who = challenge.email ?? email;
+  const sms = challenge.method === 'sms';
+  const way = (channel: 'sms' | 'whatsapp' | null | undefined) => (channel === 'whatsapp' ? 'on WhatsApp' : 'by text message');
+
+  /** Accounts on mobile codes: send the code again, by text or on WhatsApp. */
+  async function resend(channel: 'sms' | 'whatsapp') {
+    if (!challenge || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      const res = await api.post('/auth/mfa/login/send', { challengeToken: challenge.challengeToken, channel });
+      const sent = (res.data?.data ?? res.data) as { channel: 'sms' | 'whatsapp'; phone: string };
+      setSentNote(`We sent a new code ${way(sent.channel)} to ${sent.phone}.`);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not send the code. Try again.'));
+    } finally {
+      setSending(false);
+    }
+  }
 
   const backToSignIn = () => {
     useSignInStore.getState().clear();
@@ -69,12 +90,17 @@ export default function TwoStepScreen() {
           <Muted style={[styles.center, styles.gap]}>
             {useBackupCode
               ? `Enter one of the backup codes you saved for ${who}.`
-              : `Enter the 6-digit code from your authenticator app for ${who}.`}
+              : sms
+                ? sentNote ?? (challenge.codeSent ? `We sent a 6-digit code ${way(challenge.channel)} to ${challenge.phone}.` : `Tap Resend to get a code on ${challenge.phone}.`)
+                : `Enter the 6-digit code from your authenticator app for ${who}.`}
           </Muted>
+          {sms && !useBackupCode && !challenge.codeSent && !sentNote && challenge.sendError ? (
+            <Text style={styles.error}>{challenge.sendError}</Text>
+          ) : null}
           <Input
             key={useBackupCode ? 'backup' : 'totp'}
             testID="mfa-code-input"
-            accessibilityLabel={useBackupCode ? 'Backup code' : 'Authenticator code'}
+            accessibilityLabel={useBackupCode ? 'Backup code' : sms ? 'Code from your mobile' : 'Authenticator code'}
             placeholder={useBackupCode ? 'Backup code (e.g. ABCD-EFGH)' : '6-digit code'}
             value={input}
             onChangeText={setInput}
@@ -94,6 +120,18 @@ export default function TwoStepScreen() {
             </Text>
           ) : null}
           <Button label="Verify" onPress={() => void onVerify()} loading={verifying} />
+          {sms && !useBackupCode ? (
+            <>
+              <Pressable testID="mfa-resend" disabled={sending} onPress={() => void resend('sms')} style={styles.textButton}>
+                <Text style={styles.link}>Resend code</Text>
+              </Pressable>
+              {challenge.availableMethods?.includes('whatsapp') ? (
+                <Pressable testID="mfa-whatsapp" disabled={sending} onPress={() => void resend('whatsapp')} style={styles.textButton}>
+                  <Text style={styles.link}>Send on WhatsApp instead</Text>
+                </Pressable>
+              ) : null}
+            </>
+          ) : null}
           <Pressable
             testID="mfa-toggle-backup"
             onPress={() => {
@@ -103,7 +141,7 @@ export default function TwoStepScreen() {
             }}
             style={styles.textButton}
           >
-            <Text style={styles.link}>{useBackupCode ? 'Use authenticator code instead' : 'Use a backup code instead'}</Text>
+            <Text style={styles.link}>{useBackupCode ? (sms ? 'Use the code from my mobile' : 'Use authenticator code instead') : 'Use a backup code instead'}</Text>
           </Pressable>
           <Pressable testID="mfa-back" onPress={backToSignIn} style={styles.textButton}>
             <Text style={styles.muted}>Back to sign in</Text>

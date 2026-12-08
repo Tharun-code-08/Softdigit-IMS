@@ -69,6 +69,18 @@ const MEDIA_REPLY =
   "🤖 I can't use voice notes, videos or stickers yet. Type your question, or send an Excel or CSV file, a photo or a PDF.";
 
 const LINK_COMMAND_REGEX = /^LINK\s+((?:V1-)?[A-Z0-9]{6,12})$/i;
+/** Anything that starts with "LINK": someone trying to link, so a failed try gets help instead of silence. */
+const LINK_ATTEMPT_REGEX = /^LINK\b/i;
+
+/**
+ * A link try that did not work. The same words for every reason (wrong, used or expired code,
+ * a number on another account, too many numbers), so the reply tells a stranger nothing.
+ */
+export const LINK_FAILED_REPLY =
+  '❌ That link code didn’t work.\n\n' +
+  'It may be mistyped, already used, or older than 10 minutes.\n\n' +
+  'Make a new code in Softdigit: Settings › WhatsApp › Link WhatsApp, then send it here as "LINK" and the code, for example LINK V1-ABCD2345.\n\n' +
+  'Still not working? This number may be linked to another account, or your account may already have 5 linked numbers. Remove one in Settings and try again.';
 
 // ── Context-aware button sets ──────────────────────────────────────────────
 
@@ -383,19 +395,30 @@ export class ConversationService {
   }
 
   private async handleUnlinkedNumber(inbound: InboundText): Promise<void> {
-    const match = LINK_COMMAND_REGEX.exec(inbound.text.trim());
+    const text = inbound.text.trim();
+    const match = LINK_COMMAND_REGEX.exec(text);
     if (!match) {
-      this.logger.debug(`Ignoring message from unlinked number ending ${inbound.from.slice(-4)}`);
+      if (LINK_ATTEMPT_REGEX.test(text)) await this.replyToUnlinked(inbound.from, LINK_FAILED_REPLY);
+      else this.logger.debug(`Ignoring message from unlinked number ending ${inbound.from.slice(-4)}`);
       return;
     }
     const result = await this.links.redeemLinkToken(inbound.from, match[1]);
     if (!result) {
       this.logger.debug(`Rejected LINK attempt from number ending ${inbound.from.slice(-4)}`);
+      await this.replyToUnlinked(inbound.from, LINK_FAILED_REPLY);
       return;
     }
     const conversation = await this.getOrCreateActiveConversation(result.link);
     await this.persistInbound(conversation, inbound);
     await this.queueOutboundText(conversation, LINKED_REPLY);
+  }
+
+  /** A reply to a number with no account (inside Meta's 24-hour window, so plain text works); never fails the webhook. */
+  private async replyToUnlinked(to: string, body: string): Promise<void> {
+    if (!this.adapter.isConfigured()) return;
+    await this.adapter.sendText({ to, body }).catch((err: Error) =>
+      this.logger.warn(`Reply to unlinked number ending ${to.slice(-4)} failed: ${err.message}`),
+    );
   }
 
   private async getOrCreateActiveConversation(link: UserChannelLink): Promise<Conversation> {

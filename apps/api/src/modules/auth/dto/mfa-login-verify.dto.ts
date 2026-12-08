@@ -10,7 +10,7 @@ export class MfaLoginVerifyDto {
   @ApiPropertyOptional({ example: '123456' })
   @IsOptional()
   @IsString()
-  @Matches(/^\d{6}$/, { message: 'Authenticator code must be 6 digits.' })
+  @Matches(/^\d{6}$/, { message: 'The code must be 6 digits.' })
   code?: string;
 
   @ApiPropertyOptional({ example: 'ABCD-EFGH' })

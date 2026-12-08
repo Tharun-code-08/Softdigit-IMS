@@ -13,6 +13,10 @@ const OPEN_DURING_ONBOARDING = [
   "modules/auth/auth.controller.ts @Get('mfa/status')",
   "modules/auth/auth.controller.ts @Post('mfa/settings/enroll/start')",
   "modules/auth/auth.controller.ts @Post('mfa/settings/enroll/verify')",
+  // Two-step by mobile code: the number, its code, and a resend (on WhatsApp too).
+  "modules/auth/auth.controller.ts @Post('mfa/settings/phone/start')",
+  "modules/auth/auth.controller.ts @Post('mfa/settings/phone/resend')",
+  "modules/auth/auth.controller.ts @Post('mfa/settings/phone/verify')",
   // Joining a workspace by invitation, before having one of your own.
   "modules/auth/auth.controller.ts @Post('invite/join')",
   // The same from the phone app (mobile roadmap A9).

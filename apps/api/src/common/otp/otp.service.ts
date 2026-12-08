@@ -1,7 +1,8 @@
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { PhoneVerificationPurpose } from '@prisma/client';
-import { createHash, randomBytes } from 'crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
+import { PlatformWhatsApp, WhatsAppCodeError } from '../whatsapp/platform-whatsapp';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../tenant/tenant-context';
 import { DummyOtpProvider } from './dummy-otp.provider';
@@ -29,6 +30,11 @@ export const CHALLENGE_LIMITS = {
 export const DEFAULT_DAILY_SMS_CAP = 500;
 
 export type TicketPurpose = Extract<PhoneVerificationPurpose, 'SIGN_IN' | 'LINK' | 'SIGN_UP'>;
+/** How a code reaches the person: a text message, or Softdigit's WhatsApp number. */
+export type OtpChannel = 'sms' | 'whatsapp';
+export const WHATSAPP_CODE_PROVIDER = 'whatsapp';
+/** Locally, a "WhatsApp" code is the test code; its own name keeps the wait between codes per way of sending. */
+export const WHATSAPP_TEST_PROVIDER = 'whatsapp-test';
 export type OtpRequester = { deviceId?: string | null; ip?: string | null };
 /** userId is null only for a SIGN_UP code (the account does not exist yet). */
 export type VerifiedChallenge = { id: string; userId: string | null; phoneE164: string };
@@ -62,8 +68,12 @@ export class OtpService {
   private readonly dailyCap: number;
   private readonly dummyCode: string | undefined;
   private readonly logger = new Logger(OtpService.name);
+  private readonly whatsapp: PlatformWhatsApp;
+  private readonly codeKey: Buffer;
 
   constructor(private readonly prisma: PrismaService, config: ConfigService) {
+    this.whatsapp = new PlatformWhatsApp(config);
+    this.codeKey = createHash('sha256').update(`otp-code:${config.get<string>('JWT_SECRET') ?? ''}`).digest();
     const name = config.get<string>('OTP_PROVIDER')?.trim().toLowerCase();
     const nodeEnv = config.get<string>('NODE_ENV');
     // The kill switch turns every text-message code off at once (sign-in, adding a number, the trial).
@@ -213,6 +223,42 @@ export class OtpService {
     return this.provider !== null;
   }
 
+  /** Which ways a code can be sent now. Locally (test provider) WhatsApp codes are the test code too. */
+  channels(): Record<OtpChannel, boolean> {
+    return { sms: this.provider !== null, whatsapp: this.isTestMode() || this.whatsapp.configured() };
+  }
+
+  private whatsappHash(code: string): string {
+    return createHmac('sha256', this.codeKey).update(code).digest('hex');
+  }
+
+  /** A code on Softdigit's WhatsApp number: made here, only its keyed hash kept. */
+  private async deliverOnWhatsApp(phoneE164: string): Promise<{ provider: string; codeHash: string | null; providerRef: string | null }> {
+    if (this.isTestMode()) {
+      const sent = await this.provider!.send(phoneE164, 'MFA');
+      return { provider: WHATSAPP_TEST_PROVIDER, codeHash: sent.codeHash ?? null, providerRef: sent.providerRef ?? null };
+    }
+    if (!this.whatsapp.configured()) throw new ServiceUnavailableException('Codes on WhatsApp are not available. Use the text message.');
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    try {
+      await this.whatsapp.sendLoginCode(phoneE164, code);
+    } catch (error) {
+      this.logger.warn(`WhatsApp code to ${maskPhone(phoneE164)} not sent: ${(error as Error).message}`);
+      throw new ServiceUnavailableException(error instanceof WhatsAppCodeError && /being set up/.test(error.message) ? error.message : 'We couldn’t send the code on WhatsApp. Try the text message instead.');
+    }
+    return { provider: WHATSAPP_CODE_PROVIDER, codeHash: this.whatsappHash(code), providerRef: null };
+  }
+
+  private async matches(challenge: { provider: string; phoneE164: string; codeHash: string | null; providerRef: string | null }, code: string): Promise<boolean> {
+    if (challenge.provider === WHATSAPP_CODE_PROVIDER) {
+      if (!challenge.codeHash || !/^\d{6}$/.test(code)) return false;
+      const a = Buffer.from(this.whatsappHash(code));
+      const b = Buffer.from(challenge.codeHash);
+      return a.length === b.length && timingSafeEqual(a, b);
+    }
+    return this.requireProvider().verify(challenge, code);
+  }
+
   /** True only for the local test provider, so the page can say which code to use. */
   isTestMode(): boolean {
     return this.provider?.name === 'dummy';
@@ -229,11 +275,13 @@ export class OtpService {
     return this.provider;
   }
 
-  async sendVerification(userId: string, phoneE164: string, purpose: PhoneVerificationPurpose): Promise<{ expiresAt: Date }> {
-    const provider = this.requireProvider();
+  async sendVerification(userId: string, phoneE164: string, purpose: PhoneVerificationPurpose, channel: OtpChannel = 'sms'): Promise<{ expiresAt: Date }> {
+    const provider = channel === 'sms' ? this.requireProvider() : null;
     return TenantContext.runWithSystemAccess(async () => {
       const now = Date.now();
-      const latest = await this.prisma.phoneVerification.findFirst({ where: { userId, purpose }, orderBy: { sentAt: 'desc' } });
+      // The wait between codes is per way of sending: "send on WhatsApp instead" works straight after a text.
+      const sameWay = channel === 'sms' ? { provider: { notIn: [WHATSAPP_CODE_PROVIDER, WHATSAPP_TEST_PROVIDER] } } : { provider: { in: [WHATSAPP_CODE_PROVIDER, WHATSAPP_TEST_PROVIDER] } };
+      const latest = await this.prisma.phoneVerification.findFirst({ where: { userId, purpose, ...sameWay }, orderBy: { sentAt: 'desc' } });
       if (latest && now - latest.sentAt.getTime() < OTP_RESEND_COOLDOWN_MS) {
         const wait = Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - latest.sentAt.getTime())) / 1000);
         throw new HttpException(`Please wait ${wait} seconds before requesting another code.`, HttpStatus.TOO_MANY_REQUESTS);
@@ -249,10 +297,12 @@ export class OtpService {
       await this.assertDailyCap(now);
       // A new code replaces any earlier one for this user and purpose.
       await this.prisma.phoneVerification.updateMany({ where: { userId, purpose, verifiedAt: null, expiresAt: { gt: new Date(now) } }, data: { expiresAt: new Date(now) } });
-      const sent = await this.deliver(provider, phoneE164, purpose);
+      const sent = provider
+        ? { provider: provider.name, ...(await this.deliver(provider, phoneE164, purpose)) }
+        : await this.deliverOnWhatsApp(phoneE164);
       const expiresAt = new Date(now + OTP_TTL_MS);
       await this.prisma.phoneVerification.create({ data: {
-        userId, phoneE164, purpose, provider: provider.name, codeHash: sent.codeHash ?? null, providerRef: sent.providerRef ?? null, expiresAt,
+        userId, phoneE164, purpose, provider: sent.provider, codeHash: sent.codeHash ?? null, providerRef: sent.providerRef ?? null, expiresAt,
       } });
       return { expiresAt };
     });
@@ -260,22 +310,27 @@ export class OtpService {
 
   /**
    * Checks a code against this user's live challenge for this phone and purpose.
-   * Returns the verified challenge id; idempotent for an already verified challenge.
+   * Returns the verified challenge id; idempotent for an already verified challenge, unless
+   * `once` is set (two-step codes), when a used code is refused and a new one must be requested.
    */
-  async verifyVerification(userId: string, phoneE164: string, purpose: PhoneVerificationPurpose, code: string): Promise<string> {
-    const provider = this.requireProvider();
+  async verifyVerification(userId: string, phoneE164: string, purpose: PhoneVerificationPurpose, code: string, opts: { once?: boolean } = {}): Promise<string> {
     return TenantContext.runWithSystemAccess(async () => {
       const challenge = await this.prisma.phoneVerification.findFirst({
         where: { userId, phoneE164, purpose, expiresAt: { gt: new Date() } },
         orderBy: { sentAt: 'desc' },
       });
       if (!challenge) throw new BadRequestException('This code has expired. Request a new one.');
-      if (challenge.verifiedAt) return challenge.id;
+      if (challenge.verifiedAt) {
+        if (opts.once) throw new BadRequestException('This code was already used. Request a new one.');
+        return challenge.id;
+      }
       // Count the attempt before checking, so parallel guesses cannot exceed the limit.
       const reserved = await this.prisma.phoneVerification.updateMany({ where: { id: challenge.id, attempts: { lt: OTP_MAX_ATTEMPTS }, verifiedAt: null }, data: { attempts: { increment: 1 } } });
       if (!reserved.count) throw new BadRequestException('Too many attempts. Request a new code.');
-      if (!(await provider.verify(challenge, code))) throw new BadRequestException('That code is not correct.');
-      await this.prisma.phoneVerification.update({ where: { id: challenge.id }, data: { verifiedAt: new Date() } });
+      if (!(await this.matches(challenge, code))) throw new BadRequestException('That code is not correct.');
+      // Claimed only if still unused, so two requests with one code cannot both pass.
+      const claimed = await this.prisma.phoneVerification.updateMany({ where: { id: challenge.id, verifiedAt: null }, data: { verifiedAt: new Date() } });
+      if (!claimed.count && opts.once) throw new BadRequestException('This code was already used. Request a new one.');
       return challenge.id;
     });
   }

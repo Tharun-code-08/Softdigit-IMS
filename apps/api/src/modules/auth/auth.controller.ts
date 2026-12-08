@@ -48,6 +48,7 @@ import { MobileSignupCodeDto, MobileSignupPhoneStartDto, MobileSignupPhoneVerify
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
 import { MobileGoogleExchangeDto, MobileGoogleLinkDto, MobileGoogleLinkStartDto, MobileGoogleStartDto, MobileGoogleTicketDto } from './dto/google-onboarding.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
+import { MfaAppStartDto, MfaChannelDto, MfaLoginSendDto, MfaPhoneResendDto, MfaPhoneStartDto, MfaPhoneVerifyDto } from './dto/mfa-phone.dto';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 
 const REFRESH_COOKIE_PATH = '/api/v1/auth';
@@ -223,6 +224,15 @@ export class AuthController {
     const result = await this.invite.accept(dto, this.loginCtx(req));
     this.writeAuthCookies(res, result.refreshCookieValue);
     return { accessToken: result.accessToken, user: result.user };
+  }
+
+  @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Post('mfa/login/send')
+  @ApiOperation({ summary: 'Send the sign-in code again, by text message or on WhatsApp (accounts on mobile codes)' })
+  async mfaLoginSend(@Body() dto: MfaLoginSendDto) {
+    return this.mfa.sendLoginCode(dto.challengeToken, dto.channel);
   }
 
   @Public()
@@ -780,8 +790,43 @@ export class AuthController {
   @AllowDuringOnboarding()
   @Post('mfa/settings/enroll/start')
   @ApiOperation({ summary: 'Start authenticator setup for the current user from settings' })
-  async mfaSettingsEnrollStart(@CurrentUser() user: RequestUser, @Req() req: Request) {
-    return this.mfa.startAccountEnrollment(user.id, this.loginCtx(req));
+  async mfaSettingsEnrollStart(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaAppStartDto) {
+    return this.mfa.startAccountEnrollment(user.id, this.loginCtx(req), dto?.currentCode);
+  }
+
+  @ApiBearerAuth()
+  @AllowDuringOnboarding()
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Post('mfa/settings/phone/start')
+  @ApiOperation({ summary: 'Two-step by mobile code: check the number and send it a code' })
+  async mfaPhoneStart(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaPhoneStartDto) {
+    return this.mfa.startPhoneEnrollment(user.id, dto, this.loginCtx(req));
+  }
+
+  @ApiBearerAuth()
+  @AllowDuringOnboarding()
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Post('mfa/settings/phone/resend')
+  @ApiOperation({ summary: 'Send the setup code again, by text message or on WhatsApp' })
+  async mfaPhoneResend(@CurrentUser() user: RequestUser, @Body() dto: MfaPhoneResendDto) {
+    return this.mfa.resendPhoneEnrollment(user.id, dto);
+  }
+
+  @ApiBearerAuth()
+  @AllowDuringOnboarding()
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mfa/settings/phone/verify')
+  @ApiOperation({ summary: 'Turn on two-step by mobile code with the code sent to the number' })
+  async mfaPhoneVerify(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaPhoneVerifyDto) {
+    return this.mfa.verifyPhoneEnrollment(user.id, dto, this.loginCtx(req));
+  }
+
+  @ApiBearerAuth()
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Post('mfa/settings/code')
+  @ApiOperation({ summary: 'Send a code to the account’s number before changing two-step settings' })
+  async mfaSettingsCode(@CurrentUser() user: RequestUser, @Body() dto: MfaChannelDto) {
+    return this.mfa.sendSettingsCode(user.id, dto.channel);
   }
 
   @ApiBearerAuth()

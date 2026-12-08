@@ -39,7 +39,7 @@ describe('parseMfaFactor', () => {
 
   it('rejects anything that is not exactly 6 digits', () => {
     for (const bad of ['', '12345', '1234567', '12a456', 'abcdef']) {
-      expect(parseMfaFactor(bad, false)).toEqual({ error: 'Enter the 6-digit code from your authenticator app.' });
+      expect(parseMfaFactor(bad, false)).toEqual({ error: 'Enter the 6-digit code.' });
     }
   });
 

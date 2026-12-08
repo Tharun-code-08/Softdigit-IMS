@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { ShieldCheck } from '@/components/ui/icons';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import BackupCodesCard from '@/components/auth/BackupCodesCard';
+import PhoneCodeSetup from '@/components/auth/PhoneCodeSetup';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,9 +16,10 @@ type EnrollmentStart = { challengeToken: string; manualCode: string; qrCodeDataU
 const unwrap = <T,>(response: { data: { data?: T } | T }): T => ((response.data as { data?: T }).data ?? response.data) as T;
 
 /**
- * Owners, admins and accountants must use an authenticator app. One who has not set it up
- * is signed in at the SECURITY stage, where the API only allows enrollment,
- * and lands here; finishing returns them to where they were.
+ * Owners, admins and accountants must use two-step verification. One who has not set it up
+ * is signed in at the SECURITY stage, where the API only allows enrollment, and lands here;
+ * finishing returns them to where they were. A code to the mobile is the default; an
+ * authenticator app is the other choice.
  */
 export function SecuritySetupPage() {
   const navigate = useNavigate();
@@ -25,11 +27,18 @@ export function SecuritySetupPage() {
   const token = useAuthStore((s) => s.accessToken);
   const setUser = useAuthStore((s) => s.setUser);
   const clear = useAuthStore((s) => s.clear);
+  const [method, setMethod] = useState<'phone' | 'app'>('phone');
+  const [savedPhone, setSavedPhone] = useState<string | null>(null);
   const [setup, setSetup] = useState<EnrollmentStart | null>(null);
   const [code, setCode] = useState('');
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!token) return;
+    api.get('/auth/mfa/status').then((res) => setSavedPhone(unwrap<{ phone: string | null }>(res).phone)).catch(() => undefined);
+  }, [token]);
 
   if (!token || !user) return <Navigate to="/login" replace />;
   if (user.onboardingStage !== 'SECURITY' && !backupCodes.length) {
@@ -55,10 +64,10 @@ export function SecuritySetupPage() {
 
   const verify = () => run(async () => {
     if (!setup) return;
-    const result = unwrap<{ backupCodes: string[] }>(
+    const result = unwrap<{ backupCodes: string[] | null }>(
       await api.post('/auth/mfa/settings/enroll/verify', { token: setup.challengeToken, code }),
     );
-    setBackupCodes(result.backupCodes);
+    setBackupCodes(result.backupCodes ?? []);
   });
 
   const finish = () => run(async () => {
@@ -79,7 +88,9 @@ export function SecuritySetupPage() {
       <div className="auth-form-heading">
         <span className="auth-eyebrow">ONE-TIME SETUP</span>
         <h1>Set up two-step verification</h1>
-        <p>Owners and administrators sign in with an authenticator app as well as Google or a password. This takes about a minute.</p>
+        <p>{method === 'phone'
+          ? 'Owners and administrators confirm sign-ins with a code sent to their mobile, as well as Google or a password. This takes about a minute.'
+          : 'Owners and administrators confirm sign-ins with a code from an authenticator app, as well as Google or a password.'}</p>
       </div>
       {error && <div role="alert" className="my-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</div>}
       {backupCodes.length ? (
@@ -88,6 +99,11 @@ export function SecuritySetupPage() {
           <BackupCodesCard codes={backupCodes} />
           <Button className="w-full" disabled={busy} onClick={() => void finish()}>I saved my backup codes</Button>
         </section>
+      ) : method === 'phone' ? (
+        <section className="space-y-4">
+          <PhoneCodeSetup key={savedPhone ?? 'none'} savedPhone={savedPhone} onDone={(result) => setBackupCodes(result.backupCodes ?? [])} />
+          <button type="button" className="min-h-6 text-sm underline" onClick={() => { setError(''); setMethod('app'); }}>Use an authenticator app instead</button>
+        </section>
       ) : !setup ? (
         <section className="space-y-4">
           <div className="flex items-start gap-3 rounded-lg border border-border p-3 text-sm">
@@ -95,6 +111,7 @@ export function SecuritySetupPage() {
             <span>Install an authenticator app such as Google Authenticator or Microsoft Authenticator on your phone, then continue.</span>
           </div>
           <Button className="w-full" disabled={busy} onClick={() => void start()}>Set up authenticator</Button>
+          <button type="button" className="min-h-6 text-sm underline" onClick={() => { setError(''); setMethod('phone'); }}>Get codes on my mobile instead</button>
         </section>
       ) : (
         <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void verify(); }}>
@@ -109,6 +126,7 @@ export function SecuritySetupPage() {
           </div>
           <Button className="w-full" type="submit" disabled={busy || code.length !== 6}>Turn on two-step verification</Button>
           <button type="button" className="min-h-6 text-sm underline" disabled={busy} onClick={() => void start()}>Start again with a new code</button>
+          <button type="button" className="ml-4 min-h-6 text-sm underline" disabled={busy} onClick={() => { setSetup(null); setError(''); setMethod('phone'); }}>Get codes on my mobile instead</button>
         </form>
       )}
       <button type="button" className="mt-5 min-h-6 text-xs text-muted-foreground underline" onClick={() => void signOut()}>Sign out</button>

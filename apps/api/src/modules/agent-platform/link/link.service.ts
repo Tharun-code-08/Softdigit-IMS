@@ -6,7 +6,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import * as QRCode from 'qrcode';
 import {
   AgentTaskStatus,
   AlertType,
@@ -32,6 +35,7 @@ import { AuditService } from '../../audit/audit.service';
 import { resolveRequestUser } from '../../../common/auth/membership-resolver';
 import { NotificationService } from '../../notifications/services/notification.service';
 import { renderNoticeEmail } from '../../../common/mail/design/notice';
+import { PlatformWhatsApp } from '../../../common/whatsapp/platform-whatsapp';
 
 /** Unambiguous charset — no I/L/O/0/1 lookalikes; users type this by hand. */
 const TOKEN_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -47,6 +51,9 @@ export const waAuthCacheKey = (phoneNumber: string) => `wa:auth:${phoneNumber}`;
 
 export type RedeemResult = { device: WhatsAppDevice; link: UserChannelLink };
 
+/** Where to send the link message: Softdigit's assistant number, a WhatsApp link with the message typed in, and its QR. */
+export type LinkTarget = { platformNumber: string | null; waLink: string | null; qrCodeDataUrl: string | null };
+
 @Injectable()
 export class LinkService {
   private readonly logger = new Logger(LinkService.name);
@@ -57,7 +64,25 @@ export class LinkService {
     private readonly mail: MailService,
     private readonly notifications: NotificationService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
-  ) {}
+    @Optional() config?: ConfigService,
+  ) {
+    this.platform = config ? new PlatformWhatsApp(config) : null;
+  }
+
+  private readonly platform: PlatformWhatsApp | null;
+
+  /**
+   * The assistant's number (read from Meta, never typed by anyone) and a wa.me link that opens a
+   * chat with "LINK <code>" already typed, plus a QR of that link for linking from a computer.
+   */
+  private async linkTarget(rawToken: string): Promise<LinkTarget> {
+    const platformNumber = (await this.platform?.displayNumber().catch(() => null)) ?? null;
+    const digits = platformNumber?.replace(/\D/g, '') ?? '';
+    if (digits.length < 8) return { platformNumber, waLink: null, qrCodeDataUrl: null };
+    const waLink = `https://wa.me/${digits}?text=${encodeURIComponent(`LINK ${rawToken}`)}`;
+    const qrCodeDataUrl = await QRCode.toDataURL(waLink, { width: 220, margin: 1 }).catch(() => null);
+    return { platformNumber, waLink, qrCodeDataUrl };
+  }
 
   /**
    * Issue a short-lived, single-use link token from an authenticated IMS
@@ -110,10 +135,14 @@ export class LinkService {
       metadata: { expiresAt: expiresAt.toISOString() },
     });
 
+    const target = await this.linkTarget(rawToken);
     return {
       token: rawToken,
       expiresAt,
-      instructions: `Open WhatsApp and send "LINK ${rawToken}" to the business number within 10 minutes.`,
+      ...target,
+      instructions: target.platformNumber
+        ? `Open WhatsApp and send "LINK ${rawToken}" to ${target.platformNumber} within 10 minutes.`
+        : `Open WhatsApp and send "LINK ${rawToken}" to the Softdigit assistant number within 10 minutes.`,
     };
   }
 
@@ -500,7 +529,7 @@ export class LinkService {
         ['Phone', masked],
         ['Time', when],
       ],
-      callout: { text: "If this wasn't you, remove the number straight away in Settings › WhatsApp AI and change your password.", tone: 'warning' },
+      callout: { text: "If this wasn't you, remove the number straight away in Settings › WhatsApp › Linked WhatsApp numbers and change your password.", tone: 'warning' },
     });
     await this.mail.sendPlatformMail({ sensitive: true, to: user.email, ...email });
   }

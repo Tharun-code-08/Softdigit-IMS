@@ -32,6 +32,11 @@ type LinkToken = {
   token: string;
   expiresAt: string;
   instructions: string;
+  /** Softdigit's assistant number as people dial it; null when it could not be read. */
+  platformNumber: string | null;
+  /** Opens WhatsApp with "LINK <code>" already typed to the assistant. */
+  waLink: string | null;
+  qrCodeDataUrl: string | null;
 };
 
 type LinkedDevice = {
@@ -74,7 +79,7 @@ export function SettingsWhatsAppTab() {
   const queryClient = useQueryClient();
   const canManage = useAuthStore((s) => isOrgAdminUser(s.user) || Boolean(s.user?.permissions?.includes('settings:write')));
   const [linkToken, setLinkToken] = useState<LinkToken | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'message' | 'number' | null>(null);
 
   const devicesQuery = useQuery({
     queryKey: ['whatsapp', 'devices'],
@@ -94,7 +99,7 @@ export function SettingsWhatsAppTab() {
     },
     onSuccess: (data) => {
       setLinkToken(data);
-      setCopied(false);
+      setCopied(null);
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'Failed to generate link code')),
   });
@@ -125,13 +130,21 @@ export function SettingsWhatsAppTab() {
     }
   }, [activeDevices, devicesQuery.isFetched, linkToken]);
 
-  async function copyToken() {
+  async function copy(what: 'message' | 'number') {
     if (!linkToken) return;
-    await navigator.clipboard.writeText(`LINK ${linkToken.token}`);
-    setCopied(true);
-    toast.success('Copied — paste it into WhatsApp');
-    setTimeout(() => setCopied(false), 2500);
+    const text = what === 'message' ? `LINK ${linkToken.token}` : (linkToken.platformNumber ?? '');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+      toast.success(what === 'message' ? 'Message copied. Paste it into the WhatsApp chat.' : 'Number copied.');
+      setTimeout(() => setCopied(null), 2500);
+    } catch {
+      toast.error('Could not copy. Select the text and copy it instead.');
+    }
   }
+
+  const message = linkToken ? `LINK ${linkToken.token}` : '';
+  const number = linkToken?.platformNumber ?? null;
 
   return (
     <div className="space-y-5">
@@ -140,20 +153,25 @@ export function SettingsWhatsAppTab() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <MessageCircle className="h-4 w-4" />
-            Link WhatsApp
+            Link WhatsApp to the AI Assistant
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
           <p className="text-muted-foreground">
-            Link a WhatsApp number to securely use the AI Assistant. This only needs to be done
-            once per number. No password or OTP is asked for inside WhatsApp — the code below,
-            generated from your logged-in session, is the proof.
+            Chat with the Softdigit AI Assistant on WhatsApp: ask about stock, sales and reorders in plain language.
+            Link each number once. You send one message from the phone you want to use; no password is asked for
+            inside WhatsApp.
           </p>
 
           {!linkToken || countdown?.expired ? (
             <div className="space-y-3">
+              <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
+                <li>Make a link code here (it works for 10 minutes).</li>
+                <li>Send it to the Softdigit Assistant on WhatsApp from your phone.</li>
+                <li>The Assistant replies “WhatsApp linked”. That number is now on your account.</li>
+              </ol>
               {countdown?.expired && (
-                <p className="text-sm text-amber-600 dark:text-amber-400">Code expired — generate a new one.</p>
+                <p className="text-sm text-amber-600 dark:text-amber-400">That code has expired. Make a new one.</p>
               )}
               <Button onClick={() => generate.mutate()} disabled={generate.isPending}>
                 {generate.isPending ? (
@@ -161,46 +179,97 @@ export function SettingsWhatsAppTab() {
                 ) : (
                   <ShieldCheck className="mr-2 h-4 w-4" />
                 )}
-                Generate Link Code
+                Make a link code
               </Button>
             </div>
           ) : (
             <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-border dark:bg-muted/40">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                    Your Link Code
-                  </p>
-                  <p className="font-mono text-2xl font-semibold tracking-widest">
-                    {linkToken.token}
-                  </p>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Your link code</p>
+                  <p className="font-mono text-2xl font-semibold tracking-widest">{linkToken.token}</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                    Expires in
-                  </p>
-                  <p className="font-mono text-2xl font-semibold tabular-nums">
-                    {countdown?.label}
-                  </p>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Works for</p>
+                  <p className="font-mono text-2xl font-semibold tabular-nums" aria-live="polite">{countdown?.label}</p>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant="outline" size="sm" onClick={copyToken}>
-                  {copied ? (
-                    <Check className="mr-2 h-3.5 w-3.5" />
-                  ) : (
-                    <Copy className="mr-2 h-3.5 w-3.5" />
-                  )}
-                  Copy Code
-                </Button>
-                <span className="text-xs text-muted-foreground">
-                  Open WhatsApp and send{' '}
-                  <code className="rounded bg-slate-200 px-1 py-0.5 font-mono dark:bg-slate-800">
-                    LINK {linkToken.token}
-                  </code>{' '}
-                  to the business number.
-                </span>
-              </div>
+
+              <ol className="space-y-4">
+                <li className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">1</span>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <p className="font-medium">Open a chat with the Softdigit Assistant</p>
+                    {linkToken.waLink ? (
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                        <div className="space-y-1">
+                          <Button asChild size="sm">
+                            <a href={linkToken.waLink} target="_blank" rel="noopener noreferrer">
+                              <MessageCircle className="mr-2 h-3.5 w-3.5" />
+                              Open WhatsApp
+                            </a>
+                          </Button>
+                          <p className="text-xs text-muted-foreground">On this phone: opens WhatsApp with the message already typed.</p>
+                        </div>
+                        {linkToken.qrCodeDataUrl && (
+                          <div className="flex items-center gap-3">
+                            <img src={linkToken.qrCodeDataUrl} alt="QR code that opens the WhatsApp chat with the link message" className="h-28 w-28 rounded-lg border bg-white p-1" />
+                            <p className="max-w-[12rem] text-xs text-muted-foreground">On a computer: scan this with your phone’s camera, then open it in WhatsApp.</p>
+                          </div>
+                        )}
+                      </div>
+                    ) : null}
+                    {number ? (
+                      <p className="text-xs text-muted-foreground">
+                        Or start a chat yourself with{' '}
+                        <span className="font-mono font-medium text-foreground">{number}</span>{' '}
+                        <button type="button" className="underline" onClick={() => void copy('number')}>
+                          {copied === 'number' ? 'Copied' : 'Copy number'}
+                        </button>
+                        . Save it as “Softdigit Assistant” to find it later.
+                      </p>
+                    ) : (
+                      <p className="text-xs text-amber-700 dark:text-amber-400">
+                        The assistant’s number could not be loaded right now. Try again in a minute, or contact Softdigit support for it.
+                      </p>
+                    )}
+                  </div>
+                </li>
+                <li className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">2</span>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <p className="font-medium">Send this message, exactly as it is</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <code className="rounded bg-slate-200 px-2 py-1 font-mono text-base dark:bg-slate-800">{message}</code>
+                      <Button variant="outline" size="sm" onClick={() => void copy('message')}>
+                        {copied === 'message' ? <Check className="mr-2 h-3.5 w-3.5" /> : <Copy className="mr-2 h-3.5 w-3.5" />}
+                        Copy message
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">Send it from the WhatsApp number you want to link.</p>
+                  </div>
+                </li>
+                <li className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">3</span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="font-medium">Wait for “✅ WhatsApp linked”</p>
+                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> This page is watching and updates on its own once the number is linked.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+
+              <details className="rounded-lg border border-border bg-card p-3 text-xs">
+                <summary className="cursor-pointer font-medium">It didn’t link?</summary>
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">
+                  <li>The Assistant replies if the code is wrong, used or expired. Make a new code and send it again.</li>
+                  <li>Send the message as it is: the word LINK, a space, then the code.</li>
+                  <li>A number can be linked to one account only. If it is on another Softdigit account, remove it there first.</li>
+                  <li>Each account can link up to 5 numbers. Remove one below to add another.</li>
+                  <li>You can make up to 5 codes an hour.</li>
+                </ul>
+              </details>
             </div>
           )}
         </CardContent>
@@ -210,7 +279,7 @@ export function SettingsWhatsAppTab() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <Smartphone className="h-4 w-4" />
-            Linked WhatsApp Devices
+            Linked WhatsApp numbers
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -220,7 +289,7 @@ export function SettingsWhatsAppTab() {
             </div>
           ) : activeDevices.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No WhatsApp devices linked yet. Generate a link code above to get started.
+              No WhatsApp numbers linked yet. Make a link code above to get started.
             </p>
           ) : (
             <Table>

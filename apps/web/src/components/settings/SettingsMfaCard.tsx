@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, QrCode, ShieldAlert, ShieldCheck } from '@/components/ui/icons';
+import { KeyRound, QrCode, ShieldAlert, ShieldCheck, Smartphone } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import BackupCodesCard from '@/components/auth/BackupCodesCard';
+import PhoneCodeSetup, { channelWords, useCountdown, type CodeChannel } from '@/components/auth/PhoneCodeSetup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -22,8 +23,12 @@ import { getApiErrorMessage } from '@/lib/api-error';
 
 type MfaStatus = {
   enabled: boolean;
-  method: 'totp' | null;
+  method: 'totp' | 'sms' | null;
   enrolledAt: string | null;
+  /** Masked number codes go to, or the account's verified number. */
+  phone: string | null;
+  channels?: Record<CodeChannel, boolean>;
+  testCode?: string | null;
 };
 
 type MfaSetupStartPayload = {
@@ -37,7 +42,7 @@ type MfaSetupStartPayload = {
 };
 
 type MfaSetupVerifyPayload = {
-  backupCodes: string[];
+  backupCodes: string[] | null;
   enabled: true;
   method: 'totp';
   enrolledAt: string;
@@ -48,7 +53,8 @@ type BackupCodeRegenerationPayload = {
   regeneratedAt: string;
 };
 
-type ManageMode = 'regenerate' | 'disable';
+/** regenerate / disable, or switching: `phone` = to mobile codes or a new number, `app` = to the authenticator app. */
+type ManageMode = 'regenerate' | 'disable' | 'phone' | 'app';
 
 function formatDateTime(value: string | null) {
   if (!value) return 'Not enrolled';
@@ -71,6 +77,11 @@ export function SettingsMfaCard() {
   const [manageMode, setManageMode] = useState<ManageMode | null>(null);
   const [manageCode, setManageCode] = useState('');
   const [managedBackupCodes, setManagedBackupCodes] = useState<string[]>([]);
+  const [phoneDialogOpen, setPhoneDialogOpen] = useState(false);
+  const [phoneCurrentCode, setPhoneCurrentCode] = useState<string | undefined>(undefined);
+  const [phoneBackupCodes, setPhoneBackupCodes] = useState<string[]>([]);
+  const [codeSentNote, setCodeSentNote] = useState('');
+  const [codeWait, restartCodeWait] = useCountdown();
 
   const statusQuery = useQuery({
     queryKey: ['auth', 'mfa-status'],
@@ -81,8 +92,8 @@ export function SettingsMfaCard() {
   });
 
   const startEnrollment = useMutation({
-    mutationFn: async () => {
-      const res = await api.post('/auth/mfa/settings/enroll/start');
+    mutationFn: async (currentCode?: string) => {
+      const res = await api.post('/auth/mfa/settings/enroll/start', currentCode ? { currentCode } : {});
       return res.data.data as MfaSetupStartPayload;
     },
     onSuccess: (payload) => {
@@ -107,8 +118,9 @@ export function SettingsMfaCard() {
       return res.data.data as MfaSetupVerifyPayload;
     },
     onSuccess: async (payload) => {
-      setBackupCodes(payload.backupCodes);
-      toast.success('Authenticator app enabled successfully.');
+      setBackupCodes(payload.backupCodes ?? []);
+      if (!payload.backupCodes) handleDialogOpenChange(false);
+      toast.success('Authenticator app is now your two-step method.');
       await queryClient.invalidateQueries({ queryKey: ['auth', 'mfa-status'] });
       await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
     },
@@ -141,7 +153,7 @@ export function SettingsMfaCard() {
       });
     },
     onSuccess: async () => {
-      toast.success('MFA disabled for this account.');
+      toast.success('Two-step verification is off for this account.');
       resetManageState();
       setManageDialogOpen(false);
       await queryClient.invalidateQueries({ queryKey: ['auth', 'mfa-status'] });
@@ -151,6 +163,42 @@ export function SettingsMfaCard() {
       toast.error(getApiErrorMessage(error, 'Failed to disable MFA.'));
     },
   });
+
+  /** A code to the account's number, needed before changing anything (accounts on mobile codes). */
+  const sendSettingsCode = useMutation({
+    mutationFn: async (channel: CodeChannel) => {
+      const res = await api.post('/auth/mfa/settings/code', { channel });
+      return res.data.data as { phone: string; channel: CodeChannel; testCode: string | null };
+    },
+    onSuccess: (payload) => {
+      setCodeSentNote(`Code sent ${channelWords(payload.channel)} to ${payload.phone}.${payload.testCode ? ` Test mode: ${payload.testCode}.` : ''}`);
+      restartCodeWait();
+    },
+    onError: (error: unknown) => {
+      toast.error(getApiErrorMessage(error, 'Could not send the code.'));
+    },
+  });
+
+  const openPhoneDialog = (currentCode?: string) => {
+    setPhoneCurrentCode(currentCode);
+    setPhoneBackupCodes([]);
+    setPhoneDialogOpen(true);
+  };
+
+  const continueSwitch = () => {
+    const current = manageCode;
+    const mode = manageMode;
+    handleManageDialogOpenChange(false);
+    if (mode === 'phone') {
+      openPhoneDialog(current);
+    } else {
+      setDialogOpen(true);
+      setSetup(null);
+      setCode('');
+      setBackupCodes([]);
+      startEnrollment.mutate(current);
+    }
+  };
 
   const openSetupDialog = () => {
     setDialogOpen(true);
@@ -163,6 +211,8 @@ export function SettingsMfaCard() {
   const resetManageState = () => {
     setManageMode(null);
     setManageCode('');
+    setCodeSentNote('');
+    sendSettingsCode.reset();
     setManagedBackupCodes([]);
     regenerateBackupCodes.reset();
     disableMfa.reset();
@@ -172,6 +222,7 @@ export function SettingsMfaCard() {
     setManageMode(mode);
     setManageDialogOpen(true);
     setManageCode('');
+    setCodeSentNote('');
     setManagedBackupCodes([]);
     regenerateBackupCodes.reset();
     disableMfa.reset();
@@ -197,6 +248,14 @@ export function SettingsMfaCard() {
 
   const status = statusQuery.data;
   const statusEnabled = status?.enabled === true;
+  const onSms = statusEnabled && status?.method === 'sms';
+  const manageTitle: Record<ManageMode, string> = {
+    regenerate: 'Regenerate backup codes',
+    disable: 'Turn off two-step verification',
+    phone: onSms ? 'Change the mobile number' : 'Switch to codes on your mobile',
+    app: 'Switch to an authenticator app',
+  };
+  const currentFactorWords = onSms ? 'the code we send to your mobile' : 'a current code from your authenticator app';
 
   return (
     <>
@@ -206,10 +265,10 @@ export function SettingsMfaCard() {
             <div className="space-y-1">
               <CardTitle className="flex items-center gap-2 text-base">
                 <KeyRound className="h-4 w-4" />
-                Multi-Factor Authentication
+                Two-step verification
               </CardTitle>
               <p className="text-sm text-muted-foreground">
-                Protect sign-in with an authenticator app and backup codes.
+                Confirm new sign-ins with a code sent to your mobile, or from an authenticator app. Backup codes work if you lose your phone.
               </p>
             </div>
             {statusQuery.isLoading ? (
@@ -235,13 +294,13 @@ export function SettingsMfaCard() {
           ) : statusEnabled ? (
             <div className="space-y-3">
               <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-300">
-                Your account is protected by an authenticator app.
+                {onSms ? `Sign-ins are confirmed with a code sent to ${status?.phone ?? 'your mobile'}.` : 'Sign-ins are confirmed with a code from your authenticator app.'}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-xl border bg-muted px-4 py-3">
                   <p className="text-xs uppercase tracking-wide text-muted-foreground">Method</p>
                   <p className="mt-1 text-sm font-medium text-foreground">
-                    {status?.method === 'totp' ? 'Authenticator app' : 'Configured'}
+                    {onSms ? `Code to mobile ${status?.phone ?? ''}` : 'Authenticator app'}
                   </p>
                 </div>
                 <div className="rounded-xl border bg-muted px-4 py-3">
@@ -255,19 +314,33 @@ export function SettingsMfaCard() {
                 <Button variant="outline" onClick={() => openManageDialog('regenerate')}>
                   Regenerate backup codes
                 </Button>
+                <Button variant="outline" onClick={() => openManageDialog('phone')}>
+                  {onSms ? 'Change number' : 'Use mobile codes instead'}
+                </Button>
+                {onSms && (
+                  <Button variant="outline" onClick={() => openManageDialog('app')}>
+                    Use an authenticator app instead
+                  </Button>
+                )}
                 <Button variant="destructive" onClick={() => openManageDialog('disable')}>
-                  Disable MFA
+                  Turn off
                 </Button>
               </div>
             </div>
           ) : (
             <div className="space-y-4">
               <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-300">
-                MFA is currently disabled for this account.
+                Two-step verification is off for this account.
               </div>
-              <Button onClick={openSetupDialog} disabled={startEnrollment.isPending}>
-                {startEnrollment.isPending ? 'Preparing setup...' : 'Set up authenticator app'}
-              </Button>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Button onClick={() => openPhoneDialog()}>
+                  <Smartphone className="mr-2 h-4 w-4" />
+                  Get codes on my mobile
+                </Button>
+                <Button variant="outline" onClick={openSetupDialog} disabled={startEnrollment.isPending}>
+                  {startEnrollment.isPending ? 'Preparing setup...' : 'Use an authenticator app'}
+                </Button>
+              </div>
             </div>
           )}
         </CardContent>
@@ -402,13 +475,9 @@ export function SettingsMfaCard() {
       <Dialog open={manageDialogOpen} onOpenChange={handleManageDialogOpenChange}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>
-              {manageMode === 'regenerate' ? 'Regenerate Backup Codes' : 'Disable MFA'}
-            </DialogTitle>
+            <DialogTitle>{manageMode ? manageTitle[manageMode] : ''}</DialogTitle>
             <DialogDescription>
-              {manageMode === 'regenerate'
-                ? 'Enter a current authenticator code to replace all existing backup codes.'
-                : 'Enter a current authenticator code to disable MFA for this account.'}
+              First confirm it’s you with {currentFactorWords}.
             </DialogDescription>
           </DialogHeader>
 
@@ -433,12 +502,32 @@ export function SettingsMfaCard() {
                 }`}
               >
                 {manageMode === 'regenerate'
-                  ? 'Any unused backup codes you have saved today will stop working immediately after regeneration.'
-                  : 'After MFA is disabled, future logins will no longer ask for an authenticator code until you enable MFA again.'}
+                  ? 'Any unused backup codes you have saved will stop working immediately after regeneration.'
+                  : manageMode === 'disable'
+                    ? 'After two-step verification is off, sign-ins will no longer ask for a code until you turn it on again.'
+                    : manageMode === 'phone'
+                      ? 'Next you enter the new number and the code we send to it. Your backup codes stay the same.'
+                      : 'Next you scan a QR code with the app. Your backup codes stay the same.'}
               </div>
 
+              {onSms && (
+                <div className="space-y-1 text-sm">
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" size="sm" disabled={sendSettingsCode.isPending || codeWait > 0} onClick={() => sendSettingsCode.mutate('sms')}>
+                      {codeWait > 0 ? `Resend in ${codeWait}s` : codeSentNote ? 'Resend code' : `Send code to ${status?.phone ?? 'my mobile'}`}
+                    </Button>
+                    {status?.channels?.whatsapp && (
+                      <Button type="button" variant="ghost" size="sm" disabled={sendSettingsCode.isPending} onClick={() => sendSettingsCode.mutate('whatsapp')}>
+                        Send on WhatsApp
+                      </Button>
+                    )}
+                  </div>
+                  {codeSentNote && <p className="text-muted-foreground" role="status">{codeSentNote}</p>}
+                </div>
+              )}
+
               <div className="space-y-2">
-                <Label htmlFor="mfa-manage-code">Current authenticator code</Label>
+                <Label htmlFor="mfa-manage-code">{onSms ? 'Code from your mobile' : 'Current authenticator code'}</Label>
                 <Input
                   id="mfa-manage-code"
                   inputMode="numeric"
@@ -461,7 +550,11 @@ export function SettingsMfaCard() {
                 >
                   Cancel
                 </Button>
-                {manageMode === 'regenerate' ? (
+                {manageMode === 'phone' || manageMode === 'app' ? (
+                  <Button type="button" onClick={continueSwitch} disabled={manageCode.length !== 6}>
+                    Continue
+                  </Button>
+                ) : manageMode === 'regenerate' ? (
                   <Button
                     type="button"
                     onClick={() => regenerateBackupCodes.mutate()}
@@ -476,12 +569,47 @@ export function SettingsMfaCard() {
                     onClick={() => disableMfa.mutate()}
                     disabled={manageCode.length !== 6 || disableMfa.isPending}
                   >
-                    {disableMfa.isPending ? 'Disabling...' : 'Disable MFA'}
+                    {disableMfa.isPending ? 'Turning off...' : 'Turn off'}
                   </Button>
                 )}
               </DialogFooter>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={phoneDialogOpen} onOpenChange={setPhoneDialogOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{onSms ? 'Change the mobile number' : 'Codes on your mobile'}</DialogTitle>
+            <DialogDescription>
+              We send a 6-digit code to this number each time you sign in on a new device.
+            </DialogDescription>
+          </DialogHeader>
+          {phoneBackupCodes.length > 0 ? (
+            <div className="space-y-5">
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-300">
+                Two-step verification is on. Save these backup codes before closing: each one signs you in once if you lose your phone.
+              </div>
+              <BackupCodesCard codes={phoneBackupCodes} />
+              <DialogFooter>
+                <Button onClick={() => setPhoneDialogOpen(false)}>Close</Button>
+              </DialogFooter>
+            </div>
+          ) : phoneDialogOpen ? (
+            <PhoneCodeSetup
+              savedPhone={onSms ? null : status?.phone}
+              currentCode={phoneCurrentCode}
+              submitLabel={statusEnabled ? 'Verify and switch' : 'Verify and turn on'}
+              onCancel={() => setPhoneDialogOpen(false)}
+              onDone={async (result) => {
+                toast.success(`Codes now go to ${result.phone}.`);
+                await queryClient.invalidateQueries({ queryKey: ['auth', 'mfa-status'] });
+                await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+                if (result.backupCodes?.length) setPhoneBackupCodes(result.backupCodes);
+                else setPhoneDialogOpen(false);
+              }}
+            />
+          ) : null}
         </DialogContent>
       </Dialog>
     </>

@@ -5,7 +5,11 @@ export type GooglePurpose = 'signup' | 'login' | 'invite';
 export type GoogleNext = 'finish' | 'link' | 'signup-offer' | 'linked';
 export type GoogleConfig = { available: boolean; oneTap: { clientId: string; nonce: string } | null; message?: string };
 export type GoogleStartArgs = { purpose?: GooglePurpose; plan?: 'pro' | 'plus'; billing?: 'monthly' | 'yearly'; loginOnly?: boolean; inviteToken?: string };
-export type MfaChallenge = { challengeToken: string; email: string; expiresAt: string; attemptsRemaining?: number; allowRememberDevice?: boolean };
+export type MfaChallenge = {
+  challengeToken: string; email: string; expiresAt: string; attemptsRemaining?: number; allowRememberDevice?: boolean;
+  /** `sms`: a code was sent to the mobile (`phone`, masked); `totp`: the authenticator app. */
+  method?: 'sms' | 'totp'; availableMethods?: string[]; phone?: string; codeSent?: boolean; channel?: 'sms' | 'whatsapp' | null; sendError?: string | null; testCode?: string | null;
+};
 /** A finished Google step: a session, the authenticator step (2FA on), or what to do next. */
 export type GoogleSignInResult =
   | { kind: 'session'; payload: unknown }
