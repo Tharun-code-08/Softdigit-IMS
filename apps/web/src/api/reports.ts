@@ -163,9 +163,9 @@ export const getUrgencyIcon = (urgency: 'HIGH' | 'MEDIUM' | 'LOW') => {
 export const getUrgencyLabel = (urgency: 'HIGH' | 'MEDIUM' | 'LOW') => {
   switch (urgency) {
     case 'HIGH':
-      return 'Order Today';
+      return 'Order today';
     case 'MEDIUM':
-      return 'Order This Week';
+      return 'Order this week';
     case 'LOW':
       return 'Monitor';
   }
@@ -245,11 +245,11 @@ export const getRiskIcon = (riskScore: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'GREEN')
 export const getRiskLabel = (riskScore: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'GREEN') => {
   switch (riskScore) {
     case 'CRITICAL':
-      return 'Critical Risk';
+      return 'Critical risk';
     case 'HIGH':
-      return 'High Risk';
+      return 'High risk';
     case 'MEDIUM':
-      return 'Medium Risk';
+      return 'Medium risk';
     case 'GREEN':
       return 'Healthy';
   }
@@ -420,7 +420,7 @@ export const getCategoryIcon = (category: 'cash-flow' | 'procurement' | 'invento
 export const getCategoryLabel = (category: 'cash-flow' | 'procurement' | 'inventory' | 'pricing' | 'opportunity') => {
   switch (category) {
     case 'cash-flow':
-      return 'Cash Flow';
+      return 'Cash flow';
     case 'procurement':
       return 'Procurement';
     case 'inventory':

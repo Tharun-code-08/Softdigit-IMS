@@ -1,8 +1,6 @@
 import { useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  getActionCenter,
   getCategoryIcon,
   getCategoryLabel,
   getPriorityIcon,
@@ -11,10 +9,12 @@ import {
 import { Button } from '@/components/ui/button';
 import { CheckCircle2, ChevronDown } from '@/components/ui/icons';
 import { Skeleton } from '@/components/ui/skeleton';
-import ErrorView from '@/components/Error';
 import { useModuleUsable } from '@/hooks/use-module-config';
+import { useActionCenter } from '@/hooks/use-reports';
 import { cn } from '@/lib/cn';
-import { formatMoney } from '@/lib/format-money';
+import { formatMoney, formatRegionalDateTime } from '@/lib/format-money';
+import { getRegionalFormat } from '@/lib/regional-format';
+import { ReportBody, ReportError } from './report-parts';
 
 type Props = {
   shopId?: string;
@@ -32,10 +32,10 @@ const PRIORITY_SECTIONS: ReadonlyArray<{ priority: Priority; title: string; hint
 
 /** Where each action's source report lives: a tab of this page, or its own page. */
 const SOURCE_TARGETS: Record<string, { tab?: string; to?: string; label: string }> = {
-  'dead-stock': { tab: 'dead-stock', label: 'Open Dead Stock' },
-  'reorder-intelligence': { tab: 'reorder-intelligence', label: 'Open Reorder Intelligence' },
-  'product-profitability': { tab: 'product-profitability', label: 'Open Profitability' },
-  'customer-aging': { to: '/aging', label: 'Open Customer Aging' },
+  'dead-stock': { tab: 'dead-stock', label: 'Open dead stock' },
+  'reorder-intelligence': { tab: 'reorder-intelligence', label: 'Open reorder intelligence' },
+  'product-profitability': { tab: 'product-profitability', label: 'Open profitability' },
+  'customer-aging': { to: '/aging', label: 'Open customer aging' },
 };
 
 const MONEY_KEY = /amount|value|profit|price/i;
@@ -46,7 +46,7 @@ function detailLabel(key: string): string {
 }
 
 function detailValue(key: string, value: unknown): string {
-  if (typeof value === 'number') return MONEY_KEY.test(key) ? formatMoney(value) : value.toLocaleString('en-IN');
+  if (typeof value === 'number') return MONEY_KEY.test(key) ? formatMoney(value) : value.toLocaleString(getRegionalFormat().locale);
   return String(value ?? '—');
 }
 
@@ -64,6 +64,7 @@ function ActionItem({ action, tone, onOpenReport }: { action: Action; tone: stri
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className={cn('shrink-0', tone.split(' ').slice(1).join(' '))} aria-hidden>{getPriorityIcon(action.priority)}</span>
+            <span className="sr-only">{action.priority.toLowerCase()} priority: </span>
             <p className="font-medium text-foreground">{action.title}</p>
             <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
               {getCategoryIcon(action.category)} {getCategoryLabel(action.category)}
@@ -116,12 +117,8 @@ function ActionItem({ action, tone, onOpenReport }: { action: Action; tone: stri
  * links to the report it comes from (or straight to a new purchase order for reorders).
  */
 export default function ActionCenterReport({ shopId, onOpenReport }: Props) {
-  const query = useQuery({
-    queryKey: ['reports', 'action-center', shopId ?? null],
-    queryFn: () => getActionCenter({ shopId }),
-    // Keep the list while another store's actions load, so the page doesn't collapse.
-    placeholderData: keepPreviousData,
-  });
+  // Keeps the list while another store's actions load, so the page doesn't collapse.
+  const query = useActionCenter(shopId);
   const data = query.data;
 
   if (query.isLoading) {
@@ -133,22 +130,16 @@ export default function ActionCenterReport({ shopId, onOpenReport }: Props) {
       </div>
     );
   }
-  if (query.isError) {
-    return <ErrorView message={query.error instanceof Error ? query.error.message : 'Failed to fetch action center'} />;
-  }
-  if (!data) return <ErrorView message="No data available" />;
+  if (query.isError || !data) return <ReportError query={query} what="action center" />;
 
   const actions = data.actions ?? [];
   const categories = Array.from(new Set(actions.map((a) => a.category)));
 
   return (
-    <div className={cn('space-y-4 transition-opacity', query.isPlaceholderData && 'opacity-60')}>
+    <ReportBody busy={query.isPlaceholderData}>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-foreground">Action Center</h2>
-          <p className="text-sm text-muted-foreground">What needs your attention, most urgent first.</p>
-        </div>
-        <p className="text-xs text-muted-foreground">Updated {new Date(data.generatedAt).toLocaleTimeString()}</p>
+        <p className="text-sm text-muted-foreground">Most urgent first.</p>
+        {data.generatedAt ? <p className="text-xs text-muted-foreground">Updated {formatRegionalDateTime(data.generatedAt)}</p> : null}
       </div>
 
       <div className="flex flex-wrap items-stretch overflow-hidden rounded-[10px] border border-border bg-card text-sm">
@@ -197,6 +188,6 @@ export default function ActionCenterReport({ shopId, onOpenReport }: Props) {
           );
         })
       )}
-    </div>
+    </ReportBody>
   );
 }

@@ -1,259 +1,223 @@
-'use client';
-
-import { useEffect, useState } from 'react';
-import { getReorderIntelligence, getUrgencyIcon, getUrgencyLabel, ReorderResponse, ReorderFilters } from '@/api/reports';
-import Loading from '@/components/Loading';
-import ErrorView from '@/components/Error';
+import { Fragment, useState } from 'react';
+import { getUrgencyIcon, getUrgencyLabel, type ReorderItem } from '@/api/reports';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { ChevronDown } from '@/components/ui/icons';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useReorderIntelligence } from '@/hooks/use-reports';
+import { cn } from '@/lib/cn';
+import { getRegionalFormat } from '@/lib/regional-format';
+import { ReportBody, ReportError, ReportPager, TabKpiCard, usePageFor } from './report-parts';
 
 interface Props {
   shopId: string;
+  /** The period picked on the Reports page (sales history used for the forecast). */
+  dateFrom?: string;
+  dateTo?: string;
 }
 
-export default function ReorderIntelligenceReport({ shopId }: Props) {
-  const [data, setData] = useState<ReorderResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [filters, setFilters] = useState<ReorderFilters>({
-    shopId,
-    sortBy: 'urgency',
-    page: 1,
-    limit: 50,
-  });
-  const [showCalculation, setShowCalculation] = useState<string | null>(null);
+type SortBy = 'urgency' | 'daysLeft' | 'avgSalesPerDay';
 
-  useEffect(() => {
-    setFilters((current) => (current.shopId === shopId ? current : { ...current, shopId }));
-  }, [shopId]);
+const URGENCY_VARIANT: Record<ReorderItem['urgency'], 'destructive' | 'warning' | 'success'> = {
+  HIGH: 'destructive',
+  MEDIUM: 'warning',
+  LOW: 'success',
+};
 
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        const response = await getReorderIntelligence(filters);
-        setData(response);
-        setError(null);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to fetch reorder report');
-        setData(null);
-      } finally {
-        setLoading(false);
-      }
-    };
+const daysLabel = (days: number) => (days === 999 ? '∞' : String(days));
 
-    fetchData();
-  }, [filters]);
+function CalculationDetails({ item }: { item: ReorderItem }) {
+  const c = item.calculation;
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+        <div className="rounded-md border border-border bg-card p-3">
+          <p className="text-xs text-muted-foreground">Sales, last 30 days</p>
+          <p className="text-lg font-semibold tabular-nums">{c.salesLast30Days}</p>
+        </div>
+        <div className="rounded-md border border-border bg-card p-3">
+          <p className="text-xs text-muted-foreground">Average daily sales</p>
+          <p className="text-lg font-semibold tabular-nums">{c.avgSalesPerDay}</p>
+          <p className="text-xs text-muted-foreground">{c.salesLast30Days} ÷ 30</p>
+        </div>
+        <div className="rounded-md border border-border bg-card p-3">
+          <p className="text-xs text-muted-foreground">Current stock</p>
+          <p className="text-lg font-semibold tabular-nums">{c.currentStock}</p>
+        </div>
+        <div className="rounded-md border border-border bg-card p-3">
+          <p className="text-xs text-muted-foreground">Days remaining</p>
+          <p className="text-lg font-semibold tabular-nums">{daysLabel(c.daysRemaining)}</p>
+          <p className="text-xs text-muted-foreground">{c.currentStock} ÷ {c.avgSalesPerDay}</p>
+        </div>
+      </div>
+      <div className="rounded-md border border-border bg-card p-3">
+        <p className="mb-1 text-sm font-medium">How the order quantity is worked out</p>
+        <p className="rounded bg-muted p-2 font-mono text-xs">
+          (Lead time {c.leadTimeDays}d + safety 3d + target 30d) × {c.avgSalesPerDay} units/day = {Math.round((c.leadTimeDays + 3 + 30) * c.avgSalesPerDay)} units
+          <br />
+          Minus current {c.currentStock} = <span className="font-semibold">{c.suggestedOrderQty}</span> units to order
+        </p>
+      </div>
+      {c.reasoning ? <p className="text-xs text-muted-foreground">{c.reasoning}</p> : null}
+    </div>
+  );
+}
 
-  const handleSortChange = (sortBy: 'urgency' | 'daysLeft' | 'avgSalesPerDay') => {
-    setFilters({ ...filters, sortBy, page: 1 });
-  };
-
-  if (loading && !data) return <Loading />;
-  if (error) return <ErrorView message={error} />;
-  if (!data) return <ErrorView message="No data available" />;
+export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: Props) {
+  const [sortBy, setSortBy] = useState<SortBy>('urgency');
+  const [page, setPage] = usePageFor({ shopId, dateFrom, dateTo, sortBy });
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const query = useReorderIntelligence({ shopId, dateFrom, dateTo, sortBy, page, limit: 50 });
+  const { data, isLoading } = query;
+  const locale = getRegionalFormat().locale;
+  const summary = data?.summary;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-foreground">Reorder Intelligence</h2>
-          <p className="text-sm text-muted-foreground mt-1">Predict stockouts and suggested order quantities</p>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-6 rounded-xl border border-border bg-card p-4 print:hidden">
+        <div className="space-y-2">
+          <Label htmlFor="reorder-sort">Sort by</Label>
+          <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortBy)}>
+            <SelectTrigger id="reorder-sort" className="h-9 w-[240px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="urgency">Urgency (high to low)</SelectItem>
+              <SelectItem value="daysLeft">Days remaining (low to high)</SelectItem>
+              <SelectItem value="avgSalesPerDay">Sales speed (high to low)</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-card rounded-lg shadow-sm p-4 border-l-4 border-red-500">
-          <p className="text-sm font-medium text-muted-foreground">Urgent</p>
-          <p className="text-2xl font-bold text-foreground">{data.summary.urgent.count}</p>
-          <p className="text-xs text-muted-foreground mt-1">Order {data.summary.urgent.totalOrderQty.toLocaleString()} units</p>
-        </div>
-        <div className="bg-card rounded-lg shadow-sm p-4 border-l-4 border-yellow-500">
-          <p className="text-sm font-medium text-muted-foreground">Warning</p>
-          <p className="text-2xl font-bold text-foreground">{data.summary.warning.count}</p>
-          <p className="text-xs text-muted-foreground mt-1">Order {data.summary.warning.totalOrderQty.toLocaleString()} units</p>
-        </div>
-        <div className="bg-card rounded-lg shadow-sm p-4 border-l-4 border-green-500">
-          <p className="text-sm font-medium text-muted-foreground">Normal</p>
-          <p className="text-2xl font-bold text-foreground">{data.summary.normal.count}</p>
-          <p className="text-xs text-muted-foreground mt-1">Stock is healthy</p>
-        </div>
-        <div className="bg-card rounded-lg shadow-sm p-4 border-l-4 border-blue-500">
-          <p className="text-sm font-medium text-muted-foreground">Total Products</p>
-          <p className="text-2xl font-bold text-foreground">{data.summary.totalProducts}</p>
-          <p className="text-xs text-muted-foreground mt-1">In this shop</p>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="bg-card rounded-lg shadow-sm p-4 space-y-4">
-        <h3 className="font-semibold text-foreground">Filters</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-2">Sort By</label>
-            <select
-              value={filters.sortBy}
-              onChange={(e) => handleSortChange(e.target.value as 'urgency' | 'daysLeft' | 'avgSalesPerDay')}
-              className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              <option value="urgency">Urgency (High to Low)</option>
-              <option value="daysLeft">Days Remaining (Low to High)</option>
-              <option value="avgSalesPerDay">Sales Velocity (High to Low)</option>
-            </select>
+      {query.isError ? (
+        <ReportError query={query} what="reorder report" />
+      ) : (
+        <ReportBody busy={query.isPlaceholderData}>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <TabKpiCard
+              label="Urgent"
+              loading={isLoading}
+              value={(summary?.urgent.count ?? 0).toLocaleString(locale)}
+              hint={summary ? `Order ${summary.urgent.totalOrderQty.toLocaleString(locale)} units` : undefined}
+            />
+            <TabKpiCard
+              label="Warning"
+              loading={isLoading}
+              value={(summary?.warning.count ?? 0).toLocaleString(locale)}
+              hint={summary ? `Order ${summary.warning.totalOrderQty.toLocaleString(locale)} units` : undefined}
+            />
+            <TabKpiCard label="Healthy" loading={isLoading} value={(summary?.normal.count ?? 0).toLocaleString(locale)} hint="Stock is fine" />
+            <TabKpiCard label="Products" loading={isLoading} value={(summary?.totalProducts ?? 0).toLocaleString(locale)} hint="In this store" />
           </div>
-        </div>
-      </div>
 
-      {/* Table */}
-      <div className="bg-card rounded-lg shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-muted border-b border-border">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-foreground uppercase tracking-wider">Product</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-foreground uppercase tracking-wider">Category</th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-foreground uppercase tracking-wider">Current Stock</th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-foreground uppercase tracking-wider">Daily Sales</th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-foreground uppercase tracking-wider">Days Left</th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-foreground uppercase tracking-wider">Order Qty</th>
-                <th className="px-6 py-3 text-center text-xs font-medium text-foreground uppercase tracking-wider">Urgency</th>
-                <th className="px-6 py-3 text-center text-xs font-medium text-foreground uppercase tracking-wider">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {data.items.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-6 py-8 text-center text-muted-foreground">
-                    All products have healthy stock levels
-                  </td>
-                </tr>
-              ) : (
-                data.items.map((item, index) => (
-                  <tr key={`${item.productId}-${index}`} className="hover:bg-muted">
-                    <td className="px-6 py-4 text-sm font-medium text-foreground">
-                      <div>
-                        <div className="font-semibold">{item.productCode}</div>
-                        <div className="text-xs text-muted-foreground">{item.name}</div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 text-sm text-muted-foreground">{item.category}</td>
-                    <td className="px-6 py-4 text-sm text-right font-medium text-foreground">
-                      {item.currentStock.toLocaleString()}
-                      {item.minStockLevel > 0 && (
-                        <div className="text-xs text-muted-foreground">Min: {item.minStockLevel.toLocaleString()}</div>
-                      )}
-                    </td>
-                    <td className="px-6 py-4 text-sm text-right font-medium text-foreground">
-                      {item.avgSalesPerDay}
-                      <div className="text-xs text-muted-foreground">({item.salesLast30Days}/30d)</div>
-                    </td>
-                    <td className="px-6 py-4 text-sm text-right font-bold text-foreground">
-                      {item.daysRemaining === 999 ? '∞' : item.daysRemaining}
-                      <div className={`text-xs font-normal ${item.daysRemaining < 7 ? 'text-red-600 dark:text-red-400' : item.daysRemaining < 14 ? 'text-orange-600 dark:text-orange-400' : 'text-green-600 dark:text-green-400'}`}>
-                        {item.daysRemaining < 7 ? 'Critical' : item.daysRemaining < 14 ? 'Soon' : 'Healthy'}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 text-sm text-right font-bold text-blue-600 dark:text-blue-400">
-                      {item.suggestedOrderQty.toLocaleString()}
-                      <button
-                        onClick={() => setShowCalculation(showCalculation === item.productId ? null : item.productId)}
-                        className="text-xs text-muted-foreground hover:text-blue-600 ml-2"
-                      >
-                        {showCalculation === item.productId ? '▼' : '▶'}
-                      </button>
-                    </td>
-                    <td className="px-6 py-4 text-center text-lg">{getUrgencyIcon(item.urgency)}</td>
-                    <td className="px-6 py-4 text-sm text-center">
-                      <span
-                        className={`px-3 py-1 rounded-full text-xs font-medium inline-block ${
-                          item.urgency === 'HIGH'
-                            ? 'bg-red-100 dark:bg-red-500/15 text-red-800 dark:text-red-300'
-                            : item.urgency === 'MEDIUM'
-                              ? 'bg-yellow-100 dark:bg-yellow-500/15 text-yellow-800 dark:text-yellow-300'
-                              : 'bg-green-100 dark:bg-green-500/15 text-green-800 dark:text-green-300'
-                        }`}
-                      >
-                        {getUrgencyLabel(item.urgency)}
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Calculation Details (Expandable) */}
-        {showCalculation && (
-          <div className="bg-blue-50 dark:bg-blue-500/10 border-t border-border px-6 py-4">
-            {data.items
-              .filter((item) => item.productId === showCalculation)
-              .map((item, index) => (
-                <div key={`${item.productId}-${index}`} className="space-y-3">
-                  <h4 className="font-semibold text-foreground">
-                    {item.productCode} - {item.name}
-                  </h4>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                    <div className="bg-card rounded p-3 border border-border">
-                      <p className="text-muted-foreground font-medium">Sales Last 30 Days</p>
-                      <p className="text-lg font-bold text-foreground">{item.calculation.salesLast30Days}</p>
-                    </div>
-                    <div className="bg-card rounded p-3 border border-border">
-                      <p className="text-muted-foreground font-medium">Avg Daily Sales</p>
-                      <p className="text-lg font-bold text-foreground">{item.calculation.avgSalesPerDay}</p>
-                      <p className="text-xs text-muted-foreground mt-1">{item.calculation.salesLast30Days} ÷ 30</p>
-                    </div>
-                    <div className="bg-card rounded p-3 border border-border">
-                      <p className="text-muted-foreground font-medium">Current Stock</p>
-                      <p className="text-lg font-bold text-foreground">{item.calculation.currentStock}</p>
-                    </div>
-                    <div className="bg-card rounded p-3 border border-border">
-                      <p className="text-muted-foreground font-medium">Days Remaining</p>
-                      <p className="text-lg font-bold text-foreground">{item.calculation.daysRemaining === 999 ? '∞' : item.calculation.daysRemaining}</p>
-                      <p className="text-xs text-muted-foreground mt-1">{item.calculation.currentStock} ÷ {item.calculation.avgSalesPerDay}</p>
-                    </div>
-                  </div>
-                  <div className="bg-card rounded p-4 border border-border mt-4">
-                    <p className="text-sm font-semibold text-foreground mb-2">Order Calculation</p>
-                    <p className="text-sm text-foreground bg-muted p-2 rounded font-mono">
-                      (Lead time {item.calculation.leadTimeDays}d + Safety 3d + Target 30d) × {item.calculation.avgSalesPerDay} units/day = {Math.round((item.calculation.leadTimeDays + 3 + 30) * item.calculation.avgSalesPerDay)} qty
-                      <br />
-                      Minus current {item.calculation.currentStock} = <span className="font-bold text-blue-600 dark:text-blue-400">{item.calculation.suggestedOrderQty}</span> units to order
-                    </p>
-                  </div>
-                  <p className="text-xs text-muted-foreground italic">{item.calculation.reasoning}</p>
-                </div>
-              ))}
-          </div>
-        )}
-
-        {/* Pagination */}
-        {data.pagination.totalCount > data.pagination.limit && (
-          <div className="bg-muted border-t border-border px-6 py-4 flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">
-              Showing {((filters.page ?? 1) - 1) * data.pagination.limit + 1} to{' '}
-              {Math.min((filters.page ?? 1) * data.pagination.limit, data.pagination.totalCount)} of{' '}
-              {data.pagination.totalCount} results
-            </p>
-            <div className="flex gap-2">
-              <button
-                onClick={() => setFilters({ ...filters, page: Math.max((filters.page ?? 1) - 1, 1) })}
-                disabled={(filters.page ?? 1) === 1}
-                className="px-4 py-2 border border-border rounded-lg text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Previous
-              </button>
-              <button
-                onClick={() => setFilters({ ...filters, page: (filters.page ?? 1) + 1 })}
-                disabled={(filters.page ?? 1) * data.pagination.limit >= data.pagination.totalCount}
-                className="px-4 py-2 border border-border rounded-lg text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Next
-              </button>
+          {isLoading || !data ? (
+            <div className="space-y-3">
+              {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}
             </div>
-          </div>
-        )}
-      </div>
+          ) : (
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Product</TableHead>
+                    <TableHead>Category</TableHead>
+                    <TableHead className="text-right">Current stock</TableHead>
+                    <TableHead className="text-right">Daily sales</TableHead>
+                    <TableHead className="text-right">Days left</TableHead>
+                    <TableHead className="text-right">Order qty</TableHead>
+                    <TableHead>Urgency</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.items.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                        Nothing to reorder: every product has healthy stock.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    data.items.map((item, index) => {
+                      const open = expanded === item.productId;
+                      const detailsId = `reorder-calc-${index}`;
+                      return (
+                        <Fragment key={`${item.productId}-${index}`}>
+                          <TableRow>
+                            <TableCell>
+                              <div className="font-medium">{item.productCode}</div>
+                              <div className="text-xs text-muted-foreground">{item.name}</div>
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">{item.category}</TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {item.currentStock.toLocaleString(locale)}
+                              {item.minStockLevel > 0 && (
+                                <div className="text-xs text-muted-foreground">Min {item.minStockLevel.toLocaleString(locale)}</div>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {item.avgSalesPerDay}
+                              <div className="text-xs text-muted-foreground">{item.salesLast30Days} in 30 days</div>
+                            </TableCell>
+                            <TableCell className="text-right font-medium tabular-nums">
+                              {daysLabel(item.daysRemaining)}
+                              <div
+                                className={cn(
+                                  'text-xs font-normal',
+                                  item.daysRemaining < 7
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : item.daysRemaining < 14
+                                      ? 'text-amber-600 dark:text-amber-400'
+                                      : 'text-emerald-600 dark:text-emerald-400',
+                                )}
+                              >
+                                {item.daysRemaining < 7 ? 'Critical' : item.daysRemaining < 14 ? 'Soon' : 'Healthy'}
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <span className="inline-flex items-center gap-1">
+                                <span className="font-semibold tabular-nums">{item.suggestedOrderQty.toLocaleString(locale)}</span>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7"
+                                  aria-expanded={open}
+                                  aria-controls={open ? detailsId : undefined}
+                                  aria-label={`${open ? 'Hide' : 'Show'} how the order quantity for ${item.productCode} is worked out`}
+                                  onClick={() => setExpanded(open ? null : item.productId)}
+                                >
+                                  <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />
+                                </Button>
+                              </span>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={URGENCY_VARIANT[item.urgency] ?? 'secondary'} className="gap-1">
+                                <span aria-hidden="true">{getUrgencyIcon(item.urgency)}</span>
+                                {getUrgencyLabel(item.urgency)}
+                              </Badge>
+                            </TableCell>
+                          </TableRow>
+                          {open && (
+                            <TableRow className="bg-muted/40 hover:bg-muted/40">
+                              <TableCell id={detailsId} colSpan={7}>
+                                <CalculationDetails item={item} />
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </Fragment>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+              <ReportPager pagination={data.pagination} onPage={setPage} disabled={query.isFetching} />
+            </>
+          )}
+        </ReportBody>
+      )}
     </div>
   );
 }

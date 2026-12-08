@@ -7,6 +7,16 @@ import { ReportsPage } from './ReportsPage';
 
 const lowStockArgs = vi.fn();
 const poArgs = vi.fn();
+const poRefetch = vi.fn();
+let poFails = false;
+const reorderProps = vi.fn();
+const profitabilityProps = vi.fn();
+vi.mock('@/components/reports/ReorderIntelligenceReport', () => ({
+  default: (props: unknown) => { reorderProps(props); return <p>Reorder report</p>; },
+}));
+vi.mock('@/components/reports/ProductProfitabilityReport', () => ({
+  default: (props: unknown) => { profitabilityProps(props); return <p>Profitability report</p>; },
+}));
 const idle = { data: undefined, isLoading: false };
 vi.mock('@/hooks/use-reports', () => ({
   reportKeys: { all: ['reports'], savedFilters: (t: string) => ['reports', 'saved', t] },
@@ -16,6 +26,7 @@ vi.mock('@/hooks/use-reports', () => ({
   },
   usePoSummary: (filters: unknown) => {
     poArgs(filters);
+    if (poFails) return { isLoading: false, isError: true, error: new Error('Server down'), data: undefined, refetch: poRefetch };
     return {
       isLoading: false,
       data: {
@@ -53,9 +64,10 @@ vi.mock('@/hooks/use-module-config', () => ({
 
 let permissions: string[] = ['report:view', 'report:export'];
 let role = 'ADMIN';
+let userShopId: string | null = 'shop-1';
 vi.mock('@/store/authStore', () => ({
   useAuthStore: (selector: (state: { user: unknown }) => unknown) =>
-    selector({ user: { id: 'u', role, companyId: 'co', shopId: 'shop-1', permissions } }),
+    selector({ user: { id: 'u', role, companyId: 'co', shopId: userShopId, permissions } }),
 }));
 
 function renderAt(path: string) {
@@ -73,6 +85,8 @@ beforeEach(() => {
   accountingOn = false;
   permissions = ['report:view', 'report:export'];
   role = 'ADMIN';
+  userShopId = 'shop-1';
+  poFails = false;
   vi.clearAllMocks();
   Object.assign(Element.prototype, {
     hasPointerCapture: () => false,
@@ -135,7 +149,7 @@ describe('ReportsPage', () => {
   it('opens on a list of reports by area, with related pages linked in their area', () => {
     renderAt('/reports');
     for (const area of ['Overview', 'Sales', 'Stock', 'Buying']) expect(screen.getByRole('heading', { name: area })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /GR Register/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Goods receipts/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Customer aging/ })).toHaveAttribute('href', '/aging');
     expect(screen.getByRole('link', { name: /Enterprise reports/ })).toHaveAttribute('href', '/reports/enterprise');
     // No report is loaded until one is picked.
@@ -150,7 +164,7 @@ describe('ReportsPage', () => {
     expect(screen.getByRole('heading', { name: 'Stock' })).toBeInTheDocument();
   });
 
-  it('links the GR Register to the Purchase register for tax on receipts, when Accounting is on', () => {
+  it('links goods receipts to the Purchase register for tax on receipts, when Accounting is on', () => {
     accountingOn = true;
     renderAt('/reports?tab=gr-register');
     expect(screen.getByRole('link', { name: /Purchase register/ })).toHaveAttribute('href', '/accounting/gst/registers?tab=purchases');
@@ -164,10 +178,48 @@ describe('ReportsPage', () => {
   it('finds a report by name or purpose from the search box', () => {
     renderAt('/reports');
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search reports' }), { target: { value: 'received' } });
-    expect(screen.getByRole('button', { name: /GR Register/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Low Stock/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Goods receipts/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Low stock/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search reports' }), { target: { value: 'zzz' } });
     expect(screen.getByText(/No report matches/)).toBeInTheDocument();
+  });
+
+  it('says a report failed to load, with Retry, instead of showing no rows', () => {
+    poFails = true;
+    renderAt('/reports?tab=purchase-orders');
+    expect(screen.getByRole('alert')).toHaveTextContent('Server down');
+    expect(screen.queryByText(/No purchase orders/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Total POs')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(poRefetch).toHaveBeenCalled();
+  });
+
+  it('totals the purchase orders on this page', () => {
+    renderAt('/reports?tab=purchase-orders');
+    expect(screen.getByText('Total (this page)')).toBeInTheDocument();
+  });
+
+  it('opens reorder intelligence on the user’s own store when none is picked, for the period', () => {
+    role = 'STORE_MANAGER';
+    renderAt('/reports?tab=reorder-intelligence');
+    expect(screen.getByText('Reorder report')).toBeInTheDocument();
+    expect(reorderProps).toHaveBeenLastCalledWith(expect.objectContaining({ shopId: 'shop-1', dateFrom: expect.any(String), dateTo: expect.any(String) }));
+    // Someone who can see more than one store may switch stores, admin or not.
+    expect(screen.getByRole('combobox', { name: 'Store filter for all reports' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Period' })).toBeInTheDocument();
+  });
+
+  it('asks for a store for reorder intelligence when the user has none', () => {
+    userShopId = null;
+    renderAt('/reports?tab=reorder-intelligence');
+    expect(screen.getByText(/Pick a store above/)).toBeInTheDocument();
+    expect(reorderProps).not.toHaveBeenCalled();
+  });
+
+  it('runs profitability over the picked period', () => {
+    renderAt('/reports?tab=product-profitability');
+    expect(screen.getByRole('combobox', { name: 'Period' })).toBeInTheDocument();
+    expect(profitabilityProps).toHaveBeenLastCalledWith(expect.objectContaining({ dateFrom: expect.any(String), dateTo: expect.any(String) }));
   });
 
   it('titles the open report and offers the period only where it applies', () => {
@@ -177,7 +229,7 @@ describe('ReportsPage', () => {
     expect(screen.getByRole('combobox', { name: 'Switch report' })).toBeInTheDocument();
     unmount();
     renderAt('/reports?tab=low-stock');
-    expect(screen.getByRole('heading', { name: 'Low Stock', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Low stock', level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Period' })).not.toBeInTheDocument();
     expect(screen.getByText(/stock as it stands today/)).toBeInTheDocument();
   });

@@ -51,20 +51,20 @@ export type ReportInfo = {
 };
 
 export const REPORT_CATALOG: Record<ReportTab, ReportInfo> = {
-  'executive-summary': { label: 'Executive Summary', description: 'Sales, stock and buying at a glance, against the period before.', icon: LayoutDashboard, dated: true },
-  'action-center': { label: 'Action Center', description: 'What needs attention today: stock-outs, overdue orders and stuck documents.', icon: Zap, dated: false },
-  'low-stock': { label: 'Low Stock', description: 'Products at or below their minimum stock level.', icon: AlertTriangle, dated: false },
-  'stock-ledger': { label: 'Stock Ledger', description: 'Every stock movement in and out, with running balances.', icon: ClipboardList, dated: true },
-  'inventory-aging': { label: 'Inventory Aging', description: 'How long stock has been sitting, in age buckets.', icon: Clock, dated: false },
-  'dead-stock': { label: 'Dead Stock', description: 'Products that have not moved for a long time and the money tied up in them.', icon: Boxes, dated: false },
-  'reorder-intelligence': { label: 'Reorder Intelligence', description: 'What to reorder and how much, from recent sales.', icon: Repeat2, dated: false },
-  'gi-register': { label: 'GI Register', description: 'Goods issued out of stock in the period.', icon: Package, dated: true },
-  'shop-summary': { label: 'Shop Summary', description: 'Stock value and activity for each store.', icon: Store, dated: true },
+  'executive-summary': { label: 'Executive summary', description: 'Sales, stock and buying at a glance, against the period before.', icon: LayoutDashboard, dated: true },
+  'action-center': { label: 'Action center', description: 'What needs attention today: stock-outs, overdue orders and stuck documents.', icon: Zap, dated: false },
+  'low-stock': { label: 'Low stock', description: 'Products at or below their minimum stock level.', icon: AlertTriangle, dated: false },
+  'stock-ledger': { label: 'Stock ledger', description: 'Every stock movement in and out, with running balances.', icon: ClipboardList, dated: true },
+  'inventory-aging': { label: 'Inventory aging', description: 'How long stock has been sitting, in age buckets.', icon: Clock, dated: false },
+  'dead-stock': { label: 'Dead stock', description: 'Products that have not moved for a long time and the money tied up in them.', icon: Boxes, dated: false },
+  'reorder-intelligence': { label: 'Reorder intelligence', description: 'What to reorder and how much, from sales in the period.', icon: Repeat2, dated: true },
+  'gi-register': { label: 'Goods issues', description: 'Goods issued out of stock in the period (GI register).', icon: Package, dated: true },
+  'shop-summary': { label: 'Shop summary', description: 'Stock value and activity for each store.', icon: Store, dated: true },
   'purchase-orders': { label: 'Purchase orders', description: 'Purchase orders by status and supplier, with values.', icon: FileText, dated: true },
-  'gr-register': { label: 'GR Register', description: 'Goods received against purchase orders.', icon: Truck, dated: true },
-  'rfq-analytics': { label: 'RFQ Analytics', description: 'Quotation requests and how suppliers responded.', icon: BarChart3, dated: true },
+  'gr-register': { label: 'Goods receipts', description: 'Goods received against purchase orders (GR register).', icon: Truck, dated: true },
+  'rfq-analytics': { label: 'RFQ analytics', description: 'Quotation requests and how suppliers responded.', icon: BarChart3, dated: true },
   'sales-orders': { label: 'Sales', description: 'Sales orders by status and customer, with values.', icon: ShoppingCart, dated: true },
-  'product-profitability': { label: 'Profitability', description: 'Margin on each product: what it sold for against what it cost.', icon: IndianRupee, dated: false },
+  'product-profitability': { label: 'Profitability', description: 'Margin on each product: what it sold for against what it cost.', icon: IndianRupee, dated: true },
 };
 
 /**
