@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { BankRulesPage } from './BankRulesPage';
 
@@ -88,8 +88,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 describe('BankRulesPage', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('lists the rules in order with what they look for and do, switches one off and deletes one', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('lists the rules in order with what they look for and do, switches one off and deletes one', async () => {
     render();
     const charges = screen.getByTestId('rule-r-charges');
     expect(charges).toHaveTextContent('Every bank account');
@@ -101,7 +100,8 @@ describe('BankRulesPage', () => {
     fireEvent.click(within(charges).getByLabelText('Bank charges is on'));
     expect(mutates.update).toHaveBeenCalledWith({ id: 'r-charges', isActive: false }, expect.anything());
     fireEvent.click(within(screen.getByTestId('rule-r-dup')).getByRole('button', { name: 'Delete' }));
-    expect(mutates.remove).toHaveBeenCalledWith({ id: 'r-dup' }, expect.anything());
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete rule' }));
+    await waitFor(() => expect(mutates.remove).toHaveBeenCalledWith({ id: 'r-dup' }, expect.anything()));
   });
 
   it('adds a journal rule (an income account needs its shop), after checking it against the lines', () => {

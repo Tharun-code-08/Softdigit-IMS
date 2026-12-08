@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describeEntry, type ShareBalance, type ShareEntry, type Shareholder, type ShareType } from '@/hooks/accounting/use-share-register';
 import { ShareRegisterPage } from './ShareRegisterPage';
@@ -229,7 +229,7 @@ describe('ShareRegisterPage', () => {
     expect(mutates.record.mock.calls[0][0]).toMatchObject({ kind: 'TRANSFER', transferDate: '2026-11-10', fromShareholderId: 'h-asha', toShareholderId: 'h-meena', shares: 500, pricePerShare: undefined, accountId: undefined, premiumAccountId: undefined });
   });
 
-  it('keeps the register of members: holdings, a new shareholder, and no deleting one who is in the register', () => {
+  it('keeps the register of members: holdings, a new shareholder, and no deleting one who is in the register', async () => {
     render();
     const [asha, , meena, spare] = within(screen.getByTestId('shareholders-table')).getAllByRole('row').slice(1);
     expect(asha).toHaveTextContent('F-0001Asha RamanIndividualABCPR1234Kasha@example.com6,000 Equity shares');
@@ -237,6 +237,8 @@ describe('ShareRegisterPage', () => {
     expect(within(asha).queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
     expect(spare).toHaveTextContent('Never a member (inactive)');
     fireEvent.click(within(spare).getByRole('button', { name: /^Delete/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(mutates.removeHolder).toHaveBeenCalled());
     expect(mutates.removeHolder).toHaveBeenCalledWith('h-spare', expect.anything());
 
     fireEvent.click(screen.getByRole('button', { name: 'New shareholder' }));
@@ -250,13 +252,15 @@ describe('ShareRegisterPage', () => {
     expect(mutates.saveHolder).toHaveBeenCalledWith({ id: undefined, input: { name: 'Kiran Rao', folioNumber: undefined, kind: 'INDIVIDUAL', pan: 'ABCPK9876L', email: undefined, phone: undefined, address: undefined, isActive: true } }, expect.anything());
   });
 
-  it('lists the classes and sets one up; a class in the register keeps its face value and its shares in issue', () => {
+  it('lists the classes and sets one up; a class in the register keeps its face value and its shares in issue', async () => {
     render();
     const [eq, pref] = within(screen.getByTestId('classes-table')).getAllByRole('row').slice(1);
     expect(eq).toHaveTextContent('Equity sharesEquity10.0010,0009,0001,00090,000.00');
     expect(pref).toHaveTextContent('Preference sharesPreference100.00No limit0—0.00');
     expect(within(eq).queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
     fireEvent.click(within(pref).getByRole('button', { name: /^Delete/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(mutates.removeType).toHaveBeenCalled());
     expect(mutates.removeType).toHaveBeenCalledWith('t-pref', expect.anything());
 
     fireEvent.click(within(eq).getByRole('button', { name: /^Edit/ }));

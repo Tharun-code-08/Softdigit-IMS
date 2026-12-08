@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { parseRateLines } from '@/hooks/accounting/use-exchange-rates';
 import { ExchangeRatesPage } from './ExchangeRatesPage';
@@ -94,8 +94,7 @@ describe('ExchangeRatesPage', () => {
     expect(ratesHook).toHaveBeenLastCalledWith('USD');
   });
 
-  it('enters a rate, pastes several, deletes one, and saves the stale-rate settings', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('enters a rate, pastes several, deletes one, and saves the stale-rate settings', async () => {
     render();
     const form = screen.getByTestId('enter-rates');
     // The base currency needs no rate.
@@ -116,7 +115,8 @@ describe('ExchangeRatesPage', () => {
     );
 
     fireEvent.click(within(screen.getByTestId('rate-history')).getAllByRole('button', { name: /^Delete/ })[0]);
-    expect(mutates.remove).toHaveBeenCalledWith({ id: 'r1' }, expect.anything());
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete rate' }));
+    await waitFor(() => expect(mutates.remove).toHaveBeenCalledWith({ id: 'r1' }, expect.anything()));
 
     const stale = screen.getByTestId('stale-settings');
     fireEvent.change(within(stale).getByLabelText('Stale after days'), { target: { value: '7' } });

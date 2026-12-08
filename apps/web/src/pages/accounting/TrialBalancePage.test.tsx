@@ -40,7 +40,7 @@ describe('TrialBalancePage', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('1 Apr 2026 – 14 Nov 2026 (fiscal year to date)')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Office Rent/ })).toHaveAttribute('href', '/accounting/reports/general-ledger?accountId=a-rent');
+    expect(screen.getByRole('link', { name: /Office Rent/ })).toHaveAttribute('href', expect.stringMatching(/^\/accounting\/reports\/general-ledger\?accountId=a-rent&from=.+&to=.+$/));
     expect(screen.getByTestId('trial-balance-totals')).toHaveTextContent('6,000.00');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

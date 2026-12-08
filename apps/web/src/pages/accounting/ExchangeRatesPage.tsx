@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryState } from '@/components/shared/query-state';
+import { useConfirm } from '@/hooks/use-confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useUpdateBooksSettings } from '@/hooks/accounting/use-accounting-status';
@@ -30,13 +32,12 @@ export function ExchangeRatesPage() {
   const canEnter = hasPermission(user, 'accounting:post');
   const canSettle = hasPermission(user, 'accounting:close');
   const [currency, setCurrency] = useState('');
-  const { data, isLoading } = useExchangeRates(currency || undefined);
+  const ratesQuery = useExchangeRates(currency || undefined);
   return (
     <div className="space-y-6">
       <PageHeader title="Exchange rates" description="What each foreign currency is worth in the base currency, by date" />
-      {isLoading || !data ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : (
+      <QueryState query={ratesQuery} what="exchange rates" isEmpty={() => false}>
+        {(data) => (
         <>
           <section className={section} aria-labelledby="latest-rates-heading">
             <h2 id="latest-rates-heading" className="font-semibold">
@@ -100,7 +101,8 @@ export function ExchangeRatesPage() {
           </section>
           <FxRevaluationSection asOf={data.asOf} canClose={canSettle} />
         </>
-      )}
+        )}
+      </QueryState>
     </div>
   );
 }
@@ -220,13 +222,15 @@ function EnterRates({ baseCurrency, asOf }: { baseCurrency: string; asOf: string
 
 function History({ rows, baseCurrency, canDelete }: { rows: { id: string; currency: string; rateDate: string; rate: string; source: string }[]; baseCurrency: string; canDelete: boolean }) {
   const remove = useDeleteRate();
+  const { confirm, confirmDialog } = useConfirm();
   if (!rows.length) return <p className="text-sm text-muted-foreground">No rates entered.</p>;
-  const onDelete = (r: { id: string; currency: string; rateDate: string }) => {
-    if (!window.confirm(`Delete the ${r.currency} rate of ${day(r.rateDate)}?`)) return;
+  const onDelete = async (r: { id: string; currency: string; rateDate: string }) => {
+    if (!(await confirm({ title: `Delete the ${r.currency} rate of ${day(r.rateDate)}?`, confirmLabel: 'Delete rate', variant: 'destructive' }))) return;
     remove.mutate({ id: r.id }, { onSuccess: () => toast.success('Rate deleted'), onError: fail('Could not delete the rate') });
   };
   return (
     <div className="overflow-x-auto">
+      {confirmDialog}
       <table className="w-full min-w-[32rem] text-sm" data-testid="rate-history">
         <thead className="border-b border-border text-left text-xs text-muted-foreground">
           <tr>
@@ -248,7 +252,7 @@ function History({ rows, baseCurrency, canDelete }: { rows: { id: string; curren
               <td className={cn(td, 'text-xs text-muted-foreground')}>{r.source === 'IMPORT' ? 'Pasted' : 'By hand'}</td>
               <td className="py-1.5 text-right">
                 {canDelete ? (
-                  <Button aria-label={`Delete ${r.currency} rate of ${day(r.rateDate)}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => onDelete(r)}>
+                  <Button aria-label={`Delete ${r.currency} rate of ${day(r.rateDate)}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => void onDelete(r)}>
                     Delete
                   </Button>
                 ) : null}

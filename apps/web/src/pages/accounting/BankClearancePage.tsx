@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine, QueryState } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { type BankMatchMethod, type ClearanceStatus, downloadBankClearanceCsv, type ReconPosting, useBankAccounts, useBankClearance } from '@/hooks/accounting/use-banking';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { labelFor } from '@/lib/labels';
 import { day, masked, money } from './banking-format';
 import { selectClass } from './StatementTable';
 
@@ -21,7 +24,7 @@ const STATUSES: { value: ClearanceStatus; label: string }[] = [
 ];
 const METHOD: Record<BankMatchMethod, string> = { AUTO: 'Matched automatically', MANUAL: 'Matched by hand', RULE: 'Matched by a rule', CLEARED: 'Cleared by hand' };
 const SOURCE: Record<string, string> = { PAYMENT_RECEIPT: 'Customer receipt', SUPPLIER_PAYMENT: 'Supplier payment', JOURNAL_ENTRY: 'Journal', PAYMENT_ENTRY: 'Payment entry' };
-const sourceLabel = (type: string) => SOURCE[type] ?? type.charAt(0) + type.slice(1).toLowerCase().replace(/_/g, ' ');
+const sourceLabel = (type: string) => labelFor(SOURCE, type);
 const documentLink = (p: ReconPosting) =>
   p.sourceType === 'JOURNAL_ENTRY' ? `/accounting/journals/${p.sourceId}` : p.sourceType === 'PAYMENT_ENTRY' ? `/accounting/payment-entries/${p.sourceId}` : null;
 
@@ -30,11 +33,13 @@ const documentLink = (p: ReconPosting) =>
  * period with the document each came from, what it was against, and when and how the bank cleared it.
  */
 export function BankClearancePage() {
-  const { data: accounts = [], isLoading } = useBankAccounts();
+  const accountsQuery = useBankAccounts();
+  const accounts = accountsQuery.data ?? [];
   const [params, setParams] = useSearchParams();
   const account = accounts.find((a) => a.id === params.get('account')) ?? accounts.find((a) => a.isDefault) ?? accounts[0] ?? null;
   const [filters, setFilters] = useState<{ from: string; to: string; status: ClearanceStatus }>({ from: '', to: '', status: 'ALL' });
-  const { data } = useBankClearance(account?.id ?? null, filters);
+  const clearanceQuery = useBankClearance(account?.id ?? null, filters);
+  const { data } = clearanceQuery;
   const [downloading, setDownloading] = useState(false);
   const onDownload = async () => {
     if (!account || !data) return;
@@ -54,9 +59,8 @@ export function BankClearancePage() {
           <Link to={account ? `/accounting/banking/reconcile?account=${account.id}` : '/accounting/banking/reconcile'}>Bank reconciliation</Link>
         </Button>
       </PageHeader>
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : !account ? (
+      <QueryState query={accountsQuery} what="bank accounts" isEmpty={() => false}>
+        {() => !account ? (
         <section className={section}>
           <p className="text-sm text-muted-foreground">
             No bank accounts yet.{' '}
@@ -71,7 +75,7 @@ export function BankClearancePage() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className={caption}>Bank account</span>
-              <select aria-label="Bank account" className={cn(selectClass, 'w-80')} value={account.id} onChange={(e) => setParams({ account: e.target.value }, { replace: true })}>
+              <select aria-label="Bank account" className={cn(selectClass, 'w-full sm:w-80')} value={account.id} onChange={(e) => setParams({ account: e.target.value }, { replace: true })}>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.bankName} {masked(a.accountNumber)} · {a.glAccount.code} {a.glAccount.name}
@@ -101,8 +105,10 @@ export function BankClearancePage() {
               Download CSV
             </Button>
           </div>
-          {!data ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
+          {clearanceQuery.isError ? (
+            <QueryErrorLine error={clearanceQuery.error} what="clearance summary" onRetry={() => void clearanceQuery.refetch()} />
+          ) : !data ? (
+            <LoadingSkeleton rows={4} cols={5} />
           ) : (
             <section className={section} aria-labelledby="clearance-heading">
               <h2 id="clearance-heading" className="font-semibold">
@@ -180,7 +186,8 @@ export function BankClearancePage() {
             </section>
           )}
         </>
-      )}
+        )}
+      </QueryState>
     </div>
   );
 }

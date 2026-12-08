@@ -26,6 +26,7 @@ import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { usePaymentTerms } from '@/hooks/accounting/use-payment-terms';
 import { FREQUENCY_LABEL, type RecurringFrequency } from '@/hooks/accounting/use-recurring-journals';
 import { type Customer, useCustomers } from '@/hooks/use-customers';
+import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
@@ -139,6 +140,7 @@ export function CustomerSubscriptionsPage() {
 function SubscriptionRow({ row: r, canPost, showing, onShow, onEdit }: { row: CustomerSubscription; canPost: boolean; showing: boolean; onShow: () => void; onEdit: () => void }) {
   const act = useSubscriptionAction();
   const remove = useDeleteCustomerSubscription();
+  const { confirm, confirmDialog } = useConfirm();
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
   const live = r.status === 'ACTIVE' || r.status === 'PAUSED';
@@ -227,7 +229,11 @@ function SubscriptionRow({ row: r, canPost, showing, onShow, onEdit }: { row: Cu
                 </Button>
               ) : null}
               {!r.lastPeriod ? (
-                <Button aria-label={`Delete ${r.subscriptionNumber}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(r.id, { onSuccess: () => toast.success(`${r.subscriptionNumber} deleted`), onError: failed('Could not delete it') })}>
+                <Button aria-label={`Delete ${r.subscriptionNumber}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={async () => {
+                    if (await confirm({ title: `Delete ${r.subscriptionNumber}?`, description: 'Nothing has been billed from it yet.', confirmLabel: 'Delete', variant: 'destructive' }))
+                      remove.mutate(r.id, { onSuccess: () => toast.success(`${r.subscriptionNumber} deleted`), onError: failed('Could not delete it') });
+                  }}
+                >
                   Delete
                 </Button>
               ) : null}
@@ -245,6 +251,7 @@ function SubscriptionRow({ row: r, canPost, showing, onShow, onEdit }: { row: Cu
             </Button>
           </div>
         ) : null}
+        {confirmDialog}
       </td>
     </tr>
   );
@@ -540,10 +547,12 @@ function SubscriptionEditor({ row, billed, plans, customers, onDone }: { row: Cu
 
 function PlansSection({ plans, canPlans }: { plans: BillingPlan[]; canPlans: boolean }) {
   const remove = useDeleteBillingPlan();
+  const { confirm, confirmDialog } = useConfirm();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const current = editing && editing !== 'new' ? (plans.find((p) => p.id === editing) ?? null) : null;
   return (
     <section className={section} aria-labelledby="plans-heading">
+      {confirmDialog}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id="plans-heading" className="font-semibold">
@@ -590,7 +599,11 @@ function PlansSection({ plans, canPlans }: { plans: BillingPlan[]; canPlans: boo
                           Edit
                         </Button>
                         {!p.inUse ? (
-                          <Button aria-label={`Delete ${p.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(p.id, { onSuccess: () => toast.success(`${p.name} deleted`), onError: failed('Could not delete the plan') })}>
+                          <Button aria-label={`Delete ${p.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={async () => {
+                              if (await confirm({ title: `Delete the plan ${p.name}?`, confirmLabel: 'Delete', variant: 'destructive' }))
+                                remove.mutate(p.id, { onSuccess: () => toast.success(`${p.name} deleted`), onError: failed('Could not delete the plan') });
+                            }}
+                          >
                             Delete
                           </Button>
                         ) : null}

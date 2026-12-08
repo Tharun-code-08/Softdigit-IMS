@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { type BillingPlan, type CustomerSubscription, type CustomerSubscriptionDetail, describeBilling } from '@/hooks/accounting/use-customer-subscriptions';
 import { CustomerSubscriptionsPage } from './CustomerSubscriptionsPage';
@@ -103,7 +103,7 @@ describe('CustomerSubscriptionsPage', () => {
     detail = undefined;
   });
 
-  it('lists the subscriptions with what each period comes to, the next invoice and the last period, and offers what each status allows', () => {
+  it('lists the subscriptions with what each period comes to, the next invoice and the last period, and offers what each status allows', async () => {
     render();
     const [first, paused, fresh] = within(screen.getByTestId('subscriptions-table')).getAllByRole('row').slice(1);
     expect(first).toHaveTextContent('CSUB-00001Kaveri Mills · Main Shop2 × MaintenanceHelp deskEvery month, in advance, from 16 Oct 2026');
@@ -116,6 +116,8 @@ describe('CustomerSubscriptionsPage', () => {
     fireEvent.click(within(paused).getByRole('button', { name: /^Resume/ }));
     expect(mutates.action).toHaveBeenCalledWith({ id: 's-2', action: 'resume' }, expect.anything());
     fireEvent.click(within(fresh).getByRole('button', { name: /^Delete/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(mutates.remove).toHaveBeenCalled());
     expect(mutates.remove).toHaveBeenCalledWith('s-3', expect.anything());
     fireEvent.click(screen.getByRole('button', { name: 'Bill what is due' }));
     expect(mutates.bill).toHaveBeenCalled();
@@ -220,7 +222,7 @@ describe('CustomerSubscriptionsPage', () => {
     expect(mutates.again).toHaveBeenCalledWith('per-2', expect.anything());
   });
 
-  it('lists the plans and sets one up; a plan in use keeps its period and cannot be deleted', () => {
+  it('lists the plans and sets one up; a plan in use keeps its period and cannot be deleted', async () => {
     render();
     const [amc, desk, yearly, old] = within(screen.getByTestId('plans-table')).getAllByRole('row').slice(1);
     expect(amc).toHaveTextContent('Maintenance1,000.00 a month18%998719');
@@ -229,6 +231,8 @@ describe('CustomerSubscriptionsPage', () => {
     expect(old).toHaveTextContent('Legacy care (inactive)');
     expect(within(amc).queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
     fireEvent.click(within(yearly).getByRole('button', { name: /^Delete/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(mutates.removePlan).toHaveBeenCalled());
     expect(mutates.removePlan).toHaveBeenCalledWith('p-year', expect.anything());
 
     fireEvent.click(within(amc).getByRole('button', { name: /^Edit/ }));

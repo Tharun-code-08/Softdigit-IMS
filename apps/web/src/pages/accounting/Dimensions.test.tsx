@@ -147,7 +147,7 @@ describe('dimensions in reports', () => {
     const expense = screen.getByTestId('pnl-expense');
     expect(within(expense).getByText('P-1 Fit-out')).toBeInTheDocument();
     expect(within(expense).getByText('No Project')).toBeInTheDocument();
-    expect(screen.getByTestId('pnl-net-profit')).toHaveTextContent('5,000.00-500.004,500.00');
+    expect(screen.getByTestId('pnl-net-profit')).toHaveTextContent('5,000.00(500.00)minus 500.004,500.00');
     expect(screen.getByTestId('pnl-split-note')).toHaveTextContent('from journals, invoices, credit notes and bills');
     // A split has no value filter.
     expect(screen.queryByLabelText('Dimension')).not.toBeInTheDocument();

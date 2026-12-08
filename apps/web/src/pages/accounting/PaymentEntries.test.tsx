@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { allocateOldestFirst, allocationsFrom, type OutstandingDocument, type PaymentEntry } from '@/hooks/accounting/use-payment-entries';
 import { PaymentEntryNewPage } from './PaymentEntryNewPage';
@@ -86,7 +86,7 @@ describe('PaymentEntryNewPage', () => {
       </MemoryRouter>,
     );
 
-  it('allocates oldest first and records the receipt with the rest as an advance', () => {
+  it('allocates oldest first and records the receipt with the rest as an advance', async () => {
     renderNew();
     fireEvent.change(screen.getByLabelText('Customer'), { target: { value: 'c-1' } });
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '150' } });
@@ -95,6 +95,10 @@ describe('PaymentEntryNewPage', () => {
     fireEvent.change(screen.getByLabelText('Allocate to INV-2'), { target: { value: '20' } });
     expect(screen.getByTestId('allocation-summary')).toHaveTextContent('30.00 left as an advance');
     fireEvent.click(screen.getByRole('button', { name: 'Record receipt' }));
+    expect(await screen.findByText(/150.00 from .*dated today: 120.00 allocated, 30.00 left as an advance/)).toBeInTheDocument();
+    expect(createMutate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Post receipt' }));
+    await waitFor(() => expect(createMutate).toHaveBeenCalled());
     expect(createMutate).toHaveBeenCalledWith(
       expect.objectContaining({
         paymentType: 'RECEIVE',

@@ -25,7 +25,7 @@ export function TdsReportPage() {
   const [sectionId, setSectionId] = useState('');
   const [supplierId, setSupplierId] = useState('');
   const filters = { from, to, sectionId, supplierId };
-  const { data, isLoading, isError } = useTdsReport(filters);
+  const { data, isLoading, isError, error, refetch } = useTdsReport(filters);
   const { data: setup } = useTdsOverview({ quiet: true });
   const { data: suppliers } = useSuppliers();
 
@@ -67,7 +67,7 @@ export function TdsReportPage() {
       </StatementFilterBar>
 
       {isError || isLoading || !data ? (
-        <StatementState isError={isError} isLoading={isLoading || !data} what="TDS report" />
+        <StatementState isError={isError} error={error} onRetry={() => void refetch()} isLoading={isLoading || !data} what="TDS report" />
       ) : (
         <div className="space-y-6">
           <dl className="grid gap-3 sm:grid-cols-4" data-testid="tds-payable">

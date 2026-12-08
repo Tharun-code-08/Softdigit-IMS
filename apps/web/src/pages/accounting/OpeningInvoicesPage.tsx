@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryState } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import {
@@ -11,12 +12,15 @@ import {
   useImportOpening,
   useOpeningDocuments,
   usePreviewOpening,
+  type OpeningDocument,
   type OpeningKind,
   type OpeningPreview,
   type OpeningRow,
 } from '@/hooks/accounting/use-opening-invoices';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
+import { humanizeEnum } from '@/lib/labels';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
@@ -52,6 +56,7 @@ function Upload({ kind, canTakeOn }: { kind: OpeningKind; canTakeOn: boolean }) 
   const words = WORDS[kind];
   const previewMutation = usePreviewOpening();
   const importMutation = useImportOpening();
+  const { confirm, confirmDialog } = useConfirm();
   const [fileName, setFileName] = useState<string | null>(null);
   const [rows, setRows] = useState<OpeningRow[] | null>(null);
   const [preview, setPreview] = useState<OpeningPreview | null>(null);
@@ -86,10 +91,15 @@ function Upload({ kind, canTakeOn }: { kind: OpeningKind; canTakeOn: boolean }) 
     previewMutation.mutate({ kind, rows: read.rows }, { onSuccess: setPreview, onError: (e) => setProblem(getApiErrorMessage(e, 'The file could not be checked')) });
   };
 
-  const onTakeOn = () => {
+  const onTakeOn = async () => {
     if (!rows || !preview) return;
     const { ready, total } = preview.summary;
-    if (!window.confirm(`Take on ${ready} ${words.plural} for ${formatAmount(total)}? Each posts against Temporary Opening on ${formatDate(preview.booksStart)}; a mistake is undone by voiding the document.`)) return;
+    const ok = await confirm({
+      title: `Take on ${ready} ${words.plural} for ${formatAmount(total)}?`,
+      description: `Each posts against Temporary Opening on ${formatDate(preview.booksStart)}; a mistake is undone by voiding the document.`,
+      confirmLabel: `Take on ${ready} ${words.plural}`,
+    });
+    if (!ok) return;
     importMutation.mutate(
       { kind, rows },
       {
@@ -106,6 +116,7 @@ function Upload({ kind, canTakeOn }: { kind: OpeningKind; canTakeOn: boolean }) 
   const summary = preview?.summary;
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-labelledby="upload-heading">
+      {confirmDialog}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="upload-heading" className="font-semibold">
@@ -191,7 +202,7 @@ function Upload({ kind, canTakeOn }: { kind: OpeningKind; canTakeOn: boolean }) 
             </p>
           ) : null}
           {canTakeOn ? (
-            <Button onClick={onTakeOn} disabled={summary.withProblems > 0 || Boolean(preview.blocker) || importMutation.isPending}>
+            <Button onClick={() => void onTakeOn()} disabled={summary.withProblems > 0 || Boolean(preview.blocker) || importMutation.isPending}>
               Take on {summary.ready} {words.plural}
             </Button>
           ) : (
@@ -205,9 +216,16 @@ function Upload({ kind, canTakeOn }: { kind: OpeningKind; canTakeOn: boolean }) 
 
 function TakenOn({ kind }: { kind: OpeningKind }) {
   const words = WORDS[kind];
-  const { data, isLoading } = useOpeningDocuments(kind);
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (!data?.length) return <p className="text-sm text-muted-foreground">No opening {words.plural} taken on yet.</p>;
+  const documentsQuery = useOpeningDocuments(kind);
+  return (
+    <QueryState query={documentsQuery} what={`opening ${words.plural}`} emptyTitle={`No opening ${words.plural} taken on yet`}>
+      {(data) => <TakenOnTable kind={kind} data={data} />}
+    </QueryState>
+  );
+}
+
+function TakenOnTable({ kind, data }: { kind: OpeningKind; data: OpeningDocument[] }) {
+  const words = WORDS[kind];
   const open = data.reduce((sum, d) => sum + Number(d.open), 0);
   return (
     <section className="space-y-2" aria-labelledby="taken-heading">
@@ -239,7 +257,7 @@ function TakenOn({ kind }: { kind: OpeningKind }) {
                 <td className="px-3 py-2">{d.shopName}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{formatDate(d.date)}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{d.dueDate ? formatDate(d.dueDate) : '—'}</td>
-                <td className="px-3 py-2">{d.status.replace(/_/g, ' ').toLowerCase()}</td>
+                <td className="px-3 py-2">{humanizeEnum(d.status)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{formatAmount(d.amount)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{formatAmount(d.open)}</td>
               </tr>

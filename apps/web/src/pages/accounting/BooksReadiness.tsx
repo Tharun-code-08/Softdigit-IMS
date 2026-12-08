@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -12,8 +13,10 @@ import {
   useUpdateBooksSettings,
   type ReadinessCheck,
 } from '@/hooks/accounting/use-accounting-status';
+import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { formatDate } from './format-date';
 
 const FIX_LINKS: Record<string, { to: string; label: string }> = {
   default_accounts: { to: '/accounting/chart', label: 'Open the chart of accounts' },
@@ -145,14 +148,13 @@ function CheckRow({ check, canAdminister }: { check: ReadinessCheck; canAdminist
 
 /** The readiness checklist while the books are being set up, and the button that activates them. */
 export function BooksReadiness({ canAdminister }: { canAdminister: boolean }) {
-  const { data: readiness, isLoading, isError } = useBooksReadiness();
+  const { data: readiness, isLoading, isError, error, refetch } = useBooksReadiness();
   const activate = useActivateBooks();
+  const { confirm, confirmDialog } = useConfirm();
 
   if (isError) {
     return (
-      <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-        Could not load the readiness checklist.
-      </p>
+      <FormErrorBanner message={getApiErrorMessage(error, 'Could not load the readiness checklist.')} onRetry={() => void refetch()} />
     );
   }
   if (isLoading || !readiness) return <div className="h-48 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading readiness checklist" />;
@@ -162,23 +164,35 @@ export function BooksReadiness({ canAdminister }: { canAdminister: boolean }) {
   const openBlockers = blockers.filter((c) => !c.ok).length;
   const openWarnings = warnings.filter((c) => !c.ok).length;
 
-  const onActivate = () => {
-    const warningText = openWarnings ? `\n\n${openWarnings} piece${openWarnings === 1 ? '' : 's'} of advice still open.` : '';
-    if (
-      !window.confirm(
-        `Activate the books?\n\nThey start today: nothing can be posted with an earlier date afterwards, default accounts cannot be switched off, and the accounting module stays on.${warningText}`,
-      )
-    ) {
-      return;
-    }
+  const onActivate = async () => {
+    const ok = await confirm({
+      title: 'Activate the books?',
+      description: (
+        <>
+          <p>
+            They start today: nothing can be posted with an earlier date afterwards, default accounts cannot be switched off, and the accounting module stays on. This cannot be
+            undone.
+          </p>
+          {openWarnings ? (
+            <p className="mt-2">
+              {openWarnings} piece{openWarnings === 1 ? '' : 's'} of advice still open.
+            </p>
+          ) : null}
+        </>
+      ),
+      confirmLabel: 'Activate',
+      variant: 'destructive',
+    });
+    if (!ok) return;
     activate.mutate(undefined, {
-      onSuccess: (result) => toast.success(`Books active from ${result.booksStartDate}`),
+      onSuccess: (result) => toast.success(`Books active from ${formatDate(result.booksStartDate)}`),
       onError: (error) => toast.error(getApiErrorMessage(error, 'Could not activate the books')),
     });
   };
 
   return (
     <section className="rounded-xl border border-border bg-card" aria-labelledby="readiness-heading">
+      {confirmDialog}
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
         <div>
           <h2 id="readiness-heading" className="font-semibold">
@@ -190,7 +204,7 @@ export function BooksReadiness({ canAdminister }: { canAdminister: boolean }) {
           </p>
         </div>
         {canAdminister ? (
-          <Button onClick={onActivate} disabled={!readiness.canActivate || activate.isPending}>
+          <Button onClick={() => void onActivate()} disabled={!readiness.canActivate || activate.isPending}>
             {activate.isPending ? 'Activating…' : 'Activate books'}
           </Button>
         ) : null}

@@ -13,7 +13,7 @@ export function PartyBalancesPage() {
   const [side, setSide] = useState<AgingSide>('RECEIVABLE');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const { data, isLoading, isError } = usePartySummary({ side, from, to });
+  const { data, isLoading, isError, error, refetch } = usePartySummary({ side, from, to });
   const receivable = side === 'RECEIVABLE';
 
   return (
@@ -29,7 +29,7 @@ export function PartyBalancesPage() {
       <StatementFilterBar from={from} to={to} onFrom={setFrom} onTo={setTo} range={data} />
 
       {isError || isLoading || !data ? (
-        <StatementState isError={isError} isLoading={isLoading || !data} what="balances" />
+        <StatementState isError={isError} error={error} onRetry={() => void refetch()} isLoading={isLoading || !data} what="balances" />
       ) : data.rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No balances in this range.</p>
       ) : (

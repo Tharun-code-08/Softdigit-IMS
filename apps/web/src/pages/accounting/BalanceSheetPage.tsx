@@ -9,7 +9,7 @@ export function BalanceSheetPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [periodicity, setPeriodicity] = useState<Periodicity>('YEARLY');
-  const { data: bs, isLoading, isError } = useBalanceSheet({ from, to, periodicity });
+  const { data: bs, isLoading, isError, error, refetch } = useBalanceSheet({ from, to, periodicity });
   const unbalanced = bs?.difference.some((d) => Number(d) !== 0);
   // A single column shows the position on the end date; periods show each period's end.
   const columns = bs ? (bs.columns.length === 1 ? [{ ...bs.columns[0], label: 'Amount' }] : bs.columns.map((c) => ({ ...c, label: `As at ${formatDate(c.to)}` }))) : [];
@@ -20,7 +20,7 @@ export function BalanceSheetPage() {
       <StatementFilterBar from={from} to={to} onFrom={setFrom} onTo={setTo} periodicity={periodicity} onPeriodicity={setPeriodicity} range={bs} />
 
       {isError || isLoading || !bs ? (
-        <StatementState isError={isError} isLoading={isLoading || !bs} what="balance sheet" />
+        <StatementState isError={isError} error={error} onRetry={() => void refetch()} isLoading={isLoading || !bs} what="balance sheet" />
       ) : (
         <div className="space-y-4">
           {unbalanced ? (

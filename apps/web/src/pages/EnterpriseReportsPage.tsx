@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/shared/page-header';
 import { AcrossLink } from '@/components/reports/AcrossLink';
+import { ChartTooltip as ThemedTooltip, CHART_COLORS } from '@/components/shared/chart-tooltip';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { api } from '@/api/client';
 import { formatRegionalDate } from '@/lib/format-money';
 import { getRegionalFormat } from '@/lib/regional-format';
@@ -15,6 +17,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -36,12 +39,43 @@ const PAGE_SIZE = 50;
 // Takes unknown because chart tooltips pass recharts' ValueType, which may be undefined.
 const currencyLabel = (value: unknown): string => {
   if (value === undefined || value === null) return '';
-  return Number.isFinite(Number(value)) ? Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(value);
+  // Amounts can be in several currencies here, so they are grouped in the workspace locale without a symbol.
+  return Number.isFinite(Number(value)) ? Number(value).toLocaleString(getRegionalFormat().locale, { maximumFractionDigits: 2 }) : String(value);
 };
+/** Short axis labels in the workspace locale (12K, 3.4M / 3.4 lakh style compact notation). */
+const compactLabel = (value: number): string => new Intl.NumberFormat(getRegionalFormat().locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 /** "consolidated-dashboard" / "net_sales" → "Consolidated dashboard" / "Net sales". */
 const humanize = (value: string): string => {
   const words = value.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').trim().toLowerCase();
   return words ? words[0].toUpperCase() + words.slice(1) : value;
+};
+/** Names for the sections a report returns; anything else falls back to humanize. */
+const SECTION_LABELS: Record<string, string> = {
+  rows: 'Details',
+  items: 'Items',
+  byRate: 'By tax rate',
+  hsn: 'HSN summary',
+  trend: 'Daily trend',
+  topProducts: 'Top products',
+  stores: 'Stores',
+  inventoryValuation: 'Inventory valuation',
+  valuation: 'Valuation',
+  cashSummary: 'Cash summary',
+  returnsByStore: 'Returns by store',
+  customerOutstanding: 'Customer outstanding',
+  supplierOutstanding: 'Supplier outstanding',
+  inventoryByCategory: 'Inventory by category',
+};
+const sectionLabel = (name: string): string => name.split(' · ').map((part) => SECTION_LABELS[part] ?? humanize(part)).join(' · ');
+/** What the two chart series mean for each report (GST plots tax and taxable value, not returns). */
+const seriesLabels = (type: ReportType): { net: string; returns: string } => {
+  switch (type) {
+    case 'gst-summary': return { net: 'Tax', returns: 'Taxable value' };
+    case 'product-performance': return { net: 'Profit', returns: 'Returns' };
+    case 'customer-outstanding':
+    case 'supplier-outstanding': return { net: 'Outstanding', returns: 'Returns' };
+    default: return { net: 'Net sales', returns: 'Returns' };
+  }
 };
 const fieldClass = 'h-9 rounded-md border border-input bg-background px-3 text-sm font-normal';
 const round = (value: number): number => Math.round(value * 100) / 100;
@@ -122,6 +156,7 @@ export function EnterpriseReportsPage() {
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -184,6 +219,7 @@ export function EnterpriseReportsPage() {
   };
 
   const download = async (format: 'csv' | 'excel' | 'pdf') => {
+    setExportError(null);
     try {
       const response = await api.get('/reports/enterprise/export', {
         params: { type, date_from: from || undefined, date_to: to || undefined, shop_ids: selectedStores.join(',') || undefined, format },
@@ -197,7 +233,7 @@ export function EnterpriseReportsPage() {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (exportError) {
       const status = (exportError as { response?: { status?: number } })?.response?.status;
-      setError(status === 403 ? 'You do not have permission to export this report.' : 'Could not export this report. Please retry.');
+      setExportError(status === 403 ? 'You do not have permission to export this report.' : 'Could not export this report. Please retry.');
     }
   };
 
@@ -248,6 +284,8 @@ export function EnterpriseReportsPage() {
     return [];
   }, [type, objectArrays, data.byRate]);
 
+  const series = seriesLabels(type);
+
   const kpiCards = useMemo(() => {
     if (type !== 'consolidated-dashboard' || !Array.isArray(data.currencyTotals)) return [];
     const cards: { label: string; value: string }[] = [];
@@ -292,7 +330,8 @@ export function EnterpriseReportsPage() {
         <Button variant="outline" onClick={() => void download('pdf')}><FileDown className="mr-2 h-4 w-4" aria-hidden="true" />PDF</Button>
       </>}
     </PageHeader>
-    {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
+    {error && <FormErrorBanner message={error} onRetry={() => void load()} />}
+    {exportError && <FormErrorBanner message={exportError} />}
     {type === 'gst-summary' && <AcrossLink module="accounting" to="/accounting/gst/registers">GST registers and returns, GSTR-1 and GSTR-3B (Compliance) →</AcrossLink>}
     <Card>
       <CardContent className="flex flex-wrap items-end gap-3 p-4">
@@ -311,7 +350,7 @@ export function EnterpriseReportsPage() {
           {/* "N selected stores" is asserted by e2e/enterprise-reports-ret12.spec.ts. */}
           <span id="enterprise-stores-hint" className="text-xs font-normal text-muted-foreground">{selectedStores.length ? `${selectedStores.length} selected stores · Ctrl/Cmd-click to change` : 'All authorized stores · Ctrl/Cmd-click to pick several'}</span>
         </div>
-        <Button onClick={load} disabled={loading}>{loading ? 'Loading…' : 'Run report'}</Button>
+        {loading && <p role="status" className="self-center text-xs text-muted-foreground">Loading…</p>}
         <label className="grid gap-1 text-sm">Search
           <Input className="h-10 w-56" type="search" placeholder="Filter rows" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
@@ -348,21 +387,23 @@ export function EnterpriseReportsPage() {
                 <LineChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="name" fontSize={11} />
-                  <YAxis fontSize={11} />
-                  <ChartTooltip formatter={(value) => typeof value === 'number' || typeof value === 'string' ? currencyLabel(value) : value?.map(currencyLabel).join(' – ') ?? ''} />
-                  <Line type="monotone" dataKey="net" name="Net sales" stroke="#2563eb" dot={false} />
-                  <Line type="monotone" dataKey="returns" name="Returns" stroke="#dc2626" dot={false} />
+                  <YAxis fontSize={11} tickFormatter={(v: number) => compactLabel(v)} />
+                  <ChartTooltip content={<ThemedTooltip formatValue={(v) => currencyLabel(v)} />} />
+                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+                  <Line type="monotone" dataKey="net" name={series.net} stroke={CHART_COLORS[0]} dot={false} />
+                  <Line type="monotone" dataKey="returns" name={series.returns} stroke={CHART_COLORS[3]} dot={false} />
                 </LineChart>
               </ResponsiveContainer>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData} layout="vertical" margin={{ left: 40 }}>
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis type="number" fontSize={11} />
+                  <XAxis type="number" fontSize={11} tickFormatter={(v: number) => compactLabel(v)} />
                   <YAxis type="category" dataKey="name" fontSize={11} width={140} />
-                  <ChartTooltip formatter={(value) => typeof value === 'number' || typeof value === 'string' ? currencyLabel(value) : value?.map(currencyLabel).join(' – ') ?? ''} />
-                  <Bar dataKey="net" name="Value" fill="#2563eb" />
-                  {chartData.some((point) => point.returns) && <Bar dataKey="returns" name="Returns" fill="#dc2626" />}
+                  <ChartTooltip content={<ThemedTooltip formatValue={(v) => currencyLabel(v)} />} cursor={{ fill: 'hsl(var(--muted))' }} />
+                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+                  <Bar dataKey="net" name={series.net} fill={CHART_COLORS[0]} />
+                  {chartData.some((point) => point.returns) && <Bar dataKey="returns" name={series.returns} fill={type === 'gst-summary' ? CHART_COLORS[5] : CHART_COLORS[3]} />}
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -388,7 +429,7 @@ export function EnterpriseReportsPage() {
       const sorted = sort?.section === section.name ? sortReportRows(filtered, sort.key, sort.dir) : filtered;
       return (
       <Card key={section.name}>
-        <CardHeader><CardTitle className="flex items-center gap-2"><BarChart3 className="h-5 w-5" aria-hidden="true" />{humanize(type)} — {humanize(section.name)}</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><BarChart3 className="h-5 w-5" aria-hidden="true" />{humanize(type)} — {sectionLabel(section.name)}</CardTitle></CardHeader>
         <CardContent>
           <div className="overflow-auto">
             <table className="w-full text-sm" aria-label={`${type} ${section.name}`}>
@@ -409,8 +450,26 @@ export function EnterpriseReportsPage() {
                   <tr><td className="px-3 py-4 text-muted-foreground" colSpan={columns.length}>No rows match this search.</td></tr>
                 )}
                 {sorted.map((row, index) => (
-                  <tr key={index} className={row.shop_id ? 'cursor-pointer hover:bg-muted' : undefined} onClick={row.shop_id ? () => drillDown(row.shop_id) : undefined}>
-                    {columns.map((key) => <td className={`border-b px-3 py-2 ${numeric.has(key) ? 'text-right tabular-nums' : ''}`} key={key}>{cellLabel(row[key], numeric.has(key))}</td>)}
+                  <tr key={index} className={row.shop_id ? 'hover:bg-muted' : undefined}>
+                    {columns.map((key, columnIndex) => {
+                      const label = cellLabel(row[key], numeric.has(key));
+                      // Store rows drill down to that store: the first cell is the control.
+                      const drill = columnIndex === 0 && typeof row.shop_id === 'string' && row.shop_id;
+                      return (
+                        <td className={`border-b px-3 py-2 ${numeric.has(key) ? 'text-right tabular-nums' : ''}`} key={key}>
+                          {drill ? (
+                            <button
+                              type="button"
+                              className="text-left font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                              onClick={() => drillDown(row.shop_id)}
+                              aria-label={row.shop_name ? `Show only ${String(row.shop_name)}` : `${label}: show only this row's store`}
+                            >
+                              {label || 'This store'}
+                            </button>
+                          ) : label}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>

@@ -8,6 +8,7 @@ import { NO_DIMENSION_FILTER } from '@/hooks/accounting/use-dimensions';
 import { formatAmount, useGeneralLedger } from '@/hooks/accounting/use-journal-entries';
 import { DimensionFilterFields, DimensionFilterNote } from './DimensionFilterFields';
 import { formatDate } from './format-date';
+import { StatementState } from './StatementTable';
 
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
@@ -28,7 +29,7 @@ export function GeneralLedgerPage() {
   const [to, setTo] = useState(() => params.get('to') ?? '');
   const { data: accounts } = useGlAccounts();
   const [dimension, setDimension] = useState(NO_DIMENSION_FILTER);
-  const { data: ledger, isLoading, isError } = useGeneralLedger(accountId, from, to, dimension);
+  const { data: ledger, isLoading, isError, error, refetch } = useGeneralLedger(accountId, from, to, dimension);
   const postable = useMemo(
     () => (accounts ?? []).filter((a) => !a.isGroup).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })),
     [accounts],
@@ -57,32 +58,28 @@ export function GeneralLedgerPage() {
         </label>
         <label className="space-y-1 text-sm">
           <span className="text-xs font-medium text-muted-foreground">From</span>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
         </label>
         <label className="space-y-1 text-sm">
           <span className="text-xs font-medium text-muted-foreground">To</span>
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
         </label>
         <DimensionFilterFields value={dimension} onChange={setDimension} />
       </div>
 
       {!accountId ? (
         <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Choose an account to see its ledger.</p>
-      ) : isError ? (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-          Could not load the ledger. Check the account and dates.
-        </p>
-      ) : isLoading || !ledger ? (
-        <div className="h-64 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading general ledger" />
+      ) : isError || isLoading || !ledger ? (
+        <StatementState isError={isError} error={error} onRetry={() => void refetch()} isLoading={isLoading || !ledger} what="general ledger" />
       ) : (
         <>
           <p className="mb-2 text-sm text-muted-foreground">
             {ledger.account.code} · {ledger.account.name}, {formatDate(ledger.from)} – {formatDate(ledger.to)}
           </p>
           <DimensionFilterNote applied={ledger.dimension} />
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <div className="max-h-[75vh] overflow-auto rounded-xl border border-border bg-card">
             <table className="w-full min-w-[44rem] text-sm">
-              <thead className="border-b border-border text-left text-xs text-muted-foreground">
+              <thead className="sticky top-0 z-10 border-b border-border bg-card text-left text-xs text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 font-medium">Date</th>
                   <th className="px-3 py-2 font-medium">Reference</th>
@@ -133,10 +130,16 @@ export function GeneralLedgerPage() {
               <tfoot className="border-t border-border bg-muted/30 font-semibold">
                 <tr>
                   <td className="px-3 py-2" colSpan={3}>
-                    Closing balance
+                    Total
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatAmount(ledger.totals.debit)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatAmount(ledger.totals.credit)}</td>
+                  <td />
+                </tr>
+                <tr className="border-t border-border/60">
+                  <td className="px-3 py-2" colSpan={5}>
+                    Closing balance
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums" data-testid="ledger-closing">
                     {drCr(ledger.closingBalance)}
                   </td>

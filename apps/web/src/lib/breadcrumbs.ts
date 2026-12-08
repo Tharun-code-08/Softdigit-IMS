@@ -539,6 +539,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Calls made to the GST portal through your provider.',
   },
   {
+    path: '/accounting/gst/einvoicing',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'E-invoicing' }],
+    subtitle: () => 'IRNs and e-way bills generated through the GST portal.',
+  },
+  {
     path: '/accounting/tds',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS' }],
     subtitle: () => 'TDS sections, rates and thresholds, and lower deduction certificates.',

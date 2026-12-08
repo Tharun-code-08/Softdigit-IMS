@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { GroupCandidate, GroupParties, GroupState } from '@/hooks/accounting/use-company-group';
 import { CompanyGroupPage } from './CompanyGroupPage';
@@ -58,7 +58,6 @@ describe('CompanyGroupPage', () => {
     candidates.list = [];
     parties.value = { group: null, companies: [], links: [] };
     Object.values(mutate).forEach((m) => m.mockReset());
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
   it('makes a group named as typed', () => {
@@ -77,7 +76,7 @@ describe('CompanyGroupPage', () => {
     expect(screen.queryByRole('button', { name: 'Make group' })).toBeNull();
   });
 
-  it('lists the companies, the parent marked and staying, and takes another out', () => {
+  it('lists the companies, the parent marked and staying, and takes another out', async () => {
     state.value = withGroup();
     renderAt(<CompanyGroupPage />);
     const list = screen.getByRole('list', { name: 'Companies in the group' });
@@ -85,6 +84,8 @@ describe('CompanyGroupPage', () => {
     expect(within(list).getByText('Parent')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Take CO-A Acme out' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Take CO-B Beta Traders out' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Take it out' }));
+    await waitFor(() => expect(mutate.removeMember).toHaveBeenCalled());
     expect(mutate.removeMember).toHaveBeenCalledWith('c-b', expect.anything());
   });
 
@@ -123,7 +124,7 @@ describe('CompanyGroupPage', () => {
     expect(mutate.add).toHaveBeenCalledWith('c-c', expect.anything());
   });
 
-  it('lists linked customers and suppliers, links another to a group company, and unlinks', () => {
+  it('lists linked customers and suppliers, links another to a group company, and unlinks', async () => {
     state.value = withGroup();
     parties.value = {
       group: { name: 'Acme group' },
@@ -147,6 +148,8 @@ describe('CompanyGroupPage', () => {
     expect(within(screen.getByLabelText('Supplier to link')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Unlink SUP-4 Beta Traders (as supplier)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    await waitFor(() => expect(mutate.link).toHaveBeenCalledTimes(2));
     expect(mutate.link).toHaveBeenLastCalledWith({ partyType: 'SUPPLIER', partyId: 'su-b', groupCompanyId: null }, expect.anything());
   });
 

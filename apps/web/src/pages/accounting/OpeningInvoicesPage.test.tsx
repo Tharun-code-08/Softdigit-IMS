@@ -97,13 +97,16 @@ describe('OpeningInvoicesPage', () => {
     previewMutate.mockImplementation((_input, opts: { onSuccess: (p: OpeningPreview) => void }) =>
       opts.onSuccess({ kind: 'INVOICE', booksStart: '2026-11-01', blocker: null, summary: { rows: 2, ready: 2, withProblems: 0, total: '13300.00' }, rows: [checked({}), checked({ row: 2, number: 'OLD/0950', amount: '800.00' })] }),
     );
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render();
     upload();
     const button = await screen.findByRole('button', { name: 'Take on 2 invoices' });
     fireEvent.click(button);
-    expect(confirm).toHaveBeenCalledWith('Take on 2 invoices for 13,300.00? Each posts against Temporary Opening on 1 Nov 2026; a mistake is undone by voiding the document.');
-    expect(importMutate).toHaveBeenCalledWith({ kind: 'INVOICE', rows: mapSheetRows(goodSheet).rows }, expect.anything());
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Take on 2 invoices for 13,300.00?');
+    expect(dialog).toHaveTextContent('Each posts against Temporary Opening on 1 Nov 2026; a mistake is undone by voiding the document.');
+    expect(importMutate).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Take on 2 invoices' }));
+    await waitFor(() => expect(importMutate).toHaveBeenCalledWith({ kind: 'INVOICE', rows: mapSheetRows(goodSheet).rows }, expect.anything()));
   });
 
   it('says when the books start in a closed period, and does not take the file on', async () => {
@@ -134,6 +137,6 @@ describe('OpeningInvoicesPage', () => {
     expect(listedFor).toHaveBeenLastCalledWith('BILL');
     expect(screen.queryByLabelText('Supplier bills file')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Taken on: 1 bills, 4,000.00 still open' })).toBeInTheDocument();
-    expect(screen.getByTestId('opening-documents')).toHaveTextContent('SB-2025-26-00031their KM/24-25/101Kaveri MillsMain Street1 Aug 202631 Aug 2026partially paid5,000.004,000.00');
+    expect(screen.getByTestId('opening-documents')).toHaveTextContent('SB-2025-26-00031their KM/24-25/101Kaveri MillsMain Street1 Aug 202631 Aug 2026Partially paid5,000.004,000.00');
   });
 });

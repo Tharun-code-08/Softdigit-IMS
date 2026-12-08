@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAccountingStatus, useGlAccounts } from '@/hooks/accounting/use-accounting-status';
@@ -17,11 +18,13 @@ import {
 } from '@/hooks/accounting/use-payment-entries';
 import { useModesOfPayment } from '@/hooks/accounting/use-payment-terms';
 import { useTdsOverview, useTdsPreview } from '@/hooks/accounting/use-tds';
+import { useConfirm } from '@/hooks/use-confirm';
 import { useCustomers } from '@/hooks/use-customers';
 import { useShops } from '@/hooks/use-shops';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { AllocationTable } from './AllocationTable';
+import { formatDate } from './format-date';
 import { selectClass } from './StatementTable';
 
 const field = 'space-y-1 text-sm';
@@ -50,10 +53,13 @@ export function PaymentEntryNewPage() {
   const customers = useCustomers(undefined, { fetchAll: true });
   const { data: suppliers } = useSuppliers();
   const { data: shops } = useShops();
-  const { data: accounts } = useGlAccounts();
+  const accountsQuery = useGlAccounts();
+  const accounts = accountsQuery.data;
   const { data: status } = useAccountingStatus();
-  const { data: outstanding, isLoading: loadingOpen } = useOutstanding(paymentType, partyId);
+  const outstandingQuery = useOutstanding(paymentType, partyId);
+  const { data: outstanding, isLoading: loadingOpen } = outstandingQuery;
   const create = useCreatePaymentEntry();
+  const { confirm, confirmDialog } = useConfirm();
   // The company's modes of payment first (each posts to its own account), then the usual methods.
   const { data: modes = [] } = useModesOfPayment({ quiet: true });
   const methods = useMemo(() => {
@@ -107,7 +113,16 @@ export function PaymentEntryNewPage() {
     setTdsChoice('');
   };
 
-  const save = () =>
+  const save = async () => {
+    if (!needsApprover) {
+      const partyName = parties.find((p) => p.id === partyId)?.name ?? (receiving ? 'the customer' : 'the supplier');
+      const ok = await confirm({
+        title: receiving ? 'Record this receipt?' : 'Record this payment?',
+        description: `${formatAmount(total)} ${receiving ? 'from' : 'to'} ${partyName}, dated ${postingDate ? formatDate(postingDate) : 'today'}: ${formatAmount(allocatedTotal)} allocated, ${formatAmount(left)} left as an advance. It posts to the books straight away.`,
+        confirmLabel: receiving ? 'Post receipt' : 'Post payment',
+      });
+      if (!ok) return;
+    }
     create.mutate(
       {
         paymentType,
@@ -132,6 +147,7 @@ export function PaymentEntryNewPage() {
         onError: (error) => toast.error(getApiErrorMessage(error, 'Could not record the payment')),
       },
     );
+  };
 
   return (
     <div>
@@ -140,6 +156,12 @@ export function PaymentEntryNewPage() {
         description={receiving ? 'Money from a customer, allocated to their open invoices; the rest is an advance' : 'Money to a supplier, allocated to their open bills; the rest is an advance'}
       />
 
+      {confirmDialog}
+      {accountsQuery.isError ? (
+        <div className="mb-4">
+          <QueryErrorLine error={accountsQuery.error} what="cash and bank accounts" onRetry={() => void accountsQuery.refetch()} />
+        </div>
+      ) : null}
       <div className="mb-4 flex gap-2" role="group" aria-label="Kind of payment">
         {(['RECEIVE', 'PAY'] as const).map((type) => (
           <Button key={type} variant={paymentType === type ? 'default' : 'outline'} size="sm" aria-pressed={paymentType === type} onClick={() => switchType(type)}>
@@ -229,7 +251,9 @@ export function PaymentEntryNewPage() {
               Allocate oldest first
             </Button>
           </div>
-          {loadingOpen ? (
+          {outstandingQuery.isError ? (
+            <QueryErrorLine error={outstandingQuery.error} what={receiving ? 'open invoices' : 'open bills'} onRetry={() => void outstandingQuery.refetch()} />
+          ) : loadingOpen ? (
             <div className="h-24 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading open documents" />
           ) : (
             <AllocationTable documents={documents} amounts={allocated} onChange={(id, value) => setAllocated((cur) => ({ ...cur, [id]: value }))} />
@@ -280,7 +304,7 @@ export function PaymentEntryNewPage() {
       ) : null}
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        <Button onClick={save} disabled={!canSave}>
+        <Button onClick={() => void save()} disabled={!canSave}>
           {create.isPending ? 'Saving…' : needsApprover ? 'Send for approval' : receiving ? 'Record receipt' : 'Record payment'}
         </Button>
         <Button variant="ghost" onClick={() => navigate('/accounting/payment-entries')}>

@@ -57,7 +57,7 @@ describe('ProfitAndLossPage', () => {
     const income = screen.getByTestId('pnl-income');
     expect(within(income).getByText('Apr–Jun 2026')).toBeInTheDocument();
     expect(within(income).getByRole('link', { name: 'Sales' })).toHaveAttribute('href', '/accounting/reports/general-ledger?accountId=4101&from=2026-04-01&to=2026-09-30');
-    expect(screen.getByTestId('pnl-net-profit')).toHaveTextContent('Net profit (loss)400.00-200.00');
+    expect(screen.getByTestId('pnl-net-profit')).toHaveTextContent('Net profit (loss)400.00(200.00)minus 200.00');
 
     fireEvent.change(screen.getByLabelText('Shop'), { target: { value: 'shop-1' } });
     expect(pnlArgs).toHaveBeenLastCalledWith(expect.objectContaining({ shopId: 'shop-1', periodicity: 'YEARLY' }));

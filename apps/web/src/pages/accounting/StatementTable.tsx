@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { Amount } from '@/components/shared/amount';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { Input } from '@/components/ui/input';
-import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { PERIODICITY_LABELS, type Periodicity, type ReportColumn, type StatementSection } from '@/hooks/accounting/use-financial-statements';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { formatDate } from './format-date';
 
@@ -34,11 +36,11 @@ export function StatementFilterBar({
     <div className="mb-4 flex flex-wrap items-end gap-3">
       <label className="space-y-1 text-sm">
         <span className="text-xs font-medium text-muted-foreground">From</span>
-        <Input type="date" value={from} onChange={(e) => onFrom(e.target.value)} />
+        <Input type="date" value={from} max={to || undefined} onChange={(e) => onFrom(e.target.value)} />
       </label>
       <label className="space-y-1 text-sm">
         <span className="text-xs font-medium text-muted-foreground">To</span>
-        <Input type="date" value={to} onChange={(e) => onTo(e.target.value)} />
+        <Input type="date" value={to} min={from || undefined} onChange={(e) => onTo(e.target.value)} />
       </label>
       {periodicity && onPeriodicity ? (
         <label className="space-y-1 text-sm">
@@ -53,6 +55,11 @@ export function StatementFilterBar({
         </label>
       ) : null}
       {children}
+      {from && to && from > to ? (
+        <p role="alert" className="w-full text-sm text-destructive">
+          The From date is after the To date.
+        </p>
+      ) : null}
       {range ? (
         <p className="pb-2 text-sm text-muted-foreground">
           {formatDate(range.from)} – {formatDate(range.to)}
@@ -122,7 +129,7 @@ export function StatementTable({
                 </td>
                 {row.amounts.map((a, i) => (
                   <td key={i} className={cell}>
-                    {formatAmount(a)}
+                    <Amount value={a} signed currency={false} />
                   </td>
                 ))}
               </tr>
@@ -134,7 +141,7 @@ export function StatementTable({
             <td className="px-3 py-2">{totalLabel}</td>
             {section.total.map((t, i) => (
               <td key={i} className={cell}>
-                {formatAmount(t)}
+                <Amount value={t} signed currency={false} />
               </td>
             ))}
           </tr>
@@ -152,20 +159,35 @@ export function AmountRow({ label, amounts, strong = false, testId }: { label: s
       <td className="px-3 py-2">{label}</td>
       {amounts.map((a, i) => (
         <td key={i} className={cell}>
-          {formatAmount(a)}
+          <Amount value={a} signed currency={false} />
         </td>
       ))}
     </tr>
   );
 }
 
-export function StatementState({ isError, isLoading, what }: { isError: boolean; isLoading: boolean; what: string }) {
-  if (isError)
+export function StatementState({
+  isError,
+  isLoading,
+  what,
+  error,
+  onRetry,
+}: {
+  isError: boolean;
+  isLoading: boolean;
+  what: string;
+  error?: unknown;
+  onRetry?: () => void;
+}) {
+  if (isError) {
+    if (booksNotSetUp(error)) return <BooksNotSetUp />;
     return (
-      <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-        Could not load the {what}. Check the dates; very long ranges need fewer columns.
-      </p>
+      <FormErrorBanner
+        message={`${getApiErrorMessage(error, `Could not load the ${what}.`)} Check the dates; very long ranges need fewer columns.`}
+        onRetry={onRetry}
+      />
     );
+  }
   if (isLoading) return <div className="h-64 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label={`Loading ${what}`} />;
   return null;
 }

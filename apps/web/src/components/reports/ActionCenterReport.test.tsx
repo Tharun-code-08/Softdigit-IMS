@@ -72,9 +72,9 @@ describe('ActionCenterReport', () => {
     const onOpenReport = renderReport();
     fireEvent.click(await screen.findByRole('button', { name: 'Create purchase order' }));
     expect(navigate).toHaveBeenCalledWith('/purchase-orders/new');
-    fireEvent.click(screen.getByRole('button', { name: 'Open Dead Stock' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open dead stock' }));
     expect(onOpenReport).toHaveBeenCalledWith('dead-stock');
-    expect(screen.getByRole('link', { name: 'Open Customer Aging' })).toHaveAttribute('href', '/aging');
+    expect(screen.getByRole('link', { name: 'Open customer aging' })).toHaveAttribute('href', '/aging');
   });
 
   it('shows formatted details on demand, without internal ids', async () => {

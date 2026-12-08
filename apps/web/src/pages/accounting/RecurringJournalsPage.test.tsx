@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describeRun, type RecurringJournal, type RecurringJournalDetail } from '@/hooks/accounting/use-recurring-journals';
 import { RecurringJournalsPage } from './RecurringJournalsPage';
@@ -89,7 +89,7 @@ describe('RecurringJournalsPage', () => {
     detail = undefined;
   });
 
-  it('lists the schedules with their next date and what each last made, and offers what each status allows', () => {
+  it('lists the schedules with their next date and what each last made, and offers what each status allows', async () => {
     render();
     const [rent, cleaning] = within(screen.getByTestId('recurring-table')).getAllByRole('row').slice(1);
     expect(rent).toHaveTextContent('Shop rentPosted automaticallyEvery month, on the last day');
@@ -102,7 +102,9 @@ describe('RecurringJournalsPage', () => {
     fireEvent.click(within(cleaning).getByRole('button', { name: /^Resume/ }));
     expect(mutates.action).toHaveBeenCalledWith({ id: 'r-2', action: 'resume' }, expect.anything());
     fireEvent.click(screen.getByRole('button', { name: 'Run what is due' }));
-    expect(mutates.run).toHaveBeenCalled();
+    expect(mutates.run).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Run them' }));
+    await waitFor(() => expect(mutates.run).toHaveBeenCalled());
   });
 
   it('sets up a recurring journal with balanced lines', () => {

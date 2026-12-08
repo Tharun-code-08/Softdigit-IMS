@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryState } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -17,6 +18,7 @@ import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { formatDate } from './format-date';
 import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -31,7 +33,7 @@ const numberOrNull = (v: string) => (v.trim() === '' ? null : Number(v));
 /** The sections TDS is deducted under, their rates and thresholds, and suppliers' lower deduction certificates. */
 export function TdsSetupPage() {
   const canEdit = hasPermission(useAuthStore((s) => s.user), 'accounting:tax');
-  const { data, isLoading } = useTdsOverview();
+  const overviewQuery = useTdsOverview();
   const seed = useSeedTdsSections();
   const onSeed = () => seed.mutate(undefined, { onSuccess: (r) => toast.success(r.created === 0 ? 'Every standard section is already there' : `${r.created} standard ${r.created === 1 ? 'section' : 'sections'} added`), onError: fail('Could not add the standard sections') });
   return (
@@ -49,14 +51,14 @@ export function TdsSetupPage() {
           </Button>
         ) : null}
       </PageHeader>
-      {isLoading || !data ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : (
-        <>
-          <Sections data={data} canEdit={canEdit} />
-          <Certificates data={data} canEdit={canEdit} />
-        </>
-      )}
+      <QueryState query={overviewQuery} what="TDS setup" isEmpty={() => false}>
+        {(data) => (
+          <>
+            <Sections data={data} canEdit={canEdit} />
+            <Certificates data={data} canEdit={canEdit} />
+          </>
+        )}
+      </QueryState>
     </div>
   );
 }
@@ -252,7 +254,7 @@ function Certificates({ data, canEdit }: { data: TdsOverview; canEdit: boolean }
                     {amount(c.usedAmount)} of {amount(c.limitAmount)}
                   </td>
                   <td className={td}>
-                    {c.validFrom.slice(0, 10)} to {c.validTo.slice(0, 10)}
+                    {formatDate(c.validFrom)} to {formatDate(c.validTo)}
                   </td>
                 </tr>
               ))}

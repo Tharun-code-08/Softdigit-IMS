@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { PaymentOrdersPage } from './PaymentOrdersPage';
 
@@ -88,7 +88,7 @@ describe('PaymentOrdersPage', () => {
     );
   });
 
-  it('pays a draft order, asking for an approver when a supplier is paid over the threshold', () => {
+  it('pays a draft order, asking for an approver when a supplier is paid over the threshold', async () => {
     renderPage();
     fireEvent.click(within(screen.getByTestId('payment-orders')).getByRole('button', { name: 'Open' }));
     const detail = screen.getByTestId('payment-order-detail');
@@ -100,6 +100,9 @@ describe('PaymentOrdersPage', () => {
     fireEvent.click(pay);
     expect(submitMutate).toHaveBeenCalledWith({ id: 'o1', approverId: 'u-2' }, expect.anything());
     fireEvent.click(within(detail).getByRole('button', { name: 'Cancel order' }));
-    expect(cancelMutate).toHaveBeenCalledWith('o1', expect.anything());
+    expect(cancelMutate).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+    await waitFor(() => expect(cancelMutate).toHaveBeenCalledWith('o1', expect.anything()));
   });
 });

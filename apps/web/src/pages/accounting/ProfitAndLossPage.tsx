@@ -64,7 +64,7 @@ export function ProfitAndLossPage() {
       </StatementFilterBar>
 
       {active.isError || active.isLoading || !pnl || !columns ? (
-        <StatementState isError={active.isError} isLoading={active.isLoading || !pnl} what="profit and loss" />
+        <StatementState isError={active.isError} error={active.error} onRetry={() => void active.refetch()} isLoading={active.isLoading || !pnl} what="profit and loss" />
       ) : (
         <div className="space-y-4">
           {splitBy ? (

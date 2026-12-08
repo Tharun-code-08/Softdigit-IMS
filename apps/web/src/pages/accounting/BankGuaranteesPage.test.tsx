@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { BankGuaranteesPage } from './BankGuaranteesPage';
 
@@ -115,11 +115,11 @@ describe('BankGuaranteesPage', () => {
     );
   });
 
-  it('releases and extends an active guarantee', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('releases and extends an active guarantee', async () => {
     render();
     fireEvent.click(within(screen.getByTestId('guarantee-g-sbi')).getByRole('button', { name: 'Release' }));
-    expect(mutates.close).toHaveBeenCalledWith({ id: 'g-sbi', action: 'release' }, expect.anything());
+    fireEvent.click(await screen.findByRole('button', { name: 'Release guarantee' }));
+    await waitFor(() => expect(mutates.close).toHaveBeenCalledWith({ id: 'g-sbi', action: 'release' }, expect.anything()));
     fireEvent.click(within(screen.getByTestId('guarantee-g-hdfc')).getByRole('button', { name: 'Edit' }));
     const form = screen.getByTestId('guarantee-form');
     expect(within(form).getByLabelText('Guarantee kind')).toBeDisabled();

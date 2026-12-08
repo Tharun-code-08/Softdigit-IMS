@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/shared/empty-state';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Wallet } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
@@ -187,7 +189,8 @@ function SectionCard({ section, checked, onToggle, canPost, unattributed }: { se
 }
 
 function TemporaryOpening({ proposal, canPost }: { proposal: OpeningProposal; canPost: boolean }) {
-  const { data: accounts } = useGlAccounts();
+  const accountsQuery = useGlAccounts();
+  const accounts = accountsQuery.data;
   const close = useCloseTemporaryOpening();
   const equity = useMemo(() => (accounts ?? []).filter((a) => a.rootType === 'EQUITY' && !a.isGroup && a.isActive && !a.isFrozen), [accounts]);
   const [equityId, setEquityId] = useState('');
@@ -212,6 +215,10 @@ function TemporaryOpening({ proposal, canPost }: { proposal: OpeningProposal; ca
           </Link>{' '}
           first.
         </p>
+      ) : balance !== 0 && canPost && accountsQuery.isError ? (
+        <div className="mt-3">
+          <QueryErrorLine error={accountsQuery.error} what="equity accounts" onRetry={() => void accountsQuery.refetch()} />
+        </div>
       ) : balance !== 0 && canPost ? (
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
@@ -246,7 +253,7 @@ function TemporaryOpening({ proposal, canPost }: { proposal: OpeningProposal; ca
 
 /** /accounting/opening-balances — the starting position, proposed from the documents already in the system. */
 export function OpeningBalancesPage() {
-  const { data: proposal, isLoading, isError, error } = useOpeningProposal();
+  const { data: proposal, isLoading, isError, error, refetch } = useOpeningProposal();
   const user = useAuthStore((s) => s.user);
   const canPost = hasPermission(user, 'accounting:post');
   const canClose = hasPermission(user, 'accounting:close');
@@ -271,9 +278,7 @@ export function OpeningBalancesPage() {
             }
           />
         ) : (
-          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-            {getApiErrorMessage(error, 'Could not load the opening balances.')}
-          </p>
+          <FormErrorBanner message={getApiErrorMessage(error, 'Could not load the opening balances.')} onRetry={() => void refetch()} />
         )}
       </div>
     );

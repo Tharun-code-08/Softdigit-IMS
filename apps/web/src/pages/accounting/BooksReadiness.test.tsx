@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { BooksReadiness } from './BooksReadiness';
 import { nextChildCode, type GlAccount } from '@/hooks/accounting/use-accounting-status';
@@ -62,18 +62,20 @@ describe('BooksReadiness', () => {
     expect(within(screen.getByTestId('readiness-opening_balances')).getByRole('link', { name: 'Open opening balances' })).toHaveAttribute('href', '/accounting/opening-balances');
   });
 
-  it('activates after confirmation once every blocker passes', () => {
+  it('activates after confirmation once every blocker passes', async () => {
     readinessResult.mockReturnValue({ isLoading: false, isError: false, data: { books: 'SETTING_UP', canActivate: true, checks: [check('pan', 'BLOCKER', true)] } });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     renderIt();
     expect(screen.getByTestId('readiness-summary')).toHaveTextContent('Everything required is in place.');
     const button = screen.getByRole('button', { name: 'Activate books' });
     fireEvent.click(button);
+    expect(await screen.findByText(/nothing can be posted with an earlier date/)).toBeInTheDocument();
+    expect(screen.getByText(/cannot be\s+undone/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument());
     expect(activateMutate).not.toHaveBeenCalled();
     fireEvent.click(button);
-    expect(activateMutate).toHaveBeenCalledTimes(1);
-    expect(confirm.mock.calls[0][0]).toContain('nothing can be posted with an earlier date');
-    confirm.mockRestore();
+    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+    await waitFor(() => expect(activateMutate).toHaveBeenCalledTimes(1));
   });
 
   it('shows the checklist without fixes or Activate to someone who cannot administer the books', () => {

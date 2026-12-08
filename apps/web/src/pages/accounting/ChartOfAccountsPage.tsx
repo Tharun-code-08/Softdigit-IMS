@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { describeReferences, useMergeAccounts, useMergeHistory, useMergePreview } from '@/hooks/accounting/use-account-merge';
@@ -8,6 +10,7 @@ import { chartTree, type GlAccount, useGlAccounts } from '@/hooks/accounting/use
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { humanizeEnum } from '@/lib/labels';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { EditAccountForm, NewAccountForm } from './AccountForm';
@@ -17,8 +20,7 @@ import { journalSelectClass } from './JournalLinesEditor';
 const ROOT_LABEL = { ASSET: 'Asset', LIABILITY: 'Liability', EQUITY: 'Equity', INCOME: 'Income', EXPENSE: 'Expense' } as const;
 
 function typeLabel(accountType: string | null): string {
-  if (!accountType) return 'Ledger';
-  return accountType.charAt(0) + accountType.slice(1).toLowerCase().replace(/_/g, ' ');
+  return humanizeEnum(accountType, 'Ledger');
 }
 
 /** An account that can be merged into another: postable, not one the books post to by themselves, not merged already. */
@@ -27,7 +29,7 @@ const mergeable = (a: GlAccount) => !a.isGroup && !a.templateKey && !a.mergedInt
 /** The chart of accounts as a tree: groups in bold, accounts indented under them; accounts are added and edited here, and one can be merged into another (8.2c). */
 export function ChartOfAccountsPage() {
   const canMerge = hasPermission(useAuthStore((s) => s.user), 'accounting:close');
-  const { data: accounts, isLoading, isError } = useGlAccounts();
+  const { data: accounts, isLoading, isError, error, refetch } = useGlAccounts();
   const rows = useMemo(() => chartTree(accounts ?? []), [accounts]);
   const byId = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts]);
   const [merging, setMerging] = useState<GlAccount | null>(null);
@@ -56,9 +58,7 @@ export function ChartOfAccountsPage() {
         {merging && accounts ? <MergePanel key={merging.id} source={merging} accounts={accounts} onDone={() => setMerging(null)} /> : null}
       </div>
       {isError ? (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-          Could not load the chart of accounts.
-        </p>
+        <FormErrorBanner message={getApiErrorMessage(error, 'Could not load the chart of accounts.')} onRetry={() => void refetch()} />
       ) : isLoading ? (
         <div className="h-64 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading chart of accounts" />
       ) : rows.length === 0 ? (
@@ -176,7 +176,7 @@ function MergePanel({ source, accounts, onDone }: { source: GlAccount; accounts:
             </ul>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <Input aria-label="Why they are merged" className="h-8 w-72" placeholder="Why (kept with the merge)" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+              <Input aria-label="Why they are merged" className="h-8 w-full sm:w-72" placeholder="Why (kept with the merge)" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
               <Button size="sm" variant="destructive" disabled={reason.trim().length < 3 || merge.isPending} onClick={onMerge}>
                 Merge for good
               </Button>
@@ -192,7 +192,8 @@ function MergePanel({ source, accounts, onDone }: { source: GlAccount; accounts:
 }
 
 function MergeHistory() {
-  const { data = [] } = useMergeHistory();
+  const { data = [], isError, error, refetch } = useMergeHistory();
+  if (isError) return <QueryErrorLine error={error} what="merge history" onRetry={() => void refetch()} />;
   if (!data.length) return null;
   return (
     <section className="space-y-2 rounded-xl border border-border bg-card p-4" aria-labelledby="merges-heading">

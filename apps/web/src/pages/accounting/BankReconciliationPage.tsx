@@ -1,7 +1,9 @@
 import { Fragment, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine, QueryState } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAccountingStatus, useGlAccounts } from '@/hooks/accounting/use-accounting-status';
@@ -29,6 +31,7 @@ import { accountNeedsShop, useJournalApprovers } from '@/hooks/accounting/use-jo
 import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { labelFor } from '@/lib/labels';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, masked, money } from './banking-format';
@@ -59,7 +62,7 @@ const SOURCE_LABEL: Record<string, string> = {
   JOURNAL_ENTRY: 'Journal',
   PAYMENT_ENTRY: 'Payment entry',
 };
-const sourceLabel = (type: string) => SOURCE_LABEL[type] ?? type.charAt(0) + type.slice(1).toLowerCase().replace(/_/g, ' ');
+const sourceLabel = (type: string) => labelFor(SOURCE_LABEL, type);
 const documentLink = (p: ReconPosting) =>
   p.sourceType === 'JOURNAL_ENTRY' ? `/accounting/journals/${p.sourceId}` : p.sourceType === 'PAYMENT_ENTRY' ? `/accounting/payment-entries/${p.sourceId}` : null;
 const postingName = (p: ReconPosting) => [sourceLabel(p.sourceType), p.reference].filter(Boolean).join(' ');
@@ -72,7 +75,8 @@ const postingName = (p: ReconPosting) => [sourceLabel(p.sourceType), p.reference
  */
 export function BankReconciliationPage() {
   const canEdit = hasPermission(useAuthStore((s) => s.user), 'accounting:bank');
-  const { data: accounts = [], isLoading } = useBankAccounts();
+  const accountsQuery = useBankAccounts();
+  const accounts = accountsQuery.data ?? [];
   const [params, setParams] = useSearchParams();
   const account = accounts.find((a) => a.id === params.get('account')) ?? accounts.find((a) => a.isDefault) ?? accounts[0] ?? null;
   const [asOf, setAsOf] = useState('');
@@ -103,9 +107,8 @@ export function BankReconciliationPage() {
           <Link to="/accounting/banking">Bank accounts and statements</Link>
         </Button>
       </PageHeader>
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : !account ? (
+      <QueryState query={accountsQuery} what="bank accounts" isEmpty={() => false}>
+        {() => !account ? (
         <section className={section}>
           <p className="text-sm text-muted-foreground">
             No bank accounts yet.{' '}
@@ -120,7 +123,7 @@ export function BankReconciliationPage() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className={caption}>Bank account</span>
-              <select aria-label="Bank account" className={cn(selectClass, 'w-80')} value={account.id} onChange={(e) => setParams({ account: e.target.value }, { replace: true })}>
+              <select aria-label="Bank account" className={cn(selectClass, 'w-full sm:w-80')} value={account.id} onChange={(e) => setParams({ account: e.target.value }, { replace: true })}>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.bankName} {masked(a.accountNumber)} · {a.glAccount.code} {a.glAccount.name}
@@ -142,7 +145,8 @@ export function BankReconciliationPage() {
           <Lines key={`lines-${account.id}`} account={account} canEdit={canEdit} />
           {canEdit ? <ClearByHand key={`clear-${account.id}`} account={account} /> : null}
         </>
-      )}
+        )}
+      </QueryState>
     </div>
   );
 }
@@ -211,11 +215,19 @@ function PostingList({ title, entries, count }: { title: string; entries: ReconP
 
 /** The reconciliation statement: books to bank, and the difference explained. */
 function Statement({ account, asOf }: { account: BankAccount; asOf?: string }) {
-  const { data } = useReconciliationStatement(account.id, asOf);
-  if (!data) {
+  const statementQuery = useReconciliationStatement(account.id, asOf);
+  const { data } = statementQuery;
+  if (statementQuery.isError) {
     return (
       <section className={section}>
-        <p className="text-sm text-muted-foreground">Loading the reconciliation statement…</p>
+        <QueryErrorLine error={statementQuery.error} what="reconciliation statement" onRetry={() => void statementQuery.refetch()} />
+      </section>
+    );
+  }
+  if (!data) {
+    return (
+      <section className={section} aria-busy="true" aria-label="Loading the reconciliation statement">
+        <LoadingSkeleton rows={4} cols={2} />
       </section>
     );
   }
@@ -264,7 +276,8 @@ function Statement({ account, asOf }: { account: BankAccount; asOf?: string }) {
 /** The statement lines, with a panel per line to match it, record it as a journal or set it aside. */
 function Lines({ account, canEdit }: { account: BankAccount; canEdit: boolean }) {
   const [filter, setFilter] = useState<BankLineStatus | 'ALL'>('UNRECONCILED');
-  const { data: lines = [], isLoading } = useReconciliationLines(account.id, filter === 'ALL' ? undefined : filter);
+  const linesQuery = useReconciliationLines(account.id, filter === 'ALL' ? undefined : filter);
+  const { data: lines = [], isLoading } = linesQuery;
   const [openId, setOpenId] = useState<string | null>(null);
   return (
     <section className={section} aria-labelledby="recon-lines-heading">
@@ -289,8 +302,10 @@ function Lines({ account, canEdit }: { account: BankAccount; canEdit: boolean })
           ))}
         </div>
       </div>
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+      {linesQuery.isError ? (
+        <QueryErrorLine error={linesQuery.error} what="statement lines" onRetry={() => void linesQuery.refetch()} />
+      ) : isLoading ? (
+        <LoadingSkeleton rows={4} cols={5} />
       ) : !lines.length ? (
         <p className="text-sm text-muted-foreground">{filter === 'UNRECONCILED' ? 'Nothing left to reconcile.' : 'No lines here.'}</p>
       ) : (
@@ -427,7 +442,8 @@ function LinePanel({ line, account, canEdit, onDone }: { line: ReconLine; accoun
 
 /** Postings the line could be: pick one or several up to what is left of it. */
 function Suggestions({ line, onReconciled }: { line: ReconLine; onReconciled: () => void }) {
-  const { data: suggestions = [], isLoading } = useLineSuggestions(line.id);
+  const suggestionsQuery = useLineSuggestions(line.id);
+  const { data: suggestions = [], isLoading } = suggestionsQuery;
   const match = useMatchLine();
   const [picked, setPicked] = useState<string[]>([]);
   const left = paise(line.remaining);
@@ -453,7 +469,9 @@ function Suggestions({ line, onReconciled }: { line: ReconLine; onReconciled: ()
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-medium">{line.side === 'IN' ? 'Receipts' : 'Payments'} in the books this line could be</h3>
-      {isLoading ? (
+      {suggestionsQuery.isError ? (
+        <QueryErrorLine error={suggestionsQuery.error} what="matching postings" onRetry={() => void suggestionsQuery.refetch()} />
+      ) : isLoading ? (
         <p className="text-sm text-muted-foreground">Looking…</p>
       ) : !suggestions.length ? (
         <p className="text-sm text-muted-foreground">
@@ -536,7 +554,7 @@ function RecordJournal({ line, account, onDone }: { line: ReconLine; account: Ba
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Account</span>
-          <select aria-label="Journal account" className={cn(selectClass, 'w-72')} value={form.accountId} onChange={set('accountId')}>
+          <select aria-label="Journal account" className={cn(selectClass, 'w-full sm:w-72')} value={form.accountId} onChange={set('accountId')}>
             <option value="">Choose an account…</option>
             {postable.map((l) => (
               <option key={l.id} value={l.id}>
@@ -586,8 +604,10 @@ function RecordJournal({ line, account, onDone }: { line: ReconLine; account: Ba
  * balance), cleared by hand on the bank's date; and those cleared so, which can be taken back.
  */
 function ClearByHand({ account }: { account: BankAccount }) {
-  const { data } = useReconciliationStatement(account.id);
-  const { data: cleared = [] } = useClearedPostings(account.id);
+  const statementQuery = useReconciliationStatement(account.id);
+  const clearedQuery = useClearedPostings(account.id);
+  const { data } = statementQuery;
+  const cleared = clearedQuery.data ?? [];
   const clear = useClearPostings();
   const unclear = useUnclearPostings();
   const [picked, setPicked] = useState<string[]>([]);
@@ -596,6 +616,14 @@ function ClearByHand({ account }: { account: BankAccount }) {
     () => [...(data?.unclearedDeposits.entries ?? []), ...(data?.unclearedPayments.entries ?? [])].sort((a, b) => a.postingDate.localeCompare(b.postingDate)),
     [data],
   );
+  const failed = statementQuery.isError ? statementQuery : clearedQuery.isError ? clearedQuery : null;
+  if (failed) {
+    return (
+      <section className={section} data-testid="clear-by-hand">
+        <QueryErrorLine error={failed.error} what="postings to clear by hand" onRetry={() => void failed.refetch()} />
+      </section>
+    );
+  }
   if (!open.length && !cleared.length) return null;
   const latest = open.filter((p) => picked.includes(p.id)).reduce((max, p) => (p.postingDate.slice(0, 10) > max ? p.postingDate.slice(0, 10) : max), '');
   const tooEarly = Boolean(clearedOn && latest && clearedOn < latest);

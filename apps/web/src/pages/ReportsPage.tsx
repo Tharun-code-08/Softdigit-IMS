@@ -19,6 +19,7 @@ import {
   ChevronRight,
   RefreshCw,
   Package,
+  Printer,
   Store,
 } from '@/components/ui/icons';
 import { toast } from 'sonner';
@@ -31,6 +32,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -47,6 +49,8 @@ import {
 } from '@/components/ui/select';
 import { ColumnFilter } from '@/components/shared/column-filter';
 import { StatusBadge } from '@/components/shared/status-badge';
+import { Amount } from '@/components/shared/amount';
+import { ChartTooltip, CHART_COLORS } from '@/components/shared/chart-tooltip';
 import {
   useLowStockReport,
   useStockLedger,
@@ -77,15 +81,34 @@ import { ReportsDateRangeBar, type ReportsDatePreset } from '@/components/report
 import { ReportsSavedFiltersBar } from '@/components/reports/ReportsSavedFiltersBar';
 import { ReportsHome } from '@/components/reports/ReportsHome';
 import { REPORT_CATALOG, REPORT_GROUPS, isReportTab, type ReportTab } from '@/components/reports/report-catalog';
+import {
+  ChartEmpty,
+  ReportBody,
+  ReportError,
+  ReportPager,
+  TabKpiCard,
+  isPaged,
+  monthlySeries,
+  reportFileName,
+  usePageFor,
+} from '@/components/reports/report-parts';
 import { computePeriodTrend } from '@/lib/kpi-trend';
 import ActionCenterReport from '@/components/reports/ActionCenterReport';
 import DeadStockReport from '@/components/reports/DeadStockReport';
 import ReorderIntelligenceReport from '@/components/reports/ReorderIntelligenceReport';
 import ProductProfitabilityReport from '@/components/reports/ProductProfitabilityReport';
 import { AcrossLink } from '@/components/reports/AcrossLink';
-import { formatRegionalDate } from '@/lib/format-money';
+import { formatCompactMoney, formatMoney, formatRegionalDate } from '@/lib/format-money';
+import { getRegionalFormat } from '@/lib/regional-format';
+import { humanizeEnum } from '@/lib/labels';
 
 const ALL = '_all';
+
+/** Shared axis props for the small report charts. */
+const AXIS = { fontSize: 11, tickLine: false, axisLine: false } as const;
+const moneyValue = (value: number) => formatMoney(value);
+const countLabel = (value: unknown) => Number(value ?? 0).toLocaleString(getRegionalFormat().locale);
+const EMPTY_PERIOD = 'No data for this period. Try a wider date range.';
 
 function formatDateInput(date: Date): string {
   const year = date.getFullYear();
@@ -122,17 +145,6 @@ function EmptyRow({ colSpan, message }: { colSpan: number; message: string }) {
   );
 }
 
-function TabKpiCard({ label, value }: { label: string; value: string | number }) {
-  return (
-    <Card className="surface-2">
-      <CardContent className="p-4">
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">{label}</p>
-        <p className="mt-2 text-2xl font-semibold text-foreground">{value}</p>
-      </CardContent>
-    </Card>
-  );
-}
-
 function ReportExportButton({
   onExport,
   disabled,
@@ -144,55 +156,21 @@ function ReportExportButton({
   const canExport = useAuthStore((s) => hasPermission(s.user, 'report:export'));
   if (!canExport) return null;
   return (
-    <Button variant="outline" size="sm" onClick={onExport} disabled={disabled} className="shrink-0">
+    <Button variant="outline" size="sm" onClick={onExport} disabled={disabled} className="shrink-0 print:hidden">
       <Download className="mr-1.5 h-4 w-4" />
       Export CSV
     </Button>
   );
 }
 
-/** Server-side paging for reports that return { pagination: { page, limit, totalCount } }. */
-function ReportPager({
-  pagination,
-  onPage,
-  disabled,
-}: {
-  pagination?: { page?: number; limit?: number; totalCount?: number };
-  onPage: (page: number) => void;
-  disabled?: boolean;
-}) {
-  const page = Number(pagination?.page ?? 1);
-  const limit = Number(pagination?.limit ?? 50) || 50;
-  const totalCount = Number(pagination?.totalCount ?? 0);
-  const pages = Math.max(1, Math.ceil(totalCount / limit));
-  if (pages <= 1 && page <= 1) return null;
-  return (
-    <div className="flex items-center justify-end gap-2 pt-3 text-sm" aria-label="Report pages">
-      <span className="text-muted-foreground">
-        Page {page} of {pages} · {totalCount.toLocaleString('en-IN')} rows
-      </span>
-      <Button variant="outline" size="sm" disabled={disabled || page <= 1} onClick={() => onPage(page - 1)}>
-        Previous
-      </Button>
-      <Button variant="outline" size="sm" disabled={disabled || page >= pages} onClick={() => onPage(page + 1)}>
-        Next
-      </Button>
-    </div>
-  );
-}
-
-/** Page number that falls back to 1 whenever the filters change (no effect needed). */
-function usePageForFilters(filters: ReportFilters) {
-  const key = JSON.stringify(filters);
-  const [state, setState] = useState({ key, page: 1 });
-  const page = state.key === key ? state.page : 1;
-  return [page, (next: number) => setState({ key, page: next })] as const;
+function exportToast(ok: boolean | null) {
+  if (ok) toast.success('Report exported.');
+  else if (ok === false) toast.error('No rows to export.');
 }
 
 type TabShellProps = {
   filters: ReportFilters;
   onChange: (f: Partial<ReportFilters>) => void;
-  isAdmin: boolean;
   shops: Array<{ id: string; name: string }>;
   categoryOptions: Array<{ value: string; label: string }>;
 };
@@ -211,26 +189,56 @@ const KPI_REPORT: Record<string, ReportTab> = {
   gr_value: 'gr-register',
 };
 
+function RankingChart({ data, color, emptyText }: { data?: Array<{ label: string; value: number }>; color: string; emptyText: string }) {
+  if (!data?.length) return <ChartEmpty message={emptyText} />;
+  return (
+    <ResponsiveContainer width="100%" height={190}>
+      <BarChart layout="vertical" data={data} margin={{ top: 0, right: 16, left: 0, bottom: 0 }}>
+        <XAxis type="number" {...AXIS} tickFormatter={(v: number) => formatCompactMoney(v)} />
+        <YAxis
+          dataKey="label"
+          type="category"
+          width={110}
+          {...AXIS}
+          tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 13)}…` : v)}
+        />
+        <Tooltip content={<ChartTooltip formatValue={moneyValue} />} cursor={{ fill: 'hsl(var(--muted))' }} />
+        <Bar dataKey="value" name="Value" fill={color} radius={[0, 4, 4, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
 function ExecutiveSummaryTab({ filters, onOpenReport }: Pick<TabShellProps, 'filters'> & { onOpenReport: (tab: ReportTab) => void }) {
-  const { data, isLoading } = useExecutiveSummary(filters);
+  const query = useExecutiveSummary(filters);
+  const { data, isLoading } = query;
   const kpis = Array.isArray(data?.kpis) ? data.kpis : [];
 
+  if (query.isError) return <ReportError query={query} what="executive summary" />;
+
+  const health: Array<[string, unknown]> = [
+    ['Negative stock items', data?.systemHealth?.negativeStockCount],
+    ['Failed emails (7d)', data?.systemHealth?.failedEmailCount],
+    ['Pending outbox events', data?.systemHealth?.pendingOutboxCount],
+    ['Draft POs older than 30 days', data?.systemHealth?.staleDraftCount],
+  ];
+
   return (
-    <div className="space-y-4">
+    <ReportBody busy={query.isPlaceholderData}>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {isLoading
           ? Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-[104px] w-full rounded-xl" />)
           : kpis.map((kpi: any) => {
               const trend = kpi.priorValue != null ? computePeriodTrend(kpi.value, kpi.priorValue) : undefined;
               const target = KPI_REPORT[kpi.key];
-              const value = typeof kpi.value === 'number' ? `${MONEY_KPI_KEYS.has(kpi.key) ? '₹' : ''}${kpi.value.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : kpi.value;
+              const value = typeof kpi.value === 'number' ? (MONEY_KPI_KEYS.has(kpi.key) ? formatMoney(Math.round(kpi.value)) : countLabel(kpi.value)) : kpi.value;
               const delta = Number(kpi.value) - Number(kpi.priorValue ?? kpi.value);
               const tone = !trend || delta === 0 ? 'text-muted-foreground' : (delta > 0) !== (kpi.key === 'low_stock') ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
               const body = (
                 <>
                   <p className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
                     <span className="truncate">{kpi.label}</span>
-                    {target ? <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-0 transition group-hover:opacity-100" aria-hidden="true" /> : null}
+                    {target ? <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" /> : null}
                   </p>
                   <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight text-foreground">{value}</p>
                   {trend ? <p className={`mt-1 truncate text-xs ${tone}`}>{trend.label}</p> : null}
@@ -255,7 +263,7 @@ function ExecutiveSummaryTab({ filters, onOpenReport }: Pick<TabShellProps, 'fil
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="surface-1">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-foreground">Critical Alerts</CardTitle>
+            <CardTitle className="text-sm font-semibold text-foreground">Critical alerts</CardTitle>
           </CardHeader>
           <CardContent>
             {isLoading ? (
@@ -264,8 +272,8 @@ function ExecutiveSummaryTab({ filters, onOpenReport }: Pick<TabShellProps, 'fil
               <div className="space-y-3 text-sm">
                 {data.alerts.map((alert: any) => (
                   <div key={alert.label} className="flex items-center justify-between">
-                    <span className="capitalize">{alert.label}</span>
-                    <span className="font-medium">{alert.count}</span>
+                    <span className="first-letter:uppercase">{alert.label}</span>
+                    <span className="font-medium tabular-nums">{alert.count}</span>
                   </div>
                 ))}
               </div>
@@ -277,25 +285,15 @@ function ExecutiveSummaryTab({ filters, onOpenReport }: Pick<TabShellProps, 'fil
 
         <Card className="surface-1">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-foreground">System Health</CardTitle>
+            <CardTitle className="text-sm font-semibold text-foreground">System health</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Negative stock items</span>
-              <span className="font-medium">{data?.systemHealth?.negativeStockCount ?? 0}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Failed emails (7d)</span>
-              <span className="font-medium">{data?.systemHealth?.failedEmailCount ?? 0}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Pending outbox events</span>
-              <span className="font-medium">{data?.systemHealth?.pendingOutboxCount ?? 0}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Draft POs {'>'} 30d</span>
-              <span className="font-medium">{data?.systemHealth?.staleDraftCount ?? 0}</span>
-            </div>
+            {health.map(([label, count]) => (
+              <div key={label} className="flex items-center justify-between">
+                <span className="text-muted-foreground">{label}</span>
+                {isLoading ? <Skeleton className="h-4 w-8" /> : <span className="font-medium tabular-nums">{countLabel(count)}</span>}
+              </div>
+            ))}
           </CardContent>
         </Card>
       </div>
@@ -303,97 +301,75 @@ function ExecutiveSummaryTab({ filters, onOpenReport }: Pick<TabShellProps, 'fil
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="surface-1">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-foreground">Top Suppliers by PO Value</CardTitle>
+            <CardTitle className="text-sm font-semibold text-foreground">Top suppliers by PO value</CardTitle>
           </CardHeader>
           <CardContent>
-            {data?.rankings?.topSuppliers?.length ? (
-              <ResponsiveContainer width="100%" height={190}>
-                <BarChart
-                  layout="vertical"
-                  data={data.rankings.topSuppliers}
-                  margin={{ top: 0, right: 16, left: 0, bottom: 0 }}
-                >
-                  <XAxis
-                    type="number"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v: number) => `₹${(v / 1000).toFixed(0)}K`}
-                  />
-                  <YAxis
-                    dataKey="label"
-                    type="category"
-                    width={110}
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 13)}…` : v)}
-                  />
-                  <Tooltip
-                    formatter={(v: unknown) => [`₹${Number(v).toLocaleString('en-IN')}`, 'PO Value']}
-                    contentStyle={{ fontSize: 12 }}
-                  />
-                  <Bar dataKey="value" fill="#2459a6" radius={[0, 4, 4, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <p className="text-sm text-muted-foreground">No supplier data yet.</p>
+            {isLoading ? <Skeleton className="h-[190px] w-full" /> : (
+              <RankingChart data={data?.rankings?.topSuppliers} color={CHART_COLORS[0]} emptyText="No purchase orders in this period. Try a wider date range." />
             )}
           </CardContent>
         </Card>
         <Card className="surface-1">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-foreground">Top Customers by Sales Value</CardTitle>
+            <CardTitle className="text-sm font-semibold text-foreground">Top customers by sales value</CardTitle>
           </CardHeader>
           <CardContent>
-            {data?.rankings?.topCustomers?.length ? (
-              <ResponsiveContainer width="100%" height={190}>
-                <BarChart
-                  layout="vertical"
-                  data={data.rankings.topCustomers}
-                  margin={{ top: 0, right: 16, left: 0, bottom: 0 }}
-                >
-                  <XAxis
-                    type="number"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v: number) => `₹${(v / 1000).toFixed(0)}K`}
-                  />
-                  <YAxis
-                    dataKey="label"
-                    type="category"
-                    width={110}
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 13)}…` : v)}
-                  />
-                  <Tooltip
-                    formatter={(v: unknown) => [`₹${Number(v).toLocaleString('en-IN')}`, 'Sales Value']}
-                    contentStyle={{ fontSize: 12 }}
-                  />
-                  <Bar dataKey="value" fill="#3e9677" radius={[0, 4, 4, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <p className="text-sm text-muted-foreground">No customer data yet.</p>
+            {isLoading ? <Skeleton className="h-[190px] w-full" /> : (
+              <RankingChart data={data?.rankings?.topCustomers} color={CHART_COLORS[1]} emptyText="No sales in this period. Try a wider date range." />
             )}
           </CardContent>
         </Card>
       </div>
-    </div>
+    </ReportBody>
   );
 }
 
-const PO_STATUS_COLORS = ['#94a3b8', '#22c55e', '#ef4444'];
+function StatusPie({ data, colors }: { data: Array<{ name: string; value: number }>; colors: Record<string, string> }) {
+  if (data.length === 0) return <ChartEmpty message={EMPTY_PERIOD} />;
+  return (
+    <ResponsiveContainer width="100%" height={180}>
+      <PieChart>
+        <Pie data={data} cx="50%" cy="50%" innerRadius={48} outerRadius={72} dataKey="value" paddingAngle={2}>
+          {data.map((entry) => (
+            <Cell key={entry.name} fill={colors[entry.name] ?? CHART_COLORS[5]} />
+          ))}
+        </Pie>
+        <Tooltip content={<ChartTooltip />} />
+        <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+      </PieChart>
+    </ResponsiveContainer>
+  );
+}
+
+function MonthlyMoneyChart({ data, name, color }: { data: Array<{ month: string; value: number }>; name: string; color: string }) {
+  if (data.length === 0) return <ChartEmpty message={EMPTY_PERIOD} />;
+  return (
+    <ResponsiveContainer width="100%" height={180}>
+      <BarChart data={data}>
+        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+        <XAxis dataKey="month" {...AXIS} />
+        <YAxis {...AXIS} width={64} tickFormatter={(v: number) => formatCompactMoney(v)} />
+        <Tooltip content={<ChartTooltip formatValue={moneyValue} />} cursor={{ fill: 'hsl(var(--muted))' }} />
+        <Bar dataKey="value" name={name} fill={color} radius={[4, 4, 0, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+const PO_STATUS_COLORS: Record<string, string> = {
+  Draft: CHART_COLORS[0],
+  Confirmed: CHART_COLORS[1],
+  Cancelled: CHART_COLORS[3],
+};
 
 function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | 'onChange'>) {
-  const [page, setPage] = usePageForFilters(filters);
-  const { data, isLoading } = usePoSummary({ ...filters, page });
+  const [page, setPage] = usePageFor(filters);
+  const query = usePoSummary({ ...filters, page });
+  const { data, isLoading } = query;
   const rows = useMemo(
     () =>
       (Array.isArray(data?.rows) ? data.rows : []) as Array<{
+        id?: string;
         poNumber: string;
         poDate: string;
         supplier: string;
@@ -417,40 +393,34 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
     ].filter((d) => d.value > 0);
   }, [kpis]);
 
-  const monthlyPo = useMemo(() => {
-    const acc: Record<string, number> = {};
-    for (const row of rows) {
-      const month = new Date(row.poDate).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
-      acc[month] = (acc[month] ?? 0) + Number(row.totalValue ?? 0);
-    }
-    return Object.entries(acc).map(([month, value]) => ({ month, value }));
-  }, [rows]);
+  const monthlyPo = useMemo(() => monthlySeries(rows, (r) => r.poDate, (r) => Number(r.totalValue ?? 0)), [rows]);
+  const pageTotal = rows.reduce((sum, r) => sum + Number(r.totalValue ?? 0), 0);
 
   const handleExport = () => {
-    const ok = exportReportCsv('po-report.csv', rows, [
+    exportToast(exportReportCsv(reportFileName('po-report', filters), rows, [
       { header: 'PO Number', value: (r) => r.poNumber },
       { header: 'Date', value: (r) => formatRegionalDate(r.poDate) },
       { header: 'Supplier', value: (r) => r.supplier },
-      { header: 'Status', value: (r) => r.status },
+      { header: 'Status', value: (r) => humanizeEnum(r.status) },
       { header: 'Total Value', value: (r) => r.totalValue },
-    ]);
-    if (ok) toast.success('Report exported.');
-    else if (ok === false) toast.error('No rows to export.');
+    ]));
   };
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-2">
           <Input
             className="h-9 w-[180px]"
-            placeholder="PO Number"
+            placeholder="PO number"
+            aria-label="Filter by PO number"
             value={filters.poNumber ?? ''}
             onChange={(e) => onChange({ poNumber: e.target.value || undefined })}
           />
           <Input
             className="h-9 w-[180px]"
             placeholder="Supplier"
+            aria-label="Filter by supplier"
             value={filters.supplier ?? ''}
             onChange={(e) => onChange({ supplier: e.target.value || undefined })}
           />
@@ -466,110 +436,102 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
             ]}
           />
         </div>
-        <ReportExportButton onExport={handleExport} disabled={isLoading} />
+        <ReportExportButton onExport={handleExport} disabled={isLoading || query.isError} />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <TabKpiCard label="Total POs" value={Number(kpis.totalCount ?? 0).toLocaleString('en-IN')} />
-        <TabKpiCard label="PO Value" value={`₹${Number(kpis.totalValue ?? 0).toLocaleString('en-IN')}`} />
-        <TabKpiCard label="Confirmed" value={Number(kpis.confirmedCount ?? 0).toLocaleString('en-IN')} />
-        <TabKpiCard label="Cancelled" value={Number(kpis.cancelledCount ?? 0).toLocaleString('en-IN')} />
-      </div>
-
-      {!isLoading && rows.length > 0 && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <Card className="surface-1">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-foreground">Status Distribution</CardTitle>
-            </CardHeader>
-            <CardContent className="flex items-center justify-center">
-              <ResponsiveContainer width="100%" height={180}>
-                <PieChart>
-                  <Pie
-                    data={statusData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={48}
-                    outerRadius={72}
-                    dataKey="value"
-                    paddingAngle={2}
-                  >
-                    {statusData.map((_, i) => (
-                      <Cell key={i} fill={PO_STATUS_COLORS[i % PO_STATUS_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip contentStyle={{ fontSize: 12 }} />
-                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
-                </PieChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-          {monthlyPo.length > 1 && (
-            <Card className="surface-1">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-semibold text-foreground">Monthly PO Value</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ResponsiveContainer width="100%" height={180}>
-                  <BarChart data={monthlyPo}>
-                    <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis dataKey="month" fontSize={11} tickLine={false} axisLine={false} />
-                    <YAxis fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v: number) => `₹${(v / 1000).toFixed(0)}K`} />
-                    <Tooltip formatter={(v: unknown) => [`₹${Number(v).toLocaleString('en-IN')}`, 'PO Value']} contentStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="value" name="PO Value" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-          )}
-        </div>
-      )}
-
-      {isLoading ? (
-        <TableSkeleton />
+      {query.isError ? (
+        <ReportError query={query} what="purchase orders" />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>PO Number</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead>Supplier</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Value</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 ? (
-              <EmptyRow colSpan={5} message="No purchase orders found." />
-            ) : (
-              rows.map((row: any) => (
-                <TableRow key={row.id}>
-                  <TableCell className="font-medium">{row.poNumber}</TableCell>
-                  <TableCell>{formatRegionalDate(row.poDate)}</TableCell>
-                  <TableCell>{row.supplier}</TableCell>
-                  <TableCell>
-                    <StatusBadge status={row.status} />
-                  </TableCell>
-                  <TableCell className="text-right">₹{Number(row.totalValue ?? 0).toLocaleString('en-IN')}</TableCell>
+        <ReportBody busy={query.isPlaceholderData}>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <TabKpiCard label="Total POs" loading={isLoading} value={countLabel(kpis.totalCount)} />
+            <TabKpiCard label="PO value" loading={isLoading} value={formatMoney(Number(kpis.totalValue ?? 0))} />
+            <TabKpiCard label="Confirmed" loading={isLoading} value={countLabel(kpis.confirmedCount)} />
+            <TabKpiCard label="Cancelled" loading={isLoading} value={countLabel(kpis.cancelledCount)} />
+          </div>
+
+          {!isLoading && (
+            <div className="grid gap-4 md:grid-cols-2">
+              <Card className="surface-1">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-semibold text-foreground">Status distribution</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <StatusPie data={statusData} colors={PO_STATUS_COLORS} />
+                </CardContent>
+              </Card>
+              <Card className="surface-1">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-semibold text-foreground">Monthly PO value</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <MonthlyMoneyChart data={monthlyPo} name="PO value" color={CHART_COLORS[5]} />
+                </CardContent>
+              </Card>
+            </div>
+          )}
+
+          {isLoading ? (
+            <TableSkeleton />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>PO number</TableHead>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Supplier</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Value</TableHead>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+              </TableHeader>
+              <TableBody>
+                {rows.length === 0 ? (
+                  <EmptyRow colSpan={5} message="No purchase orders in this period." />
+                ) : (
+                  rows.map((row, i) => (
+                    <TableRow key={row.id ?? `${row.poNumber}-${i}`}>
+                      <TableCell className="font-medium">{row.poNumber}</TableCell>
+                      <TableCell>{formatRegionalDate(row.poDate)}</TableCell>
+                      <TableCell>{row.supplier}</TableCell>
+                      <TableCell>
+                        <StatusBadge status={row.status} />
+                      </TableCell>
+                      <TableCell className="text-right"><Amount value={row.totalValue} /></TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+              {rows.length > 0 && (
+                <TableFooter>
+                  <TableRow>
+                    <TableCell colSpan={4} className="font-medium">{isPaged(data?.pagination) ? 'Total (this page)' : 'Total'}</TableCell>
+                    <TableCell className="text-right font-semibold"><Amount value={pageTotal} /></TableCell>
+                  </TableRow>
+                </TableFooter>
+              )}
+            </Table>
+          )}
+          <ReportPager pagination={data?.pagination} onPage={setPage} disabled={isLoading} />
+        </ReportBody>
       )}
-      <ReportPager pagination={data?.pagination} onPage={setPage} disabled={isLoading} />
     </div>
   );
 }
 
-const SALES_STATUS_COLORS = ['#94a3b8', '#22c55e', '#6366f1', '#0ea5e9', '#ef4444'];
+const SALES_STATUS_COLORS: Record<string, string> = {
+  Other: CHART_COLORS[5],
+  Confirmed: CHART_COLORS[0],
+  Fulfilled: CHART_COLORS[1],
+};
 
 function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | 'onChange'>) {
-  const [page, setPage] = usePageForFilters(filters);
-  const { data, isLoading } = useSalesSummary({ ...filters, page });
+  const [page, setPage] = usePageFor(filters);
+  const query = useSalesSummary({ ...filters, page });
+  const { data, isLoading } = query;
   const rows = useMemo(
     () =>
       (Array.isArray(data?.rows) ? data.rows : []) as Array<{
+        id?: string;
         orderNumber: string;
         orderDate: string;
         customer: string;
@@ -581,14 +543,8 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
   const kpis = useMemo(() => data?.kpis ?? {}, [data]);
   const statusValue = filters.salesStatus ?? ALL;
 
-  const monthlyRevenue = useMemo(() => {
-    const acc: Record<string, number> = {};
-    for (const row of rows) {
-      const month = new Date(row.orderDate).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
-      acc[month] = (acc[month] ?? 0) + Number(row.totalValue ?? 0);
-    }
-    return Object.entries(acc).map(([month, value]) => ({ month, value }));
-  }, [rows]);
+  const monthlyRevenue = useMemo(() => monthlySeries(rows, (r) => r.orderDate, (r) => Number(r.totalValue ?? 0)), [rows]);
+  const pageTotal = rows.reduce((sum, r) => sum + Number(r.totalValue ?? 0), 0);
 
   const statusData = useMemo(() => {
     const confirmed = Number(kpis.confirmedCount ?? 0);
@@ -603,30 +559,30 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
   }, [kpis]);
 
   const handleExport = () => {
-    const ok = exportReportCsv('sales-report.csv', rows, [
+    exportToast(exportReportCsv(reportFileName('sales-report', filters), rows, [
       { header: 'Order Number', value: (r) => r.orderNumber },
       { header: 'Date', value: (r) => formatRegionalDate(r.orderDate) },
       { header: 'Customer', value: (r) => r.customer },
-      { header: 'Status', value: (r) => r.status },
+      { header: 'Status', value: (r) => humanizeEnum(r.status) },
       { header: 'Total Value', value: (r) => r.totalValue },
-    ]);
-    if (ok) toast.success('Report exported.');
-    else if (ok === false) toast.error('No rows to export.');
+    ]));
   };
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-2">
           <Input
             className="h-9 w-[180px]"
-            placeholder="Order Number"
+            placeholder="Order number"
+            aria-label="Filter by order number"
             value={filters.orderNumber ?? ''}
             onChange={(e) => onChange({ orderNumber: e.target.value || undefined })}
           />
           <Input
             className="h-9 w-[180px]"
             placeholder="Customer"
+            aria-label="Filter by customer"
             value={filters.customer ?? ''}
             onChange={(e) => onChange({ customer: e.target.value || undefined })}
           />
@@ -644,295 +600,301 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
             ]}
           />
         </div>
-        <ReportExportButton onExport={handleExport} disabled={isLoading} />
+        <ReportExportButton onExport={handleExport} disabled={isLoading || query.isError} />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <TabKpiCard label="Total Orders" value={Number(kpis.totalCount ?? 0).toLocaleString('en-IN')} />
-        <TabKpiCard label="Sales Value" value={`₹${Number(kpis.totalValue ?? 0).toLocaleString('en-IN')}`} />
-        <TabKpiCard label="Confirmed" value={Number(kpis.confirmedCount ?? 0).toLocaleString('en-IN')} />
-        <TabKpiCard label="Fulfilled" value={Number(kpis.fulfilledCount ?? 0).toLocaleString('en-IN')} />
-      </div>
-
-      {!isLoading && rows.length > 0 && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {monthlyRevenue.length > 1 && (
-            <Card className="surface-1">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-semibold text-foreground">Monthly Revenue</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ResponsiveContainer width="100%" height={180}>
-                  <BarChart data={monthlyRevenue}>
-                    <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis dataKey="month" fontSize={11} tickLine={false} axisLine={false} />
-                    <YAxis fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v: number) => `₹${(v / 1000).toFixed(0)}K`} />
-                    <Tooltip formatter={(v: unknown) => [`₹${Number(v).toLocaleString('en-IN')}`, 'Revenue']} contentStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="value" name="Revenue" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-          )}
-          <Card className="surface-1">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-foreground">Order Status Mix</CardTitle>
-            </CardHeader>
-            <CardContent className="flex items-center justify-center">
-              <ResponsiveContainer width="100%" height={180}>
-                <PieChart>
-                  <Pie data={statusData} cx="50%" cy="50%" innerRadius={48} outerRadius={72} dataKey="value" paddingAngle={2}>
-                    {statusData.map((_, i) => (
-                      <Cell key={i} fill={SALES_STATUS_COLORS[i % SALES_STATUS_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip contentStyle={{ fontSize: 12 }} />
-                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
-                </PieChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {isLoading ? (
-        <TableSkeleton />
+      {query.isError ? (
+        <ReportError query={query} what="sales orders" />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Order Number</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead>Customer</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Value</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 ? (
-              <EmptyRow colSpan={5} message="No sales orders found." />
-            ) : (
-              rows.map((row: any) => (
-                <TableRow key={row.id}>
-                  <TableCell className="font-medium">{row.orderNumber}</TableCell>
-                  <TableCell>{formatRegionalDate(row.orderDate)}</TableCell>
-                  <TableCell>{row.customer}</TableCell>
-                  <TableCell>
-                    <StatusBadge status={row.status} />
-                  </TableCell>
-                  <TableCell className="text-right">₹{Number(row.totalValue ?? 0).toLocaleString('en-IN')}</TableCell>
+        <ReportBody busy={query.isPlaceholderData}>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <TabKpiCard label="Total orders" loading={isLoading} value={countLabel(kpis.totalCount)} />
+            <TabKpiCard label="Sales value" loading={isLoading} value={formatMoney(Number(kpis.totalValue ?? 0))} />
+            <TabKpiCard label="Confirmed" loading={isLoading} value={countLabel(kpis.confirmedCount)} />
+            <TabKpiCard label="Fulfilled" loading={isLoading} value={countLabel(kpis.fulfilledCount)} />
+          </div>
+
+          {!isLoading && (
+            <div className="grid gap-4 md:grid-cols-2">
+              <Card className="surface-1">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-semibold text-foreground">Monthly revenue</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <MonthlyMoneyChart data={monthlyRevenue} name="Revenue" color={CHART_COLORS[4]} />
+                </CardContent>
+              </Card>
+              <Card className="surface-1">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-semibold text-foreground">Order status mix</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <StatusPie data={statusData} colors={SALES_STATUS_COLORS} />
+                </CardContent>
+              </Card>
+            </div>
+          )}
+
+          {isLoading ? (
+            <TableSkeleton />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Order number</TableHead>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Customer</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Value</TableHead>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+              </TableHeader>
+              <TableBody>
+                {rows.length === 0 ? (
+                  <EmptyRow colSpan={5} message="No sales orders in this period." />
+                ) : (
+                  rows.map((row, i) => (
+                    <TableRow key={row.id ?? `${row.orderNumber}-${i}`}>
+                      <TableCell className="font-medium">{row.orderNumber}</TableCell>
+                      <TableCell>{formatRegionalDate(row.orderDate)}</TableCell>
+                      <TableCell>{row.customer}</TableCell>
+                      <TableCell>
+                        <StatusBadge status={row.status} />
+                      </TableCell>
+                      <TableCell className="text-right"><Amount value={row.totalValue} /></TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+              {rows.length > 0 && (
+                <TableFooter>
+                  <TableRow>
+                    <TableCell colSpan={4} className="font-medium">{isPaged(data?.pagination) ? 'Total (this page)' : 'Total'}</TableCell>
+                    <TableCell className="text-right font-semibold"><Amount value={pageTotal} /></TableCell>
+                  </TableRow>
+                </TableFooter>
+              )}
+            </Table>
+          )}
+          <ReportPager pagination={data?.pagination} onPage={setPage} disabled={isLoading} />
+        </ReportBody>
       )}
-      <ReportPager pagination={data?.pagination} onPage={setPage} disabled={isLoading} />
     </div>
   );
 }
 
-const AGING_BUCKET_COLORS = ['#22c55e', '#f59e0b', '#f97316', '#ef4444'];
+const AGING_BUCKETS = ['0-30', '31-60', '61-90', '90+'];
+const AGING_BUCKET_COLORS = [CHART_COLORS[1], CHART_COLORS[5], CHART_COLORS[2], CHART_COLORS[3]];
 
-function InventoryAgingTab({ filters, onChange }: Pick<TabShellProps, 'filters' | 'onChange'>) {
-  const { data, isLoading } = useInventoryAging(filters);
+function InventoryAgingTab({ filters, onChange, shops }: Pick<TabShellProps, 'filters' | 'onChange' | 'shops'>) {
+  const query = useInventoryAging(filters);
+  const { data, isLoading } = query;
   const buckets = Array.isArray(data?.buckets) ? data.buckets : [];
   const rows = Array.isArray(data?.rows) ? data.rows : [];
   const bucketValue = filters.agingBucket ?? ALL;
+  const shopNames = useMemo(() => new Map(shops.map((s) => [s.id, s.name])), [shops]);
+  const totalStock = rows.reduce((sum: number, row: any) => sum + Number(row.currentStock ?? 0), 0);
+  const totalValue = rows.reduce((sum: number, row: any) => sum + Number(row.stockValue ?? 0), 0);
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
         <ColumnFilter
           label="BUCKET"
           filterLabel="Filter by Aging Bucket"
           value={bucketValue}
           onChange={(v) => onChange({ agingBucket: v === ALL ? undefined : v })}
           options={[
-            { value: '0-30', label: '0–30 Days' },
-            { value: '31-60', label: '31–60 Days' },
-            { value: '61-90', label: '61–90 Days' },
-            { value: '90+', label: '90+ Days' },
+            { value: '0-30', label: '0–30 days' },
+            { value: '31-60', label: '31–60 days' },
+            { value: '61-90', label: '61–90 days' },
+            { value: '90+', label: '90+ days' },
           ]}
         />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {buckets.map((bucket: any) => (
-          <TabKpiCard
-            key={bucket.bucket}
-            label={`${bucket.bucket} Days`}
-            value={`₹${Number(bucket.totalValue ?? 0).toLocaleString('en-IN')}`}
-          />
-        ))}
-      </div>
-
-      {!isLoading && buckets.length > 0 && (
-        <Card className="surface-1">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-foreground">Stock Value by Age Bucket</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={buckets} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                <XAxis dataKey="bucket" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(v: string) => `${v}d`} />
-                <YAxis fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v: number) => `₹${(v / 1000).toFixed(0)}K`} />
-                <Tooltip formatter={(v: unknown) => [`₹${Number(v).toLocaleString('en-IN')}`, 'Stock Value']} contentStyle={{ fontSize: 12 }} />
-                <Bar dataKey="totalValue" name="Stock Value" radius={[4, 4, 0, 0]}>
-                  {buckets.map((_: any, i: number) => (
-                    <Cell key={i} fill={AGING_BUCKET_COLORS[i % AGING_BUCKET_COLORS.length]} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      )}
-
-      {isLoading ? (
-        <TableSkeleton />
+      {query.isError ? (
+        <ReportError query={query} what="inventory aging report" />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Product</TableHead>
-              <TableHead>Shop</TableHead>
-              <TableHead className="text-right">Stock</TableHead>
-              <TableHead className="text-right">Age (Days)</TableHead>
-              <TableHead className="text-right">Value</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 ? (
-              <EmptyRow colSpan={5} message="Select a bucket to view items." />
-            ) : (
-              rows.map((row: any) => (
-                <TableRow key={`${row.productCode}-${row.shopId}`}>
-                  <TableCell>
-                    <div className="font-medium">{row.productCode}</div>
-                    <div className="text-xs text-muted-foreground">{row.description}</div>
-                  </TableCell>
-                  <TableCell>{row.shopId}</TableCell>
-                  <TableCell className="text-right">{row.currentStock}</TableCell>
-                  <TableCell className="text-right">{row.ageDays}</TableCell>
-                  <TableCell className="text-right">₹{Number(row.stockValue ?? 0).toLocaleString('en-IN')}</TableCell>
+        <ReportBody busy={query.isPlaceholderData}>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {isLoading
+              ? AGING_BUCKETS.map((bucket) => <TabKpiCard key={bucket} label={`${bucket} days`} value="" loading />)
+              : buckets.map((bucket: any) => (
+                  <TabKpiCard key={bucket.bucket} label={`${bucket.bucket} days`} value={formatMoney(Number(bucket.totalValue ?? 0))} />
+                ))}
+          </div>
+
+          {!isLoading && buckets.length > 0 && (
+            <Card className="surface-1">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-semibold text-foreground">Stock value by age bucket</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ResponsiveContainer width="100%" height={200}>
+                  <BarChart data={buckets} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                    <XAxis dataKey="bucket" {...AXIS} fontSize={12} tickFormatter={(v: string) => `${v}d`} />
+                    <YAxis {...AXIS} width={64} tickFormatter={(v: number) => formatCompactMoney(v)} />
+                    <Tooltip content={<ChartTooltip formatValue={moneyValue} />} cursor={{ fill: 'hsl(var(--muted))' }} />
+                    <Bar dataKey="totalValue" name="Stock value" radius={[4, 4, 0, 0]}>
+                      {buckets.map((_: any, i: number) => (
+                        <Cell key={i} fill={AGING_BUCKET_COLORS[i % AGING_BUCKET_COLORS.length]} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          )}
+
+          {isLoading ? (
+            <TableSkeleton />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Product</TableHead>
+                  <TableHead>Shop</TableHead>
+                  <TableHead className="text-right">Stock</TableHead>
+                  <TableHead className="text-right">Age (days)</TableHead>
+                  <TableHead className="text-right">Value</TableHead>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+              </TableHeader>
+              <TableBody>
+                {rows.length === 0 ? (
+                  <EmptyRow colSpan={5} message={filters.agingBucket ? `No stock has been sitting ${filters.agingBucket} days.` : 'No stock on hand to age.'} />
+                ) : (
+                  rows.map((row: any) => (
+                    <TableRow key={`${row.productCode}-${row.shopId}`}>
+                      <TableCell>
+                        <div className="font-medium">{row.productCode}</div>
+                        <div className="text-xs text-muted-foreground">{row.description}</div>
+                      </TableCell>
+                      <TableCell>{row.shopName ?? shopNames.get(row.shopId) ?? '—'}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.currentStock}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.ageDays}</TableCell>
+                      <TableCell className="text-right"><Amount value={row.stockValue} /></TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+              {rows.length > 0 && (
+                <TableFooter>
+                  <TableRow>
+                    <TableCell colSpan={2} className="font-medium">Total</TableCell>
+                    <TableCell className="text-right font-semibold tabular-nums">{countLabel(totalStock)}</TableCell>
+                    <TableCell />
+                    <TableCell className="text-right font-semibold"><Amount value={totalValue} /></TableCell>
+                  </TableRow>
+                </TableFooter>
+              )}
+            </Table>
+          )}
+        </ReportBody>
       )}
     </div>
   );
 }
 
 function RfqAnalyticsTab({ filters }: Pick<TabShellProps, 'filters'>) {
-  const { data, isLoading } = useRfqSummary(filters);
+  const query = useRfqSummary(filters);
+  const { data, isLoading } = query;
 
   const funnelData = useMemo(() => [
-    { stage: 'Created', count: Number(data?.createdCount ?? 0), fill: '#6366f1' },
-    { stage: 'Posted', count: Number(data?.postedCount ?? 0), fill: '#0ea5e9' },
-    { stage: 'Awarded', count: Number(data?.awardedCount ?? 0), fill: '#22c55e' },
+    { stage: 'Created', count: Number(data?.createdCount ?? 0), fill: CHART_COLORS[4] },
+    { stage: 'Posted', count: Number(data?.postedCount ?? 0), fill: CHART_COLORS[0] },
+    { stage: 'Awarded', count: Number(data?.awardedCount ?? 0), fill: CHART_COLORS[1] },
   ], [data]);
 
+  if (query.isError) return <ReportError query={query} what="RFQ analytics" />;
+
   return (
-    <div className="space-y-4">
+    <ReportBody busy={query.isPlaceholderData}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {isLoading ? (
-          Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-24 w-full" />)
-        ) : (
-          <>
-            <TabKpiCard label="RFQ Created" value={Number(data?.createdCount ?? 0).toLocaleString('en-IN')} />
-            <TabKpiCard label="RFQ Posted" value={Number(data?.postedCount ?? 0).toLocaleString('en-IN')} />
-            <TabKpiCard label="RFQ Awarded" value={Number(data?.awardedCount ?? 0).toLocaleString('en-IN')} />
-            <TabKpiCard label="Conversion %" value={`${Number(data?.conversionPct ?? 0).toFixed(1)}%`} />
-            <TabKpiCard label="Avg Cycle (Days)" value={Number(data?.avgCycleDays ?? 0).toFixed(1)} />
-          </>
-        )}
+        <TabKpiCard label="RFQs created" loading={isLoading} value={countLabel(data?.createdCount)} />
+        <TabKpiCard label="RFQs posted" loading={isLoading} value={countLabel(data?.postedCount)} />
+        <TabKpiCard label="RFQs awarded" loading={isLoading} value={countLabel(data?.awardedCount)} />
+        <TabKpiCard label="Conversion" loading={isLoading} value={`${Number(data?.conversionPct ?? 0).toFixed(1)}%`} />
+        <TabKpiCard label="Average cycle (days)" loading={isLoading} value={Number(data?.avgCycleDays ?? 0).toFixed(1)} />
       </div>
 
-      {!isLoading && funnelData[0].count > 0 && (
+      {!isLoading && (
         <Card className="surface-1">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-foreground">RFQ Conversion Funnel</CardTitle>
+            <CardTitle className="text-sm font-semibold text-foreground">RFQ conversion funnel</CardTitle>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={funnelData} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                <XAxis dataKey="stage" fontSize={12} tickLine={false} axisLine={false} />
-                <YAxis fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
-                <Tooltip contentStyle={{ fontSize: 12 }} />
-                <Bar dataKey="count" name="RFQs" radius={[4, 4, 0, 0]}>
-                  {funnelData.map((entry, i) => (
-                    <Cell key={i} fill={entry.fill} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            {funnelData[0].count > 0 ? (
+              <ResponsiveContainer width="100%" height={200}>
+                <BarChart data={funnelData} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                  <XAxis dataKey="stage" {...AXIS} fontSize={12} />
+                  <YAxis {...AXIS} allowDecimals={false} />
+                  <Tooltip content={<ChartTooltip />} cursor={{ fill: 'hsl(var(--muted))' }} />
+                  <Bar dataKey="count" name="RFQs" radius={[4, 4, 0, 0]}>
+                    {funnelData.map((entry, i) => (
+                      <Cell key={i} fill={entry.fill} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <ChartEmpty message="No quotation requests in this period. Try a wider date range." />
+            )}
           </CardContent>
         </Card>
       )}
-    </div>
+    </ReportBody>
   );
 }
 
 const SEVERITY_COLORS: Record<string, string> = {
-  'Out of Stock': '#ef4444',
-  'Critical': '#f97316',
-  'Very Low': '#f59e0b',
-  'Low': '#eab308',
+  'Out of stock': CHART_COLORS[3],
+  'Critical': CHART_COLORS[2],
+  'Very low': CHART_COLORS[4],
+  'Low': CHART_COLORS[0],
 };
+
+function lowStockSeverity(currentStock: number, minStockLevel: number) {
+  const ratio = minStockLevel > 0 ? currentStock / minStockLevel : 0;
+  const label = ratio === 0 ? 'Out of stock' : ratio < 0.25 ? 'Critical' : ratio < 0.5 ? 'Very low' : 'Low';
+  return { label, variant: (ratio < 0.25 ? 'destructive' : 'warning') as 'destructive' | 'warning' };
+}
 
 function LowStockTab({
   filters,
   onChange,
-  isAdmin,
-  shops,
   categoryOptions,
-}: TabShellProps) {
-  const { data, isLoading } = useLowStockReport(filters);
+}: Pick<TabShellProps, 'filters' | 'onChange' | 'categoryOptions'>) {
+  const query = useLowStockReport(filters);
+  const { data, isLoading } = query;
   const rows = useMemo(() => data ?? [], [data]);
 
   const categoryValue = filters.category ?? ALL;
-  const shopValue = filters.shopId ?? ALL;
 
   const severityData = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const item of rows) {
-      const ratio = item.minStockLevel > 0 ? item.currentStock / item.minStockLevel : 0;
-      const sev = ratio === 0 ? 'Out of Stock' : ratio < 0.25 ? 'Critical' : ratio < 0.5 ? 'Very Low' : 'Low';
+      const sev = lowStockSeverity(item.currentStock, item.minStockLevel).label;
       counts[sev] = (counts[sev] ?? 0) + 1;
     }
     return Object.entries(counts).map(([name, value]) => ({ name, value }));
   }, [rows]);
 
   const handleExport = () => {
-    const ok = exportReportCsv('low-stock-report.csv', rows, [
+    exportToast(exportReportCsv('low-stock-report.csv', rows, [
       { header: 'Product Code', value: (r) => r.productCode },
       { header: 'Description', value: (r) => r.description },
       { header: 'Category', value: (r) => r.category },
       { header: 'Current Stock', value: (r) => r.currentStock },
       { header: 'Min Level', value: (r) => r.minStockLevel },
-    ]);
-    if (ok) toast.success('Report exported.');
-    else if (ok === false) toast.error('No rows to export.');
+    ]));
   };
 
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-1">
-          {isAdmin ? (
-            <ColumnFilter
-              label="SHOP"
-              filterLabel="Filter by Shop"
-              value={shopValue}
-              onChange={(v) => onChange({ shopId: v === ALL ? undefined : v })}
-              options={shops.map((s) => ({ value: s.id, label: s.name }))}
-            />
-          ) : null}
           <ColumnFilter
             label="CATEGORY"
             filterLabel="Filter by Category"
@@ -941,99 +903,88 @@ function LowStockTab({
             options={categoryOptions}
           />
         </div>
-        <ReportExportButton onExport={handleExport} disabled={isLoading} />
+        <ReportExportButton onExport={handleExport} disabled={isLoading || query.isError} />
       </div>
 
-      {!isLoading && severityData.length > 0 && (
-        <Card className="surface-1">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-foreground">Severity Breakdown — {rows.length} items</CardTitle>
-          </CardHeader>
-          <CardContent className="flex items-center justify-center">
-            <ResponsiveContainer width="100%" height={190}>
-              <PieChart>
-                <Pie data={severityData} cx="50%" cy="50%" innerRadius={50} outerRadius={75} dataKey="value" paddingAngle={2}>
-                  {severityData.map((entry) => (
-                    <Cell key={entry.name} fill={SEVERITY_COLORS[entry.name] ?? '#94a3b8'} />
-                  ))}
-                </Pie>
-                <Tooltip contentStyle={{ fontSize: 12 }} />
-                <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
-              </PieChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      )}
-
-      {isLoading ? (
-        <TableSkeleton />
+      {query.isError ? (
+        <ReportError query={query} what="low stock report" />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Product Code</TableHead>
-              <TableHead>Description</TableHead>
-              <TableHead>Category</TableHead>
-              <TableHead className="text-right">Current Stock</TableHead>
-              <TableHead className="text-right">Min Level</TableHead>
-              <TableHead className="text-right">Shortfall</TableHead>
-              <TableHead>Severity</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 ? (
-              <EmptyRow colSpan={7} message="No low-stock products found." />
-            ) : (
-              rows.map((item, index) => {
-                const shortfall = item.minStockLevel - item.currentStock;
-                const ratio =
-                  item.minStockLevel > 0
-                    ? item.currentStock / item.minStockLevel
-                    : 0;
-                const severity =
-                  ratio === 0
-                    ? 'Out of Stock'
-                    : ratio < 0.25
-                      ? 'Critical'
-                      : ratio < 0.5
-                        ? 'Very Low'
-                        : 'Low';
-                const variant: 'destructive' | 'warning' =
-                  ratio < 0.25 ? 'destructive' : 'warning';
-                return (
-                  <TableRow key={`${item.id}-${index}`}>
-                    <TableCell className="font-medium">{item.productCode}</TableCell>
-                    <TableCell>{item.description}</TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">{item.category}</Badge>
-                    </TableCell>
-                    <TableCell className="text-right font-medium">{item.currentStock}</TableCell>
-                    <TableCell className="text-right">{item.minStockLevel}</TableCell>
-                    <TableCell className="text-right font-medium text-destructive">
-                      -{shortfall}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={variant}>{severity}</Badge>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
+        <ReportBody busy={query.isPlaceholderData}>
+          {!isLoading && severityData.length > 0 && (
+            <Card className="surface-1">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-semibold text-foreground">Severity breakdown · {rows.length} items</CardTitle>
+              </CardHeader>
+              <CardContent className="flex items-center justify-center">
+                <ResponsiveContainer width="100%" height={190}>
+                  <PieChart>
+                    <Pie data={severityData} cx="50%" cy="50%" innerRadius={50} outerRadius={75} dataKey="value" paddingAngle={2}>
+                      {severityData.map((entry) => (
+                        <Cell key={entry.name} fill={SEVERITY_COLORS[entry.name] ?? CHART_COLORS[5]} />
+                      ))}
+                    </Pie>
+                    <Tooltip content={<ChartTooltip />} />
+                    <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          )}
+
+          {isLoading ? (
+            <TableSkeleton />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Product code</TableHead>
+                  <TableHead>Description</TableHead>
+                  <TableHead>Category</TableHead>
+                  <TableHead className="text-right">Current stock</TableHead>
+                  <TableHead className="text-right">Min level</TableHead>
+                  <TableHead className="text-right">Shortfall</TableHead>
+                  <TableHead>Severity</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.length === 0 ? (
+                  <EmptyRow colSpan={7} message="No product is below its minimum stock level." />
+                ) : (
+                  rows.map((item, index) => {
+                    const shortfall = item.minStockLevel - item.currentStock;
+                    const severity = lowStockSeverity(item.currentStock, item.minStockLevel);
+                    return (
+                      <TableRow key={`${item.id}-${index}`}>
+                        <TableCell className="font-medium">{item.productCode}</TableCell>
+                        <TableCell>{item.description}</TableCell>
+                        <TableCell>
+                          <Badge variant="secondary">{item.category}</Badge>
+                        </TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">{item.currentStock}</TableCell>
+                        <TableCell className="text-right tabular-nums">{item.minStockLevel}</TableCell>
+                        <TableCell className="text-right font-medium tabular-nums text-destructive">
+                          -{shortfall}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={severity.variant}>{severity.label}</Badge>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          )}
+        </ReportBody>
       )}
     </div>
   );
 }
 
-function StockLedgerTab({
-  filters,
-  onChange,
-  isAdmin,
-  shops,
-}: TabShellProps) {
+function StockLedgerTab({ filters }: Pick<TabShellProps, 'filters'>) {
   const [productFilter, setProductFilter] = useState(ALL);
-  const { data, isLoading } = useStockLedger(filters);
+  const query = useStockLedger(filters);
+  const { data, isLoading } = query;
   const rows = useMemo(() => data ?? [], [data]);
 
   const productOptions = useMemo(() => {
@@ -1052,36 +1003,23 @@ function StockLedgerTab({
       ? rows
       : rows.filter((r) => r.productCode === productFilter);
 
-  const shopValue = filters.shopId ?? ALL;
-
   const handleExport = () => {
-    const ok = exportReportCsv('stock-ledger-report.csv', filtered, [
+    exportToast(exportReportCsv(reportFileName('stock-ledger-report', filters), filtered, [
       { header: 'Date', value: (r) => formatRegionalDate(r.date) },
       { header: 'Product Code', value: (r) => r.productCode },
       { header: 'Description', value: (r) => r.description },
-      { header: 'Type', value: (r) => r.type },
+      { header: 'Type', value: (r) => humanizeEnum(r.type) },
       { header: 'In Qty', value: (r) => r.inQty },
       { header: 'Out Qty', value: (r) => r.outQty },
       { header: 'Balance', value: (r) => r.balance },
       { header: 'Reference', value: (r) => r.reference },
-    ]);
-    if (ok) toast.success('Report exported.');
-    else if (ok === false) toast.error('No rows to export.');
+    ]));
   };
 
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-1">
-          {isAdmin ? (
-            <ColumnFilter
-              label="SHOP"
-              filterLabel="Filter by Shop"
-              value={shopValue}
-              onChange={(v) => onChange({ shopId: v === ALL ? undefined : v })}
-              options={shops.map((s) => ({ value: s.id, label: s.name }))}
-            />
-          ) : null}
           <ColumnFilter
             label="PRODUCT"
             filterLabel="Filter by Product"
@@ -1090,50 +1028,54 @@ function StockLedgerTab({
             options={productOptions}
           />
         </div>
-        <ReportExportButton onExport={handleExport} disabled={isLoading} />
+        <ReportExportButton onExport={handleExport} disabled={isLoading || query.isError} />
       </div>
-      {isLoading ? (
+      {query.isError ? (
+        <ReportError query={query} what="stock ledger" />
+      ) : isLoading ? (
         <TableSkeleton />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Date</TableHead>
-              <TableHead>Product</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead className="text-right">In Qty</TableHead>
-              <TableHead className="text-right">Out Qty</TableHead>
-              <TableHead className="text-right">Balance</TableHead>
-              <TableHead>Reference</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filtered.length === 0 ? (
-              <EmptyRow colSpan={7} message="No ledger entries found." />
-            ) : (
-              filtered.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell>{formatRegionalDate(row.date)}</TableCell>
-                  <TableCell>
-                    <div className="font-medium">{row.productCode}</div>
-                    <div className="text-xs text-muted-foreground">{row.description}</div>
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={row.type} />
-                  </TableCell>
-                  <TableCell className="text-right font-medium text-emerald-600 dark:text-emerald-400">
-                    {row.inQty > 0 ? `+${row.inQty}` : '—'}
-                  </TableCell>
-                  <TableCell className="text-right font-medium text-red-600 dark:text-red-400">
-                    {row.outQty > 0 ? `-${row.outQty}` : '—'}
-                  </TableCell>
-                  <TableCell className="text-right font-medium">{row.balance}</TableCell>
-                  <TableCell className="text-muted-foreground">{row.reference}</TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+        <ReportBody busy={query.isPlaceholderData}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Date</TableHead>
+                <TableHead>Product</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead className="text-right">In qty</TableHead>
+                <TableHead className="text-right">Out qty</TableHead>
+                <TableHead className="text-right">Balance</TableHead>
+                <TableHead>Reference</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filtered.length === 0 ? (
+                <EmptyRow colSpan={7} message="No stock movements in this period." />
+              ) : (
+                filtered.map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell>{formatRegionalDate(row.date)}</TableCell>
+                    <TableCell>
+                      <div className="font-medium">{row.productCode}</div>
+                      <div className="text-xs text-muted-foreground">{row.description}</div>
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={row.type} />
+                    </TableCell>
+                    <TableCell className="text-right font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+                      {row.inQty > 0 ? `+${row.inQty}` : '—'}
+                    </TableCell>
+                    <TableCell className="text-right font-medium tabular-nums text-red-600 dark:text-red-400">
+                      {row.outQty > 0 ? `-${row.outQty}` : '—'}
+                    </TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">{row.balance}</TableCell>
+                    <TableCell className="text-muted-foreground">{row.reference}</TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </ReportBody>
       )}
     </div>
   );
@@ -1142,11 +1084,10 @@ function StockLedgerTab({
 function GrRegisterTab({
   filters,
   onChange,
-  isAdmin,
-  shops,
   categoryOptions,
-}: TabShellProps) {
-  const { data, isLoading } = useGrRegister(filters);
+}: Pick<TabShellProps, 'filters' | 'onChange' | 'categoryOptions'>) {
+  const query = useGrRegister(filters);
+  const { data, isLoading } = query;
   const rows = data ?? [];
   const { data: productList } = useProducts({
     limit: 200,
@@ -1165,45 +1106,35 @@ function GrRegisterTab({
   const statusValue = filters.grStatus ?? ALL;
   const categoryValue = filters.category ?? ALL;
   const productValue = filters.productId ?? ALL;
-
-  const shopValue = filters.shopId ?? ALL;
+  const totalItems = rows.reduce((sum, r) => sum + Number(r.itemCount ?? 0), 0);
+  const totalValue = rows.reduce((sum, r) => sum + Number(r.totalValue ?? 0), 0);
 
   const handleExport = () => {
-    const ok = exportReportCsv('gr-register-report.csv', rows, [
+    exportToast(exportReportCsv(reportFileName('gr-register-report', filters), rows, [
       { header: 'GR Number', value: (r) => r.grNumber },
       { header: 'Date', value: (r) => formatRegionalDate(r.grDate) },
       { header: 'Supplier', value: (r) => r.supplier },
       { header: 'Items', value: (r) => r.itemCount },
       { header: 'Total Value', value: (r) => r.totalValue },
-      { header: 'Status', value: (r) => r.status },
-    ]);
-    if (ok) toast.success('Report exported.');
-    else if (ok === false) toast.error('No rows to export.');
+      { header: 'Status', value: (r) => humanizeEnum(r.status) },
+    ]));
   };
 
   return (
-    <div>
+    <div className="space-y-4">
       {/* Receipts carry no tax: GST is worked out on the supplier bill made from each receipt, and
           the Purchase register lists it (Compliance, with Accounting on). */}
-      <div className="mb-3 empty:hidden">
+      <div className="empty:hidden print:hidden">
         <AcrossLink module="accounting" to="/accounting/gst/registers?tab=purchases">
           Tax on these receipts: Purchase register, input GST and ITC by supplier bill (Compliance) →
         </AcrossLink>
       </div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-1">
-          {isAdmin ? (
-            <ColumnFilter
-              label="SHOP"
-              filterLabel="Filter by Shop"
-              value={shopValue}
-              onChange={(v) => onChange({ shopId: v === ALL ? undefined : v })}
-              options={shops.map((s) => ({ value: s.id, label: s.name }))}
-            />
-          ) : null}
           <Input
             className="h-9 w-[170px]"
-            placeholder="GR Number"
+            placeholder="GR number"
+            aria-label="Filter by GR number"
             value={filters.grNumber ?? ''}
             onChange={(e) => onChange({ grNumber: e.target.value || undefined })}
           />
@@ -1232,100 +1163,90 @@ function GrRegisterTab({
             ]}
           />
         </div>
-        <ReportExportButton onExport={handleExport} disabled={isLoading} />
+        <ReportExportButton onExport={handleExport} disabled={isLoading || query.isError} />
       </div>
-      {isLoading ? (
+      {query.isError ? (
+        <ReportError query={query} what="goods receipts" />
+      ) : isLoading ? (
         <TableSkeleton />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>GR Number</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead>Supplier</TableHead>
-              <TableHead className="text-right">Items</TableHead>
-              <TableHead className="text-right">Total Value</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 ? (
-              <EmptyRow colSpan={6} message="No goods receipts found." />
-            ) : (
-              rows.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell className="font-medium">{row.grNumber}</TableCell>
-                  <TableCell>{formatRegionalDate(row.grDate)}</TableCell>
-                  <TableCell>{row.supplier}</TableCell>
-                  <TableCell className="text-right">{row.itemCount}</TableCell>
-                  <TableCell className="text-right">₹{row.totalValue?.toLocaleString()}</TableCell>
-                  <TableCell>
-                    <StatusBadge status={row.status} />
-                  </TableCell>
+        <ReportBody busy={query.isPlaceholderData}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>GR number</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead>Supplier</TableHead>
+                <TableHead className="text-right">Items</TableHead>
+                <TableHead className="text-right">Total value</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.length === 0 ? (
+                <EmptyRow colSpan={6} message="No goods received in this period." />
+              ) : (
+                rows.map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell className="font-medium">{row.grNumber}</TableCell>
+                    <TableCell>{formatRegionalDate(row.grDate)}</TableCell>
+                    <TableCell>{row.supplier}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.itemCount}</TableCell>
+                    <TableCell className="text-right"><Amount value={row.totalValue} /></TableCell>
+                    <TableCell>
+                      <StatusBadge status={row.status} />
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+            {rows.length > 0 && (
+              <TableFooter>
+                <TableRow>
+                  <TableCell colSpan={3} className="font-medium">Total</TableCell>
+                  <TableCell className="text-right font-semibold tabular-nums">{countLabel(totalItems)}</TableCell>
+                  <TableCell className="text-right font-semibold"><Amount value={totalValue} /></TableCell>
+                  <TableCell />
                 </TableRow>
-              ))
+              </TableFooter>
             )}
-          </TableBody>
-        </Table>
+          </Table>
+        </ReportBody>
       )}
     </div>
   );
 }
 
-function GiRegisterTab({
-  filters,
-  onChange,
-  isAdmin,
-  shops,
-}: TabShellProps) {
+function GiRegisterTab({ filters }: Pick<TabShellProps, 'filters'>) {
   const [reasonFilter, setReasonFilter] = useState(ALL);
-  const { data, isLoading } = useGiRegister(filters);
+  const query = useGiRegister(filters);
+  const { data, isLoading } = query;
   const rows = useMemo(() => data ?? [], [data]);
 
   const reasonOptions = useMemo(() => {
     const reasons = [...new Set(rows.map((r) => r.issueReason).filter(Boolean))].sort();
-    return reasons.map((r) => ({ value: r, label: r }));
+    return reasons.map((r) => ({ value: r, label: humanizeEnum(r) }));
   }, [rows]);
 
   const filtered =
     reasonFilter === ALL ? rows : rows.filter((r) => r.issueReason === reasonFilter);
 
-  const shopValue = filters.shopId ?? ALL;
-
-  const monthlyTotals = (() => {
-    const countByMonth = new Map<string, number>();
-    for (const row of filtered) {
-      const month = new Date(row.giDate).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
-      countByMonth.set(month, (countByMonth.get(month) ?? 0) + 1);
-    }
-    return Array.from(countByMonth, ([month, count]) => ({ month, count }));
-  })();
+  const monthlyTotals = monthlySeries(filtered, (r) => r.giDate, () => 1);
 
   const handleExport = () => {
-    const ok = exportReportCsv('gi-register-report.csv', filtered, [
+    exportToast(exportReportCsv(reportFileName('gi-register-report', filters), filtered, [
       { header: 'GI Number', value: (r) => r.giNumber },
       { header: 'Date', value: (r) => formatRegionalDate(r.giDate) },
-      { header: 'Reason', value: (r) => r.issueReason },
+      { header: 'Reason', value: (r) => humanizeEnum(r.issueReason) },
       { header: 'Items', value: (r) => r.itemCount },
-      { header: 'Status', value: (r) => r.status },
-    ]);
-    if (ok) toast.success('Report exported.');
-    else if (ok === false) toast.error('No rows to export.');
+      { header: 'Status', value: (r) => humanizeEnum(r.status) },
+    ]));
   };
 
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-1">
-          {isAdmin ? (
-            <ColumnFilter
-              label="SHOP"
-              filterLabel="Filter by Shop"
-              value={shopValue}
-              onChange={(v) => onChange({ shopId: v === ALL ? undefined : v })}
-              options={shops.map((s) => ({ value: s.id, label: s.name }))}
-            />
-          ) : null}
           <ColumnFilter
             label="REASON"
             filterLabel="Filter by Reason"
@@ -1334,16 +1255,18 @@ function GiRegisterTab({
             options={reasonOptions}
           />
         </div>
-        <ReportExportButton onExport={handleExport} disabled={isLoading} />
+        <ReportExportButton onExport={handleExport} disabled={isLoading || query.isError} />
       </div>
-      {isLoading ? (
+      {query.isError ? (
+        <ReportError query={query} what="goods issues" />
+      ) : isLoading ? (
         <TableSkeleton />
       ) : (
-        <>
+        <ReportBody busy={query.isPlaceholderData}>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>GI Number</TableHead>
+                <TableHead>GI number</TableHead>
                 <TableHead>Date</TableHead>
                 <TableHead>Reason</TableHead>
                 <TableHead className="text-right">Items</TableHead>
@@ -1352,14 +1275,14 @@ function GiRegisterTab({
             </TableHeader>
             <TableBody>
               {filtered.length === 0 ? (
-                <EmptyRow colSpan={5} message="No goods issues found." />
+                <EmptyRow colSpan={5} message="No goods issued in this period." />
               ) : (
                 filtered.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="font-medium">{row.giNumber}</TableCell>
                     <TableCell>{formatRegionalDate(row.giDate)}</TableCell>
-                    <TableCell>{row.issueReason}</TableCell>
-                    <TableCell className="text-right">{row.itemCount}</TableCell>
+                    <TableCell>{humanizeEnum(row.issueReason)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.itemCount}</TableCell>
                     <TableCell>
                       <StatusBadge status={row.status} />
                     </TableCell>
@@ -1370,41 +1293,36 @@ function GiRegisterTab({
           </Table>
 
           {monthlyTotals.length > 1 && (
-            <Card className="mt-6">
+            <Card className="mt-2">
               <CardHeader>
-                <CardTitle className="text-sm">Monthly GI Count</CardTitle>
+                <CardTitle className="text-sm">Goods issues per month</CardTitle>
               </CardHeader>
               <CardContent>
                 <ResponsiveContainer width="100%" height={250}>
                   <BarChart data={monthlyTotals}>
                     <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis dataKey="month" fontSize={12} tickLine={false} axisLine={false} />
-                    <YAxis fontSize={12} tickLine={false} axisLine={false} />
-                    <Tooltip />
-                    <Bar dataKey="count" name="Issues" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                    <XAxis dataKey="month" {...AXIS} fontSize={12} />
+                    <YAxis {...AXIS} fontSize={12} allowDecimals={false} />
+                    <Tooltip content={<ChartTooltip />} cursor={{ fill: 'hsl(var(--muted))' }} />
+                    <Bar dataKey="value" name="Issues" fill={CHART_COLORS[2]} radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </CardContent>
             </Card>
           )}
-        </>
+        </ReportBody>
       )}
     </div>
   );
 }
 
-function ShopSummaryTab({
-  filters,
-  onChange,
-  isAdmin,
-  shops,
-}: TabShellProps) {
-  const { data, isLoading } = useShopSummary(filters);
+function ShopSummaryTab({ filters }: Pick<TabShellProps, 'filters'>) {
+  const query = useShopSummary(filters);
+  const { data, isLoading } = query;
   const rows = data ?? [];
-  const shopValue = filters.shopId ?? ALL;
 
   const handleExport = () => {
-    const ok = exportReportCsv('shop-summary-report.csv', rows, [
+    exportToast(exportReportCsv(reportFileName('shop-summary-report', filters), rows, [
       { header: 'Shop', value: (r) => r.shopName },
       { header: 'Products', value: (r) => r.totalProducts },
       { header: 'Stock Value', value: (r) => r.totalStockValue },
@@ -1412,53 +1330,17 @@ function ShopSummaryTab({
       { header: 'Goods Receipts', value: (r) => r.totalGR },
       { header: 'Goods Issues', value: (r) => r.totalGI },
       { header: 'Sales Value', value: (r) => r.salesValue },
-    ] as CsvColumn<(typeof rows)[number]>[]);
-    if (ok) toast.success('Report exported.');
-    else if (ok === false) toast.error('No rows to export.');
+    ] as CsvColumn<(typeof rows)[number]>[]));
   };
 
   return (
-    <div>
-      {isAdmin ? (
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <ColumnFilter
-            label="SHOP"
-            filterLabel="Filter by Shop"
-            value={shopValue}
-            onChange={(v) => onChange({ shopId: v === ALL ? undefined : v })}
-            options={shops.map((s) => ({ value: s.id, label: s.name }))}
-          />
-          <ReportExportButton onExport={handleExport} disabled={isLoading} />
-        </div>
-      ) : (
-        <div className="mb-3 flex justify-end">
-          <ReportExportButton onExport={handleExport} disabled={isLoading} />
-        </div>
-      )}
-      {!isLoading && rows.length > 1 && (
-        <Card className="surface-1 mb-4">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-foreground">Stock Value by Shop</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={rows} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                <XAxis dataKey="shopName" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v: string) => v.length > 10 ? `${v.slice(0, 9)}…` : v} />
-                <YAxis fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v: number) => `₹${(v / 1000).toFixed(0)}K`} />
-                <Tooltip
-                  formatter={(v: unknown, name: unknown) => [`₹${Number(v).toLocaleString('en-IN')}`, String(name)]}
-                  contentStyle={{ fontSize: 12 }}
-                />
-                <Bar dataKey="totalStockValue" name="Stock Value" fill="#6366f1" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="salesValue" name="Sales Value" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      )}
-
-      {isLoading ? (
+    <div className="space-y-4">
+      <div className="flex justify-end print:hidden">
+        <ReportExportButton onExport={handleExport} disabled={isLoading || query.isError} />
+      </div>
+      {query.isError ? (
+        <ReportError query={query} what="shop summary" />
+      ) : isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 3 }).map((_, i) => (
             <Card key={i}>
@@ -1472,50 +1354,70 @@ function ShopSummaryTab({
         </div>
       ) : rows.length === 0 ? (
         <div className="py-12 text-center text-muted-foreground">
-          <Store className="mx-auto mb-3 h-10 w-10 opacity-50" />
-          <p>No shop data available.</p>
+          <Store className="mx-auto mb-3 h-10 w-10 opacity-50" aria-hidden="true" />
+          <p>No store activity in this period.</p>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {rows.map((shop) => (
-            <Card key={shop.shopId}>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Store className="h-4 w-4 text-muted-foreground" />
-                  {shop.shopName}
-                </CardTitle>
+        <ReportBody busy={query.isPlaceholderData}>
+          {rows.length > 1 && (
+            <Card className="surface-1">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-semibold text-foreground">Stock and sales value by shop</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Products</span>
-                  <span className="font-medium">{shop.totalProducts}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Stock Value</span>
-                  <span className="font-medium">
-                    ₹{shop.totalStockValue?.toLocaleString()}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Low Stock</span>
-                  <span className="font-medium text-amber-600 dark:text-amber-400">{shop.lowStockCount}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Goods Receipts</span>
-                  <span className="font-medium">{shop.totalGR}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Goods Issues</span>
-                  <span className="font-medium">{shop.totalGI}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Sales Value</span>
-                  <span className="font-medium">₹{shop.salesValue?.toLocaleString()}</span>
-                </div>
+              <CardContent>
+                <ResponsiveContainer width="100%" height={220}>
+                  <BarChart data={rows} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                    <XAxis dataKey="shopName" {...AXIS} tickFormatter={(v: string) => v.length > 10 ? `${v.slice(0, 9)}…` : v} />
+                    <YAxis {...AXIS} width={64} tickFormatter={(v: number) => formatCompactMoney(v)} />
+                    <Tooltip content={<ChartTooltip formatValue={moneyValue} />} cursor={{ fill: 'hsl(var(--muted))' }} />
+                    <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+                    <Bar dataKey="totalStockValue" name="Stock value" fill={CHART_COLORS[0]} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="salesValue" name="Sales value" fill={CHART_COLORS[4]} radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
               </CardContent>
             </Card>
-          ))}
-        </div>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {rows.map((shop) => (
+              <Card key={shop.shopId}>
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Store className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                    {shop.shopName}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Products</span>
+                    <span className="font-medium tabular-nums">{countLabel(shop.totalProducts)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Stock value</span>
+                    <Amount value={shop.totalStockValue} className="font-medium" />
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Low stock</span>
+                    <span className="font-medium tabular-nums text-amber-600 dark:text-amber-400">{shop.lowStockCount}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Goods receipts</span>
+                    <span className="font-medium tabular-nums">{shop.totalGR}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Goods issues</span>
+                    <span className="font-medium tabular-nums">{shop.totalGI}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Sales value</span>
+                    <Amount value={shop.salesValue} className="font-medium" />
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </ReportBody>
       )}
     </div>
   );
@@ -1541,6 +1443,8 @@ export function ReportsPage() {
   const { data: shopsData } = useShops();
   const { categories } = useProductCategories();
   const shops = (shopsData ?? []).map((s) => ({ id: s.id, name: s.shopName }));
+  // Anyone who can see more than one store gets the store picker, not only admins.
+  const showStorePicker = isAdmin || shops.length > 1;
 
   const { data: savedFilters = [] } = useSavedFilters(activeTab);
   const createSavedFilter = useCreateSavedFilter();
@@ -1608,8 +1512,8 @@ export function ReportsPage() {
     });
   }, [setSearchParams]);
 
-  // One store filter for every tab (several tabs had none of their own). The API
-  // re-checks the store against the user's scope and answers 403 for any other.
+  // One store filter for every tab. The API re-checks the store against the
+  // user's scope and answers 403 for any other.
   const handleStoreChange = useCallback(
     (value: string) => {
       const shopId = value === ALL ? undefined : value;
@@ -1663,6 +1567,11 @@ export function ReportsPage() {
           shopId: filters.shopId,
           agingBucket: filters.agingBucket,
         });
+      case 'low-stock':
+        return prune({ shopId: filters.shopId, category: filters.category });
+      case 'action-center':
+      case 'dead-stock':
+        return prune({ shopId: filters.shopId });
       default:
         return prune({
           shopId: filters.shopId,
@@ -1673,27 +1582,31 @@ export function ReportsPage() {
     }
   }, [activeTab, filters]);
 
-  const handleSaveFilter = useCallback(() => {
-    const name = window.prompt('Save current filters as');
-    if (!name) return;
-    createSavedFilter.mutate(
-      { reportType: activeTab, name, filterJson: reportFilterPayload },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: reportKeys.savedFilters(activeTab) });
-        },
-      },
-    );
-  }, [activeTab, createSavedFilter, queryClient, reportFilterPayload]);
+  const handleSaveFilter = useCallback(
+    async (name: string) => {
+      try {
+        await createSavedFilter.mutateAsync({ reportType: activeTab, name, filterJson: reportFilterPayload });
+        await queryClient.invalidateQueries({ queryKey: reportKeys.savedFilters(activeTab) });
+        toast.success(`Saved view "${name}".`);
+        return true;
+      } catch {
+        toast.error('Could not save this view. Please retry.');
+        return false;
+      }
+    },
+    [activeTab, createSavedFilter, queryClient, reportFilterPayload],
+  );
 
   const handleDeleteFilter = useCallback(
-    (id: string) => {
-      deleteSavedFilter.mutate(id, {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: reportKeys.savedFilters(activeTab) });
-          setSelectedFilterId(undefined);
-        },
-      });
+    async (id: string) => {
+      try {
+        await deleteSavedFilter.mutateAsync(id);
+        await queryClient.invalidateQueries({ queryKey: reportKeys.savedFilters(activeTab) });
+        setSelectedFilterId(undefined);
+        toast.success('Saved view deleted.');
+      } catch {
+        toast.error('Could not delete this view. Please retry.');
+      }
     },
     [activeTab, deleteSavedFilter, queryClient],
   );
@@ -1714,148 +1627,62 @@ export function ReportsPage() {
     [],
   );
 
-  const tabProps: TabShellProps = {
-    filters,
-    onChange: updateFilters,
-    isAdmin,
-    shops,
-    categoryOptions,
-  };
+  // Reorder intelligence works on one store: the picked one, else the user's own store,
+  // else the only store they can see.
+  const reorderShopId = filters.shopId ?? user?.shopId ?? (shops.length === 1 ? shops[0].id : undefined);
 
   function renderReport(tab: ReportTab) {
+    const tabProps: TabShellProps = { filters, onChange: updateFilters, shops, categoryOptions };
+    const inCard = (node: React.ReactNode) => (
+      <Card>
+        <CardContent className="pt-6">{node}</CardContent>
+      </Card>
+    );
     switch (tab) {
       case 'executive-summary':
-        return (
-          <>
-            <ExecutiveSummaryTab filters={filters} onOpenReport={handleTabChange} />
-          </>
-        );
+        return <ExecutiveSummaryTab filters={filters} onOpenReport={handleTabChange} />;
       case 'purchase-orders':
-        return (
-          <>
-            <Card>
-              <CardContent className="pt-6">
-                <PurchaseOrdersTab filters={filters} onChange={updateFilters} />
-              </CardContent>
-            </Card>
-          </>
-        );
+        return inCard(<PurchaseOrdersTab filters={filters} onChange={updateFilters} />);
       case 'sales-orders':
-        return (
-          <>
-            <Card>
-              <CardContent className="pt-6">
-                <SalesOrdersTab filters={filters} onChange={updateFilters} />
-              </CardContent>
-            </Card>
-          </>
-        );
+        return inCard(<SalesOrdersTab filters={filters} onChange={updateFilters} />);
       case 'low-stock':
-        return (
-          <>
-            <Card>
-              <CardContent className="pt-6">
-                <LowStockTab {...tabProps} />
-              </CardContent>
-            </Card>
-          </>
-        );
+        return inCard(<LowStockTab {...tabProps} />);
       case 'stock-ledger':
-        return (
-          <>
-            <Card>
-              <CardContent className="pt-6">
-                <StockLedgerTab {...tabProps} />
-              </CardContent>
-            </Card>
-          </>
-        );
+        return inCard(<StockLedgerTab filters={filters} />);
       case 'gr-register':
-        return (
-          <>
-            <Card>
-              <CardContent className="pt-6">
-                <GrRegisterTab {...tabProps} />
-              </CardContent>
-            </Card>
-          </>
-        );
+        return inCard(<GrRegisterTab {...tabProps} />);
       case 'gi-register':
-        return (
-          <>
-            <Card>
-              <CardContent className="pt-6">
-                <GiRegisterTab {...tabProps} />
-              </CardContent>
-            </Card>
-          </>
-        );
+        return inCard(<GiRegisterTab filters={filters} />);
       case 'shop-summary':
-        return (
-          <>
-            <Card>
-              <CardContent className="pt-6">
-                <ShopSummaryTab {...tabProps} />
-              </CardContent>
-            </Card>
-          </>
-        );
+        return inCard(<ShopSummaryTab filters={filters} />);
       case 'inventory-aging':
-        return (
-          <>
-            <Card>
-              <CardContent className="pt-6">
-                <InventoryAgingTab filters={filters} onChange={updateFilters} />
-              </CardContent>
-            </Card>
-          </>
-        );
+        return inCard(<InventoryAgingTab {...tabProps} />);
       case 'rfq-analytics':
-        return (
-          <>
-            <Card>
-              <CardContent className="pt-6">
-                <RfqAnalyticsTab filters={filters} />
-              </CardContent>
-            </Card>
-          </>
-        );
+        return inCard(<RfqAnalyticsTab filters={filters} />);
       case 'action-center':
-        return (
-          <>
-            <ActionCenterReport shopId={filters.shopId} onOpenReport={(tab) => handleTabChange(tab)} />
-          </>
-        );
+        return <ActionCenterReport shopId={filters.shopId} onOpenReport={(next) => handleTabChange(next)} />;
       case 'dead-stock':
-        return (
-          <>
-            <DeadStockReport shopId={filters.shopId} />
-          </>
-        );
+        return <DeadStockReport shopId={filters.shopId} />;
       case 'reorder-intelligence':
-        return (
-          <>
-            {filters.shopId ? (
-              <ReorderIntelligenceReport shopId={filters.shopId} />
-            ) : (
-              <Card>
-                <CardContent className="py-16 text-center">
-                  <Package className="mx-auto mb-3 h-10 w-10 opacity-40 text-muted-foreground" />
-                  <p className="text-sm text-muted-foreground">Select a shop from the filter above to view reorder intelligence.</p>
-                </CardContent>
-              </Card>
-            )}
-          </>
+        return reorderShopId ? (
+          <ReorderIntelligenceReport shopId={reorderShopId} dateFrom={filters.dateFrom} dateTo={filters.dateTo} />
+        ) : (
+          <Card>
+            <CardContent className="py-16 text-center">
+              <Package className="mx-auto mb-3 h-10 w-10 opacity-40 text-muted-foreground" aria-hidden="true" />
+              <p className="text-sm text-muted-foreground">Pick a store above to see what to reorder there.</p>
+            </CardContent>
+          </Card>
         );
       case 'product-profitability':
         return (
           <>
-            <div className="mb-4">
+            <div className="mb-4 print:hidden">
               <AcrossLink module="accounting" to="/accounting/reports/profit-and-loss">
                 Profit and loss from the books (Accounting) →
               </AcrossLink>
             </div>
-            <ProductProfitabilityReport shopId={filters.shopId} />
+            <ProductProfitabilityReport shopId={filters.shopId} dateFrom={filters.dateFrom} dateTo={filters.dateTo} />
           </>
         );
       default:
@@ -1882,14 +1709,14 @@ export function ReportsPage() {
                 <button
                   type="button"
                   onClick={openReportsHome}
-                  className="mb-2 inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                  className="mb-2 inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring print:hidden"
                 >
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" /> All reports
                 </button>
                 <h1 className="text-2xl font-semibold text-foreground">{activeInfo.label}</h1>
                 <p className="mt-1 text-sm text-muted-foreground">{activeInfo.description}</p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2 print:hidden">
                 <Select value={activeTab} onValueChange={handleTabChange}>
                   <SelectTrigger className="h-9 w-[210px]" aria-label="Switch report">
                     <SelectValue />
@@ -1908,10 +1735,13 @@ export function ReportsPage() {
                 <Button variant="outline" size="icon" className="h-9 w-9" onClick={handleRefresh} disabled={isRefreshing} aria-label="Refresh report" title="Refresh">
                   <RefreshCw className={isRefreshing ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
                 </Button>
+                <Button variant="outline" size="icon" className="h-9 w-9" onClick={() => window.print()} aria-label="Print report" title="Print">
+                  <Printer className="h-4 w-4" />
+                </Button>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-4 py-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-4 py-3 print:hidden">
               {activeInfo.dated ? (
                 <ReportsDateRangeBar
                   preset={datePreset}
@@ -1920,12 +1750,12 @@ export function ReportsPage() {
                   onPresetChange={handlePresetChange}
                   onCustomChange={handleCustomChange}
                 />
-              ) : activeTab === 'product-profitability' ? null : (
+              ) : (
                 <p className="text-sm text-muted-foreground">
                   {activeTab === 'action-center' ? 'Shows what needs attention today.' : 'Shows stock as it stands today.'}
                 </p>
               )}
-              {isAdmin && (
+              {showStorePicker && (
                 shops.length === 0 ? <Skeleton className="h-9 w-[200px]" /> : (
                   <Select value={filters.shopId ?? ALL} onValueChange={handleStoreChange}>
                     <SelectTrigger className="h-9 w-[200px]" aria-label="Store filter for all reports">
@@ -1954,6 +1784,12 @@ export function ReportsPage() {
                 />
               </div>
             </div>
+
+            {/* The period and store, for a printed copy (the filter strip is hidden on paper). */}
+            <p className="hidden text-sm text-muted-foreground print:block">
+              {activeInfo.dated && filters.dateFrom && filters.dateTo ? `${formatRegionalDate(filters.dateFrom)} – ${formatRegionalDate(filters.dateTo)} · ` : ''}
+              {filters.shopId ? shops.find((s) => s.id === filters.shopId)?.name ?? '' : 'All stores'}
+            </p>
 
             {renderReport(activeTab)}
           </>

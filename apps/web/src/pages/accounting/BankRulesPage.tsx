@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryState } from '@/components/shared/query-state';
+import { useConfirm } from '@/hooks/use-confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useGlAccounts } from '@/hooks/accounting/use-accounting-status';
@@ -87,7 +89,7 @@ function describeConditions(r: Pick<BankRule, 'side' | 'matchText' | 'amountMin'
  */
 export function BankRulesPage() {
   const canEdit = hasPermission(useAuthStore((s) => s.user), 'accounting:bank');
-  const { data: rules = [], isLoading } = useBankRules();
+  const rulesQuery = useBankRules();
   const { data: accounts = [] } = useBankAccounts();
   const [editing, setEditing] = useState<BankRule | null>(null);
   return (
@@ -105,13 +107,9 @@ export function BankRulesPage() {
           Rules run after the automatic matching, when a statement is imported and when you press Match automatically. The first rule that fits a line, in this order,
           handles it. A line is left to you when the books hold a posting of its amount nearby, or when its journal would need approval.
         </p>
-        {isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
-        ) : rules.length ? (
-          <RulesTable rules={rules} canEdit={canEdit} onEdit={setEditing} />
-        ) : (
-          <p className="text-sm text-muted-foreground">No rules yet.</p>
-        )}
+        <QueryState query={rulesQuery} what="bank rules" emptyTitle="No rules yet">
+          {(rules) => <RulesTable rules={rules} canEdit={canEdit} onEdit={setEditing} />}
+        </QueryState>
       </section>
       {canEdit ? <RuleForm key={editing?.id ?? 'new'} rule={editing} accounts={accounts} onDone={() => setEditing(null)} /> : null}
     </div>
@@ -121,12 +119,14 @@ export function BankRulesPage() {
 function RulesTable({ rules, canEdit, onEdit }: { rules: BankRule[]; canEdit: boolean; onEdit: (r: BankRule) => void }) {
   const update = useUpdateBankRule();
   const remove = useDeleteBankRule();
-  const onRemove = (r: BankRule) => {
-    if (!window.confirm(`Delete the rule “${r.name}”? Lines it handled stay as they are.`)) return;
+  const { confirm, confirmDialog } = useConfirm();
+  const onRemove = async (r: BankRule) => {
+    if (!(await confirm({ title: `Delete the rule “${r.name}”?`, description: 'Lines it handled stay as they are.', confirmLabel: 'Delete rule', variant: 'destructive' }))) return;
     remove.mutate({ id: r.id }, { onSuccess: () => toast.success('Rule deleted'), onError: fail('Could not delete the rule') });
   };
   return (
     <div className="overflow-x-auto">
+      {confirmDialog}
       <table className="w-full min-w-[56rem] text-sm" data-testid="bank-rules">
         <thead className="border-b border-border text-left text-xs text-muted-foreground">
           <tr>
@@ -178,7 +178,7 @@ function RulesTable({ rules, canEdit, onEdit }: { rules: BankRule[]; canEdit: bo
                     <Button size="sm" variant="ghost" onClick={() => onEdit(r)}>
                       Edit
                     </Button>
-                    <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => onRemove(r)}>
+                    <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => void onRemove(r)}>
                       Delete
                     </Button>
                   </>

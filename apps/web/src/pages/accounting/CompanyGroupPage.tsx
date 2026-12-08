@@ -18,6 +18,7 @@ import {
   useRenameCompanyGroup,
 } from '@/hooks/accounting/use-company-group';
 import { useCustomerSearch } from '@/hooks/use-customers';
+import { useConfirm } from '@/hooks/use-confirm';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
@@ -98,6 +99,7 @@ function GroupCard({ group, canConfigure }: { group: CompanyGroup; canConfigure:
   const rename = useRenameCompanyGroup();
   const remove = useDeleteCompanyGroup();
   const removeMember = useRemoveGroupMember();
+  const { confirm, confirmDialog } = useConfirm();
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(group.name);
 
@@ -109,15 +111,23 @@ function GroupCard({ group, canConfigure }: { group: CompanyGroup; canConfigure:
       },
       onError: (e) => toast.error(getApiErrorMessage(e, 'Could not rename the group')),
     });
-  const onDelete = () => {
-    if (!window.confirm(`End ${group.name}? Its companies and their books stay as they are; only the group reports stop.`)) return;
+  const onDelete = async () => {
+    if (
+      !(await confirm({
+        title: `End ${group.name}?`,
+        description: 'Its companies and their books stay as they are; only the group reports stop.',
+        confirmLabel: 'End the group',
+        variant: 'destructive',
+      }))
+    )
+      return;
     remove.mutate(undefined, {
       onSuccess: () => toast.success('Group ended'),
       onError: (e) => toast.error(getApiErrorMessage(e, 'Could not end the group')),
     });
   };
-  const onRemove = (companyId: string, label: string) => {
-    if (!window.confirm(`Take ${label} out of the group? Its books stay as they are.`)) return;
+  const onRemove = async (companyId: string, label: string) => {
+    if (!(await confirm({ title: `Take ${label} out of the group?`, description: 'Its books stay as they are.', confirmLabel: 'Take it out', variant: 'destructive' }))) return;
     removeMember.mutate(companyId, {
       onSuccess: () => toast.success(`${label} taken out of the group`),
       onError: (e) => toast.error(getApiErrorMessage(e, 'Could not take the company out')),
@@ -126,6 +136,7 @@ function GroupCard({ group, canConfigure }: { group: CompanyGroup; canConfigure:
 
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <div className="space-y-3 rounded-xl border border-border bg-card p-4" data-testid="group-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {renaming ? (
@@ -153,7 +164,7 @@ function GroupCard({ group, canConfigure }: { group: CompanyGroup; canConfigure:
                 <Button size="sm" variant="outline" onClick={() => setRenaming(true)}>
                   Rename
                 </Button>
-                <Button size="sm" variant="outline" onClick={onDelete} disabled={remove.isPending}>
+                <Button size="sm" variant="outline" onClick={() => void onDelete()} disabled={remove.isPending}>
                   End group
                 </Button>
               </>
@@ -174,7 +185,7 @@ function GroupCard({ group, canConfigure }: { group: CompanyGroup; canConfigure:
                   ) : null}
                 </span>
                 {canConfigure && !m.isParent ? (
-                  <Button size="sm" variant="ghost" aria-label={`Take ${label} out`} onClick={() => onRemove(m.companyId, label)} disabled={removeMember.isPending}>
+                  <Button size="sm" variant="ghost" aria-label={`Take ${label} out`} onClick={() => void onRemove(m.companyId, label)} disabled={removeMember.isPending}>
                     Take out
                   </Button>
                 ) : null}
@@ -258,9 +269,17 @@ const partyLabel = (t: GroupPartyType) => (t === 'CUSTOMER' ? 'Customer' : 'Supp
 function GroupParties({ canConfigure }: { canConfigure: boolean }) {
   const { data, isLoading, isError } = useGroupParties();
   const link = useLinkGroupParty();
+  const { confirm, confirmDialog } = useConfirm();
 
-  const onUnlink = (partyType: GroupPartyType, partyId: string, label: string) => {
-    if (!window.confirm(`Stop treating ${label} as a group company? Group reports will include its amounts again.`)) return;
+  const onUnlink = async (partyType: GroupPartyType, partyId: string, label: string) => {
+    if (
+      !(await confirm({
+        title: `Stop treating ${label} as a group company?`,
+        description: 'Group reports will include its amounts again.',
+        confirmLabel: 'Unlink',
+      }))
+    )
+      return;
     link.mutate(
       { partyType, partyId, groupCompanyId: null },
       { onSuccess: () => toast.success(`${label} unlinked`), onError: (e) => toast.error(getApiErrorMessage(e, 'Could not unlink')) },
@@ -269,6 +288,7 @@ function GroupParties({ canConfigure }: { canConfigure: boolean }) {
 
   return (
     <div className="space-y-3 rounded-xl border border-border bg-card p-4" data-testid="group-parties">
+      {confirmDialog}
       <div>
         <h3 className="text-sm font-semibold">Customers and suppliers that are group companies</h3>
         <p className="text-xs text-muted-foreground">
@@ -300,7 +320,7 @@ function GroupParties({ canConfigure }: { canConfigure: boolean }) {
                       )}
                     </span>
                     {canConfigure ? (
-                      <Button size="sm" variant="ghost" aria-label={`Unlink ${label}`} onClick={() => onUnlink(l.partyType, l.partyId, label)} disabled={link.isPending}>
+                      <Button size="sm" variant="ghost" aria-label={`Unlink ${label}`} onClick={() => void onUnlink(l.partyType, l.partyId, label)} disabled={link.isPending}>
                         Unlink
                       </Button>
                     ) : null}

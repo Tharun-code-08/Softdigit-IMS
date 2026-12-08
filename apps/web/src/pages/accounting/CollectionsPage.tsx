@@ -2,6 +2,7 @@ import { type ChangeEvent, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useUpdateBooksSettings } from '@/hooks/accounting/use-accounting-status';
@@ -21,6 +22,7 @@ import {
   useStatementRuns,
 } from '@/hooks/accounting/use-collections';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
+import { useConfirm } from '@/hooks/use-confirm';
 import { useCustomers } from '@/hooks/use-customers';
 import { useInvoices } from '@/hooks/use-invoices';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -62,8 +64,10 @@ function Statements({ canSend }: { canSend: boolean }) {
   const [customerId, setCustomerId] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const customers = useCustomers(undefined, { fetchAll: true });
-  const { data: runs = [] } = useStatementRuns();
-  const { data: run } = useStatementRun(selected);
+  const runsQuery = useStatementRuns();
+  const runs = runsQuery.data ?? [];
+  const runQuery = useStatementRun(selected);
+  const run = runQuery.data;
   const runStatements = useRunStatements();
 
   const onRun = () =>
@@ -116,7 +120,9 @@ function Statements({ canSend }: { canSend: boolean }) {
         ) : null}
       </div>
 
-      {runs.length ? (
+      {runsQuery.isError ? (
+        <QueryErrorLine error={runsQuery.error} what="statement runs" onRetry={() => void runsQuery.refetch()} />
+      ) : runs.length ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[32rem] text-sm" data-testid="statement-runs">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
@@ -153,6 +159,7 @@ function Statements({ canSend }: { canSend: boolean }) {
         <p className="text-sm text-muted-foreground">No statement runs yet.</p>
       )}
 
+      {selected && runQuery.isError ? <QueryErrorLine error={runQuery.error} what="statement run" onRetry={() => void runQuery.refetch()} /> : null}
       {selected && run ? (
         <table className="w-full text-sm" data-testid="statement-run-items">
           <tbody>
@@ -171,10 +178,13 @@ function Statements({ canSend }: { canSend: boolean }) {
 }
 
 function PaymentRequests({ canSend }: { canSend: boolean }) {
-  const { data: requests = [] } = usePaymentRequests();
-  const { data: invoices = [] } = useInvoices();
+  const requestsQuery = usePaymentRequests();
+  const requests = requestsQuery.data ?? [];
+  const invoicesQuery = useInvoices();
+  const invoices = invoicesQuery.data ?? [];
   const request = useRequestPayment();
   const cancel = useCancelPaymentRequest();
+  const { confirm, confirmDialog } = useConfirm();
   const [invoiceId, setInvoiceId] = useState('');
   const [amount, setAmount] = useState('');
   const [message, setMessage] = useState('');
@@ -195,19 +205,30 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
       },
     );
 
-  const onCancel = (r: PaymentRequest) =>
+  const onCancel = async (r: PaymentRequest) => {
+    const ok = await confirm({
+      title: `Cancel the payment request for ${r.invoiceNumber}?`,
+      description: `The request for ${formatAmount(r.amount)} sent to ${r.recipient} stops; the invoice stays open.`,
+      confirmLabel: 'Cancel request',
+      cancelLabel: 'Keep it',
+      variant: 'destructive',
+    });
+    if (!ok) return;
     cancel.mutate(r.id, { onSuccess: () => toast.success('Payment request cancelled'), onError: (e) => toast.error(getApiErrorMessage(e, 'Could not cancel')) });
+  };
 
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-labelledby="requests-heading">
+      {confirmDialog}
       <h2 id="requests-heading" className="font-semibold">
         Payment requests
       </h2>
+      {canSend && invoicesQuery.isError ? <QueryErrorLine error={invoicesQuery.error} what="open invoices" onRetry={() => void invoicesQuery.refetch()} /> : null}
       {canSend ? (
         <div className="flex flex-wrap items-end gap-3" data-testid="payment-request-form">
           <label className="space-y-1 text-sm">
             <span className={caption}>Invoice</span>
-            <select aria-label="Invoice to request" className={cn(selectClass, 'w-72')} value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)}>
+            <select aria-label="Invoice to request" className={cn(selectClass, 'w-full sm:w-72')} value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)}>
               <option value="">Choose an open invoice…</option>
               {open.map((inv) => (
                 <option key={inv.id} value={inv.id}>
@@ -222,14 +243,16 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Message</span>
-            <Input aria-label="Request message" className="w-72" placeholder="How to pay: UPI, bank details…" maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} />
+            <Input aria-label="Request message" className="w-full sm:w-72" placeholder="How to pay: UPI, bank details…" maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} />
           </label>
           <Button onClick={send} disabled={!invoiceId || request.isPending}>
             {request.isPending ? 'Sending…' : 'Send request'}
           </Button>
         </div>
       ) : null}
-      {requests.length ? (
+      {requestsQuery.isError ? (
+        <QueryErrorLine error={requestsQuery.error} what="payment requests" onRetry={() => void requestsQuery.refetch()} />
+      ) : requests.length ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[40rem] text-sm" data-testid="payment-requests">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
@@ -254,7 +277,7 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
                   <td className={cn('py-1.5 pr-3', STATUS_CLASS[r.status])}>{r.status === 'OPEN' ? 'Waiting' : r.status === 'PAID' ? 'Paid' : 'Cancelled'}</td>
                   <td className="py-1.5 text-right">
                     {canSend && r.status === 'OPEN' ? (
-                      <Button aria-label={`Cancel request for ${r.invoiceNumber}`} size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => onCancel(r)}>
+                      <Button aria-label={`Cancel request for ${r.invoiceNumber}`} size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => void onCancel(r)}>
                         Cancel
                       </Button>
                     ) : null}
@@ -283,7 +306,8 @@ function LateFees({ canSend, canEditSettings }: { canSend: boolean; canEditSetti
   // 400/409: the books are not set up yet, an expected state rather than a failure.
   const previewStatus = (previewError as { response?: { status?: number } } | null)?.response?.status;
   const booksNotReady = previewFailed && (previewStatus === 400 || previewStatus === 409);
-  const { data: charges = [] } = useLateFees();
+  const chargesQuery = useLateFees();
+  const charges = chargesQuery.data ?? [];
   const charge = useChargeLateFees();
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [outcome, setOutcome] = useState<LateFeeOutcome | null>(null);
@@ -392,6 +416,7 @@ function LateFees({ canSend, canEditSettings }: { canSend: boolean; canEditSetti
         </ul>
       ) : null}
 
+      {chargesQuery.isError ? <QueryErrorLine error={chargesQuery.error} what="late fees charged" onRetry={() => void chargesQuery.refetch()} /> : null}
       {charges.length ? (
         <div className="overflow-x-auto">
           <h3 className="mb-1 text-sm font-medium">Charged</h3>
