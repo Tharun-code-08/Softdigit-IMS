@@ -3554,6 +3554,8 @@ model InvoiceHeader {
   /// the Bill To party; the books still post to the one walk-in customer.
   walkInName         String?        @map("walk_in_name") @db.VarChar(120)
   walkInPhone        String?        @map("walk_in_phone") @db.VarChar(20)
+  /// POS: the cash (or other amount) the buyer handed over, so the bill shows the change given back.
+  posAmountReceived  Decimal?       @map("pos_amount_received") @db.Decimal(14, 2)
   /// Accounting dimensions (slice 10.1b): { dimensionId: valueId } for its income lines.
   dimensions         Json           @default("{}")
   /// Set when an unpaid invoice is voided (status VOID); the invoice is kept, never deleted.

@@ -269,6 +269,7 @@ export function PosPage() {
           discountAmount: toNumber(line.service.discount),
         } : ({ productId: line.product!.id, quantity: line.quantity, ...(factorOf(line) !== 1 && line.uom ? { uom: line.uom } : {}), ...(line.isFree ? { isFree: true } : { discountAmount: line.discountAmount }), ...(serialsOn && line.product!.isSerialised ? { serialNumbers: line.serialNumbers ?? [] } : {}) })),
         payments: [{ method: paymentMethod, amount: total }],
+        amountReceived: paid,
         idempotencyKey: crypto.randomUUID(),
       });
       const body = res.data?.data ?? res.data;
