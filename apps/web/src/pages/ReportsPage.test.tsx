@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import type { MeConfig } from '@/api/me-config';
 import { ReportsPage } from './ReportsPage';
 
 const lowStockArgs = vi.fn();
@@ -78,10 +79,27 @@ vi.mock('@/hooks/use-module-config', () => ({
 let permissions: string[] = ['report:view', 'report:export'];
 let role = 'ADMIN';
 let userShopId: string | null = 'shop-1';
+// What the Reports home reads for reports that live in other apps: the published configuration
+// (null until it has loaded) and where the books stand.
+let meConfig: MeConfig | null = null;
+let books: 'NOT_SET_UP' | 'ACTIVE' = 'NOT_SET_UP';
 vi.mock('@/store/authStore', () => ({
-  useAuthStore: (selector: (state: { user: unknown }) => unknown) =>
-    selector({ user: { id: 'u', role, companyId: 'co', shopId: userShopId, permissions } }),
+  useAuthStore: (selector: (state: { user: unknown; meConfig: unknown }) => unknown) =>
+    selector({ user: { id: 'u', role, companyId: 'co', shopId: userShopId, permissions }, meConfig: meConfig ? { userId: 'u', etag: null, data: meConfig } : null }),
 }));
+vi.mock('@/hooks/accounting/use-accounting-status', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/accounting/use-accounting-status')>()),
+  useAccountingStatus: () => ({ data: { books } }),
+}));
+
+/** A published configuration: `on` usable, `off` switched off by the company, `plan` left out by the plan. Modules not named are on. */
+function configWith(states: Record<string, 'on' | 'off' | 'plan'>): MeConfig {
+  const modules: MeConfig['modules'] = {};
+  for (const [key, state] of Object.entries(states)) {
+    modules[key] = { usable: state === 'on', blockedBy: state === 'on' ? null : state === 'plan' ? 'plan' : 'config', label: key, config: { mandatoryFields: [], hiddenFields: [] } };
+  }
+  return { version: 1, modules, sidebar: [], preferences: {} };
+}
 
 function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -97,6 +115,8 @@ function renderAt(path: string) {
 beforeEach(() => {
   accountingOn = false;
   complianceOn = false;
+  meConfig = null;
+  books = 'NOT_SET_UP';
   permissions = ['report:view', 'report:export'];
   role = 'ADMIN';
   userShopId = 'shop-1';
@@ -166,6 +186,8 @@ describe('ReportsPage', () => {
     expect(screen.getByRole('button', { name: /Goods receipts/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Customer aging/ })).toHaveAttribute('href', '/aging');
     expect(screen.getByRole('link', { name: /Enterprise reports/ })).toHaveAttribute('href', '/reports/enterprise');
+    // Until the configuration has loaded, the books' reports stay out (Accounting is off unless a company switches it on).
+    expect(screen.queryByRole('heading', { name: 'Accounts' })).not.toBeInTheDocument();
     // No report is loaded until one is picked.
     expect(poArgs).not.toHaveBeenCalled();
   });
@@ -197,6 +219,96 @@ describe('ReportsPage', () => {
     expect(screen.queryByRole('button', { name: /Low stock/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search reports' }), { target: { value: 'zzz' } });
     expect(screen.getByText(/No report matches/)).toBeInTheDocument();
+  });
+
+  describe('reports that live in other apps', () => {
+    const pageCards = () => [...document.querySelectorAll('[data-report-page]')].map((el) => el.getAttribute('data-report-page'));
+    const card = (id: string) => document.querySelector<HTMLAnchorElement>(`[data-report-page="${id}"]`);
+    const HERE = ['enterprise-reports', 'customer-aging', 'statements'];
+    const ACCOUNTS = ['profit-and-loss', 'balance-sheet', 'trial-balance', 'cash-flow', 'general-ledger', 'party-ledger', 'party-balances', 'analysis', 'budget-variance', 'custom-statements', 'group-reports', 'bank-clearance', 'it-depreciation'];
+    const GST = ['gst-registers', 'gstr2b'];
+    const TDS = ['tds-report', 'tds-26q'];
+
+    it('lists the books’ reports under Accounts and the returns under Tax, each opening its own page', () => {
+      meConfig = configWith({ accounting: 'on', compliance: 'on' });
+      books = 'ACTIVE';
+      renderAt('/reports');
+      for (const area of ['Overview', 'Sales', 'Stock', 'Buying', 'Accounts', 'Tax']) expect(screen.getByRole('heading', { name: area })).toBeInTheDocument();
+      expect(pageCards()).toEqual([...HERE, ...ACCOUNTS, ...GST, ...TDS]);
+      expect(card('profit-and-loss')).toHaveAttribute('href', '/accounting/reports/profit-and-loss');
+      expect(card('profit-and-loss')).toHaveTextContent('Opens in Accounting');
+      expect(card('it-depreciation')).toHaveAttribute('href', '/accounting/reports/income-tax-depreciation');
+      expect(card('statements')).toHaveAttribute('href', '/statements');
+      expect(card('gst-registers')).toHaveAttribute('href', '/compliance/gst/registers');
+      expect(card('tds-26q')).toHaveAttribute('href', '/compliance/tds/26q');
+      expect(card('tds-26q')).toHaveTextContent('Opens in Compliance');
+      // A page of the Reports app itself names no other app.
+      expect(card('enterprise-reports')).not.toHaveTextContent('Opens in');
+      // A card loads nothing: its page fetches its own figures.
+      expect(poArgs).not.toHaveBeenCalled();
+    });
+
+    it('leaves out the reports this workspace cannot open', () => {
+      // Accounting on, books not set up yet: nothing in the books to report on.
+      meConfig = configWith({ accounting: 'on', compliance: 'on' });
+      const first = renderAt('/reports');
+      expect(screen.queryByRole('heading', { name: 'Accounts' })).not.toBeInTheDocument();
+      expect(pageCards()).toEqual([...HERE, ...GST, ...TDS]);
+      first.unmount();
+
+      // Accounting switched off: TDS reads the books, so its reports go too. GST stays.
+      meConfig = configWith({ accounting: 'off', compliance: 'on' });
+      const second = renderAt('/reports');
+      expect(pageCards()).toEqual([...HERE, ...GST]);
+      second.unmount();
+
+      // GST & TDS switched off: no Tax area at all, books or not.
+      meConfig = configWith({ accounting: 'on', compliance: 'off' });
+      books = 'ACTIVE';
+      renderAt('/reports');
+      expect(screen.queryByRole('heading', { name: 'Tax' })).not.toBeInTheDocument();
+      expect(pageCards()).toEqual([...HERE, ...ACCOUNTS]);
+    });
+
+    it('shows a report the plan leaves out with a lock; it still opens its page, which offers the upgrade', () => {
+      meConfig = configWith({ accounting: 'plan', compliance: 'on' });
+      renderAt('/reports');
+      expect(pageCards()).toEqual([...HERE, ...GST, ...TDS]);
+      for (const id of TDS) {
+        expect(card(id)).toHaveTextContent('Not in your plan');
+        expect(card(id)).toHaveAttribute('title', 'Not in your plan');
+      }
+      expect(card('tds-report')).toHaveAttribute('href', '/compliance/tds/report');
+      for (const id of GST) expect(card(id)).not.toHaveTextContent('Not in your plan');
+    });
+
+    it('finds them by the words people use, by area and by app', () => {
+      meConfig = configWith({ accounting: 'on', compliance: 'on' });
+      books = 'ACTIVE';
+      renderAt('/reports');
+      const search = (value: string) => fireEvent.change(screen.getByRole('searchbox', { name: 'Search reports' }), { target: { value } });
+      search('P&L');
+      expect(pageCards()).toEqual(['profit-and-loss']);
+      expect(screen.queryByRole('button', { name: /Low stock/ })).not.toBeInTheDocument();
+      search('26q compliance');
+      expect(pageCards()).toEqual(['tds-26q']);
+      search('tax');
+      expect(pageCards()).toEqual(['it-depreciation', ...GST, ...TDS]);
+      search('');
+      expect(pageCards()).toEqual([...HERE, ...ACCOUNTS, ...GST, ...TDS]);
+    });
+
+    it('offers only this page’s own reports under Switch report', async () => {
+      meConfig = configWith({ accounting: 'on', compliance: 'on' });
+      books = 'ACTIVE';
+      renderAt('/reports?tab=low-stock');
+      fireEvent.pointerDown(screen.getByRole('combobox', { name: 'Switch report' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+      const list = await screen.findByRole('listbox');
+      expect(within(list).getByRole('option', { name: 'Purchase orders' })).toBeInTheDocument();
+      // The areas are the groups of the list ("Sales" is also the name of a report in it).
+      for (const area of ['Overview', 'Sales', 'Stock', 'Buying']) expect(within(list).getByRole('group', { name: area })).toBeInTheDocument();
+      for (const area of ['Accounts', 'Tax']) expect(within(list).queryByRole('group', { name: area })).not.toBeInTheDocument();
+    });
   });
 
   it('says a report failed to load, with Retry, instead of showing no rows', () => {
