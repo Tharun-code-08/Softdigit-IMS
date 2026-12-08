@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine, QueryState } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAccountingStatus } from '@/hooks/accounting/use-accounting-status';
@@ -17,6 +19,7 @@ import {
   useSubmitPaymentOrder,
 } from '@/hooks/accounting/use-payment-orders';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
@@ -30,7 +33,7 @@ const STATUS_CLASS: Record<string, string> = { DRAFT: 'text-amber-700 dark:text-
 /** Payment orders: pick supplier bills to pay, then pay them in one go (one payment entry per supplier) and download the bank file. */
 export function PaymentOrdersPage() {
   const canPay = hasPermission(useAuthStore((s) => s.user), 'accounting:post');
-  const { data: orders = [] } = usePaymentOrders();
+  const ordersQuery = usePaymentOrders();
   const [selected, setSelected] = useState<string | null>(null);
   return (
     <div className="space-y-6">
@@ -40,7 +43,8 @@ export function PaymentOrdersPage() {
         <h2 id="orders-heading" className="font-semibold">
           Orders
         </h2>
-        {orders.length ? (
+        <QueryState query={ordersQuery} what="payment orders" emptyTitle="No payment orders yet">
+          {(orders) => (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[40rem] text-sm" data-testid="payment-orders">
               <thead className="border-b border-border text-left text-xs text-muted-foreground">
@@ -75,9 +79,8 @@ export function PaymentOrdersPage() {
               </tbody>
             </table>
           </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">No payment orders yet.</p>
-        )}
+          )}
+        </QueryState>
       </section>
       {selected ? <OrderDetail id={selected} canPay={canPay} /> : null}
     </div>
@@ -85,7 +88,8 @@ export function PaymentOrdersPage() {
 }
 
 function NewOrder({ onCreated }: { onCreated: (id: string) => void }) {
-  const { data: bills = [] } = usePayableBills();
+  const billsQuery = usePayableBills();
+  const { data: bills = [] } = billsQuery;
   const create = useCreatePaymentOrder();
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [method, setMethod] = useState('Bank transfer');
@@ -127,7 +131,9 @@ function NewOrder({ onCreated }: { onCreated: (id: string) => void }) {
       <h2 id="new-order-heading" className="font-semibold">
         New payment order
       </h2>
-      {bills.length ? (
+      {billsQuery.isError ? (
+        <QueryErrorLine error={billsQuery.error} what="bills to pay" onRetry={() => void billsQuery.refetch()} />
+      ) : bills.length ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[48rem] text-sm" data-testid="payable-bills">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
@@ -199,7 +205,9 @@ function NewOrder({ onCreated }: { onCreated: (id: string) => void }) {
 }
 
 function OrderDetail({ id, canPay }: { id: string; canPay: boolean }) {
-  const { data: order } = usePaymentOrder(id);
+  const orderQuery = usePaymentOrder(id);
+  const { data: order } = orderQuery;
+  const { confirm, confirmDialog } = useConfirm();
   const { data: status } = useAccountingStatus();
   const submit = useSubmitPaymentOrder();
   const cancel = useCancelPaymentOrder();
@@ -207,7 +215,20 @@ function OrderDetail({ id, canPay }: { id: string; canPay: boolean }) {
   const threshold = status?.paymentApprovalThreshold ? Number(status.paymentApprovalThreshold) : null;
   const needsApprover = Boolean(order && order.status === 'DRAFT' && threshold !== null && order.suppliers.some((s) => Number(s.total) >= threshold));
   const { data: approvers } = useJournalApprovers(needsApprover);
-  if (!order) return null;
+  if (orderQuery.isError) {
+    return (
+      <section className="rounded-xl border border-border bg-card p-4">
+        <QueryErrorLine error={orderQuery.error} what="payment order" onRetry={() => void orderQuery.refetch()} />
+      </section>
+    );
+  }
+  if (!order) {
+    return (
+      <section className="rounded-xl border border-border bg-card p-4" aria-busy="true" aria-label="Loading the payment order">
+        <LoadingSkeleton rows={3} cols={4} />
+      </section>
+    );
+  }
 
   const onSubmit = () =>
     submit.mutate(
@@ -217,10 +238,21 @@ function OrderDetail({ id, canPay }: { id: string; canPay: boolean }) {
         onError: (e) => toast.error(getApiErrorMessage(e, 'Could not pay the order')),
       },
     );
-  const onCancel = () => cancel.mutate(order.id, { onSuccess: () => toast.success('Payment order cancelled'), onError: (e) => toast.error(getApiErrorMessage(e, 'Could not cancel')) });
+  const onCancel = async () => {
+    const ok = await confirm({
+      title: `Cancel payment order ${order.orderNumber}?`,
+      description: `It pays ${formatAmount(order.total)} to ${order.suppliers.length} supplier${order.suppliers.length === 1 ? '' : 's'}; the bills stay open.`,
+      confirmLabel: 'Cancel order',
+      cancelLabel: 'Keep order',
+      variant: 'destructive',
+    });
+    if (!ok) return;
+    cancel.mutate(order.id, { onSuccess: () => toast.success('Payment order cancelled'), onError: (e) => toast.error(getApiErrorMessage(e, 'Could not cancel')) });
+  };
 
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-labelledby="order-heading" data-testid="payment-order-detail">
+      {confirmDialog}
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="order-heading" className="font-semibold">
           {order.orderNumber} <span className={cn('ml-2 text-sm font-normal', STATUS_CLASS[order.status])}>{STATUS_LABEL[order.status]}</span>
@@ -286,7 +318,7 @@ function OrderDetail({ id, canPay }: { id: string; canPay: boolean }) {
             <Button onClick={onSubmit} disabled={submit.isPending || (needsApprover && !approverId)}>
               {submit.isPending ? 'Paying…' : needsApprover ? 'Pay (send for approval)' : 'Pay'}
             </Button>
-            <Button variant="ghost" onClick={onCancel} disabled={cancel.isPending}>
+            <Button variant="ghost" onClick={() => void onCancel()} disabled={cancel.isPending}>
               Cancel order
             </Button>
           </>

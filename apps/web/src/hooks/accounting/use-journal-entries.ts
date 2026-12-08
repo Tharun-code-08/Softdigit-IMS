@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys, type GlAccount } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { formatAmountRegional } from '@/lib/format-money';
 import { type AppliedDimension, type DimensionFilter, dimensionParams } from './use-dimensions';
 
 export type JournalEntryStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'POSTED' | 'CANCELLED';
@@ -219,7 +220,7 @@ export function useGeneralLedger(accountId: string, from: string, to: string, fi
 export function formatAmount(value: string | number, blankZero = false): string {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n) || (blankZero && n === 0)) return blankZero ? '' : '0.00';
-  return n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return formatAmountRegional(n, { currency: false });
 }
 
 /** Mirrors the ledger's rule: income, expense, stock, receivable, payable and tax lines say which shop. */

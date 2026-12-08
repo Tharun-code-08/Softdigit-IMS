@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryState } from '@/components/shared/query-state';
+import { useConfirm } from '@/hooks/use-confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useBankAccounts } from '@/hooks/accounting/use-banking';
@@ -69,7 +71,8 @@ const TONE = { ok: 'text-emerald-700 dark:text-emerald-300', warn: 'text-amber-7
 export function BankGuaranteesPage() {
   const canEdit = hasPermission(useAuthStore((s) => s.user), 'accounting:bank');
   const [filters, setFilters] = useState<GuaranteeFilters>({ status: 'ACTIVE' });
-  const { data, isLoading } = useBankGuarantees(filters);
+  const guaranteesQuery = useBankGuarantees(filters);
+  const { data } = guaranteesQuery;
   const [editing, setEditing] = useState<BankGuarantee | 'new' | null>(null);
   return (
     <div className="space-y-6">
@@ -129,13 +132,9 @@ export function BankGuaranteesPage() {
             </label>
           </div>
         </div>
-        {isLoading || !data ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
-        ) : data.rows.length ? (
-          <Register rows={data.rows} canEdit={canEdit} onEdit={setEditing} />
-        ) : (
-          <p className="text-sm text-muted-foreground">No guarantees here.</p>
-        )}
+        <QueryState query={guaranteesQuery} what="guarantees" isEmpty={(d) => d.rows.length === 0} emptyTitle="No guarantees here">
+          {(d) => <Register rows={d.rows} canEdit={canEdit} onEdit={setEditing} />}
+        </QueryState>
       </section>
     </div>
   );
@@ -143,13 +142,21 @@ export function BankGuaranteesPage() {
 
 function Register({ rows, canEdit, onEdit }: { rows: BankGuarantee[]; canEdit: boolean; onEdit: (g: BankGuarantee) => void }) {
   const close = useCloseBankGuarantee();
-  const onClose = (g: BankGuarantee, action: 'release' | 'invoke' | 'cancel') => {
+  const { confirm, confirmDialog } = useConfirm();
+  const onClose = async (g: BankGuarantee, action: 'release' | 'invoke' | 'cancel') => {
     const verb = action === 'release' ? 'Release' : action === 'invoke' ? 'Record as invoked' : 'Cancel';
-    if (!window.confirm(`${verb} guarantee ${g.guaranteeNumber}?`)) return;
+    const ok = await confirm({
+      title: `${verb} guarantee ${g.guaranteeNumber}?`,
+      confirmLabel: action === 'release' ? 'Release guarantee' : action === 'invoke' ? 'Record as invoked' : 'Cancel guarantee',
+      cancelLabel: action === 'cancel' ? 'Keep guarantee' : undefined,
+      variant: action === 'release' ? 'default' : 'destructive',
+    });
+    if (!ok) return;
     close.mutate({ id: g.id, action }, { onSuccess: () => toast.success(`Guarantee ${g.guaranteeNumber} ${action === 'release' ? 'released' : action === 'invoke' ? 'invoked' : 'cancelled'}`), onError: fail('Could not close the guarantee') });
   };
   return (
     <div className="overflow-x-auto">
+      {confirmDialog}
       <table className="w-full min-w-[60rem] text-sm" data-testid="guarantees">
         <thead className="border-b border-border text-left text-xs text-muted-foreground">
           <tr>
@@ -194,13 +201,13 @@ function Register({ rows, canEdit, onEdit }: { rows: BankGuarantee[]; canEdit: b
                       <Button size="sm" variant="ghost" onClick={() => onEdit(g)}>
                         Edit
                       </Button>
-                      <Button size="sm" variant="ghost" disabled={close.isPending} onClick={() => onClose(g, 'release')}>
+                      <Button size="sm" variant="ghost" disabled={close.isPending} onClick={() => void onClose(g, 'release')}>
                         Release
                       </Button>
-                      <Button size="sm" variant="ghost" disabled={close.isPending} onClick={() => onClose(g, 'invoke')}>
+                      <Button size="sm" variant="ghost" disabled={close.isPending} onClick={() => void onClose(g, 'invoke')}>
                         Invoked
                       </Button>
-                      <Button size="sm" variant="ghost" disabled={close.isPending} onClick={() => onClose(g, 'cancel')}>
+                      <Button size="sm" variant="ghost" disabled={close.isPending} onClick={() => void onClose(g, 'cancel')}>
                         Cancel
                       </Button>
                     </>

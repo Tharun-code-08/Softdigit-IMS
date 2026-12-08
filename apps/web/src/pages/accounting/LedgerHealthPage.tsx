@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { type LedgerHealthRun, useAccountingStatus, useRunLedgerHealth } from '@/hooks/accounting/use-accounting-status';
@@ -46,7 +47,7 @@ export function LedgerHealthPage() {
   const canRun = hasPermission(user, 'accounting:close');
   const canReport = hasPermission(user, 'accounting:report');
   const { data: status } = useAccountingStatus();
-  const { data: runs = [], isLoading, isError } = useLedgerHealthHistory(HISTORY);
+  const { data: runs = [], isLoading, isError, error, refetch } = useLedgerHealthHistory(HISTORY);
   const runNow = useRunLedgerHealth();
   const [selected, setSelected] = useState<string | null>(null);
   const [picked, setPicked] = useState<RepostTarget | null>(null);
@@ -95,9 +96,7 @@ export function LedgerHealthPage() {
             Runs
           </h2>
           {isError ? (
-            <p role="alert" className="text-sm text-destructive">
-              Could not load the runs.
-            </p>
+            <QueryErrorLine error={error} what="runs" onRetry={() => void refetch()} />
           ) : isLoading ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : runs.length ? (
@@ -208,7 +207,7 @@ const STOCK_REPOST_STATUS = { PENDING: 'Waiting', DONE: 'Done', FAILED: 'Failed'
 
 /** B3.6: stock revalued after a movement dated before later ones (queued automatically, run every 15 minutes). */
 function StockReposts({ canRun }: { canRun: boolean }) {
-  const { data = [], isLoading, isError } = useStockReposts();
+  const { data = [], isLoading, isError, error, refetch } = useStockReposts();
   const runNow = useRunStockReposts();
   const retry = useRetryStockRepost();
   const waiting = data.filter((r) => r.status === 'PENDING').length;
@@ -238,9 +237,7 @@ function StockReposts({ canRun }: { canRun: boolean }) {
         ) : null}
       </div>
       {isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          Could not load them.
-        </p>
+        <QueryErrorLine error={error} what="stock reposts" onRetry={() => void refetch()} />
       ) : isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : data.length ? (
@@ -289,7 +286,7 @@ function StockReposts({ canRun }: { canRun: boolean }) {
 
 /** The documents missing a voucher now (not as of a run). */
 function MissingVouchers({ canRepost, onPost }: { canRepost: boolean; onPost: (t: RepostTarget) => void }) {
-  const { data = [], isLoading, isError } = useMissingVouchers();
+  const { data = [], isLoading, isError, error, refetch } = useMissingVouchers();
   return (
     <section className={section} aria-labelledby="missing-heading">
       <div>
@@ -301,9 +298,7 @@ function MissingVouchers({ canRepost, onPost }: { canRepost: boolean; onPost: (t
         </p>
       </div>
       {isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          Could not load them.
-        </p>
+        <QueryErrorLine error={error} what="missing numbers" onRetry={() => void refetch()} />
       ) : isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : data.length ? (
@@ -355,7 +350,8 @@ function RepostPanel({ canRepost, picked, onPicked }: { canRepost: boolean; pick
   const [number, setNumber] = useState('');
   const [reason, setReason] = useState('');
   const { data: preview, isFetching, isError, error } = useRepostPreview(picked);
-  const { data: history = [] } = useRepostHistory();
+  const historyQuery = useRepostHistory();
+  const history = historyQuery.data ?? [];
   const repost = useRepost();
   const onRepost = () =>
     picked &&
@@ -418,7 +414,7 @@ function RepostPanel({ canRepost, picked, onPicked }: { canRepost: boolean; pick
           {preview.canRepost ? (
             canRepost ? (
               <div className="flex flex-wrap items-center gap-2">
-                <Input aria-label="Why it is reposted" className="h-8 w-72 text-sm" placeholder="Why (kept with the repost)" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+                <Input aria-label="Why it is reposted" className="h-8 w-full text-sm sm:w-72" placeholder="Why (kept with the repost)" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
                 <Button size="sm" disabled={reason.trim().length < 3 || repost.isPending} onClick={onRepost}>
                   {preview.kind === 'POSTED_MISSING' ? 'Post its voucher' : 'Repost'}
                 </Button>
@@ -434,6 +430,7 @@ function RepostPanel({ canRepost, picked, onPicked }: { canRepost: boolean; pick
           )}
         </div>
       ) : null}
+      {historyQuery.isError ? <QueryErrorLine error={historyQuery.error} what="repost history" onRetry={() => void historyQuery.refetch()} /> : null}
       {history.length ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[36rem] text-xs" data-testid="repost-history">

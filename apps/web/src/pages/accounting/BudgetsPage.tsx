@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { type FiscalYear, type GlAccount, useFiscalYears, useGlAccounts } from '@/hooks/accounting/use-accounting-status';
@@ -28,6 +30,7 @@ import {
   useSaveBudget,
   useSaveDistribution,
 } from '@/hooks/accounting/use-budgets';
+import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
@@ -61,7 +64,7 @@ export function BudgetsPage() {
   const { data: years = [] } = useFiscalYears();
   const [yearId, setYearId] = useState<string | null>(null);
   const year = years.find((y) => y.id === yearId) ?? currentYear(years);
-  const { data: budgets = [], isLoading, isError } = useBudgets(year?.id);
+  const { data: budgets = [], isLoading, isError, error, refetch } = useBudgets(year?.id);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [showing, setShowing] = useState<string | null>(null);
 
@@ -102,9 +105,7 @@ export function BudgetsPage() {
           </label>
         </div>
         {isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            Could not load the budgets. Set up the books first.
-          </p>
+          <FormErrorBanner message={getApiErrorMessage(error, 'Could not load the budgets. Set up the books first.')} onRetry={() => void refetch()} />
         ) : isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : budgets.length ? (
@@ -144,11 +145,16 @@ function BudgetRow({ budget: b, canConfigure, showing, onShow, onEdit }: { budge
   const activate = useActivateBudget();
   const cancel = useCancelBudget();
   const remove = useDeleteBudget();
+  const { confirm, confirmDialog } = useConfirm();
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
   const done = (message: string) => () => toast.success(message);
   const failed = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
   const live = b.status !== 'CANCELLED';
+  const onDelete = async () => {
+    if (!(await confirm({ title: `Delete the draft budget for ${b.costCenter.name}?`, confirmLabel: 'Delete', variant: 'destructive' }))) return;
+    remove.mutate(b.id, { onSuccess: done('Draft deleted'), onError: failed('Could not delete the draft') });
+  };
 
   return (
     <tr className={cn('border-b border-border/60 align-top last:border-0', !live && 'text-muted-foreground')}>
@@ -179,7 +185,7 @@ function BudgetRow({ budget: b, canConfigure, showing, onShow, onEdit }: { budge
               <Button aria-label={`Activate budget for ${b.costCenter.name}`} size="sm" disabled={activate.isPending} onClick={() => activate.mutate(b.id, { onSuccess: done('Budget active: postings are checked against it'), onError: failed('Could not activate the budget') })}>
                 Activate
               </Button>
-              <Button aria-label={`Delete budget for ${b.costCenter.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(b.id, { onSuccess: done('Draft deleted'), onError: failed('Could not delete the draft') })}>
+              <Button aria-label={`Delete budget for ${b.costCenter.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => void onDelete()}>
                 Delete
               </Button>
             </>
@@ -217,6 +223,7 @@ function BudgetRow({ budget: b, canConfigure, showing, onShow, onEdit }: { budge
             </Button>
           </div>
         ) : null}
+        {confirmDialog}
       </td>
     </tr>
   );
@@ -224,7 +231,8 @@ function BudgetRow({ budget: b, canConfigure, showing, onShow, onEdit }: { budge
 
 /** Each account's budget month by month. */
 function BudgetMonths({ id }: { id: string }) {
-  const { data, isLoading } = useBudget(id);
+  const { data, isLoading, isError, error, refetch } = useBudget(id);
+  if (isError) return <QueryErrorLine error={error} what="months" onRetry={() => void refetch()} />;
   if (isLoading || !data) return <p className="text-sm text-muted-foreground">Loading the months…</p>;
   return (
     <div className="overflow-x-auto rounded-lg border border-border/60 p-3">
@@ -266,7 +274,8 @@ function BudgetMonths({ id }: { id: string }) {
 
 /** Loads the budget being changed (its lines) before showing the editor. */
 function BudgetEditorLoader({ id, years, defaultYearId, onDone }: { id: string | null; years: FiscalYear[]; defaultYearId: string; onDone: () => void }) {
-  const { data, isLoading } = useBudget(id);
+  const { data, isLoading, isError, error, refetch } = useBudget(id);
+  if (id && isError) return <QueryErrorLine error={error} what="budget" onRetry={() => void refetch()} />;
   if (id && (isLoading || !data)) return <p className="text-sm text-muted-foreground">Loading the budget…</p>;
   return <BudgetEditor key={id ?? 'new'} budget={id ? (data ?? null) : null} years={years} defaultYearId={defaultYearId} onDone={onDone} />;
 }
@@ -336,7 +345,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Cost center</span>
-          <select aria-label="Budget cost center" className={cn(selectClass, 'w-72')} value={costCenterId} disabled={active} onChange={(e) => setCostCenterId(e.target.value)}>
+          <select aria-label="Budget cost center" className={cn(selectClass, 'w-full sm:w-72')} value={costCenterId} disabled={active} onChange={(e) => setCostCenterId(e.target.value)}>
             <option value="">Choose…</option>
             {centers.map((c) => (
               <option key={c.id} value={c.id}>
@@ -399,7 +408,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
           <div key={i} className="flex flex-wrap items-end gap-2" data-testid={`budget-line-${i}`}>
             <label className="space-y-1 text-sm">
               <span className={caption}>Expense account</span>
-              <select aria-label={`Line ${i + 1} account`} className={cn(selectClass, 'w-72')} value={line.accountId} onChange={(e) => set(i, { accountId: e.target.value })}>
+              <select aria-label={`Line ${i + 1} account`} className={cn(selectClass, 'w-full sm:w-72')} value={line.accountId} onChange={(e) => set(i, { accountId: e.target.value })}>
                 <option value="">Choose…</option>
                 {expenseAccounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -445,10 +454,16 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
 function DistributionsSection({ canConfigure }: { canConfigure: boolean }) {
   const { data: distributions = [] } = useMonthlyDistributions();
   const remove = useDeleteDistribution();
+  const { confirm, confirmDialog } = useConfirm();
   const [editing, setEditing] = useState<MonthlyDistribution | 'new' | null>(null);
+  const onDelete = async (d: MonthlyDistribution) => {
+    if (!(await confirm({ title: `Delete the distribution ${d.name}?`, confirmLabel: 'Delete', variant: 'destructive' }))) return;
+    remove.mutate(d.id, { onSuccess: () => toast.success('Distribution deleted'), onError: (e) => toast.error(getApiErrorMessage(e, 'Could not delete the distribution')) });
+  };
 
   return (
     <section className={section} aria-labelledby="distributions-heading">
+      {confirmDialog}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="distributions-heading" className="font-semibold">
@@ -499,9 +514,7 @@ function DistributionsSection({ canConfigure }: { canConfigure: boolean }) {
                             size="sm"
                             variant="ghost"
                             disabled={remove.isPending}
-                            onClick={() =>
-                              remove.mutate(d.id, { onSuccess: () => toast.success('Distribution deleted'), onError: (e) => toast.error(getApiErrorMessage(e, 'Could not delete the distribution')) })
-                            }
+                            onClick={() => void onDelete(d)}
                           >
                             Delete
                           </Button>

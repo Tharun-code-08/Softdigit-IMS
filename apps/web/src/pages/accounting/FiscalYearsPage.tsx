@@ -9,6 +9,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
+import { useConfirm } from '@/hooks/use-confirm';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
 import { selectClass } from './StatementTable';
@@ -142,12 +143,21 @@ export function FiscalYearsPage() {
 /** Locks every open period up to a chosen month. */
 function LockThrough({ years }: { years: FiscalYear[] }) {
   const lock = useLockThrough();
+  const { confirm, confirmDialog } = useConfirm();
   const open = useMemo(() => years.flatMap((y) => y.periods.filter((p) => p.status === 'OPEN')), [years]);
   const [periodId, setPeriodId] = useState('');
   if (!open.length) return null;
-  const onLock = () => {
+  const onLock = async () => {
     const period = open.find((p) => p.id === periodId);
-    if (!period || !window.confirm(`Lock every open period up to and including ${period.name}?`)) return;
+    if (!period) return;
+    if (
+      !(await confirm({
+        title: `Lock every open period up to and including ${period.name}?`,
+        description: 'Nothing more can be dated in them until one is reopened.',
+        confirmLabel: 'Lock them',
+      }))
+    )
+      return;
     lock.mutate(
       { periodId },
       {
@@ -169,7 +179,8 @@ function LockThrough({ years }: { years: FiscalYear[] }) {
           ))}
         </select>
       </label>
-      <Button variant="outline" onClick={onLock} disabled={!periodId || lock.isPending}>
+      {confirmDialog}
+      <Button variant="outline" onClick={() => void onLock()} disabled={!periodId || lock.isPending}>
         Lock periods
       </Button>
       <span className="text-xs text-muted-foreground">Month-end close: nothing more can be dated in them until one is reopened.</span>
@@ -182,15 +193,24 @@ function YearClosingPanel({ year, onDone }: { year: FiscalYear; onDone: () => vo
   const { data, isLoading } = useYearClosing(year.id);
   const { data: accounts = [] } = useGlAccounts();
   const close = useCloseYear();
+  const { confirm, confirmDialog } = useConfirm();
   const [accountId, setAccountId] = useState('');
   const [remarks, setRemarks] = useState('');
   const equity = accounts.filter((a) => a.rootType === 'EQUITY' && !a.isGroup && a.isActive && !a.isFrozen).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
   if (isLoading || !data) return <p className="px-4 py-3 text-sm text-muted-foreground">Working out the year…</p>;
   const chosen = accountId || data.closingAccount?.id || '';
   const profit = Number(data.netProfit);
-  const onClose = () => {
+  const onClose = async () => {
     const account = equity.find((a) => a.id === chosen);
-    if (!window.confirm(`Close fiscal year ${year.label}? Its ${profit >= 0 ? 'profit' : 'loss'} of ${money(Math.abs(profit))} goes to ${account ? `${account.code} ${account.name}` : 'the closing account'} and nothing more can be posted in it.`)) return;
+    if (
+      !(await confirm({
+        title: `Close fiscal year ${year.label}?`,
+        description: `Its ${profit >= 0 ? 'profit' : 'loss'} of ${money(Math.abs(profit))} goes to ${account ? `${account.code} ${account.name}` : 'the closing account'} and nothing more can be posted in it. The closing cannot be undone; only reopening the year for an adjustment lets you post in it again.`,
+        confirmLabel: 'Close year',
+        variant: 'destructive',
+      }))
+    )
+      return;
     close.mutate(
       { id: year.id, ...(chosen ? { closingAccountId: chosen } : {}), ...(remarks.trim() ? { remarks: remarks.trim() } : {}) },
       {
@@ -261,7 +281,8 @@ function YearClosingPanel({ year, onDone }: { year: FiscalYear; onDone: () => vo
           <span className="block text-xs font-medium text-muted-foreground">Remarks (optional)</span>
           <Input aria-label="Closing remarks" className="w-64" maxLength={500} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
         </label>
-        <Button onClick={onClose} disabled={data.blockers.length > 0 || !chosen || close.isPending}>
+        {confirmDialog}
+        <Button onClick={() => void onClose()} disabled={data.blockers.length > 0 || !chosen || close.isPending}>
           Close fiscal year {year.label}
         </Button>
       </div>

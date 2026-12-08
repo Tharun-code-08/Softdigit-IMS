@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { BankAccountsPage } from './BankAccountsPage';
@@ -138,13 +138,13 @@ describe('BankAccountsPage', () => {
     );
   });
 
-  it('shows the imports, undoes one, and lists the transactions', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('shows the imports, undoes one, and lists the transactions', async () => {
     render(<BankAccountsPage />);
     const imports = screen.getByTestId('statement-imports');
     expect(imports).toHaveTextContent('hdfc-nov.csv');
     fireEvent.click(within(imports).getByRole('button', { name: 'Undo' }));
-    expect(mutates.undo).toHaveBeenCalledWith({ accountId: 'b-hdfc', importId: 'i1' }, expect.anything());
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo import' }));
+    await waitFor(() => expect(mutates.undo).toHaveBeenCalledWith({ accountId: 'b-hdfc', importId: 'i1' }, expect.anything()));
     const txns = screen.getByTestId('bank-transactions');
     expect(txns).toHaveTextContent('UPI-ACME TRADERS PAYMENT FOR INV-00012');
     expect(txns).toHaveTextContent('25,000.00');

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { CollectionsPage } from './CollectionsPage';
 
@@ -91,7 +91,7 @@ describe('CollectionsPage', () => {
     expect(items).toHaveTextContent('Skipped: No email address');
   });
 
-  it('sends a payment request for part of an open invoice and cancels a waiting one', () => {
+  it('sends a payment request for part of an open invoice and cancels a waiting one', async () => {
     renderPage();
     const form = screen.getByTestId('payment-request-form');
     fireEvent.change(within(form).getByLabelText('Invoice to request'), { target: { value: 'i1' } });
@@ -105,6 +105,9 @@ describe('CollectionsPage', () => {
     const cancels = within(list).getAllByRole('button', { name: /^Cancel/ });
     expect(cancels).toHaveLength(1);
     fireEvent.click(cancels[0]);
+    expect(cancelMutate).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel request' }));
+    await waitFor(() => expect(cancelMutate).toHaveBeenCalled());
     expect(cancelMutate).toHaveBeenCalledWith('r1', expect.anything());
   });
 

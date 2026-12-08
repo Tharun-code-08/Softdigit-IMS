@@ -15,6 +15,7 @@ import {
   useUpdateDimension,
   useUpdateDimensionValue,
 } from '@/hooks/accounting/use-dimensions';
+import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
@@ -123,6 +124,7 @@ function RequiredCheckbox({ checked, onChange, disabled }: { checked: boolean; o
 function DimensionCard({ dimension, canConfigure }: { dimension: Dimension; canConfigure: boolean }) {
   const update = useUpdateDimension();
   const remove = useDeleteDimension();
+  const { confirm, confirmDialog } = useConfirm();
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(dimension.name);
   const change = (input: { name?: string; requiredOnPnl?: boolean; isActive?: boolean }, done: string) =>
@@ -136,8 +138,16 @@ function DimensionCard({ dimension, canConfigure }: { dimension: Dimension; canC
         onError: (e) => toast.error(getApiErrorMessage(e, 'Could not change the dimension')),
       },
     );
-  const onDelete = () => {
-    if (!window.confirm(`Delete ${dimension.name} and its values? Only possible while none of them is used.`)) return;
+  const onDelete = async () => {
+    if (
+      !(await confirm({
+        title: `Delete ${dimension.name} and its values?`,
+        description: 'Only possible while none of them is used.',
+        confirmLabel: 'Delete',
+        variant: 'destructive',
+      }))
+    )
+      return;
     remove.mutate(dimension.id, {
       onSuccess: () => toast.success(`${dimension.name} deleted`),
       onError: (e) => toast.error(getApiErrorMessage(e, 'Could not delete the dimension')),
@@ -146,6 +156,7 @@ function DimensionCard({ dimension, canConfigure }: { dimension: Dimension; canC
 
   return (
     <section className={cn('rounded-xl border border-border bg-card', !dimension.isActive && 'opacity-80')} data-testid={`dimension-${dimension.name}`}>
+      {confirmDialog}
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border p-4">
         <div className="space-y-2">
           {renaming ? (
@@ -185,7 +196,7 @@ function DimensionCard({ dimension, canConfigure }: { dimension: Dimension; canC
             >
               {dimension.isActive ? 'Stop using' : 'Use again'}
             </Button>
-            <Button size="sm" variant="ghost" className="text-destructive" disabled={remove.isPending} onClick={onDelete}>
+            <Button size="sm" variant="ghost" className="text-destructive" disabled={remove.isPending} onClick={() => void onDelete()}>
               Delete
             </Button>
           </div>

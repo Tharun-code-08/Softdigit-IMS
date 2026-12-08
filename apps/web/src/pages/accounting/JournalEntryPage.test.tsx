@@ -88,6 +88,9 @@ describe('JournalEntryPage', () => {
     saveMutateAsync.mockResolvedValue({ id: 'je1', entryNumber: 'JV-2026-27-00001', status: 'DRAFT' });
     submitMutateAsync.mockResolvedValue({ id: 'je1', entryNumber: 'JV-2026-27-00001', status: 'POSTED' });
     fireEvent.click(post);
+    expect(await screen.findByText(/Debits 5,000.00 and credits 5,000.00, dated today/)).toBeInTheDocument();
+    expect(saveMutateAsync).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Post entry' }));
     await waitFor(() => expect(submitMutateAsync).toHaveBeenCalledWith({ id: 'je1', approverId: undefined }));
     expect(saveMutateAsync).toHaveBeenCalledWith({
       id: undefined,

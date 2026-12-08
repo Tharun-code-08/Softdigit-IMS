@@ -6,6 +6,7 @@ import { NO_DIMENSION_FILTER } from '@/hooks/accounting/use-dimensions';
 import { formatAmount, useTrialBalance } from '@/hooks/accounting/use-journal-entries';
 import { DimensionFilterFields, DimensionFilterNote } from './DimensionFilterFields';
 import { formatDate } from './format-date';
+import { StatementState } from './StatementTable';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 
@@ -14,7 +15,7 @@ export function TrialBalancePage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [dimension, setDimension] = useState(NO_DIMENSION_FILTER);
-  const { data: tb, isLoading, isError } = useTrialBalance(from, to, dimension);
+  const { data: tb, isLoading, isError, error, refetch } = useTrialBalance(from, to, dimension);
 
   return (
     <div>
@@ -23,11 +24,11 @@ export function TrialBalancePage() {
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className="text-xs font-medium text-muted-foreground">From</span>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
         </label>
         <label className="space-y-1 text-sm">
           <span className="text-xs font-medium text-muted-foreground">To</span>
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
         </label>
         <DimensionFilterFields value={dimension} onChange={setDimension} />
         {tb ? (
@@ -38,12 +39,8 @@ export function TrialBalancePage() {
         ) : null}
       </div>
 
-      {isError ? (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-          Could not load the trial balance. Check the dates.
-        </p>
-      ) : isLoading || !tb ? (
-        <div className="h-64 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading trial balance" />
+      {isError || isLoading || !tb ? (
+        <StatementState isError={isError} error={error} onRetry={() => void refetch()} isLoading={isLoading || !tb} what="trial balance" />
       ) : tb.rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Nothing has been posted in this range.</p>
       ) : (
@@ -54,9 +51,9 @@ export function TrialBalancePage() {
               Debits and credits do not agree. The ledger needs checking.
             </p>
           ) : null}
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <div className="max-h-[75vh] overflow-auto rounded-xl border border-border bg-card">
             <table className="w-full min-w-[48rem] text-sm">
-              <thead className="border-b border-border text-xs text-muted-foreground">
+              <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
                 <tr>
                   <th rowSpan={2} className="px-3 py-2 text-left font-medium">
                     Account
@@ -83,7 +80,7 @@ export function TrialBalancePage() {
                 {tb.rows.map((row) => (
                   <tr key={row.accountId} className="border-b border-border/60 last:border-0">
                     <td className="px-3 py-1.5">
-                      <Link to={`/accounting/reports/general-ledger?accountId=${row.accountId}`} className="hover:underline">
+                      <Link to={`/accounting/reports/general-ledger?accountId=${row.accountId}&from=${tb.from}&to=${tb.to}`} className="hover:underline">
                         <span className="mr-2 font-mono text-xs text-muted-foreground">{row.code}</span>
                         {row.name}
                       </Link>

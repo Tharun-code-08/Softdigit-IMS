@@ -76,14 +76,14 @@ describe('ChequesPage', () => {
     print.mockResolvedValue(undefined);
   });
 
-  it('lists the layouts, deletes one, and adds one that starts as a CTS-2010 leaf', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('lists the layouts, deletes one, and adds one that starts as a CTS-2010 leaf', async () => {
     render();
     const row = screen.getByTestId('template-ct-hdfc');
     expect(row).toHaveTextContent('HDFC Bank •••• 5678');
     expect(row).toHaveTextContent('Cheque-size page · 202 × 92 mm');
     fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
-    expect(mutates.remove).toHaveBeenCalledWith({ id: 'ct-hdfc' }, expect.anything());
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete layout' }));
+    await waitFor(() => expect(mutates.remove).toHaveBeenCalledWith({ id: 'ct-hdfc' }, expect.anything()));
 
     fireEvent.click(screen.getByRole('button', { name: 'Add a layout' }));
     const form = screen.getByTestId('cheque-template-form');

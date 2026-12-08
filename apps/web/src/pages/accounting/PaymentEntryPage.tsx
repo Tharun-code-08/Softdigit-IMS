@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
@@ -182,7 +183,7 @@ function Allocations({ entry, canPost }: { entry: PaymentEntry; canPost: boolean
 }
 
 function AllocateRest({ entry }: { entry: PaymentEntry }) {
-  const { data: outstanding, isLoading } = useOutstanding(entry.paymentType, entry.partyId);
+  const { data: outstanding, isLoading, isError, error, refetch } = useOutstanding(entry.paymentType, entry.partyId);
   const allocate = useAllocatePaymentEntry(entry.id);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const documents = outstanding?.documents ?? [];
@@ -210,7 +211,9 @@ function AllocateRest({ entry }: { entry: PaymentEntry }) {
           Allocate oldest first
         </Button>
       </div>
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorLine error={error} what="open documents" onRetry={() => void refetch()} />
+      ) : isLoading ? (
         <div className="h-24 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading open documents" />
       ) : (
         <AllocationTable documents={documents} amounts={amounts} onChange={(docId, value) => setAmounts((cur) => ({ ...cur, [docId]: value }))} disabled={allocate.isPending} />

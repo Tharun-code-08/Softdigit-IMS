@@ -22,7 +22,7 @@ export function PartyLedgerPage() {
   const [to, setTo] = useState(() => params.get('to') ?? '');
   const customers = useCustomers(undefined, { fetchAll: true });
   const { data: suppliers } = useSuppliers();
-  const { data: ledger, isLoading, isError } = usePartyLedger({ partyType, partyId, from, to });
+  const { data: ledger, isLoading, isError, error, refetch } = usePartyLedger({ partyType, partyId, from, to });
   const parties = partyType === 'CUSTOMER' ? (customers.data ?? []).map((c) => ({ id: c.id, name: c.customerName })) : (suppliers ?? []).map((s) => ({ id: s.id, name: s.supplierName }));
 
   return (
@@ -53,7 +53,7 @@ export function PartyLedgerPage() {
       {!partyId ? (
         <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Choose a customer or supplier.</p>
       ) : isError || isLoading || !ledger ? (
-        <StatementState isError={isError} isLoading={isLoading || !ledger} what="ledger" />
+        <StatementState isError={isError} error={error} onRetry={() => void refetch()} isLoading={isLoading || !ledger} what="ledger" />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[44rem] text-sm" data-testid="party-ledger">

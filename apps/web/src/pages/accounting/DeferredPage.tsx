@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { type DeferredSchedule, useDeferredSchedules, useProcessDeferred } from '@/hooks/accounting/use-deferred';
@@ -24,7 +26,8 @@ export function DeferredPage() {
   const canPost = hasPermission(useAuthStore((s) => s.user), 'accounting:post');
   const [status, setStatus] = useState<DeferredSchedule['status'] | ''>('ACTIVE');
   const [kind, setKind] = useState<DeferredSchedule['kind'] | ''>('');
-  const { data: rows = [], isLoading } = useDeferredSchedules({ status: status || undefined, kind: kind || undefined });
+  const schedulesQuery = useDeferredSchedules({ status: status || undefined, kind: kind || undefined });
+  const { data: rows = [], isLoading } = schedulesQuery;
   const process = useProcessDeferred();
   const onProcess = () =>
     process.mutate(
@@ -77,8 +80,10 @@ export function DeferredPage() {
             ) : null}
           </div>
         </div>
-        {isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+        {schedulesQuery.isError ? (
+          <FormErrorBanner message={getApiErrorMessage(schedulesQuery.error, 'Could not load the deferred schedules.')} onRetry={() => void schedulesQuery.refetch()} />
+        ) : isLoading ? (
+          <LoadingSkeleton rows={4} cols={6} />
         ) : rows.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[56rem] text-sm" data-testid="deferred-schedules">

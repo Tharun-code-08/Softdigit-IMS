@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { PageHeader } from '@/components/shared/page-header';
 import { useCashFlow } from '@/hooks/accounting/use-financial-statements';
-import { formatAmount } from '@/hooks/accounting/use-journal-entries';
+import { Amount } from '@/components/shared/amount';
 import { StatementFilterBar, StatementState } from './StatementTable';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
@@ -10,7 +10,7 @@ const cell = 'px-3 py-1.5 text-right tabular-nums';
 export function CashFlowPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const { data: cf, isLoading, isError } = useCashFlow(from, to);
+  const { data: cf, isLoading, isError, error, refetch } = useCashFlow(from, to);
 
   return (
     <div>
@@ -18,7 +18,7 @@ export function CashFlowPage() {
       <StatementFilterBar from={from} to={to} onFrom={setFrom} onTo={setTo} range={cf} />
 
       {isError || isLoading || !cf ? (
-        <StatementState isError={isError} isLoading={isLoading || !cf} what="cash flow" />
+        <StatementState isError={isError} error={error} onRetry={() => void refetch()} isLoading={isLoading || !cf} what="cash flow" />
       ) : (
         <div className="space-y-4">
           {!cf.reconciles ? (
@@ -45,28 +45,28 @@ export function CashFlowPage() {
                     section.lines.map((line) => (
                       <tr key={line.label}>
                         <td className="px-6 py-1.5">{line.label}</td>
-                        <td className={cell}>{formatAmount(line.amount)}</td>
+                        <td className={cell}><Amount value={line.amount} signed currency={false} /></td>
                       </tr>
                     ))
                   )}
                   <tr className="font-medium" data-testid={`cash-flow-${section.key}`}>
                     <td className="px-3 py-2">Net cash from {section.title.toLowerCase()}</td>
-                    <td className={cell}>{formatAmount(section.total)}</td>
+                    <td className={cell}><Amount value={section.total} signed currency={false} /></td>
                   </tr>
                 </tbody>
               ))}
               <tfoot className="bg-muted/30">
                 <tr className="font-semibold" data-testid="cash-flow-net">
                   <td className="px-3 py-2">Net change in cash</td>
-                  <td className={cell}>{formatAmount(cf.netChange)}</td>
+                  <td className={cell}><Amount value={cf.netChange} signed currency={false} /></td>
                 </tr>
                 <tr>
                   <td className="px-3 py-1.5">Cash and bank at the start</td>
-                  <td className={cell}>{formatAmount(cf.openingCash)}</td>
+                  <td className={cell}><Amount value={cf.openingCash} signed currency={false} /></td>
                 </tr>
                 <tr className="font-semibold">
                   <td className="px-3 py-2">Cash and bank at the end</td>
-                  <td className={cell}>{formatAmount(cf.closingCash)}</td>
+                  <td className={cell}><Amount value={cf.closingCash} signed currency={false} /></td>
                 </tr>
               </tfoot>
             </table>

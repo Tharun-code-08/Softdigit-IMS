@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { EinvoicingSection } from './EinvoicingSection';
 
 const mutates = { updateRegistration: vi.fn(), save: vi.fn(), verify: vi.fn(), remove: vi.fn(), toggle: vi.fn(), toggleEwaybills: vi.fn(), generate: vi.fn(), cancel: vi.fn() };
@@ -153,8 +153,7 @@ describe('EinvoicingSection', () => {
     expect(mutates.save).toHaveBeenCalledWith({ registrationId: 'r-ka', provider: 'MOCK', username: 'welsolved_api', password: 'test-pass' }, expect.anything());
   });
 
-  it('shows a verified GSTIN with e-invoicing on, and verifies again, removes, or switches it off', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('shows a verified GSTIN with e-invoicing on, and verifies again, removes, or switches it off', async () => {
     render(<EinvoicingSection canEdit />);
     const card = screen.getByTestId('portal-27AAACW1234K1Z9');
     expect(card).toHaveTextContent('E-invoicing on');
@@ -164,7 +163,8 @@ describe('EinvoicingSection', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Verify again' }));
     expect(mutates.verify).toHaveBeenCalledWith('r-mh', expect.anything());
     fireEvent.click(within(card).getByRole('button', { name: 'Remove' }));
-    expect(mutates.remove).toHaveBeenCalledWith('r-mh', expect.anything());
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove credentials' }));
+    await waitFor(() => expect(mutates.remove).toHaveBeenCalledWith('r-mh', expect.anything()));
     const toggle = within(card).getByLabelText('E-invoicing for 27AAACW1234K1Z9');
     expect(toggle).toBeChecked();
     fireEvent.click(toggle);

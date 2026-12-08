@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine, QueryState } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -27,9 +28,11 @@ import {
   useUpdateRegistration,
 } from '@/hooks/accounting/use-gst';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { formatDate } from './format-date';
 import { selectClass } from './StatementTable';
 
 /** A form field: full width on a phone, its own width from sm up. */
@@ -47,7 +50,7 @@ const pct = (v: string) => `${Number(v)}%`;
 /** GST masters: registrations and shops, rates, HSN/SAC codes, templates and rules, and a preview of how a document would be taxed. */
 export function GstSetupPage() {
   const canEdit = hasPermission(useAuthStore((s) => s.user), 'accounting:tax');
-  const { data, isLoading } = useGstOverview();
+  const overviewQuery = useGstOverview();
   const seed = useSeedGstDefaults();
   const onSeed = () =>
     seed.mutate(undefined, {
@@ -66,9 +69,8 @@ export function GstSetupPage() {
           </Button>
         ) : null}
       </PageHeader>
-      {isLoading || !data ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : (
+      <QueryState query={overviewQuery} what="GST setup" isEmpty={() => false}>
+        {(data) => (
         <>
           <Registrations data={data} canEdit={canEdit} />
           <LettersOfUndertaking data={data} canEdit={canEdit} />
@@ -86,7 +88,8 @@ export function GstSetupPage() {
           <TemplatesAndRules data={data} canEdit={canEdit} />
           <PreviewCalculator data={data} />
         </>
-      )}
+        )}
+      </QueryState>
     </div>
   );
 }
@@ -225,9 +228,15 @@ function financialYearOf(iso: string): string {
  * made under one carry no IGST. One an invoice was made under stays.
  */
 function LettersOfUndertaking({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
-  const { data: luts = [] } = useGstLuts();
+  const lutsQuery = useGstLuts();
+  const luts = lutsQuery.data ?? [];
   const create = useCreateGstLut();
   const remove = useDeleteGstLut();
+  const { confirm, confirmDialog } = useConfirm();
+  const onRemove = async (l: { id: string; referenceNumber: string; gstin: string }) => {
+    if (!(await confirm({ title: `Remove the LUT ${l.referenceNumber}?`, description: `${l.gstin} stops zero-rating exports under it.`, confirmLabel: 'Remove LUT', variant: 'destructive' }))) return;
+    remove.mutate(l.id, { onSuccess: () => toast.success('Removed'), onError: fail('Could not remove it') });
+  };
   const gstins = [...new Set([...data.registrations.map((r) => r.gstin), ...data.shops.filter((s) => !s.gstRegistrationId && s.taxId).map((s) => s.taxId!.toUpperCase())])].sort();
   const [gstin, setGstin] = useState('');
   const [year, setYear] = useState(() => financialYearOf(new Date().toISOString().slice(0, 10)));
@@ -252,7 +261,10 @@ function LettersOfUndertaking({ data, canEdit }: { data: GstOverview; canEdit: b
         </h2>
         <p className="text-sm text-muted-foreground">Exports and supplies to SEZs under a GSTIN&apos;s LUT for the year carry no IGST. File it on the GST portal (form RFD-11), then record its ARN here.</p>
       </div>
-      {luts.length ? (
+      {confirmDialog}
+      {lutsQuery.isError ? (
+        <QueryErrorLine error={lutsQuery.error} what="letters of undertaking" onRetry={() => void lutsQuery.refetch()} />
+      ) : luts.length ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[36rem] text-sm" data-testid="gst-luts">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
@@ -272,12 +284,12 @@ function LettersOfUndertaking({ data, canEdit }: { data: GstOverview; canEdit: b
                   <td className={td}>{l.financialYear}</td>
                   <td className={cn(td, 'font-mono text-xs')}>{l.referenceNumber}</td>
                   <td className={td}>
-                    {l.validFrom} to {l.validTo}
+                    {formatDate(l.validFrom)} to {formatDate(l.validTo)}
                   </td>
                   <td className={cn(td, 'tabular-nums')}>{l.invoices}</td>
                   <td className="py-1.5 text-right">
                     {canEdit && !l.invoices ? (
-                      <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(l.id, { onSuccess: () => toast.success('Removed'), onError: fail('Could not remove it') })}>
+                      <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => void onRemove(l)}>
                         Remove
                       </Button>
                     ) : null}
@@ -405,6 +417,11 @@ function HsnCodes({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
   const update = useUpdateHsn();
   const remove = useDeleteHsn();
   const importHsn = useImportHsn();
+  const { confirm, confirmDialog } = useConfirm();
+  const onRemove = async (h: { id: string; code: string }) => {
+    if (!(await confirm({ title: `Remove HSN code ${h.code}?`, description: 'Items under it are taxed at their own GST rate again.', confirmLabel: 'Remove code', variant: 'destructive' }))) return;
+    remove.mutate(h.id, { onError: fail('Could not remove the code') });
+  };
   const [code, setCode] = useState('');
   const [description, setDescription] = useState('');
   const [templateId, setTemplateId] = useState('');
@@ -442,6 +459,7 @@ function HsnCodes({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
         ) : null}
       </div>
       <p className="text-sm text-muted-foreground">An item is taxed at its HSN code&apos;s rate (a 4-digit heading covers the longer codes under it), else at the product&apos;s own GST rate.</p>
+      {confirmDialog}
       {data.hsnCodes.length ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[36rem] text-sm" data-testid="gst-hsn">
@@ -481,7 +499,7 @@ function HsnCodes({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
                   </td>
                   <td className="py-1.5 text-right">
                     {canEdit ? (
-                      <Button size="sm" variant="ghost" aria-label={`Remove ${h.code}`} onClick={() => remove.mutate(h.id, { onError: fail('Could not remove the code') })}>
+                      <Button size="sm" variant="ghost" aria-label={`Remove ${h.code}`} disabled={remove.isPending} onClick={() => void onRemove(h)}>
                         Remove
                       </Button>
                     ) : null}
@@ -527,6 +545,11 @@ function HsnCodes({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
 function TemplatesAndRules({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
   const create = useCreateRule();
   const remove = useDeleteRule();
+  const { confirm, confirmDialog } = useConfirm();
+  const onRemove = async (r: { id: string; priority: number; templateName: string }) => {
+    if (!(await confirm({ title: `Remove the rule for ${r.templateName} (priority ${r.priority})?`, description: 'Documents it would have picked a template for fall to the next rule.', confirmLabel: 'Remove rule', variant: 'destructive' }))) return;
+    remove.mutate(r.id, { onError: fail('Could not remove the rule') });
+  };
   const [kind, setKind] = useState<TaxKind>('SALES');
   const [priority, setPriority] = useState('5');
   const [supply, setSupply] = useState('ANY');
@@ -567,6 +590,7 @@ function TemplatesAndRules({ data, canEdit }: { data: GstOverview; canEdit: bool
         ))}
       </div>
       <p className="text-sm text-muted-foreground">A document gets the template of the first rule (lowest priority) whose conditions all match.</p>
+      {confirmDialog}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[44rem] text-sm" data-testid="gst-rules">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
@@ -593,7 +617,7 @@ function TemplatesAndRules({ data, canEdit }: { data: GstOverview; canEdit: bool
                 <td className={td}>{r.templateName}</td>
                 <td className="py-1.5 text-right">
                   {canEdit ? (
-                    <Button size="sm" variant="ghost" aria-label={`Remove rule ${r.priority} ${r.templateName}`} onClick={() => remove.mutate(r.id, { onError: fail('Could not remove the rule') })}>
+                    <Button size="sm" variant="ghost" aria-label={`Remove rule ${r.priority} ${r.templateName}`} disabled={remove.isPending} onClick={() => void onRemove(r)}>
                       Remove
                     </Button>
                   ) : null}

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { FiscalYearsPage } from './FiscalYearsPage';
 
@@ -115,8 +115,7 @@ describe('FiscalYearsPage', () => {
     expect(addMutate).toHaveBeenCalledTimes(1);
   });
 
-  it('closes an ended year into the chosen equity account, and reopens a closed one with a reason', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('closes an ended year into the chosen equity account, and reopens a closed one with a reason', async () => {
     vi.spyOn(window, 'prompt').mockReturnValue("Auditor's rent accrual");
     yearsResult.mockReturnValue({ isLoading: false, isError: false, data: [closed, ended, year] });
     renderPage();
@@ -135,14 +134,17 @@ describe('FiscalYearsPage', () => {
     fireEvent.change(account, { target: { value: 'gl-3003' } });
     fireEvent.change(within(panel).getByLabelText('Closing remarks'), { target: { value: 'Audited' } });
     fireEvent.click(within(panel).getByRole('button', { name: 'Close fiscal year 2025-26' }));
+    expect(closeMutate).not.toHaveBeenCalled();
+    expect(await screen.findByText(/cannot be undone/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Close year' }));
+    await waitFor(() => expect(closeMutate).toHaveBeenCalled());
     expect(closeMutate).toHaveBeenCalledWith({ id: 'fy0', closingAccountId: 'gl-3003', remarks: 'Audited' }, expect.anything());
 
     fireEvent.click(within(screen.getByTestId('year-fy-1')).getByRole('button', { name: 'Reopen the year' }));
     expect(reopenMutate).toHaveBeenCalledWith({ id: 'fy-1', reason: "Auditor's rent accrual" }, expect.anything());
   });
 
-  it('will not close a year while something stops it, and locks periods up to a month', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('will not close a year while something stops it, and locks periods up to a month', async () => {
     closingResult.mockReturnValue({ data: { ...preview, blockers: ['1 journal entry dated in the year waits for approval.'] }, isLoading: false });
     yearsResult.mockReturnValue({ isLoading: false, isError: false, data: [ended, year] });
     renderPage();
@@ -155,6 +157,8 @@ describe('FiscalYearsPage', () => {
     expect(within(within(lock).getByLabelText('Lock through')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose a month…', 'Apr 2026']);
     fireEvent.change(within(lock).getByLabelText('Lock through'), { target: { value: 'p1' } });
     fireEvent.click(within(lock).getByRole('button', { name: 'Lock periods' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock them' }));
+    await waitFor(() => expect(lockThroughMutate).toHaveBeenCalled());
     expect(lockThroughMutate).toHaveBeenCalledWith({ periodId: 'p1' }, expect.anything());
   });
 

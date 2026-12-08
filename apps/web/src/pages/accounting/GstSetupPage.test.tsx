@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { GstSetupPage } from './GstSetupPage';
 
@@ -142,14 +142,16 @@ describe('GstSetupPage', () => {
     );
   });
 
-  it("lists letters of undertaking, removes only an unused one, and records a GSTIN's LUT for a year", () => {
+  it("lists letters of undertaking, removes only an unused one, and records a GSTIN's LUT for a year", async () => {
     renderPage();
     const table = screen.getByTestId('gst-luts');
     const used = within(table).getByText('AD290425000111X').closest('tr')!;
     const unused = within(table).getByText('AD330425000222X').closest('tr')!;
     expect(within(used).queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(used).toHaveTextContent('1 Apr 2025 to 31 Mar 2026');
     fireEvent.click(within(unused).getByRole('button', { name: 'Remove' }));
-    expect(mutates.deleteLut).toHaveBeenCalledWith('lut-2', expect.anything());
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove LUT' }));
+    await waitFor(() => expect(mutates.deleteLut).toHaveBeenCalledWith('lut-2', expect.anything()));
 
     fireEvent.change(screen.getByLabelText('LUT GSTIN'), { target: { value: '33AAACW1234K1Z1' } });
     fireEvent.change(screen.getByLabelText('LUT financial year'), { target: { value: '2026-27' } });

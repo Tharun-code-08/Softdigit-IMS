@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine, QueryState } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import {
   downloadGstr2bCsv,
@@ -27,6 +30,7 @@ import {
 import { useGstOverview } from '@/hooks/accounting/use-gst';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
@@ -166,11 +170,13 @@ function Summary({ data }: { data: Gstr2bReconciliation }) {
 }
 
 function LinkPicker({ importId, doc, onDone }: { importId: string; doc: Gstr2bDocument; onDone: () => void }) {
-  const { data, isLoading } = useGstr2bCandidates(importId, doc.id);
+  const candidatesQuery = useGstr2bCandidates(importId, doc.id);
+  const { data, isLoading } = candidatesQuery;
   const link = useLinkGstr2b();
   const [choice, setChoice] = useState('');
   const entry = doc.documentType === 'BILL_OF_ENTRY';
   const what = doc.documentType === 'CREDIT_NOTE' ? 'return to the supplier' : entry ? 'bill of entry' : 'bill';
+  if (candidatesQuery.isError) return <QueryErrorLine error={candidatesQuery.error} what={`${what}s to link`} onRetry={() => void candidatesQuery.refetch()} />;
   if (isLoading) return <p className="text-sm text-muted-foreground">Looking for {entry ? 'bills of entry' : `${what}s`}…</p>;
   if (!data?.length) {
     return <p className="text-sm text-muted-foreground">No free {what} {entry ? `at port ${doc.portCode}` : `from ${doc.supplierGstin}`}. Record it first, then match again.</p>;
@@ -265,7 +271,7 @@ function DocumentRow({ importId, doc, canAct }: { importId: string; doc: Gstr2bD
         <td className={cn(td, 'text-right tabular-nums')}>{formatAmount(doc.taxable)}</td>
         <td className={cn(td, 'text-right tabular-nums')}>
           {formatAmount(totalTax(doc))}
-          {!doc.itcAvailable ? <div className="text-xs text-red-700 dark:text-red-300">No credit{doc.itcReason ? ` (${doc.itcReason})` : ''}</div> : null}
+          {!doc.itcAvailable ? <div className="text-xs text-destructive">No credit{doc.itcReason ? ` (${doc.itcReason})` : ''}</div> : null}
         </td>
         <td className={td}>
           <span className={cn('inline-block rounded px-2 py-0.5 text-xs font-medium', status.tone)}>{status.label}</span>
@@ -340,7 +346,9 @@ function DocumentRow({ importId, doc, canAct }: { importId: string; doc: Gstr2bD
 }
 
 function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean; onRemoved: () => void }) {
-  const { data, isLoading, error } = useGstr2bReconciliation(id);
+  const reconciliationQuery = useGstr2bReconciliation(id);
+  const { data, isLoading, error } = reconciliationQuery;
+  const { confirm, confirmDialog } = useConfirm();
   const { data: gst } = useGstOverview();
   const rematch = useRematchGstr2b();
   const remove = useRemoveGstr2b();
@@ -354,8 +362,9 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
     return data.documents.filter((d) => d.status === filter);
   }, [data, filter]);
 
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading the reconciliation…</p>;
-  if (error || !data) return <p className="text-sm text-red-700">{getApiErrorMessage(error, 'The reconciliation could not be loaded')}</p>;
+  if (isLoading) return <LoadingSkeleton rows={5} cols={5} />;
+  if (error || !data)
+    return <FormErrorBanner message={getApiErrorMessage(error, 'The reconciliation could not be loaded.')} onRetry={() => void reconciliationQuery.refetch()} />;
 
   const skipped = Object.entries(data.import.skipped).filter(([, n]) => n > 0);
   // A 2B uploaded before its import sections were read (slice 9.4b) says so; uploading it again reads them.
@@ -373,6 +382,7 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
 
   return (
     <section className="space-y-4" aria-labelledby="reconciliation-heading">
+      {confirmDialog}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="reconciliation-heading" className="text-lg font-semibold">
@@ -399,8 +409,14 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
               size="sm"
               variant="ghost"
               disabled={remove.isPending}
-              onClick={() => {
-                if (!window.confirm(`Remove the GSTR-2B for ${monthLabel(data.import.period)}? Its links go with it; the bills stay.`)) return;
+              onClick={async () => {
+                const ok = await confirm({
+                  title: `Remove the GSTR-2B for ${monthLabel(data.import.period)}?`,
+                  description: 'Its links go with it; the bills stay.',
+                  confirmLabel: 'Remove GSTR-2B',
+                  variant: 'destructive',
+                });
+                if (!ok) return;
                 remove.mutate(id, { onSuccess: () => (toast.success('Removed'), onRemoved()), onError: (e) => toast.error(getApiErrorMessage(e, 'It could not be removed')) });
               }}
             >
@@ -506,7 +522,8 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
 export function Gstr2bPage() {
   const user = useAuthStore((s) => s.user);
   const canAct = hasPermission(user, 'accounting:tax');
-  const { data: imports, isLoading } = useGstr2bImports();
+  const importsQuery = useGstr2bImports();
+  const { data: imports } = importsQuery;
   const [params, setParams] = useSearchParams();
   const selected = params.get('id') ?? imports?.[0]?.id ?? null;
   const select = (id: string | null) => setParams(id ? { id } : {}, { replace: true });
@@ -519,9 +536,8 @@ export function Gstr2bPage() {
         </Button>
       </PageHeader>
       {canAct ? <Upload onUploaded={select} /> : null}
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : imports?.length ? (
+      <QueryState query={importsQuery} what="GSTR-2B uploads" emptyTitle="No GSTR-2B uploaded yet">
+        {(imports) => (
         <>
           <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="GSTR-2B uploaded">
             {imports.map((i) => (
@@ -536,9 +552,8 @@ export function Gstr2bPage() {
           </div>
           {selected ? <Reconciliation key={selected} id={selected} canAct={canAct} onRemoved={() => select(null)} /> : null}
         </>
-      ) : (
-        <p className="text-sm text-muted-foreground">No GSTR-2B uploaded yet.</p>
-      )}
+        )}
+      </QueryState>
     </div>
   );
 }

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EinvoiceBadge } from '@/components/invoices/EinvoiceBadge';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
+import { QueryErrorLine, QueryState } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useUpdateRegistration } from '@/hooks/accounting/use-gst';
@@ -24,6 +26,7 @@ import {
   useVerifyGspCredentials,
 } from '@/hooks/accounting/use-gst-portal';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
 import { selectClass } from './StatementTable';
 
@@ -42,7 +45,7 @@ const dateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en
  * themselves: failures with their reason to retry, and IRNs that can still be cancelled.
  */
 export function EinvoicingSection({ canEdit }: { canEdit: boolean }) {
-  const { data, isLoading } = useGstPortal();
+  const portalQuery = useGstPortal();
   return (
     <section className={section} aria-labelledby="einvoicing-heading">
       <div>
@@ -54,9 +57,8 @@ export function EinvoicingSection({ canEdit }: { canEdit: boolean }) {
           With e-way bills on, drafts are generated on the portal from the E-way bills page.
         </p>
       </div>
-      {isLoading || !data ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : data.registrations.length === 0 ? (
+      <QueryState query={portalQuery} what="GST portal settings" isEmpty={() => false}>
+        {(data) => data.registrations.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No GSTINs yet. Add one under{' '}
           <Link to="/accounting/gst" className="font-medium text-primary underline-offset-4 hover:underline">
@@ -80,7 +82,8 @@ export function EinvoicingSection({ canEdit }: { canEdit: boolean }) {
           </div>
           <EinvoicesTable canEdit={canEdit} />
         </>
-      )}
+        )}
+      </QueryState>
     </section>
   );
 }
@@ -119,8 +122,17 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
       },
     );
   const onVerify = () => verify.mutate(r.id, { onSuccess: () => toast.success(`${r.gstin}: credentials verified`), onError: fail('The credentials did not verify') });
-  const onRemove = () => {
-    if (!window.confirm(`Forget the GST portal credentials of ${r.gstin}? E-invoicing switches off.`)) return;
+  const { confirm, confirmDialog } = useConfirm();
+  const onRemove = async () => {
+    if (
+      !(await confirm({
+        title: `Forget the GST portal credentials of ${r.gstin}?`,
+        description: 'E-invoicing switches off.',
+        confirmLabel: 'Remove credentials',
+        variant: 'destructive',
+      }))
+    )
+      return;
     remove.mutate(r.id, { onSuccess: () => toast.success(`${r.gstin}: credentials removed`), onError: fail('Could not remove the credentials') });
   };
   const onToggleEwaybills = (enabled: boolean) =>
@@ -133,6 +145,7 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
 
   return (
     <div className="space-y-3 rounded-lg border border-border p-3" data-testid={`portal-${r.gstin}`}>
+      {confirmDialog}
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm">{r.gstin}</span>
         <span className="text-sm text-muted-foreground">{r.legalName ?? 'No legal name'}</span>
@@ -162,7 +175,7 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Address</span>
-          <Input aria-label={`Address of ${r.gstin}`} className="w-72" maxLength={500} value={address} disabled={!canEdit} onChange={(e) => setAddress(e.target.value)} />
+          <Input aria-label={`Address of ${r.gstin}`} className="w-full sm:w-72" maxLength={500} value={address} disabled={!canEdit} onChange={(e) => setAddress(e.target.value)} />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>City</span>
@@ -227,7 +240,7 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
                 <Button variant="outline" onClick={onVerify} disabled={verify.isPending}>
                   Verify again
                 </Button>
-                <Button variant="ghost" onClick={onRemove} disabled={remove.isPending}>
+                <Button variant="ghost" onClick={() => void onRemove()} disabled={remove.isPending}>
                   Remove
                 </Button>
               </>
@@ -278,7 +291,8 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
 
 function EinvoicesTable({ canEdit }: { canEdit: boolean }) {
   const [status, setStatus] = useState<EinvoiceStatus | ''>('');
-  const { data: rows = [], isLoading } = useEinvoices({ status });
+  const einvoicesQuery = useEinvoices({ status });
+  const { data: rows = [], isLoading } = einvoicesQuery;
   const generate = useGenerateEinvoice();
   const cancel = useCancelEinvoice();
   const [cancelling, setCancelling] = useState<string | null>(null);
@@ -316,8 +330,10 @@ function EinvoicesTable({ canEdit }: { canEdit: boolean }) {
           <option value="CANCELLED">Cancelled</option>
         </select>
       </div>
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+      {einvoicesQuery.isError ? (
+        <QueryErrorLine error={einvoicesQuery.error} what="e-invoices" onRetry={() => void einvoicesQuery.refetch()} />
+      ) : isLoading ? (
+        <LoadingSkeleton rows={3} cols={5} />
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">No e-invoices{status ? ` ${status.toLowerCase()}` : ''} yet.</p>
       ) : (

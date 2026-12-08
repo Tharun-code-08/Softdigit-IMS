@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { type GlAccount, useCreateGlAccount, useUpdateGlAccount } from '@/hooks/accounting/use-accounting-status';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { humanizeEnum } from '@/lib/labels';
 import { journalSelectClass } from './JournalLinesEditor';
 
 type Root = GlAccount['rootType'];
@@ -19,8 +20,7 @@ export const TYPES_BY_ROOT: Record<Root, string[]> = {
 };
 
 export function accountTypeLabel(type: string): string {
-  if (!type) return 'No particular type';
-  return type.charAt(0) + type.slice(1).toLowerCase().replace(/_/g, ' ');
+  return humanizeEnum(type, 'No particular type');
 }
 
 /** The next free numeric code under a group: one more than the highest numeric code among its accounts, else the group's code + 1. */
@@ -75,7 +75,7 @@ export function NewAccountForm({ accounts, onDone }: { accounts: GlAccount[]; on
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Under the group</span>
-          <select aria-label="Group" className={cn(journalSelectClass, 'w-72')} value={parentId} onChange={(e) => onParent(e.target.value)}>
+          <select aria-label="Group" className={cn(journalSelectClass, 'w-full sm:w-72')} value={parentId} onChange={(e) => onParent(e.target.value)}>
             <option value="">Choose…</option>
             {groups.map((g) => (
               <option key={g.id} value={g.id}>

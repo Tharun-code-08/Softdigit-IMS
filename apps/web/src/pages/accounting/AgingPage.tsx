@@ -6,9 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { type AgingBasis, type AgingSide, useAging } from '@/hooks/accounting/use-party-reports';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { formatDate } from './format-date';
-import { selectClass } from './StatementTable';
+import { BooksNotSetUp, booksNotSetUp, selectClass } from './StatementTable';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 
@@ -30,7 +32,7 @@ export function AgingPage() {
   const [bucketText, setBucketText] = useState('');
   const [buckets, setBuckets] = useState('');
   const [open, setOpen] = useState<string | null>(null);
-  const { data: aging, isLoading, isError } = useAging({ side, basis, buckets: buckets || undefined, detail: true });
+  const { data: aging, isLoading, isError, error, refetch } = useAging({ side, basis, buckets: buckets || undefined, detail: true });
   const partyType = side === 'RECEIVABLE' ? 'CUSTOMER' : 'SUPPLIER';
 
   return (
@@ -70,17 +72,22 @@ export function AgingPage() {
       </div>
 
       {isError ? (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-          Could not load the aging. Buckets are rising whole days, e.g. 30,60,90.
-        </p>
+        booksNotSetUp(error) ? (
+          <BooksNotSetUp />
+        ) : (
+          <FormErrorBanner
+            message={`${getApiErrorMessage(error, 'Could not load the aging.')} Buckets are rising whole days, e.g. 30,60,90.`}
+            onRetry={() => void refetch()}
+          />
+        )
       ) : isLoading || !aging ? (
         <div className="h-48 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading aging" />
       ) : aging.rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Nothing is open.</p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <div className="max-h-[75vh] overflow-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[56rem] text-sm" data-testid="aging-table">
-            <thead className="border-b border-border text-xs text-muted-foreground">
+            <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 text-left font-medium">{side === 'RECEIVABLE' ? 'Customer' : 'Supplier'}</th>
                 {aging.columns.map((c) => (

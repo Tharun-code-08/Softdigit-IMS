@@ -17,6 +17,7 @@ import {
 } from '@/hooks/accounting/use-invoice-discounting';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { useShops } from '@/hooks/use-shops';
+import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
@@ -94,6 +95,7 @@ function DiscountingCard({ row: r, canChange, onEdit }: { row: InvoiceDiscountin
   const disburse = useDisburseInvoiceDiscounting();
   const remove = useDeleteInvoiceDiscounting();
   const cancel = useCancelInvoiceDiscounting();
+  const { confirm, confirmDialog } = useConfirm();
   const [acting, setActing] = useState<'settle' | 'cancel' | null>(null);
   const [reason, setReason] = useState('');
   const onDisburse = () => disburse.mutate(r.id, { onSuccess: () => toast.success(`${r.discountingNumber} disbursed: ${formatAmount(r.net)} into ${r.bankAccount.name}`), onError: failed('Could not disburse it') });
@@ -111,6 +113,7 @@ function DiscountingCard({ row: r, canChange, onEdit }: { row: InvoiceDiscountin
 
   return (
     <article className={cn('space-y-2 rounded-lg border border-border/60 p-3', r.status === 'CANCELLED' && 'opacity-70')} data-testid={`discounting-${r.discountingNumber}`}>
+      {confirmDialog}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="font-medium">
@@ -201,7 +204,11 @@ function DiscountingCard({ row: r, canChange, onEdit }: { row: InvoiceDiscountin
               <Button aria-label={`Edit ${r.discountingNumber}`} size="sm" variant="ghost" onClick={onEdit}>
                 Edit
               </Button>
-              <Button aria-label={`Delete ${r.discountingNumber}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(r.id, { onSuccess: () => toast.success(`${r.discountingNumber} deleted`), onError: failed('Could not delete it') })}>
+              <Button aria-label={`Delete ${r.discountingNumber}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={async () => {
+                  if (await confirm({ title: `Delete ${r.discountingNumber}?`, description: 'The draft goes; nothing has been posted from it.', confirmLabel: 'Delete', variant: 'destructive' }))
+                    remove.mutate(r.id, { onSuccess: () => toast.success(`${r.discountingNumber} deleted`), onError: failed('Could not delete it') });
+                }}
+              >
                 Delete
               </Button>
             </>

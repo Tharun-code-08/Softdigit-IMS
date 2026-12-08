@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { DiscountableInvoice, InvoiceDiscounting } from '@/hooks/accounting/use-invoice-discounting';
 import { InvoiceDiscountingPage } from './InvoiceDiscountingPage';
@@ -97,7 +97,7 @@ describe('InvoiceDiscountingPage', () => {
     open = [invoice({ id: 'i-5', invoiceNumber: 'INV-00041', outstanding: '120000.00' }), invoice({ id: 'i-6', invoiceNumber: 'INV-00042', customer: { id: 'c-2', name: 'Lotus Traders' }, outstanding: '80000.00', dueDate: null })];
   });
 
-  it('shows each discounting with its figures, where its invoices stand, and what each status offers', () => {
+  it('shows each discounting with its figures, where its invoices stand, and what each status offers', async () => {
     render();
     expect(screen.getByText(/Owed to banks now: 2,00,000.00 on 1 advance\./)).toBeInTheDocument();
     const live = screen.getByTestId('discounting-INVD-00001');
@@ -113,6 +113,8 @@ describe('InvoiceDiscountingPage', () => {
     fireEvent.click(within(draft).getByRole('button', { name: 'Advance received' }));
     expect(mutates.disburse).toHaveBeenCalledWith('d-2', expect.anything());
     fireEvent.click(within(draft).getByRole('button', { name: /^Delete/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(mutates.remove).toHaveBeenCalled());
     expect(mutates.remove).toHaveBeenCalledWith('d-2', expect.anything());
 
     const settled = screen.getByTestId('discounting-INVD-00003');

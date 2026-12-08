@@ -35,7 +35,7 @@ import { useAuthStore } from '@/store/authStore';
 import { formatPlaceOfSupply } from '@/lib/gst-states';
 import { localDateString } from '@/lib/local-date';
 import { formatDate } from './format-date';
-import { selectClass } from './StatementTable';
+import { selectClass, StatementState } from './StatementTable';
 
 type Tab = GstRegisterKind | 'hsn' | 'gstr1' | 'gstr3b';
 const TABS: { key: Tab; label: string }[] = [
@@ -184,14 +184,8 @@ function Period({ period, chosen }: { period: { from: string; to: string }; chos
   );
 }
 
-function Loading({ isError, what }: { isError: boolean; what: string }) {
-  if (isError)
-    return (
-      <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-        Could not load the {what}. Check the dates.
-      </p>
-    );
-  return <div className="h-64 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label={`Loading ${what}`} />;
+function Loading({ isError, what, error, onRetry }: { isError: boolean; what: string; error?: unknown; onRetry?: () => void }) {
+  return <StatementState isError={isError} isLoading={!isError} what={what} error={error} onRetry={onRetry} />;
 }
 
 const Empty = () => <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Nothing in this range.</p>;
@@ -228,14 +222,14 @@ function Party({ name, gstin }: { name: string; gstin: string | null }) {
 }
 
 function RegisterTable({ kind, filters }: { kind: GstRegisterKind; filters: { from: string; to: string; registrationId: string; shopId: string; view: 'documents' | 'items' } }) {
-  const { data, isLoading, isError } = useGstRegister(kind, filters);
+  const { data, isLoading, isError, error, refetch } = useGstRegister(kind, filters);
   const purchases = kind === 'purchases';
-  if (isLoading || isError || !data) return <Loading isError={isError} what={purchases ? 'purchase register' : 'sales register'} />;
+  if (isLoading || isError || !data) return <Loading isError={isError} error={error} onRetry={() => void refetch()} what={purchases ? 'purchase register' : 'sales register'} />;
   if (data.rows.length === 0) return <Empty />;
   return (
     <div>
       <Period period={data.period} chosen={Boolean(filters.from || filters.to)} />
-      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+      <div className="max-h-[75vh] overflow-auto rounded-xl border border-border bg-card">
         {data.view === 'documents' ? (
           <DocumentRows rows={data.rows} totals={data.totals} purchases={purchases} />
         ) : (
@@ -249,7 +243,7 @@ function RegisterTable({ kind, filters }: { kind: GstRegisterKind; filters: { fr
 function DocumentRows({ rows, totals, purchases }: { rows: GstDocumentRow[]; totals: GstRegisterTotals; purchases: boolean }) {
   return (
     <table className="w-full min-w-[64rem] text-sm" data-testid="gst-register">
-      <thead className="border-b border-border text-xs text-muted-foreground">
+      <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
         <tr>
           <th className={`${head} text-left`}>Date</th>
           <th className={`${head} text-left`}>Document</th>
@@ -302,7 +296,7 @@ function DocumentRows({ rows, totals, purchases }: { rows: GstDocumentRow[]; tot
 function ItemRows({ rows, totals, purchases }: { rows: GstItemRow[]; totals: GstRegisterTotals; purchases: boolean }) {
   return (
     <table className="w-full min-w-[64rem] text-sm" data-testid="gst-register-items">
-      <thead className="border-b border-border text-xs text-muted-foreground">
+      <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
         <tr>
           <th className={`${head} text-left`}>Date</th>
           <th className={`${head} text-left`}>Document</th>
@@ -352,8 +346,8 @@ function ItemRows({ rows, totals, purchases }: { rows: GstItemRow[]; totals: Gst
 }
 
 function HsnTable({ filters }: { filters: { from: string; to: string; registrationId: string; shopId: string; side: 'outward' | 'inward' } }) {
-  const { data, isLoading, isError } = useHsnSummary(filters);
-  if (isLoading || isError || !data) return <Loading isError={isError} what="HSN summary" />;
+  const { data, isLoading, isError, error, refetch } = useHsnSummary(filters);
+  if (isLoading || isError || !data) return <Loading isError={isError} error={error} onRetry={() => void refetch()} what="HSN summary" />;
   if (data.rows.length === 0) return <Empty />;
   const outward = data.side === 'outward';
   return (
@@ -505,8 +499,8 @@ function Gstr1Entries({ title, entries, testId }: { title: string; entries: Gstr
 }
 
 function Gstr1View({ filters }: { filters: { from: string; to: string; registrationId: string; shopId: string } }) {
-  const { data, isLoading, isError } = useGstr1(filters);
-  if (isLoading || isError || !data) return <Loading isError={isError} what="GSTR-1" />;
+  const { data, isLoading, isError, error, refetch } = useGstr1(filters);
+  if (isLoading || isError || !data) return <Loading isError={isError} error={error} onRetry={() => void refetch()} what="GSTR-1" />;
   return (
     <div className="space-y-5">
       <Period period={data.period} chosen={Boolean(filters.from || filters.to)} />
@@ -885,8 +879,8 @@ function FilingPanel({ data, gstin, month, registrationId }: { data: Gstr3b; gst
 const lastDayOf = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
 
 function Gstr3bView({ filters, month, onShowMonth }: { filters: { from: string; to: string; registrationId: string; shopId: string }; month: string; onShowMonth: () => void }) {
-  const { data, isLoading, isError } = useGstr3b(filters);
-  if (isLoading || isError || !data) return <Loading isError={isError} what="GSTR-3B" />;
+  const { data, isLoading, isError, error, refetch } = useGstr3b(filters);
+  if (isLoading || isError || !data) return <Loading isError={isError} error={error} onRetry={() => void refetch()} what="GSTR-3B" />;
   return (
     <div className="space-y-5">
       <Period period={data.period} chosen={Boolean(filters.from || filters.to)} />

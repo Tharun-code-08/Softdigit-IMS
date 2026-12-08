@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { type GlAccount, useGlAccounts } from '@/hooks/accounting/use-accounting-status';
@@ -22,8 +24,10 @@ import {
   useRunRecurringJournals,
   useSaveRecurringJournal,
 } from '@/hooks/accounting/use-recurring-journals';
+import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
@@ -46,16 +50,29 @@ const describeSchedule = (r: Pick<RecurringJournal, 'frequency' | 'repeatOnLastD
  */
 export function RecurringJournalsPage() {
   const canPost = hasPermission(useAuthStore((s) => s.user), 'accounting:post');
-  const { data: rows = [], isLoading, isError } = useRecurringJournals();
+  const { data: rows = [], isLoading, isError, error, refetch } = useRecurringJournals();
   const run = useRunRecurringJournals();
+  const { confirm, confirmDialog } = useConfirm();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [showing, setShowing] = useState<string | null>(null);
 
-  const onRun = () =>
+  const onRun = async () => {
+    const today = localDateString();
+    const due = rows.filter((r) => r.status === 'ACTIVE' && r.nextRunDate && r.nextRunDate.slice(0, 10) <= today);
+    const dueTotal = due.reduce((sum, r) => sum + Number(r.amount), 0);
+    const ok = await confirm({
+      title: 'Make every journal that is due?',
+      description: due.length
+        ? `${due.length} schedule${due.length === 1 ? ' has' : 's have'} a date due up to ${day(today)}, ${formatAmount(dueTotal)} a time in all. Each is posted, sent to its approver or left as a draft, as it is set up.`
+        : `Nothing looks due up to ${day(today)}; any date that has come is made, as each schedule is set up.`,
+      confirmLabel: 'Run them',
+    });
+    if (!ok) return;
     run.mutate(undefined, {
       onSuccess: (summary) => (summary.failed.length ? toast.error(describeRun(summary)) : toast.success(describeRun(summary))),
       onError: (e) => toast.error(getApiErrorMessage(e, 'Could not make what is due')),
     });
+  };
 
   return (
     <div className="space-y-6">
@@ -66,7 +83,7 @@ export function RecurringJournalsPage() {
           </Button>
           {canPost ? (
             <>
-              <Button variant="outline" onClick={onRun} disabled={run.isPending}>
+              <Button variant="outline" onClick={() => void onRun()} disabled={run.isPending}>
                 {run.isPending ? 'Making…' : 'Run what is due'}
               </Button>
               <Button onClick={() => setEditing('new')}>New recurring journal</Button>
@@ -75,6 +92,7 @@ export function RecurringJournalsPage() {
         </div>
       </PageHeader>
 
+      {confirmDialog}
       {editing ? <RecurringEditorLoader id={editing === 'new' ? null : editing} onDone={() => setEditing(null)} /> : null}
 
       <section className={section} aria-labelledby="recurring-heading">
@@ -87,9 +105,7 @@ export function RecurringJournalsPage() {
           </p>
         </div>
         {isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            Could not load the recurring journals. Set up the books first.
-          </p>
+          <FormErrorBanner message={getApiErrorMessage(error, 'Could not load the recurring journals. Set up the books first.')} onRetry={() => void refetch()} />
         ) : isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : rows.length ? (
@@ -125,7 +141,12 @@ export function RecurringJournalsPage() {
 function RecurringRow({ row: r, canPost, showing, onShow, onEdit }: { row: RecurringJournal; canPost: boolean; showing: boolean; onShow: () => void; onEdit: () => void }) {
   const act = useRecurringAction();
   const remove = useDeleteRecurringJournal();
+  const { confirm, confirmDialog } = useConfirm();
   const failed = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
+  const onDelete = async () => {
+    if (!(await confirm({ title: `Delete ${r.name}?`, description: 'The schedule goes; nothing has been made from it yet.', confirmLabel: 'Delete', variant: 'destructive' }))) return;
+    remove.mutate(r.id, { onSuccess: () => toast.success(`${r.name} deleted`), onError: failed('Could not delete it') });
+  };
   const doAction = (action: 'pause' | 'resume' | 'end', message: string) => act.mutate({ id: r.id, action }, { onSuccess: () => toast.success(message), onError: failed(`Could not ${action} it`) });
   return (
     <tr className={cn('border-b border-border/60 align-top last:border-0', r.status === 'ENDED' && 'text-muted-foreground')}>
@@ -179,13 +200,14 @@ function RecurringRow({ row: r, canPost, showing, onShow, onEdit }: { row: Recur
                 </Button>
               ) : null}
               {!r.lastRun ? (
-                <Button aria-label={`Delete ${r.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(r.id, { onSuccess: () => toast.success(`${r.name} deleted`), onError: failed('Could not delete it') })}>
+                <Button aria-label={`Delete ${r.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => void onDelete()}>
                   Delete
                 </Button>
               ) : null}
             </>
           ) : null}
         </div>
+        {confirmDialog}
       </td>
     </tr>
   );
@@ -193,8 +215,9 @@ function RecurringRow({ row: r, canPost, showing, onShow, onEdit }: { row: Recur
 
 /** What each date made: the journal, or why it failed (with a retry). */
 function RunHistory({ id, canPost }: { id: string; canPost: boolean }) {
-  const { data, isLoading } = useRecurringJournal(id);
+  const { data, isLoading, isError, error, refetch } = useRecurringJournal(id);
   const retry = useRetryRecurringRun();
+  if (isError) return <QueryErrorLine error={error} what="history" onRetry={() => void refetch()} />;
   if (isLoading || !data) return <p className="text-sm text-muted-foreground">Loading the history…</p>;
   return (
     <div className="space-y-2 rounded-lg border border-border/60 p-3" data-testid="recurring-history">
@@ -257,8 +280,11 @@ function RunHistory({ id, canPost }: { id: string; canPost: boolean }) {
 }
 
 function RecurringEditorLoader({ id, onDone }: { id: string | null; onDone: () => void }) {
-  const { data, isLoading } = useRecurringJournal(id);
-  const { data: accounts } = useGlAccounts();
+  const { data, isLoading, isError, error, refetch } = useRecurringJournal(id);
+  const accountsQuery = useGlAccounts();
+  const accounts = accountsQuery.data;
+  if (id && isError) return <FormErrorBanner message={getApiErrorMessage(error, 'Could not load the recurring journal.')} onRetry={() => void refetch()} />;
+  if (accountsQuery.isError) return <FormErrorBanner message={getApiErrorMessage(accountsQuery.error, 'Could not load the chart of accounts.')} onRetry={() => void accountsQuery.refetch()} />;
   if ((id && (isLoading || !data)) || !accounts) return <p className="text-sm text-muted-foreground">Loading…</p>;
   return <RecurringEditor key={id ?? 'new'} row={id ? (data ?? null) : null} accounts={accounts} onDone={onDone} />;
 }

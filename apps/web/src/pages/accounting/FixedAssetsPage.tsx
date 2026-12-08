@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryErrorLine } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { type GlAccount, useGlAccounts } from '@/hooks/accounting/use-accounting-status';
@@ -31,12 +34,13 @@ import {
 } from '@/hooks/accounting/use-assets';
 import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, money } from './banking-format';
-import { selectClass } from './StatementTable';
+import { BooksNotSetUp, booksNotSetUp, selectClass } from './StatementTable';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -56,10 +60,12 @@ export function FixedAssetsPage() {
   const canPost = hasPermission(user, 'accounting:post');
   const canConfigure = hasPermission(user, 'accounting:close');
   const canReport = hasPermission(user, 'accounting:report');
-  const { data: categories = [] } = useAssetCategories();
+  const categoriesQuery = useAssetCategories();
+  const { data: categories = [] } = categoriesQuery;
   const [status, setStatus] = useState<AssetStatus | ''>('');
   const [categoryId, setCategoryId] = useState('');
-  const { data: assets = [], isLoading, isError } = useAssets({ status: status || undefined, categoryId: categoryId || undefined });
+  const assetsQuery = useAssets({ status: status || undefined, categoryId: categoryId || undefined });
+  const { data: assets = [], isLoading, isError } = assetsQuery;
   const run = useRunDepreciation();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [showing, setShowing] = useState<string | null>(null);
@@ -134,11 +140,13 @@ export function FixedAssetsPage() {
           </div>
         </div>
         {isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            Could not load the register. Set up the books first.
-          </p>
+          booksNotSetUp(assetsQuery.error) ? (
+            <BooksNotSetUp />
+          ) : (
+            <FormErrorBanner message={getApiErrorMessage(assetsQuery.error, 'Could not load the register.')} onRetry={() => void assetsQuery.refetch()} />
+          )
         ) : isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <LoadingSkeleton rows={4} cols={6} />
         ) : assets.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[64rem] text-sm" data-testid="assets-table">
@@ -179,7 +187,11 @@ export function FixedAssetsPage() {
       </section>
 
       <ReconciliationSection />
-      <CategoriesSection categories={categories} canConfigure={canConfigure} />
+      {categoriesQuery.isError ? (
+        <QueryErrorLine error={categoriesQuery.error} what="asset categories" onRetry={() => void categoriesQuery.refetch()} />
+      ) : (
+        <CategoriesSection categories={categories} canConfigure={canConfigure} />
+      )}
     </div>
   );
 }
@@ -188,6 +200,11 @@ function AssetRow({ asset: a, canPost, showing, onShow, onEdit }: { asset: Fixed
   const activate = useActivateAsset();
   const cancel = useCancelAsset();
   const remove = useDeleteAsset();
+  const { confirm, confirmDialog } = useConfirm();
+  const onDelete = async () => {
+    if (!(await confirm({ title: `Delete the draft ${a.assetNumber}?`, description: `${a.name} is removed from the register.`, confirmLabel: 'Delete draft', variant: 'destructive' }))) return;
+    remove.mutate(a.id, { onSuccess: () => toast.success('Draft deleted'), onError: failed('Could not delete the draft') });
+  };
   const [cancelling, setCancelling] = useState(false);
   const [disposing, setDisposing] = useState(false);
   const [reason, setReason] = useState('');
@@ -241,9 +258,10 @@ function AssetRow({ asset: a, canPost, showing, onShow, onEdit }: { asset: Fixed
               <Button aria-label={`Put into use: ${a.assetNumber}`} size="sm" disabled={activate.isPending} onClick={() => activate.mutate(a.id, { onSuccess: () => toast.success(`${a.assetNumber} is in use: its depreciation is scheduled`), onError: failed('Could not put the asset into use') })}>
                 Put into use
               </Button>
-              <Button aria-label={`Delete ${a.assetNumber}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(a.id, { onSuccess: () => toast.success('Draft deleted'), onError: failed('Could not delete the draft') })}>
+              <Button aria-label={`Delete ${a.assetNumber}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => void onDelete()}>
                 Delete
               </Button>
+              {confirmDialog}
             </>
           ) : null}
           {canPost && inUse && !cancelling && !disposing ? (
@@ -385,7 +403,9 @@ function DisposeForm({ asset: a, onDone }: { asset: FixedAsset; onDone: () => vo
 
 /** An asset's depreciation month by month (for a draft, as it would be). */
 function AssetSchedule({ id }: { id: string }) {
-  const { data, isLoading } = useAsset(id);
+  const assetQuery = useAsset(id);
+  const { data, isLoading } = assetQuery;
+  if (assetQuery.isError) return <QueryErrorLine error={assetQuery.error} what="depreciation months" onRetry={() => void assetQuery.refetch()} />;
   if (isLoading || !data) return <p className="text-sm text-muted-foreground">Loading the months…</p>;
   let running = Number(data.openingAccumulatedDepreciation);
   return (
@@ -433,7 +453,9 @@ function AssetSchedule({ id }: { id: string }) {
 }
 
 function AssetEditorLoader({ id, categories, onDone }: { id: string | null; categories: AssetCategory[]; onDone: () => void }) {
-  const { data, isLoading } = useAsset(id);
+  const assetQuery = useAsset(id);
+  const { data, isLoading } = assetQuery;
+  if (id && assetQuery.isError) return <QueryErrorLine error={assetQuery.error} what="asset" onRetry={() => void assetQuery.refetch()} />;
   if (id && (isLoading || !data)) return <p className="text-sm text-muted-foreground">Loading the asset…</p>;
   return <AssetEditor key={id ?? 'new'} asset={id ? (data ?? null) : null} categories={categories} onDone={onDone} />;
 }
@@ -628,7 +650,9 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
 
 /** The register against the ledger, per account. */
 function ReconciliationSection() {
-  const { data: rows = [] } = useAssetReconciliation();
+  const reconQuery = useAssetReconciliation();
+  const { data: rows = [] } = reconQuery;
+  if (reconQuery.isError && !booksNotSetUp(reconQuery.error)) return <QueryErrorLine error={reconQuery.error} what="register-against-books check" onRetry={() => void reconQuery.refetch()} />;
   if (!rows.length) return null;
   const off = rows.filter((r) => Number(r.difference) !== 0).length;
   return (

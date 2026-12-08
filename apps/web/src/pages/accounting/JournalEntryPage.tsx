@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,9 +20,11 @@ import {
   type JournalEntryType,
   type SaveJournalEntryInput,
 } from '@/hooks/accounting/use-journal-entries';
+import { useConfirm } from '@/hooks/use-confirm';
 import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { humanizeEnum } from '@/lib/labels';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
@@ -43,16 +46,23 @@ function draftFrom(entry: JournalEntry | undefined) {
 /** /accounting/journals/new and /accounting/journals/:id — the form for drafts, a read-only view once submitted. */
 export function JournalEntryPage() {
   const { id } = useParams<{ id: string }>();
-  const { data: entry, isLoading, isError } = useJournalEntry(id);
-  const { data: accounts } = useGlAccounts();
+  const { data: entry, isLoading, isError, error, refetch } = useJournalEntry(id);
+  const accountsQuery = useGlAccounts();
+  const accounts = accountsQuery.data;
 
   if (id && isError) {
     return (
       <div>
         <PageHeader title="Journal entry" />
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-          Could not load the journal entry.
-        </p>
+        <FormErrorBanner message={getApiErrorMessage(error, 'Could not load the journal entry.')} onRetry={() => void refetch()} />
+      </div>
+    );
+  }
+  if (accountsQuery.isError) {
+    return (
+      <div>
+        <PageHeader title="Journal entry" />
+        <FormErrorBanner message={getApiErrorMessage(accountsQuery.error, 'Could not load the chart of accounts.')} onRetry={() => void accountsQuery.refetch()} />
       </div>
     );
   }
@@ -70,6 +80,7 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
   const save = useSaveJournalEntry();
   const submit = useSubmitJournalEntry();
   const remove = useDeleteJournalEntry();
+  const { confirm, confirmDialog } = useConfirm();
 
   const [params] = useSearchParams();
   const [draft, setDraft] = useState(() => {
@@ -123,6 +134,15 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
       toast.error('Choose who approves this entry');
       return;
     }
+    if (
+      !needsApproval &&
+      !(await confirm({
+        title: 'Post this journal entry?',
+        description: `Debits ${formatAmount(totals.debit)} and credits ${formatAmount(totals.credit)}, dated ${draft.postingDate ? formatDate(draft.postingDate) : 'today'}. Once posted it can only be undone by cancelling it, which posts a reversal.`,
+        confirmLabel: 'Post entry',
+      }))
+    )
+      return;
     const saved = await saveDraft();
     if (!saved) return;
     try {
@@ -135,8 +155,8 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
     }
   };
 
-  const onDelete = () => {
-    if (!entry || !window.confirm(`Delete draft ${entry.entryNumber}?`)) return;
+  const onDelete = async () => {
+    if (!entry || !(await confirm({ title: `Delete draft ${entry.entryNumber}?`, confirmLabel: 'Delete draft', variant: 'destructive' }))) return;
     remove.mutate(entry.id, {
       onSuccess: () => {
         toast.success(`${entry.entryNumber} deleted`);
@@ -157,6 +177,7 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
         </Button>
       </PageHeader>
 
+      {confirmDialog}
       {entry?.rejectionReason ? (
         <p role="status" className="mb-4 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           Sent back by the approver: {entry.rejectionReason}
@@ -203,7 +224,7 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
               <option value="">Choose an approver…</option>
               {(approvers ?? []).map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} ({a.role.toLowerCase().replace(/_/g, ' ')})
+                  {a.name} ({humanizeEnum(a.role)})
                 </option>
               ))}
             </select>
@@ -212,21 +233,25 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
         ) : null}
 
         {problem ? (
-          <p className="text-sm text-muted-foreground" data-testid="journal-problem">
+          <p
+            role="alert"
+            className="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+            data-testid="journal-problem"
+          >
             {problem}
           </p>
         ) : null}
 
         {canPost ? (
           <div className="flex flex-wrap gap-2">
-            <Button onClick={onSubmit} disabled={busy || problem !== null || (needsApproval && !approverId)}>
+            <Button onClick={() => void onSubmit()} disabled={busy || problem !== null || (needsApproval && !approverId)}>
               {submit.isPending ? 'Submitting…' : needsApproval ? 'Send for approval' : 'Post'}
             </Button>
-            <Button variant="outline" onClick={onSave} disabled={busy || problem !== null}>
+            <Button variant="outline" onClick={() => void onSave()} disabled={busy || problem !== null}>
               {save.isPending ? 'Saving…' : 'Save draft'}
             </Button>
             {entry ? (
-              <Button variant="ghost" className="text-destructive" onClick={onDelete} disabled={busy}>
+              <Button variant="ghost" className="text-destructive" onClick={() => void onDelete()} disabled={busy}>
                 Delete draft
               </Button>
             ) : null}

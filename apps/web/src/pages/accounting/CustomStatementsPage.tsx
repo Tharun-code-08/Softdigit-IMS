@@ -25,6 +25,7 @@ import {
 import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { humanizeEnum } from '@/lib/labels';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { journalSelectClass } from './JournalLinesEditor';
@@ -36,7 +37,7 @@ const td = 'py-1.5 pr-3';
 const failed = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
 
 const ACCOUNT_TYPES = ['BANK', 'CASH', 'RECEIVABLE', 'PAYABLE', 'STOCK', 'TAX', 'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'COST_OF_GOODS_SOLD', 'INCOME_ACCOUNT', 'EXPENSE_ACCOUNT', 'EQUITY', 'DEPRECIATION', 'ROUND_OFF', 'STOCK_ADJUSTMENT', 'CHARGEABLE', 'TEMPORARY'];
-const typeLabel = (t: string) => t.charAt(0) + t.slice(1).toLowerCase().replace(/_/g, ' ');
+const typeLabel = (t: string) => humanizeEnum(t);
 const PERIODS: { value: Periodicity; label: string }[] = [
   { value: 'YEARLY', label: 'One column' },
   { value: 'MONTHLY', label: 'Monthly' },

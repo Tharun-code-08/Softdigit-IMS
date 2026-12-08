@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
+import { QueryErrorLine, QueryState } from '@/components/shared/query-state';
+import { useConfirm } from '@/hooks/use-confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useGlAccounts } from '@/hooks/accounting/use-accounting-status';
@@ -51,7 +54,8 @@ const DATE_ORDERS: { value: DateOrder; label: string }[] = [
  */
 export function BankAccountsPage() {
   const canEdit = hasPermission(useAuthStore((s) => s.user), 'accounting:bank');
-  const { data: accounts = [], isLoading } = useBankAccounts();
+  const accountsQuery = useBankAccounts();
+  const accounts = accountsQuery.data ?? [];
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = accounts.find((a) => a.id === selectedId) ?? accounts[0] ?? null;
   return (
@@ -69,9 +73,8 @@ export function BankAccountsPage() {
           <Link to="/accounting/banking/guarantees">Guarantees</Link>
         </Button>
       </PageHeader>
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : (
+      <QueryState query={accountsQuery} what="bank accounts" isEmpty={() => false}>
+        {() => (
         <>
           <Accounts accounts={accounts} selected={selected} onSelect={setSelectedId} canEdit={canEdit} />
           {canEdit ? <AddBankAccount accounts={accounts} /> : null}
@@ -83,7 +86,8 @@ export function BankAccountsPage() {
             </>
           ) : null}
         </>
-      )}
+        )}
+      </QueryState>
     </div>
   );
 }
@@ -389,15 +393,27 @@ function ImportStatement({ account }: { account: BankAccount }) {
 }
 
 function Imports({ account, canEdit }: { account: BankAccount; canEdit: boolean }) {
-  const { data: imports = [] } = useStatementImports(account.id);
+  const importsQuery = useStatementImports(account.id);
+  const imports = importsQuery.data ?? [];
   const undo = useUndoStatementImport();
+  const { confirm, confirmDialog } = useConfirm();
+  if (importsQuery.isError) return <QueryErrorLine error={importsQuery.error} what="statement imports" onRetry={() => void importsQuery.refetch()} />;
   if (!imports.length) return null;
-  const onUndo = (importId: string, fileName: string) => {
-    if (!window.confirm(`Undo the import of ${fileName}? Its transactions are removed.`)) return;
+  const onUndo = async (importId: string, fileName: string) => {
+    if (
+      !(await confirm({
+        title: `Undo the import of ${fileName}?`,
+        description: 'Its transactions are removed.',
+        confirmLabel: 'Undo import',
+        variant: 'destructive',
+      }))
+    )
+      return;
     undo.mutate({ accountId: account.id, importId }, { onSuccess: (r) => toast.success(`${r.removed} transaction${r.removed === 1 ? '' : 's'} removed`), onError: fail('Could not undo the import') });
   };
   return (
     <section className={section} aria-labelledby="statement-imports-heading">
+      {confirmDialog}
       <h2 id="statement-imports-heading" className="font-semibold">
         Statements imported
       </h2>
@@ -428,7 +444,7 @@ function Imports({ account, canEdit }: { account: BankAccount; canEdit: boolean 
                 <td className={cn(td, 'text-right tabular-nums')}>{money(i.closingBalance)}</td>
                 <td className="py-1.5 text-right">
                   {canEdit ? (
-                    <Button size="sm" variant="ghost" onClick={() => onUndo(i.id, i.fileName)} disabled={undo.isPending}>
+                    <Button size="sm" variant="ghost" onClick={() => void onUndo(i.id, i.fileName)} disabled={undo.isPending}>
                       Undo
                     </Button>
                   ) : null}
@@ -443,14 +459,19 @@ function Imports({ account, canEdit }: { account: BankAccount; canEdit: boolean 
 }
 
 function Transactions({ account }: { account: BankAccount }) {
-  const { data } = useBankTransactions(account.id);
+  const txnQuery = useBankTransactions(account.id);
+  const { data } = txnQuery;
   const rows = data?.rows ?? [];
   return (
     <section className={section} aria-labelledby="bank-transactions-heading">
       <h2 id="bank-transactions-heading" className="font-semibold">
         Transactions
       </h2>
-      {rows.length ? (
+      {txnQuery.isError ? (
+        <QueryErrorLine error={txnQuery.error} what="transactions" onRetry={() => void txnQuery.refetch()} />
+      ) : txnQuery.isLoading ? (
+        <LoadingSkeleton rows={3} cols={5} />
+      ) : rows.length ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[48rem] text-sm" data-testid="bank-transactions">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">

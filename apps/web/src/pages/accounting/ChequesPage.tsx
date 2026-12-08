@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
+import { QueryState } from '@/components/shared/query-state';
+import { useConfirm } from '@/hooks/use-confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useBankAccounts } from '@/hooks/accounting/use-banking';
@@ -75,7 +77,8 @@ const inputFrom = (t: ChequeTemplate): ChequeTemplateInput => ({
  */
 export function ChequesPage() {
   const canEdit = hasPermission(useAuthStore((s) => s.user), 'accounting:bank');
-  const { data: templates = [], isLoading } = useChequeTemplates();
+  const templatesQuery = useChequeTemplates();
+  const templates = templatesQuery.data ?? [];
   const [editing, setEditing] = useState<ChequeTemplate | 'new' | null>(null);
   return (
     <div className="space-y-6">
@@ -95,13 +98,14 @@ export function ChequesPage() {
             </Button>
           ) : null}
         </div>
-        {isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
-        ) : templates.length ? (
-          <Templates templates={templates} canEdit={canEdit} onEdit={setEditing} />
-        ) : (
-          <p className="text-sm text-muted-foreground">No layouts yet. Add one for each bank whose cheques you print; it starts as a standard CTS-2010 leaf.</p>
-        )}
+        <QueryState
+          query={templatesQuery}
+          what="cheque layouts"
+          emptyTitle="No layouts yet"
+          emptyDescription="Add one for each bank whose cheques you print; it starts as a standard CTS-2010 leaf."
+        >
+          {(rows) => <Templates templates={rows} canEdit={canEdit} onEdit={setEditing} />}
+        </QueryState>
       </section>
       {canEdit && editing !== null ? <TemplateForm key={editing === 'new' ? 'new' : editing.id} template={editing === 'new' ? null : editing} onDone={() => setEditing(null)} /> : null}
       {canEdit && templates.length ? <PrintCheque templates={templates} /> : null}
@@ -111,12 +115,14 @@ export function ChequesPage() {
 
 function Templates({ templates, canEdit, onEdit }: { templates: ChequeTemplate[]; canEdit: boolean; onEdit: (t: ChequeTemplate) => void }) {
   const remove = useDeleteChequeTemplate();
-  const onRemove = (t: ChequeTemplate) => {
-    if (!window.confirm(`Delete the layout “${t.name}”?`)) return;
+  const { confirm, confirmDialog } = useConfirm();
+  const onRemove = async (t: ChequeTemplate) => {
+    if (!(await confirm({ title: `Delete the layout “${t.name}”?`, confirmLabel: 'Delete layout', variant: 'destructive' }))) return;
     remove.mutate({ id: t.id }, { onSuccess: () => toast.success('Layout deleted'), onError: fail('Could not delete the layout') });
   };
   return (
     <div className="overflow-x-auto">
+      {confirmDialog}
       <table className="w-full min-w-[40rem] text-sm" data-testid="cheque-templates">
         <thead className="border-b border-border text-left text-xs text-muted-foreground">
           <tr>
@@ -142,7 +148,7 @@ function Templates({ templates, canEdit, onEdit }: { templates: ChequeTemplate[]
                     <Button size="sm" variant="ghost" onClick={() => onEdit(t)}>
                       Edit
                     </Button>
-                    <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => onRemove(t)}>
+                    <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => void onRemove(t)}>
                       Delete
                     </Button>
                   </>

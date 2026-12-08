@@ -28,6 +28,7 @@ import {
   useShareLedger,
   useShareTypes,
 } from '@/hooks/accounting/use-share-register';
+import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
@@ -536,10 +537,12 @@ function EntryForm({ types, holders, onDone }: { types: ShareType[]; holders: Sh
 
 function ShareholdersSection({ holders, canChange }: { holders: Shareholder[]; canChange: boolean }) {
   const remove = useDeleteShareholder();
+  const { confirm, confirmDialog } = useConfirm();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const current = editing && editing !== 'new' ? (holders.find((h) => h.id === editing) ?? null) : null;
   return (
     <section className={section} aria-labelledby="shareholders-heading">
+      {confirmDialog}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id="shareholders-heading" className="font-semibold">
@@ -586,7 +589,11 @@ function ShareholdersSection({ holders, canChange }: { holders: Shareholder[]; c
                           Edit
                         </Button>
                         {!h.inRegister ? (
-                          <Button aria-label={`Delete ${h.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(h.id, { onSuccess: () => toast.success(`${h.name} deleted`), onError: failed('Could not delete the shareholder') })}>
+                          <Button aria-label={`Delete ${h.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={async () => {
+                              if (await confirm({ title: `Delete ${h.name}?`, confirmLabel: 'Delete', variant: 'destructive' }))
+                                remove.mutate(h.id, { onSuccess: () => toast.success(`${h.name} deleted`), onError: failed('Could not delete the shareholder') });
+                            }}
+                          >
                             Delete
                           </Button>
                         ) : null}
@@ -695,10 +702,12 @@ function ShareholderEditor({ holder, onDone }: { holder: Shareholder | null; onD
 
 function ClassesSection({ types, canChange }: { types: ShareType[]; canChange: boolean }) {
   const remove = useDeleteShareType();
+  const { confirm, confirmDialog } = useConfirm();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const current = editing && editing !== 'new' ? (types.find((t) => t.id === editing) ?? null) : null;
   return (
     <section className={section} aria-labelledby="classes-heading">
+      {confirmDialog}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id="classes-heading" className="font-semibold">
@@ -747,7 +756,11 @@ function ClassesSection({ types, canChange }: { types: ShareType[]; canChange: b
                           Edit
                         </Button>
                         {!t.inUse ? (
-                          <Button aria-label={`Delete ${t.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(t.id, { onSuccess: () => toast.success(`${t.name} deleted`), onError: failed('Could not delete the class') })}>
+                          <Button aria-label={`Delete ${t.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={async () => {
+                              if (await confirm({ title: `Delete the class ${t.name}?`, confirmLabel: 'Delete', variant: 'destructive' }))
+                                remove.mutate(t.id, { onSuccess: () => toast.success(`${t.name} deleted`), onError: failed('Could not delete the class') });
+                            }}
+                          >
                             Delete
                           </Button>
                         ) : null}
