@@ -48,6 +48,25 @@ describe('Accounting workspace', () => {
     expect(screen.getByRole('link', { name: 'Journal entry' })).toHaveAttribute('href', '/accounting/journals/new');
   });
 
+  it('lists GST and TDS at their Compliance addresses, only while GST & TDS is switched on', async () => {
+    const overview = { asOf: '2026-11-17', receivables: null, payables: null, books: null };
+    const sectionLinks = async () => within(await screen.findByRole('navigation', { name: 'Sections' })).getAllByRole('link').map((a) => a.getAttribute('href'));
+
+    modules = ['accounting', 'compliance'];
+    books = 'ACTIVE';
+    show(overview);
+    const withCompliance = await sectionLinks();
+    expect(withCompliance).toHaveLength(8);
+    expect(withCompliance.slice(-2)).toEqual(['/compliance/gst', '/compliance/tds']);
+    cleanup();
+
+    modules = ['accounting'];
+    show(overview);
+    const without = await sectionLinks();
+    expect(without).toEqual(withCompliance.slice(0, 6));
+    expect(screen.queryByRole('link', { name: /^(GST|TDS)/ })).toBeNull();
+  });
+
   it('points to books setup while the books are not active', async () => {
     modules = ['invoices', 'accounting'];
     books = 'NOT_SET_UP';
