@@ -51,6 +51,11 @@ export const SYSTEM_PERMISSIONS = [
   'accounting:bank',
   'accounting:tax',
   'accounting:report',
+  // Compliance (GST and TDS) apart from the books: see the pages, run registers and returns,
+  // change the set-up and file. See COMPLIANCE_TWIN_OF for who holds them.
+  'compliance:read',
+  'compliance:report',
+  'compliance:write',
   // Admin, split into narrow permissions (apps plan S8b). Users stay user:manage,
   // integrations stay api:manage and the audit trail stays audit_log:read.
   'settings:read',
@@ -76,6 +81,31 @@ const KNOWN = new Set<string>(SYSTEM_PERMISSIONS);
 
 export function isSystemPermission(value: string): value is SystemPermission {
   return KNOWN.has(value);
+}
+
+/**
+ * GST and TDS pages asked for accounting permissions until Compliance got its own (module partition, December
+ * 2026): `compliance:read` was `accounting:read`, `compliance:report` was `accounting:report` and
+ * `compliance:write` was `accounting:tax`. A migration gave every holder the new name, but a role or API key
+ * saved by something that does not know the new names (an installed desktop app, a browser tab left open, a
+ * restored backup) lists the accounting one only. So holding the accounting permission still counts as holding
+ * its twin. Remove this once every client in use saves the compliance names; until then a role cannot have
+ * the books without GST and TDS, which is how it was before.
+ */
+export const COMPLIANCE_TWIN_OF: Readonly<Record<string, SystemPermission>> = {
+  'accounting:read': 'compliance:read',
+  'accounting:report': 'compliance:report',
+  'accounting:tax': 'compliance:write',
+};
+
+/** `permissions`, then the compliance twin of each accounting permission in it that is not already there. */
+export function withComplianceTwins(permissions: readonly string[]): string[] {
+  const out = [...permissions];
+  for (const permission of permissions) {
+    const twin = COMPLIANCE_TWIN_OF[permission];
+    if (twin && !out.includes(twin)) out.push(twin);
+  }
+  return out;
 }
 
 /** True when `held` (a user's effective permissions) includes `permission`, honouring the `*` wildcard. */

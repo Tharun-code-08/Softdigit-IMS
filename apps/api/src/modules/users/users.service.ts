@@ -22,6 +22,7 @@ import {
   loadRolePermissionOverrides,
   rolePermissionsKey,
 } from '../../common/auth/role-permissions';
+import { withComplianceTwins } from '../../common/auth/permission-catalog';
 import { MailService } from '../../common/mail/mail.service';
 import { type UserInviteEmailContent } from '../../common/mail/user-invite.template';
 import { buildUserInviteAcceptUrl } from '../../common/mail/portal-url';
@@ -203,7 +204,9 @@ export class UsersService {
     const overrides = await loadRolePermissionOverrides(this.prisma, actor.companyId);
     return roles.map((role) => {
       const own = LOCKED_ROLES.has(role.name) ? undefined : overrides[role.name];
-      return Array.isArray(own) ? { ...role, permissions: own } : role;
+      const stored = Array.isArray(own) ? own : ((Array.isArray(role.permissions) ? role.permissions : []) as string[]);
+      // What the role may do in effect: a list saved before Compliance had its own permissions shows them as held.
+      return { ...role, permissions: withComplianceTwins(stored) };
     });
   }
 
@@ -248,7 +251,7 @@ export class UsersService {
       newValues: { permissions },
     });
 
-    return { ...role, permissions };
+    return { ...role, permissions: withComplianceTwins(permissions) };
   }
 
   private resolveShopForActor(actor: RequestUser, requestedShopId?: string | null): string | null {

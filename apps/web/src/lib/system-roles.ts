@@ -424,6 +424,20 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
       VENDOR: 'none',
     },
   },
+  {
+    id: 'compliance',
+    label: 'GST & TDS',
+    levels: {
+      OWNER: 'full',
+      ADMIN: 'full',
+      INVENTORY_MANAGER: 'none',
+      ...noneForNew,
+      ACCOUNTANT: 'full',
+      WAREHOUSE_STAFF: 'none',
+      VIEWER: 'none',
+      VENDOR: 'none',
+    },
+  },
 ];
 
 export const PERMISSION_OPTIONS = [
@@ -465,6 +479,9 @@ export const PERMISSION_OPTIONS = [
   'accounting:bank',
   'accounting:tax',
   'accounting:report',
+  'compliance:read',
+  'compliance:report',
+  'compliance:write',
   'settings:read',
   'settings:write',
   'roles:manage',
@@ -482,6 +499,10 @@ export const PERMISSION_TITLES: Record<string, string> = {
   'accounting:approve': 'Credit controller: approve entries above the limits and go over customer credit limits',
   'accounting:close': 'Close the books: lock periods and close fiscal years',
   'accounting:post': 'Post journal and payment entries',
+  // For now each of these also comes with its accounting permission (read, report, tax), so say so.
+  'compliance:read': 'See GST and TDS pages (also held by anyone who can read the books)',
+  'compliance:report': 'Run GST registers, returns and TDS reports (also held with the accounting reports)',
+  'compliance:write': 'Change GST and TDS set-up, file returns, record bills of entry (also held with accounting tax)',
   'settings:read': 'See Admin settings: organisation, locations, customization, automation, usage',
   'settings:write': 'Change Admin settings: form studio, templates, dashboard, regional, numbering, automation',
   'roles:manage': 'Edit what each role may do (only permissions you hold yourself, unless you are an admin)',

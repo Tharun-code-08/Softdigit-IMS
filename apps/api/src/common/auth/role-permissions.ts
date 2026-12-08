@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, RoleName } from '@prisma/client';
+import { withComplianceTwins } from './permission-catalog';
 
 /**
  * The `roles` table is shared by every tenant, so a tenant's edits to a
@@ -43,10 +44,11 @@ export async function resolveRolePermissions(
   role: { name: string; permissions: unknown },
 ): Promise<string[]> {
   const base = (Array.isArray(role.permissions) ? role.permissions : []) as string[];
-  if (LOCKED_ROLES.has(role.name as RoleName)) return base;
+  if (LOCKED_ROLES.has(role.name as RoleName)) return withComplianceTwins(base);
   const overrides = await loadRolePermissionOverrides(prisma, companyId);
   const own = overrides[role.name as RoleName];
-  return Array.isArray(own) ? own : base;
+  // A list saved before Compliance had its own permissions still opens GST and TDS (see COMPLIANCE_TWIN_OF).
+  return withComplianceTwins(Array.isArray(own) ? own : base);
 }
 
 /** Rejects wildcards and anything that is not a `resource:action` permission. */
