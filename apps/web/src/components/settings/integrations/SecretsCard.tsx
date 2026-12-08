@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { QueryErrorLine } from '@/components/shared/query-state';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
+import { useConfirm } from '@/hooks/use-confirm';
 import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { integrationKeys, integrationsApi, type Secret } from '@/api/integrations';
@@ -67,6 +70,7 @@ function SecretDialog({ open, onOpenChange, replacing }: { open: boolean; onOpen
 
 /** The company's vault secrets: names and use only, never their values. */
 export function SecretsCard({ canChange, secrets }: { canChange: boolean; secrets: UseQueryResult<Secret[]> }) {
+  const { confirm, confirmDialog } = useConfirm();
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<{ open: boolean; replacing: string | null }>({ open: false, replacing: null });
   const remove = useMutation({
@@ -93,7 +97,12 @@ export function SecretsCard({ canChange, secrets }: { canChange: boolean; secret
         )}
       </CardHeader>
       <CardContent>
-        {rows.length === 0 ? (
+        {confirmDialog}
+        {secrets.isError ? (
+          <QueryErrorLine error={secrets.error} what="secrets" onRetry={() => void secrets.refetch()} />
+        ) : secrets.isLoading ? (
+          <LoadingSkeleton rows={3} cols={4} />
+        ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">No secrets yet. Store API keys, tokens and client secrets here; connections refer to them by name.</p>
         ) : (
           <Table>
@@ -122,11 +131,12 @@ export function SecretsCard({ canChange, secrets }: { canChange: boolean; secret
                           variant="ghost"
                           aria-label={`Delete ${s.name}`}
                           disabled={remove.isPending}
-                          onClick={() => {
-                            if (window.confirm(`Delete the secret ${s.name}? Connections that use it will stop working.`)) remove.mutate(s.name);
+                          onClick={async () => {
+                            const ok = await confirm({ title: `Delete the secret ${s.name}?`, description: 'Connections that use it will stop working.', confirmLabel: 'Delete secret', variant: 'destructive' });
+                            if (ok) remove.mutate(s.name);
                           }}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </Button>
                       </div>
                     )}

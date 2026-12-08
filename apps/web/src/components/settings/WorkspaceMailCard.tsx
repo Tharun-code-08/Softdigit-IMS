@@ -172,7 +172,7 @@ function CurrentAddress({ overview, address }: { overview: WorkspaceMailOverview
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-base font-medium">{address.email ?? address.name}</span>
-        {paused ? <Badge variant="destructive">Paused</Badge> : sending ? <Badge className="bg-emerald-600">Sending</Badge> : <Badge variant="secondary">Not in use</Badge>}
+        {paused ? <Badge variant="destructive">Paused</Badge> : sending ? <Badge variant="success">Sending</Badge> : <Badge variant="secondary">Not in use</Badge>}
       </div>
 
       {paused ? (

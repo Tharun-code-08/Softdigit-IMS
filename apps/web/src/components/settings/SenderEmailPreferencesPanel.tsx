@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { useConfirm } from '@/hooks/use-confirm';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { CheckCircle2, Copy, Mail, Pencil, Plus, Trash2, XCircle } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -30,7 +33,7 @@ import {
 import { getApiErrorMessage } from '@/lib/api-error';
 
 function statusBadge(status: EmailSenderRow['status']) {
-  if (status === 'VERIFIED') return <Badge className="bg-emerald-600">Verified</Badge>;
+  if (status === 'VERIFIED') return <Badge variant="success">Verified</Badge>;
   if (status === 'FAILED') return <Badge variant="destructive">Failed</Badge>;
   return <Badge variant="secondary">Pending</Badge>;
 }
@@ -45,7 +48,8 @@ async function copyText(value: string, label: string) {
 }
 
 export function SenderEmailPreferencesPanel() {
-  const { data, isLoading, refetch } = useEmailSenders();
+  const { data, isLoading, isError, error, refetch } = useEmailSenders();
+  const { confirm, confirmDialog } = useConfirm();
   const createSender = useCreateEmailSender();
   const updateSender = useUpdateEmailSender();
   const deleteSender = useDeleteEmailSender();
@@ -80,8 +84,11 @@ export function SenderEmailPreferencesPanel() {
   const [smtpUser, setSmtpUser] = useState('');
   const [smtpPassword, setSmtpPassword] = useState('');
 
+  if (isError) {
+    return <FormErrorBanner message={getApiErrorMessage(error, 'Could not load your email senders.')} onRetry={() => void refetch()} />;
+  }
   if (isLoading || !data) {
-    return <div className="text-sm text-muted-foreground">Loading sender preferences…</div>;
+    return <LoadingSkeleton rows={3} cols={3} />;
   }
 
   const primaryPublicGmail = [...data.publicSenders, ...data.customDomains.flatMap((d) => d.senders)].find(
@@ -175,6 +182,15 @@ export function SenderEmailPreferencesPanel() {
   };
 
   const removeSender = async (sender: EmailSenderRow) => {
+    const ok = await confirm({
+      title: `Remove the sender ${sender.email}?`,
+      description: sender.isPrimary
+        ? 'This is your primary sender. Emails go out from the default address until you choose another primary sender.'
+        : 'Emails stop going out from this address.',
+      confirmLabel: 'Remove sender',
+      variant: 'destructive',
+    });
+    if (!ok) return;
     try {
       await deleteSender.mutateAsync(sender.id);
       toast.success('Sender removed');
@@ -223,6 +239,7 @@ export function SenderEmailPreferencesPanel() {
 
   return (
     <div className="space-y-3">
+      {confirmDialog}
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
           <div>
@@ -297,7 +314,7 @@ export function SenderEmailPreferencesPanel() {
                         <div className="flex flex-wrap items-center gap-2">
                           <Mail className="h-4 w-4 text-muted-foreground" />
                           <span>{sender.displayName}</span>
-                          {sender.isPrimary ? <Badge>PRIMARY</Badge> : null}
+                          {sender.isPrimary ? <Badge>Primary</Badge> : null}
                           <span className="text-muted-foreground">{sender.email}</span>
                           {statusBadge(sender.status)}
                         </div>

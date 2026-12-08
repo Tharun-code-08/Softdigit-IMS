@@ -28,6 +28,8 @@ const POLICIES = [
   { id: 'REJECT', label: 'Reject Scan', description: 'Reject the scan and notify the user that the barcode is unregistered.' },
 ] as const;
 
+
+const BARCODE_TYPE_LABELS: Record<string, string> = { EAN13: 'EAN-13', UPC: 'UPC', CODE128: 'Code 128', INTERNAL: 'Internal' };
 export function BarcodeSettingsSection() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -270,7 +272,7 @@ export function BarcodeSettingsSection() {
                       <TableCell className="font-medium text-foreground">{row.product.description}</TableCell>
                       <TableCell>
                         <Badge variant={row.barcodeType === 'INTERNAL' ? 'secondary' : 'outline'}>
-                          {row.barcodeType}
+                          {BARCODE_TYPE_LABELS[row.barcodeType] ?? row.barcodeType}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-muted-foreground text-sm">
@@ -278,7 +280,7 @@ export function BarcodeSettingsSection() {
                       </TableCell>
                       <TableCell>
                         {row.isPrimary ? (
-                          <Star className="h-4 w-4 text-amber-500 fill-amber-500" />
+                          <Star className="h-4 w-4 text-amber-500 fill-amber-500" role="img" aria-label="Primary barcode" />
                         ) : (
                           <span className="text-muted-foreground">—</span>
                         )}
@@ -290,25 +292,28 @@ export function BarcodeSettingsSection() {
                             variant="outline"
                             onClick={() => handlePrint(row.product.id)}
                             title="Print label"
+                            aria-label={`Print label for ${row.product.description}`}
                           >
-                            <Printer className="h-4 w-4" />
+                            <Printer className="h-4 w-4" aria-hidden="true" />
                           </Button>
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => handleEditClick(row)}
                             title="Edit mapping"
+                            aria-label={`Edit mapping for ${row.product.description}`}
                           >
-                            <Edit className="h-4 w-4" />
+                            <Edit className="h-4 w-4" aria-hidden="true" />
                           </Button>
                           <Button
                             size="sm"
                             variant="outline"
-                            className="text-red-600 dark:text-red-400 hover:text-red-700 hover:bg-red-50"
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                             onClick={() => setDeletingBarcode(row)}
                             title="Delete mapping"
+                            aria-label={`Delete mapping for ${row.product.description}`}
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </Button>
                         </div>
                       </TableCell>

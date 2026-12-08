@@ -18,6 +18,9 @@ import { useAuthStore } from '@/store/authStore';
 import { refreshCurrentUser } from '@/lib/session';
 import { hasPermission } from '@/lib/permissions';
 import { cn } from '@/lib/cn';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { FormErrorBanner } from '@/components/shared/form-error-banner';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   SYSTEM_ROLES,
   SYSTEM_ROLE_ORDER,
@@ -39,7 +42,7 @@ function CapabilityIndicator({ level }: { level: AccessLevel }) {
       </span>
     );
   }
-  return <span className="inline-block h-1.5 w-4 rounded bg-slate-300 dark:bg-slate-600" role="img" aria-label="No access" />;
+  return <span className="inline-block h-1.5 w-4 rounded bg-muted-foreground/30" role="img" aria-label="No access" />;
 }
 
 function MatrixCell({ level }: { level: AccessLevel }) {
@@ -50,7 +53,7 @@ function MatrixCell({ level }: { level: AccessLevel }) {
       ) : level === 'partial' ? (
         <span className="h-2.5 w-2.5 rounded-full bg-amber-500" role="img" aria-label="Partial access" title="Partial" />
       ) : (
-        <span className="h-2.5 w-2.5 rounded-full bg-slate-200 dark:bg-slate-600" role="img" aria-label="No access" title="None" />
+        <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/30" role="img" aria-label="No access" title="None" />
       )}
     </div>
   );
@@ -77,13 +80,14 @@ export function SettingsRolesTab() {
   const canEditPermissions = hasPermission(actor, 'roles:manage');
   const [view, setView] = useState<RolesView>('roles');
   const queryClient = useQueryClient();
-  const { data: roleRows = [] } = useQuery({
+  const rolesQuery = useQuery({
     queryKey: ['roles', 'permissions'],
     queryFn: async () => {
       const res = await api.get('/users/roles/list');
       return (res.data.data ?? []) as Array<{ name: string; permissions: string[] }>;
     },
   });
+  const roleRows = rolesQuery.data ?? [];
   const [draftByRole, setDraftByRole] = useState<Record<string, string[]>>({});
   const [editingRole, setEditingRole] = useState<SystemRoleName | null>(null);
 
@@ -109,10 +113,7 @@ export function SettingsRolesTab() {
       setEditingRole(null);
     },
     onError: (err: unknown) => {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message ??
-        'Failed to update permissions';
-      toast.error(msg);
+      toast.error(getApiErrorMessage(err, 'Failed to update permissions'));
     },
   });
 
@@ -217,7 +218,7 @@ export function SettingsRolesTab() {
                 <TableHead className="min-w-[180px]">Permission</TableHead>
                 {SYSTEM_ROLE_ORDER.map((roleName) => (
                   <TableHead key={roleName} className="text-center text-xs">
-                    {matrixRoleLabels[roleName]}
+                    <abbr title={SYSTEM_ROLES.find((r) => r.name === roleName)?.title ?? roleName} className="no-underline">{matrixRoleLabels[roleName]}</abbr>
                   </TableHead>
                 ))}
               </TableRow>
@@ -257,14 +258,26 @@ export function SettingsRolesTab() {
                     key={roleName}
                     size="sm"
                     variant={editingRole === roleName ? 'default' : 'outline'}
+                    aria-pressed={editingRole === roleName}
                     onClick={() => setEditingRole(roleName)}
                   >
                     {def?.title ?? roleName}
+                    {draftByRole[roleName] ? <span className="ml-1 text-xs opacity-80">(unsaved)</span> : null}
                   </Button>
                 );
               })}
             </div>
-            {editingRole && (
+            {rolesQuery.isError ? (
+              <FormErrorBanner
+                message={getApiErrorMessage(rolesQuery.error, 'Could not load the current role permissions.')}
+                onRetry={() => void rolesQuery.refetch()}
+              />
+            ) : rolesQuery.isLoading ? (
+              <div className="space-y-2" role="status" aria-label="Loading role permissions">
+                <Skeleton className="h-24 w-full" />
+                <Skeleton className="h-24 w-full" />
+              </div>
+            ) : editingRole && (
               <div className="space-y-3">
                 {Object.entries(permissionGroups).map(([groupName, permissions]) => {
                   const currentPermissions =
@@ -311,17 +324,40 @@ export function SettingsRolesTab() {
                     </div>
                   );
                 })}
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    const perms =
-                      draftByRole[editingRole] ?? backendByName.get(editingRole) ?? [];
-                    savePermissions.mutate({ roleName: editingRole, permissions: perms });
-                  }}
-                  disabled={savePermissions.isPending}
-                >
-                  Save {SYSTEM_ROLES.find((r) => r.name === editingRole)?.title} permissions
-                </Button>
+                <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-card/95 py-3 backdrop-blur">
+                  {draftByRole[editingRole] ? (
+                    <span className="mr-auto text-sm text-muted-foreground">You have unsaved changes for this role.</span>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!draftByRole[editingRole] || savePermissions.isPending}
+                    onClick={() =>
+                      setDraftByRole((prev) => {
+                        const next = { ...prev };
+                        delete next[editingRole];
+                        return next;
+                      })
+                    }
+                  >
+                    Discard changes
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const saved = backendByName.get(editingRole);
+                      const perms = draftByRole[editingRole] ?? saved;
+                      // Never send a list the server didn't give us: that would wipe the role.
+                      if (!perms) return;
+                      savePermissions.mutate({ roleName: editingRole, permissions: perms });
+                    }}
+                    disabled={!draftByRole[editingRole] || !rolesQuery.data}
+                    loading={savePermissions.isPending}
+                    loadingLabel="Saving…"
+                  >
+                    Save {SYSTEM_ROLES.find((r) => r.name === editingRole)?.title} permissions
+                  </Button>
+                </div>
               </div>
             )}
           </CardContent>

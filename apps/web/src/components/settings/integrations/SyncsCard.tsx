@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { QueryErrorLine } from '@/components/shared/query-state';
+import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
+import { useConfirm } from '@/hooks/use-confirm';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { GOOGLE_SHEETS_DEFAULT_TAB, integrationKeys, integrationsApi, isInboundSync, SYNC_ENTITIES, takesSyncs, type Connection, type Sync, type SyncEntity, type ZohoTax } from '@/api/integrations';
@@ -492,6 +495,7 @@ const entityLabel = (s: Sync, kind?: Connection['kind']) =>
 
 /** The company's syncs: what each sends, its schedule, and its last run. */
 export function SyncsCard({ canChange, connections }: { canChange: boolean; connections: Connection[] }) {
+  const { confirm, confirmDialog } = useConfirm();
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const syncs = useQuery({ queryKey: integrationKeys.syncs, queryFn: integrationsApi.syncs });
@@ -529,7 +533,12 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
         )}
       </CardHeader>
       <CardContent>
-        {rows.length === 0 ? (
+        {confirmDialog}
+        {syncs.isError ? (
+          <QueryErrorLine error={syncs.error} what="syncs" onRetry={() => void syncs.refetch()} />
+        ) : syncs.isLoading ? (
+          <LoadingSkeleton rows={3} cols={4} />
+        ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">No syncs yet. A sync sends changes to a connection on a schedule, or brings store orders in.</p>
         ) : (
           <Table>
@@ -583,8 +592,9 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
                             size="sm"
                             variant="ghost"
                             disabled={act.isPending}
-                            onClick={() => {
-                              if (window.confirm(`Send every record again on ${s.name}'s next run?`)) act.mutate({ sync: s, action: 'reset' });
+                            onClick={async () => {
+                              const ok = await confirm({ title: `Resend every record on ${s.name}?`, description: 'The next run sends all records again, not just the changes.', confirmLabel: 'Resend all' });
+                              if (ok) act.mutate({ sync: s, action: 'reset' });
                             }}
                           >
                             Resend all
@@ -595,11 +605,12 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
                           variant="ghost"
                           aria-label={`Delete ${s.name}`}
                           disabled={act.isPending}
-                          onClick={() => {
-                            if (window.confirm(`Delete the sync ${s.name}?`)) act.mutate({ sync: s, action: 'delete' });
+                          onClick={async () => {
+                            const ok = await confirm({ title: `Delete the sync ${s.name}?`, confirmLabel: 'Delete sync', variant: 'destructive' });
+                            if (ok) act.mutate({ sync: s, action: 'delete' });
                           }}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </Button>
                       </div>
                     )}
