@@ -25,23 +25,34 @@ function setup() {
 
 afterEach(cleanup);
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+  vi.mocked(api.get).mockResolvedValue({ data: { data: { enabled: false, phone: null } } });
   useAuthStore.getState().setSession('token', owner);
 });
 
 describe('Two-step verification setup for owners and admins', () => {
-  it('enrols, shows backup codes once, then returns to the workspace', async () => {
+  it('opens on mobile codes: number, code, backup codes, then back to the workspace', async () => {
+    vi.mocked(api.get)
+      .mockResolvedValueOnce({ data: { data: { enabled: false, phone: null } } })
+      .mockResolvedValue({ data: { data: { ...owner, onboardingStage: 'DONE' } } });
     vi.mocked(api.post)
-      .mockResolvedValueOnce({ data: { data: { challengeToken: 'ch1', manualCode: 'ABCD EFGH', qrCodeDataUrl: null } } })
-      .mockResolvedValueOnce({ data: { data: { backupCodes: ['AAAA-1111', 'BBBB-2222'] } } });
-    vi.mocked(api.get).mockResolvedValue({ data: { data: { ...owner, onboardingStage: 'DONE' } } });
+      .mockResolvedValueOnce({ data: { data: { token: 'ph1', phone: '+91••••••3210', channel: 'sms', channels: { sms: true, whatsapp: true }, testCode: null } } })
+      .mockResolvedValueOnce({ data: { data: { channel: 'whatsapp', phone: '+91••••••3210' } } })
+      .mockResolvedValueOnce({ data: { data: { backupCodes: ['AAAA-1111', 'BBBB-2222'], phone: '+91••••••3210' } } });
     const user = setup();
 
-    await user.click(screen.getByRole('button', { name: 'Set up authenticator' }));
-    expect(api.post).toHaveBeenCalledWith('/auth/mfa/settings/enroll/start');
-    await user.type(await screen.findByLabelText('6-digit code from the app'), '123456');
+    await user.type(await screen.findByLabelText('Mobile number'), '98765 43210');
+    await user.click(screen.getByRole('button', { name: 'Send code' }));
+    expect(api.post).toHaveBeenCalledWith('/auth/mfa/settings/phone/start', { phone: '98765 43210', channel: 'sms', currentCode: undefined });
+    expect(await screen.findByText(/sent a 6-digit code by text message to \+91••••••3210/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Send on WhatsApp instead' }));
+    expect(api.post).toHaveBeenCalledWith('/auth/mfa/settings/phone/resend', { token: 'ph1', phone: '98765 43210', channel: 'whatsapp' });
+    expect(await screen.findByText(/new code on WhatsApp/)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('6-digit code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Turn on two-step verification' }));
-    expect(api.post).toHaveBeenCalledWith('/auth/mfa/settings/enroll/verify', { token: 'ch1', code: '123456' });
+    expect(api.post).toHaveBeenCalledWith('/auth/mfa/settings/phone/verify', { token: 'ph1', phone: '98765 43210', code: '123456' });
 
     expect(await screen.findByText('AAAA-1111')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'I saved my backup codes' }));
@@ -49,15 +60,46 @@ describe('Two-step verification setup for owners and admins', () => {
     expect(useAuthStore.getState().user?.onboardingStage).toBe('DONE');
   });
 
-  it('shows the API error and keeps the user on the page when the code is wrong', async () => {
-    vi.mocked(api.post)
-      .mockResolvedValueOnce({ data: { data: { challengeToken: 'ch1', manualCode: 'ABCD', qrCodeDataUrl: null } } })
-      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 400, data: { error: { message: 'Invalid authenticator code. 4 attempt(s) remaining.' } } } });
+  it('offers the verified number on the account without retyping it', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: { enabled: false, phone: '+91••••••3210' } } });
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { data: { token: 'ph1', phone: '+91••••••3210', channel: 'sms', channels: { sms: true, whatsapp: false }, testCode: null } } });
     const user = setup();
+    await waitFor(() => expect(screen.getByText(/the number on your account/)).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Send code' }));
+    expect(api.post).toHaveBeenCalledWith('/auth/mfa/settings/phone/start', { phone: undefined, channel: 'sms', currentCode: undefined });
+    expect(await screen.findByLabelText('6-digit code')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send on WhatsApp instead' })).not.toBeInTheDocument();
+  });
+
+  it('can use an authenticator app instead', async () => {
+    vi.mocked(api.get)
+      .mockResolvedValueOnce({ data: { data: { enabled: false, phone: null } } })
+      .mockResolvedValue({ data: { data: { ...owner, onboardingStage: 'DONE' } } });
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { data: { challengeToken: 'ch1', manualCode: 'ABCD EFGH', qrCodeDataUrl: null } } })
+      .mockResolvedValueOnce({ data: { data: { backupCodes: ['AAAA-1111'] } } });
+    const user = setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Use an authenticator app instead' }));
     await user.click(screen.getByRole('button', { name: 'Set up authenticator' }));
-    await user.type(await screen.findByLabelText('6-digit code from the app'), '000000');
+    expect(api.post).toHaveBeenCalledWith('/auth/mfa/settings/enroll/start');
+    await user.type(await screen.findByLabelText('6-digit code from the app'), '123456');
     await user.click(screen.getByRole('button', { name: 'Turn on two-step verification' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid authenticator code');
+    expect(api.post).toHaveBeenCalledWith('/auth/mfa/settings/enroll/verify', { token: 'ch1', code: '123456' });
+    expect(await screen.findByText('AAAA-1111')).toBeInTheDocument();
+  });
+
+  it('shows the API error and keeps the user on the page when the code is wrong', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: { enabled: false, phone: null } } });
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { data: { token: 'ph1', phone: '+91••••••3210', channel: 'sms', channels: { sms: true, whatsapp: true }, testCode: null } } })
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 400, data: { error: { message: 'That code is not correct.' } } } });
+    const user = setup();
+    await user.type(await screen.findByLabelText('Mobile number'), '9876543210');
+    await user.click(screen.getByRole('button', { name: 'Send code' }));
+    await user.type(await screen.findByLabelText('6-digit code'), '000000');
+    await user.click(screen.getByRole('button', { name: 'Turn on two-step verification' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That code is not correct');
     expect(screen.queryByText('Dashboard home')).not.toBeInTheDocument();
   });
 

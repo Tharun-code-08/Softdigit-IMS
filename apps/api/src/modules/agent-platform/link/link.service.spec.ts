@@ -112,6 +112,25 @@ describe('LinkService.generateLinkToken', () => {
     expect(audit.logTenant).toHaveBeenCalled();
   });
 
+  it('says which number to message: a WhatsApp link with the message typed in, and its QR', async () => {
+    const { service: base, prisma, audit, mail, notifications, redis } = buildService();
+    void base;
+    const { ConfigService } = await import('@nestjs/config');
+    const service = new LinkService(prisma as never, audit as never, mail as never, notifications as never, redis as never, new ConfigService({ WHATSAPP_DISPLAY_NUMBER: '+91 98765 43210' }));
+    const result = await service.generateLinkToken(user);
+    expect(result.platformNumber).toBe('+91 98765 43210');
+    expect(result.waLink).toBe(`https://wa.me/919876543210?text=LINK%20${result.token}`);
+    expect(result.qrCodeDataUrl).toMatch(/^data:image\/png;base64,/);
+    expect(result.instructions).toContain('+91 98765 43210');
+  });
+
+  it('still issues the code when the number cannot be found', async () => {
+    const { service } = buildService();
+    const result = await service.generateLinkToken(user);
+    expect(result).toMatchObject({ platformNumber: null, waLink: null, qrCodeDataUrl: null });
+    expect(result.instructions).toContain('Softdigit assistant number');
+  });
+
   it('rate-limits to 5 tokens per hour', async () => {
     const { service, prisma } = buildService();
     prisma.whatsAppLinkToken.count.mockResolvedValue(5);

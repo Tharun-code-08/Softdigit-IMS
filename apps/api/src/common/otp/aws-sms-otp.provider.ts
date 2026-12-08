@@ -51,7 +51,9 @@ export class AwsSmsOtpProvider implements OtpProvider {
 
   async send(phoneE164: string, purpose: PhoneVerificationPurpose, options: { dryRun?: boolean } = {}) {
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-    const template = this.config.templates[purpose as SmsPurpose];
+    // A two-step sign-in code uses the sign-in template (the same registered wording).
+    const smsPurpose = (purpose === 'MFA' ? 'SIGN_IN' : purpose) as SmsPurpose;
+    const template = this.config.templates[smsPurpose];
     if (!template) throw new SmsSendError(`no template for ${purpose}`);
     const { senderId, entityId } = this.config;
     const dlt = this.config.route === 'dlt' && senderId && entityId && template.templateId
@@ -61,7 +63,7 @@ export class AwsSmsOtpProvider implements OtpProvider {
     try {
       const result = await this.client.send(new SendTextMessageCommand({
         DestinationPhoneNumber: phoneE164,
-        MessageBody: smsText(this.config, purpose as SmsPurpose, code),
+        MessageBody: smsText(this.config, smsPurpose, code),
         MessageType: 'TRANSACTIONAL',
         ...(dlt ?? {}),
         ...(this.config.configurationSet ? { ConfigurationSetName: this.config.configurationSet } : {}),

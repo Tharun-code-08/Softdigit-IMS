@@ -109,4 +109,31 @@ describe('enterprise login integration', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/mfa/login/verify', expect.objectContaining({ challengeToken:'challenge', code:'123456' })));
     await screen.findByText('Workspace ready');
   });
+  it('mobile-code accounts: says where the code went, resends on WhatsApp, then signs in', async () => {
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data:{ data:{ mfaRequired:true, method:'sms', challengeToken:'challenge', email:'owner@example.test', expiresAt:new Date(Date.now()+60000).toISOString(), availableMethods:['sms','whatsapp','backup_code'], phone:'+91••••••3210', codeSent:true, channel:'sms', sendError:null, allowRememberDevice:false } } })
+      .mockResolvedValueOnce({ data:{ data:{ channel:'whatsapp', phone:'+91••••••3210' } } })
+      .mockResolvedValueOnce({ data:{ data:{ accessToken:'test-token', user:{ id:'owner' } } } });
+    const user = setup(); await fill(user);
+    await user.click(screen.getByRole('button', { name:'Sign in' }));
+    expect(await screen.findByText('Enter the code we sent to your mobile.')).toBeInTheDocument();
+    expect(screen.getByText('We sent a 6-digit code by text message to +91••••••3210.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name:/Resend in \d+s/ })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name:'Send on WhatsApp instead' }));
+    expect(api.post).toHaveBeenCalledWith('/auth/mfa/login/send', { challengeToken:'challenge', channel:'whatsapp' });
+    expect(await screen.findByText('We sent a new code on WhatsApp to +91••••••3210.')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Verification code digit 1 of 6')); await user.paste('123456');
+    await user.click(screen.getByRole('button', { name:'Verify and sign in' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/mfa/login/verify', expect.objectContaining({ challengeToken:'challenge', code:'123456' })));
+    await screen.findByText('Workspace ready');
+  });
+
+  it('mobile-code accounts: shows why the first code did not go out', async () => {
+    vi.mocked(api.post).mockResolvedValueOnce({ data:{ data:{ mfaRequired:true, method:'sms', challengeToken:'challenge', email:'owner@example.test', expiresAt:new Date(Date.now()+60000).toISOString(), availableMethods:['sms','backup_code'], phone:'+91••••••3210', codeSent:false, channel:null, sendError:'Please wait 40 seconds before requesting another code.' } } });
+    const user = setup(); await fill(user);
+    await user.click(screen.getByRole('button', { name:'Sign in' }));
+    expect(await screen.findByText('Please wait 40 seconds before requesting another code.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name:'Resend code' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name:'Send on WhatsApp instead' })).not.toBeInTheDocument();
+  });
 });

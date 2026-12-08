@@ -10,6 +10,12 @@ export type MfaChallenge = {
   availableMethods?: string[];
   attemptsRemaining?: number;
   expiresAt?: string;
+  /** `sms`: a code was sent to the mobile (`phone`, masked); otherwise the authenticator app. */
+  method?: 'sms' | 'totp';
+  phone?: string;
+  codeSent?: boolean;
+  channel?: 'sms' | 'whatsapp' | null;
+  sendError?: string | null;
 };
 
 export function extractMfaChallenge(payload: unknown): MfaChallenge | null {
@@ -22,6 +28,11 @@ export function extractMfaChallenge(payload: unknown): MfaChallenge | null {
     availableMethods: Array.isArray(data.availableMethods) ? (data.availableMethods as string[]) : undefined,
     attemptsRemaining: typeof data.attemptsRemaining === 'number' ? data.attemptsRemaining : undefined,
     expiresAt: typeof data.expiresAt === 'string' ? data.expiresAt : undefined,
+    method: data.method === 'sms' ? 'sms' : data.method === 'totp' ? 'totp' : undefined,
+    phone: typeof data.phone === 'string' ? data.phone : undefined,
+    codeSent: typeof data.codeSent === 'boolean' ? data.codeSent : undefined,
+    channel: data.channel === 'sms' || data.channel === 'whatsapp' ? data.channel : undefined,
+    sendError: typeof data.sendError === 'string' ? data.sendError : undefined,
   };
 }
 
@@ -39,7 +50,7 @@ export function parseMfaFactor(input: string, useBackupCode: boolean): { factor:
     return { factor: { backupCode } };
   }
   const code = input.replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(code)) return { error: 'Enter the 6-digit code from your authenticator app.' };
+  if (!/^\d{6}$/.test(code)) return { error: 'Enter the 6-digit code.' };
   return { factor: { code } };
 }
 

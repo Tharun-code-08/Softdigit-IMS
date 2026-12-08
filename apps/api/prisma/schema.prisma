@@ -323,6 +323,8 @@ enum PasswordResetMethod {
 
 enum MfaMethod {
   TOTP
+  /// A code sent to the person's verified mobile number (text message, or WhatsApp on request).
+  SMS
 }
 
 enum AuthChallengePurpose {
@@ -1638,6 +1640,8 @@ enum PhoneVerificationPurpose {
   LINK
   /// Creating an account in the phone app: the number is proved before the account exists.
   SIGN_UP
+  /// Two-step sign-in by mobile code: setting it up, signing in, and confirming changes to it.
+  MFA
 }
 
 /// One phone OTP challenge, bound to a user, phone, purpose and expiry. SIGN_IN and LINK

@@ -1,4 +1,4 @@
-﻿import { BadRequestException, ForbiddenException, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
+﻿import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthChallengePurpose, MfaMethod, OnboardingStage } from '@prisma/client';
 import { mfaRequiredFor, stageAfterSecurity } from '../../common/auth/onboarding-stage';
@@ -12,11 +12,14 @@ import {
   randomBytes,
 } from 'crypto';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import { OtpService, type OtpChannel } from '../../common/otp/otp.service';
+import { maskPhone, toE164 } from '../../common/otp/phone';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthService, type LoginContext } from './auth.service';
 import { MfaEnrollVerifyDto } from './dto/mfa-enroll-verify.dto';
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
+import type { MfaPhoneResendDto, MfaPhoneStartDto, MfaPhoneVerifyDto } from './dto/mfa-phone.dto';
 import { SecurityAlertsService, type SecurityAlertExtra, type SecurityAlertKind } from './security-alerts.service';
 
 type ChallengeRecord = Awaited<ReturnType<MfaService['findValidChallenge']>>;
@@ -28,6 +31,12 @@ const MFA_FAILURE_WINDOW_MS = 30 * 60_000;
 /** "1 try left", "4 tries left". */
 const triesLeft = (n: number) => `${n} ${n === 1 ? 'try' : 'tries'} left`;
 
+/** Marks an authenticator setup that replaces mobile codes (checked again when it is verified). */
+const SWITCH_MARK = 'switch-from-sms';
+
+/** What the sign-in page needs to say where the code went. */
+export type LoginCodeDelivery = { phone: string; codeSent: boolean; channel: OtpChannel | null; sendError: string | null };
+
 @Injectable()
 export class MfaService {
   private readonly logger = new Logger(MfaService.name);
@@ -37,7 +46,71 @@ export class MfaService {
     private readonly config: ConfigService,
     private readonly auth: AuthService,
     @Optional() private readonly securityAlerts?: SecurityAlertsService,
+    @Optional() private readonly otp?: OtpService,
   ) {}
+
+  private requireOtp(): OtpService {
+    if (!this.otp) throw new BadRequestException('Mobile codes are not available right now.');
+    return this.otp;
+  }
+
+  /** Ways a code can go now; WhatsApp only when Softdigit's number can send it. */
+  private codeChannels(): Record<OtpChannel, boolean> {
+    return this.otp?.channels() ?? { sms: false, whatsapp: false };
+  }
+
+  /** Sends a two-step code; with no text-message service it goes on WhatsApp instead. */
+  private async sendMfaCode(userId: string, phoneE164: string, channel: OtpChannel = 'sms'): Promise<{ expiresAt: Date; channel: OtpChannel }> {
+    const otp = this.requireOtp();
+    const ways = otp.channels();
+    const use: OtpChannel = channel === 'sms' && !ways.sms && ways.whatsapp ? 'whatsapp' : channel;
+    const { expiresAt } = await otp.sendVerification(userId, phoneE164, 'MFA', use);
+    return { expiresAt, channel: use };
+  }
+
+  /** Checks a mobile code once: a used, expired or wrong code throws with words for the person. */
+  private async checkMfaCode(userId: string, phoneE164: string, code: string): Promise<void> {
+    await this.requireOtp().verifyVerification(userId, phoneE164, 'MFA', code, { once: true });
+  }
+
+  private phoneHash(phoneE164: string) {
+    return this.hashToken(`mfa-phone:${phoneE164}`);
+  }
+
+  private normalisePhone(raw: string | null | undefined): string {
+    const phone = raw ? toE164(raw) : null;
+    if (!phone) throw new BadRequestException('Enter a valid mobile number, like 98765 43210.');
+    return phone;
+  }
+
+  /** A number another account already uses cannot be added (numbers sign people in too). */
+  private async assertPhoneFree(userId: string, phoneE164: string) {
+    const other = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.user.findFirst({ where: { phoneE164, id: { not: userId } }, select: { id: true } }),
+    );
+    if (other) throw new ConflictException('This number belongs to another account. Use a different number.');
+  }
+
+  /**
+   * Proves the person holds the current second factor before it is changed or removed: an
+   * authenticator code, or for mobile codes the code just sent to the number on the account.
+   */
+  private async verifySecondFactor(
+    user: { id: string; mfaMethod: MfaMethod | null; mfaSecretEncrypted: string | null; phoneE164: string | null },
+    code: string | undefined,
+  ): Promise<void> {
+    if (!code) {
+      throw new BadRequestException(user.mfaMethod === MfaMethod.SMS ? 'Enter the code we sent to your mobile.' : 'Enter the code from your authenticator app.');
+    }
+    if (user.mfaMethod === MfaMethod.SMS) {
+      if (!user.phoneE164) throw new BadRequestException('No mobile number is on this account.');
+      await this.checkMfaCode(user.id, user.phoneE164, code);
+      return;
+    }
+    if (!user.mfaSecretEncrypted || !this.isValidTotp(this.decryptSecret(user.mfaSecretEncrypted), code)) {
+      throw new BadRequestException('Invalid authenticator code.');
+    }
+  }
 
   /** Security email after a committed change; never blocks or fails the request. */
   private alert(userId: string, kind: SecurityAlertKind, ctx: LoginContext = {}, extra: SecurityAlertExtra = {}) {
@@ -177,6 +250,8 @@ export class MfaService {
         mfaMethod: true,
         mfaEnrolledAt: true,
         mfaSecretEncrypted: true,
+        phoneE164: true,
+        phoneVerifiedAt: true,
       },
     });
     if (!user?.isActive) {
@@ -337,18 +412,25 @@ export class MfaService {
 
   async getStatus(userId: string) {
     const user = await this.findActiveUser(userId);
+    const sms = user.mfaEnabled && user.mfaMethod === MfaMethod.SMS;
     return {
       enabled: user.mfaEnabled,
-      method: user.mfaEnabled ? 'totp' : null,
+      method: user.mfaEnabled ? (sms ? ('sms' as const) : ('totp' as const)) : null,
       enrolledAt: user.mfaEnrolledAt?.toISOString() ?? null,
+      /** The number codes go to (masked), or the verified number setup would suggest. */
+      phone: user.phoneE164 && (sms || user.phoneVerifiedAt) ? maskPhone(user.phoneE164) : null,
+      channels: this.codeChannels(),
+      testCode: this.otp?.testCode() ?? null,
     };
   }
 
-  async startAccountEnrollment(userId: string, ctx: LoginContext = {}) {
+  async startAccountEnrollment(userId: string, ctx: LoginContext = {}, currentCode?: string) {
     const user = await this.findActiveUser(userId);
-    if (user.mfaEnabled) {
+    const switching = user.mfaEnabled && user.mfaMethod === MfaMethod.SMS;
+    if (user.mfaEnabled && !switching) {
       throw new BadRequestException('Authenticator app is already enabled for this account.');
     }
+    if (switching) await this.verifySecondFactor(user, currentCode);
 
     await this.consumePreviousChallenges(userId, AuthChallengePurpose.SIGNUP_MFA_ENROLL);
     const { rawToken, challenge } = await this.createChallenge(
@@ -363,6 +445,7 @@ export class MfaService {
       data: {
         totpSecretEncrypted: this.encryptSecret(secret),
         attemptCount: 0,
+        codeHash: switching ? SWITCH_MARK : null,
       },
     });
 
@@ -387,15 +470,151 @@ export class MfaService {
       AuthChallengePurpose.LOGIN_MFA_VERIFY,
       ctx,
     );
-    return {
+    const user = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.user.findUnique({ where: { id: userId }, select: { mfaMethod: true, phoneE164: true } }),
+    );
+    const base = {
       mfaRequired: true as const,
       challengeToken: rawToken,
       email,
-      availableMethods: ['totp', 'backup_code'] as const,
       allowRememberDevice: true as const,
       attemptsRemaining: this.loginMaxAttempts(),
       expiresAt: challenge.expiresAt.toISOString(),
     };
+    if (user?.mfaMethod !== MfaMethod.SMS || !user.phoneE164) {
+      return { ...base, method: 'totp' as const, availableMethods: ['totp', 'backup_code'] as string[] };
+    }
+    // The code goes out straight away; a failure (wait, limit) is shown and Resend is offered.
+    const delivery: LoginCodeDelivery = { phone: maskPhone(user.phoneE164), codeSent: false, channel: null, sendError: null };
+    try {
+      const sent = await this.sendMfaCode(userId, user.phoneE164);
+      delivery.codeSent = true;
+      delivery.channel = sent.channel;
+    } catch (error) {
+      delivery.sendError = error instanceof HttpException ? error.message : 'We couldn’t send the code. Try Resend.';
+      this.logger.warn(`Sign-in code for user ${userId} not sent: ${(error as Error).message}`);
+    }
+    const ways = this.codeChannels();
+    return {
+      ...base,
+      method: 'sms' as const,
+      availableMethods: [...(ways.sms ? ['sms'] : []), ...(ways.whatsapp ? ['whatsapp'] : []), 'backup_code'] as string[],
+      ...delivery,
+      testCode: this.otp?.testCode() ?? null,
+    };
+  }
+
+  /** "Resend" / "Send on WhatsApp instead" on the sign-in code step. */
+  async sendLoginCode(challengeToken: string, channel: OtpChannel = 'sms') {
+    const challenge = await this.findValidChallenge(challengeToken, AuthChallengePurpose.LOGIN_MFA_VERIFY);
+    const { mfaMethod, phoneE164 } = challenge.user;
+    if (mfaMethod !== MfaMethod.SMS || !phoneE164) {
+      throw new BadRequestException('This account uses an authenticator app. Enter the code from the app.');
+    }
+    const sent = await this.sendMfaCode(challenge.userId, phoneE164, channel);
+    return { phone: maskPhone(phoneE164), channel: sent.channel, expiresAt: sent.expiresAt.toISOString() };
+  }
+
+  /**
+   * Step 1 of two-step by mobile code (setup or Settings): checks the number, sends a code and
+   * returns a setup token bound to that number. Switching from the app or to a new number needs
+   * a code from the current method first.
+   */
+  async startPhoneEnrollment(userId: string, dto: MfaPhoneStartDto, ctx: LoginContext = {}) {
+    const user = await this.findActiveUser(userId);
+    const phone = this.normalisePhone(dto.phone ?? user.phoneE164);
+    if (user.mfaEnabled) {
+      if (user.mfaMethod === MfaMethod.SMS && user.phoneE164 === phone) {
+        throw new BadRequestException('Codes already go to this number.');
+      }
+      await this.verifySecondFactor(user, dto.currentCode);
+    }
+    await this.assertPhoneFree(userId, phone);
+    await this.consumePreviousChallenges(userId, AuthChallengePurpose.SIGNUP_MFA_ENROLL);
+    const { rawToken, challenge } = await this.createChallenge(userId, AuthChallengePurpose.SIGNUP_MFA_ENROLL, ctx);
+    await this.prisma.authChallenge.update({ where: { id: challenge.id }, data: { codeHash: this.phoneHash(phone) } });
+    const sent = await this.sendMfaCode(userId, phone, dto.channel);
+    return {
+      token: rawToken,
+      phone: maskPhone(phone),
+      channel: sent.channel,
+      channels: this.codeChannels(),
+      expiresAt: sent.expiresAt.toISOString(),
+      testCode: this.otp?.testCode() ?? null,
+    };
+  }
+
+  private async findPhoneEnrollment(userId: string, token: string, rawPhone: string | undefined) {
+    const challenge = await this.findValidChallenge(token, AuthChallengePurpose.SIGNUP_MFA_ENROLL);
+    const phone = this.normalisePhone(rawPhone || challenge.user.phoneE164);
+    if (challenge.userId !== userId || challenge.codeHash !== this.phoneHash(phone)) {
+      throw new BadRequestException('This setup has expired. Start again.');
+    }
+    return { challenge, phone };
+  }
+
+  async resendPhoneEnrollment(userId: string, dto: MfaPhoneResendDto) {
+    const { phone } = await this.findPhoneEnrollment(userId, dto.token, dto.phone);
+    const sent = await this.sendMfaCode(userId, phone, dto.channel);
+    return { phone: maskPhone(phone), channel: sent.channel, expiresAt: sent.expiresAt.toISOString() };
+  }
+
+  /**
+   * Step 2: the code from the number turns two-step by mobile code on (or moves it to the new
+   * number). The number becomes the account's verified number. Backup codes are made the first
+   * time two-step is turned on; a switch keeps the ones the person already has.
+   */
+  async verifyPhoneEnrollment(userId: string, dto: MfaPhoneVerifyDto, ctx: LoginContext = {}) {
+    const { challenge, phone } = await this.findPhoneEnrollment(userId, dto.token, dto.phone);
+    await this.checkMfaCode(userId, phone, dto.code);
+    await this.assertPhoneFree(userId, phone);
+    const firstTime = !challenge.user.mfaEnabled;
+    const generated = firstTime ? await this.generateHashedBackupCodes() : null;
+    const enrolledAt = new Date();
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.authChallenge.updateMany({ where: { id: challenge.id, consumedAt: null }, data: { consumedAt: enrolledAt } });
+        if (claimed.count !== 1) throw new BadRequestException('This setup was already finished.');
+        const stage = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { onboardingStage: true, securityReturnStage: true } });
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            mfaEnabled: true,
+            mfaMethod: MfaMethod.SMS,
+            mfaEnrolledAt: enrolledAt,
+            mfaSecretEncrypted: null,
+            phoneE164: phone,
+            phoneVerifiedAt: enrolledAt,
+            ...stageAfterSecurity(stage),
+          },
+        });
+        if (generated) {
+          await tx.userBackupCode.deleteMany({ where: { userId } });
+          await tx.userBackupCode.createMany({ data: generated.backupCodeHashes.map((codeHash) => ({ userId, codeHash })) });
+        }
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') throw new ConflictException('This number belongs to another account. Use a different number.');
+      throw error;
+    }
+    this.alert(userId, 'mfa_enabled', ctx);
+    return {
+      backupCodes: generated?.backupCodes ?? null,
+      enabled: true as const,
+      method: 'sms' as const,
+      phone: maskPhone(phone),
+      enrolledAt: enrolledAt.toISOString(),
+    };
+  }
+
+  /** Settings: a code to the account's number, needed before backup codes, switching or turning off. */
+  async sendSettingsCode(userId: string, channel: OtpChannel = 'sms') {
+    const user = await this.findActiveUser(userId);
+    if (!user.mfaEnabled || user.mfaMethod !== MfaMethod.SMS || !user.phoneE164) {
+      throw new BadRequestException('This account uses an authenticator app. Use the code from the app.');
+    }
+    const sent = await this.sendMfaCode(userId, user.phoneE164, channel);
+    return { phone: maskPhone(user.phoneE164), channel: sent.channel, expiresAt: sent.expiresAt.toISOString(), testCode: this.otp?.testCode() ?? null };
   }
 
   async verifyAccountEnrollment(userId: string, dto: MfaEnrollVerifyDto, ctx: LoginContext = {}) {
@@ -403,7 +622,8 @@ export class MfaService {
     if (challenge.userId !== userId) {
       throw new UnauthorizedException('MFA setup does not belong to this account.');
     }
-    if (challenge.user.mfaEnabled) {
+    const switching = challenge.user.mfaEnabled && challenge.user.mfaMethod === MfaMethod.SMS && challenge.codeHash === SWITCH_MARK;
+    if (challenge.user.mfaEnabled && !switching) {
       throw new BadRequestException('Authenticator app is already enabled for this account.');
     }
     const secretEncrypted = challenge.totpSecretEncrypted;
@@ -430,12 +650,8 @@ export class MfaService {
       );
     }
 
-    const backupCodes = this.generateBackupCodes();
-    const backupCodeHashes = await Promise.all(
-      backupCodes.map((code) =>
-        bcrypt.hash(this.normalizeBackupCode(code), this.bcryptRounds()),
-      ),
-    );
+    // A switch from mobile codes keeps the backup codes the person already has.
+    const generated = switching ? null : await this.generateHashedBackupCodes();
     const enrolledAt = new Date();
 
     await this.prisma.$transaction(async (tx) => {
@@ -459,18 +675,20 @@ export class MfaService {
           ...stageAfterSecurity(stage),
         },
       });
-      await tx.userBackupCode.deleteMany({ where: { userId } });
-      await tx.userBackupCode.createMany({
-        data: backupCodeHashes.map((codeHash) => ({
-          userId,
-          codeHash,
-        })),
-      });
+      if (generated) {
+        await tx.userBackupCode.deleteMany({ where: { userId } });
+        await tx.userBackupCode.createMany({
+          data: generated.backupCodeHashes.map((codeHash) => ({
+            userId,
+            codeHash,
+          })),
+        });
+      }
     });
     this.alert(userId, 'mfa_enabled', ctx);
 
     return {
-      backupCodes,
+      backupCodes: generated?.backupCodes ?? null,
       enabled: true as const,
       method: 'totp' as const,
       enrolledAt: enrolledAt.toISOString(),
@@ -486,15 +704,10 @@ export class MfaService {
 
   async regenerateBackupCodes(userId: string, dto: MfaSettingsVerifyDto, ctx: LoginContext = {}) {
     const user = await this.findActiveUser(userId);
-    const secretEncrypted = user.mfaSecretEncrypted;
-    if (!user.mfaEnabled || !secretEncrypted) {
-      throw new BadRequestException('Authenticator app is not configured for this account.');
+    if (!user.mfaEnabled) {
+      throw new BadRequestException('Two-step verification is not on for this account.');
     }
-
-    const secret = this.decryptSecret(secretEncrypted);
-    if (!this.isValidTotp(secret, dto.code)) {
-      throw new BadRequestException('Invalid authenticator code.');
-    }
+    await this.verifySecondFactor(user, dto.code);
 
     const { backupCodes, backupCodeHashes } = await this.generateHashedBackupCodes();
     await this.prisma.$transaction(async (tx) => {
@@ -516,9 +729,8 @@ export class MfaService {
 
   async disableAccountMfa(userId: string, dto: MfaSettingsVerifyDto, ctx: LoginContext = {}) {
     const user = await this.findActiveUser(userId);
-    const secretEncrypted = user.mfaSecretEncrypted;
-    if (!user.mfaEnabled || !secretEncrypted) {
-      throw new BadRequestException('Authenticator app is not configured for this account.');
+    if (!user.mfaEnabled) {
+      throw new BadRequestException('Two-step verification is not on for this account.');
     }
     const role = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
@@ -528,10 +740,7 @@ export class MfaService {
       throw new ForbiddenException('Your role must keep two-step verification on.');
     }
 
-    const secret = this.decryptSecret(secretEncrypted);
-    if (!this.isValidTotp(secret, dto.code)) {
-      throw new BadRequestException('Invalid authenticator code.');
-    }
+    await this.verifySecondFactor(user, dto.code);
 
     const disabledAt = new Date();
     await this.prisma.$transaction(async (tx) => {
@@ -603,7 +812,7 @@ export class MfaService {
     const usingBackupCode = !!dto.backupCode?.trim();
     const usingTotp = !!dto.code?.trim();
     if (!usingBackupCode && !usingTotp) {
-      throw new BadRequestException('Enter an authenticator code or a backup code.');
+      throw new BadRequestException('Enter the 6-digit code or a backup code.');
     }
 
     await this.reserveLoginAttempt(challenge);
@@ -636,6 +845,26 @@ export class MfaService {
         throw new BadRequestException(
           `Invalid backup code. ${triesLeft(failure.remainingAttempts)} before the account is locked for a while.`,
         );
+      }
+    } else if (challenge.user.mfaMethod === MfaMethod.SMS) {
+      if (!challenge.user.mfaEnabled || !challenge.user.phoneE164) {
+        throw new BadRequestException('Two-step verification is not set up for this account.');
+      }
+      let problem: string | null = null;
+      try {
+        await this.checkMfaCode(challenge.userId, challenge.user.phoneE164, dto.code ?? '');
+      } catch (error) {
+        if (!(error instanceof BadRequestException)) throw error;
+        problem = error.message;
+      }
+      if (problem) {
+        const failure = await this.failLoginAttempt(challenge);
+        if (failure.lockedUntil) {
+          throw new BadRequestException(
+            'Too many MFA attempts. Your account is temporarily locked. Try signing in again later.',
+          );
+        }
+        throw new BadRequestException(`${problem} ${triesLeft(failure.remainingAttempts)} before the account is locked for a while.`);
       }
     } else {
       const secretEncrypted = challenge.user.mfaSecretEncrypted;

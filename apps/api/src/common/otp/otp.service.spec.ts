@@ -71,7 +71,7 @@ describe('OtpService', () => {
       const { service, prisma } = setup();
       prisma.phoneVerification.findFirst.mockResolvedValue(await challenge());
       await expect(service.verifyVerification('u1', PHONE, 'TRIAL', '000000')).resolves.toBe('pv1');
-      expect(prisma.phoneVerification.update).toHaveBeenCalledWith({ where: { id: 'pv1' }, data: { verifiedAt: expect.any(Date) } });
+      expect(prisma.phoneVerification.updateMany).toHaveBeenLastCalledWith({ where: { id: 'pv1', verifiedAt: null }, data: { verifiedAt: expect.any(Date) } });
     });
 
     it('looks the challenge up by user, phone, purpose and expiry only', async () => {
@@ -100,6 +100,60 @@ describe('OtpService', () => {
       prisma.phoneVerification.findFirst.mockResolvedValue(await challenge({ verifiedAt: new Date() }));
       await expect(service.verifyVerification('u1', PHONE, 'TRIAL', 'anything')).resolves.toBe('pv1');
       expect(prisma.phoneVerification.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('refuses a used code when it must be used once (two-step codes)', async () => {
+      const { service, prisma } = setup();
+      prisma.phoneVerification.findFirst.mockResolvedValue(await challenge({ verifiedAt: new Date(), purpose: 'MFA' }));
+      await expect(service.verifyVerification('u1', PHONE, 'MFA', '000000', { once: true })).rejects.toThrow('already used');
+    });
+
+    it('lets only one of two requests with the same code pass when it must be used once', async () => {
+      const { service, prisma } = setup();
+      prisma.phoneVerification.findFirst.mockResolvedValue(await challenge({ purpose: 'MFA' }));
+      prisma.phoneVerification.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+      await expect(service.verifyVerification('u1', PHONE, 'MFA', '000000', { once: true })).rejects.toThrow('already used');
+    });
+  });
+
+  describe('codes on WhatsApp', () => {
+    it('are offered in test mode and use the test code', async () => {
+      const { service, prisma } = setup();
+      expect(service.channels()).toEqual({ sms: true, whatsapp: true });
+      await service.sendVerification('u1', PHONE, 'MFA', 'whatsapp');
+      expect(prisma.phoneVerification.create).toHaveBeenCalledWith({ data: expect.objectContaining({ purpose: 'MFA', provider: 'whatsapp-test' }) });
+      // The wait between codes is per way of sending, locally too.
+      expect(prisma.phoneVerification.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ provider: { in: ['whatsapp', 'whatsapp-test'] } }) }));
+    });
+
+    it('are not offered when the platform number is not set up', async () => {
+      const { service } = setup({ OTP_PROVIDER: 'aws-sms', NODE_ENV: 'test', AWS_SMS_ORIGINATION_IDENTITY: 'x' });
+      expect(service.channels().whatsapp).toBe(false);
+    });
+
+    it('are sent as the authentication template and checked against a keyed hash', async () => {
+      const { service, prisma } = setup({ NODE_ENV: 'test', WHATSAPP_PHONE_NUMBER_ID: '123', WHATSAPP_ACCESS_TOKEN: 't', JWT_SECRET: 's' });
+      const bodies: Array<Record<string, any>> = [];
+      const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(async (_url, init) => {
+        bodies.push(JSON.parse(String((init as RequestInit).body)));
+        return new Response(JSON.stringify({ messages: [{ id: 'm1' }] }), { status: 200 });
+      });
+      try {
+        await service.sendVerification('u1', PHONE, 'MFA', 'whatsapp');
+        const template = bodies[0].template;
+        expect(template.name).toBe('softdigit_login_code');
+        expect(bodies[0].to).toBe('919876543210');
+        const code: string = template.components[0].parameters[0].text;
+        expect(code).toMatch(/^\d{6}$/);
+        const saved = prisma.phoneVerification.create.mock.calls[0][0].data;
+        expect(saved.provider).toBe('whatsapp');
+        expect(saved.codeHash).not.toContain(code);
+        prisma.phoneVerification.findFirst.mockResolvedValue({ id: 'pv9', verifiedAt: null, ...saved });
+        await expect(service.verifyVerification('u1', PHONE, 'MFA', code === '000000' ? '111111' : '000000', { once: true })).rejects.toThrow('not correct');
+        await expect(service.verifyVerification('u1', PHONE, 'MFA', code, { once: true })).resolves.toBe('pv9');
+      } finally {
+        fetchMock.mockRestore();
+      }
     });
   });
 
