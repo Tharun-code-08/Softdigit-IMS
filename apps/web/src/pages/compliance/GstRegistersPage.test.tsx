@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { Gstr1, Gstr3b, Gstr3bLedger, GstRegister, HsnSummary } from '@/hooks/accounting/use-gst-reports';
+import type { Gstr1, Gstr3b, Gstr3bLedger, GstRegister, HsnSummary } from '@/hooks/compliance/use-gst-reports';
 import { GstRegistersPage } from './GstRegistersPage';
 
 const period = { from: '2026-11-01', to: '2026-11-15' };
@@ -93,7 +93,7 @@ const undoFiling = vi.fn();
 const registerArgs = vi.fn();
 const downloadJson = vi.fn((_return: unknown, _input: unknown) => Promise.resolve());
 const download = vi.fn((_report: unknown, _filters: unknown) => Promise.resolve());
-vi.mock('@/hooks/accounting/use-gst-reports', () => ({
+vi.mock('@/hooks/compliance/use-gst-reports', () => ({
   useGstRegister: (kind: string, filters: unknown) => {
     registerArgs(kind, filters);
     return { data: kind === 'sales' ? salesDocuments : purchaseDocuments, isLoading: false, isError: false };
@@ -107,7 +107,7 @@ vi.mock('@/hooks/accounting/use-gst-reports', () => ({
   downloadGstReportCsv: (report: unknown, filters: unknown) => download(report, filters),
   downloadReturnJson: (gstReturn: unknown, input: unknown) => downloadJson(gstReturn, input),
 }));
-vi.mock('@/hooks/accounting/use-gst', () => ({
+vi.mock('@/hooks/compliance/use-gst', () => ({
   useGstOverview: () => ({ data: { registrations: [{ id: 'r-1', gstin: '29AAACW1234K1ZB', tradeName: 'Main', legalName: null }], shops: [{ id: 's-1', shopName: 'HQ' }] } }),
 }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));

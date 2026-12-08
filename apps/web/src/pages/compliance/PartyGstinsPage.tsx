@@ -4,11 +4,11 @@ import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { useCheckPartyGstins, usePartyGstins, type PartyGstinCheckResult, type PartyGstinFilter, type PartyGstinRow, type PartyGstinState } from '@/hooks/accounting/use-gst-portal';
+import { useCheckPartyGstins, usePartyGstins, type PartyGstinCheckResult, type PartyGstinFilter, type PartyGstinRow, type PartyGstinState } from '@/hooks/compliance/use-gst-portal';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './format-date';
+import { formatDate } from '../accounting/format-date';
 
 /**
  * Party GSTINs (B5.3): every customer's and supplier's GSTIN with its status from the GST portal (the week's lookup

@@ -26,14 +26,14 @@ import {
   useTaxPreview,
   useUpdateHsn,
   useUpdateRegistration,
-} from '@/hooks/accounting/use-gst';
+} from '@/hooks/compliance/use-gst';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './format-date';
-import { selectClass } from './StatementTable';
+import { formatDate } from '../accounting/format-date';
+import { selectClass } from '../accounting/StatementTable';
 
 /** A form field: full width on a phone, its own width from sm up. */
 const field = 'w-full space-y-1 text-sm sm:w-auto';

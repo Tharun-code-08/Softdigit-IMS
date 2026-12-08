@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { EinvoiceStatus } from '@/hooks/accounting/use-gst-portal';
+import type { EinvoiceStatus } from '@/hooks/compliance/use-gst-portal';
 import { api } from '@/api/client';
 import { fetchAllCursorPages } from '@/lib/fetch-cursor-pages';
 import type { GstInvoiceType } from '@/lib/gst-invoice-type';

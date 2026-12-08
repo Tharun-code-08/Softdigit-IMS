@@ -97,8 +97,8 @@ const state = {
   ],
 };
 
-vi.mock('@/hooks/accounting/use-gst-portal', async () => {
-  const actual = await vi.importActual<typeof import('@/hooks/accounting/use-gst-portal')>('@/hooks/accounting/use-gst-portal');
+vi.mock('@/hooks/compliance/use-gst-portal', async () => {
+  const actual = await vi.importActual<typeof import('@/hooks/compliance/use-gst-portal')>('@/hooks/compliance/use-gst-portal');
   return {
     IRN_CANCEL_REASONS: actual.IRN_CANCEL_REASONS,
     canCancelIrn: actual.canCancelIrn,
@@ -116,7 +116,7 @@ vi.mock('@/hooks/accounting/use-gst-portal', async () => {
     useCancelEinvoice: () => ({ mutate: mutates.cancel, isPending: false }),
   };
 });
-vi.mock('@/hooks/accounting/use-gst', () => ({ useUpdateRegistration: () => ({ mutate: mutates.updateRegistration, isPending: false }) }));
+vi.mock('@/hooks/compliance/use-gst', () => ({ useUpdateRegistration: () => ({ mutate: mutates.updateRegistration, isPending: false }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 describe('EinvoicingSection', () => {

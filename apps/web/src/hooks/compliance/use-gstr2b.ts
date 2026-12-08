@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
-import { accountingKeys } from './use-accounting-status';
+import { accountingKeys } from '../accounting/use-accounting-status';
 
 /** GSTR-2B reconciliation (accounting roadmap 2, slice 9.1), with the import section's bills of entry (9.4b). */
 

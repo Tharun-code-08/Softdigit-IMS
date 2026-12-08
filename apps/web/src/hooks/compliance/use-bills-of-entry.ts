@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
-import { accountingKeys } from './use-accounting-status';
+import { accountingKeys } from '../accounting/use-accounting-status';
 
 /** Bills of entry (accounting roadmap 9.4): customs documents for imported goods, with the duty, IGST and cess paid. */
 

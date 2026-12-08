@@ -17,7 +17,7 @@ import {
   useOutstanding,
 } from '@/hooks/accounting/use-payment-entries';
 import { useModesOfPayment } from '@/hooks/accounting/use-payment-terms';
-import { useTdsOverview, useTdsPreview } from '@/hooks/accounting/use-tds';
+import { useTdsOverview, useTdsPreview } from '@/hooks/compliance/use-tds';
 import { useConfirm } from '@/hooks/use-confirm';
 import { useCustomers } from '@/hooks/use-customers';
 import { useShops } from '@/hooks/use-shops';

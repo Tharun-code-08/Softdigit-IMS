@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
-import { useGspUsage } from '@/hooks/accounting/use-gst-portal';
+import { useGspUsage } from '@/hooks/compliance/use-gst-portal';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { formatDate } from './format-date';
+import { formatDate } from '../accounting/format-date';
 import { formatRegionalDateTime } from '@/lib/format-money';
 
 /** GST portal usage (B5.3): the calls made to the GST portal provider (the gsp_requests log), by operation, day and GSTIN. */

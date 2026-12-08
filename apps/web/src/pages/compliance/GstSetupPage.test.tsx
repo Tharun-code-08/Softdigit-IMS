@@ -46,7 +46,7 @@ const overview: Record<string, unknown> & { booksSetUp?: boolean } = {
   ],
   rules: [{ id: 'rule1', kind: 'SALES', priority: 10, supply: 'INTRA_STATE', partyRegistered: 'ANY', partyStateCode: null, registrationGstin: null, templateName: 'Output GST In-State', categoryName: 'In-State', isActive: true }],
 };
-vi.mock('@/hooks/accounting/use-gst', () => ({
+vi.mock('@/hooks/compliance/use-gst', () => ({
   ALLOWED_GST_RATES: [0, 0.25, 3, 5, 12, 18, 28, 40],
   useGstOverview: () => ({ data: overview, isLoading: false }),
   useSeedGstDefaults: () => ({ mutate: mutates.seed, isPending: false }),

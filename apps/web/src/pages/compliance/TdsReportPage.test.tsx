@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { TdsReport } from '@/hooks/accounting/use-tds';
+import type { TdsReport } from '@/hooks/compliance/use-tds';
 import { TdsReportPage } from './TdsReportPage';
 
 const report: TdsReport = {
@@ -31,7 +31,7 @@ const report: TdsReport = {
 
 const reportArgs = vi.fn();
 const download = vi.fn((_filters: unknown) => Promise.resolve());
-vi.mock('@/hooks/accounting/use-tds', () => ({
+vi.mock('@/hooks/compliance/use-tds', () => ({
   useTdsReport: (filters: unknown) => {
     reportArgs(filters);
     return { data: report, isLoading: false, isError: false };

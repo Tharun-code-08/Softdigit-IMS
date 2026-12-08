@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useGlAccounts, type GlAccount } from '@/hooks/accounting/use-accounting-status';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
-import { useTdsOverview } from '@/hooks/accounting/use-tds';
+import { useTdsOverview } from '@/hooks/compliance/use-tds';
 import {
   assessmentYearOf,
   fiscalYearOf,
@@ -25,12 +25,12 @@ import {
   useVoidTdsChallan,
   type TdsChallan,
   type TdsDeduction,
-} from '@/hooks/accounting/use-tds-challans';
+} from '@/hooks/compliance/use-tds-challans';
 import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './format-date';
+import { formatDate } from '../accounting/format-date';
 
 /**
  * TDS challans (accounting roadmap 2, slice 9.5): TDS paid to the government on a challan (ITNS 281), with its BSR code,

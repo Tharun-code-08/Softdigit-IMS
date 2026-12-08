@@ -6,7 +6,7 @@ import { TdsSetupPage } from './TdsSetupPage';
 const update = vi.fn();
 const createCertificate = vi.fn();
 const seed = vi.fn();
-vi.mock('@/hooks/accounting/use-tds', () => ({
+vi.mock('@/hooks/compliance/use-tds', () => ({
   useTdsOverview: () => ({
     isLoading: false,
     data: {

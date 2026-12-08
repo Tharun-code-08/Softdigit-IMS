@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
-import { accountingKeys } from './use-accounting-status';
+import { accountingKeys } from '../accounting/use-accounting-status';
 
 /** TDS challans and Form 26Q (accounting roadmap 2, slice 9.5). */
 

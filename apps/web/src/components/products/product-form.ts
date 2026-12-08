@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Product } from '@/hooks/use-products';
 import type { ProductFormValues } from '@/lib/payload-mappers';
 import { normalizeUom } from './uom';
-import { ALLOWED_GST_RATES } from '@/hooks/accounting/use-gst';
+import { ALLOWED_GST_RATES } from '@/hooks/compliance/use-gst';
 
 const optionalNumber = z
   .union([z.coerce.number().min(0, 'Must be 0 or more'), z.literal(''), z.null(), z.undefined()])

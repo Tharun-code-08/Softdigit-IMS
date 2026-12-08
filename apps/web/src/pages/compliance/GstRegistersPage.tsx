@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useGstOverview } from '@/hooks/accounting/use-gst';
+import { useGstOverview } from '@/hooks/compliance/use-gst';
 import {
   downloadGstReportCsv,
   downloadReturnJson,
@@ -26,16 +26,16 @@ import {
   useHsnSummary,
   useMarkGstr3bFiled,
   useUndoGstr3bFiling,
-} from '@/hooks/accounting/use-gst-reports';
-import { monthLabel } from '@/hooks/accounting/use-gstr2b';
+} from '@/hooks/compliance/use-gst-reports';
+import { monthLabel } from '@/hooks/compliance/use-gstr2b';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatPlaceOfSupply } from '@/lib/gst-states';
 import { localDateString } from '@/lib/local-date';
-import { formatDate } from './format-date';
-import { selectClass, StatementState } from './StatementTable';
+import { formatDate } from '../accounting/format-date';
+import { selectClass, StatementState } from '../accounting/StatementTable';
 
 type Tab = GstRegisterKind | 'hsn' | 'gstr1' | 'gstr3b';
 const TABS: { key: Tab; label: string }[] = [

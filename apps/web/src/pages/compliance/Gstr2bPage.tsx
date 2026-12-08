@@ -26,15 +26,15 @@ import {
   type Gstr2bDocument,
   type Gstr2bReconciliation,
   type Gstr2bStatus,
-} from '@/hooks/accounting/use-gstr2b';
-import { useGstOverview } from '@/hooks/accounting/use-gst';
+} from '@/hooks/compliance/use-gstr2b';
+import { useGstOverview } from '@/hooks/compliance/use-gst';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './format-date';
+import { formatDate } from '../accounting/format-date';
 
 const th = 'px-3 py-2 font-medium';
 const td = 'px-3 py-2 align-top';

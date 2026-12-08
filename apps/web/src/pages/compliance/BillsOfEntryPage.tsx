@@ -17,14 +17,14 @@ import {
   useVoidBillOfEntry,
   type BillOfEntry,
   type BillOfEntryDraft,
-} from '@/hooks/accounting/use-bills-of-entry';
-import { ALLOWED_GST_RATES } from '@/hooks/accounting/use-gst';
+} from '@/hooks/compliance/use-bills-of-entry';
+import { ALLOWED_GST_RATES } from '@/hooks/compliance/use-gst';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './format-date';
+import { formatDate } from '../accounting/format-date';
 
 /**
  * Bills of entry (accounting roadmap 9.4): the customs documents for imported goods. Each records the customs duty,

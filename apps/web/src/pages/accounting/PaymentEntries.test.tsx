@@ -32,7 +32,7 @@ vi.mock('@/hooks/accounting/use-journal-entries', async (importActual) => ({
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [{ id: 'c-1', customerName: 'Ravi Stores' }] }) }));
 vi.mock('@/hooks/use-suppliers', () => ({ useSuppliers: () => ({ data: [{ id: 's-1', supplierName: 'Acme Supplies', tdsSectionId: 'sec-c' }] }) }));
 const tdsPreview = vi.fn((_input: unknown): { isFetching: boolean; data: unknown } => ({ isFetching: false, data: undefined }));
-vi.mock('@/hooks/accounting/use-tds', () => ({
+vi.mock('@/hooks/compliance/use-tds', () => ({
   useTdsOverview: () => ({
     data: {
       sections: [

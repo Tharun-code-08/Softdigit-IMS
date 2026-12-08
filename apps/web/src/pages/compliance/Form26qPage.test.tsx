@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Form26q } from '@/hooks/accounting/use-tds-challans';
+import type { Form26q } from '@/hooks/compliance/use-tds-challans';
 import { fiscalYearChoices, Form26qPage } from './Form26qPage';
 
 // Slice 9.5: a quarter's Form 26Q data, the company's TAN, and the Form 16A certificates issued.
@@ -11,8 +11,8 @@ const settingsMutate = vi.fn();
 const asked: { fiscalYear?: string; quarter?: number } = {};
 let report: Form26q | undefined;
 
-vi.mock('@/hooks/accounting/use-tds-challans', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/hooks/accounting/use-tds-challans')>()),
+vi.mock('@/hooks/compliance/use-tds-challans', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/compliance/use-tds-challans')>()),
   useForm26q: (fiscalYear: string, quarter: number) => {
     asked.fiscalYear = fiscalYear;
     asked.quarter = quarter;

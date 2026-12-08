@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GspUsage, PartyGstinCheckResult, PartyGstinFilter, PartyGstinReport, PartyGstinRow } from '@/hooks/accounting/use-gst-portal';
+import type { GspUsage, PartyGstinCheckResult, PartyGstinFilter, PartyGstinReport, PartyGstinRow } from '@/hooks/compliance/use-gst-portal';
 import { GspUsagePage } from './GspUsagePage';
 import { checkSummary, PartyGstinsPage } from './PartyGstinsPage';
 
@@ -12,8 +12,8 @@ const checkMutate = vi.fn();
 const asked: PartyGstinFilter[] = [];
 const state: { report?: PartyGstinReport; usage?: GspUsage; canTax: boolean } = { canTax: true };
 
-vi.mock('@/hooks/accounting/use-gst-portal', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/hooks/accounting/use-gst-portal')>()),
+vi.mock('@/hooks/compliance/use-gst-portal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/compliance/use-gst-portal')>()),
   usePartyGstins: (filter: PartyGstinFilter) => {
     asked.push(filter);
     return { data: state.report, isLoading: false, error: null };

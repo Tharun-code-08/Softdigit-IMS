@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BillOfEntry, BillOfEntryDetail, BillOfEntryDraft } from '@/hooks/accounting/use-bills-of-entry';
+import type { BillOfEntry, BillOfEntryDetail, BillOfEntryDraft } from '@/hooks/compliance/use-bills-of-entry';
 import { BillsOfEntryPage, billOfEntryTotals, lineIgst } from './BillsOfEntryPage';
 
 // Slice 9.4: bills of entry, recorded from an import bill or by hand, and voided.
@@ -10,8 +10,8 @@ const createMutate = vi.fn();
 const voidMutate = vi.fn();
 const state: { list: BillOfEntry[]; detail?: BillOfEntryDetail; draft?: BillOfEntryDraft } = { list: [] };
 
-vi.mock('@/hooks/accounting/use-bills-of-entry', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/hooks/accounting/use-bills-of-entry')>()),
+vi.mock('@/hooks/compliance/use-bills-of-entry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/compliance/use-bills-of-entry')>()),
   useBillsOfEntry: () => ({ data: state.list, isLoading: false, error: null }),
   useBillOfEntry: (id: string | null) => ({ data: id ? state.detail : undefined, isLoading: false, error: null }),
   useBillOfEntryDraft: (billId: string | null) => ({ data: billId ? state.draft : undefined, error: null }),

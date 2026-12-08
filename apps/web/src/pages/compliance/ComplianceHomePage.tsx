@@ -9,7 +9,7 @@ import { CheckCircle2, AlertCircle } from '@/components/ui/icons';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { ComplianceSummaryCards } from './compliance/ComplianceSummaryCards';
+import { ComplianceSummaryCards } from './ComplianceSummaryCards';
 import { apiData } from '@/lib/api-data';
 
 /**

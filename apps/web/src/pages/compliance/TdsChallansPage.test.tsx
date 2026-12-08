@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TdsChallan, TdsChallanDetail, TdsDeduction } from '@/hooks/accounting/use-tds-challans';
+import type { TdsChallan, TdsChallanDetail, TdsDeduction } from '@/hooks/compliance/use-tds-challans';
 import { defaultAssessmentYear, TdsChallansPage } from './TdsChallansPage';
 
 // Slice 9.5: TDS challans, recorded against the deductions they paid, and voided.
@@ -14,8 +14,8 @@ const state: { list: TdsChallan[]; detail?: TdsChallanDetail; unpaid: TdsDeducti
 // What the deductions to pay were last asked for: the section, up to the challan's date, in its assessment year.
 const unpaidAsked: { sectionId: string | null; to?: string; assessmentYear?: string }[] = [];
 
-vi.mock('@/hooks/accounting/use-tds-challans', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/hooks/accounting/use-tds-challans')>()),
+vi.mock('@/hooks/compliance/use-tds-challans', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/compliance/use-tds-challans')>()),
   useTdsChallans: () => ({ data: state.list, isLoading: false, error: null }),
   useTdsChallan: (id: string | null) => ({ data: id ? state.detail : undefined, isLoading: false, error: null }),
   useUnpaidTdsDeductions: (sectionId: string | null, to?: string, assessmentYear?: string) => {
@@ -27,7 +27,7 @@ vi.mock('@/hooks/accounting/use-tds-challans', async (importOriginal) => ({
   useAllocateTdsChallan: () => ({ mutate: allocateMutate, isPending: false }),
   useDeallocateTdsChallan: () => ({ mutate: deallocateMutate, isPending: false }),
 }));
-vi.mock('@/hooks/accounting/use-tds', () => ({
+vi.mock('@/hooks/compliance/use-tds', () => ({
   useTdsOverview: () => ({ data: { sections: [{ id: 'sec-194c', code: '194C', name: 'Payment to contractors' }, { id: 'sec-194j', code: '194J(b)', name: 'Fees for professional services' }], certificates: [] } }),
 }));
 vi.mock('@/hooks/accounting/use-accounting-status', async (importOriginal) => ({

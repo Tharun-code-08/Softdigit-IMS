@@ -6,7 +6,7 @@ import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { QueryErrorLine, QueryState } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useUpdateRegistration } from '@/hooks/accounting/use-gst';
+import { useUpdateRegistration } from '@/hooks/compliance/use-gst';
 import {
   canCancelIrn,
   type Einvoice,
@@ -24,11 +24,11 @@ import {
   useSetEinvoicing,
   useSetEwaybills,
   useVerifyGspCredentials,
-} from '@/hooks/accounting/use-gst-portal';
+} from '@/hooks/compliance/use-gst-portal';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
-import { selectClass } from './StatementTable';
+import { selectClass } from '../accounting/StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';

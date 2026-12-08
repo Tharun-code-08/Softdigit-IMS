@@ -13,13 +13,13 @@ import {
   useUpdateTdsSection,
   type TdsOverview,
   type TdsSection,
-} from '@/hooks/accounting/use-tds';
+} from '@/hooks/compliance/use-tds';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './format-date';
-import { selectClass } from './StatementTable';
+import { formatDate } from '../accounting/format-date';
+import { selectClass } from '../accounting/StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const box = 'space-y-3 rounded-xl border border-border bg-card p-4';

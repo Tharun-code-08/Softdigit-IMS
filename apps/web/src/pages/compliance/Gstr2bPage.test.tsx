@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { BookDocument, Gstr2bCandidate, Gstr2bDocument, Gstr2bImport, Gstr2bReconciliation } from '@/hooks/accounting/use-gstr2b';
+import type { BookDocument, Gstr2bCandidate, Gstr2bDocument, Gstr2bImport, Gstr2bReconciliation } from '@/hooks/compliance/use-gstr2b';
 import { Gstr2bPage } from './Gstr2bPage';
 
 const render = () =>
@@ -20,8 +20,8 @@ let imports: Gstr2bImport[] = [];
 let reconciliation: Gstr2bReconciliation | undefined;
 let candidates: Gstr2bCandidate[] = [];
 
-vi.mock('@/hooks/accounting/use-gstr2b', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/hooks/accounting/use-gstr2b')>()),
+vi.mock('@/hooks/compliance/use-gstr2b', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/compliance/use-gstr2b')>()),
   useGstr2bImports: () => ({ data: imports, isLoading: false }),
   useGstr2bReconciliation: () => ({ data: reconciliation, isLoading: false, error: null }),
   useGstr2bCandidates: () => ({ data: candidates, isLoading: false }),
@@ -34,7 +34,7 @@ vi.mock('@/hooks/accounting/use-gstr2b', async (importOriginal) => ({
   useRemoveGstr2b: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
-vi.mock('@/hooks/accounting/use-gst', () => ({ useGstOverview: () => ({ data: { registrations: [{ id: 'reg-29', gstin: '29AAACW1234K1Z9' }] } }) }));
+vi.mock('@/hooks/compliance/use-gst', () => ({ useGstOverview: () => ({ data: { registrations: [{ id: 'reg-29', gstin: '29AAACW1234K1Z9' }] } }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1' } }) }));
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => perms.tax }));

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
-import { accountingKeys } from './use-accounting-status';
+import { accountingKeys } from '../accounting/use-accounting-status';
 import { apiData } from '@/lib/api-data';
 
 export type GstDocumentType = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE' | 'BILL' | 'RETURN' | 'BILL_OF_ENTRY';

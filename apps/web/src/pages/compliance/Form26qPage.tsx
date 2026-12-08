@@ -7,11 +7,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useUpdateBooksSettings } from '@/hooks/accounting/use-accounting-status';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
-import { downloadForm26qCsv, fiscalYearOf, QUARTER_LABEL, quarterOf, useForm26q, useRecordForm16a, type Form16aRow } from '@/hooks/accounting/use-tds-challans';
+import { downloadForm26qCsv, fiscalYearOf, QUARTER_LABEL, quarterOf, useForm26q, useRecordForm16a, type Form16aRow } from '@/hooks/compliance/use-tds-challans';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './format-date';
+import { formatDate } from '../accounting/format-date';
 
 /**
  * Form 26Q (accounting roadmap 2, slice 9.5): a quarter's TDS return data, from the deductions on supplier bills and

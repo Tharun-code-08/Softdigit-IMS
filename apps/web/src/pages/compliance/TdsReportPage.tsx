@@ -4,11 +4,11 @@ import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
-import { downloadTdsReportCsv, type TdsPanKind, useTdsOverview, useTdsReport } from '@/hooks/accounting/use-tds';
+import { downloadTdsReportCsv, type TdsPanKind, useTdsOverview, useTdsReport } from '@/hooks/compliance/use-tds';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { formatDate } from './format-date';
-import { selectClass, StatementFilterBar, StatementState } from './StatementTable';
+import { formatDate } from '../accounting/format-date';
+import { selectClass, StatementFilterBar, StatementState } from '../accounting/StatementTable';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 const head = 'px-3 py-2 font-medium';

@@ -1,4 +1,4 @@
-import type { EinvoiceStatus } from '@/hooks/accounting/use-gst-portal';
+import type { EinvoiceStatus } from '@/hooks/compliance/use-gst-portal';
 import { cn } from '@/lib/cn';
 
 const STATUS_CLASS: Record<EinvoiceStatus, string> = {
