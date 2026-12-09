@@ -11,13 +11,13 @@ import {
   SubscriptionStatus,
 } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
+import { companyPeriodData, resolvePaidPeriod, type ChangeMode, type PaidPeriod } from '../../common/plans/billing-quote';
 import {
   isDowngrade,
   planAllowsFeature,
   isSubscriptionEntitled,
   planNeededFor,
   PLAN_LIMITS,
-  subscriptionEndDate,
   trialEndDate,
   getTrialDays,
   type TrialDocumentKind,
@@ -388,6 +388,34 @@ export class SubscriptionService {
     }
   }
 
+  /**
+   * The period a payment buys and the company columns it sets, read from the order's own record (its change mode and
+   * bonus months, fixed when the order was made): activation never prices anything again. With the switch off every
+   * order is 'legacy' and this reproduces the old rule exactly.
+   */
+  async paidPeriodFor(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    payment: { plan: SubscriptionPlan; billingCycle: BillingCycle; changeMode?: string | null; bonusMonths?: number | null },
+    now: Date,
+  ): Promise<{ period: PaidPeriod; mode: ChangeMode; data: Prisma.CompanyUncheckedUpdateInput }> {
+    const company = await tx.company.findUnique({
+      where: { id: companyId },
+      select: { subscriptionPlan: true, subscriptionEndsAt: true },
+    });
+    if (!company) throw new NotFoundException('Company not found');
+    const mode = (['now', 'at_renewal'].includes(payment.changeMode ?? '') ? payment.changeMode : 'legacy') as ChangeMode;
+    const period = resolvePaidPeriod({
+      now,
+      mode,
+      current: { plan: company.subscriptionPlan, endsAt: company.subscriptionEndsAt },
+      plan: payment.plan,
+      cycle: payment.billingCycle,
+      bonusMonths: payment.bonusMonths ?? 0,
+    });
+    return { period, mode, data: companyPeriodData(period, payment.plan, payment.billingCycle) };
+  }
+
   async activatePaidPlan(args: {
     companyId: string;
     plan: SubscriptionPlan;
@@ -403,32 +431,28 @@ export class SubscriptionService {
     await this.prisma.$transaction(async (tx) => {
       const company = await tx.company.findUnique({
         where: { id: args.companyId },
-        select: { subscriptionPlan: true, subscriptionEndsAt: true },
+        select: { subscriptionPlan: true },
       });
       if (!company) {
         throw new NotFoundException('Company not found');
       }
-      if (isDowngrade(company.subscriptionPlan, args.plan)) {
+      const order = await tx.subscriptionPayment.findUnique({
+        where: { razorpayOrderId: args.orderId },
+        select: { changeMode: true, bonusMonths: true },
+      });
+      const { period, mode, data } = await this.paidPeriodFor(
+        tx,
+        args.companyId,
+        { plan: args.plan, billingCycle: args.billingCycle, ...order },
+        now,
+      );
+      // A lower plan is refused, except an order made under the new rules, which starts it at renewal.
+      if (mode === 'legacy' && isDowngrade(company.subscriptionPlan, args.plan)) {
         throw new BadRequestException(
           `Downgrades are not allowed. Current plan: ${company.subscriptionPlan}, requested: ${args.plan}.`,
         );
       }
-      await tx.company.update({
-        where: { id: args.companyId },
-        data: {
-          subscriptionPlan: args.plan,
-          billingCycle: args.billingCycle,
-          subscriptionStatus: SubscriptionStatus.ACTIVE,
-          // Paid now: no longer a complimentary plan.
-          complimentary: false,
-          trialEndsAt: null,
-          subscriptionEndsAt: subscriptionEndDate(
-            args.plan,
-            args.billingCycle,
-            renewalStart(company.subscriptionPlan, args.plan, company.subscriptionEndsAt, now),
-          ),
-        },
-      });
+      await tx.company.update({ where: { id: args.companyId }, data });
       this.clearWriteBlockCache(args.companyId);
       const { count } = await tx.subscriptionPayment.updateMany({
         where: { razorpayOrderId: args.orderId, consumedAt: null },
@@ -438,6 +462,8 @@ export class SubscriptionService {
           status: 'paid',
           verifiedAt: now,
           consumedAt: now,
+          periodStartsAt: period.startsAt,
+          periodEndsAt: period.endsAt,
         },
       });
       if (count === 0) {
@@ -516,46 +542,14 @@ export class SubscriptionService {
     }
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
-      const current = await tx.company.findUnique({
-        where: { id: companyId },
-        select: { subscriptionPlan: true, subscriptionEndsAt: true },
-      });
-      await tx.company.update({
-        where: { id: companyId },
-        data: {
-          subscriptionPlan: payment.plan,
-          billingCycle: payment.billingCycle,
-          subscriptionStatus: SubscriptionStatus.ACTIVE,
-          // Paid now: no longer a complimentary plan.
-          complimentary: false,
-          trialEndsAt: null,
-          subscriptionEndsAt: subscriptionEndDate(
-            payment.plan,
-            payment.billingCycle,
-            renewalStart(current?.subscriptionPlan, payment.plan, current?.subscriptionEndsAt, now),
-          ),
-        },
-      });
+      const { period, data } = await this.paidPeriodFor(tx, companyId, payment, now);
+      await tx.company.update({ where: { id: companyId }, data });
       await tx.subscriptionPayment.update({
         where: { id: payment.id },
-        data: { companyId, consumedAt: now },
+        data: { companyId, consumedAt: now, periodStartsAt: period.startsAt, periodEndsAt: period.endsAt },
       });
       this.clearWriteBlockCache(companyId);
     });
     this.clearWriteBlockCache(companyId);
   }
-}
-
-/**
- * Renewing the same plan before it lapses adds the new period after the time
- * already paid for; a new plan (or a lapsed one) starts now.
- */
-function renewalStart(
-  currentPlan: SubscriptionPlan | null | undefined,
-  newPlan: SubscriptionPlan,
-  currentEndsAt: Date | null | undefined,
-  now: Date,
-): Date {
-  if (currentPlan === newPlan && currentEndsAt && currentEndsAt > now) return currentEndsAt;
-  return now;
 }

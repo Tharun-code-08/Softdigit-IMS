@@ -29,9 +29,9 @@ export class CreateCouponDto extends ReasonedChangeDto {
   @MaxLength(200)
   description?: string | null;
 
-  @ApiProperty({ enum: ['PERCENT', 'AMOUNT'] })
-  @IsIn(['PERCENT', 'AMOUNT'])
-  discountType!: 'PERCENT' | 'AMOUNT';
+  @ApiProperty({ enum: ['PERCENT', 'AMOUNT', 'BONUS_MONTHS'] })
+  @IsIn(['PERCENT', 'AMOUNT', 'BONUS_MONTHS'])
+  discountType!: 'PERCENT' | 'AMOUNT' | 'BONUS_MONTHS';
 
   @ApiPropertyOptional({ minimum: 1, maximum: 100 })
   @ValidateIf((o: CreateCouponDto) => o.discountType === 'PERCENT')
@@ -45,6 +45,13 @@ export class CreateCouponDto extends ReasonedChangeDto {
   @IsInt()
   @Min(1)
   amountOffPaise?: number | null;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 24, description: 'Free months added to the first period, at the same price' })
+  @ValidateIf((o: CreateCouponDto) => o.discountType === 'BONUS_MONTHS')
+  @IsInt()
+  @Min(1)
+  @Max(24)
+  bonusMonths?: number | null;
 
   @ApiPropertyOptional({ description: 'How many workspaces may use the code; empty = no limit' })
   @IsOptional()
@@ -89,10 +96,10 @@ export class UpdateCouponDto extends ReasonedChangeDto {
   @MaxLength(200)
   description?: string | null;
 
-  @ApiPropertyOptional({ enum: ['PERCENT', 'AMOUNT'] })
+  @ApiPropertyOptional({ enum: ['PERCENT', 'AMOUNT', 'BONUS_MONTHS'] })
   @IsOptional()
-  @IsIn(['PERCENT', 'AMOUNT'])
-  discountType?: 'PERCENT' | 'AMOUNT';
+  @IsIn(['PERCENT', 'AMOUNT', 'BONUS_MONTHS'])
+  discountType?: 'PERCENT' | 'AMOUNT' | 'BONUS_MONTHS';
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -106,6 +113,13 @@ export class UpdateCouponDto extends ReasonedChangeDto {
   @IsInt()
   @Min(1)
   amountOffPaise?: number | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(24)
+  bonusMonths?: number | null;
 
   @ApiPropertyOptional()
   @IsOptional()

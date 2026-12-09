@@ -1,13 +1,15 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type SubscriptionCoupon } from '@prisma/client';
+import { MIN_ORDER_PAISE } from '../../common/plans/billing-quote';
 import { orderAmountPaise, type BillingInterval } from '../../common/plans/plan-config';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { runOnce } from '../platform/platform-once';
 import type { CreateCouponDto, UpdateCouponDto } from './dto/coupon.dto';
 
-/** Razorpay will not take an order below ₹1, so a coupon never brings the price under it. */
-export const MIN_ORDER_PAISE = 100;
+export { MIN_ORDER_PAISE };
+
+export type CouponKind = 'PERCENT' | 'AMOUNT' | 'BONUS_MONTHS';
 
 export type PaidPlan = 'pro' | 'plus';
 
@@ -15,6 +17,9 @@ export type CouponQuote = {
   couponId: string;
   code: string;
   description: string | null;
+  kind: CouponKind;
+  /** Free months added to the first period (BONUS_MONTHS coupons); 0 for a price discount. */
+  bonusMonths: number;
   baseAmountPaise: number;
   discountPaise: number;
   amountPaise: number;
@@ -36,11 +41,12 @@ export function normalizeCouponCode(code: string): string {
   return code.trim().toUpperCase();
 }
 
-/** The price after the coupon, never below MIN_ORDER_PAISE (or the base price, if that is lower). */
+/** The price after the coupon, never below MIN_ORDER_PAISE (or the base price, if that is lower). A bonus-months coupon keeps the price. */
 export function discountedAmount(
   coupon: Pick<SubscriptionCoupon, 'discountType' | 'percentOff' | 'amountOffPaise'>,
   basePaise: number,
 ): number {
+  if (coupon.discountType === 'BONUS_MONTHS') return basePaise;
   const off =
     coupon.discountType === 'PERCENT'
       ? Math.round((basePaise * (coupon.percentOff ?? 0)) / 100)
@@ -57,7 +63,15 @@ export class CouponService {
    * Throws a BadRequestException whose message can be shown to the customer.
    * The coupon table is platform data, so this runs with system access.
    */
-  quote(args: { code: string; plan: PaidPlan; billing: BillingInterval; companyId?: string | null; now?: Date }): Promise<CouponQuote> {
+  quote(args: {
+    code: string;
+    plan: PaidPlan;
+    billing: BillingInterval;
+    companyId?: string | null;
+    now?: Date;
+    /** The list price the coupon applies to; the catalogue price when not given. */
+    basePaise?: number;
+  }): Promise<CouponQuote> {
     return TenantContext.runWithSystemAccess(async () => {
       const code = normalizeCouponCode(args.code);
       if (!code) throw new BadRequestException('Enter a coupon code.');
@@ -82,12 +96,14 @@ export class CouponService {
         const used = await this.countRedemptions(coupon.id);
         if (used >= coupon.maxRedemptions) throw new BadRequestException('This coupon has been fully used.');
       }
-      const baseAmountPaise = orderAmountPaise(args.plan, args.billing);
+      const baseAmountPaise = args.basePaise ?? orderAmountPaise(args.plan, args.billing);
       const amountPaise = discountedAmount(coupon, baseAmountPaise);
       return {
         couponId: coupon.id,
         code: coupon.code,
         description: coupon.description,
+        kind: coupon.discountType as CouponKind,
+        bonusMonths: coupon.discountType === 'BONUS_MONTHS' ? (coupon.bonusMonths ?? 0) : 0,
         baseAmountPaise,
         discountPaise: baseAmountPaise - amountPaise,
         amountPaise,
@@ -160,7 +176,8 @@ export class CouponService {
       const before = await tx.subscriptionCoupon.findUnique({ where: { id } });
       if (!before) throw new NotFoundException('Coupon not found');
       const merged = this.validated({
-        discountType: dto.discountType ?? (before.discountType as 'PERCENT' | 'AMOUNT'),
+        discountType: dto.discountType ?? (before.discountType as CouponKind),
+        bonusMonths: dto.bonusMonths !== undefined ? dto.bonusMonths : before.bonusMonths,
         percentOff: dto.percentOff !== undefined ? dto.percentOff : before.percentOff,
         amountOffPaise: dto.amountOffPaise !== undefined ? dto.amountOffPaise : before.amountOffPaise,
         maxRedemptions: dto.maxRedemptions !== undefined ? dto.maxRedemptions : before.maxRedemptions,
@@ -183,10 +200,14 @@ export class CouponService {
   /** Checks the combination of fields and returns the columns to write (code excluded). */
   private validated(dto: Omit<CreateCouponDto, 'code' | 'reason' | 'requestId'>) {
     const isPercent = dto.discountType === 'PERCENT';
+    const isBonus = dto.discountType === 'BONUS_MONTHS';
     if (isPercent && !(dto.percentOff && dto.percentOff >= 1 && dto.percentOff <= 100)) {
       throw new BadRequestException('Percent off must be between 1 and 100.');
     }
-    if (!isPercent && !(dto.amountOffPaise && dto.amountOffPaise > 0)) {
+    if (isBonus && !(Number.isInteger(dto.bonusMonths) && dto.bonusMonths! >= 1 && dto.bonusMonths! <= 24)) {
+      throw new BadRequestException('Free months must be between 1 and 24.');
+    }
+    if (!isPercent && !isBonus && !(dto.amountOffPaise && dto.amountOffPaise > 0)) {
       throw new BadRequestException('Amount off must be more than ₹0.');
     }
     const validFrom = dto.validFrom ? new Date(dto.validFrom) : null;
@@ -198,7 +219,8 @@ export class CouponService {
       description: dto.description?.trim() || null,
       discountType: dto.discountType,
       percentOff: isPercent ? dto.percentOff! : null,
-      amountOffPaise: isPercent ? null : dto.amountOffPaise!,
+      amountOffPaise: isPercent || isBonus ? null : dto.amountOffPaise!,
+      bonusMonths: isBonus ? dto.bonusMonths! : null,
       maxRedemptions: dto.maxRedemptions ?? null,
       plans: [...new Set(dto.plans ?? [])],
       billingCycles: [...new Set(dto.billingCycles ?? [])],

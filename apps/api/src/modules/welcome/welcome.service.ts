@@ -12,9 +12,11 @@ import { verifyTurnstile } from '../../common/security/turnstile';
 import { OtpService } from '../../common/otp/otp.service';
 import { maskPhone, toE164 } from '../../common/otp/phone';
 import { sanitizeAttribution } from '../../common/onboarding/attribution';
-import { orderAmountPaise, toBillingCycle, toSubscriptionPlan, trialEndDate } from '../../common/plans/plan-config';
+import { toBillingCycle, toSubscriptionPlan, trialEndDate } from '../../common/plans/plan-config';
 import { hashOAuthValue } from '../auth/google-identity.service';
 import type { LoginContext } from '../auth/auth.service';
+import { normalizeBillingDetails } from '../billing/billing-details';
+import { BillingQuoteService } from '../billing/billing-quote.service';
 import { OnboardingBillingService } from '../billing/onboarding-billing.service';
 import { CouponService } from '../coupons/coupon.service';
 import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
@@ -38,7 +40,7 @@ export class WelcomeService {
   private readonly logger = new Logger(WelcomeService.name);
   constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly otp: OtpService,
     private readonly billing: OnboardingBillingService, private readonly lifecycle: LifecycleOrchestratorService,
-    private readonly coupons: CouponService) {}
+    private readonly coupons: CouponService, private readonly quotes: BillingQuoteService) {}
 
   private system<T>(fn: () => Promise<T>) { return TenantContext.runWithSystemAccess(fn); }
 
@@ -329,11 +331,12 @@ export class WelcomeService {
       this.assertCreator(user);
       this.assertStage(user, OnboardingStage.PROFILE, OnboardingStage.PLAN);
       const plan = toSubscriptionPlan(dto.plan), billingCycle = toBillingCycle(dto.billing);
-      const coupon = dto.couponCode?.trim()
-        ? await this.coupons.quote({ code: dto.couponCode, plan: dto.plan, billing: dto.billing, companyId: user.workspace?.company.id ?? null })
-        : null;
+      const quote = await this.quotes.quote({ companyId: user.workspace?.company.id ?? null, plan: dto.plan, billing: dto.billing, couponCode: dto.couponCode });
+      const details = normalizeBillingDetails(dto.billingDetails);
       const open = await this.openCheckout(user.id, tx);
-      if (open && open.plan === plan && open.billingCycle === billingCycle && (open.couponId ?? null) === (coupon?.couponId ?? null)) return open.id;
+      // Resumed only when nothing that sets the price has changed (plan, coupon, rules, amount).
+      if (open && open.plan === plan && open.billingCycle === billingCycle && (open.couponId ?? null) === (quote.coupon?.couponId ?? null)
+        && open.pricingVersion === quote.pricingVersion && open.amountPaise === quote.totalPaise) return open.id;
       if (open) await tx.signupIntent.updateMany({ where: { id: open.id, status: { in: [...OPEN_CHECKOUT] } }, data: { status: 'CANCELLED' } });
       const company = user.workspace?.company ?? await this.ensureWorkspace(tx, user, {
         // Suspended until payment is verified server-side (the trial-eligibility backfill
@@ -344,8 +347,10 @@ export class WelcomeService {
       const now = Date.now();
       const intent = await tx.signupIntent.create({ data: {
         purpose: SignupPurpose.SIGNUP, status: 'CHECKOUT_PENDING', userId: user.id, companyId: company.id,
-        plan, billingCycle, amountPaise: coupon ? coupon.amountPaise : orderAmountPaise(dto.plan, dto.billing), pricingVersion: 'catalog-2026-01-tax-zero',
-        couponId: coupon?.couponId ?? null,
+        plan, billingCycle, amountPaise: quote.totalPaise, pricingVersion: quote.pricingVersion,
+        netPaise: quote.netPaise, taxPaise: quote.taxPaise, gstPercent: quote.gstPercent, discountPaise: quote.discountPaise, bonusMonths: quote.bonusMonths,
+        billingDetails: details ? (details as Prisma.InputJsonValue) : undefined,
+        couponId: quote.coupon?.couponId ?? null,
         // Session columns are unique and required; a checkout is driven by the signed-in user, not a cookie.
         sessionHash: hashOAuthValue(token()), stateHash: hashOAuthValue(token()), nonceHash: hashOAuthValue(token()),
         oauthExpiresAt: new Date(now), expiresAt: new Date(now + CHECKOUT_WINDOW_MS),

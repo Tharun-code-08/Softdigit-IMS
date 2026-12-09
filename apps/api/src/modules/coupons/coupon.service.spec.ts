@@ -17,6 +17,7 @@ const base = {
   discountType: 'PERCENT',
   percentOff: 50 as number | null,
   amountOffPaise: null as number | null,
+  bonusMonths: null as number | null,
   maxRedemptions: null as number | null,
   plans: [] as string[],
   billingCycles: [] as string[],
@@ -57,6 +58,10 @@ describe('coupon pricing', () => {
     expect(discountedAmount({ discountType: 'AMOUNT', percentOff: null, amountOffPaise: 10000 }, 39900)).toBe(29900);
   });
 
+  it('keeps the price for a bonus-months coupon', () => {
+    expect(discountedAmount({ discountType: 'BONUS_MONTHS', percentOff: null, amountOffPaise: null }, 3_000_000)).toBe(3_000_000);
+  });
+
   it('never goes below ₹1, even at 100% off or a larger amount than the price', () => {
     expect(discountedAmount({ discountType: 'PERCENT', percentOff: 100, amountOffPaise: null }, 39900)).toBe(MIN_ORDER_PAISE);
     expect(discountedAmount({ discountType: 'AMOUNT', percentOff: null, amountOffPaise: 999999 }, 39900)).toBe(MIN_ORDER_PAISE);
@@ -66,10 +71,17 @@ describe('coupon pricing', () => {
 describe('CouponService.quote', () => {
   const args = { code: 'launch50', plan: 'pro' as const, billing: 'monthly' as const, companyId: 'co-x' };
 
+  it('reports free months and no discount for a bonus-months coupon, at the price given', async () => {
+    const { service } = setup({ discountType: 'BONUS_MONTHS', percentOff: null, bonusMonths: 2 });
+    await expect(service.quote({ ...args, billing: 'yearly', basePaise: 3_000_000 })).resolves.toMatchObject({
+      kind: 'BONUS_MONTHS', bonusMonths: 2, baseAmountPaise: 3_000_000, discountPaise: 0, amountPaise: 3_000_000,
+    });
+  });
+
   it('prices the order with the discount', async () => {
     const { service, prisma } = setup();
     await expect(service.quote(args)).resolves.toEqual({
-      couponId: 'c1', code: 'LAUNCH50', description: null, baseAmountPaise: 39900, discountPaise: 19950, amountPaise: 19950,
+      couponId: 'c1', code: 'LAUNCH50', description: null, kind: 'PERCENT', bonusMonths: 0, baseAmountPaise: 39900, discountPaise: 19950, amountPaise: 19950,
     });
     expect(prisma.subscriptionCoupon.findUnique).toHaveBeenCalledWith({ where: { code: 'LAUNCH50' } });
   });

@@ -1,7 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
-import { isDowngrade, subscriptionEndDate } from '../../common/plans/plan-config';
+import { Prisma } from '@prisma/client';
+import { isDowngrade } from '../../common/plans/plan-config';
+import { LEGACY_PRICING_VERSION } from '../../common/plans/billing-quote';
+import { appendPaymentStatus, historyEntry } from './payment-history';
 import { RazorpayService } from './razorpay.service';
 import { SubscriptionService } from './subscription.service';
 import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
@@ -24,7 +27,13 @@ export class OnboardingBillingService {
       if (orderId) return { order_id: orderId, amount: intent.amountPaise, currency: 'INR', key_id: this.razorpay.keyId() };
       const order = await this.razorpay.createOrder({ amountPaise: intent.amountPaise, receipt: `onb_${randomUUID().replace(/-/g, '').slice(0, 24)}` });
       if (order.amount !== intent.amountPaise || order.currency !== 'INR') throw new BadRequestException('Payment provider returned an unexpected amount.');
-      await tx.subscriptionPayment.create({ data: { companyId: intent.companyId, plan: intent.plan, billingCycle: intent.billingCycle, amountPaise: intent.amountPaise, couponId: intent.couponId, razorpayOrderId: order.orderId, status: 'created' } });
+      await tx.subscriptionPayment.create({ data: {
+        companyId: intent.companyId, plan: intent.plan, billingCycle: intent.billingCycle, amountPaise: intent.amountPaise, couponId: intent.couponId, razorpayOrderId: order.orderId, status: 'created',
+        // The breakdown fixed when the checkout was opened; activation reads it, never prices again.
+        netPaise: intent.netPaise, taxPaise: intent.taxPaise, gstPercent: intent.gstPercent, discountPaise: intent.discountPaise, bonusMonths: intent.bonusMonths,
+        pricingVersion: intent.pricingVersion, changeMode: intent.pricingVersion === LEGACY_PRICING_VERSION ? 'legacy' : 'now',
+        billingDetails: intent.billingDetails ?? undefined, statusHistory: [historyEntry('created', 'onboarding')] as Prisma.InputJsonValue,
+      } });
       await tx.signupIntent.update({ where: { id: intent.id }, data: { orderId: order.orderId, status: 'PAYMENT_PENDING' } });
       return { order_id: order.orderId, amount: order.amount, currency: order.currency, key_id: this.razorpay.keyId() };
     }, { timeout: 20000 });
@@ -65,8 +74,11 @@ export class OnboardingBillingService {
       const now = new Date();
       const payment = await tx.subscriptionPayment.updateMany({ where: { razorpayOrderId: orderId, companyId: intent.companyId, plan: intent.plan, billingCycle: intent.billingCycle, amountPaise: intent.amountPaise, consumedAt: null, status: { notIn: ['refunded', 'cancelled'] } }, data: { razorpayPaymentId: paymentId, verifiedAt: now, consumedAt: now, status: 'paid', failureReason: null } });
       if (payment.count !== 1) throw new ConflictException('Payment already used or does not match this signup.');
-      const renewalStart = company.subscriptionPlan === intent.plan && company.subscriptionEndsAt && company.subscriptionEndsAt > now ? company.subscriptionEndsAt : now;
-      await tx.company.update({ where: { id: company.id }, data: { subscriptionPlan: intent.plan, billingCycle: intent.billingCycle, subscriptionStatus: 'ACTIVE', complimentary: false, subscriptionEndsAt: subscriptionEndDate(intent.plan, intent.billingCycle, renewalStart), trialEndsAt: null, paidActivatedAt: company.paidActivatedAt ?? now } });
+      const bought = await tx.subscriptionPayment.findUniqueOrThrow({ where: { razorpayOrderId: orderId } });
+      const { period, data } = await this.subscriptions.paidPeriodFor(tx, company.id, bought, now);
+      await tx.company.update({ where: { id: company.id }, data: { ...data, paidActivatedAt: company.paidActivatedAt ?? now } });
+      await tx.subscriptionPayment.update({ where: { id: bought.id }, data: { periodStartsAt: period.startsAt, periodEndsAt: period.endsAt } });
+      await appendPaymentStatus(tx, orderId, 'paid', 'onboarding');
       await tx.signupIntent.update({ where: { id: intent.id }, data: { status: 'SUBSCRIPTION_ACTIVE' } });
       // Paid: the workspace opens. A user still in onboarding finishes it here.
       await tx.user.update({ where: { id: intent.userId! }, data: { onboardingRequired: false } });

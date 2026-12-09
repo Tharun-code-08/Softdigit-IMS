@@ -33,6 +33,8 @@ export const WORKFLOW_FEATURES = [
   'assistant-streaming',
   // The in-app support chat (bot first, hand-over to the SoftDigit team). Platform-only; internal tenant first.
   'support-chat',
+  // The 2027 pricing rules: yearly-only prices, GST, upgrade credit, downgrade at renewal, one promotion per order. Platform-only; one internal workspace first, then everyone.
+  'new-pricing',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -52,6 +54,8 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   // Staged rollout: on for one company first (Feature flags page), or for all with WORKFLOW_FLAG_ASSISTANT_STREAMING=true.
   'assistant-streaming': false,
   'support-chat': false,
+  // Staged rollout: on for one internal workspace first, then for all (Feature flags page). Off reproduces today's prices exactly.
+  'new-pricing': false,
 };
 
 /**
@@ -93,6 +97,7 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   connectors: { description: "Lets the tenant's workflows run connector actions such as webhooks.", owner: 'Platform team', kind: 'setting', addedOn: null, reviewBy: null },
   'assistant-streaming': { description: 'Assistant replies appear as they are written.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-04', reviewBy: '2027-03-04' },
   'support-chat': { description: 'The in-app support chat (bot first, then the SoftDigit team).', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-05', reviewBy: '2027-03-05' },
+  'new-pricing': { description: 'The 2027 pricing rules: GST on top, upgrade credit, downgrade at renewal, one promotion per order.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-09', reviewBy: '2027-03-09' },
 };
 
 /** SystemSetting holding flags switched off for every tenant (the emergency off switch). */

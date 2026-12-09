@@ -18,18 +18,17 @@ import { Public } from '../../common/decorators/public.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import {
-  isDowngrade,
-  orderAmountPaise,
-  toBillingCycle,
-  toSubscriptionPlan,
-} from '../../common/plans/plan-config';
+import { Prisma } from '@prisma/client';
+import { isDowngrade, toSubscriptionPlan } from '../../common/plans/plan-config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
 import { SubscriptionInvoiceService } from '../subscription-lifecycle/subscription-invoice.service';
 import { CouponService } from '../coupons/coupon.service';
 import { CouponQuoteDto } from '../coupons/dto/coupon.dto';
+import { BillingQuoteService } from './billing-quote.service';
+import { normalizeBillingDetails } from './billing-details';
 import { CreateOrderDto, VerifyPaymentDto } from './dto/billing.dto';
+import { appendPaymentStatus, historyEntry } from './payment-history';
 import { notifySubscriptionActivated } from './notify-activation';
 import { RazorpayService } from './razorpay.service';
 import { SubscriptionService } from './subscription.service';
@@ -44,6 +43,7 @@ export class BillingController {
     private readonly lifecycle: LifecycleOrchestratorService,
     private readonly invoices: SubscriptionInvoiceService,
     private readonly coupons: CouponService,
+    private readonly quotes: BillingQuoteService,
   ) {}
 
   @Post('coupon-quote')
@@ -54,6 +54,18 @@ export class BillingController {
     const companyId = await this.subscriptions.resolveCompanyIdForUser(user);
     if (!companyId) throw new BadRequestException('No organisation linked to this account');
     return this.coupons.quote({ code: dto.code, plan: dto.plan, billing: dto.billing, companyId });
+  }
+
+  @Post('quote')
+  @RequirePermission('billing:manage')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'What an order will cost: price, promotion, upgrade credit, GST and total' })
+  async quote(@CurrentUser() user: RequestUser, @Body() dto: CreateOrderDto) {
+    const companyId = await this.subscriptions.resolveCompanyIdForUser(user);
+    if (!companyId) throw new BadRequestException('No organisation linked to this account');
+    const quote = await this.quotes.quote({ companyId, plan: dto.plan, billing: dto.billing, couponCode: dto.couponCode, changeMode: dto.changeMode });
+    const { coupon, ...rest } = quote;
+    return { ...rest, couponCode: coupon?.code ?? null };
   }
 
   @Post('upgrade-order')
@@ -69,7 +81,8 @@ export class BillingController {
     });
     if (!company) throw new BadRequestException('Organisation not found');
     const plan = toSubscriptionPlan(dto.plan);
-    if (isDowngrade(company.subscriptionPlan, plan)) {
+    // The new pricing rules start a lower plan at renewal (the quote checks it fits); today's rules refuse it.
+    if (!(await this.quotes.newRulesFor(companyId)) && isDowngrade(company.subscriptionPlan, plan)) {
       throw new BadRequestException(
         `Downgrades are not allowed. Current plan: ${company.subscriptionPlan}, requested: ${plan}.`,
       );
@@ -86,24 +99,42 @@ export class BillingController {
     if (!this.razorpay.isConfigured()) {
       throw new BadRequestException('Payment gateway is not configured');
     }
-    const coupon = dto.couponCode?.trim()
-      ? await this.coupons.quote({ code: dto.couponCode, plan: dto.plan, billing: dto.billing, companyId })
-      : null;
-    const amountPaise = coupon ? coupon.amountPaise : orderAmountPaise(dto.plan, dto.billing);
+    const quote = await this.quotes.quote({
+      companyId,
+      plan: dto.plan,
+      billing: dto.billing,
+      couponCode: dto.couponCode,
+      changeMode: dto.changeMode,
+    });
+    const details = normalizeBillingDetails(dto.billingDetails);
     const receipt = `rcpt_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
     try {
-      const order = await this.razorpay.createOrder({ amountPaise, receipt });
+      const order = await this.razorpay.createOrder({ amountPaise: quote.totalPaise, receipt });
       await this.prisma.subscriptionPayment.create({
         data: {
           companyId,
-          plan: toSubscriptionPlan(dto.plan),
-          billingCycle: toBillingCycle(dto.billing),
-          amountPaise,
-          couponId: coupon?.couponId ?? null,
+          plan: quote.plan,
+          billingCycle: quote.billingCycle,
+          amountPaise: quote.totalPaise,
+          couponId: quote.coupon?.couponId ?? null,
           razorpayOrderId: order.orderId,
           status: 'created',
+          netPaise: quote.netPaise,
+          taxPaise: quote.taxPaise,
+          gstPercent: quote.gstPercent,
+          creditPaise: quote.creditPaise,
+          discountPaise: quote.discountPaise,
+          bonusMonths: quote.bonusMonths,
+          pricingVersion: quote.pricingVersion,
+          changeMode: quote.changeMode,
+          billingDetails: details ? (details as Prisma.InputJsonValue) : undefined,
+          statusHistory: [historyEntry('created', 'api')],
         },
       });
+      // Kept on the workspace so the next order starts with the same details.
+      if (companyId && details) {
+        await this.prisma.company.update({ where: { id: companyId }, data: { billingDetails: details as Prisma.InputJsonValue } });
+      }
       return {
         order_id: order.orderId,
         amount: order.amount,
@@ -149,6 +180,7 @@ export class BillingController {
         verifiedAt: now,
       },
     });
+    await appendPaymentStatus(this.prisma, orderId, 'paid', 'verify-payment');
     const activatedCompanyId = await this.subscriptions.applyBoundPayment(orderId, paymentId);
     if (activatedCompanyId) {
       await notifySubscriptionActivated(this.lifecycle, activatedCompanyId, payment);
@@ -207,7 +239,7 @@ export class BillingController {
     if (!company) {
       throw new BadRequestException('Organisation not found');
     }
-    if (isDowngrade(company.subscriptionPlan, payment.plan)) {
+    if (payment.changeMode === 'legacy' && isDowngrade(company.subscriptionPlan, payment.plan)) {
       throw new BadRequestException(
         `Downgrades are not allowed. Current plan: ${company.subscriptionPlan}, requested: ${payment.plan}.`,
       );

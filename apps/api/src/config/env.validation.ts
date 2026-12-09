@@ -2,6 +2,8 @@ import { mailFromProblem } from '../common/mail/platform-sender';
 import { webLinkProblem } from '../common/mail/web-link-config';
 import { readAwsSmsConfig } from '../common/otp/aws-sms-config';
 import * as Joi from 'joi';
+import { isGstStateCode } from '../common/utils/gst-states';
+import { isValidGstin } from '../common/utils/gstin';
 import { parseModelPrices } from '../modules/agent-platform/ai/usage/model-cost';
 
 export const envValidationSchema = Joi.object({
@@ -251,6 +253,22 @@ export const envValidationSchema = Joi.object({
 
   RAZORPAY_KEY_ID: Joi.string().optional(),
   RAZORPAY_KEY_SECRET: Joi.string().optional(),
+  /**
+   * GST added on top of a subscription price once the new-pricing switch is on for a workspace (0 = none). Above 0
+   * the server needs our GSTIN and state, and refuses to start without them.
+   */
+  SUBSCRIPTION_GST_PERCENT: Joi.number().min(0).max(40).default(0),
+  /** Our GSTIN, printed on invoices and used to tell an in-state supply (CGST + SGST) from an inter-state one (IGST). */
+  PLATFORM_GSTIN: Joi.string().trim().empty('').optional(),
+  /** Our two-digit GST state code (for example 29 for Karnataka). */
+  PLATFORM_STATE_CODE: Joi.string().trim().empty('').optional(),
+  /** Legal name and address printed on invoices; the trading name when unset. */
+  PLATFORM_LEGAL_NAME: Joi.string().trim().empty('').optional(),
+  PLATFORM_ADDRESS: Joi.string().trim().empty('').optional(),
+  /** SAC code of the subscription service on invoices (the CA confirms the code). */
+  SUBSCRIPTION_SAC_CODE: Joi.string().trim().empty('').default('998431'),
+  /** legacy: SINV-YYYYMM-NNNNN. fy: SDI/26-27/000123, a number series per financial year (16 characters at most). */
+  SUBSCRIPTION_INVOICE_NUMBERING: Joi.string().trim().lowercase().valid('legacy', 'fy').default('legacy'),
   /** Demo: charge Plus at this INR amount (e.g. 5). Unset to restore ₹599/₹549 pricing. */
   BILLING_DEMO_PLUS_PRICE_INR: Joi.number().integer().min(1).optional(),
 
@@ -263,7 +281,7 @@ export const envValidationSchema = Joi.object({
   BACKUP_ENCRYPTION_KEYS: Joi.string().trim().empty('').optional(),
   BACKUP_ENCRYPTION_ACTIVE_KEY: Joi.string().trim().empty('').optional(),
 }).custom((env: Record<string, unknown>) => {
-  const problem = secretProblem(env) ?? backupKeyProblem(env) ?? otpProviderProblem(env) ?? mailFromProblem(env) ?? webLinkProblem(env);
+  const problem = secretProblem(env) ?? backupKeyProblem(env) ?? otpProviderProblem(env) ?? mailFromProblem(env) ?? webLinkProblem(env) ?? gstConfigProblem(env);
   if (problem) throw new Error(problem);
   return env;
 });
@@ -325,6 +343,20 @@ export function backupKeyProblem(env: Record<string, unknown>): string | null {
   const key = keys && typeof keys === 'object' ? (keys as Record<string, unknown>)[active] : undefined;
   if (typeof key !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(key)) {
     return 'BACKUP_ENCRYPTION_ACTIVE_KEY must name a 256-bit base64 key in BACKUP_ENCRYPTION_KEYS.';
+  }
+  return null;
+}
+
+/** Charging GST needs our GSTIN and state: an invoice without them is not a tax invoice. */
+export function gstConfigProblem(env: Record<string, unknown>): string | null {
+  const percent = Number(env.SUBSCRIPTION_GST_PERCENT ?? 0);
+  const gstin = typeof env.PLATFORM_GSTIN === 'string' ? env.PLATFORM_GSTIN.trim() : '';
+  const state = typeof env.PLATFORM_STATE_CODE === 'string' ? env.PLATFORM_STATE_CODE.trim() : '';
+  if (gstin && !isValidGstin(gstin)) return 'PLATFORM_GSTIN is not a valid GSTIN.';
+  if (state && !isGstStateCode(state)) return 'PLATFORM_STATE_CODE is not a GST state code.';
+  if (gstin && state && gstin.slice(0, 2) !== state) return 'PLATFORM_STATE_CODE does not match the state in PLATFORM_GSTIN.';
+  if (percent > 0 && (!gstin || !state)) {
+    return 'SUBSCRIPTION_GST_PERCENT is above 0, so PLATFORM_GSTIN and PLATFORM_STATE_CODE must be set.';
   }
   return null;
 }
