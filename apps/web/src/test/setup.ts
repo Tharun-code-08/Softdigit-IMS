@@ -1,4 +1,12 @@
 import '@testing-library/jest-dom/vitest';
+import { blockNetwork, failOnUnmockedRequests } from './network-guard';
+
+// No test can reach the network; see network-guard.ts.
+blockNetwork();
+
+// Registered first, so it runs last: Testing Library's unmount hook is registered later, and after hooks run in
+// reverse order. A request a page sends while it unmounts counts against this test.
+afterEach(failOnUnmockedRequests);
 
 /*
  * The company's GST pricing setting (MRP-inclusive or not) is a server query. Component tests run without a

@@ -49,6 +49,29 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/hooks/accounting/use-payment-terms', () => ({
   usePaymentTerms: () => ({ data: [{ id: 't-30', name: 'Net 30', isActive: true, items: [] }, { id: 't-old', name: 'Old', isActive: false, items: [] }] }),
 }));
+// The other lists the form asks the server for. This file is about the organisation's field config, so each answers
+// with nothing: no dimensions, no shops, no currencies or rates, no other units, no suggested prices.
+vi.mock('@/hooks/accounting/use-dimensions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/accounting/use-dimensions')>()),
+  useDocumentDimensions: () => ({ data: [] }),
+}));
+vi.mock('@/hooks/use-shops', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-shops')>()),
+  useShops: () => ({ data: [] }),
+}));
+vi.mock('@/hooks/accounting/use-exchange-rates', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/accounting/use-exchange-rates')>()),
+  useCurrencies: () => ({ data: undefined }),
+  useExchangeRates: () => ({ data: undefined }),
+}));
+vi.mock('@/hooks/use-units', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-units')>()),
+  useProductUnits: () => ({ data: undefined }),
+}));
+vi.mock('@/hooks/use-suggested-prices', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-suggested-prices')>()),
+  SuggestedPricesFeed: () => null,
+}));
 
 function withInvoiceConfig(config: Partial<MeConfig['modules'][string]['config']>) {
   useAuthStore.getState().setSession('tok', { id: 'u1', email: 'u@e.com', name: 'U', role: 'OWNER', shopId: 's1', companyId: 'c1', permissions: [] });
