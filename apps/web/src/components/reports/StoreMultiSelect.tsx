@@ -8,7 +8,7 @@ type Store = { id: string; shopName: string };
 /** "All stores", the one store's name, or "N selected stores". */
 export function storeSelectionLabel(stores: readonly Store[], selected: readonly string[]): string {
   if (selected.length === 0) return 'All stores';
-  if (selected.length === 1) return stores.find((s) => s.id === selected[0])?.shopName ?? '1 selected stores';
+  if (selected.length === 1) return stores.find((s) => s.id === selected[0])?.shopName ?? '1 selected store';
   return `${selected.length} selected stores`;
 }
 

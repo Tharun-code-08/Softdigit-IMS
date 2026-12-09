@@ -246,6 +246,12 @@ function ExecutiveSummaryTab({ filters, onOpenReport }: Pick<TabShellProps, 'fil
 
   if (query.isError) return <ReportError query={query} what="executive summary" />;
 
+  // The API compares with the same number of days just before the period (not always 30).
+  const periodDays = filters.dateFrom && filters.dateTo
+    ? Math.max(1, Math.round((Date.parse(filters.dateTo) - Date.parse(filters.dateFrom)) / 86_400_000) + 1)
+    : undefined;
+  const priorLabel = periodDays ? `prior ${periodDays} ${periodDays === 1 ? 'day' : 'days'}` : 'prior period';
+
   const health: Array<[string, unknown]> = [
     ['Negative stock items', data?.systemHealth?.negativeStockCount],
     ['Failed emails (7d)', data?.systemHealth?.failedEmailCount],
@@ -259,7 +265,7 @@ function ExecutiveSummaryTab({ filters, onOpenReport }: Pick<TabShellProps, 'fil
         {isLoading
           ? Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-[104px] w-full rounded-xl" />)
           : kpis.map((kpi: any) => {
-              const trend = kpi.priorValue != null ? computePeriodTrend(kpi.value, kpi.priorValue) : undefined;
+              const trend = kpi.priorValue != null ? computePeriodTrend(kpi.value, kpi.priorValue, priorLabel) : undefined;
               const target = KPI_REPORT[kpi.key];
               const value = typeof kpi.value === 'number' ? (MONEY_KPI_KEYS.has(kpi.key) ? formatMoney(Math.round(kpi.value)) : countLabel(kpi.value)) : kpi.value;
               const delta = Number(kpi.value) - Number(kpi.priorValue ?? kpi.value);
@@ -789,7 +795,7 @@ function InventoryAgingTab({ filters, onChange, shops }: Pick<TabShellProps, 'fi
                         <div className="text-xs text-muted-foreground">{row.description}</div>
                       </TableCell>
                       <TableCell>{row.shopName ?? shopNames.get(row.shopId) ?? '—'}</TableCell>
-                      <TableCell className="text-right tabular-nums">{row.currentStock}</TableCell>
+                      <TableCell className="text-right tabular-nums">{countLabel(row.currentStock)}</TableCell>
                       <TableCell className="text-right tabular-nums">{row.ageDays}</TableCell>
                       <TableCell className="text-right"><Amount value={row.stockValue} /></TableCell>
                     </TableRow>
@@ -987,7 +993,8 @@ function LowStockTab({
                   <EmptyRow colSpan={7} message={search ? 'No low-stock product matches this search.' : 'No product is below its minimum stock level.'} />
                 ) : (
                   rows.map((item, index) => {
-                    const shortfall = item.minStockLevel - item.currentStock;
+                    // At the minimum the shortfall is 0, not "-0".
+                    const shortfall = Math.max(0, item.minStockLevel - item.currentStock);
                     const severity = lowStockSeverity(item.currentStock, item.minStockLevel);
                     return (
                       <TableRow key={`${item.id}-${index}`}>
@@ -996,10 +1003,10 @@ function LowStockTab({
                         <TableCell>
                           <Badge variant="secondary">{item.category}</Badge>
                         </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">{item.currentStock}</TableCell>
-                        <TableCell className="text-right tabular-nums">{item.minStockLevel}</TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">{countLabel(item.currentStock)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{countLabel(item.minStockLevel)}</TableCell>
                         <TableCell className="text-right font-medium tabular-nums text-destructive">
-                          -{shortfall}
+                          {shortfall > 0 ? `-${countLabel(shortfall)}` : '0'}
                         </TableCell>
                         <TableCell>
                           <Badge variant={severity.variant}>{severity.label}</Badge>
@@ -1102,12 +1109,12 @@ function StockLedgerTab({ filters }: Pick<TabShellProps, 'filters'>) {
                       <StatusBadge status={row.type} />
                     </TableCell>
                     <TableCell className="text-right font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
-                      {row.inQty > 0 ? `+${row.inQty}` : '—'}
+                      {row.inQty > 0 ? `+${countLabel(row.inQty)}` : '—'}
                     </TableCell>
                     <TableCell className="text-right font-medium tabular-nums text-red-600 dark:text-red-400">
-                      {row.outQty > 0 ? `-${row.outQty}` : '—'}
+                      {row.outQty > 0 ? `-${countLabel(row.outQty)}` : '—'}
                     </TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">{row.balance}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">{countLabel(row.balance)}</TableCell>
                     <TableCell className="text-muted-foreground">{row.reference}</TableCell>
                   </TableRow>
                 ))
@@ -1239,7 +1246,7 @@ function GrRegisterTab({
                     <TableCell className="font-medium">{row.grNumber}</TableCell>
                     <TableCell>{formatRegionalDate(row.grDate)}</TableCell>
                     <TableCell>{row.supplier}</TableCell>
-                    <TableCell className="text-right tabular-nums">{row.itemCount}</TableCell>
+                    <TableCell className="text-right tabular-nums">{countLabel(row.itemCount)}</TableCell>
                     <TableCell className="text-right"><Amount value={row.totalValue} /></TableCell>
                     <TableCell>
                       <StatusBadge status={row.status} />
@@ -1337,7 +1344,7 @@ function GiRegisterTab({ filters }: Pick<TabShellProps, 'filters'>) {
                     <TableCell className="font-medium">{row.giNumber}</TableCell>
                     <TableCell>{formatRegionalDate(row.giDate)}</TableCell>
                     <TableCell>{humanizeEnum(row.issueReason)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{row.itemCount}</TableCell>
+                    <TableCell className="text-right tabular-nums">{countLabel(row.itemCount)}</TableCell>
                     <TableCell>
                       <StatusBadge status={row.status} />
                     </TableCell>
@@ -1455,15 +1462,15 @@ function ShopSummaryTab({ filters }: Pick<TabShellProps, 'filters'>) {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Low stock</span>
-                    <span className="font-medium tabular-nums text-amber-600 dark:text-amber-400">{shop.lowStockCount}</span>
+                    <span className="font-medium tabular-nums text-amber-600 dark:text-amber-400">{countLabel(shop.lowStockCount)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Goods receipts</span>
-                    <span className="font-medium tabular-nums">{shop.totalGR}</span>
+                    <span className="font-medium tabular-nums">{countLabel(shop.totalGR)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Goods issues</span>
-                    <span className="font-medium tabular-nums">{shop.totalGI}</span>
+                    <span className="font-medium tabular-nums">{countLabel(shop.totalGI)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Sales value</span>

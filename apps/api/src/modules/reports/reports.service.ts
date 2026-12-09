@@ -1961,7 +1961,7 @@ COALESCE(
         JOIN product_plants pp ON pp.product_id = p.id
         LEFT JOIN stock_summary ss ON ss.shop_id = pp.shop_id AND ss.product_id = p.id
         LEFT JOIN (
-          SELECT shop_id, product_id, MAX(created_at) as last_sale_date
+          SELECT shop_id, product_id, MAX(transaction_date) as last_sale_date
           FROM stock_ledger
           WHERE transaction_type = 'GOODS_ISSUE' AND shop_id = ANY(${shopArray})
           GROUP BY shop_id, product_id
@@ -2005,7 +2005,7 @@ COALESCE(
         JOIN product_plants pp ON pp.product_id = p.id
         LEFT JOIN stock_summary ss ON ss.shop_id = pp.shop_id AND ss.product_id = p.id
         LEFT JOIN (
-          SELECT shop_id, product_id, MAX(created_at) as last_sale_date
+          SELECT shop_id, product_id, MAX(transaction_date) as last_sale_date
           FROM stock_ledger
           WHERE transaction_type = 'GOODS_ISSUE' AND shop_id = ANY(${shopArray})
           GROUP BY shop_id, product_id
@@ -2124,7 +2124,8 @@ COALESCE(
             ELSE (COALESCE(ss.current_stock, 0) / (COALESCE(sd.sales_qty, 0) / ${periodDays}))::int
           END as days_remaining,
           CASE
-            WHEN COALESCE(sd.sales_qty, 0) = 0 THEN 0
+            -- No sales in the period: still top up to the minimum level (it used to suggest 0 below the minimum).
+            WHEN COALESCE(sd.sales_qty, 0) = 0 THEN COALESCE(pp.min_stock_level, 0)::int - COALESCE(ss.current_stock, 0)::int
             ELSE GREATEST(
               (COALESCE(sd.sales_qty, 0) / ${periodDays} * (7 + 30))::int - COALESCE(ss.current_stock, 0)::int,
               COALESCE(pp.min_stock_level, 0)::int - COALESCE(ss.current_stock, 0)::int
@@ -2285,6 +2286,7 @@ COALESCE(
           ${filters.customer_name ? Prisma.sql`AND c.customer_name ILIKE ${'%' + filters.customer_name + '%'}` : Prisma.empty}
           GROUP BY c.id
           HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0
+          ${filters.show_overdue_only ? Prisma.sql`AND SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) > 0` : Prisma.empty}
         ) x
       `),
       this.prisma.$queryRaw<
@@ -2450,9 +2452,9 @@ COALESCE(
       shopIds.map((id) => Prisma.sql`${id}::uuid`),
     )}]::uuid[]`;
 
-    const now = new Date();
-    const dateFrom = filters.date_from ? new Date(filters.date_from) : new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const dateTo = filters.date_to ? new Date(filters.date_to) : now;
+    // The company's calendar, like the other dated reports: "now" in UTC left out sales dated today in India from
+    // 18:30 to 24:00 UTC, and an unreadable date reached SQL as Invalid Date.
+    const { from: dateFrom, to: dateTo } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
 
     const page = Math.max(filters.page ?? 1, 1);
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
