@@ -51,7 +51,7 @@ export function CreditNoteDetailPage() {
                 <CardContent className="pt-6">
                   <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                     <Field label="Customer">
-                      {note.customer ? <Link to={`/customers?record=${note.customerId}&app=accounting`} className="hover:underline">{note.customer.customerName}</Link> : '—'}
+                      {note.customer ? <Link to={`/customers?record=${note.customerId}`} className="hover:underline">{note.customer.customerName}</Link> : '—'}
                     </Field>
                     <Field label="Date">{day(note.creditDate)}</Field>
                     <Field label="Against invoice">{note.invoice ? <Link to={`/invoices/${note.invoice.id}`} className="hover:underline">{note.invoice.invoiceNumber}</Link> : '—'}</Field>

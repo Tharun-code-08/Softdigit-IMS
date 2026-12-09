@@ -30,7 +30,9 @@ describe('MODULE_REGISTRY', () => {
     expect(MODULE_REGISTRY.accounting.alsoInApps).toEqual([]);
     expect(MODULE_REGISTRY.compliance).toMatchObject({ app: 'compliance', alsoInApps: [], label: 'GST & TDS', defaultEnabled: true, alwaysEnabled: false, planGate: null, requiredPermission: 'compliance:read', inSidebar: false, dependsOn: [] });
     expect(MODULE_REGISTRY['eway-bills'].app).toBe('compliance');
-    for (const key of ['customers', 'suppliers'] as const) expect(MODULE_REGISTRY[key]).toMatchObject({ app: 'inventory', alsoInApps: ['accounting'] });
+    // One app per page (module partition): customers and suppliers are Inventory pages, no longer listed under Accounting too.
+    for (const key of ['customers', 'suppliers'] as const) expect(MODULE_REGISTRY[key]).toMatchObject({ app: 'inventory', alsoInApps: [] });
+    expect(modules.filter((mod) => mod.alsoInApps.length).map((mod) => mod.key)).toEqual(['reports']);
     for (const key of ['settings', 'companies', 'plants', 'upgrade'] as const) expect(MODULE_REGISTRY[key].app).toBe('admin');
     expect(MODULE_REGISTRY.approvals.app).toBe('shared');
   });

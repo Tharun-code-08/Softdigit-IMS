@@ -83,12 +83,12 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
                 <>
                   {bill.purchaseOrder.oneTimeSupplierName}
                   <span className="block text-xs text-muted-foreground">
-                    <Link to={`/suppliers?record=${bill.supplierId}&app=accounting`} className="hover:underline">{bill.supplier?.supplierName ?? 'One Time Supplier'}</Link>
+                    <Link to={`/suppliers?record=${bill.supplierId}`} className="hover:underline">{bill.supplier?.supplierName ?? 'One Time Supplier'}</Link>
                     {bill.purchaseOrder.oneTimeSupplierPhone ? ` · ${bill.purchaseOrder.oneTimeSupplierPhone}` : ''}
                   </span>
                 </>
               ) : bill.supplier ? (
-                <Link to={`/suppliers?record=${bill.supplierId}&app=accounting`} className="hover:underline">{bill.supplier.supplierName}</Link>
+                <Link to={`/suppliers?record=${bill.supplierId}`} className="hover:underline">{bill.supplier.supplierName}</Link>
               ) : (
                 '—'
               )}

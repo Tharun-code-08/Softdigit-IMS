@@ -76,7 +76,7 @@ function Details({ inv }: { inv: InvoiceDetail }) {
                   <span className="block text-xs text-muted-foreground">Walk-in customer{inv.walkInPhone ? ` · ${inv.walkInPhone}` : ''}</span>
                 </>
               ) : inv.customer ? (
-                <Link to={`/customers?record=${inv.customerId}&app=accounting`} className="hover:underline">{inv.customer.customerName}</Link>
+                <Link to={`/customers?record=${inv.customerId}`} className="hover:underline">{inv.customer.customerName}</Link>
               ) : (
                 '—'
               )}

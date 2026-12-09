@@ -28,7 +28,7 @@ const allLinks = APP_MANIFEST.flatMap((app) => app.sections.flatMap((section) =>
 const paths = (apps: ReturnType<typeof visibleApps>, id: string) => apps.find((a) => a.id === id)?.sections.flatMap((s) => s.links.map((l) => l.path)) ?? [];
 
 /** Pages deliberately gated by a module of another app (the module their API requires). */
-const CROSS_APP_PAGES = new Set(['/pos', '/store-closing', '/statements']);
+const CROSS_APP_PAGES = new Set(['/pos', '/statements']);
 
 describe('app manifest', () => {
   it('has unique link ids and only known modules', () => {
@@ -47,12 +47,12 @@ describe('app manifest', () => {
     }
   });
 
-  it('resolves every page to its own app, and shared pages to their apps', () => {
-    for (const { app, link } of allLinks) {
-      const found = appForPath(link.path);
-      if (SHARED_PATHS[link.path]) expect(found.shared).toEqual(SHARED_PATHS[link.path]);
-      else expect({ path: link.path, app: found.app }).toEqual({ path: link.path, app });
-    }
+  it('resolves every page to its own app, and shared pages to none', () => {
+    // One app per page: no address is listed twice, and no listed page is a shared one.
+    const listed = allLinks.map((l) => l.link.path);
+    expect(new Set(listed).size).toBe(listed.length);
+    for (const { app, link } of allLinks) expect({ path: link.path, ...appForPath(link.path) }).toEqual({ path: link.path, app, link, shared: false });
+    for (const path of SHARED_PATHS) expect(appForPath(`${path}/abc`)).toEqual({ app: null, link: null, shared: true });
     // Detail and "new" routes follow their list page; the longest prefix wins.
     expect(appForPath('/accounting/journals/abc').app).toBe('accounting');
     expect(appForPath('/compliance/gst/registers').link?.id).toBe('gst-registers');
@@ -64,15 +64,23 @@ describe('app manifest', () => {
     expect(appForPath('/sales/123').app).toBe('inventory');
     expect(appForPath('/settings/usage').link?.id).toBe('usage');
     expect(appForPath('/invoices/new').app).toBe('accounting');
-    expect(appForPath('/somewhere-else')).toEqual({ app: null, link: null, shared: null });
+    expect(appForPath('/somewhere-else')).toEqual({ app: null, link: null, shared: false });
   });
 
-  it('keeps billing documents out of Inventory (they live in Accounting)', () => {
+  it('keeps billing documents and store closing out of Inventory (they live in Accounting)', () => {
     const inventory = allLinks.filter((l) => l.app === 'inventory').map((l) => l.link.path);
-    for (const path of ['/invoices', '/credit-notes', '/payments', '/supplier-bills', '/supplier-payments']) {
+    for (const path of ['/invoices', '/credit-notes', '/payments', '/supplier-bills', '/supplier-payments', '/store-closing']) {
       expect(inventory).not.toContain(path);
       expect(appForPath(path).app).toBe('accounting');
     }
+    expect(appForPath('/store-closing').link?.id).toBe('store-closing');
+  });
+
+  it('keeps customers, suppliers and goods issues in Inventory only', () => {
+    for (const path of ['/customers', '/customers/new', '/suppliers', '/goods-issues/new']) expect(appForPath(path)).toMatchObject({ app: 'inventory', shared: false });
+    const section = (id: string) => allLinks.find((l) => l.link.id === id)?.section;
+    expect(section('goods-issues')).toBe('stock');
+    expect(allLinks.filter((l) => l.app !== 'inventory' && ['/customers', '/suppliers'].includes(l.link.path))).toEqual([]);
   });
 });
 
@@ -80,7 +88,8 @@ describe('visibleApps', () => {
   it('without the books or GST & TDS: Accounting shows billing only, Compliance only e-way bills', () => {
     const apps = visibleApps(owner, config(['products', 'customers', 'invoices', 'payments', 'supplier-bills', 'eway-bills', 'settings', 'reports']), 'NOT_SET_UP');
     expect(apps.map((a) => a.id)).toEqual(['inventory', 'accounting', 'compliance', 'reports', 'admin']);
-    expect(paths(apps, 'accounting')).toEqual(['/accounting', '/invoices', '/credit-notes', '/payments', '/customers', '/statements', '/supplier-bills']);
+    expect(paths(apps, 'accounting')).toEqual(['/accounting', '/invoices', '/credit-notes', '/payments', '/store-closing', '/statements', '/supplier-bills']);
+    expect(paths(apps, 'inventory')).not.toContain('/store-closing');
     expect(paths(apps, 'reports')).toEqual(['/reports', '/reports/enterprise']);
     expect(paths(apps, 'inventory')).not.toContain('/reports');
     expect(paths(apps, 'compliance')).toEqual(['/compliance', '/eway-bills']);
@@ -167,20 +176,23 @@ describe('resolveActiveApp (shared pages, plan decision D5)', () => {
   });
 
   it('a shared page: link parameter, then the last app in this tab, then the home app', () => {
-    expect(resolve('/customers', { search: '?app=accounting', lastApp: 'inventory' })).toBe('accounting');
-    // Refresh: the tab still remembers the last app.
-    expect(resolve('/customers', { lastApp: 'accounting' })).toBe('accounting');
-    // Opened directly in a new session: the user's home app.
-    expect(resolve('/customers')).toBe('inventory');
-    expect(resolve('/customers', { role: 'ACCOUNTANT' })).toBe('accounting');
     // From a notification email.
-    expect(resolve('/approvals/abc', { search: '?app=accounting' })).toBe('accounting');
+    expect(resolve('/approvals/abc', { search: '?app=accounting', lastApp: 'inventory' })).toBe('accounting');
+    // Refresh: the tab still remembers the last app.
+    expect(resolve('/approvals', { lastApp: 'compliance' })).toBe('compliance');
+    // Opened directly in a new session: the user's home app.
+    expect(resolve('/approvals')).toBe('inventory');
+    expect(resolve('/approvals', { role: 'ACCOUNTANT' })).toBe('accounting');
   });
 
-  it('never picks an app the page cannot sit in, or the user cannot open', () => {
-    // Customers are not part of Compliance.
-    expect(resolve('/customers', { search: '?app=compliance', lastApp: 'compliance' })).toBe('inventory');
-    expect(resolve('/customers', { role: 'ACCOUNTANT', visible: ['inventory'] })).toBe('inventory');
+  it('customers and suppliers are Inventory pages, whatever the link or the tab says', () => {
+    expect(resolve('/customers', { search: '?app=accounting', lastApp: 'accounting', role: 'ACCOUNTANT' })).toBe('inventory');
+    expect(resolve('/suppliers', { lastApp: 'accounting' })).toBe('inventory');
+  });
+
+  it('never picks an app the user cannot open', () => {
+    expect(resolve('/approvals', { search: '?app=compliance', lastApp: 'compliance', visible: ['inventory', 'accounting'] })).toBe('inventory');
+    expect(resolve('/approvals', { role: 'ACCOUNTANT', visible: ['inventory'] })).toBe('inventory');
     expect(resolve('/invoices', { visible: ['inventory'] })).toBe('inventory');
     expect(resolve('/approvals', { visible: [] })).toBeNull();
   });

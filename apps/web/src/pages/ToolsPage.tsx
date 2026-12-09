@@ -40,7 +40,7 @@ function GroupTools({ groupId }: { groupId: NavGroupId }) {
   return <AppLayout active={title}>
     <div className="simple-tools-page">
       <PageHeader title={title} description={group?.description ?? 'You do not have access to any task in this area.'} showBreadcrumbs={false} />
-      <label className="tool-search"><Search size={18} /><span className="sr-only">Find a task in {title}</span><Input placeholder="Find a task, like payments or labels…" value={query} onChange={e => setQuery(e.target.value)} /></label>
+      <label className="tool-search"><Search size={18} /><span className="sr-only">Find a task in {title}</span><Input placeholder="Find a task…" value={query} onChange={e => setQuery(e.target.value)} /></label>
       <Link className="text-sm text-primary underline underline-offset-4" to="/tools">See all tools</Link>
       {entries.length > 0 && <div className="tool-directory"><section aria-label={title}>
         <div className="tool-list">{entries.map(entry => {

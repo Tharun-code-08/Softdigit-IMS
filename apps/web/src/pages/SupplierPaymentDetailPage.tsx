@@ -35,7 +35,7 @@ export function SupplierPaymentDetailPage() {
               <CardContent className="pt-6">
                 <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4 [&>div]:min-w-0 [&_dd]:break-words">
                   <Field label="Supplier">
-                    {supplier ? <Link to={`/suppliers?record=${supplier.id}&app=accounting`} className="hover:underline">{supplier.supplierName}</Link> : '—'}
+                    {supplier ? <Link to={`/suppliers?record=${supplier.id}`} className="hover:underline">{supplier.supplierName}</Link> : '—'}
                   </Field>
                   <Field label="Bill">
                     {bill ? <Link to={`/supplier-bills/${bill.id}`} className="hover:underline">{bill.billNumber}</Link> : '—'}

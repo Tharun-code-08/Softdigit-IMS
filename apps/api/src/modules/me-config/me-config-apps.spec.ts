@@ -33,8 +33,8 @@ describe('appUsable', () => {
     expect(apps(['products', 'compliance'], false)).toEqual(['inventory', 'compliance']);
     // E-way bills alone open Compliance, without invoices.
     expect(apps(['eway-bills'], false)).toEqual(['compliance']);
-    // Customers are shared with Accounting.
-    expect(apps(['customers'], false)).toEqual(['inventory', 'accounting']);
+    // Customers and suppliers are Inventory pages only: they do not open Accounting.
+    expect(apps(['customers', 'suppliers'], false)).toEqual(['inventory']);
     // Reports is an app of its own (statements also show under Accounting).
     expect(apps(['products', 'reports'], false)).toEqual(['inventory', 'accounting', 'reports']);
   });

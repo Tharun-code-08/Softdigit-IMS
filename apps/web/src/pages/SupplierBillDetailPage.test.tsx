@@ -62,7 +62,7 @@ describe('Supplier bill page', () => {
     const user = show('/supplier-bills/b1', '/supplier-bills/:id', <SupplierBillDetailPage />);
     expect(await screen.findByRole('heading', { name: 'BILL-9' })).toBeInTheDocument();
     expect(screen.getByTestId('bill-open')).toHaveTextContent('660.00');
-    expect(screen.getByRole('link', { name: 'Kaveri Mills' })).toHaveAttribute('href', '/suppliers?record=sup1&app=accounting');
+    expect(screen.getByRole('link', { name: 'Kaveri Mills' })).toHaveAttribute('href', '/suppliers?record=sup1');
     expect(screen.getByRole('link', { name: 'PO-4' })).toHaveAttribute('href', '/purchase-orders?record=po1');
     expect(screen.getByRole('link', { name: 'GR-6' })).toHaveAttribute('href', '/goods-receipts?record=gr1');
     expect(screen.getByText('Wheat 50kg')).toBeInTheDocument();
@@ -85,7 +85,7 @@ describe('Payment pages', () => {
     expect(await screen.findByRole('heading', { name: 'RCPT-3' })).toBeInTheDocument();
     expect(screen.getByTestId('payment-amount')).toHaveTextContent('300.00');
     expect(screen.getByRole('link', { name: 'INV-00015' })).toHaveAttribute('href', '/invoices/i1');
-    expect(screen.getByRole('link', { name: 'Asha Stores' })).toHaveAttribute('href', '/customers?record=c1&app=accounting');
+    expect(screen.getByRole('link', { name: 'Asha Stores' })).toHaveAttribute('href', '/customers?record=c1');
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Details', 'Messages']);
   });
 

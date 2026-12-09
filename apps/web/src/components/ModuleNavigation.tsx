@@ -12,9 +12,9 @@ import { useAuthStore } from '@/store/authStore';
  * The second header row.
  * - On a page of the Stock, Buying, Selling or People group: that group's pages as tabs.
  * - Home and Products show no tabs: Products holds product work only, stock work lives under Stock.
- * - Pages shown with the Accounting, Compliance or Admin sidebar: the pages of the section
- *   marked in that sidebar, headed by the section's sidebar name (Customer bills opened from
- *   Accounting shows the Receivables tabs, not the Selling ones).
+ * - Pages shown with the Accounting, Compliance, Reports or Admin sidebar: the pages of the
+ *   section marked in that sidebar, headed by the section's sidebar name (Customer bills
+ *   shows the Receivables tabs).
  */
 export function ModuleNavigation() {
   const location = useLocation();

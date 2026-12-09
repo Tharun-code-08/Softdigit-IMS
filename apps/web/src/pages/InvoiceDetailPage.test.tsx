@@ -46,7 +46,7 @@ describe('Invoice page', () => {
     show();
     expect(await screen.findByRole('heading', { name: 'INV-00015' })).toBeInTheDocument();
     expect(screen.getByTestId('invoice-open')).toHaveTextContent('600.00');
-    expect(screen.getByRole('link', { name: 'Asha Stores' })).toHaveAttribute('href', '/customers?record=c1&app=accounting');
+    expect(screen.getByRole('link', { name: 'Asha Stores' })).toHaveAttribute('href', '/customers?record=c1');
     expect(screen.getByRole('link', { name: 'SO-7' })).toHaveAttribute('href', '/sales/s1');
     expect(within(screen.getByRole('list', { name: 'Credit notes' })).getByRole('link', { name: 'CN-2' })).toHaveAttribute('href', '/credit-notes/cn1');
     expect(within(screen.getByRole('list', { name: 'E-way bills' })).getByRole('link', { name: '3310 1234' })).toBeInTheDocument();

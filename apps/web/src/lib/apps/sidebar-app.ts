@@ -10,9 +10,9 @@ export const SIDEBAR_APP_KEY = 'softdigit:sidebar-app';
 
 /**
  * Which app's sidebar a page shows.
- * - Pages of the Inventory sidebar (Home, Products, Stock, Buying, Selling, People, Reports)
- *   keep the Inventory sidebar, unless the user reached a page that also sits in another
- *   app from that app's sidebar (Customer bills under Accounting): then that sidebar stays.
+ * - Pages of the Inventory sidebar (Home, Products, Stock, Buying, Selling, People) show the
+ *   Inventory sidebar. A group's landing page (`/tools?section=buying`) is a shared page, so
+ *   it keeps another app's sidebar only when the tab last showed that one.
  * - Shared pages (Help, approvals) keep the sidebar shown last.
  * - Every other page shows its own app's sidebar (Accounting, Compliance, Admin).
  */

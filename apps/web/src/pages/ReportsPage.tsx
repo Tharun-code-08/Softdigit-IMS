@@ -1760,7 +1760,7 @@ export function ReportsPage() {
           <>
             <div>
               <h1 className="text-2xl font-semibold text-foreground">Reports</h1>
-              <p className="mt-1 text-sm text-muted-foreground">Pick a report to see your sales, stock and buying for any period and store.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Pick a report to open it. Sales, stock and buying reports work for any period and store.</p>
             </div>
             <ReportsHome onOpen={handleTabChange} />
           </>
@@ -1785,7 +1785,8 @@ export function ReportsPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {REPORT_GROUPS.map((group) => (
+                    {/* Only the reports of this page: Accounts and Tax reports have pages of their own. */}
+                    {REPORT_GROUPS.filter((group) => group.tabs.length > 0).map((group) => (
                       <SelectGroup key={group.label}>
                         <SelectLabel>{group.label}</SelectLabel>
                         {group.tabs.map((tab) => (

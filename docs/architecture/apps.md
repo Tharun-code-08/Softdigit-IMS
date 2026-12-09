@@ -62,15 +62,26 @@ module, which works without the books.
 - **Code:** `apps/api/src/modules/compliance` (`gst`, `gsp`, `imports`, `tds`) and, on the web,
   `apps/web/src/pages/compliance` and `apps/web/src/hooks/compliance`.
 
-## Pages in more than one app
+## One app per page
 
-- A module can show pages in other apps through `alsoInApps` (customers and suppliers also appear in Accounting;
-  account statements, a `reports` page, stay under Accounting). Mirror it in `MODULE_ALSO_IN`.
-- `SHARED_PATHS` lists pages that belong to several apps or to all of them (customers, suppliers, approvals,
-  notifications, help, tools, profile). On such a page the active app stays the one you came from
-  (`use-active-app.ts`, per tab in sessionStorage).
-- A page whose link lives in an app other than its module's (POS, store closing, statements) is listed in
+Every page sits in exactly one app: customers and suppliers in Inventory; customer bills, payments, credit notes,
+store closing, supplier bills and supplier payments in Accounting; e-way bills in Compliance. Another app may link
+to a page, and the page still opens in its own app.
+
+- `alsoInApps` is left for one case: account statements, a `reports` page under Accounting. Mirror it in
+  `MODULE_ALSO_IN`.
+- `SHARED_PATHS` lists the pages that belong to no app (approvals, notifications, help, tools, profile). On such a
+  page the active app stays the one you came from (`use-active-app.ts`, per tab in sessionStorage).
+- A page gated by a module of another app, the module its API requires (POS, statements), is listed in
   `CROSS_APP_PAGES` in `resolve.test.ts`.
+
+## The Reports catalogue
+
+The Reports home lists every report of the workspace, by area. Its own reports are tabs of `/reports`
+(`REPORT_GROUPS` in `components/reports/report-catalog.ts`). A report that lives in Accounting or Compliance is
+listed under `pages`: the entry names a manifest link, and its card shows by the same rules as that link
+(`reportPageCards`), so plan locks, permissions and switches are not written twice. One report keeps one page and
+one address.
 
 ## Route gating
 
@@ -124,6 +135,6 @@ module, which works without the books.
 - The apps plan and its slices (S0–S18) are tracked in the project's ERPNext-parity plan file. Reports became the
   fifth app after it.
 - The module partition of December 2026 gave Compliance its own switch, permissions, addresses and code folders,
-  and added the table-ownership test.
+  put every page in one app, made Reports the catalogue of every report, and added the table-ownership test.
 - The browser test `apps/web/e2e/app-launcher.spec.ts` opens the launcher, moves between apps, and checks that a
   page opened directly lands in its app, with its section tabs.
