@@ -41,7 +41,7 @@ body { background: hsl(var(--background)); }
 .workspace-shell .surface-1, .workspace-shell .surface-2 { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 10px; box-shadow: 0 2px 3px rgb(25 45 60 / 2%); backdrop-filter: none; }
 .workspace-shell .motion-card-lift:hover { transform: none; box-shadow: none; }
 .workspace-shell [class*='backdrop-blur'] { backdrop-filter: none; }
-.workspace-shell [class*='blur-2xl'], .workspace-shell [class*='blur-3xl'] { display: none; }
+.workspace-shell [class*='blur-2xl'] { display: none; }
 .workspace-shell [class*='bg-linear-'] { background-image: none; }
 .workspace-shell [class*='bg-[radial-gradient'] { background: hsl(var(--background)); }
 .workspace-topbar [class*='rounded-full'][class*='bg-linear-'] { background: #e1eaf5; color: #153b70; box-shadow: none; font-weight: 600; }

@@ -487,21 +487,6 @@ html.dark {
   animation: motion-success-pulse 700ms var(--motion-ease-out);
 }
 
-@media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
-  .motion-marketing-parallax {
-    transition: transform 80ms linear;
-  }
-}
-
-/* ─── Marketing 3-D + depth system ─────────────────────────────── */
-
-/* Pointer-driven tilt surface: smooth return, GPU-friendly. */
-.mk-tilt-3d {
-  transform-style: preserve-3d;
-  transition: transform 320ms var(--motion-ease-out);
-  will-change: transform;
-}
-
 /* Premium gradient CTA with glow. */
 .mk-cta-glow {
   position: relative;
@@ -579,11 +564,6 @@ html.dark {
     transform: none;
     box-shadow: none;
   }
-  .motion-marketing-parallax {
-    transform: none !important;
-    transition: none !important;
-  }
-  .mk-tilt-3d,
   .mk-cta-glow:hover {
     transform: none !important;
   }
