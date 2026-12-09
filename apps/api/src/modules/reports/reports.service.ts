@@ -66,6 +66,9 @@ export function lowStockBand(current: number, min: number): 'Out of stock' | 'Cr
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
+/** Inventory aging buckets, in days since the last stock movement. */
+export const AGING_BUCKETS = ['0-30', '31-60', '61-90', '90+'] as const;
+const AGING_ROW_LIMIT = 200;
 
 /**
  * Period for the fast-moving report as YYYY-MM-DD strings. Valid dates are
@@ -1307,6 +1310,9 @@ export class ReportsService {
     user: RequestUser,
     filters: { shop_id?: string; bucket?: string },
   ) {
+    if (filters.bucket && !(AGING_BUCKETS as readonly string[]).includes(filters.bucket)) {
+      throw new BadRequestException(`bucket must be one of ${AGING_BUCKETS.join(', ')}`);
+    }
     await this.assertReportsAllowed(user);
     const shopIds = await this.resolveShopIds(user, filters.shop_id);
     const shopArray = Prisma.sql`ARRAY[${Prisma.join(
@@ -1327,13 +1333,11 @@ COALESCE(
       'COALESCE(NULLIF(ss.avg_cost, 0), NULLIF(p.purchase_price, 0), 0)',
     );
 
-    const bucketRows = await this.prisma.$queryRaw<
-      Array<{ bucket: string; item_count: string; total_value: string }>
-    >(Prisma.sql`
+    // One definition of "what is in stock and how old it is", shared by the bucket totals and the rows.
+    const aged = Prisma.sql`
       WITH base AS (
         SELECT
           pp.shop_id,
-          p.id,
           p.product_code,
           p.description,
           ${stockQty} AS current_stock,
@@ -1346,17 +1350,23 @@ COALESCE(
       ),
       aged AS (
         SELECT *,
-          DATE_PART('day', NOW() - last_movement_at) AS age_days
+          DATE_PART('day', NOW() - last_movement_at) AS age_days,
+          CASE
+            WHEN DATE_PART('day', NOW() - last_movement_at) <= 30 THEN '0-30'
+            WHEN DATE_PART('day', NOW() - last_movement_at) <= 60 THEN '31-60'
+            WHEN DATE_PART('day', NOW() - last_movement_at) <= 90 THEN '61-90'
+            ELSE '90+'
+          END AS bucket
         FROM base
         WHERE current_stock > 0
-      )
+      )`;
+
+    const bucketRows = await this.prisma.$queryRaw<
+      Array<{ bucket: string; item_count: string; total_value: string }>
+    >(Prisma.sql`
+      ${aged}
       SELECT
-        CASE
-          WHEN age_days <= 30 THEN '0-30'
-          WHEN age_days <= 60 THEN '31-60'
-          WHEN age_days <= 90 THEN '61-90'
-          ELSE '90+'
-        END AS bucket,
+        bucket,
         COUNT(*)::text AS item_count,
         COALESCE(SUM(current_stock * unit_cost), 0)::text AS total_value
       FROM aged
@@ -1365,7 +1375,7 @@ COALESCE(
     `);
 
     const bucketMap = new Map(bucketRows.map((r) => [r.bucket, r]));
-    const buckets = ['0-30', '31-60', '61-90', '90+'].map((bucket) => {
+    const buckets = AGING_BUCKETS.map((bucket) => {
       const row = bucketMap.get(bucket);
       return {
         bucket,
@@ -1374,58 +1384,36 @@ COALESCE(
       };
     });
 
-    let rows: Array<{
-      productCode: string;
-      description: string;
-      shopId: string;
-      currentStock: number;
-      lastMovementAt: string | null;
-      ageDays: number;
-      stockValue: number;
-    }> = [];
-
-    if (filters.bucket) {
-      rows = await this.prisma.$queryRaw(
-        Prisma.sql`
-          WITH base AS (
-            SELECT
-              pp.shop_id,
-              p.product_code,
-              p.description,
-              ${stockQty} AS current_stock,
-              ${lastMovementAt} AS last_movement_at,
-              ${unitCost} AS unit_cost,
-              DATE_PART('day', NOW() - (${lastMovementAt})) AS age_days
-            FROM product_plants pp
-            JOIN products p ON p.id = pp.product_id AND p.is_active = true
-            LEFT JOIN stock_summary ss ON ss.shop_id = pp.shop_id AND ss.product_id = pp.product_id
-            WHERE pp.is_active = true AND pp.shop_id = ANY(${shopArray})
-          )
-          SELECT
-            product_code,
-            description,
-            shop_id,
-            current_stock::text AS current_stock,
-            last_movement_at,
-            age_days::int as age_days,
-            (current_stock * unit_cost)::text AS stock_value
-          FROM base
-          WHERE current_stock > 0
-            AND CASE
-              WHEN age_days <= 30 THEN '0-30'
-              WHEN age_days <= 60 THEN '31-60'
-              WHEN age_days <= 90 THEN '61-90'
-              ELSE '90+'
-            END = ${filters.bucket}
-          ORDER BY age_days DESC
-          LIMIT 200
-        `,
-      );
-    }
+    // Without a bucket the rows cover every bucket, oldest first, so the table matches the totals above it.
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        product_code: string;
+        description: string;
+        shop_id: string;
+        current_stock: string;
+        last_movement_at: Date | null;
+        age_days: number;
+        stock_value: string;
+      }>
+    >(Prisma.sql`
+      ${aged}
+      SELECT
+        product_code,
+        description,
+        shop_id,
+        current_stock::text AS current_stock,
+        last_movement_at,
+        age_days::int AS age_days,
+        (current_stock * unit_cost)::text AS stock_value
+      FROM aged
+      ${filters.bucket ? Prisma.sql`WHERE bucket = ${filters.bucket}` : Prisma.empty}
+      ORDER BY age_days DESC, product_code ASC
+      LIMIT ${AGING_ROW_LIMIT}
+    `);
 
     return {
       buckets,
-      rows: rows.map((row: any) => ({
+      rows: rows.map((row) => ({
         productCode: String(row.product_code ?? ''),
         description: String(row.description ?? ''),
         shopId: String(row.shop_id ?? ''),
