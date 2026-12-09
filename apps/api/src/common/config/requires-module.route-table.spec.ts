@@ -36,6 +36,7 @@ const EXEMPT: Record<string, string> = {
   PlatformMaintenanceController: 'platform admin (maintenance windows)',
   StatusNoticesController: 'every signed-in person: service notices for their own workspace',
   PlatformSubscriptionsController: 'platform admin',
+  PlatformCouponsController: 'platform admin (subscription coupons)',
   PlatformNotificationController: 'platform admin',
   PlatformSupportController: 'platform admin (support inbox)',
   PlatformOverviewController: 'platform admin (overview, tenant 360, audit trail)',
