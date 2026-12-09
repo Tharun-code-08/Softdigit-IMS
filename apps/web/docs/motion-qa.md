@@ -14,7 +14,7 @@ Premium SaaS animation system — Sprint 4 validation targets and manual test pl
 
 ## Accessibility
 
-- [ ] `prefers-reduced-motion: reduce` disables shimmer, reveals, parallax, badge crossfade, toast slide, route progress
+- [ ] `prefers-reduced-motion: reduce` disables shimmer, reveals, badge crossfade, toast slide, route progress
 - [ ] Decorative motion uses `aria-hidden="true"` (SuccessCheckmark in toasts, hero glows, login blurs)
 - [ ] Keyboard: Tab through login, command palette (↑↓ enter esc), create forms
 - [ ] Screen reader: status badges expose `aria-label`; command palette has `aria-modal`
@@ -23,7 +23,6 @@ Premium SaaS animation system — Sprint 4 validation targets and manual test pl
 
 ### Marketing (Home)
 - [ ] Hero, features, pricing cards reveal on scroll (desktop)
-- [ ] Parallax on hero image is subtle and disabled on mobile
 - [ ] CTA buttons lift on hover; no click delay
 
 ### Master data creates (optimistic UI)
@@ -41,12 +40,11 @@ Premium SaaS animation system — Sprint 4 validation targets and manual test pl
 ## Network / device matrix
 
 - [ ] Slow 3G: skeletons show; motion still respects reduced-motion
-- [ ] Low-end Android emulation: marketing parallax off; scroll remains usable
+- [ ] Low-end Android emulation: scroll remains usable
 - [ ] Retry while error toast visible — second attempt works
 
 ## Known exceptions
 
-- Marketing marquee pauses on hover; static fallback when reduced motion is on
 - Product list optimistic row uses temporary id until server refetch
 - Financial/stock mutations intentionally **not** optimistic (inventory accuracy)
 

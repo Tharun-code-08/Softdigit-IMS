@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 const MOBILE_MOTION_QUERY = '(max-width: 767px), (pointer: coarse)';
 
-/** True when heavy marketing motion (parallax, etc.) should be disabled. */
+/** True on a narrow screen or a touch device. */
 export function useIsMobileMotion(): boolean {
   const [mobile, setMobile] = useState(() => {
     if (typeof window === 'undefined') return false;
