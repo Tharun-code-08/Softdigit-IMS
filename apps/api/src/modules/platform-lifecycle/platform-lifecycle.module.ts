@@ -5,12 +5,13 @@ import { BillingModule } from '../billing/billing.module';
 import { PlatformModule } from '../platform/platform.module';
 import { SubscriptionLifecycleModule } from '../subscription-lifecycle/subscription-lifecycle.module';
 import { PlatformBillingService } from './platform-billing.service';
+import { PlatformPlanOverrideController } from './platform-plan-override.controller';
 import { PlatformLifecycleController } from './platform-lifecycle.controller';
 import { PlatformLifecycleService } from './platform-lifecycle.service';
 
 @Module({
   imports: [PrismaModule, AuthModule, BillingModule, PlatformModule, SubscriptionLifecycleModule],
-  controllers: [PlatformLifecycleController],
+  controllers: [PlatformLifecycleController, PlatformPlanOverrideController],
   providers: [PlatformLifecycleService, PlatformBillingService],
 })
 export class PlatformLifecycleModule {}

@@ -21,6 +21,7 @@ import {
 } from '../phone-sign-in.template';
 import { lifecycleEmailHtml, lifecycleEmailSubject, lifecycleEmailText } from '../platform/lifecycle-email.template';
 import { renderPaymentReceipt } from '../platform/payment-receipt.template';
+import { renderLeadAcknowledgement } from '../platform/sales-lead.template';
 import { trialWelcomeHtml, trialWelcomeSubject, trialWelcomeText } from '../platform/trial-welcome.template';
 import { senderVerificationOtpHtml, senderVerificationOtpSubject, senderVerificationOtpText } from '../sender-verification-otp.template';
 import { supplierDeletionHtml, supplierDeletionSubject, supplierDeletionText } from '../supplier-deletion.template';
@@ -230,6 +231,12 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
         billingUrl: `${app}/upgrade`,
       }),
   })),
+  {
+    id: 'account-lead-acknowledgement',
+    label: 'Talk to us: we have your request',
+    kind: 'account',
+    render: () => renderLeadAcknowledgement({ name: 'Asha', businessName: company, topic: 'a demo' }),
+  },
   {
     id: 'billing-plan-ended',
     label: 'Plan ended (lifecycle, always sent)',

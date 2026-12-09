@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BillingCycle } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export const LIFECYCLE_ACTIONS = ['suspend', 'reactivate', 'plan', 'trial_extend'] as const;
 export type LifecycleAction = (typeof LIFECYCLE_ACTIONS)[number];
@@ -98,4 +98,59 @@ export class RevenueQueryDto {
   @Min(1)
   @Max(24)
   months?: number;
+}
+
+const optionalInt = (min: number, max: number) => (target: object, key: string) => {
+  Type(() => Number)(target, key);
+  IsOptional()(target, key);
+  IsInt()(target, key);
+  Min(min)(target, key);
+  Max(max)(target, key);
+};
+
+/** An Enterprise customer's own limits, label and yearly price. A field left out means "as the plan". */
+export class SetPlanOverrideDto extends LifecycleBase {
+  @ApiPropertyOptional({ maxLength: 60, description: 'Shown instead of the plan name' })
+  @IsOptional() @IsString() @MaxLength(60) label?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 10_000 }) @optionalInt(1, 10_000) maxUsers?: number;
+  @ApiPropertyOptional({ minimum: 1, maximum: 1_000 }) @optionalInt(1, 1_000) maxShops?: number;
+  @ApiPropertyOptional({ minimum: 1, maximum: 5_000_000 }) @optionalInt(1, 5_000_000) maxSkus?: number;
+  @ApiPropertyOptional({ minimum: 0, maximum: 100 }) @optionalInt(0, 100) maxIntegrations?: number;
+
+  @ApiPropertyOptional({ description: 'Agreed yearly price before GST, in paise (at least ₹1)' })
+  @optionalInt(100, 2_000_000_000) agreedYearlyPaise?: number;
+
+  @ApiPropertyOptional({ maxLength: 2000, description: 'Internal note: what was agreed and with whom' })
+  @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+}
+
+export class ClearPlanOverrideDto extends LifecycleBase {}
+
+class OfflineBillingDetailsDto {
+  @IsOptional() @IsString() @MaxLength(150) legalName?: string;
+  @IsOptional() @IsString() @MaxLength(15) gstin?: string;
+  @IsOptional() @IsString() @MaxLength(2) stateCode?: string;
+  @IsOptional() @IsString() @MaxLength(300) address?: string;
+}
+
+/** A payment that arrived by bank transfer. */
+export class RecordOfflinePaymentDto extends LifecycleBase {
+  @ApiProperty({ enum: ADMIN_PLANS }) @IsIn(ADMIN_PLANS) plan!: (typeof ADMIN_PLANS)[number];
+  @ApiProperty({ enum: BillingCycle }) @IsIn(Object.values(BillingCycle)) billingCycle!: BillingCycle;
+
+  @ApiProperty({ description: 'Amount received before GST, in paise' })
+  @Type(() => Number) @IsInt() @Min(100) @Max(2_000_000_000) netPaise!: number;
+
+  @ApiPropertyOptional({ description: 'GST percent; the server rate when left out', maximum: 28 })
+  @optionalInt(0, 28) gstPercent?: number;
+
+  @ApiProperty({ description: 'The bank reference (UTR) the customer quotes' })
+  @IsString() @MinLength(3) @MaxLength(64) reference!: string;
+
+  @ApiProperty({ description: 'The day the money arrived' })
+  @IsDateString() receivedOn!: string;
+
+  @ApiPropertyOptional({ type: OfflineBillingDetailsDto })
+  @IsOptional() @ValidateNested() @Type(() => OfflineBillingDetailsDto) billingDetails?: OfflineBillingDetailsDto;
 }

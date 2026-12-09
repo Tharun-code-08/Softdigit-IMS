@@ -16,6 +16,7 @@ function setup(opts: {
   payments?: object[];
   coupon?: Partial<CouponQuote> | null;
   usage?: { users: number; shops: number; skus: number; integrations: number };
+  agreedYearlyPaise?: number | null;
 }) {
   const usage = opts.usage ?? { users: 1, shops: 1, skus: 1, integrations: 0 };
   const prisma = {
@@ -23,7 +24,8 @@ function setup(opts: {
     subscriptionPayment: { findMany: jest.fn().mockResolvedValue(opts.payments ?? []) },
     shop: { findMany: jest.fn().mockResolvedValue(Array.from({ length: usage.shops }, (_, i) => ({ id: `s${i}` }))) },
     user: { count: jest.fn().mockResolvedValue(usage.users) },
-    productPlant: { groupBy: jest.fn().mockResolvedValue(Array.from({ length: usage.skus }, (_, i) => ({ productId: `p${i}` }))) },
+    $queryRaw: jest.fn().mockResolvedValue([{ n: usage.skus }]),
+    companyPlanOverride: { findUnique: jest.fn().mockResolvedValue(opts.agreedYearlyPaise === undefined ? null : { agreedYearlyPaise: opts.agreedYearlyPaise }) },
     integrationConnection: { count: jest.fn().mockResolvedValue(usage.integrations) },
   };
   const flags = {
@@ -188,5 +190,34 @@ describe('BillingQuoteService with the switch on', () => {
     const { service, flags } = setup({ newRules: true, gst: 18 });
     flags.killed.mockResolvedValue({ 'new-pricing': { at: 'x', byId: 'a', reason: 'r' } });
     expect((await service.quote({ companyId: null, plan: 'pro', billing: 'yearly', now: NOW })).newRules).toBe(false);
+  });
+});
+
+describe('BillingQuoteService with an Enterprise agreed price', () => {
+  const agreed = 15_000_000;
+
+  it('charges the agreed yearly price of a Growth workspace, with GST on top, once the new rules are on', async () => {
+    const { service } = setup({ newRules: true, gst: 18, company: running('PLUS', 0), agreedYearlyPaise: agreed });
+    const q = await service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW });
+    expect(q).toMatchObject({ listPaise: agreed, netPaise: agreed, taxPaise: 2_700_000, totalPaise: 17_700_000 });
+  });
+
+  it('ignores it with the switch off, on another plan and on a monthly order', async () => {
+    const off = setup({ newRules: false, company: running('PLUS', 100), agreedYearlyPaise: agreed });
+    expect((await off.service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW })).listPaise).toBe(orderAmountPaise('plus', 'yearly'));
+    expect(off.prisma.companyPlanOverride.findUnique).not.toHaveBeenCalled();
+
+    const pro = setup({ newRules: true, company: running('PRO', 100), agreedYearlyPaise: agreed });
+    expect((await pro.service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', now: NOW })).listPaise).toBe(orderAmountPaise('pro', 'yearly'));
+
+    const monthly = setup({ newRules: true, company: running('PLUS', 100), agreedYearlyPaise: agreed });
+    expect((await monthly.service.quote({ companyId: 'co', plan: 'plus', billing: 'monthly', now: NOW })).listPaise).toBe(orderAmountPaise('plus', 'monthly'));
+  });
+
+  it('uses the catalogue price when the workspace has no Enterprise record or no agreed price', async () => {
+    const none = setup({ newRules: true, company: running('PLUS', 100) });
+    expect((await none.service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW })).listPaise).toBe(orderAmountPaise('plus', 'yearly'));
+    const unset = setup({ newRules: true, company: running('PLUS', 100), agreedYearlyPaise: null });
+    expect((await unset.service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW })).listPaise).toBe(orderAmountPaise('plus', 'yearly'));
   });
 });

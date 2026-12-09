@@ -61,6 +61,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'HealthController.ready': 'none',
   'MailInboundController.handle': 'system',
   'PostalCodesController.lookup': 'none',
+  'PublicLeadsController.submit': 'system',
   'QuotationPortalController.accept': 'system',
   'QuotationPortalController.getQuote': 'system',
   'QuotationPortalController.requestRevision': 'system',

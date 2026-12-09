@@ -8,13 +8,15 @@ import { SubscriptionLifecycleModule } from '../subscription-lifecycle/subscript
 import { PlatformNotificationsModule } from '../platform-notifications/platform-notifications.module';
 import { CouponsModule } from '../coupons/coupons.module';
 import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
+import { OfflinePaymentService } from './offline-payment.service';
+import { PlanOverrideService } from './plan-override.service';
 import { BillingQuoteService } from './billing-quote.service';
 import { BillingRefundService } from './billing-refund.service';
 
 @Module({
   imports: [forwardRef(() => SubscriptionLifecycleModule), PlatformNotificationsModule, CouponsModule, WorkflowEngineModule],
   controllers: [BillingController, BillingWebhookController],
-  providers: [RazorpayService, SubscriptionService, OnboardingBillingService, BillingQuoteService, BillingRefundService],
-  exports: [RazorpayService, SubscriptionService, OnboardingBillingService, BillingQuoteService, BillingRefundService],
+  providers: [RazorpayService, SubscriptionService, OnboardingBillingService, BillingQuoteService, BillingRefundService, PlanOverrideService, OfflinePaymentService],
+  exports: [RazorpayService, SubscriptionService, OnboardingBillingService, BillingQuoteService, BillingRefundService, PlanOverrideService, OfflinePaymentService],
 })
 export class BillingModule {}

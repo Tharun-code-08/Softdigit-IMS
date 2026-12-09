@@ -82,7 +82,12 @@ export type PlatformAuditAction =
   | 'platform_maintenance_schedule'
   | 'platform_maintenance_cancel'
   | 'platform_coupon_create'
-  | 'platform_coupon_update';
+  | 'platform_coupon_update'
+  | 'platform_plan_override_set'
+  | 'platform_plan_override_clear'
+  | 'platform_offline_payment_record'
+  | 'platform_sales_lead_update'
+  | 'platform_sales_lead_note';
 
 export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
 
