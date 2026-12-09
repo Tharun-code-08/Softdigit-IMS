@@ -1,11 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { SimpleLanding } from './SimpleLanding';
 import { PLAN_CATALOG, planPrice } from '@/lib/plans';
 import { useAuthStore } from '@/store/authStore';
+import { api } from '@/api/client';
+import { sendTalkToUsForm, warmTalkToUsDialog } from '@/test/talk-to-us';
 
+vi.mock('@/api/client', () => ({ api: { post: vi.fn() } }));
+vi.mock('@/components/TurnstileField', () => ({ TurnstileField: () => null }));
 vi.mock('@/lib/analytics', () => ({ trackCtaClick: vi.fn(), trackEvent: vi.fn() }));
 // The scroll-reveal animation needs browser APIs jsdom lacks; render its children directly.
 vi.mock('@/components/motion', () => ({ Reveal: ({ children, className }: { children: ReactNode; className?: string }) => <div className={className}>{children}</div> }));
@@ -14,7 +19,12 @@ const owner = { id: 'u1', email: 'o@example.com', name: 'Owner', role: 'OWNER', 
 
 const renderLanding = () => render(<MemoryRouter><SimpleLanding /></MemoryRouter>);
 
-beforeEach(() => useAuthStore.setState({ user: null, accessToken: null }));
+beforeAll(warmTalkToUsDialog);
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api.post).mockResolvedValue({ data: { data: { ok: true } } });
+  useAuthStore.setState({ user: null, accessToken: null });
+});
 afterEach(cleanup);
 
 describe('SimpleLanding', () => {
@@ -58,6 +68,33 @@ describe('SimpleLanding', () => {
     expect(within(pricing).getByRole('link', { name: /Choose Pro/ })).toHaveAttribute('href', '/signup?plan=pro&billing=yearly');
   });
 
+  it('shows an Enterprise card under the plans; Talk to us opens the form and is sent as enterprise_card', async () => {
+    const user = userEvent.setup();
+    renderLanding();
+    const pricing = document.getElementById('pricing')!;
+    expect(within(pricing).getByRole('heading', { name: 'Enterprise' })).toBeInTheDocument();
+    expect(pricing).toHaveTextContent('Custom, yearly');
+    expect(pricing).toHaveTextContent('A written reply-time agreement');
+    await user.click(within(pricing).getByRole('button', { name: 'Talk to us' }));
+    expect(await screen.findByRole('dialog', { name: 'Talk to us' })).toBeInTheDocument();
+    await sendTalkToUsForm(user);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/public/leads', expect.objectContaining({ source: 'enterprise_card' })));
+  });
+
+  it('offers a Book a demo button next to the hero buttons, sent as demo_button', async () => {
+    const user = userEvent.setup();
+    renderLanding();
+    const hero = document.getElementById('hero-heading')!.closest('section')!;
+    await user.click(within(hero).getByRole('button', { name: 'Book a demo' }));
+    await sendTalkToUsForm(user);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/public/leads', expect.objectContaining({ source: 'demo_button' })));
+  });
+
+  it('links to the contact page from the footer', () => {
+    renderLanding();
+    expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Contact us' })).toHaveAttribute('href', '/contact');
+  });
+
   it('answers the price question with the prices from the plan list', () => {
     renderLanding();
     const answer = screen.getByText(/How much does it cost\?/).closest('details')!;
@@ -71,5 +108,6 @@ describe('SimpleLanding', () => {
     expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Go to Dashboard' }).length).toBeGreaterThan(1);
     expect(screen.queryByText(/No card needed/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Book a demo' })).not.toBeInTheDocument();
   });
 });

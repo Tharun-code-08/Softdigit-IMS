@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -6,6 +6,7 @@ import { ChoosePlanPage } from './ChoosePlanPage';
 import { api } from '@/api/client';
 import { refreshCurrentUser } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
+import { sendTalkToUsForm, warmTalkToUsDialog } from '@/test/talk-to-us';
 
 const { checkout } = vi.hoisted(() => ({ checkout: vi.fn() }));
 vi.mock('@/api/client', () => ({ api: { get: vi.fn(), post: vi.fn() } }));
@@ -15,6 +16,7 @@ vi.mock('@/components/TurnstileField', () => ({ TurnstileField: () => null }));
 afterEach(cleanup);
 
 const plan = (overrides: Record<string, unknown> = {}) => ({ data: { data: { stage: 'PLAN', firstName: 'Asha', trial: { available: true, testMode: true, eligible: true }, preselect: null, pendingCheckout: null, ...overrides } } });
+beforeAll(warmTalkToUsDialog);
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.get).mockResolvedValue(plan());
@@ -35,6 +37,21 @@ describe('Choose a plan', () => {
     await user.click(screen.getByRole('button', { name: 'Monthly' }));
     expect(within(card('Pro')).getByText('₹399')).toBeInTheDocument();
     expect(within(card('Plus')).getByText('₹599 today, renews monthly')).toBeInTheDocument();
+  });
+
+  it('shows the Enterprise card; Talk to us needs no terms and no plan choice, and is sent as pricing_page', async () => {
+    const user = setup();
+    await screen.findByRole('heading', { name: 'Asha, choose a plan' });
+    const enterprise = card('Enterprise');
+    expect(within(enterprise).getByText('Custom, yearly')).toBeInTheDocument();
+    expect(within(enterprise).getByText('Dedicated onboarding')).toBeInTheDocument();
+    await user.click(within(enterprise).getByRole('button', { name: 'Talk to us' }));
+    expect(await screen.findByRole('dialog', { name: 'Talk to us' })).toBeInTheDocument();
+    await sendTalkToUsForm(user);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/public/leads', expect.objectContaining({ source: 'pricing_page', website: '' })));
+    expect(await screen.findByText(/Our team will call you within one working day/)).toBeInTheDocument();
+    expect(screen.queryByText(/accept the Terms of Service/)).not.toBeInTheDocument();
+    expect(checkout).not.toHaveBeenCalled();
   });
 
   it('requires the terms before anything starts', async () => {

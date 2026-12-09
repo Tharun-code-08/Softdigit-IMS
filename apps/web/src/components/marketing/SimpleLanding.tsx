@@ -5,7 +5,8 @@ import { Reveal } from '@/components/motion';
 import { BRAND } from '@/lib/brand';
 import { cn } from '@/lib/cn';
 import { trackCtaClick } from '@/lib/analytics';
-import { PLAN_CATALOG, planPrice, yearlySavingsLabel, type BillingInterval, type PlanId } from '@/lib/plans';
+import { ENTERPRISE_PLAN, PLAN_CATALOG, planPrice, yearlySavingsLabel, type BillingInterval, type PlanId } from '@/lib/plans';
+import { TalkToUsButton } from '@/components/talk-to-us/TalkToUsButton';
 import { resolveAuthHref } from '@/lib/marketing-links';
 import { useLandingSession, type LandingSession } from '@/hooks/use-landing-session';
 import { useCookieConsentStore } from '@/store/cookieConsentStore';
@@ -24,6 +25,10 @@ const NAVY = '#173e73';
 const THEME = { '--lp-accent': NAVY, '--lp-on-accent': '#ffffff' } as CSSProperties;
 
 type CtaStyle = 'primary' | 'outline' | 'onDark' | 'onDarkOutline' | 'small';
+
+/** The look of the outline link, for a button that opens the Talk to us form instead of a page. */
+const OUTLINE_BUTTON =
+  'inline-flex items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-[15px] font-semibold text-[#173e73] ring-1 ring-[#173e73]/30 transition hover:ring-[#173e73] focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#173e73]';
 
 /** A sign-in / sign-up / in-page link; auth paths move to the app host on the marketing domain. */
 function Cta({ href, label, style, location, className }: { href: string; label: string; style: CtaStyle; location: string; className?: string }) {
@@ -215,6 +220,27 @@ function PlanCard({ id, session, billing }: { id: PlanId; session: LandingSessio
   );
 }
 
+/** Not a plan to buy: the team quotes it, so its button opens the Talk to us form. */
+function EnterpriseCard() {
+  return (
+    <div className="mx-auto mt-6 flex max-w-5xl flex-col gap-6 rounded-2xl bg-white p-7 ring-1 ring-slate-200 md:flex-row md:items-center md:justify-between">
+      <div>
+        <h3 className="text-lg font-semibold text-slate-900">{ENTERPRISE_PLAN.name}</h3>
+        <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900">{ENTERPRISE_PLAN.price}</p>
+        <ul className="mt-4 grid gap-x-8 gap-y-2.5 text-[14px] text-slate-700 sm:grid-cols-2">
+          {ENTERPRISE_PLAN.features.map((feature) => (
+            <li key={feature} className="flex items-start gap-2.5">
+              <Tick className="mt-0.5" />
+              {feature}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <TalkToUsButton source="enterprise_card" unstyled className={cn(OUTLINE_BUTTON, 'shrink-0')}>{ENTERPRISE_PLAN.cta}</TalkToUsButton>
+    </div>
+  );
+}
+
 function Pricing({ session }: { session: LandingSession }) {
   const [billing, setBilling] = useState<BillingInterval>('monthly');
   return (
@@ -239,6 +265,7 @@ function Pricing({ session }: { session: LandingSession }) {
       <div className="mx-auto mt-12 grid max-w-5xl gap-6 md:grid-cols-3">
         {PLAN_ORDER.map((id) => <PlanCard key={id} id={id} session={session} billing={billing} />)}
       </div>
+      <EnterpriseCard />
       <p className="mt-6 text-center text-xs text-slate-500">Prices are in rupees and exclude GST.</p>
     </>
   );
@@ -299,6 +326,7 @@ export function SimpleLanding() {
               <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
                 <Cta href={start.href} label={start.label} style="primary" location="hero" />
                 <Cta href="#pricing" label="See pricing" style="outline" location="hero" />
+                {!session.signedIn ? <TalkToUsButton source="demo_button" unstyled className={OUTLINE_BUTTON}>Book a demo</TalkToUsButton> : null}
               </div>
               {!session.signedIn ? (
                 <ul className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-[13px] text-slate-500">
@@ -535,6 +563,7 @@ export function SimpleLanding() {
                 { label: 'GST', href: '#gst' },
                 { label: 'Pricing', href: '#pricing' },
                 { label: 'FAQ', href: '#faq' },
+                { label: 'Contact us', href: '/contact' },
               ],
             },
             {

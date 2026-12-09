@@ -25,7 +25,7 @@ export const MARKETING_NAV: MarketingNavLink[] = [
   { label: 'Features', href: '#features' },
   { label: 'Pricing', href: '#pricing' },
   { label: 'FAQ', href: '#faq' },
-  { label: 'Contact', href: '#contact' },
+  { label: 'Contact', href: '/contact' },
 ];
 
 export const MARKETING_FOOTER = {
@@ -42,7 +42,7 @@ export const MARKETING_FOOTER = {
     {
       heading: 'Company',
       links: [
-        { label: 'Contact', href: '#contact' },
+        { label: 'Contact', href: '/contact' },
         { label: 'Sign in', href: '/login' },
         { label: 'Privacy Policy', href: '/privacy' },
         { label: 'Terms of Service', href: '/terms' },

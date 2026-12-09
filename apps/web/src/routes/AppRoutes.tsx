@@ -20,6 +20,7 @@ const NotFoundPage = lazyPage(() => import('@/pages/NotFoundPage'), 'NotFoundPag
 const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
 const TermsOfServicePage = lazyPage(() => import('@/pages/TermsOfServicePage'), 'TermsOfServicePage');
 const CancellationPolicyPage = lazyPage(() => import('@/pages/CancellationPolicyPage'), 'CancellationPolicyPage');
+const ContactPage = lazyPage(() => import('@/pages/ContactPage'), 'ContactPage');
 const LoginPage = lazyPage(() => import('@/pages/LoginPage'), 'LoginPage');
 const ForgotPasswordPage = lazyPage(
   () => import('@/pages/ForgotPasswordPage'),
@@ -375,6 +376,7 @@ export function AppRoutes() {
             <Route path="/privacy" element={<PrivacyPolicyPage />} />
             <Route path="/terms" element={<TermsOfServicePage />} />
             <Route path="/cancellation" element={<CancellationPolicyPage />} />
+            <Route path="/contact" element={<ContactPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>
@@ -411,6 +413,7 @@ export function AppRoutes() {
           <Route path="/privacy"      element={<AuthRoute><PrivacyPolicyPage /></AuthRoute>} />
           <Route path="/terms"        element={<AuthRoute><TermsOfServicePage /></AuthRoute>} />
           <Route path="/cancellation" element={<AuthRoute><CancellationPolicyPage /></AuthRoute>} />
+          <Route path="/contact" element={<AuthRoute><ContactPage /></AuthRoute>} />
           <Route
             path="/dashboard"
             element={
