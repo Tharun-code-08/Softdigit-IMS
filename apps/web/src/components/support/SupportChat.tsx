@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, Loader2, MessageCircle, Send, Star, User, X } from '@/components/ui/icons';
+import { AlertCircle, Loader2, MessageCircle, Plus, Send, Star, User, X } from '@/components/ui/icons';
 import { supportApi, SUPPORT_MESSAGE_MAX, type SupportConversation, type SupportMessage, type SupportStatus } from '@/api/support';
 import { useAssistantStore } from '@/lib/assistant-store';
 import { cn } from '@/lib/cn';
@@ -81,6 +81,11 @@ export function SupportChat() {
   const [wantPerson, setWantPerson] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // "New chat": the old conversation is ended and the panel stays empty until the first message starts the next one.
+  const [fresh, setFresh] = useState(false);
+  const [confirmNew, setConfirmNew] = useState(false);
+  const freshRef = useRef(false);
+  freshRef.current = fresh;
   const markedRef = useRef<string | null>(null);
   const convRef = useRef<SupportConversation | null>(null);
   const messagesRef = useRef<SupportMessage[]>([]);
@@ -102,6 +107,12 @@ export function SupportChat() {
   const refresh = useCallback(async () => {
     try {
       const conv = convRef.current;
+      if (!conv && freshRef.current) {
+        // A new chat with nothing sent yet: the last conversation is not loaded back.
+        setLoaded(true);
+        setLoadError(false);
+        return;
+      }
       if (conv && conv.status !== 'CLOSED') {
         const last = messagesRef.current.at(-1)?.id;
         const page = await supportApi.after(conv.id, last);
@@ -167,6 +178,7 @@ export function SupportChat() {
       try {
         const res = await supportApi.send(item.body, item.clientKey);
         const startedNew = res.conversation.id !== convRef.current?.id;
+        setFresh(false);
         setConversation(res.conversation);
         merge([res.message], startedNew);
         if (wantPerson && res.conversation.status === 'BOT') {
@@ -205,6 +217,36 @@ export function SupportChat() {
     }
   };
 
+  /** Ends the current conversation (if it is still going) and shows an empty chat; the next message starts a new one. */
+  const startNewChat = async () => {
+    setConfirmNew(false);
+    setActionError(null);
+    const conv = convRef.current;
+    if (conv && ACTIVE.includes(conv.status)) {
+      setBusy(true);
+      try {
+        await supportApi.resolve(conv.id);
+      } catch {
+        setActionError('Could not start a new chat. Check your connection and try again.');
+        setBusy(false);
+        return;
+      }
+      setBusy(false);
+    }
+    setFresh(true);
+    setConversation(null);
+    setMessages([]);
+    setPending([]);
+    setWantPerson(false);
+    markedRef.current = null;
+  };
+  // A person is involved: ask before ending their conversation.
+  const askNewChat = () => {
+    const status = convRef.current?.status;
+    if (status === 'WAITING_HUMAN' || status === 'HUMAN' || status === 'PENDING_CUSTOMER') setConfirmNew(true);
+    else void startNewChat();
+  };
+
   if (!available) return null;
 
   const unread = unreadCount > 0;
@@ -240,10 +282,36 @@ export function SupportChat() {
             {statusLine(conversation)}
           </p>
         </div>
-        <button type="button" onClick={() => setSupportOpen(false)} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close support chat">
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          {(conversation || messages.length > 0) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={askNewChat}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              title="End this conversation and start a new one"
+            >
+              <Plus className="h-3.5 w-3.5" /> New chat
+            </button>
+          )}
+          <button type="button" onClick={() => setSupportOpen(false)} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close support chat">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </header>
+      {confirmNew && (
+        <div role="alertdialog" aria-label="Start a new chat" className="space-y-2 border-b border-border bg-muted/50 px-4 py-3 text-xs">
+          <p>This ends the conversation with the SoftDigit team. Start a new chat?</p>
+          <div className="flex gap-2">
+            <button type="button" disabled={busy} onClick={() => void startNewChat()} className="rounded-md bg-primary px-2.5 py-1 font-semibold text-primary-foreground disabled:opacity-50">
+              Yes, new chat
+            </button>
+            <button type="button" onClick={() => setConfirmNew(false)} className="rounded-md border border-border px-2.5 py-1 font-medium hover:bg-muted">
+              Keep this chat
+            </button>
+          </div>
+        </div>
+      )}
 
       <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-3" aria-live="polite">
         {!loaded && !loadError && (

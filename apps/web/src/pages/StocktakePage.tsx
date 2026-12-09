@@ -129,7 +129,7 @@ export function StocktakePage() {
   return (
     <AppLayout>
       <div className="space-y-6">
-        <PageHeader title="Stocktake" description="Count physical stock without changing balances until an authorised approver posts the variance." />
+        <PageHeader title="Stocktake" description="Count stock; balances change only when an approver posts the count." />
         <Card>
           <CardHeader><CardTitle>Start a count</CardTitle></CardHeader>
           <CardContent className="flex flex-wrap items-end gap-3">

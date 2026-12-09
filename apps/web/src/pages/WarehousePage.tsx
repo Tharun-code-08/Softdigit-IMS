@@ -236,6 +236,7 @@ function KpiCard({
   accent,
   icon: Icon,
   onClick,
+  selected,
 }: {
   title: string;
   value: string | number;
@@ -243,11 +244,14 @@ function KpiCard({
   accent: 'blue' | 'green' | 'amber';
   icon: React.ElementType;
   onClick?: () => void;
+  /** The table is showing this tile's rows. */
+  selected?: boolean;
 }) {
   const clickable = onClick
     ? {
         role: 'button',
         tabIndex: 0,
+        'aria-pressed': selected ?? false,
         onClick,
         onKeyDown: (event: React.KeyboardEvent) => {
           if (event.key === 'Enter' || event.key === ' ') {
@@ -269,7 +273,7 @@ function KpiCard({
       interactive
       title={hint}
       {...clickable}
-      className={`group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg${onClick ? ' cursor-pointer' : ''}`}
+      className={`group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg${onClick ? ' cursor-pointer' : ''}${selected ? ' ring-2 ring-emerald-500/60' : ''}`}
     >
       <CardContent className="flex items-center gap-3.5 p-4">
         <span className={`h-11 w-1.5 shrink-0 rounded-full ${bar}`} aria-hidden />
@@ -374,6 +378,8 @@ export function WarehousePage() {
   }, [postedGrQuery.data?.items]);
 
   const [search, setSearch] = useState('');
+  // The "Products in stock" tile lists, in this table, only the rows that hold stock.
+  const [inStockOnly, setInStockOnly] = useState(false);
 
   const locationFilterOptions = useMemo(() => {
     if (selectedPlantId) {
@@ -409,8 +415,9 @@ export function WarehousePage() {
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return scopeFilteredRows;
-    return scopeFilteredRows.filter((row) => {
+    const stocked = inStockOnly ? scopeFilteredRows.filter((row) => row.currentStock > 0) : scopeFilteredRows;
+    if (!q) return stocked;
+    return stocked.filter((row) => {
       const locationKey = row.storageLocationId || 'default';
       const batchKey = row.shopId ? `${row.productId}:${row.shopId}:${locationKey}` : '';
       const batch =
@@ -425,7 +432,7 @@ export function WarehousePage() {
         batch.toLowerCase().includes(q)
       );
     });
-  }, [scopeFilteredRows, search, batchByProductShop, warehouseExpiryMaps.batch]);
+  }, [scopeFilteredRows, search, inStockOnly, batchByProductShop, warehouseExpiryMaps.batch]);
 
   // Follows the plant and location filters, so each plant shows its own numbers.
   const counts = useMemo(() => stockOverviewCounts(scopeFilteredRows), [scopeFilteredRows]);
@@ -484,16 +491,20 @@ export function WarehousePage() {
               <KpiCard
                 title="Total Products"
                 value={counts.totalProducts}
-                hint={`${scopeFilteredRows.length} slot(s) in current view`}
+                hint="Show every product"
                 accent="blue"
                 icon={PackageCheck}
+                onClick={() => setInStockOnly(false)}
+                selected={!inStockOnly}
               />
               <KpiCard
                 title="Products in Stock"
                 value={counts.productsInStock}
-                hint={`${counts.productsAtZero} at zero · ${counts.totalUnits.toLocaleString()} total units`}
+                hint={`${counts.totalUnits.toLocaleString()} units on hand. Click to list only these.`}
                 accent="green"
                 icon={PackageCheck}
+                onClick={() => setInStockOnly((on) => !on)}
+                selected={inStockOnly}
               />
               <KpiCard
                 title="Low Stock Items"
@@ -528,12 +539,11 @@ export function WarehousePage() {
 
             <Card className="border-border/90 shadow-xs">
               <CardContent className="space-y-4 p-4 pt-4">
-                <p className="text-sm text-muted-foreground">
-                  One row per product, plant and storage location. Products assigned to a plant show here at 0 until stock is received.
-                </p>
             <StockTableSection
               rows={filteredRows}
               totalCount={scopeFilteredRows.length}
+              inStockOnly={inStockOnly}
+              onShowAll={() => setInStockOnly(false)}
               search={search}
               onSearch={setSearch}
               onExport={onExport}
@@ -566,6 +576,8 @@ const STOCK_PAGE_SIZE = 10;
 function StockTableSection({
   rows,
   totalCount,
+  inStockOnly,
+  onShowAll,
   search,
   onSearch,
   onExport,
@@ -584,6 +596,8 @@ function StockTableSection({
 }: {
   rows: StockRow[];
   totalCount: number;
+  inStockOnly: boolean;
+  onShowAll: () => void;
   search: string;
   onSearch: (next: string) => void;
   onExport: () => void;
@@ -604,7 +618,7 @@ function StockTableSection({
   // Stock overview shows 10 rows a page; a new search or filter starts again at page 1.
   const [page, setPage] = useState(1);
   const totalPages = Math.max(1, Math.ceil(rows.length / STOCK_PAGE_SIZE));
-  useEffect(() => { setPage(1); }, [search, plantFilter, locationFilter]);
+  useEffect(() => { setPage(1); }, [search, plantFilter, locationFilter, inStockOnly]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
   const pageRows = rows.slice((page - 1) * STOCK_PAGE_SIZE, page * STOCK_PAGE_SIZE);
 
@@ -623,10 +637,14 @@ function StockTableSection({
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
-        Showing {rows.length} of {totalCount} entries. Each row = one product at one
-        plant/storage location.
-      </p>
+      {inStockOnly ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="stock-filter-note">
+          In stock only · {rows.length} of {totalCount}
+          <button type="button" className="font-medium text-primary hover:underline" onClick={onShowAll}>
+            Show all
+          </button>
+        </p>
+      ) : null}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
@@ -690,7 +708,7 @@ function StockTableSection({
             {rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={9} className="text-center text-sm text-muted-foreground">
-                  No inventory rows found.
+                  {inStockOnly ? 'Nothing in stock here.' : 'No inventory rows found.'}
                 </TableCell>
               </TableRow>
             ) : (

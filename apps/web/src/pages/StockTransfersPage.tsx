@@ -353,7 +353,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                 </div>
                 {!fromShopId ? (
                   <p className="text-sm text-muted-foreground">
-                    Select a from plant to filter products.
+                    Pick the plant to move from first.
                   </p>
                 ) : (
                   <Table>

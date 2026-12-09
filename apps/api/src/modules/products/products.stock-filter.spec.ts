@@ -48,6 +48,7 @@ describe('ProductsService.list stock_status filter', () => {
       ['out_of_stock', /COALESCE\(b\.qty, 0\) <= 0/],
       ['low_stock', /> 0 AND pl\.min_level > 0 AND COALESCE\(b\.qty, 0\) <= pl\.min_level/],
       ['in_stock', /> 0 AND NOT \(pl\.min_level > 0/],
+      ['available', /WHERE COALESCE\(b\.qty, 0\) > 0\s*\)/],
     ];
     for (const [status, pattern] of cases) {
       const { service, prisma } = makeService([]);
@@ -55,6 +56,19 @@ describe('ProductsService.list stock_status filter', () => {
       const { text } = sqlOf(prisma.$queryRaw.mock.calls[0][0]);
       expect(text).toMatch(pattern);
     }
+  });
+
+  it('available (the till) also lists the template of an available variant', async () => {
+    const { service, prisma } = makeService([]);
+    await service.list(user, { stock_status: 'available' as never });
+    const { text } = sqlOf(prisma.$queryRaw.mock.calls[0][0]);
+    expect(text).toContain('UNION SELECT p.template_id AS id FROM products p JOIN matched m');
+  });
+
+  it('other statuses do not add templates', async () => {
+    const { service, prisma } = makeService([]);
+    await service.list(user, { stock_status: 'in_stock' });
+    expect(sqlOf(prisma.$queryRaw.mock.calls[0][0]).text).not.toContain('template_id');
   });
 
   it('scopes balances and minimums to the accessible shops', async () => {
