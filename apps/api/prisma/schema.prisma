@@ -3859,7 +3859,8 @@ model PlatformNotification {
 
 /// Control Center release 7: one row per component per scheduled health check, kept 14 days. System access only.
 model PlatformHealthCheck {
-  id         String   @id @default(uuid()) @db.Uuid
+  // The database fills in the id: migration 20270401000000_system_operations gave the column that default.
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   checkedAt  DateTime @default(now()) @map("checked_at") @db.Timestamptz(6)
   component  String   @db.VarChar(40)
   status     String   @db.VarChar(20)
@@ -3874,7 +3875,8 @@ model PlatformHealthCheck {
 /// Control Center release 7: an operations alert, raised only when a problem lasts. One live alert per key
 /// (partial unique index in the migration). System access only.
 model PlatformOpsAlert {
-  id               String    @id @default(uuid()) @db.Uuid
+  // The database fills in the id, as for PlatformHealthCheck (same migration).
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   key              String    @db.VarChar(120)
   rule             String    @db.VarChar(40)
   subject          String?   @db.VarChar(80)

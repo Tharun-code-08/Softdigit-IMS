@@ -60,8 +60,12 @@ export class EmailSenderService implements OnApplicationBootstrap {
     private readonly mail: MailService,
     private readonly config: ConfigService,
     // Named explicitly: a `Service | null` parameter has no injectable type of its own.
-    @Optional() @Inject(WorkspaceMailService) private readonly workspaceMail: WorkspaceMailService | null = null,
-    @Optional() @Inject(WorkspaceNoticesService) private readonly workspaceNotices: WorkspaceNoticesService | null = null,
+    // By forwardRef: this file, workspace-mail.service, workspace-notices.service and mail.service import each
+    // other in a ring, so whichever is imported first is still loading when the others' decorators run. A plain
+    // @Inject(Class) then records `undefined`, and @Optional() turns that into null without an error: the
+    // workspace's Softdigit address silently stops sending. forwardRef reads the class when it is injected.
+    @Optional() @Inject(forwardRef(() => WorkspaceMailService)) private readonly workspaceMail: WorkspaceMailService | null = null,
+    @Optional() @Inject(forwardRef(() => WorkspaceNoticesService)) private readonly workspaceNotices: WorkspaceNoticesService | null = null,
   ) {}
 
   onApplicationBootstrap() {

@@ -189,7 +189,7 @@ describe('Platform config audit completeness (e2e)', () => {
     await audited('DELETE /platform/tenants/:companyId/policies/:id', 'platform_policy_set', () =>
       admin().delete(`${base}/policies/${policyId}`));
 
-    // Workflows: create, update, disable, enable, clone.
+    // Workflows: create, update, disable, enable, roll back, clone.
     const key = `audit-${randomUUID().slice(0, 8)}`;
     const workflow = await audited('POST /platform/tenants/:companyId/workflows', 'platform_workflow_set', () =>
       admin().post(`${base}/workflows`).send({ ...approvalGraph(), key }), true);
@@ -200,6 +200,10 @@ describe('Platform config audit completeness (e2e)', () => {
       admin().post(`${base}/workflows/${workflowId}/disable`));
     await audited('POST /platform/tenants/:companyId/workflows/:id/enable', 'platform_workflow_set', () =>
       admin().post(`${base}/workflows/${workflowId}/enable`));
+    // Version 1 (created) published again as version 3; the audit row's before is version 2 (the update).
+    const rolledBack = await audited('POST /platform/tenants/:companyId/workflows/:id/rollback', 'platform_workflow_rollback', () =>
+      admin().post(`${base}/workflows/${workflowId}/rollback`).send({ version: 1, expectedLatest: 2, reason: 'audit e2e' }));
+    expect(unwrap<{ latestVersion: number; restoredFrom: number }>(rolledBack.body)).toMatchObject({ latestVersion: 3, restoredFrom: 1 });
     await audited('POST /platform/tenants/:companyId/workflows/:id/clone', 'platform_workflow_set', () =>
       admin().post(`${base}/workflows/${workflowId}/clone`).send({ key: `${key}-copy` }), true);
 
