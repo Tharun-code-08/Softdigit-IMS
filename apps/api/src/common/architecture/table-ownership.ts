@@ -104,7 +104,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'DeviceRegistration', 'UserDevice',
     // Sign-up, subscription, onboarding
     'SignupIntent', 'SignupVerification', 'SignupSurvey', 'TrialClaim',
-    'SubscriptionPayment', 'SubscriptionInvoice', 'SubscriptionInvoiceCounter',
+    'SubscriptionPayment', 'SubscriptionInvoice', 'SubscriptionInvoiceCounter', 'SubscriptionCoupon',
     'CompanyEngagementSnapshot', 'LifecycleCampaignEnrollment',
     'TenantOnboarding', 'TenantOnboardingTask', 'TenantTemplateInstallation',
     // Settings and configuration
@@ -174,13 +174,13 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
   compliance: ['modules/compliance', 'modules/eway-bills'],
   reports: ['modules/reports', 'modules/export'],
   admin: [
-    'modules/agent-platform', 'modules/alerts', 'modules/api-access', 'modules/audit', 'modules/auth', 'modules/backup',
-    'modules/billing', 'modules/companies', 'modules/company-settings', 'modules/config-admin', 'modules/data-import',
-    'modules/device-registration', 'modules/document-email', 'modules/document-series', 'modules/email-notifications',
-    'modules/email-preferences', 'modules/email-senders', 'modules/extensions', 'modules/integrations',
-    'modules/job-health', 'modules/mail-inbox', 'modules/me-config', 'modules/onboarding', 'modules/regional-settings',
-    'modules/secret-vault', 'modules/shops', 'modules/subscription-lifecycle', 'modules/users', 'modules/welcome',
-    'modules/whatsapp-business',
+    'modules/agent-platform', 'modules/alerts', 'modules/api-access', 'modules/audit', 'modules/auth',
+    'modules/backup', 'modules/billing', 'modules/companies', 'modules/company-settings', 'modules/config-admin',
+    'modules/coupons', 'modules/data-import', 'modules/device-registration', 'modules/document-email',
+    'modules/document-series', 'modules/email-notifications', 'modules/email-preferences', 'modules/email-senders',
+    'modules/extensions', 'modules/integrations', 'modules/job-health', 'modules/mail-inbox', 'modules/me-config',
+    'modules/onboarding', 'modules/regional-settings', 'modules/secret-vault', 'modules/shops',
+    'modules/subscription-lifecycle', 'modules/users', 'modules/welcome', 'modules/whatsapp-business',
     'common/auth', 'common/branding', 'common/config', 'common/integrations', 'common/mail', 'common/otp',
   ],
   platform: [
