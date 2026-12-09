@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { BRANDING_MAX_BYTES } from './branding-multer.options';
 import { MediaAssetType } from '@prisma/client';
 import { StorageService } from '../storage/storage.service';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ type SharpFn = SharpModule extends { default: infer D } ? D : SharpModule;
 const sharp = require('sharp') as SharpFn;
 
 const ALLOWED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
-const MAX_BYTES = 1 * 1024 * 1024;
+const MAX_BYTES = BRANDING_MAX_BYTES;
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG_SIG = Buffer.from([0xff, 0xd8, 0xff]);
@@ -57,7 +58,7 @@ export class MediaAssetStorageService {
       throw new BadRequestException('Upload was empty');
     }
     if (file.size > MAX_BYTES) {
-      throw new BadRequestException('Asset exceeds maximum size of 1MB');
+      throw new BadRequestException('The logo must be 5 MB or smaller');
     }
     if (!ALLOWED_MIME.has(file.mimetype)) {
       throw new BadRequestException('Asset must be a PNG, JPEG, or WebP image');

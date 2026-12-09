@@ -122,6 +122,10 @@ import { UserShopAccessCard } from '@/components/settings/UserShopAccessCard';
 import { ChangeEmailDialog } from '@/components/settings/ChangeEmailDialog';
 import { EmailPreferencesCard } from '@/components/settings/EmailPreferencesCard';
 import { InvoicePaperCard } from '@/components/settings/InvoicePaperCard';
+import { uploadAssetUrl } from '@/lib/upload-url';
+
+/** Same limit as the API (it shrinks logos to 512 px, so a large photo is fine). */
+const LOGO_MAX_BYTES = 5 * 1024 * 1024;
 
 const profileSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -299,7 +303,7 @@ function ProfileTab() {
             <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-lg font-bold text-primary-foreground">
               {avatarPreview || user?.avatarUrl ? (
                 <img
-                  src={avatarPreview ?? user?.avatarUrl ?? ''}
+                  src={avatarPreview ?? uploadAssetUrl(user?.avatarUrl) ?? ''}
                   alt="avatar"
                   className="h-full w-full object-cover"
                 />
@@ -880,7 +884,7 @@ function UsersTab() {
                   <div className="flex items-center gap-3">
                     {u.avatarUrl ? (
                       <img
-                        src={u.avatarUrl}
+                        src={uploadAssetUrl(u.avatarUrl) ?? undefined}
                         alt={`${u.name} avatar`}
                         className="h-8 w-8 rounded-full object-cover"
                       />
@@ -1232,6 +1236,11 @@ function BrandingTab() {
     }
   }, [companyBranding.data]);
 
+  const savedLogo = uploadAssetUrl(companyBranding.data?.profile?.logoUrl);
+  const logoSrc = companyLogoPreview ?? savedLogo;
+  const [logoBroken, setLogoBroken] = useState(false);
+  useEffect(() => setLogoBroken(false), [logoSrc]);
+
   // Logo preview
   useEffect(() => {
     if (!companyLogoFile) {
@@ -1308,15 +1317,17 @@ function BrandingTab() {
           <div className="space-y-2">
             <Label htmlFor="company-logo" className="text-base font-semibold">Logo</Label>
             <div className="flex items-end gap-4">
-              <div className="flex h-20 w-20 items-center justify-center rounded-lg border-2 border-border bg-muted">
-                {companyLogoPreview || companyBranding.data?.profile?.logoUrl ? (
+              <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border-2 border-border bg-muted">
+                {logoSrc && !logoBroken ? (
                   <img
-                    src={companyLogoPreview ?? companyBranding.data?.profile?.logoUrl}
+                    key={logoSrc}
+                    src={logoSrc}
                     alt="Company logo"
                     className="h-16 w-16 object-contain"
+                    onError={() => setLogoBroken(true)}
                   />
                 ) : (
-                  <span className="text-xs text-muted-foreground">Logo</span>
+                  <span className="px-1 text-center text-xs text-muted-foreground">{logoBroken ? 'Logo could not be loaded' : 'No logo'}</span>
                 )}
               </div>
               <div className="flex-1 space-y-2">
@@ -1324,9 +1335,20 @@ function BrandingTab() {
                   id="company-logo"
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => setCompanyLogoFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null;
+                    if (file && file.size > LOGO_MAX_BYTES) {
+                      toast.error('That logo is larger than 5 MB. Choose a smaller image.');
+                      e.target.value = '';
+                      setCompanyLogoFile(null);
+                      return;
+                    }
+                    setCompanyLogoFile(file);
+                  }}
                 />
-                <p className="text-xs text-muted-foreground">PNG, JPG, WebP. Max 5MB</p>
+                <p className="text-xs text-muted-foreground">
+                  PNG, JPG or WebP, up to 5 MB. {companyLogoFile ? 'Press Save to use it.' : ''}
+                </p>
               </div>
             </div>
           </div>
