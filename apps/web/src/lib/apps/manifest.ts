@@ -24,7 +24,10 @@ export const APP_MANIFEST: AppManifest[] = [
         id: 'overview',
         title: 'Overview',
         icon: 'dashboard',
-        links: [{ id: 'home', label: 'Home', hint: 'A quick look at your business', path: '/dashboard', module: 'dashboard', requireOrgAdmin: true }],
+        links: [
+          { id: 'home', label: 'Home', hint: 'A quick look at your business', path: '/dashboard', module: 'dashboard', requireOrgAdmin: true },
+          { id: 'whatsapp-inbox', label: 'WhatsApp Inbox', hint: 'Bills, receipts and visiting cards sent on WhatsApp', path: '/whatsapp-inbox', module: 'goods-receipts', permission: 'shop:read', keywords: ['whatsapp', 'photo', 'scan', 'bill photo', 'receipt photo', 'visiting card'] },
+        ],
       },
       {
         id: 'catalog',

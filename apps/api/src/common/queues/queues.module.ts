@@ -10,7 +10,7 @@ import { QueueRegistryService } from './queue-registry.service';
  * Used by `BullShutdownService` to drain them on SIGTERM/SIGINT, and by tests
  * to assert the registry stays in sync.
  */
-export const REGISTERED_QUEUES = ['exports', 'notifications', 'push', 'whatsapp', 'data-imports'] as const;
+export const REGISTERED_QUEUES = ['exports', 'notifications', 'push', 'whatsapp', 'data-imports', 'whatsapp-intake'] as const;
 
 @Global()
 @Module({

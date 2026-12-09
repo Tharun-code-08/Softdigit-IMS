@@ -122,6 +122,8 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'DocumentEmailOutbox', 'WorkspaceMailAddress', 'WorkspaceMailStats', 'MailThread', 'MailMessage', 'MailAttachment',
     'ChannelAccount', 'WhatsAppMessageTemplate', 'DocumentWhatsAppOutbox', 'WhatsAppDocumentSettings',
     'CustomerContactChannel', 'UserChannelLink', 'WhatsAppLinkToken', 'WhatsAppDevice',
+    'WhatsAppIntakeSettings', 'WhatsAppIntakeSender', 'WhatsAppIntakeSession', 'WhatsAppIntakeMessage',
+    'WhatsAppIntakeDocument', 'WhatsAppIntakeEvent', 'WhatsAppIntakeProductAlias',
     // The assistant
     'Conversation', 'Message', 'AiSettings', 'AiPromptHistory', 'AiUsageLog', 'AiUsageReservation',
     'AiAllowanceCompanyLimit', 'AiAllowanceGrant', 'AgentTask', 'AgentTaskStep', 'AssistantFeedback',
@@ -181,6 +183,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
     'modules/extensions', 'modules/integrations', 'modules/job-health', 'modules/mail-inbox', 'modules/me-config',
     'modules/onboarding', 'modules/regional-settings', 'modules/secret-vault', 'modules/shops',
     'modules/subscription-lifecycle', 'modules/users', 'modules/welcome', 'modules/whatsapp-business',
+    'modules/whatsapp-intake',
     'common/auth', 'common/branding', 'common/config', 'common/integrations', 'common/mail', 'common/otp',
   ],
   platform: [

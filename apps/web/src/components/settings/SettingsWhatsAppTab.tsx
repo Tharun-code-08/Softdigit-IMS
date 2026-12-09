@@ -28,6 +28,7 @@ import { formatRegionalDateTime } from '@/lib/format-money';
 import { useAuthStore } from '@/store/authStore';
 import { isOrgAdminUser } from '@/lib/roles';
 import { WhatsAppBusinessCard } from './WhatsAppBusinessCard';
+import { WhatsAppDocumentsIntakeCard } from './WhatsAppDocumentsIntakeCard';
 
 type LinkToken = {
   token: string;
@@ -152,6 +153,7 @@ export function SettingsWhatsAppTab() {
     <div className="space-y-5">
       {confirmDialog}
       <WhatsAppBusinessCard canManage={canManage} />
+      <WhatsAppDocumentsIntakeCard canManage={canManage} />
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">

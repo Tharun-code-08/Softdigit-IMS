@@ -1,0 +1,28 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "209384756102938",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "919444000000", "phone_number_id": "222" },
+            "statuses": [{ "id": "wamid.status1", "status": "delivered", "timestamp": "1765280000", "recipient_id": "919840033333" }],
+            "messages": [
+              {
+                "from": "919840033333",
+                "id": "wamid.HBgMOTE5ODQwMDMzMzMzFQIAEhggUkVDRUlQVDAwMDAwMDAwMDAwMDAwMDAwMDAA",
+                "timestamp": "1765280200",
+                "type": "document",
+                "document": { "filename": "receipt.pdf", "mime_type": "application/pdf", "sha256": "def=", "id": "3333333333" }
+              },
+              { "from": "919840033333", "id": "wamid.HBgMOTE5ODQwMDMzMzMzFQIAEhggU1RPUDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAA", "timestamp": "1765280201", "type": "text", "text": { "body": "STOP" } }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -77,6 +77,11 @@ export class WhatsAppInboundService {
     private readonly graph: MetaGraphClient,
   ) {}
 
+  /** The workspace a connected number belongs to (null when none, or the lookup fails). */
+  async workspaceOf(phoneNumberId: string): Promise<string | null> {
+    return this.business.workspaceOfNumber(phoneNumberId).catch(() => null);
+  }
+
   /** Handles one webhook change for a number that is not the platform's. Never throws. */
   async handleChange(change: WorkspaceNumberChange): Promise<void> {
     const phoneNumberId = change.metadata?.phone_number_id;
