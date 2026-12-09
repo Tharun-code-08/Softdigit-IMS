@@ -64,6 +64,36 @@ describe('SupportChat', () => {
     useSupportStore.setState({ open: false });
   });
 
+  it('New chat ends the conversation and shows an empty chat until the next message', async () => {
+    mocks.current.mockResolvedValue({ conversation: conv(), messages: [message('USER', 'Old question'), message('BOT', 'Old answer')] });
+    mocks.resolve.mockResolvedValue({ conversation: conv({ status: 'RESOLVED' }) });
+    renderChat();
+    expect(await screen.findByText('Old question')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    await waitFor(() => expect(mocks.resolve).toHaveBeenCalledWith('conv-1'));
+    expect(await screen.findByText(/Replies may come from an AI assistant first/)).toBeInTheDocument();
+    expect(screen.queryByText('Old question')).not.toBeInTheDocument();
+
+    mocks.send.mockImplementation(async (body: string, clientKey: string) => ({ conversation: conv({ id: 'conv-2' }), message: message('USER', body, clientKey) }));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'A new question' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(mocks.send).toHaveBeenCalled());
+    expect(await screen.findByText('A new question')).toBeInTheDocument();
+    expect(screen.queryByText('Old answer')).not.toBeInTheDocument();
+  });
+
+  it('asks before a New chat ends a conversation with a person', async () => {
+    mocks.current.mockResolvedValue({ conversation: conv({ status: 'HUMAN' }), messages: [message('AGENT', 'Looking into it')] });
+    mocks.after.mockImplementation(async () => ({ conversation: conv({ status: 'HUMAN' }), messages: [] }));
+    renderChat();
+    expect(await screen.findByText('Looking into it')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(screen.getByRole('alertdialog', { name: 'Start a new chat' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep this chat' }));
+    expect(mocks.resolve).not.toHaveBeenCalled();
+    expect(screen.getByText('Looking into it')).toBeInTheDocument();
+  });
+
   it('renders nothing when support chat is off for the workspace', async () => {
     mocks.availability.mockResolvedValue({ available: false });
     const { container } = renderChat();

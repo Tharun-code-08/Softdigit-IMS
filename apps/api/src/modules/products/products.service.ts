@@ -314,7 +314,14 @@ export class ProductsService {
         ? Prisma.sql`COALESCE(b.qty, 0) <= 0`
         : status === 'low_stock'
           ? Prisma.sql`COALESCE(b.qty, 0) > 0 AND pl.min_level > 0 AND COALESCE(b.qty, 0) <= pl.min_level`
-          : Prisma.sql`COALESCE(b.qty, 0) > 0 AND NOT (pl.min_level > 0 AND COALESCE(b.qty, 0) <= pl.min_level)`;
+          : status === 'available'
+            ? Prisma.sql`COALESCE(b.qty, 0) > 0`
+            : Prisma.sql`COALESCE(b.qty, 0) > 0 AND NOT (pl.min_level > 0 AND COALESCE(b.qty, 0) <= pl.min_level)`;
+    // Available (the till): a template holds no stock itself, so it is available when a variant is.
+    const templates =
+      status === 'available'
+        ? Prisma.sql`UNION SELECT p.template_id AS id FROM products p JOIN matched m ON m.id = p.id WHERE p.template_id IS NOT NULL`
+        : Prisma.empty;
     const rows = await this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
       WITH plants AS (
         SELECT pp.product_id, SUM(pp.min_stock_level) AS min_level
@@ -339,11 +346,15 @@ export class ProductsService {
         FROM ledger l
         FULL OUTER JOIN summary s ON s.product_id = l.product_id AND s.shop_id = l.shop_id
         GROUP BY 1
+      ),
+      matched AS (
+        SELECT pl.product_id AS id
+        FROM plants pl
+        LEFT JOIN balance b ON b.product_id = pl.product_id
+        WHERE ${condition}
       )
-      SELECT pl.product_id AS id
-      FROM plants pl
-      LEFT JOIN balance b ON b.product_id = pl.product_id
-      WHERE ${condition}
+      SELECT id FROM matched
+      ${templates}
     `);
     return rows.map((r) => r.id);
   }

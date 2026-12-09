@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { dashboardKeys } from '@/hooks/use-dashboard';
 import { apiData } from '@/lib/api-data';
@@ -105,6 +105,8 @@ export type ProductFilters = {
   sortDir?: 'asc' | 'desc';
   /** B3.2b: leave out variants; their template stands for them. */
   hideVariants?: boolean;
+  /** Stock level filter (ListProductsDto.stock_status); `available` = some stock on hand (the till). */
+  stockStatus?: 'in_stock' | 'low_stock' | 'out_of_stock' | 'available';
 };
 
 /** Columns the products list API can order by (ListProductsDto.sort_by). */
@@ -345,6 +347,7 @@ function productListParams(filters: ProductFilters) {
   if (filters.companyCatalog) params.set('company_catalog', 'true');
   if (filters.customFieldFilter) params.set('cf', filters.customFieldFilter);
   if (filters.hideVariants) params.set('hide_variants', 'true');
+  if (filters.stockStatus) params.set('stock_status', filters.stockStatus);
   if (filters.sortBy) {
     params.set('sort_by', filters.sortBy);
     params.set('sort_dir', filters.sortDir ?? 'asc');
@@ -365,8 +368,10 @@ export async function fetchAllProducts(filters: ProductFilters = {}, maxPages = 
   return all;
 }
 
-export function useProducts(filters: ProductFilters = {}) {
+/** `keepPrevious`: keep showing the last list while the next one loads (the till's "Show more"). */
+export function useProducts(filters: ProductFilters = {}, options: { keepPrevious?: boolean } = {}) {
   return useQuery({
+    ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}),
     queryKey: productKeys.list(filters),
     queryFn: async () => {
       const suffix = productListParams(filters).toString();

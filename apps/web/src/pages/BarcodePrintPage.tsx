@@ -536,7 +536,7 @@ export function BarcodePrintPage() {
       <div className="space-y-6">
         <PageHeader
           title="Print barcode labels"
-          description="Build and layout product barcode labels onto A4 sheets with direct print layout templates."
+          description="Print barcode labels on A4 sheets."
         >
           <Button
             id="barcode-print-btn"

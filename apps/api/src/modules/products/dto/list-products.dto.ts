@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
 
-export const PRODUCT_STOCK_STATUSES = ['in_stock', 'low_stock', 'out_of_stock'] as const;
+export const PRODUCT_STOCK_STATUSES = ['in_stock', 'low_stock', 'out_of_stock', 'available'] as const;
 export type ProductStockStatus = (typeof PRODUCT_STOCK_STATUSES)[number];
 /** Product columns the list can be ordered by (stock is computed per request, so it is not one). */
 export const PRODUCT_SORT_FIELDS = [
@@ -50,7 +50,7 @@ export class ListProductsDto {
   @ApiPropertyOptional({
     enum: PRODUCT_STOCK_STATUSES,
     description:
-      'Stock level against the minimum: out_of_stock (on hand <= 0), low_stock (above 0 and at or under the minimum), in_stock (otherwise). Uses the shop when shop_id is given, else all accessible shops (their minimums added together).',
+      'Stock level against the minimum: out_of_stock (on hand <= 0), low_stock (above 0 and at or under the minimum), in_stock (otherwise), available (on hand above 0, low or not; a template counts when one of its variants does). Uses the shop when shop_id is given, else all accessible shops (their minimums added together).',
   })
   @IsOptional()
   @IsIn(PRODUCT_STOCK_STATUSES)

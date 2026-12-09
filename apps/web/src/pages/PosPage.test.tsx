@@ -24,7 +24,8 @@ vi.mock('@/hooks/use-variants', async (importOriginal) => ({
 }));
 
 vi.mock('@/api/client', () => ({ api: { post: (...args: unknown[]) => post(...args) } }));
-vi.mock('@/hooks/use-products', () => ({ useProducts: (filters: unknown) => { productFilters.push(filters); return { data: { items: products }, isLoading: false }; } }));
+const productMeta: { total?: number } = {};
+vi.mock('@/hooks/use-products', () => ({ useProducts: (filters: unknown) => { productFilters.push(filters); return { data: { items: products, meta: productMeta.total ? { total: productMeta.total } : undefined }, isLoading: false, isFetching: false }; } }));
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-suggested-prices', () => ({ useSuggestedPrices: () => ({ active: false, suggestions: new Map(), canOverride: true }) }));
 vi.mock('@/hooks/use-pos-profiles', () => ({ STANDARD_POS_METHODS: ['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'OTHER'], usePosProfiles: () => ({ data: profileState.profiles }) }));
@@ -72,6 +73,19 @@ describe('PosPage totals', () => {
     post.mockResolvedValue({ data: { data: { invoice: { id: 'inv-1', invoiceNumber: 'INV-1' } } } });
     profileState.profiles = [];
     shiftState.shifts = [];
+  });
+
+  it('lists only products with stock on hand, 30 at a time, and shows more on request', () => {
+    productMeta.total = 95;
+    try {
+      renderPage(null);
+      expect(productFilters.at(-1)).toMatchObject({ stockStatus: 'available', limit: 30 });
+      expect(screen.getByTestId('pos-product-count')).toHaveTextContent('of 95 products in stock');
+      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      expect(productFilters.at(-1)).toMatchObject({ stockStatus: 'available', limit: 60 });
+    } finally {
+      delete productMeta.total;
+    }
   });
 
   it("asks a walk-in buyer's name (mobile optional) and sends it with the sale", async () => {
