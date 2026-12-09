@@ -4,6 +4,8 @@ import {
   formatDocumentCurrency,
   formatDocumentDate,
 } from '../document-pdf.formatters';
+import { formatPlaceOfSupply } from '../../utils/gst-states';
+import { sellerDetails } from '../../../modules/subscription-lifecycle/seller';
 import {
   buildDocumentLayoutHtml,
   type DocumentLayoutViewModel,
@@ -11,11 +13,15 @@ import {
 
 const SOFTDIGIT_COMPANY_NAME = 'Softdigit Consulting';
 
-/** Seller block; the GSTIN line appears only when PLATFORM_GSTIN is configured. */
-function softdigitCompanyLines(): string[] {
-  const gstin = process.env.PLATFORM_GSTIN?.trim();
+/**
+ * Seller block. The GSTIN printed is the one on the invoice when it was issued, else the one configured now; the line
+ * appears only when there is one (a made-up tax id is never printed).
+ */
+function softdigitCompanyLines(invoiceSellerGstin: string | null): string[] {
+  const seller = sellerDetails();
+  const gstin = invoiceSellerGstin ?? seller.gstin;
   return [
-    'Bangalore, Karnataka, India',
+    ...seller.address.split(/\r?\n/).filter(Boolean),
     'Email: office@softdigitconsulting.com',
     ...(gstin ? [`GSTIN: ${gstin}`] : []),
   ];
@@ -46,6 +52,8 @@ export function buildSubscriptionInvoicePdfViewModel(
   const total = invoice.totalPaise / 100;
   const planLabel = planDisplayName(invoice.plan);
   const cycleLabel = cycleDisplayName(invoice.billingCycle);
+  const isCreditNote = invoice.documentType === 'CREDIT_NOTE';
+  const money = (value: number) => formatDocumentCurrency(value, invoice.currency);
 
   const partyLines: string[] = [];
   if (billingSnapshot?.address) {
@@ -57,39 +65,60 @@ export function buildSubscriptionInvoicePdfViewModel(
     partyLines.push(`GSTIN: ${billingSnapshot?.gstNumber ?? invoice.gstNumber}`);
   }
 
+  const metaRows = [
+    { label: 'Plan', value: planLabel },
+    { label: 'Billing', value: cycleLabel },
+    ...(invoice.periodStartsAt && invoice.periodEndsAt
+      ? [{ label: 'Period', value: `${formatDocumentDate(invoice.periodStartsAt)} to ${formatDocumentDate(invoice.periodEndsAt)}` }]
+      : []),
+    ...(invoice.sacCode && invoice.taxPaise > 0 ? [{ label: 'SAC', value: invoice.sacCode }] : []),
+    ...(invoice.placeOfSupply ? [{ label: 'Place of supply', value: formatPlaceOfSupply(invoice.placeOfSupply) ?? invoice.placeOfSupply }] : []),
+    { label: 'Currency', value: invoice.currency },
+  ];
+
+  // The GST lines show only when tax was charged; an invoice from before GST keeps its old totals.
+  const gstRows = invoice.taxPaise > 0
+    ? invoice.igstPaise > 0
+      ? [{ label: `IGST ${invoice.gstPercent}%`, value: money(invoice.igstPaise / 100) }]
+      : [
+          { label: `CGST ${invoice.gstPercent / 2}%`, value: money(invoice.cgstPaise / 100) },
+          { label: `SGST ${invoice.gstPercent / 2}%`, value: money(invoice.sgstPaise / 100) },
+        ]
+    : [{ label: 'Tax', value: money(tax) }];
+
   return {
-    documentTitle: 'SUBSCRIPTION INVOICE',
+    documentTitle: isCreditNote ? 'CREDIT NOTE' : invoice.taxPaise > 0 ? 'TAX INVOICE' : 'SUBSCRIPTION INVOICE',
     documentNumber: invoice.invoiceNumber,
     documentDate: formatDocumentDate(invoice.issuedAt),
-    companyName: SOFTDIGIT_COMPANY_NAME,
-    companyLines: softdigitCompanyLines(),
-    partyLabel: 'Bill To',
+    companyName: sellerDetails().legalName || SOFTDIGIT_COMPANY_NAME,
+    companyLines: softdigitCompanyLines(invoice.sellerGstin),
+    partyLabel: isCreditNote ? 'Credit To' : 'Bill To',
     partyName: billingSnapshot?.companyName ?? invoice.company.companyName,
     partyLines,
-    metaRows: [
-      { label: 'Plan', value: planLabel },
-      { label: 'Billing', value: cycleLabel },
-      { label: 'Currency', value: invoice.currency },
-    ],
+    metaRows,
     lines: [
       {
         code: planLabel,
-        description: `SoftdigitIMS ${planLabel} subscription (${cycleLabel})`,
+        description: isCreditNote
+          ? `Credit for SoftdigitIMS ${planLabel} subscription (${cycleLabel})`
+          : `SoftdigitIMS ${planLabel} subscription (${cycleLabel})`,
         qty: '1',
-        unitPrice: formatDocumentCurrency(amount, invoice.currency),
-        extra: formatDocumentCurrency(tax, invoice.currency),
-        amount: formatDocumentCurrency(total, invoice.currency),
+        unitPrice: money(amount),
+        extra: money(tax),
+        amount: money(total),
       },
     ],
     showExtraColumn: true,
     extraColumnHeader: 'Tax',
     padRowCount: 7,
     totals: [
-      { label: 'Subtotal', value: formatDocumentCurrency(amount, invoice.currency) },
-      { label: 'Tax', value: formatDocumentCurrency(tax, invoice.currency) },
-      { label: 'Total Paid', value: formatDocumentCurrency(total, invoice.currency), bold: true },
+      { label: invoice.taxPaise > 0 ? 'Taxable value' : 'Subtotal', value: money(amount) },
+      ...gstRows,
+      { label: isCreditNote ? 'Total Credited' : 'Total Paid', value: money(total), bold: true },
     ],
-    footerNote: 'This is a computer-generated SaaS subscription invoice from Softdigit Consulting.',
+    footerNote: isCreditNote
+      ? 'This is a computer-generated credit note from Softdigit Consulting.'
+      : 'This is a computer-generated SaaS subscription invoice from Softdigit Consulting.',
   };
 }
 
@@ -102,5 +131,5 @@ export function buildSubscriptionInvoicePdfHtml(
 }
 
 export function subscriptionInvoicePdfFilename(invoiceNumber: string): string {
-  return documentPdfFilename('SINV', invoiceNumber);
+  return documentPdfFilename(invoiceNumber.startsWith('SCN') ? 'SCN' : 'SINV', invoiceNumber);
 }

@@ -68,9 +68,20 @@ export class LifecycleOrchestratorService {
     companyName: string;
     plan: SubscriptionPlan;
     billingCycle: BillingCycle;
+    /** What was charged (the receipt shows it): the price before GST plus the GST. */
     amountPaise: number;
+    /** The price before GST; amountPaise when the payment has no breakdown (an order from before GST). */
+    netPaise?: number;
+    taxPaise?: number;
+    gstPercent?: number;
+    billingDetails?: { legalName?: string | null; address?: string | null; gstin?: string | null; stateCode?: string | null } | null;
+    periodStartsAt?: Date | null;
+    periodEndsAt?: Date | null;
     paymentId?: string;
   }) {
+    const taxPaise = args.taxPaise ?? 0;
+    // Revenue and the invoice's taxable amount are the price before GST.
+    const netPaise = args.netPaise ?? args.amountPaise - taxPaise;
     const company = await this.prisma.company.findUnique({
       where: { id: args.companyId },
       select: {
@@ -97,12 +108,18 @@ export class LifecycleOrchestratorService {
       companyId: args.companyId,
       plan: args.plan,
       billingCycle: args.billingCycle,
-      amountPaise: args.amountPaise,
+      amountPaise: netPaise,
+      taxPaise,
+      gstPercent: args.gstPercent,
       paymentId: args.paymentId,
       billingAddress: {
-        companyName: company.companyName,
-        address: company.address ?? undefined,
+        companyName: args.billingDetails?.legalName || company.companyName,
+        address: args.billingDetails?.address || company.address || undefined,
+        gstNumber: args.billingDetails?.gstin || undefined,
+        stateCode: args.billingDetails?.stateCode || undefined,
       },
+      periodStartsAt: args.periodStartsAt,
+      periodEndsAt: args.periodEndsAt,
     });
 
     // The receipt still goes out when the PDF cannot be made; the invoice stays downloadable in the app.
@@ -140,7 +157,7 @@ export class LifecycleOrchestratorService {
           companyId: args.companyId,
           companyName: args.companyName,
           plan: args.plan,
-          amountPaise: args.amountPaise,
+          amountPaise: netPaise,
         })
         .catch(() => undefined);
     } else if (args.paymentId) {
@@ -149,7 +166,7 @@ export class LifecycleOrchestratorService {
           companyId: args.companyId,
           companyName: args.companyName,
           plan: args.plan,
-          amountPaise: args.amountPaise,
+          amountPaise: netPaise,
           paymentId: args.paymentId,
         })
         .catch(() => undefined);
