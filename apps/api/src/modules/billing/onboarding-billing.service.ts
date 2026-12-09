@@ -24,7 +24,7 @@ export class OnboardingBillingService {
       if (orderId) return { order_id: orderId, amount: intent.amountPaise, currency: 'INR', key_id: this.razorpay.keyId() };
       const order = await this.razorpay.createOrder({ amountPaise: intent.amountPaise, receipt: `onb_${randomUUID().replace(/-/g, '').slice(0, 24)}` });
       if (order.amount !== intent.amountPaise || order.currency !== 'INR') throw new BadRequestException('Payment provider returned an unexpected amount.');
-      await tx.subscriptionPayment.create({ data: { companyId: intent.companyId, plan: intent.plan, billingCycle: intent.billingCycle, amountPaise: intent.amountPaise, razorpayOrderId: order.orderId, status: 'created' } });
+      await tx.subscriptionPayment.create({ data: { companyId: intent.companyId, plan: intent.plan, billingCycle: intent.billingCycle, amountPaise: intent.amountPaise, couponId: intent.couponId, razorpayOrderId: order.orderId, status: 'created' } });
       await tx.signupIntent.update({ where: { id: intent.id }, data: { orderId: order.orderId, status: 'PAYMENT_PENDING' } });
       return { order_id: order.orderId, amount: order.amount, currency: order.currency, key_id: this.razorpay.keyId() };
     }, { timeout: 20000 });

@@ -80,7 +80,9 @@ export type PlatformAuditAction =
   | 'platform_incident_review'
   | 'platform_incident_action'
   | 'platform_maintenance_schedule'
-  | 'platform_maintenance_cancel';
+  | 'platform_maintenance_cancel'
+  | 'platform_coupon_create'
+  | 'platform_coupon_update';
 
 export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
 

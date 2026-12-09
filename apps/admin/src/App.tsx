@@ -45,6 +45,7 @@ import { SupportAccessPage } from '@/pages/support-access/SupportAccessPage';
 import { SupportSessionPage } from '@/pages/support-access/SupportSessionPage';
 import { UserDetailPage } from '@/pages/users/UserDetailPage';
 import { UsersPage } from '@/pages/users/UsersPage';
+import { CouponsPage } from './pages/billing/CouponsPage';
 
 export function App() {
   return (
@@ -80,6 +81,7 @@ export function App() {
           <Route path="/users/:userId" element={<UserDetailPage />} />
           <Route path="/support-access" element={<SupportAccessPage />} />
           <Route path="/support-access/:id" element={<SupportSessionPage />} />
+          <Route path="/coupons" element={<CouponsPage />} />
           <Route path="/tenants/:companyId" element={<TenantLayout />}>
             <Route index element={<TenantDetailPage />} />
             <Route path="modules" element={<ModulesPage />} />

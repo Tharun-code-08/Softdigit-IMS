@@ -33,7 +33,7 @@ function setup(user = userRow(), otpAvailable = true) {
   const otp = { available: jest.fn().mockReturnValue(otpAvailable), isTestMode: jest.fn().mockReturnValue(true), sendVerification: jest.fn().mockResolvedValue({ expiresAt: new Date() }), verifyVerification: jest.fn().mockResolvedValue('pv1') };
   const billing = { checkout: jest.fn().mockResolvedValue({ order_id: 'order_1' }), verify: jest.fn() };
   const lifecycle = { onTrialStarted: jest.fn().mockResolvedValue(undefined) };
-  const service = new WelcomeService(prisma as never, new ConfigService({ TERMS_VERSION: '2.0', PRIVACY_POLICY_VERSION: '2.1' }), otp as never, billing as never, lifecycle as never);
+  const service = new WelcomeService(prisma as never, new ConfigService({ TERMS_VERSION: '2.0', PRIVACY_POLICY_VERSION: '2.1' }), otp as never, billing as never, lifecycle as never, {} as never);
   return { service, prisma, otp, billing, lifecycle };
 }
 

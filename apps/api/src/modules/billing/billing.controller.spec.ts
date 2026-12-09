@@ -5,7 +5,7 @@ describe('Legacy payment endpoint capture enforcement', () => {
     const razorpay = { verifyPaymentSignature: jest.fn().mockReturnValue(true), fetchCapturedPayment: jest.fn() };
     const subscriptions = { applyBoundPayment: jest.fn().mockResolvedValue(null), resolveCompanyIdForUser: jest.fn().mockResolvedValue('c1'), isOnboardingOrder: jest.fn().mockResolvedValue(false) };
     const prisma = { subscriptionPayment: { findUnique: jest.fn().mockResolvedValue({ id: 'p1', plan: 'PRO', amountPaise: 39900 }), update: jest.fn() } };
-    return { controller: new BillingController(razorpay as any, subscriptions as any, prisma as any, {} as any, {} as any), razorpay, prisma, subscriptions };
+    return { controller: new BillingController(razorpay as any, subscriptions as any, prisma as any, {} as any, {} as any, {} as any), razorpay, prisma, subscriptions };
   }
   const dto = { razorpay_order_id: 'order1', razorpay_payment_id: 'pay1', razorpay_signature: 'signature' };
   it('does not treat a checkout signature as proof that payment was captured', async () => {
