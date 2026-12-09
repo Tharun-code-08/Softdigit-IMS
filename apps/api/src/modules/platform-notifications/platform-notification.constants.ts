@@ -6,6 +6,7 @@ export const PLATFORM_NOTIFICATION_KEYS = {
   SUBSCRIPTION_RENEWED: 'subscription_renewed',
   SUBSCRIPTION_CANCELLED: 'subscription_cancelled',
   FAILED_RENEWAL: 'failed_renewal',
+  PAYMENT_REFUNDED: 'payment_refunded',
   REVENUE_MILESTONE: 'revenue_milestone',
   DB_STORAGE_80: 'db_storage_80',
   DB_STORAGE_90: 'db_storage_90',

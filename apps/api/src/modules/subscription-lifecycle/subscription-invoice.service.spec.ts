@@ -111,3 +111,46 @@ describe('SubscriptionInvoiceService.createInvoice GST', () => {
     });
   });
 });
+
+describe('SubscriptionInvoiceService.createCreditNote', () => {
+  const original = {
+    id: 'i1', companyId: 'c1', plan: 'PRO', billingCycle: 'YEARLY', amountPaise: 3_000_000, taxPaise: 540_000, totalPaise: 3_540_000,
+    gstNumber: null, billingAddressSnapshot: { companyName: 'Acme', stateCode: '29' }, gstPercent: 18, placeOfSupply: '29', sacCode: '998431', sellerGstin: null,
+    periodStartsAt: new Date('2027-06-01'), periodEndsAt: new Date('2028-06-01'),
+  };
+  function setup(alreadyCredited: number) {
+    const created: Record<string, unknown>[] = [];
+    const tx = {
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ last_seq: 4 }]),
+      subscriptionInvoice: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { totalPaise: alreadyCredited } }),
+        create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => { created.push(data); return { id: 'cn1', ...data }; }),
+      },
+    };
+    return { service: new SubscriptionInvoiceService({ $transaction: (work: (t: typeof tx) => unknown) => work(tx) } as never), created };
+  }
+
+  it('issues a credit note in its own series that points at the invoice and keeps its GST split', async () => {
+    const { service, created } = setup(0);
+    await service.createCreditNote({ original: original as never, amountPaise: 1_500_000, taxPaise: 270_000, issuedAt: new Date(2027, 5, 10) });
+    expect(created[0]).toMatchObject({
+      invoiceNumber: 'SCN-202706-00004', documentType: 'CREDIT_NOTE', relatedInvoiceId: 'i1', amountPaise: 1_500_000, taxPaise: 270_000, totalPaise: 1_770_000,
+      gstPercent: 18, placeOfSupply: '29', sacCode: '998431',
+    });
+    const cgst = created[0].cgstPaise as number;
+    const sgst = created[0].sgstPaise as number;
+    expect(cgst + sgst + (created[0].igstPaise as number)).toBe(270_000);
+  });
+
+  it('refuses credit notes that add up to more than the invoice', async () => {
+    const { service, created } = setup(3_000_000);
+    await expect(service.createCreditNote({ original: original as never, amountPaise: 500_000, taxPaise: 90_000 })).rejects.toThrow('more than the invoice');
+    expect(created).toHaveLength(0);
+  });
+
+  it('refuses an empty credit note', async () => {
+    const { service } = setup(0);
+    await expect(service.createCreditNote({ original: original as never, amountPaise: 0, taxPaise: 0 })).rejects.toThrow('Nothing to credit');
+  });
+});

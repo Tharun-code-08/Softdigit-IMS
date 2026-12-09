@@ -1,5 +1,5 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { BillingCycle, Prisma, SubscriptionPlan } from '@prisma/client';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BillingCycle, Prisma, SubscriptionPlan, type SubscriptionInvoice } from '@prisma/client';
 import { isIntraStateSupply, splitGst } from '../../common/plans/billing-quote';
 import { legacyOrderAmountPaise, type BillingInterval, type PlanId } from '../../common/plans/plan-config';
 import {
@@ -115,6 +115,57 @@ export class SubscriptionInvoiceService {
       }
 
       return invoice;
+    });
+  }
+
+  /**
+   * A credit note for a refund: its own number (SCN series), pointing at the invoice it reduces, with the GST of the
+   * refund split the same way as on the invoice. The credit notes of an invoice never add up to more than the invoice.
+   */
+  async createCreditNote(args: { original: SubscriptionInvoice; amountPaise: number; taxPaise: number; issuedAt?: Date }) {
+    const { original } = args;
+    const issuedAt = args.issuedAt ?? new Date();
+    const totalPaise = args.amountPaise + args.taxPaise;
+    if (!(args.amountPaise >= 0) || !(args.taxPaise >= 0) || !(totalPaise > 0)) throw new BadRequestException('Nothing to credit.');
+    const seller = sellerDetails();
+    const snapshot = original.billingAddressSnapshot as { stateCode?: string } | null;
+    const split = splitGst(args.taxPaise, isIntraStateSupply(seller.stateCode, snapshot?.stateCode ?? original.placeOfSupply));
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sinv-credit:${original.id}`}::text))`;
+      const credited = await tx.subscriptionInvoice.aggregate({
+        where: { relatedInvoiceId: original.id, documentType: 'CREDIT_NOTE' },
+        _sum: { totalPaise: true },
+      });
+      if ((credited._sum.totalPaise ?? 0) + totalPaise > original.totalPaise) {
+        throw new BadRequestException('The credit notes for this invoice would add up to more than the invoice.');
+      }
+      const invoiceNumber = await this.nextInvoiceNumber(issuedAt, tx, 'CREDIT_NOTE');
+      return tx.subscriptionInvoice.create({
+        data: {
+          invoiceNumber,
+          companyId: original.companyId,
+          plan: original.plan,
+          billingCycle: original.billingCycle,
+          amountPaise: args.amountPaise,
+          taxPaise: args.taxPaise,
+          totalPaise,
+          documentType: 'CREDIT_NOTE',
+          relatedInvoiceId: original.id,
+          cgstPaise: split.cgstPaise,
+          sgstPaise: split.sgstPaise,
+          igstPaise: split.igstPaise,
+          gstPercent: original.gstPercent,
+          placeOfSupply: original.placeOfSupply,
+          sacCode: original.sacCode,
+          sellerGstin: original.sellerGstin,
+          gstNumber: original.gstNumber,
+          billingAddressSnapshot: original.billingAddressSnapshot ?? undefined,
+          periodStartsAt: original.periodStartsAt,
+          periodEndsAt: original.periodEndsAt,
+          issuedAt,
+        },
+      });
     });
   }
 
@@ -237,6 +288,7 @@ export class SubscriptionInvoiceService {
         billingCycle: true,
         totalPaise: true,
         currency: true,
+        documentType: true,
         issuedAt: true,
       },
     });

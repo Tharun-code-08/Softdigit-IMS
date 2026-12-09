@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { EngagementTrackerService } from './engagement-tracker.service';
 import { LifecycleOrchestratorService } from './lifecycle-orchestrator.service';
 import { PlatformLifecycleMailService } from './platform-lifecycle-mail.service';
+import { applyDuePlanSwitches } from './plan-switch';
 import { SUBSCRIPTION_LIFECYCLE_QUEUE } from './subscription-lifecycle.constants';
 import { TenantContext } from '../../common/tenant/tenant-context';
 
@@ -33,6 +34,13 @@ export class SubscriptionLifecycleProcessor extends WorkerHost {
 
   private async handle(_job: Job) {
     void _job;
+    // Not an email job: a plan paid for in advance must start on time even where mail is not set up.
+    try {
+      const switched = await applyDuePlanSwitches(this.prisma);
+      if (switched.length > 0) this.logger.log(`Started the paid-for plan of ${switched.length} workspace(s)`);
+    } catch (err) {
+      this.logger.error(`Plan switch run failed: ${(err as Error).message}`);
+    }
     if (!this.mail.isConfigured()) {
       this.logger.warn('Lifecycle job skipped: SMTP not configured');
       return { sent: 0, skipped: 'SMTP not configured' };
