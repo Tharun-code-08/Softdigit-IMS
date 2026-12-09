@@ -54,4 +54,18 @@ test.describe('app launcher', () => {
     const launcher = await openLauncher(page);
     await expect(launcher.getByRole('button', { name: /^Reports/ })).toHaveAttribute('aria-current', 'true');
   });
+
+  // Every page belongs to one app: customer bills are Accounting pages, with store closing beside them.
+  test('a customer bill page opened directly lands in Accounting, with the Receivables tabs', async ({ page }) => {
+    await gotoAuthed(page, '/invoices');
+    const tabs = page.getByRole('navigation', { name: 'Receivables navigation' });
+    await expect(tabs.getByRole('link', { name: 'Customer bills', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(tabs.getByRole('link', { name: 'Store closing', exact: true })).toBeVisible();
+    const sidebar = page.getByRole('navigation', { name: 'Accounting navigation' });
+    await expect(sidebar.getByRole('link', { name: 'Receivables', exact: true })).toHaveAttribute('aria-current', 'page');
+    // The Inventory sidebar is not shown on an Accounting page.
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
+    const launcher = await openLauncher(page);
+    await expect(launcher.getByRole('button', { name: /^Accounting/ })).toHaveAttribute('aria-current', 'true');
+  });
 });

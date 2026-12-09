@@ -43,4 +43,35 @@ test.describe('reports page (Phase 8)', () => {
     // The table is wider than its box on a phone screen, so it scrolls sideways inside it.
     expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
   });
+
+  // The catalogue lists every report of the workspace, whichever app the report's page belongs to.
+  test('lists the reports by area, the tax reports among them', async ({ page }) => {
+    for (const area of ['Overview', 'Sales', 'Stock', 'Buying', 'Tax']) {
+      await expect(page.getByRole('heading', { level: 2, name: area, exact: true })).toBeVisible();
+    }
+    await page.getByRole('button', { name: /^Low stock/ }).click();
+    await expect(page).toHaveURL(/[?&]tab=low-stock/);
+    await page.getByRole('button', { name: 'All reports' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Reports', exact: true })).toBeVisible();
+    await expect(page).not.toHaveURL(/[?&]tab=/);
+  });
+
+  test('a tax report opens its own page in Compliance', async ({ page }) => {
+    const card = page.locator('[data-report-page="gst-registers"]');
+    await expect(card).toContainText('GST registers and returns');
+    await expect(card).toContainText('Opens in Compliance');
+    await card.click();
+    await expect(page).toHaveURL(/\/compliance\/gst\/registers$/);
+    await expect(page.getByRole('navigation', { name: 'Compliance navigation' })).toBeVisible();
+  });
+
+  test('search finds a report in another app by what it answers', async ({ page }) => {
+    await page.getByRole('searchbox', { name: 'Search reports' }).fill('gstr-1');
+    await expect(page.locator('[data-report-page]')).toHaveCount(1);
+    await expect(page.locator('[data-report-page="gst-registers"]')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Stock', exact: true })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Clear search' }).click();
+    await expect(page.getByRole('heading', { level: 2, name: 'Stock', exact: true })).toBeVisible();
+  });
 });
