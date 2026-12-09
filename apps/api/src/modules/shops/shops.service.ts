@@ -13,6 +13,21 @@ import { BrandingProfileService } from '../../common/branding/branding-profile.s
 import { BrandingResolverService } from '../../common/branding/branding-resolver.service';
 import type { UpdateBrandingProfileDto } from '../../common/branding/dto/update-branding-profile.dto';
 
+/**
+ * The company fields a shop carries: the same in the list, in detail and in what create and update return.
+ * Never the whole row, which also holds billing and platform columns that are not for a tenant's users.
+ */
+const SHOP_COMPANY_SELECT = {
+  id: true,
+  companyCode: true,
+  companyName: true,
+  address: true,
+  brandingProfileId: true,
+  isActive: true,
+  subscriptionPlan: true,
+  subscriptionStatus: true,
+} satisfies Prisma.CompanySelect;
+
 @Injectable()
 export class ShopsService {
   constructor(
@@ -114,18 +129,7 @@ export class ShopsService {
         functionalCurrency: true,
         createdAt: true,
         updatedAt: true,
-        company: {
-          select: {
-            id: true,
-            companyCode: true,
-            companyName: true,
-            address: true,
-            brandingProfileId: true,
-            isActive: true,
-            subscriptionPlan: true,
-            subscriptionStatus: true,
-          },
-        },
+        company: { select: SHOP_COMPANY_SELECT },
       },
     });
     const { items, meta } = buildMeta(rows, take);
@@ -154,7 +158,7 @@ export class ShopsService {
           isActive: dto.isActive ?? true,
           createdById: user.id,
         },
-        include: { company: true },
+        include: { company: { select: SHOP_COMPANY_SELECT } },
       });
       await createDefaultLocation(tx, shop.id, user.id);
       return shop;
@@ -163,7 +167,7 @@ export class ShopsService {
 
   async get(user: RequestUser, id: string) {
     await this.assertPlantAccess(user, id);
-    const shop = await this.prisma.shop.findUnique({ where: { id }, include: { company: true } });
+    const shop = await this.prisma.shop.findUnique({ where: { id }, include: { company: { select: SHOP_COMPANY_SELECT } } });
     if (!shop) throw new NotFoundException('Shop not found');
     return shop;
   }
@@ -185,7 +189,7 @@ export class ShopsService {
         isActive: dto.isActive,
         updatedById: user.id,
       },
-      include: { company: true },
+      include: { company: { select: SHOP_COMPANY_SELECT } },
     });
     const hasBrandingChange =
       (dto.shopName !== undefined && dto.shopName !== current.shopName) ||
