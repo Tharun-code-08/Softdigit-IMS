@@ -30,6 +30,8 @@ const OPEN_DURING_ONBOARDING = [
   // Free trial with the number already verified at phone app sign-up (mobile roadmap P6).
   "modules/welcome/welcome.controller.ts @Post('trial/verified-phone')",
   "modules/welcome/welcome.controller.ts @Post('checkout')",
+  // A coupon code typed on the plan step, before paying. It only prices the order; checkout checks the code again.
+  "modules/welcome/welcome.controller.ts @Post('coupon-quote')",
   "modules/welcome/welcome.controller.ts @Post('payment/verify')",
   "modules/welcome/welcome.controller.ts @Post('checkout/cancel')",
 ].sort();
