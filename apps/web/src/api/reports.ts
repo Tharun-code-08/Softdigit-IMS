@@ -96,7 +96,10 @@ export interface ReorderItem {
   urgency: 'HIGH' | 'MEDIUM' | 'LOW';
   riskScore: number;
   calculation: {
+    /** Sales over the picked period (the name is older than the period picker). */
     salesLast30Days: number;
+    /** Days in the picked period the averages use; missing from older servers (30). */
+    periodDays?: number;
     avgSalesPerDay: number;
     currentStock: number;
     daysRemaining: number;

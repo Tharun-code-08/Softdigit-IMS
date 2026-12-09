@@ -33,7 +33,7 @@ describe('Report: action center (e2e)', () => {
     other = await seedOtherCompany(app);
     const tag = main.companyId.slice(0, 6);
 
-    // Fast Runner: 10 received, 9 sold in the last 30 days → 1 left at 0.3 a day, so it runs out in 3 days.
+    // Fast Runner: 10 received, 9 sold → 1 left at 9 / 31 = 0.29 a day (the default period is 31 days), so it runs out in 3 days.
     runner = await addProduct(app, main, { description: `Fast Runner ${tag}`, purchasePrice: 5, sellingPrice: 20, minStockLevel: 2 });
     await receive(app, main, runner.id, 10, 5);
     await posSale(app, main, runner.id, 9);
@@ -76,7 +76,7 @@ describe('Report: action center (e2e)', () => {
 
     const [dead, reorder, aging, loss] = report.actions;
     expect(dead).toMatchObject({ title: `Stop ordering ${stuck.code}`, description: '₹6.0L stuck for 200 days', details: { stockValue: 600000, daysUnsold: 200 } });
-    expect(reorder).toMatchObject({ title: `Order ${runner.code} immediately`, description: 'Stock ends in 3 days, need 10 units', details: { currentStock: 1, daysRemaining: 3, suggestedOrderQty: 10, avgSalesPerDay: 0.3 } });
+    expect(reorder).toMatchObject({ title: `Order ${runner.code} immediately`, description: 'Stock ends in 3 days, need 11 units', details: { currentStock: 1, daysRemaining: 3, suggestedOrderQty: 11, avgSalesPerDay: 0.29 } });
     expect(aging).toMatchObject({ title: `Collect ₹2.0L from ${debtor.name}`, description: '1 invoice(s) overdue by 10 days', details: { overdueAmount: 200000, overdueInvoiceCount: 1, riskScore: 'CRITICAL' } });
     expect(loss).toMatchObject({ title: `${main.productA.code}: Selling at loss (-150%)`, details: { marginPercentage: -150, profit: -90.03, unitsSold: 3 } });
   });

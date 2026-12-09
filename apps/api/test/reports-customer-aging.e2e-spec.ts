@@ -136,9 +136,13 @@ describe('Report: customer aging (e2e)', () => {
     expect(page2.pagination).toEqual({ page: 2, limit: 1, totalCount: 2 });
   });
 
-  // Product decision: the summary cards always cover every customer, even when the list is narrowed by name or to
-  // overdue customers. If the cards should follow the filters, turn this on.
-  it.todo('narrows the summary to the customers the filters keep (customer_name, show_overdue_only)');
+  it('narrows the summary cards to the customers the filters keep', async () => {
+    if (!E2E_DB_ENABLED) return;
+    // Late payer owes 1200, all overdue; prompt payer owes 300, none overdue.
+    expect((await aging(main, '?show_overdue_only=true')).summary).toMatchObject({ totalCustomers: 1, totalOutstanding: 1200, totalOverdue: 1200, overdueCustomers: 1 });
+    expect((await aging(main, `?customer_name=${encodeURIComponent('prompt payer')}`)).summary).toMatchObject({ totalCustomers: 1, totalOutstanding: 300, totalOverdue: 0, overdueCustomers: 0 });
+    expect((await aging(main, `?customer_name=${encodeURIComponent('prompt payer')}&show_overdue_only=true`)).summary).toMatchObject({ totalCustomers: 0, totalOutstanding: 0, totalOverdue: 0, overdueCustomers: 0 });
+  });
 
   it('answers a company with no unpaid invoices with zeros and no items', async () => {
     if (!E2E_DB_ENABLED) return;

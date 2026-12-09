@@ -18,14 +18,15 @@ type Reorder = {
     urgency: string;
     riskScore: number;
     lastRestockDate: string | null;
+    calculation: { periodDays: number; leadTimeDays: number; safetyStockDays: number; targetSupplyDays: number; reasoning: string };
   }[];
   pagination: { page: number; limit: number; totalCount: number };
 };
 
 /**
  * Reorder intelligence: for one shop, how fast each product sells over the period (30 days by default),
- * how many days of stock are left, and how much to order (enough for the 7-day lead time plus 30 days,
- * and never less than what brings it back to its minimum).
+ * how many days of stock are left, and how much to order (enough for the 7-day lead time, 3 safety days and
+ * 30 days of sales, and never less than what brings it back to its minimum). Without a shop it uses the user's own.
  */
 describe('Report: reorder intelligence (e2e)', () => {
   let app: INestApplication;
@@ -62,12 +63,14 @@ describe('Report: reorder intelligence (e2e)', () => {
     const report = await reorder(main);
     expect(report.items.map((i) => i.productCode)).toEqual([main.productA.code, main.productB.code]);
     const [a, b] = report.items;
-    // 18 / 30 = 0.6 a day; 2 / 0.6 = 3 days; 0.6 × 37 = 22 - 2 on hand = 20 to order.
-    expect(a).toMatchObject({ currentStock: 2, minStockLevel: EXPECTED.widgetA.minStock, salesLast30Days: 18, avgSalesPerDay: 0.6, daysRemaining: 3, suggestedOrderQty: 20, urgency: 'HIGH', riskScore: 110 });
+    // The default period is the 30 days before today plus today: 31 days. 18 / 31 = 0.58 a day; 2 left lasts 3 days;
+    // 18 / 31 × (7 lead + 3 safety + 30) = 23 − 2 on hand = 21 to order.
+    expect(a).toMatchObject({ currentStock: 2, minStockLevel: EXPECTED.widgetA.minStock, salesLast30Days: 18, avgSalesPerDay: 0.58, daysRemaining: 3, suggestedOrderQty: 21, urgency: 'HIGH', riskScore: 110 });
+    expect(a.calculation.periodDays).toBe(31);
     expect(a.lastRestockDate?.slice(0, 10)).toBe(todayDateString());
     // No sales: no days-left figure (999), but it is under its minimum of 10, so order 6.
     expect(b).toMatchObject({ currentStock: EXPECTED.slowB.onHand, minStockLevel: EXPECTED.slowB.minStock, salesLast30Days: 0, avgSalesPerDay: 0, daysRemaining: 999, suggestedOrderQty: 6, urgency: 'LOW', riskScore: 20 });
-    expect(report.summary).toEqual({ totalProducts: 2, urgent: { count: 1, totalOrderQty: 20 }, warning: { count: 0, totalOrderQty: 0 }, normal: { count: 1, totalOrderQty: 6 } });
+    expect(report.summary).toEqual({ totalProducts: 2, urgent: { count: 1, totalOrderQty: 21 }, warning: { count: 0, totalOrderQty: 0 }, normal: { count: 1, totalOrderQty: 6 } });
     expect(report.pagination).toEqual({ page: 1, limit: 50, totalCount: 2 });
   });
 
@@ -90,14 +93,25 @@ describe('Report: reorder intelligence (e2e)', () => {
     await main.api.get(`/api/v1/reports/reorder-intelligence?shop_id=${main.shopId}&date_from=not-a-date`).expect(400);
   });
 
-  it('answers without a shop with nothing, as the report needs one', async () => {
+  it("uses the user's own store when none is picked", async () => {
     if (!E2E_DB_ENABLED) return;
-    // Current behaviour: no shop_id gives 200 with no items (the web page waits for a shop; the phone app
-    // can call without one). Whether this should be a 400 or default to the user's home shop is a product
-    // decision, so the test pins what happens today.
-    const report = unwrap<Reorder>((await main.api.get('/api/v1/reports/reorder-intelligence').expect(200)).body);
-    expect(report.items).toEqual([]);
-    expect(report.summary.totalProducts).toBe(0);
+    // The fixture owner's home store is the company's shop, so leaving shop_id out gives that store's report.
+    const withoutShop = unwrap<Reorder>((await main.api.get('/api/v1/reports/reorder-intelligence').expect(200)).body);
+    const withShop = await reorder(main);
+    expect(withoutShop.items.map((i) => [i.productCode, i.suggestedOrderQty])).toEqual(withShop.items.map((i) => [i.productCode, i.suggestedOrderQty]));
+    expect(withoutShop.summary).toEqual(withShop.summary);
+  });
+
+  it('explains each order quantity with the same sum it works out', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const [a, b] = (await reorder(main)).items;
+    expect(a.calculation).toMatchObject({ leadTimeDays: 7, safetyStockDays: 3, targetSupplyDays: 30 });
+    // Cover = sales per day over the period × (7 + 3 + 30) days, rounded; order = cover − stock on hand.
+    const cover = Math.round((a.salesLast30Days / a.calculation.periodDays) * 40);
+    expect(a.suggestedOrderQty).toBe(Math.max(cover - a.currentStock, a.minStockLevel - a.currentStock, 0));
+    expect(a.calculation.reasoning).toContain(`= 40 days × ${a.avgSalesPerDay}/day = ${cover} qty. Minus current (${a.currentStock}) = ${a.suggestedOrderQty}`);
+    // No sales: the sentence says it tops up to the minimum, matching the 6 suggested.
+    expect(b.calculation.reasoning).toBe(`No sales in the period. Top up to the minimum (${EXPECTED.slowB.minStock}) from current (${EXPECTED.slowB.onHand}) = 6`);
   });
 
   // stock_status (IN_STOCK | BELOW_MIN | OVERSTOCK) is accepted by the controller but the service ignores it;

@@ -53,20 +53,18 @@ describe('Report: damaged stock (e2e)', () => {
   const register = async (company: ReportCompany, query = '') =>
     unwrap<DamageRow[]>((await company.api.get(`/api/v1/reports/damaged-stock${query}`).expect(200)).body);
 
-  it('lists each write-off with its product, quantity, reason and status', async () => {
+  it('lists each posted write-off with its product, quantity and reason, and leaves drafts out', async () => {
     if (!E2E_DB_ENABLED) return;
     const rows = await register(main);
-    expect(rows.map((r) => r.damageNumber).sort()).toEqual([posted.damageNumber, draft.damageNumber].sort());
+    expect(rows.map((r) => r.damageNumber)).toEqual([posted.damageNumber]);
     const a = rows.find((r) => r.id === posted.id);
     expect(a).toMatchObject({ productId: main.productA.id, shopId: main.shopId, reason: 'Broken in transit', remarks: 'Broken in transit remarks', status: 'POSTED' });
     expect(Number(a?.damagedQuantity)).toBe(2);
     expect(a?.product).toMatchObject({ id: main.productA.id, productCode: main.productA.code });
     expect(a?.shop.id).toBe(main.shopId);
     expect(a?.damageDate.slice(0, 10)).toBe(todayDateString());
-    // Current behaviour: drafts are listed too, with their status (they have not touched stock yet).
-    const b = rows.find((r) => r.id === draft.id);
-    expect(b).toMatchObject({ productId: main.productB.id, reason: 'Water damage', status: 'DRAFT' });
-    expect(Number(b?.damagedQuantity)).toBe(1);
+    // The draft has not taken stock out yet, so it is not in the register.
+    expect(rows.find((r) => r.id === draft.id)).toBeUndefined();
   });
 
   it('takes only the posted write-off out of stock', async () => {
@@ -81,7 +79,7 @@ describe('Report: damaged stock (e2e)', () => {
 
   it('narrows to a shop', async () => {
     if (!E2E_DB_ENABLED) return;
-    expect(await register(main, `?shop_id=${main.shopId}`)).toHaveLength(2);
+    expect((await register(main, `?shop_id=${main.shopId}`)).map((r) => r.id)).toEqual([posted.id]);
   });
 
   it('answers a company with no damage with no rows', async () => {

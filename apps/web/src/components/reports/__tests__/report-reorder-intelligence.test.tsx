@@ -22,7 +22,10 @@ vi.mock('@/components/AppLayout', async () => (await import('./reports-test-util
 vi.mock('@/hooks/use-module-config', async () => (await import('./reports-test-utils')).moduleConfigModule());
 vi.mock('@/store/authStore', async () => (await import('./reports-test-utils')).authStoreModule());
 
-const calculation = { salesLast30Days: 3000, avgSalesPerDay: 100, currentStock: 500, daysRemaining: 5, leadTimeDays: 7, safetyStockDays: 3, targetSupplyDays: 30, suggestedOrderQty: 3500, reasoning: '' };
+const calculation = {
+  salesLast30Days: 3000, periodDays: 30, avgSalesPerDay: 100, currentStock: 500, daysRemaining: 5, leadTimeDays: 7, safetyStockDays: 3, targetSupplyDays: 30, suggestedOrderQty: 3500,
+  reasoning: 'Lead time (7) + safety (3) + target (30) = 40 days × 100/day = 4000 qty. Minus current (500) = 3500',
+};
 const REORDER = {
   summary: { totalProducts: 1250, urgent: { count: 3, totalOrderQty: 125000 }, warning: { count: 2, totalOrderQty: 400 }, normal: { count: 1245, totalOrderQty: 0 } },
   items: [
@@ -68,14 +71,23 @@ describe('Reorder intelligence report', () => {
   it('explains how an order quantity is worked out', () => {
     page();
     fireEvent.click(screen.getByRole('button', { name: 'Show how the order quantity for SUGAR-1 is worked out' }));
-    expect(screen.getByText(/× 100 units\/day = 4000 units/)).toBeInTheDocument();
+    // The sentence comes from the server, which states the same sum it calculates (lead + safety + target).
+    expect(screen.getByText(/= 40 days × 100\/day = 4000 qty\. Minus current \(500\) = 3500/)).toBeInTheDocument();
+    expect(screen.getByText(/a safety margin \(3 days\) and 30 days of sales/)).toBeInTheDocument();
+    expect(screen.getByText('Sales in the period (30 days)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hide how the order quantity for SUGAR-1 is worked out' })).toHaveAttribute('aria-expanded', 'true');
   });
 
-  // The API (reports.service.ts reorderIntelligence) averages sales over the picked period and orders for
-  // lead time + 30 days (7 + 30), but this screen labels the sales "last 30 days" / "in 30 days", divides by 30
-  // and shows a formula with a 3-day safety stock (lead + 3 + 30). Which one is right is a product decision.
-  it.todo('labels the sales window and the order formula the way the API works them out for the picked period');
+  it('labels the sales window with the picked period', () => {
+    reportHooks.useReorderIntelligence.mockImplementation(() => loadedQuery({
+      ...REORDER,
+      items: REORDER.items.map((item) => ({ ...item, calculation: { ...item.calculation, periodDays: 7 } })),
+    }));
+    page();
+    expect(within(screen.getByRole('row', { name: /SUGAR-1/ })).getByText('3000 in 7 days')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show how the order quantity for SUGAR-1 is worked out' }));
+    expect(screen.getByText('3000 ÷ 7')).toBeInTheDocument();
+  });
 
   it('says nothing needs reordering when every product is healthy', () => {
     reportHooks.useReorderIntelligence.mockImplementation(() =>
