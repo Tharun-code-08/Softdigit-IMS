@@ -8,6 +8,7 @@ import { App } from './App';
 import { configToSave, dependencyStatus, isDirty, isEnabled, savedState } from './lib/config-editing';
 import { configApi, platformApi, type DraftModule, type TenantDetail } from './lib/platform-api';
 import { useSession } from './lib/session';
+import { mockShellCalls } from './test/shell-calls';
 
 const fieldsEnum = { type: 'array', items: { type: 'string', enum: ['remarks', 'lineCategory'] } };
 const schema = {
@@ -98,6 +99,7 @@ describe('config editor pages', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useSession.getState().setSession('tok', { id: 'u1', name: 'Admin', email: 'a@example.com', isPlatformAdmin: true });
+    mockShellCalls();
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(tenant);
     vi.spyOn(configApi, 'listDrafts').mockResolvedValue([products, po]);
   });

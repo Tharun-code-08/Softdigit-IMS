@@ -5,10 +5,14 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { AppProviders } from './AppProviders';
+import { aiApi } from './lib/ai-api';
 import { api, errorMessage } from './lib/api';
-import { notificationsApi, platformApi, type TenantDetail, type TenantPage } from './lib/platform-api';
+import { overviewApi } from './lib/overview-api';
+import { aiAllowanceApi, configApi, notificationsApi, platformApi, type TenantDetail, type TenantPage } from './lib/platform-api';
 import { useSession } from './lib/session';
 import { useTheme } from './lib/theme';
+import { quietTenantOverview } from './test/fixtures';
+import { mockShellCalls } from './test/shell-calls';
 
 const admin = { id: 'u1', name: 'Admin', email: 'admin@example.com', isPlatformAdmin: true };
 const tenants: TenantPage = {
@@ -50,7 +54,7 @@ describe('admin shell', () => {
     vi.restoreAllMocks();
     useSession.getState().clear();
     useSession.getState().setSession('tok', admin);
-    vi.spyOn(notificationsApi, 'unreadCount').mockResolvedValue(0);
+    mockShellCalls();
     vi.spyOn(platformApi, 'listTenants').mockResolvedValue(tenants);
   });
 
@@ -84,6 +88,7 @@ describe('admin shell', () => {
 
   it('finds a tenant from the top bar and opens it with the keyboard', async () => {
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(detail);
+    vi.spyOn(overviewApi, 'tenant').mockResolvedValue(quietTenantOverview());
     renderAt('/usage');
     const box = screen.getByRole('combobox', { name: 'Find a tenant' });
     fireEvent.keyDown(window, { key: '/' });
@@ -135,6 +140,18 @@ describe('admin shell', () => {
 
   it('groups the tenant sections and offers a section picker on small screens', async () => {
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(detail);
+    vi.spyOn(configApi, 'listVersions').mockResolvedValue([]);
+    // The picker ends on the AI allowance page, which loads the allowance and the tenant's AI mode.
+    vi.spyOn(aiAllowanceApi, 'get').mockResolvedValue({
+      platformDefaultCents: 500,
+      companyDefaultCents: null,
+      monthStart: '2026-11-30T18:30:00.000Z',
+      resetsAt: '2026-12-31T18:30:00.000Z',
+      topUpLimits: { minCents: 100, maxCents: 10_000, monthMaxCents: 50_000 },
+      members: [],
+      nextCursor: null,
+    });
+    vi.spyOn(aiApi, 'tenant').mockResolvedValue({ companyId: 'c1', mode: 'normal', monthlyCostCentsLimit: null, spentMicros: null, percent: null });
     renderAt('/tenants/c1/versions');
     expect(await screen.findByRole('heading', { name: 'Acme Retail' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Tenant sections' });
