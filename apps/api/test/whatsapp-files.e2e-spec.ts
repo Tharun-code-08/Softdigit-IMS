@@ -28,6 +28,7 @@ describe('Files sent on WhatsApp (e2e)', () => {
 
   afterAll(async () => {
     if (app) await app.close();
+    jest.restoreAllMocks();
   });
 
   async function until<T>(read: () => Promise<T | null | undefined>, what: string): Promise<T> {
@@ -48,7 +49,10 @@ describe('Files sent on WhatsApp (e2e)', () => {
     );
     const tag = uniqueCode('WA').slice(-8);
     const sheet = Buffer.from(`Supplier code,Supplier name,Phone\nW1${tag},North ${tag},9840000001\nW2${tag},South ${tag},9840000002\n`);
-    const download = jest.spyOn(app.get(WhatsAppAdapter), 'downloadMedia').mockResolvedValue({ buffer: sheet, mimeType: 'text/csv' });
+    // Stubbed on the class, not on one instance: the workflow-engine, agent-platform and auth modules each provide their own
+    // WhatsAppAdapter, and `app.get` hands back whichever the container finds first, which is not always the one the
+    // conversation uses (adding a module can change which). A stub on the wrong instance lets the real Meta download run.
+    const download = jest.spyOn(WhatsAppAdapter.prototype, 'downloadMedia').mockResolvedValue({ buffer: sheet, mimeType: 'text/csv' });
 
     const inbound = { waMessageId: `wamid.${tag}`, from: phone, kind: 'document' as const, mediaId: 'MEDIA1', mimeType: 'text/csv', filename: 'vendors.csv', caption: 'my suppliers' };
     // As the webhook calls it: with system access, to find the sender's company by their number.
