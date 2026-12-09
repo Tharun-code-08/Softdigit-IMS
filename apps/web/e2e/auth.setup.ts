@@ -1,7 +1,7 @@
 import { test as setup, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { waitForAppShell, writeE2eSession } from './helpers';
+import { adminCredentials, waitForAppShell, writeE2eSession } from './helpers';
 
 const authDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '.auth');
 const authFile = path.join(authDir, 'admin.json');
@@ -22,8 +22,9 @@ setup('authenticate as admin', async ({ page }) => {
   if (await emailInstead.isVisible()) {
     await emailInstead.click();
   }
-  await page.locator('#email').fill(process.env.PLAYWRIGHT_ADMIN_EMAIL ?? 'admin@retailims.com');
-  await page.locator('#password').fill(process.env.PLAYWRIGHT_ADMIN_PASSWORD ?? 'Admin@123');
+  const { email, password } = adminCredentials();
+  await page.locator('#email').fill(email);
+  await page.locator('#password').fill(password);
 
   const [response] = await Promise.all([
     page.waitForResponse('**/api/v1/auth/login'),

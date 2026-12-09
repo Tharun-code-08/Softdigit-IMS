@@ -4,7 +4,8 @@ import { gotoAuthed } from './helpers';
 /**
  * The app launcher (apps plan S18): the header button opens "Your applications", each tile opens its app's home
  * page, the current app is marked, and a page opened directly lands in its own app's navigation. Uses Inventory and
- * Admin, which every company has (the e2e user is the seed owner).
+ * Reports, which the seeded company can open (the e2e user is the seed owner). Admin is not a tile: its pages open
+ * from Settings.
  */
 test.describe('app launcher', () => {
   const openLauncher = async (page: Page) => {
@@ -19,17 +20,19 @@ test.describe('app launcher', () => {
 
     let launcher = await openLauncher(page);
     const inventory = launcher.getByRole('button', { name: /^Inventory/ });
-    const admin = launcher.getByRole('button', { name: /^Admin/ });
+    const reports = launcher.getByRole('button', { name: /^Reports/ });
     await expect(inventory).toBeVisible();
-    await expect(admin).toBeVisible();
+    await expect(reports).toBeVisible();
+    // Admin is not a tile: its pages open from Settings.
+    await expect(launcher.getByRole('button', { name: /^Admin/ })).toHaveCount(0);
     // The dashboard is an Inventory page.
     await expect(inventory).toHaveAttribute('aria-current', 'true');
 
-    await admin.click();
+    await reports.click();
     await expect(page.getByRole('dialog', { name: 'Your applications' })).toBeHidden();
-    await expect(page).not.toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/\/reports$/);
     launcher = await openLauncher(page);
-    await expect(launcher.getByRole('button', { name: /^Admin/ })).toHaveAttribute('aria-current', 'true');
+    await expect(launcher.getByRole('button', { name: /^Reports/ })).toHaveAttribute('aria-current', 'true');
 
     await launcher.getByRole('button', { name: /^Inventory/ }).click();
     await expect(page.getByRole('dialog', { name: 'Your applications' })).toBeHidden();
@@ -38,16 +41,17 @@ test.describe('app launcher', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('a page opened directly lands in its app, with its section tabs', async ({ page }) => {
+  test('a page opened directly lands in its app, with its sidebar', async ({ page }) => {
     await gotoAuthed(page, '/reports/enterprise');
-    const tabs = page.getByRole('navigation', { name: 'Reports navigation' });
-    await expect(tabs).toBeVisible();
-    await expect(tabs.getByRole('link', { name: 'Enterprise reports' })).toHaveAttribute('aria-current', 'page');
-    // Only the page's own tab is current (a parent path such as /reports is not).
-    await expect(tabs.getByRole('link', { name: 'Reports', exact: true })).not.toHaveAttribute('aria-current', 'page');
-    await tabs.getByRole('link', { name: 'Reports', exact: true }).click();
+    // Reports is its own app: its sidebar lists the app's sections (Reports, Enterprise).
+    const sidebar = page.getByRole('navigation', { name: 'Reports navigation' });
+    await expect(sidebar).toBeVisible();
+    await expect(sidebar.getByRole('link', { name: 'Enterprise', exact: true })).toHaveAttribute('aria-current', 'page');
+    // Only the page's own entry is current (a parent path such as /reports is not).
+    await expect(sidebar.getByRole('link', { name: 'Reports', exact: true })).not.toHaveAttribute('aria-current', 'page');
+    await sidebar.getByRole('link', { name: 'Reports', exact: true }).click();
     await expect(page).toHaveURL(/\/reports$/);
     const launcher = await openLauncher(page);
-    await expect(launcher.getByRole('button', { name: /^Inventory/ })).toHaveAttribute('aria-current', 'true');
+    await expect(launcher.getByRole('button', { name: /^Reports/ })).toHaveAttribute('aria-current', 'true');
   });
 });

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 const e2eDir = path.dirname(fileURLToPath(import.meta.url));
 const sessionFile = path.join(e2eDir, '.auth', 'session.json');
@@ -10,6 +10,22 @@ export type E2eSession = {
   accessToken: string;
   user: Record<string, unknown>;
 };
+
+/** The seeded owner every spec signs in as; the environment overrides it for a database seeded with other credentials. */
+export function adminCredentials() {
+  return {
+    email: process.env.PLAYWRIGHT_ADMIN_EMAIL ?? 'admin@retailims.com',
+    password: process.env.PLAYWRIGHT_ADMIN_PASSWORD ?? 'Admin@123',
+  };
+}
+
+/** Signs that owner in to the API, for a spec that arranges its data through the API; returns the request headers. */
+export async function apiAuthHeaders(request: APIRequestContext) {
+  const response = await request.post('/api/v1/auth/login', { data: adminCredentials() });
+  expect(response.ok()).toBeTruthy();
+  const body = (await response.json()) as { data: { accessToken: string } };
+  return { Authorization: `Bearer ${body.data.accessToken}` };
+}
 
 export function writeE2eSession(session: E2eSession) {
   fs.mkdirSync(path.dirname(sessionFile), { recursive: true });

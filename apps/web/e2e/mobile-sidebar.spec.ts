@@ -18,9 +18,11 @@ test.describe('mobile sidebar', () => {
     const sidebar = page.locator('aside.sidebar');
     await expect(sidebar).toBeVisible();
     const nav = sidebar.getByRole('navigation', { name: 'Main navigation' });
-    for (const label of ['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']) {
+    for (const label of ['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'More tools']) {
       await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible();
     }
+    // Reports is its own app, opened from the launcher; it is not an Inventory sidebar entry.
+    await expect(nav.getByRole('link', { name: 'Reports', exact: true })).toHaveCount(0);
 
     await nav.getByRole('link', { name: 'Buying', exact: true }).click();
     await expect(page).toHaveURL(/\/tools\?section=buying$/);
