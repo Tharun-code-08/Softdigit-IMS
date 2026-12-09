@@ -113,7 +113,7 @@ export class SuppliersService {
       const prior = await getIdempotentResult<{ supplierId: string; fingerprint?: string }>(tx, key, scope);
       assertIdempotentPayload(prior, fingerprint);
       if (prior?.supplierId) {
-        const existing = await tx.supplier.findUnique({ where: { id: prior.supplierId }, include: { company: true } });
+        const existing = await tx.supplier.findUnique({ where: { id: prior.supplierId } });
         if (existing) return existing;
       }
       const created = await this.createSupplier(user, dto, companyId);
@@ -202,7 +202,6 @@ export class SuppliersService {
         isActive: dto.isActive ?? true,
         createdById: user.id,
       },
-      include: { company: true },
     });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -240,8 +239,12 @@ export class SuppliersService {
     }
   }
 
+  /**
+   * The supplier's own columns, here and in what create and update return. The company row is not part of a
+   * supplier: it also holds the plan, billing and platform columns, and no screen reads it from here.
+   */
   async get(user: RequestUser, id: string) {
-    const supplier = await this.prisma.supplier.findUnique({ where: { id }, include: { company: true } });
+    const supplier = await this.prisma.supplier.findUnique({ where: { id } });
     if (!supplier) throw new NotFoundException('Supplier not found');
     assertSupplierInTenant(user, supplier.companyId);
     return supplier;
@@ -317,7 +320,6 @@ export class SuppliersService {
         isActive: dto.isActive,
         updatedById: user.id,
       },
-      include: { company: true },
     });
   }
 

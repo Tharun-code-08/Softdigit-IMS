@@ -255,13 +255,6 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
   // POS invoices record the cash handed over, for the change due on the bill (migration
   // 20270521000000). Null for an invoice not made at a till.
   { field: 'posAmountReceived', value: null, on: (row) => 'invoiceNumber' in row },
-  // The company row (returned inside supplier detail) records a platform suspension and a plan granted
-  // without payment (Control Center release 4). Neither here; a suspended company cannot sign in, and
-  // lifting the suspension clears all three fields, so a tenant only ever reads null.
-  { field: 'suspendedAt', value: null, on: (row) => 'companyCode' in row },
-  { field: 'suspendedById', value: null, on: (row) => 'companyCode' in row },
-  { field: 'suspendedReason', value: null, on: (row) => 'companyCode' in row },
-  { field: 'complimentary', value: false, on: (row) => 'companyCode' in row },
 ];
 
 /**
@@ -328,6 +321,16 @@ const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[]
   },
 ];
 
+/**
+ * Fields taken out of responses since the baseline, on purpose. They are dropped from the baseline before it is
+ * compared, so a response that still carries one fails the suite.
+ */
+const REMOVED_SINCE_BASELINE: { field: string; on: (row: Record<string, unknown>) => boolean }[] = [
+  // Supplier detail carried the whole companies row: the plan and payment columns, and every column added to
+  // that table later. No screen read it. The supplier keeps its companyId.
+  { field: 'company', on: (row) => 'supplierCode' in row },
+];
+
 type Recorded = { status: number; body: unknown };
 type Baseline = { recordedAt: string; steps: Record<string, Recorded> };
 
@@ -375,6 +378,19 @@ function withoutAddedFields(value: unknown): unknown {
   return value;
 }
 
+function withoutRemovedFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutRemovedFields);
+  if (value && typeof value === 'object') {
+    const row = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(row)
+        .filter(([key]) => !REMOVED_SINCE_BASELINE.some((removed) => removed.field === key && removed.on(row)))
+        .map(([key, item]) => [key, withoutRemovedFields(item)]),
+    );
+  }
+  return value;
+}
+
 describe('Empty-config regression against the pre-project baseline (e2e)', () => {
   let app: INestApplication;
   let ctx: WorkflowContext;
@@ -391,7 +407,7 @@ describe('Empty-config regression against the pre-project baseline (e2e)', () =>
     const actual: Recorded = { status: res.status, body: normalise(res.body) };
     recorded[name] = actual;
     if (baseline) {
-      expect({ name, ...(withoutAddedFields(actual) as object) }).toEqual({ name, ...baseline.steps[name] });
+      expect({ name, ...(withoutAddedFields(actual) as object) }).toEqual({ name, ...(withoutRemovedFields(baseline.steps[name]) as object) });
     }
     return unwrap<T>(res.body as never);
   };

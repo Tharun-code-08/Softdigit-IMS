@@ -63,3 +63,51 @@ describe('SuppliersService and the One Time Supplier record', () => {
     await expect(service.oneTimeParties(user, 's2')).rejects.toThrow(/Only the One Time Supplier record/);
   });
 });
+
+/**
+ * What get, create and update return goes to the tenant's users as it is. The companies row also holds billing and
+ * platform columns (payment ids, suspension, a plan granted without payment), so no supplier query may load it.
+ */
+describe('SuppliersService and the company row', () => {
+  const row = { id: 's1', supplierCode: 'SUP-0001', supplierName: 'Acme', companyId: 'co-1', isActive: true, deletedAt: null };
+  const loadsCompany = (args: any) => Boolean(args?.include?.company || args?.select?.company);
+
+  function supplierTable() {
+    return {
+      findUnique: jest.fn().mockResolvedValue(row),
+      findFirst: jest.fn().mockResolvedValue(null),
+      count: jest.fn().mockResolvedValue(0),
+      create: jest.fn().mockResolvedValue(row),
+      update: jest.fn().mockResolvedValue(row),
+    };
+  }
+
+  it('reads, adds and changes a supplier without loading its company', async () => {
+    const supplier = supplierTable();
+    const service = make({ supplier });
+    await service.get(user, 's1');
+    await service.create(user, { supplierName: 'Acme' } as any);
+    await service.update(user, 's1', { phone: '044 2345 6789' } as any);
+
+    // get, create, then update's own read and its write.
+    const queries = [...supplier.findUnique.mock.calls, ...supplier.create.mock.calls, ...supplier.update.mock.calls].map(([args]) => args);
+    expect(queries).toHaveLength(4);
+    expect(queries.filter(loadsCompany)).toEqual([]);
+  });
+
+  it('answers a repeated add (same idempotency key) without loading its company', async () => {
+    const supplier = supplierTable();
+    const tx = {
+      $executeRaw: jest.fn(),
+      idempotencyKey: { findUnique: jest.fn().mockResolvedValue({ result: { supplierId: 's1' }, expiresAt: null }) },
+      supplier,
+    };
+    const service = make({ $transaction: (run: (client: typeof tx) => unknown) => run(tx) });
+    await expect(service.create(user, { supplierName: 'Acme', idempotencyKey: 'key-1' } as any)).resolves.toBe(row);
+
+    // The supplier the first request made is read back; nothing is created.
+    expect(supplier.create).not.toHaveBeenCalled();
+    expect(supplier.findUnique).toHaveBeenCalledTimes(1);
+    expect(loadsCompany(supplier.findUnique.mock.calls[0][0])).toBe(false);
+  });
+});
