@@ -10,6 +10,9 @@ export type CouponQuote = {
   couponId: string;
   code: string;
   description: string | null;
+  /** PERCENT or AMOUNT take money off; BONUS_MONTHS adds free months at the same price. */
+  kind?: 'PERCENT' | 'AMOUNT' | 'BONUS_MONTHS';
+  bonusMonths?: number;
   baseAmountPaise: number;
   discountPaise: number;
   amountPaise: number;

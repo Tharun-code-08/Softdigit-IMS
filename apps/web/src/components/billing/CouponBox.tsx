@@ -30,7 +30,11 @@ export function CouponBox({ coupon, disabled, className }: { coupon: CouponState
             return (
               <li key={plan}>
                 {PLAN_NAMES[plan]}:{' '}
-                {quote ? `${inr(quote.discountPaise)} off, pay ${inr(quote.amountPaise)}` : (coupon.planErrors[plan] ?? 'not available')}
+                {quote
+                  ? quote.kind === 'BONUS_MONTHS'
+                    ? `${quote.bonusMonths} free month${quote.bonusMonths === 1 ? '' : 's'} added, pay ${inr(quote.amountPaise)}`
+                    : `${inr(quote.discountPaise)} off, pay ${inr(quote.amountPaise)}`
+                  : (coupon.planErrors[plan] ?? 'not available')}
               </li>
             );
           })}

@@ -44,13 +44,14 @@ export function RevenuePage() {
     },
   });
   const d = revenue.data;
-  const total = d?.months.reduce((s, m) => s + m.collectedPaise, 0) ?? 0;
+  const sum = (pick: (m: RevenueMonth) => number) => d?.months.reduce((s, m) => s + pick(m), 0) ?? 0;
+  const total = sum((m) => m.collectedPaise);
 
   return (
     <section className="space-y-5">
       <PageHeader
         title="Revenue"
-        description="Payments collected per calendar month (UTC), by plan. MRR and ARR are list prices of paying tenants; complimentary plans are not revenue."
+        description="Payments collected per calendar month (UTC), by plan. Cash collected includes GST, which is not revenue; subscription revenue is the price before GST less credit notes. MRR and ARR are list prices of paying tenants; complimentary plans are not revenue."
         actions={
           <>
             <label className="text-sm">
@@ -83,6 +84,11 @@ export function RevenuePage() {
                 ['Paying tenants', d.paidSubscribers.toLocaleString()],
                 ['Complimentary', d.complimentary.toLocaleString()],
                 [`Collected, ${months} months`, paise(total)],
+                [`GST collected, ${months} months`, paise(sum((m) => m.gstPaise))],
+                [`Subscription revenue, ${months} months`, paise(sum((m) => m.subscriptionRevenuePaise))],
+                ['MRR from payments', inr(d.fromPayments.mrrInr)],
+                ['ARR from payments', inr(d.fromPayments.arrInr)],
+                ['Paid, not yet earned', paise(d.fromPayments.notYetEarnedPaise)],
               ] as const
             ).map(([label, value]) => (
               <div key={label} className="rounded-md border border-slate-200 bg-white p-3">
@@ -104,6 +110,9 @@ export function RevenuePage() {
                 <tr>
                   <th scope="col" className="px-3 py-2 font-medium">Month</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Collected</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">GST</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Credit notes</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Revenue</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">PRO</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">PLUS</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Paid</th>
@@ -116,6 +125,9 @@ export function RevenuePage() {
                   <tr key={m.month} className="border-t border-slate-100">
                     <th scope="row" className="px-3 py-1.5 font-normal text-slate-700">{monthLabel(m.month)}</th>
                     <td className="px-3 py-1.5 text-right font-medium">{paise(m.collectedPaise)}</td>
+                    <td className="px-3 py-1.5 text-right">{paise(m.gstPaise)}</td>
+                    <td className="px-3 py-1.5 text-right">{paise(m.creditNotePaise)}</td>
+                    <td className="px-3 py-1.5 text-right">{paise(m.subscriptionRevenuePaise)}</td>
                     <td className="px-3 py-1.5 text-right">{paise(m.byPlan.PRO ?? 0)}</td>
                     <td className="px-3 py-1.5 text-right">{paise(m.byPlan.PLUS ?? 0)}</td>
                     <td className="px-3 py-1.5 text-right">{m.paidCount}</td>

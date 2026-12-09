@@ -72,6 +72,22 @@ describe('Coupons page', () => {
     expect(await screen.findByText('Coupon DIWALI created.')).toBeInTheDocument();
   });
 
+  it('creates a free-months coupon and lists it as free months', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [{ ...coupon, code: 'LAUNCH2', discountType: 'BONUS_MONTHS', percentOff: null, bonusMonths: 2 }] } });
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { success: true, data: { ...coupon, code: 'LAUNCH2' } } });
+    renderPage();
+    expect(await screen.findByText('2 free months')).toBeInTheDocument();
+    await userEvent.type(screen.getByPlaceholderText('LAUNCH50'), 'launch2');
+    await userEvent.selectOptions(screen.getByLabelText('Discount type'), 'BONUS_MONTHS');
+    await userEvent.type(screen.getByLabelText('Free months'), '2');
+    await userEvent.type(screen.getByPlaceholderText(/kept on the audit trail/), 'Launch offer');
+    await userEvent.click(screen.getByRole('button', { name: 'Create coupon' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post).toHaveBeenCalledWith('/platform/coupons', expect.objectContaining({ code: 'LAUNCH2', discountType: 'BONUS_MONTHS', bonusMonths: 2 }));
+    expect(post.mock.calls[0][1]).not.toHaveProperty('percentOff');
+    expect(post.mock.calls[0][1]).not.toHaveProperty('amountOffPaise');
+  });
+
   it('turns a coupon off with a reason', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [coupon] } });
     const patch = vi.spyOn(api, 'patch').mockResolvedValue({ data: { success: true, data: { ...coupon, active: false } } });

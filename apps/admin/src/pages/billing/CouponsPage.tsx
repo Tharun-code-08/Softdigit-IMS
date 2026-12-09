@@ -21,7 +21,7 @@ const inputClass = 'w-full rounded-md border border-slate-300 px-3 py-2 text-sm 
 type FormState = {
   code: string;
   description: string;
-  discountType: 'PERCENT' | 'AMOUNT';
+  discountType: 'PERCENT' | 'AMOUNT' | 'BONUS_MONTHS';
   value: string;
   maxRedemptions: string;
   plans: CouponPlan[];
@@ -58,7 +58,11 @@ function toBody(f: FormState): NewCoupon {
     code: f.code.trim().toUpperCase(),
     ...(f.description.trim() ? { description: f.description.trim() } : {}),
     discountType: f.discountType,
-    ...(f.discountType === 'PERCENT' ? { percentOff: Math.round(value) } : { amountOffPaise: Math.round(value * 100) }),
+    ...(f.discountType === 'PERCENT'
+      ? { percentOff: Math.round(value) }
+      : f.discountType === 'BONUS_MONTHS'
+        ? { bonusMonths: Math.round(value) }
+        : { amountOffPaise: Math.round(value * 100) }),
     ...(f.maxRedemptions ? { maxRedemptions: Number(f.maxRedemptions) } : {}),
     plans: f.plans,
     billingCycles: f.billingCycles,
@@ -162,6 +166,10 @@ export function CouponsPage() {
       setFormError('Percent off must be a whole number from 1 to 100.');
       return;
     }
+    if (form.discountType === 'BONUS_MONTHS' && !(Number.isInteger(value) && value >= 1 && value <= 24)) {
+      setFormError('Free months must be a whole number from 1 to 24.');
+      return;
+    }
     if (form.discountType === 'AMOUNT' && !(value > 0)) {
       setFormError('Amount off must be more than ₹0.');
       return;
@@ -185,7 +193,7 @@ export function CouponsPage() {
     <section className="space-y-6">
       <PageHeader
         title="Coupons"
-        description="Discount codes customers enter when they buy Pro or Plus, at sign-up or when upgrading. Each workspace can use a code once, and a coupon never brings the price below ₹1."
+        description="Discount codes customers enter when they buy Pro or Plus, at sign-up or when upgrading. Each workspace can use a code once, and a coupon never brings the price below ₹1. A free-months code keeps the price and adds months to the first period."
       />
 
       <form onSubmit={submit} aria-label="Create coupon" className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -213,17 +221,18 @@ export function CouponsPage() {
               >
                 <option value="PERCENT">% off</option>
                 <option value="AMOUNT">₹ off</option>
+                <option value="BONUS_MONTHS">Free months</option>
               </select>
               <input
-                aria-label={form.discountType === 'PERCENT' ? 'Percent off' : 'Amount off in rupees'}
+                aria-label={form.discountType === 'PERCENT' ? 'Percent off' : form.discountType === 'BONUS_MONTHS' ? 'Free months' : 'Amount off in rupees'}
                 className={inputClass}
                 type="number"
-                min={form.discountType === 'PERCENT' ? 1 : 0.01}
-                max={form.discountType === 'PERCENT' ? 100 : undefined}
-                step={form.discountType === 'PERCENT' ? 1 : 0.01}
+                min={form.discountType === 'AMOUNT' ? 0.01 : 1}
+                max={form.discountType === 'PERCENT' ? 100 : form.discountType === 'BONUS_MONTHS' ? 24 : undefined}
+                step={form.discountType === 'AMOUNT' ? 0.01 : 1}
                 value={form.value}
                 onChange={(e) => set('value', e.target.value)}
-                placeholder={form.discountType === 'PERCENT' ? '20' : '100'}
+                placeholder={form.discountType === 'PERCENT' ? '20' : form.discountType === 'BONUS_MONTHS' ? '2' : '100'}
                 required
               />
             </div>

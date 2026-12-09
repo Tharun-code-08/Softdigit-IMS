@@ -8,9 +8,11 @@ export type Coupon = {
   id: string;
   code: string;
   description: string | null;
-  discountType: 'PERCENT' | 'AMOUNT';
+  discountType: 'PERCENT' | 'AMOUNT' | 'BONUS_MONTHS';
   percentOff: number | null;
   amountOffPaise: number | null;
+  /** Free months added to the first period (BONUS_MONTHS); the price stays. */
+  bonusMonths: number | null;
   /** How many workspaces may use the code; null = no limit. */
   maxRedemptions: number | null;
   /** Workspaces that have paid with it. */
@@ -27,9 +29,10 @@ export type Coupon = {
 export type NewCoupon = {
   code: string;
   description?: string;
-  discountType: 'PERCENT' | 'AMOUNT';
+  discountType: 'PERCENT' | 'AMOUNT' | 'BONUS_MONTHS';
   percentOff?: number;
   amountOffPaise?: number;
+  bonusMonths?: number;
   maxRedemptions?: number;
   plans: CouponPlan[];
   billingCycles: CouponCycle[];
@@ -51,7 +54,8 @@ export function formatRupees(paise: number): string {
   return `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 }
 
-export function describeDiscount(c: Pick<Coupon, 'discountType' | 'percentOff' | 'amountOffPaise'>): string {
+export function describeDiscount(c: Pick<Coupon, 'discountType' | 'percentOff' | 'amountOffPaise'> & { bonusMonths?: number | null }): string {
+  if (c.discountType === 'BONUS_MONTHS') return `${c.bonusMonths ?? 0} free month${c.bonusMonths === 1 ? '' : 's'}`;
   return c.discountType === 'PERCENT' ? `${c.percentOff}% off` : `${formatRupees(c.amountOffPaise ?? 0)} off`;
 }
 
