@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { uploadAssetUrl } from '@/lib/upload-url';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronUp, Settings, HelpCircle, Menu } from '@/components/ui/icons';
 import { useQueryClient } from '@tanstack/react-query';
@@ -140,7 +141,7 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
       </div>
       <div className="simple-sidebar-account relative" ref={profileRef}>
         <button type="button" className={cn('simple-account-button', mini && 'justify-center')} aria-label="Open account menu" aria-expanded={profileOpen} disabled={signingOut} title={mini ? user?.name ?? 'My account' : undefined} onClick={() => setProfileOpen(open => !open)}>
-          {user?.avatarUrl ? <img className="h-8 w-8 rounded-full object-cover" src={user.avatarUrl} alt="" /> : <span className="simple-initials">{initials}</span>}
+          {user?.avatarUrl ? <img className="h-8 w-8 rounded-full object-cover" src={uploadAssetUrl(user.avatarUrl) ?? undefined} alt="" /> : <span className="simple-initials">{initials}</span>}
           {!mini && <><span className="min-w-0 flex-1 truncate text-left text-sm">{signingOut ? 'Signing out…' : user?.name ?? 'My account'}</span><ChevronUp size={15} aria-hidden="true" /></>}
         </button>
         {profileOpen && <div className="absolute bottom-full left-2 z-50 mb-2 w-64 max-w-[85vw] rounded-xl border border-border bg-popover py-1 shadow-lg"><ProfileMenuLinks variant="sidebar" onNavigate={open} onLogout={logout} onClose={() => { setProfileOpen(false); onMobileOpenChange?.(false); }} /></div>}

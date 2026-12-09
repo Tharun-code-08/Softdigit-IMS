@@ -310,7 +310,7 @@ export function SettingsMfaCard() {
                   </p>
                 </div>
               </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 <Button variant="outline" onClick={() => openManageDialog('regenerate')}>
                   Regenerate backup codes
                 </Button>
@@ -332,7 +332,7 @@ export function SettingsMfaCard() {
               <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-300">
                 Two-step verification is off for this account.
               </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 <Button onClick={() => openPhoneDialog()}>
                   <Smartphone className="mr-2 h-4 w-4" />
                   Get codes on my mobile

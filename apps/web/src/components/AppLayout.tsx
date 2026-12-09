@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { uploadAssetUrl } from '@/lib/upload-url';
 import { activeSupportSession, endSupportSession } from '@/lib/support-session';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Bell, ChevronDown, Menu, Loader2 } from '@/components/ui/icons';
@@ -214,7 +215,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
     nav('/login', { replace: true });
   }
 
-  const avatarUrl = user?.avatarUrl ?? null;
+  const avatarUrl = uploadAssetUrl(user?.avatarUrl);
 
   return (
     <div className="workspace-shell flex min-h-screen bg-transparent text-foreground dark:text-slate-100">

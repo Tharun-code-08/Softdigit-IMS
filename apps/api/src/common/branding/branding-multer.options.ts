@@ -3,7 +3,9 @@ import { memoryStorage } from 'multer';
 import type { MulterOptions } from '@nestjs/platform-express/multer/interfaces/multer-options.interface';
 
 const ALLOWED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
-const MAX_BYTES = 1 * 1024 * 1024;
+/** Logos are shrunk to 512 px when stored, so a phone photo up to 5 MB is accepted (the page says the same). */
+export const BRANDING_MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = BRANDING_MAX_BYTES;
 
 export const brandingMulterOptions: MulterOptions = {
   storage: memoryStorage(),
