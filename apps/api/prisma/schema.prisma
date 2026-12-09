@@ -527,6 +527,13 @@ model Company {
   // Agent Platform (WhatsApp assistant)
   channelAccounts          ChannelAccount[]
   whatsAppDocumentSettings WhatsAppDocumentSettings?
+  whatsAppIntakeSettings   WhatsAppIntakeSettings?
+  whatsAppIntakeSenders    WhatsAppIntakeSender[]
+  whatsAppIntakeSessions   WhatsAppIntakeSession[]
+  whatsAppIntakeMessages   WhatsAppIntakeMessage[]
+  whatsAppIntakeDocuments  WhatsAppIntakeDocument[]
+  whatsAppIntakeEvents     WhatsAppIntakeEvent[]
+  whatsAppIntakeAliases    WhatsAppIntakeProductAlias[]
   whatsAppMessageTemplates WhatsAppMessageTemplate[]
   documentWhatsAppOutbox   DocumentWhatsAppOutbox[]
   userChannelLinks         UserChannelLink[]
@@ -5548,6 +5555,202 @@ model WhatsAppDocumentSettings {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@map("whatsapp_document_settings")
+}
+
+// ── WhatsApp Document Engine (intake) ────────────────────────────────────────────────────
+// Staff or customers send a photo of a bill, payment receipt or visiting card on WhatsApp, say
+// what it is, and the website reads it. Nothing changes until a person confirms (on WhatsApp or
+// in the WhatsApp Inbox); the change is then made through the existing services.
+
+enum WhatsAppIntakeDocType {
+  PURCHASE_BILL
+  SALES_BILL
+  PAYMENT_RECEIPT
+  RETURN
+  VISITING_CARD
+  STOCK_COUNT
+}
+
+enum WhatsAppIntakeStatus {
+  RECEIVED
+  CLASSIFIED
+  EXTRACTED
+  VALIDATED
+  AWAITING_CONFIRMATION
+  NEEDS_REVIEW
+  APPLYING
+  APPLIED
+  REJECTED
+  FAILED
+}
+
+enum WhatsAppIntakeSenderKind {
+  STAFF
+  CUSTOMER
+}
+
+/// Per workspace: whether WhatsApp documents are read at all, and which kinds apply without asking.
+model WhatsAppIntakeSettings {
+  companyId        String                  @id @map("company_id") @db.Uuid
+  enabled          Boolean                 @default(false)
+  /// Customers' numbers may send payment receipts for their own bills.
+  allowCustomers   Boolean                 @default(false) @map("allow_customers")
+  /// Kinds a staff member's document applies without a Confirm tap, when nothing needs checking. Default none.
+  autoConfirmTypes WhatsAppIntakeDocType[] @default([]) @map("auto_confirm_types")
+  updatedById      String?                 @map("updated_by_id") @db.Uuid
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("whatsapp_intake_settings")
+}
+
+/// A phone number allowed to send documents to this workspace: a staff member or a customer.
+model WhatsAppIntakeSender {
+  id          String                   @id @default(uuid()) @db.Uuid
+  companyId   String                   @map("company_id") @db.Uuid
+  /// E.164 digits, no "+", as WhatsApp sends them.
+  phoneNumber String                   @map("phone_number") @db.VarChar(20)
+  kind        WhatsAppIntakeSenderKind
+  userId      String?                  @map("user_id") @db.Uuid
+  customerId  String?                  @map("customer_id") @db.Uuid
+  label       String?                  @db.VarChar(120)
+  isActive    Boolean                  @default(true) @map("is_active")
+  createdById String?                  @map("created_by_id") @db.Uuid
+  createdAt   DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, phoneNumber])
+  @@index([phoneNumber])
+  @@map("whatsapp_intake_senders")
+}
+
+/// One sender on one number: what they picked before sending the photo, and when they last wrote (24-hour window).
+model WhatsAppIntakeSession {
+  id                String                 @id @default(uuid()) @db.Uuid
+  companyId         String                 @map("company_id") @db.Uuid
+  /// "platform", or the workspace number's phone_number_id.
+  channelKey        String                 @map("channel_key") @db.VarChar(64)
+  phoneNumber       String                 @map("phone_number") @db.VarChar(20)
+  pendingDocType    WhatsAppIntakeDocType? @map("pending_doc_type")
+  pendingDocumentId String?                @map("pending_document_id") @db.Uuid
+  lastInboundAt     DateTime               @map("last_inbound_at") @db.Timestamptz(6)
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([channelKey, phoneNumber])
+  @@index([companyId])
+  @@map("whatsapp_intake_sessions")
+}
+
+/// Every inbound message the engine took, once: Meta retries webhooks, and a repeat is dropped here.
+model WhatsAppIntakeMessage {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  waMessageId String   @unique @map("wa_message_id") @db.VarChar(128)
+  channelKey  String   @map("channel_key") @db.VarChar(64)
+  phoneNumber String   @map("phone_number") @db.VarChar(20)
+  type        String   @db.VarChar(20)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, phoneNumber, createdAt])
+  @@map("whatsapp_intake_messages")
+}
+
+/// One photo or PDF sent on WhatsApp, from receipt to the records it changed.
+model WhatsAppIntakeDocument {
+  id               String                   @id @default(uuid()) @db.Uuid
+  companyId        String                   @map("company_id") @db.Uuid
+  waMessageId      String                   @unique @map("wa_message_id") @db.VarChar(128)
+  channelKey       String                   @map("channel_key") @db.VarChar(64)
+  phoneNumber      String                   @map("phone_number") @db.VarChar(20)
+  senderKind       WhatsAppIntakeSenderKind @map("sender_kind")
+  senderUserId     String?                  @map("sender_user_id") @db.Uuid
+  senderCustomerId String?                  @map("sender_customer_id") @db.Uuid
+  docType          WhatsAppIntakeDocType?   @map("doc_type")
+  status           WhatsAppIntakeStatus     @default(RECEIVED)
+  /// Private storage key (tenant-<companyId>/whatsapp-intake/...).
+  mediaKey         String                   @map("media_key")
+  mediaMime        String                   @map("media_mime") @db.VarChar(80)
+  mediaBytes       Int                      @map("media_bytes")
+  caption          String?                  @db.VarChar(1000)
+  /// What the AI read, as validated against the document type's schema.
+  extracted        Json?
+  /// The same shape after a person corrected it in the Inbox; used instead of `extracted` when set.
+  corrected        Json?
+  /// Records each line or party was matched to, with confidence.
+  matches          Json?
+  /// Checks: totals, tax, duplicates, stock; each { code, severity, message }.
+  validation       Json?
+  confidence       Decimal?                 @db.Decimal(5, 4)
+  summary          String?                  @db.VarChar(2000)
+  /// What applying created, step by step (so a retry resumes and never repeats a step).
+  appliedRefs      Json?                    @map("applied_refs")
+  error            String?                  @db.VarChar(1000)
+  confirmedById    String?                  @map("confirmed_by_id") @db.Uuid
+  confirmedVia     String?                  @map("confirmed_via") @db.VarChar(20)
+  confirmedAt      DateTime?                @map("confirmed_at") @db.Timestamptz(6)
+  rejectedReason   String?                  @map("rejected_reason") @db.VarChar(500)
+  aiModel          String?                  @map("ai_model") @db.VarChar(100)
+  aiInputTokens    Int                      @default(0) @map("ai_input_tokens")
+  aiOutputTokens   Int                      @default(0) @map("ai_output_tokens")
+  /// What reading this document cost (millionths of a US dollar).
+  aiCostMicros     BigInt                   @default(0) @map("ai_cost_micros")
+  createdAt        DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  events  WhatsAppIntakeEvent[]
+
+  @@index([companyId, status, createdAt])
+  @@index([companyId, createdAt])
+  @@map("whatsapp_intake_documents")
+}
+
+/// Every status change of a document, with who made it.
+model WhatsAppIntakeEvent {
+  id          String                @id @default(uuid()) @db.Uuid
+  companyId   String                @map("company_id") @db.Uuid
+  documentId  String                @map("document_id") @db.Uuid
+  fromStatus  WhatsAppIntakeStatus? @map("from_status")
+  toStatus    WhatsAppIntakeStatus  @map("to_status")
+  actorUserId String?               @map("actor_user_id") @db.Uuid
+  note        String?               @db.VarChar(1000)
+  data        Json?
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company  Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  document WhatsAppIntakeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, createdAt])
+  @@index([companyId])
+  @@map("whatsapp_intake_events")
+}
+
+/// A name on a supplier's bill, confirmed once as one of our products, so the next bill matches it at once.
+model WhatsAppIntakeProductAlias {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  /// The supplier id, or "" for a name that holds for every supplier.
+  supplierKey String   @default("") @map("supplier_key") @db.VarChar(64)
+  /// The bill's item name, normalised (lower case, letters and digits only).
+  aliasKey    String   @map("alias_key") @db.VarChar(200)
+  productId   String   @map("product_id") @db.Uuid
+  uses        Int      @default(1)
+  lastUsedAt  DateTime @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, supplierKey, aliasKey])
+  @@map("whatsapp_intake_product_aliases")
 }
 
 /// Verified binding of an ERP user to a channel identity (phone number).

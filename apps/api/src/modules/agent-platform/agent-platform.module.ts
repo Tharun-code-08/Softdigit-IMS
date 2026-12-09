@@ -196,6 +196,6 @@ import { SummarizationService } from './ai/summarization.service';
     NotificationCommandService,
     SummarizationService,
   ],
-  exports: [ConversationService, AI_PROVIDER, AiSettingsService, UsageLimitService, PlatformHealthService, AiGuardrailsService],
+  exports: [ConversationService, AI_PROVIDER, AI_VISION, AiSettingsService, UsageLimitService, PlatformHealthService, AiGuardrailsService],
 })
 export class AgentPlatformModule {}

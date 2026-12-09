@@ -189,6 +189,7 @@ const ApiKeysPage = lazyPage(() => import('@/pages/ApiKeysPage'), 'ApiKeysPage')
 const WebhooksPage = lazyPage(() => import('@/pages/WebhooksPage'), 'WebhooksPage');
 const AuditLogPage = lazyPage(() => import('@/pages/AuditLogPage'), 'AuditLogPage');
 const EmailLogPage = lazyPage(() => import('@/pages/EmailLogPage'), 'EmailLogPage');
+const WhatsAppInboxPage = lazyPage(() => import('@/pages/WhatsAppInboxPage'), 'WhatsAppInboxPage');
 const BackgroundJobsPage = lazyPage(() => import('@/pages/BackgroundJobsPage'), 'BackgroundJobsPage');
 const ComplianceHomePage = lazyPage(() => import('@/pages/compliance/ComplianceHomePage'), 'ComplianceHomePage');
 const OnboardingPage = lazyPage(() => import('@/pages/OnboardingPage'), 'OnboardingPage');
@@ -679,6 +680,7 @@ export function AppRoutes() {
             }
           />
           <Route path="/notifications" element={<Protected><NotificationInboxPage /></Protected>} />
+          <Route path="/whatsapp-inbox" element={<Protected><PermissionOnly permission="shop:read"><WhatsAppInboxPage /></PermissionOnly></Protected>} />
           <Route path="/notifications/settings" element={<Protected><NotificationsPage /></Protected>} />
           <Route path="/approvals" element={<Protected><ApprovalsPage /></Protected>} />
           <Route path="/approvals/:id" element={<Protected><ApprovalsPage /></Protected>} />

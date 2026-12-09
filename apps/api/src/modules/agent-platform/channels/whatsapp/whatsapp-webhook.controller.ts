@@ -13,6 +13,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ModuleRef } from '@nestjs/core';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { Public } from '@/common/decorators/public.decorator';
@@ -21,6 +22,8 @@ import { SkipEnvelope } from '@/common/decorators/skip-envelope.decorator';
 import { ConversationService } from '../../conversation/conversation.service';
 import { WhatsAppInboundService, type WorkspaceNumberChange } from '../../../whatsapp-business/whatsapp-inbound.service';
 import { verifyMetaSignature } from './whatsapp-signature.util';
+// The engine's module imports this one, so the service is looked up at run time rather than injected.
+import { IntakeService } from '../../../whatsapp-intake/intake.service';
 
 type MetaWebhookMessage = {
   id?: string;
@@ -32,6 +35,8 @@ type MetaWebhookMessage = {
   interactive?: {
     type?: string;
     button_reply?: { id?: string; title?: string };
+    /** A row picked from a list message (the WhatsApp document engine's "What is this?"). */
+    list_reply?: { id?: string; title?: string };
   };
   /** A photo (AI-5). */
   image?: { id?: string; mime_type?: string; caption?: string };
@@ -71,7 +76,33 @@ export class WhatsAppWebhookController {
     private readonly config: ConfigService,
     private readonly conversations: ConversationService,
     @Optional() private readonly workspaceNumbers?: WhatsAppInboundService,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
+
+  private intakeService: IntakeService | null | undefined;
+
+  /** The WhatsApp document engine, when it is part of this app (resolved once, lazily). */
+  private intake(): IntakeService | null {
+    if (this.intakeService !== undefined) return this.intakeService;
+    try {
+      this.intakeService = this.moduleRef?.get(IntakeService, { strict: false }) ?? null;
+    } catch {
+      this.intakeService = null;
+    }
+    return this.intakeService;
+  }
+
+  /** True when the document engine took the message (it then answers it; nothing else should). */
+  private async claimedByIntake(channelKey: string, companyId: string | null, message: MetaWebhookMessage): Promise<boolean> {
+    const engine = this.intake();
+    if (!engine) return false;
+    try {
+      return await engine.claim(channelKey, companyId, message);
+    } catch (err) {
+      this.logger.error(`WhatsApp documents: could not take message ${message.id ?? '<no id>'}: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+  }
 
   /** Meta subscription handshake: echo hub.challenge as plain text. */
   @Public()
@@ -113,7 +144,19 @@ export class WhatsAppWebhookController {
         // Their customers' messages are not for the assistant, which answers only on the platform
         // number: they carry delivery reports and STOP/START replies for the documents sent.
         if (!isPlatformNumber(change.value?.metadata?.phone_number_id, platformNumberId)) {
-          if (change.value) await this.workspaceNumbers?.handleChange(change.value as WorkspaceNumberChange);
+          const value = change.value;
+          if (!value) continue;
+          // Documents sent to the shop's own number go to the document engine; the rest (STOP/START, reports) as before.
+          const numberId = value.metadata?.phone_number_id ?? '';
+          let rest = value.messages;
+          if (this.intake() && numberId && value.messages?.length) {
+            const companyId = (await this.workspaceNumbers?.workspaceOf(numberId)) ?? null;
+            rest = [];
+            for (const message of value.messages) {
+              if (!(companyId && (await this.claimedByIntake(numberId, companyId, message)))) rest.push(message);
+            }
+          }
+          await this.workspaceNumbers?.handleChange((rest === value.messages ? value : { ...value, messages: rest }) as WorkspaceNumberChange);
           continue;
         }
         for (const message of change.value?.messages ?? []) {
@@ -124,6 +167,8 @@ export class WhatsAppWebhookController {
             : undefined;
 
           try {
+            // Bill, receipt and card photos (and the engine's own list and buttons) when the sender's workspace uses it.
+            if (await this.claimedByIntake('platform', null, message)) continue;
             if (message.type === 'text' && message.text?.body) {
               // Plain text message.
               await this.conversations.handleInboundText({

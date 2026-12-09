@@ -1,0 +1,102 @@
+import { WhatsAppIntakeDocType } from '@prisma/client';
+
+/** BullMQ queue for the engine: inbound messages, reading (extraction) and applying. */
+export const WHATSAPP_INTAKE_QUEUE = 'whatsapp-intake';
+
+/** "platform" for the SoftDigit number; a workspace's own number is keyed by its phone_number_id. */
+export const PLATFORM_CHANNEL = 'platform';
+
+export type IntakeInboundJob = {
+  kind: 'inbound';
+  companyId: string;
+  channelKey: string;
+  waMessageId: string;
+  from: string;
+  /** image | document | list | button | text */
+  type: 'image' | 'document' | 'choice' | 'text';
+  mediaId?: string;
+  mimeType?: string;
+  filename?: string;
+  caption?: string;
+  /** The id of a tapped list row or button. */
+  choiceId?: string;
+  text?: string;
+};
+export type IntakeExtractJob = { kind: 'extract'; companyId: string; documentId: string };
+export type IntakeApplyJob = { kind: 'apply'; companyId: string; documentId: string; actorUserId: string; via: 'WHATSAPP' | 'WEB' | 'AUTO' };
+export type IntakeJob = IntakeInboundJob | IntakeExtractJob | IntakeApplyJob;
+
+/** The kinds this release reads and applies. The others are listed but answered with "not yet". */
+export const SUPPORTED_TYPES: readonly WhatsAppIntakeDocType[] = [
+  WhatsAppIntakeDocType.PURCHASE_BILL,
+  WhatsAppIntakeDocType.PAYMENT_RECEIPT,
+  WhatsAppIntakeDocType.VISITING_CARD,
+];
+
+/** What a customer's number may send: only receipts for their own bills. */
+export const CUSTOMER_TYPES: readonly WhatsAppIntakeDocType[] = [WhatsAppIntakeDocType.PAYMENT_RECEIPT];
+
+/** The "What is this?" list, in the order shown. Titles are at most 24 characters (Meta's limit). */
+export const DOC_TYPE_OPTIONS: ReadonlyArray<{ type: WhatsAppIntakeDocType; title: string; description: string }> = [
+  { type: WhatsAppIntakeDocType.PURCHASE_BILL, title: 'Purchase bill', description: 'Stock in from a supplier' },
+  { type: WhatsAppIntakeDocType.SALES_BILL, title: 'Sales bill / order', description: 'Stock out to a customer' },
+  { type: WhatsAppIntakeDocType.PAYMENT_RECEIPT, title: 'Payment receipt', description: 'A payment against a bill' },
+  { type: WhatsAppIntakeDocType.RETURN, title: 'Return', description: 'Goods coming back' },
+  { type: WhatsAppIntakeDocType.VISITING_CARD, title: 'New customer / card', description: 'A visiting card' },
+  { type: WhatsAppIntakeDocType.STOCK_COUNT, title: 'Stock count sheet', description: 'A counted stock list' },
+];
+
+export const DOC_TYPE_LABEL: Record<WhatsAppIntakeDocType, string> = {
+  PURCHASE_BILL: 'Purchase bill',
+  SALES_BILL: 'Sales bill',
+  PAYMENT_RECEIPT: 'Payment receipt',
+  RETURN: 'Return',
+  VISITING_CARD: 'Visiting card',
+  STOCK_COUNT: 'Stock count sheet',
+};
+
+/** Interactive ids: wi:type:<TYPE>, wi:ok:<docId>, wi:edit:<docId>, wi:no:<docId>. */
+export const CHOICE_PREFIX = 'wi:';
+
+export function typeChoiceId(type: WhatsAppIntakeDocType): string {
+  return `${CHOICE_PREFIX}type:${type}`;
+}
+
+export type ParsedChoice =
+  | { action: 'type'; type: WhatsAppIntakeDocType }
+  | { action: 'ok' | 'edit' | 'no'; documentId: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Reads a tapped id; anything that is not ours (or malformed) is null. */
+export function parseChoice(id: string | undefined | null): ParsedChoice | null {
+  if (!id?.startsWith(CHOICE_PREFIX)) return null;
+  const [, action, value] = id.split(':');
+  if (action === 'type') {
+    const type = value as WhatsAppIntakeDocType;
+    return (Object.values(WhatsAppIntakeDocType) as string[]).includes(type) ? { action: 'type', type } : null;
+  }
+  if ((action === 'ok' || action === 'edit' || action === 'no') && UUID.test(value ?? '')) return { action, documentId: value };
+  return null;
+}
+
+/** Words that start the "choose first, then send the photo" flow. */
+export const START_WORDS = /^\s*(doc|docs|document|documents|bill|bills|upload|scan)\s*$/i;
+export const CANCEL_WORDS = /^\s*(cancel|stop|no)\s*$/i;
+
+/** Photos up to 5 MB, PDFs up to 10 MB (as the assistant). */
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_PDF_BYTES = 10 * 1024 * 1024;
+export const MEDIA_EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+
+/** Messages a number may send in RATE_WINDOW_MS before the engine stops reading them. */
+export const RATE_LIMIT = 30;
+export const RATE_WINDOW_MS = 10 * 60_000;
+
+/** Meta's customer service window: free-form replies only within 24 hours of the person's last message. */
+export const SERVICE_WINDOW_MS = 24 * 60 * 60_000;
+
+/** Matching: at or above this a line is taken as that product; below it a person picks. */
+export const AUTO_MATCH = 0.9;
+/** Below this no product is even suggested. */
+export const SUGGEST_MATCH = 0.55;

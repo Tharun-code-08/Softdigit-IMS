@@ -91,6 +91,7 @@ import { FxModule } from './modules/fx/fx.module';
 import { MailModule } from './common/mail/mail.module';
 import { MailInboxModule } from './modules/mail-inbox/mail-inbox.module';
 import { WhatsAppBusinessModule } from './modules/whatsapp-business/whatsapp-business.module';
+import { WhatsAppIntakeModule } from './modules/whatsapp-intake/whatsapp-intake.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { SubscriptionWriteGuard } from './modules/billing/guards/subscription-write.guard';
 import { PlanFeatureGuard } from './modules/billing/guards/plan-feature.guard';
@@ -222,6 +223,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     MailModule,
     MailInboxModule,
     WhatsAppBusinessModule,
+    WhatsAppIntakeModule,
     BillingModule,
     PostalCodesModule,
     QueuesModule,

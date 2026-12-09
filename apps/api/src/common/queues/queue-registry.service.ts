@@ -21,6 +21,7 @@ export const RETRY_POLICY: Readonly<Record<string, RetryPolicy>> = {
   'document-email': { retry: false, why: 'Sends documents by email: use Resend on the document instead.' },
   push: { retry: false, why: 'Sends push notifications: a repeat can reach people twice.' },
   whatsapp: { retry: false, why: 'Sends WhatsApp messages and calls the AI provider: a repeat can answer twice.' },
+  'whatsapp-intake': { retry: false, why: 'Replies on WhatsApp and calls the AI provider: retry a document from the WhatsApp Inbox instead (applying carries on from its last step).' },
   'webhook-delivery': { retry: false, why: "Calls the tenant's webhook: their system may act on it twice." },
   einvoice: { retry: false, why: 'Calls the government e-invoice service: a repeat can register a document twice.' },
   backups: { retry: false, why: 'Start a new backup from the tenant backup page instead, so its checks apply.' },
