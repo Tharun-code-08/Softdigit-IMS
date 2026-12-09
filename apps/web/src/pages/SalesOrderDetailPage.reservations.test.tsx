@@ -45,6 +45,7 @@ vi.mock('@/hooks/use-document-title-override', () => ({ useDocumentTitleOverride
 vi.mock('@/hooks/use-document-email-history', () => ({ useDocumentEmailHistory: () => ({ data: undefined }) }));
 vi.mock('@/hooks/use-document-send', () => ({ useSendDocumentEmail: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/components/shared/DocumentEmailHistoryPanel', () => ({ DocumentEmailHistoryPanel: () => null }));
+vi.mock('@/components/documents/DocumentWhatsAppPanel', () => ({ DocumentWhatsAppPanel: () => null }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
