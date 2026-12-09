@@ -10,11 +10,7 @@
 }
 body, .dark body { background:hsl(var(--background)); }
 /* Retire decorative effects from the previous public-site theme as well. */
-.mk-mesh, .mk-aurora { display:none; }
-.mk-glass, .dark .mk-glass { background:hsl(var(--card)); backdrop-filter:none; box-shadow:none; border:1px solid hsl(var(--border)); }
-.mk-gradient-text { background:none; color:hsl(var(--primary)); -webkit-text-fill-color:currentColor; animation:none; }
 .mk-cta-glow, .mk-cta-glow:hover { background:hsl(var(--primary)); background-image:none; box-shadow:none; transform:none; }
-.mk-float, .mk-float-slow, .motion-marketing-float, .motion-marketing-float-slow { animation:none; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:3px; }
 .workspace-shell .workspace-topbar { margin:0; border:0; border-bottom:1px solid hsl(var(--border)); border-radius:0; box-shadow:none; }
@@ -26,7 +22,7 @@ button:focus-visible, a:focus-visible { outline:2px solid hsl(var(--ring)); outl
 .workspace-page-header h1 { font-size:24px; font-weight:600; letter-spacing:-.7px; }
 .workspace-page-header p { max-width:680px; font-size:12px; line-height:1.7; }
 .workspace-page-header > div > nav { display:none; }
-.workspace-shell .workspace-panel, .workspace-shell .glass-panel, .workspace-shell .surface-1, .workspace-shell .surface-2 { border-radius:8px; box-shadow:none; }
+.workspace-shell .workspace-panel, .workspace-shell .surface-1, .workspace-shell .surface-2 { border-radius:8px; box-shadow:none; }
 .workspace-shell .create-page-shell { border-radius:8px; box-shadow:none; background:hsl(var(--card)); }
 .workspace-shell .table-scroll { border-radius:6px; }
 .workspace-shell table { font-size:12px; }

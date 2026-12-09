@@ -235,6 +235,33 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
   },
   // Invoices carry their accounting dimension values (accounting roadmap 2, slice 10.1b). Empty with none chosen.
   { field: 'dimensions', value: {}, on: (row) => 'invoiceNumber' in row },
+  // Customers and suppliers can be marked as a company of the same group (roadmap 2, slice 10.2b, #765). Not these.
+  { field: 'groupCompanyId', value: null, on: (row) => 'customerCode' in row || 'supplierCode' in row },
+  // Purchase orders keep a one-time supplier's own details (One Time Supplier PO type, migration
+  // 20270219000000). Null for an order to a supplier from the master.
+  { field: 'oneTimeSupplierName', value: null, on: (row) => 'poNumber' in row },
+  { field: 'oneTimeSupplierPhone', value: null, on: (row) => 'poNumber' in row },
+  { field: 'oneTimeSupplierEmail', value: null, on: (row) => 'poNumber' in row },
+  // Goods receipt detail (supplierBills) names its purchase order, so a receipt against a one-time
+  // supplier's order can show the seller (same commit). Posting a receipt already returned the order number.
+  {
+    field: 'purchaseOrder',
+    value: { poNumber: 'PO-00001', oneTimeSupplierName: null, oneTimeSupplierPhone: null, oneTimeSupplierEmail: null },
+    on: (row) => 'grNumber' in row && 'supplierBills' in row,
+  },
+  // Invoices keep a walk-in buyer's name and mobile number (same commit). Null for a sale to a customer record.
+  { field: 'walkInName', value: null, on: (row) => 'invoiceNumber' in row },
+  { field: 'walkInPhone', value: null, on: (row) => 'invoiceNumber' in row },
+  // POS invoices record the cash handed over, for the change due on the bill (migration
+  // 20270521000000). Null for an invoice not made at a till.
+  { field: 'posAmountReceived', value: null, on: (row) => 'invoiceNumber' in row },
+  // The company row (returned inside supplier detail) records a platform suspension and a plan granted
+  // without payment (Control Center release 4). Neither here; a suspended company cannot sign in, and
+  // lifting the suspension clears all three fields, so a tenant only ever reads null.
+  { field: 'suspendedAt', value: null, on: (row) => 'companyCode' in row },
+  { field: 'suspendedById', value: null, on: (row) => 'companyCode' in row },
+  { field: 'suspendedReason', value: null, on: (row) => 'companyCode' in row },
+  { field: 'complimentary', value: false, on: (row) => 'companyCode' in row },
 ];
 
 /**

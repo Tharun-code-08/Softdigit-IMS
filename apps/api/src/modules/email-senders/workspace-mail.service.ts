@@ -9,6 +9,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, Prisma, RoleName, SubscriptionPlan, WorkspaceMailStatus } from '@prisma/client';
@@ -73,7 +74,8 @@ export class WorkspaceMailService {
     private readonly config: ConfigService,
     private readonly audit: AuditService,
     @Optional() @Inject(REDIS_CLIENT) private readonly redis: Redis | null = null,
-    @Optional() @Inject(WorkspaceNoticesService) private readonly notices: WorkspaceNoticesService | null = null,
+    // By forwardRef: see the import ring described in EmailSenderService's constructor.
+    @Optional() @Inject(forwardRef(() => WorkspaceNoticesService)) private readonly notices: WorkspaceNoticesService | null = null,
   ) {}
 
   /** The mail domain workspace addresses live on; null turns the feature off. */
