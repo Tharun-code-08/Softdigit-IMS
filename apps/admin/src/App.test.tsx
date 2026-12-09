@@ -5,8 +5,11 @@ import { useEffect } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { overviewApi } from './lib/overview-api';
 import { authApi, platformApi, type TenantDetail, type TenantPage } from './lib/platform-api';
 import { useSession } from './lib/session';
+import { quietTenantOverview } from './test/fixtures';
+import { mockShellCalls } from './test/shell-calls';
 
 const admin = { id: 'u1', name: 'Admin', email: 'admin@example.com', isPlatformAdmin: true };
 const tenantPage: TenantPage = {
@@ -61,6 +64,7 @@ describe('admin app', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useSession.getState().clear();
+    mockShellCalls();
   });
 
   it('sends signed-out visitors to the login page', () => {
@@ -95,6 +99,7 @@ describe('admin app', () => {
   it('still returns a signed-in admin to the page they asked for', async () => {
     vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(tenantDetail);
+    vi.spyOn(overviewApi, 'tenant').mockResolvedValue(quietTenantOverview());
     const user = userEvent.setup();
     const visited: string[] = [];
     renderAt('/tenants/c1', visited);
@@ -115,6 +120,7 @@ describe('admin app', () => {
     vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
     vi.spyOn(platformApi, 'listTenants').mockResolvedValue(tenantPage);
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(tenantDetail);
+    vi.spyOn(overviewApi, 'tenant').mockResolvedValue(quietTenantOverview());
     const user = userEvent.setup();
     renderAt('/tenants');
 

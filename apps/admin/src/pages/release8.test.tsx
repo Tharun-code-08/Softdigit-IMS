@@ -119,6 +119,7 @@ describe('Incidents', () => {
 
   it('publishes to customers only after the text is confirmed, and never sends notes', async () => {
     vi.spyOn(incidentsApi, 'get').mockResolvedValue(incident());
+    vi.spyOn(incidentsApi, 'people').mockResolvedValue([{ id: 'u1', name: 'Asha' }]);
     const publish = vi.spyOn(incidentsApi, 'publish').mockResolvedValue({ id: 'u9', status: 'INVESTIGATING', affected: null });
     wrap(<IncidentDetailPage />, `/x/${INC}`, '/x/:incidentId');
     fireEvent.click(await screen.findByRole('button', { name: 'Publish update…' }));
