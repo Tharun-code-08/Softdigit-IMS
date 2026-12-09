@@ -51,10 +51,11 @@ export function ReportPager({
   const totalCount = Number(pagination?.totalCount ?? 0);
   const pages = Math.max(1, Math.ceil(totalCount / limit));
   if (pages <= 1 && page <= 1) return null;
+  const locale = getRegionalFormat().locale;
   return (
     <div className="flex items-center justify-end gap-2 pt-3 text-sm print:hidden" aria-label="Report pages">
       <span className="text-muted-foreground">
-        Page {page} of {pages} · {totalCount.toLocaleString(getRegionalFormat().locale)} rows
+        Page {page.toLocaleString(locale)} of {pages.toLocaleString(locale)} · {totalCount.toLocaleString(locale)} rows
       </span>
       <Button variant="outline" size="sm" disabled={disabled || page <= 1} onClick={() => onPage(page - 1)}>
         Previous

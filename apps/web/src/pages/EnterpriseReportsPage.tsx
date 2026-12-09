@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/shared/page-header';
 import { AcrossLink } from '@/components/reports/AcrossLink';
+import { StoreMultiSelect } from '@/components/reports/StoreMultiSelect';
+import { keepAcronyms } from '@/lib/labels';
 import { ChartTooltip as ThemedTooltip, CHART_COLORS } from '@/components/shared/chart-tooltip';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { api } from '@/api/client';
@@ -47,7 +49,7 @@ const compactLabel = (value: number): string => new Intl.NumberFormat(getRegiona
 /** "consolidated-dashboard" / "net_sales" → "Consolidated dashboard" / "Net sales". */
 const humanize = (value: string): string => {
   const words = value.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').trim().toLowerCase();
-  return words ? words[0].toUpperCase() + words.slice(1) : value;
+  return words ? keepAcronyms(words[0].toUpperCase() + words.slice(1)) : value;
 };
 /** Names for the sections a report returns; anything else falls back to humanize. */
 const SECTION_LABELS: Record<string, string> = {
@@ -342,14 +344,7 @@ export function EnterpriseReportsPage() {
         </label>
         <label className="grid gap-1 text-sm font-medium">From<input className={fieldClass} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="grid gap-1 text-sm font-medium">To<input className={fieldClass} type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-        <div className="grid w-full gap-1 text-sm font-medium sm:w-auto">
-          <label htmlFor="enterprise-stores">Stores</label>
-          <select id="enterprise-stores" multiple size={Math.min(4, Math.max(2, stores.length))} className="min-w-48 rounded-md border border-input bg-background p-1 text-sm font-normal" value={selectedStores} onChange={(event) => { setSelectedStores(Array.from(event.target.selectedOptions, (option) => option.value)); setPage(1); }} aria-describedby="enterprise-stores-hint">
-            {stores.map((store) => <option key={store.id} value={store.id}>{store.shopName}</option>)}
-          </select>
-          {/* "N selected stores" is asserted by e2e/enterprise-reports-ret12.spec.ts. */}
-          <span id="enterprise-stores-hint" className="text-xs font-normal text-muted-foreground">{selectedStores.length ? `${selectedStores.length} selected stores · Ctrl/Cmd-click to change` : 'All authorized stores · Ctrl/Cmd-click to pick several'}</span>
-        </div>
+        <StoreMultiSelect stores={stores} selected={selectedStores} onChange={(next) => { setSelectedStores(next); setPage(1); }} />
         {loading && <p role="status" className="self-center text-xs text-muted-foreground">Loading…</p>}
         <label className="grid gap-1 text-sm">Search
           <Input className="h-10 w-56" type="search" placeholder="Filter rows" value={search} onChange={(e) => setSearch(e.target.value)} />

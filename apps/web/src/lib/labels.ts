@@ -2,7 +2,16 @@
 export function humanizeEnum(value: string | null | undefined, fallback = ''): string {
   if (!value) return fallback;
   const words = value.replace(/[_-]+/g, ' ').trim().toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return keepAcronyms(words.charAt(0).toUpperCase() + words.slice(1));
+}
+
+/** Abbreviations that stay in capitals inside a sentence-case label ("Gst summary" → "GST summary"). */
+const ACRONYMS = ['GST', 'CGST', 'SGST', 'IGST', 'UTGST', 'TDS', 'TCS', 'HSN', 'SAC', 'GSTIN', 'PAN', 'SKU', 'PO', 'GR', 'GI', 'RFQ', 'POS', 'UOM', 'MRP', 'INR', 'ID', 'KPI', 'CSV', 'PDF', 'API', 'SMS', 'OTP', 'IRN', 'ITC', 'LUT'];
+const ACRONYM_PATTERN = new RegExp(String.raw`\b(${ACRONYMS.join('|')})\b`, 'gi');
+
+/** Puts known abbreviations back in capitals in a label that was lower-cased. */
+export function keepAcronyms(label: string): string {
+  return label.replace(ACRONYM_PATTERN, (match) => match.toUpperCase());
 }
 
 /** A label from a map, falling back to humanizeEnum for values the map doesn't know yet. */

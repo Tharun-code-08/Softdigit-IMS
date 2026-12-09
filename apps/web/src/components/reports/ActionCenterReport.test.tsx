@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { ActionCenterResponse } from '@/api/reports';
@@ -39,16 +39,17 @@ const RESPONSE: ActionCenterResponse = {
   ],
 };
 
-function renderReport(onOpenReport = vi.fn()) {
+function renderReport(onOpenReport = vi.fn(), shopId: string | undefined = 'shop-1') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const ui = (id: string | undefined) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ActionCenterReport shopId="shop-1" onOpenReport={onOpenReport} />
+        <ActionCenterReport shopId={id} onOpenReport={onOpenReport} />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return onOpenReport;
+  const view = render(ui(shopId));
+  return Object.assign(onOpenReport, { rerenderFor: (id: string | undefined) => view.rerender(ui(id)) });
 }
 
 describe('ActionCenterReport', () => {
@@ -92,5 +93,42 @@ describe('ActionCenterReport', () => {
     getActionCenter.mockResolvedValue({ ...RESPONSE, actionsSummary: { critical: 0, high: 0, medium: 0 }, actions: [] });
     renderReport();
     expect(await screen.findByText('All clear')).toBeInTheDocument();
+  });
+
+  it('shows the priority counts and money details in rupees with Indian grouping', async () => {
+    renderReport();
+    expect(await screen.findByText('Critical · Act today')).toBeInTheDocument();
+    expect(screen.getByText('Critical · Act today').nextElementSibling).toHaveTextContent('2');
+    expect(screen.getByText('High · This week').nextElementSibling).toHaveTextContent('1');
+    // Medium is left out while there are none.
+    expect(screen.queryByText('Medium · When you can')).not.toBeInTheDocument();
+
+    const overdue = screen.getByText('Ravi Stores is overdue').closest('li')!;
+    fireEvent.click(within(overdue).getByRole('button', { name: /Details/ }));
+    expect(within(overdue).getByText('Overdue Amount').nextElementSibling).toHaveTextContent('₹1,25,000');
+    const dead = screen.getByText('Dead stock: Old Lamps').closest('li')!;
+    fireEvent.click(within(dead).getByRole('button', { name: /Details/ }));
+    expect(within(dead).getByText('Stock Value').nextElementSibling).toHaveTextContent('₹6,00,000');
+    expect(within(dead).getByText('Days Unsold').nextElementSibling).toHaveTextContent('200');
+  });
+
+  it('shows the error with Retry, and loads again on Retry', async () => {
+    getActionCenter.mockRejectedValueOnce(new Error('Action center is down'));
+    renderReport();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Action center is down');
+    expect(screen.queryByText('All clear')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('region', { name: 'Critical actions' })).toBeInTheDocument();
+    expect(getActionCenter).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again for the store picked, and for every store when none is', async () => {
+    const report = renderReport();
+    await screen.findByRole('region', { name: 'Critical actions' });
+    expect(getActionCenter).toHaveBeenLastCalledWith({ shopId: 'shop-1' });
+    report.rerenderFor('shop-2');
+    await waitFor(() => expect(getActionCenter).toHaveBeenLastCalledWith({ shopId: 'shop-2' }));
+    report.rerenderFor(undefined);
+    await waitFor(() => expect(getActionCenter).toHaveBeenLastCalledWith({ shopId: undefined }));
   });
 });
