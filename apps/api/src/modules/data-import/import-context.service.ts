@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ImportDomain, Prisma, SubscriptionPlan } from '@prisma/client';
 import { BUSINESS_TEMPLATES } from '../../common/config/config-transfer';
-import { PLAN_LIMITS } from '../../common/plans/plan-config';
+import { countActiveSkus, limitsFor, loadLimitOverride } from '../../common/plans/plan-override';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { ColumnMapping } from './column-mapping';
 import { cleanText, todayIn } from './normalizers';
@@ -113,8 +113,8 @@ export class ImportContextService {
       categories.forEach((c) => ctx.knownCategories.add(c.category));
       const plan = company?.subscriptionPlan ?? SubscriptionPlan.TRIAL;
       ctx.skuLimit = {
-        max: PLAN_LIMITS[plan].maxSkus,
-        current: shopIds.length ? await db.productPlant.count({ where: { shop: { companyId }, isActive: true } }) : 0,
+        max: limitsFor(plan, await loadLimitOverride(db, companyId)).maxSkus,
+        current: shopIds.length ? await countActiveSkus(db, companyId) : 0,
       };
     }
 

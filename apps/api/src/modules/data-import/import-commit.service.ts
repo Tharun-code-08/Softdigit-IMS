@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AuditAction, CostingMethod, ImportDomain, ImportJob, ImportStatus, OpeningBalanceAccountType, Prisma, TaxPreference, TransactionType } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { PLAN_LIMITS } from '../../common/plans/plan-config';
+import { countActiveSkus, limitsFor, loadLimitOverride } from '../../common/plans/plan-override';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -194,9 +194,9 @@ export class ImportCommitService {
     // The plan's SKU limit, checked under the same lock product creation uses.
     await this.subscriptions.assertSkuLimit(job.companyId, tx);
     const company = await tx.company.findUnique({ where: { id: job.companyId }, select: { subscriptionPlan: true } });
-    const max = PLAN_LIMITS[company!.subscriptionPlan].maxSkus;
+    const max = limitsFor(company!.subscriptionPlan, await loadLimitOverride(tx, job.companyId)).maxSkus;
     if (max !== null) {
-      const current = await tx.productPlant.count({ where: { shop: { companyId: job.companyId }, isActive: true } });
+      const current = await countActiveSkus(tx, job.companyId);
       if (current + rows.length > max) throw new ImportCommitError('SKU_LIMIT_EXCEEDED', `Your plan allows ${max} products; importing ${rows.length} more would exceed it`);
     }
     for (const batch of chunks(rows, 1_000)) {
