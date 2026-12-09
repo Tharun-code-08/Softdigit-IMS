@@ -66,6 +66,30 @@ export function lowStockBand(current: number, min: number): 'Out of stock' | 'Cr
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
+/** Inventory aging buckets, in days since the last stock movement. */
+export const AGING_BUCKETS = ['0-30', '31-60', '61-90', '90+'] as const;
+const AGING_ROW_LIMIT = 200;
+/** Reorder intelligence: order enough to cover the supplier's lead time, a safety margin and a month of sales. */
+export const REORDER_LEAD_DAYS = 7;
+export const REORDER_SAFETY_DAYS = 3;
+export const REORDER_TARGET_DAYS = 30;
+const REORDER_COVER_DAYS = REORDER_LEAD_DAYS + REORDER_SAFETY_DAYS + REORDER_TARGET_DAYS;
+
+/** The sentence shown under a reorder suggestion; it states the same sum the SQL works out. */
+export function reorderReasoning(r: { salesQty: number; periodDays: number; avgSalesPerDay: number; currentStock: number; minStockLevel: number; suggestedOrderQty: number }): string {
+  // Postgres rounds numeric → int casts; so does this.
+  const cover = Math.round((r.salesQty / r.periodDays) * REORDER_COVER_DAYS);
+  const days = `Lead time (${REORDER_LEAD_DAYS}) + safety (${REORDER_SAFETY_DAYS}) + target (${REORDER_TARGET_DAYS}) = ${REORDER_COVER_DAYS} days`;
+  if (r.salesQty === 0) {
+    return r.suggestedOrderQty > 0
+      ? `No sales in the period. Top up to the minimum (${r.minStockLevel}) from current (${r.currentStock}) = ${r.suggestedOrderQty}`
+      : `No sales in the period and stock (${r.currentStock}) is at or above the minimum (${r.minStockLevel}): nothing to order`;
+  }
+  const byMinimum = r.minStockLevel - r.currentStock > cover - r.currentStock;
+  return byMinimum
+    ? `${days} × ${r.avgSalesPerDay}/day = ${cover}, below the minimum (${r.minStockLevel}). Top up to the minimum from current (${r.currentStock}) = ${r.suggestedOrderQty}`
+    : `${days} × ${r.avgSalesPerDay}/day = ${cover} qty. Minus current (${r.currentStock}) = ${r.suggestedOrderQty}`;
+}
 
 /**
  * Period for the fast-moving report as YYYY-MM-DD strings. Valid dates are
@@ -1307,6 +1331,9 @@ export class ReportsService {
     user: RequestUser,
     filters: { shop_id?: string; bucket?: string },
   ) {
+    if (filters.bucket && !(AGING_BUCKETS as readonly string[]).includes(filters.bucket)) {
+      throw new BadRequestException(`bucket must be one of ${AGING_BUCKETS.join(', ')}`);
+    }
     await this.assertReportsAllowed(user);
     const shopIds = await this.resolveShopIds(user, filters.shop_id);
     const shopArray = Prisma.sql`ARRAY[${Prisma.join(
@@ -1327,13 +1354,11 @@ COALESCE(
       'COALESCE(NULLIF(ss.avg_cost, 0), NULLIF(p.purchase_price, 0), 0)',
     );
 
-    const bucketRows = await this.prisma.$queryRaw<
-      Array<{ bucket: string; item_count: string; total_value: string }>
-    >(Prisma.sql`
+    // One definition of "what is in stock and how old it is", shared by the bucket totals and the rows.
+    const aged = Prisma.sql`
       WITH base AS (
         SELECT
           pp.shop_id,
-          p.id,
           p.product_code,
           p.description,
           ${stockQty} AS current_stock,
@@ -1346,17 +1371,23 @@ COALESCE(
       ),
       aged AS (
         SELECT *,
-          DATE_PART('day', NOW() - last_movement_at) AS age_days
+          DATE_PART('day', NOW() - last_movement_at) AS age_days,
+          CASE
+            WHEN DATE_PART('day', NOW() - last_movement_at) <= 30 THEN '0-30'
+            WHEN DATE_PART('day', NOW() - last_movement_at) <= 60 THEN '31-60'
+            WHEN DATE_PART('day', NOW() - last_movement_at) <= 90 THEN '61-90'
+            ELSE '90+'
+          END AS bucket
         FROM base
         WHERE current_stock > 0
-      )
+      )`;
+
+    const bucketRows = await this.prisma.$queryRaw<
+      Array<{ bucket: string; item_count: string; total_value: string }>
+    >(Prisma.sql`
+      ${aged}
       SELECT
-        CASE
-          WHEN age_days <= 30 THEN '0-30'
-          WHEN age_days <= 60 THEN '31-60'
-          WHEN age_days <= 90 THEN '61-90'
-          ELSE '90+'
-        END AS bucket,
+        bucket,
         COUNT(*)::text AS item_count,
         COALESCE(SUM(current_stock * unit_cost), 0)::text AS total_value
       FROM aged
@@ -1365,7 +1396,7 @@ COALESCE(
     `);
 
     const bucketMap = new Map(bucketRows.map((r) => [r.bucket, r]));
-    const buckets = ['0-30', '31-60', '61-90', '90+'].map((bucket) => {
+    const buckets = AGING_BUCKETS.map((bucket) => {
       const row = bucketMap.get(bucket);
       return {
         bucket,
@@ -1374,58 +1405,36 @@ COALESCE(
       };
     });
 
-    let rows: Array<{
-      productCode: string;
-      description: string;
-      shopId: string;
-      currentStock: number;
-      lastMovementAt: string | null;
-      ageDays: number;
-      stockValue: number;
-    }> = [];
-
-    if (filters.bucket) {
-      rows = await this.prisma.$queryRaw(
-        Prisma.sql`
-          WITH base AS (
-            SELECT
-              pp.shop_id,
-              p.product_code,
-              p.description,
-              ${stockQty} AS current_stock,
-              ${lastMovementAt} AS last_movement_at,
-              ${unitCost} AS unit_cost,
-              DATE_PART('day', NOW() - (${lastMovementAt})) AS age_days
-            FROM product_plants pp
-            JOIN products p ON p.id = pp.product_id AND p.is_active = true
-            LEFT JOIN stock_summary ss ON ss.shop_id = pp.shop_id AND ss.product_id = pp.product_id
-            WHERE pp.is_active = true AND pp.shop_id = ANY(${shopArray})
-          )
-          SELECT
-            product_code,
-            description,
-            shop_id,
-            current_stock::text AS current_stock,
-            last_movement_at,
-            age_days::int as age_days,
-            (current_stock * unit_cost)::text AS stock_value
-          FROM base
-          WHERE current_stock > 0
-            AND CASE
-              WHEN age_days <= 30 THEN '0-30'
-              WHEN age_days <= 60 THEN '31-60'
-              WHEN age_days <= 90 THEN '61-90'
-              ELSE '90+'
-            END = ${filters.bucket}
-          ORDER BY age_days DESC
-          LIMIT 200
-        `,
-      );
-    }
+    // Without a bucket the rows cover every bucket, oldest first, so the table matches the totals above it.
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        product_code: string;
+        description: string;
+        shop_id: string;
+        current_stock: string;
+        last_movement_at: Date | null;
+        age_days: number;
+        stock_value: string;
+      }>
+    >(Prisma.sql`
+      ${aged}
+      SELECT
+        product_code,
+        description,
+        shop_id,
+        current_stock::text AS current_stock,
+        last_movement_at,
+        age_days::int AS age_days,
+        (current_stock * unit_cost)::text AS stock_value
+      FROM aged
+      ${filters.bucket ? Prisma.sql`WHERE bucket = ${filters.bucket}` : Prisma.empty}
+      ORDER BY age_days DESC, product_code ASC
+      LIMIT ${AGING_ROW_LIMIT}
+    `);
 
     return {
       buckets,
-      rows: rows.map((row: any) => ({
+      rows: rows.map((row) => ({
         productCode: String(row.product_code ?? ''),
         description: String(row.description ?? ''),
         shopId: String(row.shop_id ?? ''),
@@ -1563,7 +1572,8 @@ COALESCE(
     await this.assertReportsAllowed(user);
     const shopWhere = this.shopWhere(user, shop_id);
     return this.prisma.damagedStock.findMany({
-      where: { shop: shopWhere, ...(shop_id ? { shopId: shop_id } : {}) },
+      // Only write-offs that have taken stock out: a draft has not touched stock yet.
+      where: { shop: shopWhere, status: 'POSTED', ...(shop_id ? { shopId: shop_id } : {}) },
       orderBy: { damageDate: 'desc' },
       include: { product: true, shop: true },
       take: REGISTER_ROW_LIMIT,
@@ -1973,7 +1983,7 @@ COALESCE(
         JOIN product_plants pp ON pp.product_id = p.id
         LEFT JOIN stock_summary ss ON ss.shop_id = pp.shop_id AND ss.product_id = p.id
         LEFT JOIN (
-          SELECT shop_id, product_id, MAX(created_at) as last_sale_date
+          SELECT shop_id, product_id, MAX(transaction_date) as last_sale_date
           FROM stock_ledger
           WHERE transaction_type = 'GOODS_ISSUE' AND shop_id = ANY(${shopArray})
           GROUP BY shop_id, product_id
@@ -2017,7 +2027,7 @@ COALESCE(
         JOIN product_plants pp ON pp.product_id = p.id
         LEFT JOIN stock_summary ss ON ss.shop_id = pp.shop_id AND ss.product_id = p.id
         LEFT JOIN (
-          SELECT shop_id, product_id, MAX(created_at) as last_sale_date
+          SELECT shop_id, product_id, MAX(transaction_date) as last_sale_date
           FROM stock_ledger
           WHERE transaction_type = 'GOODS_ISSUE' AND shop_id = ANY(${shopArray})
           GROUP BY shop_id, product_id
@@ -2090,14 +2100,16 @@ COALESCE(
     },
   ) {
     await this.assertReportsAllowed(user);
-    assertShopScope(user, filters.shop_id);
+    // Reorder suggestions are per store. Without one, use the user's own store; someone with no store must pick one.
+    const shopId = filters.shop_id || user.shopId;
+    if (!shopId) throw new BadRequestException('Pick a store: reorder suggestions are worked out one store at a time.');
+    assertShopScope(user, shopId);
 
-    const now = new Date();
-    const dateFrom = filters.date_from ? new Date(filters.date_from) : new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const dateTo = filters.date_to ? new Date(filters.date_to) : now;
-    if (Number.isNaN(dateFrom.getTime()) || Number.isNaN(dateTo.getTime()) || dateFrom > dateTo) {
-      throw new BadRequestException('Invalid date range');
-    }
+    const unreadable = (value?: string) => value !== undefined && value !== '' && Number.isNaN(new Date(value).getTime());
+    if (unreadable(filters.date_from) || unreadable(filters.date_to)) throw new BadRequestException('Invalid date range');
+    if (filters.date_from && filters.date_to && new Date(filters.date_from) > new Date(filters.date_to)) throw new BadRequestException('Invalid date range');
+    // Missing dates follow the company's calendar, like the other dated reports (not the server's UTC "now").
+    const { from: dateFrom, to: dateTo } = await this.resolveDateRange(user, filters.date_from || undefined, filters.date_to || undefined);
 
     const page = Math.max(filters.page ?? 1, 1);
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
@@ -2113,7 +2125,7 @@ COALESCE(
           FROM product_plants pp
           JOIN products p ON p.id = pp.product_id AND p.is_active = true
           LEFT JOIN stock_ledger sl ON sl.product_id = p.id AND sl.shop_id = pp.shop_id
-          WHERE pp.shop_id = ${filters.shop_id}::uuid
+          WHERE pp.shop_id = ${shopId}::uuid
           AND pp.is_active = true
           ${filters.category ? Prisma.sql`AND p.category = ${filters.category}` : Prisma.empty}
           GROUP BY pp.product_id
@@ -2136,19 +2148,20 @@ COALESCE(
             ELSE (COALESCE(ss.current_stock, 0) / (COALESCE(sd.sales_qty, 0) / ${periodDays}))::int
           END as days_remaining,
           CASE
-            WHEN COALESCE(sd.sales_qty, 0) = 0 THEN 0
+            -- No sales in the period: still top up to the minimum level (it used to suggest 0 below the minimum).
+            WHEN COALESCE(sd.sales_qty, 0) = 0 THEN COALESCE(pp.min_stock_level, 0)::int - COALESCE(ss.current_stock, 0)::int
             ELSE GREATEST(
-              (COALESCE(sd.sales_qty, 0) / ${periodDays} * (7 + 30))::int - COALESCE(ss.current_stock, 0)::int,
+              (COALESCE(sd.sales_qty, 0) / ${periodDays} * ${REORDER_COVER_DAYS})::int - COALESCE(ss.current_stock, 0)::int,
               COALESCE(pp.min_stock_level, 0)::int - COALESCE(ss.current_stock, 0)::int
             )
           END as suggested_order_qty,
-          7::int as lead_time_days,
+          ${REORDER_LEAD_DAYS}::int as lead_time_days,
           (SELECT MAX(transaction_date) FROM stock_ledger WHERE product_id = p.id AND shop_id = pp.shop_id AND transaction_type = 'GOODS_RECEIPT') as last_restock_date
         FROM product_plants pp
         JOIN products p ON p.id = pp.product_id AND p.is_active = true
         LEFT JOIN stock_summary ss ON ss.shop_id = pp.shop_id AND ss.product_id = pp.product_id
         LEFT JOIN sales_data sd ON sd.product_id = p.id
-        WHERE pp.shop_id = ${filters.shop_id}::uuid
+        WHERE pp.shop_id = ${shopId}::uuid
         AND pp.is_active = true
         ${filters.category ? Prisma.sql`AND p.category = ${filters.category}` : Prisma.empty}
     `;
@@ -2255,10 +2268,19 @@ COALESCE(
             currentStock: Number(r.current_stock ?? 0),
             daysRemaining: Number(daysRemaining),
             leadTimeDays: r.lead_time_days,
-            safetyStockDays: 3,
-            targetSupplyDays: 30,
+            /** Days of sales history the averages are taken over (the picked period). */
+            periodDays,
+            safetyStockDays: REORDER_SAFETY_DAYS,
+            targetSupplyDays: REORDER_TARGET_DAYS,
             suggestedOrderQty: Number(suggestedOrderQty),
-            reasoning: `Lead time (${r.lead_time_days}) + safety (3) + target (30) = ${r.lead_time_days + 33} days × ${avgSalesPerDay} = ${((r.lead_time_days + 33) * avgSalesPerDay).toFixed(0)} qty. Minus current (${Number(r.current_stock ?? 0)}) = ${suggestedOrderQty}`,
+            reasoning: reorderReasoning({
+              salesQty: Number(r.sales_last_30 ?? 0),
+              periodDays,
+              avgSalesPerDay: Number(avgSalesPerDay),
+              currentStock: Number(r.current_stock ?? 0),
+              minStockLevel: Number(r.min_stock_level ?? 0),
+              suggestedOrderQty: Number(suggestedOrderQty),
+            }),
           },
         };
       }),
@@ -2297,6 +2319,7 @@ COALESCE(
           ${filters.customer_name ? Prisma.sql`AND c.customer_name ILIKE ${'%' + filters.customer_name + '%'}` : Prisma.empty}
           GROUP BY c.id
           HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0
+          ${filters.show_overdue_only ? Prisma.sql`AND SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) > 0` : Prisma.empty}
         ) x
       `),
       this.prisma.$queryRaw<
@@ -2365,9 +2388,11 @@ COALESCE(
           FROM customers c
           JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text NOT IN ('DRAFT', 'VOID')
           WHERE c.is_active = true
+          ${filters.customer_name ? Prisma.sql`AND c.customer_name ILIKE ${'%' + filters.customer_name + '%'}` : Prisma.empty}
           GROUP BY c.id
           HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0
         )
+        -- The cards describe the same customers as the list: the name and "overdue only" filters apply here too.
         SELECT
           COUNT(*)::int as total_customers,
           SUM(total_outstanding)::text as total_outstanding,
@@ -2375,6 +2400,7 @@ COALESCE(
           COUNT(CASE WHEN overdue_amount > 0 THEN 1 END)::int as overdue_customers,
           AVG(avg_payment_days)::int as avg_collection_days
         FROM customer_invoices
+        ${filters.show_overdue_only ? Prisma.sql`WHERE overdue_amount > 0` : Prisma.empty}
       `),
     ]);
 
@@ -2462,9 +2488,9 @@ COALESCE(
       shopIds.map((id) => Prisma.sql`${id}::uuid`),
     )}]::uuid[]`;
 
-    const now = new Date();
-    const dateFrom = filters.date_from ? new Date(filters.date_from) : new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const dateTo = filters.date_to ? new Date(filters.date_to) : now;
+    // The company's calendar, like the other dated reports: "now" in UTC left out sales dated today in India from
+    // 18:30 to 24:00 UTC, and an unreadable date reached SQL as Invalid Date.
+    const { from: dateFrom, to: dateTo } = await this.resolveDateRange(user, filters.date_from, filters.date_to);
 
     const page = Math.max(filters.page ?? 1, 1);
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
@@ -2680,11 +2706,9 @@ COALESCE(
       });
 
     // 2. Reorder Actions
-    const reorderData = await this.reorderIntelligence(user, {
-      shop_id: shopIds[0],
-      sort_by: 'urgency',
-      limit: 5,
-    });
+    const reorderData = shopIds[0]
+      ? await this.reorderIntelligence(user, { shop_id: shopIds[0], sort_by: 'urgency', limit: 5 })
+      : { items: [] as Awaited<ReturnType<ReportsService['reorderIntelligence']>>['items'] };
 
     reorderData.items
       .filter((item) => item.urgency === 'HIGH')

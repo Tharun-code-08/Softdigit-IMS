@@ -31,17 +31,19 @@ const daysLabel = (days: number) => (days === 999 ? '∞' : String(days));
 
 function CalculationDetails({ item }: { item: ReorderItem }) {
   const c = item.calculation;
+  // Older servers did not send the period; they averaged over 30 days.
+  const days = c.periodDays ?? 30;
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
         <div className="rounded-md border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Sales, last 30 days</p>
+          <p className="text-xs text-muted-foreground">Sales in the period ({days} days)</p>
           <p className="text-lg font-semibold tabular-nums">{c.salesLast30Days}</p>
         </div>
         <div className="rounded-md border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Average daily sales</p>
           <p className="text-lg font-semibold tabular-nums">{c.avgSalesPerDay}</p>
-          <p className="text-xs text-muted-foreground">{c.salesLast30Days} ÷ 30</p>
+          <p className="text-xs text-muted-foreground">{c.salesLast30Days} ÷ {days}</p>
         </div>
         <div className="rounded-md border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Current stock</p>
@@ -55,13 +57,16 @@ function CalculationDetails({ item }: { item: ReorderItem }) {
       </div>
       <div className="rounded-md border border-border bg-card p-3">
         <p className="mb-1 text-sm font-medium">How the order quantity is worked out</p>
-        <p className="rounded bg-muted p-2 font-mono text-xs">
-          (Lead time {c.leadTimeDays}d + safety 3d + target 30d) × {c.avgSalesPerDay} units/day = {Math.round((c.leadTimeDays + 3 + 30) * c.avgSalesPerDay)} units
+        <p className="text-xs text-muted-foreground">
+          Enough for the lead time ({c.leadTimeDays} days), a safety margin ({c.safetyStockDays} days) and {c.targetSupplyDays} days of sales, and never below the minimum stock level.
+        </p>
+        {/* The server's sentence states the same sum its calculation uses, including the top-up-to-minimum case. */}
+        <p className="mt-2 rounded bg-muted p-2 font-mono text-xs">
+          {c.reasoning}
           <br />
-          Minus current {c.currentStock} = <span className="font-semibold">{c.suggestedOrderQty}</span> units to order
+          <span className="font-semibold">{c.suggestedOrderQty}</span> units to order
         </p>
       </div>
-      {c.reasoning ? <p className="text-xs text-muted-foreground">{c.reasoning}</p> : null}
     </div>
   );
 }
@@ -159,7 +164,7 @@ export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: 
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
                               {item.avgSalesPerDay}
-                              <div className="text-xs text-muted-foreground">{item.salesLast30Days} in 30 days</div>
+                              <div className="text-xs text-muted-foreground">{item.salesLast30Days} in {item.calculation.periodDays ?? 30} days</div>
                             </TableCell>
                             <TableCell className="text-right font-medium tabular-nums">
                               {daysLabel(item.daysRemaining)}

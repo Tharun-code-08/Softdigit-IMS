@@ -50,9 +50,12 @@ test.describe('enterprise consolidated reports (RET-12)', () => {
     const rowsSection = page.locator('table tbody tr');
     await expect(rowsSection.first()).toBeVisible({ timeout: 60_000 });
     // A store's first cell is a "Show only <store>" button: it narrows the report to that store, and the page
-    // reloads without error.
-    await page.getByRole('button', { name: /^Show only / }).first().click();
-    await expect(page.getByText('1 selected stores')).toBeVisible({ timeout: 30_000 });
+    // reloads without error. The store picker then names that store instead of "All stores".
+    const showOnly = page.getByRole('button', { name: /^Show only / }).first();
+    const store = ((await showOnly.getAttribute('aria-label')) ?? '').replace(/^Show only /, '');
+    expect(store).not.toBe('');
+    await showOnly.click();
+    await expect(page.getByRole('button', { name: /^Stores/ })).toHaveText(store, { timeout: 30_000 });
     await expect(rowsSection.first()).toBeVisible({ timeout: 60_000 });
   });
 

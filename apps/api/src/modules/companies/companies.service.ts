@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import {
@@ -13,6 +14,24 @@ import { BrandingProfileService } from '../../common/branding/branding-profile.s
 import { BrandingResolverService } from '../../common/branding/branding-resolver.service';
 import type { UpdateBrandingProfileDto } from '../../common/branding/dto/update-branding-profile.dto';
 
+/**
+ * The company fields the company routes send back: the same in the list, in detail and in what update and deactivate
+ * return. Never the whole row, which also holds the trial and billing columns, the payment subscription id and the
+ * columns Softdigit's staff set (suspension, a plan granted without payment): none of those are for a tenant's users.
+ */
+const COMPANY_RESPONSE_SELECT = {
+  id: true,
+  companyCode: true,
+  companyName: true,
+  address: true,
+  brandingProfileId: true,
+  isActive: true,
+  subscriptionPlan: true,
+  subscriptionStatus: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.CompanySelect;
+
 @Injectable()
 export class CompaniesService {
   constructor(
@@ -25,18 +44,7 @@ export class CompaniesService {
     return this.prisma.company.findMany({
       where: companyListWhere(user),
       orderBy: { companyCode: 'asc' },
-      select: {
-        id: true,
-        companyCode: true,
-        companyName: true,
-        address: true,
-        brandingProfileId: true,
-        isActive: true,
-        subscriptionPlan: true,
-        subscriptionStatus: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+      select: COMPANY_RESPONSE_SELECT,
     });
   }
 
@@ -53,7 +61,7 @@ export class CompaniesService {
   }
 
   async get(user: RequestUser, id: string) {
-    const item = await this.prisma.company.findUnique({ where: { id } });
+    const item = await this.prisma.company.findUnique({ where: { id }, select: COMPANY_RESPONSE_SELECT });
     if (!item) throw new NotFoundException('Company not found');
     assertCompanyInTenant(user, item.id);
     return item;
@@ -70,6 +78,7 @@ export class CompaniesService {
         isActive: dto.isActive,
         updatedById: user.id,
       },
+      select: COMPANY_RESPONSE_SELECT,
     });
     const nameChanged = dto.companyName !== undefined && dto.companyName !== current.companyName;
     const addressChanged = dto.address !== undefined && dto.address !== current.address;
@@ -110,6 +119,7 @@ export class CompaniesService {
     return this.prisma.company.update({
       where: { id },
       data: { isActive: false, updatedById: user.id },
+      select: COMPANY_RESPONSE_SELECT,
     });
   }
 }
