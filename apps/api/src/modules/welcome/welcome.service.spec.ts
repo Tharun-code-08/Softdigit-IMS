@@ -1,5 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
+import { LEGACY_PRICING_VERSION } from '../../common/plans/billing-quote';
+import { orderAmountPaise, toBillingCycle, toSubscriptionPlan } from '../../common/plans/plan-config';
 import { WelcomeService } from './welcome.service';
 
 const actor = { id: 'u1' } as never;
@@ -33,7 +35,14 @@ function setup(user = userRow(), otpAvailable = true) {
   const otp = { available: jest.fn().mockReturnValue(otpAvailable), isTestMode: jest.fn().mockReturnValue(true), sendVerification: jest.fn().mockResolvedValue({ expiresAt: new Date() }), verifyVerification: jest.fn().mockResolvedValue('pv1') };
   const billing = { checkout: jest.fn().mockResolvedValue({ order_id: 'order_1' }), verify: jest.fn() };
   const lifecycle = { onTrialStarted: jest.fn().mockResolvedValue(undefined) };
-  const service = new WelcomeService(prisma as never, new ConfigService({ TERMS_VERSION: '2.0', PRIVACY_POLICY_VERSION: '2.1' }), otp as never, billing as never, lifecycle as never, {} as never);
+  // The real quote service is covered on its own; here it prices with today's catalogue, as with the switch off.
+  const quotes = {
+    quote: jest.fn(async (a: { plan: 'pro' | 'plus'; billing: 'monthly' | 'yearly' }) => {
+      const total = orderAmountPaise(a.plan, a.billing);
+      return { plan: toSubscriptionPlan(a.plan), billingCycle: toBillingCycle(a.billing), newRules: false, pricingVersion: LEGACY_PRICING_VERSION, changeMode: 'legacy', listPaise: total, discountPaise: 0, creditPaise: 0, netPaise: total, taxPaise: 0, gstPercent: 0, totalPaise: total, bonusMonths: 0, coupon: null };
+    }),
+  };
+  const service = new WelcomeService(prisma as never, new ConfigService({ TERMS_VERSION: '2.0', PRIVACY_POLICY_VERSION: '2.1' }), otp as never, billing as never, lifecycle as never, {} as never, quotes as never);
   return { service, prisma, otp, billing, lifecycle };
 }
 
@@ -243,7 +252,7 @@ describe('Welcome: Pro or Plus checkout and recovery', () => {
   });
   it('resumes an open checkout for the same plan (same order, no new intent)', async () => {
     const { service, prisma, billing } = setup(userRow({ shopId: 's1', shop: { company: { id: 'c1' } } }));
-    prisma.signupIntent.findFirst.mockResolvedValue({ id: 'open-1', plan: 'PRO', billingCycle: 'YEARLY' });
+    prisma.signupIntent.findFirst.mockResolvedValue({ id: 'open-1', plan: 'PRO', billingCycle: 'YEARLY', pricingVersion: LEGACY_PRICING_VERSION, amountPaise: orderAmountPaise('pro', 'yearly') });
     await service.checkout(actor, dto, ctx);
     expect(prisma.signupIntent.create).not.toHaveBeenCalled();
     expect(prisma.signupIntent.updateMany).not.toHaveBeenCalled();

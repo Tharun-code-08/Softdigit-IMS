@@ -1,16 +1,19 @@
 import { OnboardingBillingService } from './onboarding-billing.service';
+import { SubscriptionService } from './subscription.service';
 
 describe('Onboarding payment integrity', () => {
   function setup(overrides = {}) {
     const intent = { id: 'i1', status: 'PAYMENT_PENDING', companyId: 'c1', userId: 'u1', orderId: 'order1', amountPaise: 39900, plan: 'PRO', billingCycle: 'MONTHLY', securityVerifiedAt: new Date(), expiresAt: new Date(Date.now() + 3600000), ...overrides };
     const prisma = { signupIntent: { findUnique: jest.fn().mockResolvedValue(intent), findUniqueOrThrow: jest.fn().mockResolvedValue(intent), update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, memberships: [{ status: 'ACTIVE', role: { name: 'OWNER' } }] }), update: jest.fn(), updateMany: jest.fn() },
-      company: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'c1', isActive: true, subscriptionPlan: 'TRIAL' }), update: jest.fn() },
-      subscriptionPayment: { create: jest.fn(), findUnique: jest.fn().mockResolvedValue({ status: 'paid', razorpayPaymentId: 'pay1' }), findFirst: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      $queryRaw: jest.fn(), $transaction: jest.fn() };
+      company: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'c1', isActive: true, subscriptionPlan: 'TRIAL' }), findUnique: jest.fn().mockResolvedValue({ subscriptionPlan: 'TRIAL', subscriptionEndsAt: null }), update: jest.fn() },
+      subscriptionPayment: { create: jest.fn(), findUnique: jest.fn().mockResolvedValue({ status: 'paid', razorpayPaymentId: 'pay1' }), findFirst: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn(),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'p1', plan: intent.plan, billingCycle: intent.billingCycle, changeMode: 'legacy', bonusMonths: 0 }) },
+      $queryRaw: jest.fn(), $executeRaw: jest.fn(), $transaction: jest.fn() };
     prisma.$transaction.mockImplementation(work => work(prisma));
     const razorpay = { isConfigured: () => true, keyId: () => 'rzp_test', createOrder: jest.fn().mockResolvedValue({ orderId: 'neworder', amount: 39900, currency: 'INR' }), verifyPaymentSignature: jest.fn().mockReturnValue(true), fetchCapturedPayment: jest.fn().mockResolvedValue({ status: 'captured' }) };
-    const subscriptions = { clearWriteBlockCache: jest.fn() };
+    // The period rule is the real one (it reads only the transaction it is given).
+    const subscriptions = { clearWriteBlockCache: jest.fn(), paidPeriodFor: SubscriptionService.prototype.paidPeriodFor };
     return { service: new OnboardingBillingService(prisma as any, razorpay as any, subscriptions as any, { resolveOwnerEmail: jest.fn().mockResolvedValue(null) } as any), prisma, razorpay, intent };
   }
   it('reuses an existing order rather than creating a duplicate charge', async () => {

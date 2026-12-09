@@ -190,13 +190,14 @@ describe('billing and lifecycle pages', () => {
     vi.spyOn(lifecycleApi, 'revenue').mockResolvedValue({
       generatedAt: '2026-12-05T10:00:00Z',
       months: [
-        { month: '2026-11', collectedPaise: 79900, byPlan: { PRO: 79900, PLUS: 0 }, paidCount: 1, failedCount: 1, refundedCount: 0 },
-        { month: '2026-12', collectedPaise: 399900, byPlan: { PRO: 0, PLUS: 399900 }, paidCount: 1, failedCount: 0, refundedCount: 0 },
+        { month: '2026-11', collectedPaise: 79900, gstPaise: 0, revenuePaise: 79900, creditNotePaise: 0, subscriptionRevenuePaise: 79900, byPlan: { PRO: 79900, PLUS: 0 }, paidCount: 1, failedCount: 1, refundedCount: 0 },
+        { month: '2026-12', collectedPaise: 399900, gstPaise: 61000, creditNotePaise: 10000, revenuePaise: 338900, subscriptionRevenuePaise: 328900, byPlan: { PRO: 0, PLUS: 399900 }, paidCount: 1, failedCount: 0, refundedCount: 0 },
       ],
       mrrInr: 15874,
       arrInr: 190488,
       paidSubscribers: 26,
       complimentary: 3,
+      fromPayments: { mrrInr: 2500, arrInr: 30000, notYetEarnedPaise: 2753425 },
     });
     const backfill = vi.spyOn(lifecycleApi, 'backfillInvoices').mockResolvedValue({ companies: 26, invoices: 2 });
     wrap(<RevenuePage />);
@@ -204,6 +205,10 @@ describe('billing and lifecycle pages', () => {
     expect(within(table).getAllByRole('row')).toHaveLength(3);
     expect(screen.getByText('INR 15,874')).toBeInTheDocument();
     expect(screen.getByText('Complimentary').nextSibling).toHaveTextContent('3');
+    // GST is shown apart from revenue; credit notes come off the revenue; MRR from payments is its own figure.
+    expect(screen.getByText('GST collected, 12 months').nextSibling).toHaveTextContent('INR 610');
+    expect(screen.getByText('MRR from payments').nextSibling).toHaveTextContent('INR 2,500');
+    expect(screen.getByText('Paid, not yet earned')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Backfill invoices…' }));
     const dialog = screen.getByRole('dialog');

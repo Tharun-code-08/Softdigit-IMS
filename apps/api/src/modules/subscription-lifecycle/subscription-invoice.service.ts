@@ -1,12 +1,14 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { BillingCycle, Prisma, SubscriptionPlan } from '@prisma/client';
-import { orderAmountPaise, type BillingInterval, type PlanId } from '../../common/plans/plan-config';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BillingCycle, Prisma, SubscriptionPlan, type SubscriptionInvoice } from '@prisma/client';
+import { isIntraStateSupply, splitGst } from '../../common/plans/billing-quote';
+import { legacyOrderAmountPaise, type BillingInterval, type PlanId } from '../../common/plans/plan-config';
 import {
   buildSubscriptionInvoicePdfHtml,
   subscriptionInvoicePdfFilename,
 } from '../../common/pdf/builders/subscription-invoice.builder';
 import { renderHtmlToPdfBuffer } from '../../common/pdf/html-to-pdf.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { invoiceNumberParts, sellerDetails, type InvoiceKind } from './seller';
 
 @Injectable()
 export class SubscriptionInvoiceService {
@@ -15,34 +17,39 @@ export class SubscriptionInvoiceService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * The next platform-wide number for the month, SINV-YYYYMM-NNNNN. Taken from a counter row with one atomic upsert, so
-   * it is unique across tenants (a read of subscription_invoices would see only the current tenant's rows under RLS)
-   * and concurrent callers cannot get the same number. Call inside the transaction that creates the invoice, so a
-   * rolled-back invoice also rolls back its number.
+   * The next platform-wide number, SINV-YYYYMM-NNNNN by default (or SDI/26-27/NNNNNN per financial year when
+   * SUBSCRIPTION_INVOICE_NUMBERING=fy; credit notes have their own SCN series). Taken from a counter row with one
+   * atomic upsert, so it is unique across tenants (a read of subscription_invoices would see only the current tenant's
+   * rows under RLS) and concurrent callers cannot get the same number. Call inside the transaction that creates the
+   * invoice, so a rolled-back invoice also rolls back its number.
    */
   async nextInvoiceNumber(
     issuedAt = new Date(),
     db: Pick<Prisma.TransactionClient, '$queryRaw'> = this.prisma,
+    kind: InvoiceKind = 'INVOICE',
   ): Promise<string> {
-    const y = issuedAt.getFullYear();
-    const m = String(issuedAt.getMonth() + 1).padStart(2, '0');
-    const prefix = `SINV-${y}${m}-`;
+    const { prefix, pad } = invoiceNumberParts(kind, issuedAt, sellerDetails().numbering);
     const [row] = await db.$queryRaw<{ last_seq: number }[]>`
       INSERT INTO subscription_invoice_counters (prefix, last_seq, updated_at)
       VALUES (${prefix}, 1, now())
       ON CONFLICT (prefix) DO UPDATE SET last_seq = subscription_invoice_counters.last_seq + 1, updated_at = now()
       RETURNING last_seq`;
-    return `${prefix}${String(Number(row.last_seq)).padStart(5, '0')}`;
+    return `${prefix}${String(Number(row.last_seq)).padStart(pad, '0')}`;
   }
 
   async createInvoice(args: {
     companyId: string;
     plan: SubscriptionPlan;
     billingCycle: BillingCycle;
+    /** The price before GST. */
     amountPaise: number;
     taxPaise?: number;
+    gstPercent?: number;
     paymentId?: string;
-    billingAddress?: { companyName?: string; address?: string; gstNumber?: string };
+    /** The buyer: gstNumber is their GSTIN, stateCode their GST state (the place of supply). */
+    billingAddress?: { companyName?: string; address?: string; gstNumber?: string; stateCode?: string };
+    periodStartsAt?: Date | null;
+    periodEndsAt?: Date | null;
     issuedAt?: Date;
     /** Legacy backfill: only create when the company has no invoice yet. */
     onlyIfNone?: boolean;
@@ -50,6 +57,9 @@ export class SubscriptionInvoiceService {
     const taxPaise = args.taxPaise ?? 0;
     const totalPaise = args.amountPaise + taxPaise;
     const issuedAt = args.issuedAt ?? new Date();
+    const seller = sellerDetails();
+    // CGST + SGST inside the seller's state, IGST outside it: the same total either way.
+    const split = splitGst(taxPaise, isIntraStateSupply(seller.stateCode, args.billingAddress?.stateCode));
 
     return this.prisma.$transaction(async (tx) => {
       // One invoice per payment: the activation hook and the list backfill can
@@ -81,6 +91,15 @@ export class SubscriptionInvoiceService {
           amountPaise: args.amountPaise,
           taxPaise,
           totalPaise,
+          cgstPaise: split.cgstPaise,
+          sgstPaise: split.sgstPaise,
+          igstPaise: split.igstPaise,
+          gstPercent: Math.round(args.gstPercent ?? 0),
+          placeOfSupply: args.billingAddress?.stateCode ?? null,
+          sacCode: seller.sacCode,
+          sellerGstin: seller.gstin,
+          periodStartsAt: args.periodStartsAt ?? null,
+          periodEndsAt: args.periodEndsAt ?? null,
           // The buyer's GSTIN; the platform's own GSTIN belongs in the seller block.
           gstNumber: args.billingAddress?.gstNumber ?? null,
           billingAddressSnapshot: args.billingAddress ?? undefined,
@@ -96,6 +115,57 @@ export class SubscriptionInvoiceService {
       }
 
       return invoice;
+    });
+  }
+
+  /**
+   * A credit note for a refund: its own number (SCN series), pointing at the invoice it reduces, with the GST of the
+   * refund split the same way as on the invoice. The credit notes of an invoice never add up to more than the invoice.
+   */
+  async createCreditNote(args: { original: SubscriptionInvoice; amountPaise: number; taxPaise: number; issuedAt?: Date }) {
+    const { original } = args;
+    const issuedAt = args.issuedAt ?? new Date();
+    const totalPaise = args.amountPaise + args.taxPaise;
+    if (!(args.amountPaise >= 0) || !(args.taxPaise >= 0) || !(totalPaise > 0)) throw new BadRequestException('Nothing to credit.');
+    const seller = sellerDetails();
+    const snapshot = original.billingAddressSnapshot as { stateCode?: string } | null;
+    const split = splitGst(args.taxPaise, isIntraStateSupply(seller.stateCode, snapshot?.stateCode ?? original.placeOfSupply));
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sinv-credit:${original.id}`}::text))`;
+      const credited = await tx.subscriptionInvoice.aggregate({
+        where: { relatedInvoiceId: original.id, documentType: 'CREDIT_NOTE' },
+        _sum: { totalPaise: true },
+      });
+      if ((credited._sum.totalPaise ?? 0) + totalPaise > original.totalPaise) {
+        throw new BadRequestException('The credit notes for this invoice would add up to more than the invoice.');
+      }
+      const invoiceNumber = await this.nextInvoiceNumber(issuedAt, tx, 'CREDIT_NOTE');
+      return tx.subscriptionInvoice.create({
+        data: {
+          invoiceNumber,
+          companyId: original.companyId,
+          plan: original.plan,
+          billingCycle: original.billingCycle,
+          amountPaise: args.amountPaise,
+          taxPaise: args.taxPaise,
+          totalPaise,
+          documentType: 'CREDIT_NOTE',
+          relatedInvoiceId: original.id,
+          cgstPaise: split.cgstPaise,
+          sgstPaise: split.sgstPaise,
+          igstPaise: split.igstPaise,
+          gstPercent: original.gstPercent,
+          placeOfSupply: original.placeOfSupply,
+          sacCode: original.sacCode,
+          sellerGstin: original.sellerGstin,
+          gstNumber: original.gstNumber,
+          billingAddressSnapshot: original.billingAddressSnapshot ?? undefined,
+          periodStartsAt: original.periodStartsAt,
+          periodEndsAt: original.periodEndsAt,
+          issuedAt,
+        },
+      });
     });
   }
 
@@ -133,13 +203,24 @@ export class SubscriptionInvoiceService {
     let created = 0;
     for (const payment of paymentsWithoutInvoice) {
       const issuedAt = payment.verifiedAt ?? payment.consumedAt ?? payment.createdAt;
+      const details = (payment.billingDetails ?? null) as { legalName?: string; address?: string; gstin?: string; stateCode?: string } | null;
       await this.createInvoice({
         companyId,
         plan: payment.plan,
         billingCycle: payment.billingCycle,
-        amountPaise: payment.amountPaise,
+        // The price before GST; a payment from before GST existed has no breakdown, and its amount is the price.
+        amountPaise: payment.netPaise ?? payment.amountPaise - payment.taxPaise,
+        taxPaise: payment.taxPaise,
+        gstPercent: payment.gstPercent,
         paymentId: payment.id,
-        billingAddress,
+        billingAddress: {
+          companyName: details?.legalName || billingAddress.companyName,
+          address: details?.address || billingAddress.address,
+          gstNumber: details?.gstin || undefined,
+          stateCode: details?.stateCode || undefined,
+        },
+        periodStartsAt: payment.periodStartsAt,
+        periodEndsAt: payment.periodEndsAt,
         issuedAt,
       });
       created += 1;
@@ -155,7 +236,7 @@ export class SubscriptionInvoiceService {
       if (existing === 0 && company.billingCycle) {
         const planId = subscriptionPlanToPlanId(company.subscriptionPlan);
         const interval = billingCycleToInterval(company.billingCycle);
-        const amountPaise = orderAmountPaise(planId, interval);
+        const amountPaise = legacyOrderAmountPaise(planId, interval);
         const issuedAt = company.paidActivatedAt ?? company.createdAt;
         await this.createInvoice({
           companyId,
@@ -207,6 +288,7 @@ export class SubscriptionInvoiceService {
         billingCycle: true,
         totalPaise: true,
         currency: true,
+        documentType: true,
         issuedAt: true,
       },
     });

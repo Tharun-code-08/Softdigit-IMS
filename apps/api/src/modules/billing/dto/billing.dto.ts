@@ -1,5 +1,33 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsIn, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+
+/** What the buyer confirms for the GST invoice; checked by normalizeBillingDetails. */
+export class BillingDetailsDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  legalName?: string | null;
+
+  @ApiPropertyOptional({ description: '15-character GSTIN; leave empty without one' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(15)
+  gstin?: string | null;
+
+  @ApiPropertyOptional({ description: 'Two-digit GST state code' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  stateCode?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  address?: string | null;
+}
 
 export class CreateOrderDto {
   @ApiProperty({ enum: ['pro', 'plus'] })
@@ -15,6 +43,17 @@ export class CreateOrderDto {
   @IsString()
   @MaxLength(64)
   couponCode?: string;
+
+  @ApiPropertyOptional({ enum: ['now', 'at_renewal'], description: 'Under the new pricing rules an upgrade can start at once (with a credit) or when the current period ends' })
+  @IsOptional()
+  @IsIn(['now', 'at_renewal'])
+  changeMode?: 'now' | 'at_renewal';
+
+  @ApiPropertyOptional({ type: () => BillingDetailsDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => BillingDetailsDto)
+  billingDetails?: BillingDetailsDto;
 }
 
 export class VerifyPaymentDto {

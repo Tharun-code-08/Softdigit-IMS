@@ -20,6 +20,7 @@ import { DUNNING_CAMPAIGN_KEYS } from '../subscription-lifecycle/lifecycle-rules
 import { notifySubscriptionActivated } from './notify-activation';
 import { RazorpayService } from './razorpay.service';
 import { SubscriptionService } from './subscription.service';
+import { BillingRefundService } from './billing-refund.service';
 import { OnboardingBillingService } from './onboarding-billing.service';
 
 type RazorpayWebhookPayload = {
@@ -39,7 +40,7 @@ type RazorpayWebhookPayload = {
         status?: string;
       };
     };
-    refund?: { entity?: { payment_id?: string } };
+    refund?: { entity?: { id?: string; payment_id?: string; amount?: number } };
   };
 };
 
@@ -55,6 +56,7 @@ export class BillingWebhookController {
     private readonly platformRevenue: PlatformRevenueService,
     private readonly subscriptions: SubscriptionService,
     private readonly onboarding: OnboardingBillingService,
+    private readonly refunds: BillingRefundService,
   ) {}
 
   @Public()
@@ -80,8 +82,10 @@ export class BillingWebhookController {
     } else if (event === 'payment.failed') {
       await this.handlePaymentFailed(payload);
     } else if (event === 'refund.processed') {
-      const paymentId = payload.payload?.refund?.entity?.payment_id;
-      if (paymentId) await this.onboarding.refund(paymentId);
+      const refund = payload.payload?.refund?.entity;
+      if (refund?.payment_id) {
+        await this.refunds.recordRefund({ razorpayPaymentId: refund.payment_id, refundId: refund.id, amountPaise: refund.amount });
+      }
     } else if (event === 'subscription.charged') {
       this.logger.log('subscription.charged received — auto-renewal stub (Phase 4)');
     }

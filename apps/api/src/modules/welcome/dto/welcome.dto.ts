@@ -1,4 +1,6 @@
-import { Equals, IsBoolean, IsIn, IsObject, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { Equals, IsBoolean, IsIn, IsObject, IsOptional, IsString, Length, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { BillingDetailsDto } from '../../billing/dto/billing.dto';
 
 /** Survey choices. jobRole is marketing data only: it never grants permissions. */
 export const JOB_ROLES = ['founder', 'owner', 'admin', 'manager', 'employee', 'accountant', 'other'] as const;
@@ -47,4 +49,6 @@ export class WelcomeCheckoutDto {
   @IsOptional() @IsBoolean() marketingOptIn?: boolean;
   /** Coupon code from the Control Center; the price on the order is already discounted. */
   @IsOptional() @IsString() @MaxLength(64) couponCode?: string;
+  /** What the buyer confirms for the GST invoice. */
+  @IsOptional() @ValidateNested() @Type(() => BillingDetailsDto) billingDetails?: BillingDetailsDto;
 }

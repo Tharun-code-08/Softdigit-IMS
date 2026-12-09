@@ -454,6 +454,13 @@ model Company {
   suspendedById           String?                  @map("suspended_by") @db.Uuid
   /// A paid plan granted by a platform admin without payment. Cleared by any paid activation; excluded from MRR.
   complimentary           Boolean                  @default(false)
+  /// What the workspace gave for GST invoices (legal name, GSTIN, state code, address); prefills the next checkout.
+  billingDetails          Json?                    @map("billing_details")
+  /// A plan bought to start when the current paid period ends (a renewal on another plan, or a downgrade).
+  /// The paid period already runs to its final end in subscriptionEndsAt; the daily job switches the plan at planSwitchAt.
+  pendingPlan             SubscriptionPlan?        @map("pending_plan")
+  pendingBillingCycle     BillingCycle?            @map("pending_billing_cycle")
+  planSwitchAt            DateTime?                @map("plan_switch_at") @db.Timestamptz(6)
   createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById             String?                  @map("created_by") @db.Uuid
@@ -1157,6 +1164,32 @@ model SubscriptionPayment {
   renewalAttempt    Int              @default(0) @map("renewal_attempt")
   /// Coupon applied to this order; amountPaise is already the discounted price.
   couponId          String?          @map("coupon_id") @db.Uuid
+  /// amountPaise is always the total charged. The breakdown below is worked out once, when the order is made, and
+  /// activation reads it back: net (before GST, after coupon and upgrade credit) + tax = amountPaise.
+  /// Null on payments made before GST existed: then the net is amountPaise − taxPaise.
+  netPaise          Int?             @map("net_paise")
+  taxPaise          Int              @default(0) @map("tax_paise")
+  gstPercent        Int              @default(0) @map("gst_percent")
+  /// The unused part of the earlier plan, taken off an upgrade.
+  creditPaise       Int              @default(0) @map("credit_paise")
+  discountPaise     Int              @default(0) @map("discount_paise")
+  /// Months added to the paid period at no charge (a bonus-months coupon).
+  bonusMonths       Int              @default(0) @map("bonus_months")
+  /// Which rules priced the order; 'catalog-2026-01-tax-zero' is every order made before the pricing switch.
+  pricingVersion    String           @default("catalog-2026-01-tax-zero") @map("pricing_version")
+  /// razorpay, or offline (a bank transfer an admin recorded; its order id is a synthetic offline_… value).
+  method            String           @default("razorpay")
+  /// legacy (today's rules), now (an upgrade that starts at once) or at_renewal (starts when the current period ends).
+  changeMode        String           @default("legacy") @map("change_mode")
+  /// The period this payment bought, set at activation.
+  periodStartsAt    DateTime?        @map("period_starts_at") @db.Timestamptz(6)
+  periodEndsAt      DateTime?        @map("period_ends_at") @db.Timestamptz(6)
+  /// What the buyer confirmed for the GST invoice (legal name, GSTIN, state code, address).
+  billingDetails    Json?            @map("billing_details")
+  refundedPaise     Int              @default(0) @map("refunded_paise")
+  refundedAt        DateTime?        @map("refunded_at") @db.Timestamptz(6)
+  /// Every status the payment went through: [{ status, at, source }].
+  statusHistory     Json             @default("[]") @map("status_history")
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
   company Company?             @relation(fields: [companyId], references: [id], onDelete: SetNull)
@@ -1176,10 +1209,12 @@ model SubscriptionCoupon {
   /// Upper-case code the customer types.
   code           String    @unique
   description    String?
-  /// PERCENT or AMOUNT.
+  /// PERCENT, AMOUNT, or BONUS_MONTHS (the price stays the same and the paid period is longer).
   discountType   String    @map("discount_type")
   percentOff     Int?      @map("percent_off")
   amountOffPaise Int?      @map("amount_off_paise")
+  /// BONUS_MONTHS: months added to the paid period of the order.
+  bonusMonths    Int?      @map("bonus_months")
   /// How many workspaces may use the code; null = no limit.
   maxRedemptions Int?      @map("max_redemptions")
   /// Plans the code works on ('pro', 'plus'); empty = all.
@@ -1213,10 +1248,27 @@ model SubscriptionInvoice {
   billingAddressSnapshot Json?            @map("billing_address_snapshot")
   issuedAt               DateTime         @default(now()) @map("issued_at") @db.Timestamptz(6)
   pdfStorageKey          String?          @map("pdf_storage_key")
+  /// INVOICE, or CREDIT_NOTE (a refund: amounts are positive, relatedInvoiceId is the invoice it reduces).
+  documentType           String           @default("INVOICE") @map("document_type")
+  relatedInvoiceId       String?          @map("related_invoice_id") @db.Uuid
+  /// taxPaise = cgstPaise + sgstPaise (buyer in the seller's state) or igstPaise (any other state).
+  cgstPaise              Int              @default(0) @map("cgst_paise")
+  sgstPaise              Int              @default(0) @map("sgst_paise")
+  igstPaise              Int              @default(0) @map("igst_paise")
+  gstPercent             Int              @default(0) @map("gst_percent")
+  /// GST state code of the buyer.
+  placeOfSupply          String?          @map("place_of_supply")
+  sacCode                String?          @map("sac_code")
+  /// The seller's GSTIN when the invoice was issued.
+  sellerGstin            String?          @map("seller_gstin")
+  periodStartsAt         DateTime?        @map("period_starts_at") @db.Timestamptz(6)
+  periodEndsAt           DateTime?        @map("period_ends_at") @db.Timestamptz(6)
   createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
   company  Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   payments SubscriptionPayment[]
+  relatedInvoice SubscriptionInvoice?  @relation("InvoiceCreditNotes", fields: [relatedInvoiceId], references: [id], onDelete: SetNull)
+  creditNotes    SubscriptionInvoice[] @relation("InvoiceCreditNotes")
 
   @@index([companyId])
   @@index([issuedAt])
@@ -1572,6 +1624,13 @@ model SignupIntent {
   pricingVersion     String             @map("pricing_version")
   /// Coupon applied at checkout; amountPaise is already the discounted price.
   couponId           String?            @map("coupon_id") @db.Uuid
+  /// amountPaise is the total charged; the breakdown is kept for the payment and invoice (see SubscriptionPayment).
+  netPaise           Int?               @map("net_paise")
+  taxPaise           Int                @default(0) @map("tax_paise")
+  gstPercent         Int                @default(0) @map("gst_percent")
+  discountPaise      Int                @default(0) @map("discount_paise")
+  bonusMonths        Int                @default(0) @map("bonus_months")
+  billingDetails     Json?              @map("billing_details")
   status             SignupIntentStatus @default(OAUTH_PENDING)
   sessionHash        String             @unique @map("session_hash")
   stateHash          String             @unique @map("state_hash")

@@ -57,8 +57,25 @@ export type TenantBilling = {
   }[];
 };
 
-export type RevenueMonth = { month: string; collectedPaise: number; byPlan: Record<string, number>; paidCount: number; failedCount: number; refundedCount: number };
-export type Revenue = { generatedAt: string; months: RevenueMonth[]; mrrInr: number; arrInr: number; paidSubscribers: number; complimentary: number };
+export type RevenueMonth = {
+  month: string;
+  /** Cash collected: revenue before GST plus the GST. */
+  collectedPaise: number;
+  gstPaise: number;
+  /** Price before GST of the payments collected. */
+  revenuePaise: number;
+  /** Credit notes issued in the month, before GST. */
+  creditNotePaise: number;
+  /** revenuePaise less the credit notes. */
+  subscriptionRevenuePaise: number;
+  byPlan: Record<string, number>;
+  paidCount: number;
+  failedCount: number;
+  refundedCount: number;
+};
+/** Read from what customers actually paid, before GST. */
+export type RevenueFromPayments = { mrrInr: number; arrInr: number; notYetEarnedPaise: number };
+export type Revenue = { generatedAt: string; months: RevenueMonth[]; mrrInr: number; arrInr: number; paidSubscribers: number; complimentary: number; fromPayments: RevenueFromPayments };
 
 const base = (companyId: string) => `/platform/tenants/${encodeURIComponent(companyId)}`;
 const post = async <T>(url: string, body: unknown) => unwrap<T>((await api.post(url, body)).data);

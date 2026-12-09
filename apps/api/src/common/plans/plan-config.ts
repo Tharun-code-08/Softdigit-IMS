@@ -79,6 +79,14 @@ export function orderAmountPaise(plan: Exclude<PlanId, 'trial'>, interval: Billi
   return 'paiseTotal' in pricing ? pricing.paiseTotal : pricing.paise;
 }
 
+/**
+ * What a plan cost before the 2027 prices, for invoicing a legacy paid plan that has no payment record. The new prices
+ * will replace PLAN_PRICING; this keeps pointing at the old table.
+ */
+export function legacyOrderAmountPaise(plan: Exclude<PlanId, 'trial'>, interval: BillingInterval): number {
+  return orderAmountPaise(plan, interval);
+}
+
 export function toSubscriptionPlan(plan: PlanId): SubscriptionPlan {
   if (plan === 'pro') return SubscriptionPlan.PRO;
   if (plan === 'plus') return SubscriptionPlan.PLUS;

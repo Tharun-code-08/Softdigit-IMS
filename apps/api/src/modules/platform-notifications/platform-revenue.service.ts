@@ -125,6 +125,34 @@ export class PlatformRevenueService {
     });
   }
 
+  async onPaymentRefunded(args: {
+    companyId: string;
+    companyName: string;
+    paymentId: string;
+    refundedPaise: number;
+    totalPaise: number;
+  }) {
+    const inr = (paise: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
+    return this.notifications.dispatch({
+      category: PlatformNotificationCategory.REVENUE,
+      severity: PlatformNotificationSeverity.HIGH,
+      notificationKey: PLATFORM_NOTIFICATION_KEYS.PAYMENT_REFUNDED,
+      title: 'Subscription payment refunded',
+      message: `${args.companyName}: ${inr(args.refundedPaise)} of ${inr(args.totalPaise)} was refunded. Their plan is unchanged; end it and issue the credit note if this was a cancellation.`,
+      actionUrl: '/platform/subscriptions',
+      referenceType: 'SUBSCRIPTION_PAYMENT',
+      referenceId: args.paymentId,
+      companyId: args.companyId,
+      dedupeHours: 1,
+      emailImmediate: true,
+      emailDedupe: {
+        templateId: 'platform_payment_refunded',
+        entityType: 'subscription_payment',
+        entityId: args.paymentId,
+      },
+    });
+  }
+
   async onSubscriptionCancelled(args: { companyId: string; companyName: string }) {
     return this.notifications.dispatch({
       category: PlatformNotificationCategory.REVENUE,
