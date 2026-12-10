@@ -1,11 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { CostingMethod, Prisma, StockRepostStatus, TransactionType } from '@prisma/client';
 import { roundMoney } from '../../common/utils/money';
 import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
-import { DocumentVoucherService, type VoucherLine } from '../accounting/posting/document-voucher.service';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { StockService } from './stock.service';
-import { replayCosts, repostAccount } from './stock-repost';
+import { replayCosts } from './stock-repost';
 
 const ZERO = new Prisma.Decimal(0);
 
@@ -25,8 +25,8 @@ export type StockRepostRow = {
  * B3.6: stock revaluation after earlier-dated entries. A movement posted dated before later ones queues a repost
  * request for its shop and product (stock_ledger trigger). Processing one replays the pair's movements in date order
  * (stock-repost.ts) and posts the difference between the replayed and the book value as a value-only REVALUATION
- * row dated the repost day, with a voucher moving it between Stock In Hand and the accounts the outflows were
- * charged to. Existing ledger rows are never changed (D14); the average cost and FIFO layers follow the result.
+ * row dated the repost day, and tells the books, which move it between Stock In Hand and the accounts the outflows
+ * were charged to. Existing ledger rows are never changed (D14); the average cost and FIFO layers follow the result.
  */
 @Injectable()
 export class StockRepostService {
@@ -35,7 +35,7 @@ export class StockRepostService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly stock: StockService,
-    private readonly vouchers: DocumentVoucherService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
   ) {}
 
   async list(companyId: string, status?: StockRepostStatus): Promise<StockRepostRow[]> {
@@ -132,31 +132,24 @@ export class StockRepostService {
             idempotencyKey: `repost:${requestId}`,
           });
 
-          // Each outflow's share goes back to the account it was charged to; anything left (an earlier revaluation
-          // the replay worked out again) to Cost of Goods Sold.
-          const byAccount = new Map<string, Prisma.Decimal>();
+          // Each outflow whose cost changed, with its share of the difference.
+          const shares: { transactionType: TransactionType; share: Prisma.Decimal }[] = [];
           for (const row of rows) {
             const cost = replay.costs.get(row.id);
             if (!cost) continue;
             const share = roundMoney(new Prisma.Decimal(row.value ?? 0).sub(cost));
             if (share.eq(0)) continue;
-            const key = repostAccount(row.transactionType);
-            byAccount.set(key, (byAccount.get(key) ?? ZERO).add(share));
+            shares.push({ transactionType: row.transactionType, share });
           }
-          const shared = [...byAccount.values()].reduce((a, v) => a.add(v), ZERO);
-          byAccount.set('cost_of_goods_sold', (byAccount.get('cost_of_goods_sold') ?? ZERO).add(difference.sub(shared)));
-          const lines: VoucherLine[] = [{ key: 'stock_in_hand', shopId, amount: difference }];
-          for (const [key, amount] of byAccount) lines.push({ key: key as VoucherLine['key'], shopId, amount: amount.neg() });
-          await this.vouchers.post(tx, {
+          await this.ledger.onStockRevalued(tx, {
             shopId,
-            sourceType: 'STOCK_REPOST',
-            sourceId: requestId,
-            sourceEvent: 'POST',
-            postingDate: today,
+            userId,
+            requestId,
             reference,
-            description: `Stock revalued after a movement dated ${request.fromDate.toISOString().slice(0, 10)}`,
-            createdById: userId,
-            lines,
+            postingDate: today,
+            fromDate: request.fromDate,
+            difference,
+            shares,
           });
         }
 

@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, TaxPreference, TransactionType } from '@prisma/client';
 import { ProductsService } from './products.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 
 type Mock = jest.Mock;
 
@@ -169,7 +170,7 @@ describe('ProductsService bulk workflow', () => {
       series as never,
       {} as never,
       { log: jest.fn() } as never,
-      valuation as never, { post: jest.fn().mockResolvedValue(null) } as never,
+      valuation as never, ledgerPortStub() as never,
     );
 
     const result = await service.bulkUpsert(makeUser(), {
@@ -229,7 +230,7 @@ describe('ProductsService bulk workflow', () => {
       {} as never,
       {} as never,
       { log: jest.fn() } as never,
-      valuation as never, { post: jest.fn().mockResolvedValue(null) } as never,
+      valuation as never, ledgerPortStub() as never,
     );
 
     const result = await service.bulkUpsert(makeUser(), {
@@ -289,7 +290,7 @@ describe('ProductsService bulk workflow', () => {
       {} as never,
       {} as never,
       { log: jest.fn() } as never,
-      valuation as never, { post: jest.fn().mockResolvedValue(null) } as never,
+      valuation as never, ledgerPortStub() as never,
     );
 
     const result = await service.bulkUpsert(makeUser(), {
@@ -346,7 +347,7 @@ describe('ProductsService bulk workflow', () => {
       {} as never,
       {} as never,
       { log: jest.fn() } as never,
-      valuation as never, { post: jest.fn().mockResolvedValue(null) } as never,
+      valuation as never, ledgerPortStub() as never,
     );
 
     jest.spyOn(service, 'get').mockResolvedValue(

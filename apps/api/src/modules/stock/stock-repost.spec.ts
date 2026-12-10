@@ -1,5 +1,5 @@
 import { CostingMethod, Prisma, TransactionType } from '@prisma/client';
-import { replayCosts, replayOrder, repostAccount, type ReplayRow } from './stock-repost';
+import { replayCosts, replayOrder, type ReplayRow } from './stock-repost';
 
 const D = (v: number | string) => new Prisma.Decimal(v);
 let seq = 0;
@@ -74,11 +74,5 @@ describe('stock repost replay (B3.6)', () => {
     expect(out.costs.get('o0')!.toFixed(2)).toBe('0.00');
     expect(out.costs.get('t1')!.toFixed(2)).toBe('30.00');
     expect(out.value.toFixed(2)).toBe('70.00');
-  });
-
-  it('charges each outflow type back to its account', () => {
-    expect(repostAccount(TransactionType.DAMAGE)).toBe('stock_damage');
-    expect(repostAccount(TransactionType.ADJUSTMENT)).toBe('stock_adjustment');
-    expect(repostAccount(TransactionType.GOODS_ISSUE)).toBe('cost_of_goods_sold');
   });
 });

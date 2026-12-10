@@ -1,0 +1,94 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { GlAccountType } from '@prisma/client';
+import type {
+  CostOfSaleFact,
+  CustomerReturnReceivedFact,
+  LandedCostPostedFact,
+  LedgerPort,
+  LedgerTx,
+  StockAdjustedFact,
+  StockCountedFact,
+  StockIssuedFact,
+  StockReceivedFact,
+  StockRevaluedFact,
+  StockTransferredFact,
+  StockWrittenOffFact,
+  SupplierReturnShippedFact,
+} from '../../../common/ledger-port/ledger-port';
+import { templateAccounts } from '../../../common/tax/document-tax';
+import { DocumentVoucherService } from './document-voucher.service';
+import {
+  costOfSaleVoucher,
+  customerReturnReceivedVoucher,
+  landedCostPostedVoucher,
+  stockAdjustedVoucher,
+  stockCountedVoucher,
+  stockIssuedVoucher,
+  stockReceivedVoucher,
+  stockRevaluedVoucher,
+  stockTransferredVoucher,
+  stockWrittenOffVoucher,
+  supplierReturnShippedVoucher,
+} from './stock-voucher-lines';
+
+/**
+ * The books' side of `LEDGER_PORT`: turns what Inventory says happened to stock into a ledger voucher
+ * (`stock-voucher-lines.ts`) and posts it in the caller's transaction. Like every voucher it does nothing while the
+ * company's books are not active, and a refusal (a closed period, a frozen account) is thrown, not caught, so the
+ * stock document that announced it is rolled back with it.
+ */
+@Injectable()
+export class StockLedgerAdapter implements LedgerPort {
+  constructor(private readonly vouchers: DocumentVoucherService) {}
+
+  async onStockReceived(tx: LedgerTx, fact: StockReceivedFact): Promise<void> {
+    await this.vouchers.post(tx, stockReceivedVoucher(fact));
+  }
+
+  async onStockIssued(tx: LedgerTx, fact: StockIssuedFact): Promise<void> {
+    await this.vouchers.post(tx, stockIssuedVoucher(fact));
+  }
+
+  async onStockTransferred(tx: LedgerTx, fact: StockTransferredFact): Promise<void> {
+    await this.vouchers.post(tx, stockTransferredVoucher(fact));
+  }
+
+  async onStockCounted(tx: LedgerTx, fact: StockCountedFact): Promise<void> {
+    await this.vouchers.post(tx, stockCountedVoucher(fact));
+  }
+
+  async onStockWrittenOff(tx: LedgerTx, fact: StockWrittenOffFact): Promise<void> {
+    await this.vouchers.post(tx, stockWrittenOffVoucher(fact));
+  }
+
+  async onStockAdjusted(tx: LedgerTx, fact: StockAdjustedFact): Promise<void> {
+    await this.vouchers.post(tx, stockAdjustedVoucher(fact));
+  }
+
+  async onCostOfSale(tx: LedgerTx, fact: CostOfSaleFact): Promise<void> {
+    await this.vouchers.post(tx, costOfSaleVoucher(fact));
+  }
+
+  async onLandedCostPosted(tx: LedgerTx, fact: LandedCostPostedFact): Promise<void> {
+    await this.vouchers.post(tx, landedCostPostedVoucher(fact, () => this.valuationAccount(tx, fact.companyId)));
+  }
+
+  async onStockRevalued(tx: LedgerTx, fact: StockRevaluedFact): Promise<void> {
+    await this.vouchers.post(tx, stockRevaluedVoucher(fact));
+  }
+
+  async onCustomerReturnReceived(tx: LedgerTx, fact: CustomerReturnReceivedFact): Promise<void> {
+    await this.vouchers.post(tx, customerReturnReceivedVoucher(fact));
+  }
+
+  async onSupplierReturnShipped(tx: LedgerTx, fact: SupplierReturnShippedFact): Promise<void> {
+    await this.vouchers.post(tx, supplierReturnShippedVoucher(fact, async () => (fact.taxTemplateId ? templateAccounts(tx, fact.taxTemplateId) : undefined)));
+  }
+
+  /** Where a landed cost charge with no account of its own is credited: the company's "Expenses Included In Valuation" account. */
+  private async valuationAccount(tx: LedgerTx, companyId: string): Promise<string> {
+    const account = await tx.glAccount.findFirst({ where: { companyId, accountType: GlAccountType.EXPENSES_INCLUDED_IN_VALUATION, isGroup: false, isActive: true }, select: { id: true } });
+    if (!account) throw new BadRequestException('Choose the account each charge is credited to (there is no Expenses Included In Valuation account)');
+    return account.id;
+  }
+}

@@ -1,9 +1,9 @@
-import { Injectable, BadRequestException, InternalServerErrorException } from '@nestjs/common';
+import { Inject, Injectable, BadRequestException, InternalServerErrorException } from '@nestjs/common';
 import { InventoryLot, Prisma, TransactionType } from '@prisma/client';
 import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StockValuationService } from './stock-valuation.service';
-import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 
 // Prisma 7 no longer exposes '@prisma/client/runtime/library'; Prisma.Decimal is the public export.
 const { Decimal } = Prisma;
@@ -21,7 +21,7 @@ export class InventoryLotService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly valuation: StockValuationService,
-    private readonly stockVouchers: DocumentVoucherService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
   ) {}
 
   /**
@@ -59,20 +59,16 @@ export class InventoryLotService {
         userId,
         remarks: reason,
       });
-      // Books active: Dr Stock Damage / Cr Stock In Hand, dated today in the company's time zone.
+      // Tell the books the lot was written off today, at the cost that left.
       const value = out.movement.value ?? new Decimal(0);
-      await this.stockVouchers.post(tx, {
+      await this.ledger.onStockWrittenOff(tx, {
+        kind: 'LOT_SCRAP',
         shopId: lot.shopId,
-        sourceType: 'INVENTORY_LOT',
-        sourceId: lot.id,
-        sourceEvent: 'SCRAP',
-        reference: `LOT-SCRAP:${lot.lotNumber}`,
-        description: `Lot ${lot.lotNumber} scrapped${reason ? `: ${reason}` : ''}`.slice(0, 500),
-        createdById: userId,
-        lines: [
-          { key: 'stock_damage', shopId: lot.shopId, amount: value },
-          { key: 'stock_in_hand', shopId: lot.shopId, amount: value.neg() },
-        ],
+        userId,
+        lotId: lot.id,
+        lotNumber: lot.lotNumber,
+        reason,
+        value,
       });
 
       return { success: true, scrappedQuantity: lot.qtyOnHand.toString() };

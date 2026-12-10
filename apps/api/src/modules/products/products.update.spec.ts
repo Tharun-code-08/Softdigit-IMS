@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, TaxPreference, TransactionType } from '@prisma/client';
 import { ProductsService } from './products.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 
 type Mock = jest.Mock;
 
@@ -143,7 +144,7 @@ function makeHarness(existing = makeProduct()) {
     postInflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: new Prisma.Decimal(30) } }),
     postOutflow: jest.fn(),
   };
-  const vouchers = { post: jest.fn().mockResolvedValue(null) };
+  const ledger = ledgerPortStub();
   const audit = { log: jest.fn().mockResolvedValue(undefined) };
   const stock = { buildStockBalanceMap: jest.fn().mockResolvedValue(new Map()) };
   const service = new ProductsService(
@@ -155,14 +156,14 @@ function makeHarness(existing = makeProduct()) {
     {} as never,
     audit as never,
     valuation as never,
-    vouchers as never,
+    ledger as never,
   );
-  return { service, prisma, tx, valuation, vouchers, audit } as {
+  return { service, prisma, tx, valuation, ledger, audit } as {
     service: ProductsService;
     prisma: typeof prisma & { $transaction: Mock };
     tx: typeof tx;
     valuation: { postInflow: Mock; postOutflow: Mock };
-    vouchers: { post: Mock };
+    ledger: ReturnType<typeof ledgerPortStub>;
     audit: { log: Mock };
   };
 }

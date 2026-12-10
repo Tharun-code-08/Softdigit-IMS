@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, CostingMethod, DocumentStatus, GlAccountType, LandedCostAllocation, LandedCostStatus, Prisma, TransactionType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
@@ -7,7 +7,7 @@ import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { DocumentVoucherService, type VoucherLine } from '../accounting/posting/document-voucher.service';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import type { CreateLandedCostDto, ListLandedCostsDto, UpdateLandedCostDto } from './dto/landed-cost.dto';
@@ -39,7 +39,7 @@ export class LandedCostService {
     private readonly prisma: PrismaService,
     private readonly numbers: DocumentNumberService,
     private readonly stock: StockService,
-    private readonly vouchers: DocumentVoucherService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
     private readonly audit: AuditService,
   ) {}
 
@@ -171,24 +171,16 @@ export class LandedCostService {
       }
 
       const cogsTotal = lines.reduce((a, l) => a.plus(l.cogsAmount), ZERO);
-      await this.vouchers.post(tx, {
+      await this.ledger.onLandedCostPosted(tx, {
         shopId: current.shopId,
-        sourceType: 'LANDED_COST',
-        sourceId: id,
-        sourceEvent: 'POST',
-        postingDate: current.voucherDate,
-        reference: current.voucherNumber,
-        description: `Landed cost ${current.voucherNumber}`,
-        createdById: user.id,
-        lines: async () => {
-          const fallback = current.charges.some((c) => !c.accountId) ? await this.valuationAccount(tx, current.companyId) : null;
-          const out: VoucherLine[] = [
-            { key: 'stock_in_hand', shopId: current.shopId, amount: stockTotal },
-            { key: 'cost_of_goods_sold', shopId: current.shopId, amount: cogsTotal },
-          ];
-          for (const c of current.charges) out.push({ accountId: c.accountId ?? fallback!, shopId: current.shopId, amount: new Prisma.Decimal(c.amount).neg(), remarks: c.description });
-          return out;
-        },
+        companyId: current.companyId,
+        userId: user.id,
+        voucherId: id,
+        voucherNumber: current.voucherNumber,
+        voucherDate: current.voucherDate,
+        stockValue: stockTotal,
+        costOfSalesValue: cogsTotal,
+        charges: current.charges.map((c) => ({ accountId: c.accountId, amount: new Prisma.Decimal(c.amount), description: c.description })),
       });
       await this.audit.logTenant(user, { action: AuditAction.POST, entityType: 'LANDED_COST', entityId: id, newValues: { stock: stockTotal.toString(), cogs: cogsTotal.toString() } }, tx);
     });
@@ -257,11 +249,5 @@ export class LandedCostService {
       const refused = accounts.find((a) => a.accountType && REFUSED_ACCOUNT_TYPES.includes(a.accountType));
       if (refused) throw new BadRequestException(`${refused.name} can't take a landed cost charge; for an amount owed to a supplier, use a supplier bill`);
     }
-  }
-
-  private async valuationAccount(tx: Db, companyId: string) {
-    const account = await tx.glAccount.findFirst({ where: { companyId, accountType: GlAccountType.EXPENSES_INCLUDED_IN_VALUATION, isGroup: false, isActive: true }, select: { id: true } });
-    if (!account) throw new BadRequestException('Choose the account each charge is credited to (there is no Expenses Included In Valuation account)');
-    return account.id;
   }
 }

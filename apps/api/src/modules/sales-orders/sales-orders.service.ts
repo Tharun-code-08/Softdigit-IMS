@@ -2,7 +2,7 @@ import { SerialNumbersService } from '../serials/serial-numbers.service';
 import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { assignableNode } from '../crm-groups/crm-nodes';
-import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { DocumentWhatsAppService } from '../whatsapp-business/document-whatsapp.service';
 import {
   AuditAction,
@@ -32,7 +32,7 @@ import { StockReservationsService } from '../stock/stock-reservations.service';
 import { ModuleAccessService } from '../../common/config/module-access.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
-import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
 import { shopToday } from '../../common/utils/tenant-today';
@@ -72,7 +72,7 @@ export class SalesOrdersService {
     private readonly subscriptions: SubscriptionService,
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
-    private readonly stockVouchers: DocumentVoucherService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
     private readonly linePricing: LinePricingService,
     private readonly reservations: StockReservationsService,
     private readonly modules: ModuleAccessService,
@@ -1041,21 +1041,16 @@ export class SalesOrdersService {
         idempotencyKey: line.idempotencyKey,
         userId: user.id,
       });
-      // Books active: Dr Cost of Goods Sold / Cr Stock In Hand at the cost that left. One voucher per shipment,
-      // keyed by its stock ledger row, so a replayed shipment posts nothing twice.
+      // Tell the books what the shipment cost. One announcement per shipment, keyed by its stock ledger row, so a
+      // replayed shipment posts nothing twice.
       const cost = shipped.movement.value ?? new Prisma.Decimal(0);
-      await this.stockVouchers.post(tx, {
+      await this.ledger.onCostOfSale(tx, {
+        kind: 'SALES_ORDER_SHIPMENT',
         shopId: so.shopId,
-        sourceType: 'SALES_ORDER_SHIPMENT',
-        sourceId: shipped.movement.id,
-        sourceEvent: 'POST',
-        reference: so.soNumber,
-        description: `Cost of goods shipped on ${so.soNumber}`,
-        createdById: user.id,
-        lines: [
-          { key: 'cost_of_goods_sold', shopId: so.shopId, amount: cost },
-          { key: 'stock_in_hand', shopId: so.shopId, amount: cost.neg() },
-        ],
+        userId: user.id,
+        movementId: shipped.movement.id,
+        soNumber: so.soNumber,
+        cost,
       });
     }
 

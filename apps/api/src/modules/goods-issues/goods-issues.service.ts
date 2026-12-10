@@ -1,5 +1,5 @@
 import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { AlertType, AuditAction, DocumentStatus, NotificationModule, NotificationPriority, Prisma, RoleName, SerialNumberStatus, TransactionType } from '@prisma/client';
 import { NotificationService } from '../notifications/services/notification.service';
 import * as Handlebars from 'handlebars';
@@ -18,7 +18,7 @@ import { DocumentAlreadyPostedException, InsufficientStockException } from '../.
 import { AuditService } from '../audit/audit.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
-import { goodsIssueAccount, DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import {
   assertProductsInShopCompany,
   isReplayedPost,
@@ -50,7 +50,7 @@ export class GoodsIssuesService {
     private readonly inventoryLots: InventoryLotService,
     private readonly notifications: NotificationService,
     private readonly valuation: StockValuationService,
-    private readonly stockVouchers: DocumentVoucherService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
     /** B3.7d: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
   ) {}
@@ -431,22 +431,16 @@ export class GoodsIssuesService {
         );
       }
 
-      // Books active: the issue type's account (sales order → cost of goods sold, damage → stock damage,
-      // anything else → stock adjustment) / Cr Stock In Hand, at the cost that left.
+      // Tell the books what left and why (the issue type): they charge the cost that left to the right account.
       const issueType = fresh.issueType ?? fresh.issueReason;
-      await this.stockVouchers.post(tx, {
+      await this.ledger.onStockIssued(tx, {
         shopId: fresh.shopId,
-        sourceType: 'GOODS_ISSUE',
-        sourceId: fresh.id,
-        sourceEvent: 'POST',
-        postingDate: fresh.giDate,
-        reference: fresh.giNumber,
-        description: `Goods issue ${fresh.giNumber} (${issueType})`,
-        createdById: user.id,
-        lines: [
-          { key: goodsIssueAccount(issueType), shopId: fresh.shopId, amount: issuedValue },
-          { key: 'stock_in_hand', shopId: fresh.shopId, amount: issuedValue.neg() },
-        ],
+        userId: user.id,
+        issueId: fresh.id,
+        giNumber: fresh.giNumber,
+        giDate: fresh.giDate,
+        issueType,
+        issuedValue,
       });
 
       const posted = await tx.goodsIssueHeader.findUniqueOrThrow({

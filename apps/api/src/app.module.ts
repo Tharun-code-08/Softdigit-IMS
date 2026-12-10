@@ -76,6 +76,7 @@ import { DunningModule } from './modules/dunning/dunning.module';
 import { DeviceRegistrationModule } from './modules/device-registration/device-registration.module';
 import { ApprovalsModule } from './modules/approvals/approvals.module';
 import { AccountingModule } from './modules/accounting/accounting.module';
+import { LedgerPortModule } from './modules/accounting/posting/ledger-port.module';
 import { EwayBillsModule } from './modules/eway-bills/eway-bills.module';
 import { QueuesModule } from './common/queues/queues.module';
 import { QueueModule } from './common/queue/queue.module';
@@ -286,6 +287,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     DeviceRegistrationModule,
     ApprovalsModule,
     AccountingModule,
+    LedgerPortModule,
     EwayBillsModule,
     HealthModule,
     BackupModule,

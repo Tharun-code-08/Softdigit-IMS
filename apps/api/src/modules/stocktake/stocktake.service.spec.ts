@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { StocktakeService } from './stocktake.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 
 describe('StocktakeService', () => {
   const counter = { id: 'counter', email: 'counter@example.com', role: 'STAFF', shopId: 'shop1', companyId: 'company1', tenantShopIds: ['shop1'], permissions: ['shop:write'] } as any;
@@ -20,7 +21,7 @@ describe('StocktakeService', () => {
     const valuation: any = { costingMethodFor: jest.fn().mockResolvedValue('AVERAGE'), postInflow: jest.fn().mockResolvedValue({ movement: { value: null } }), postOutflow: jest.fn().mockResolvedValue({ movement: { value: null } }) };
     const numbers: any = { nextConfiguredNumber: jest.fn().mockResolvedValue('STC-1') };
     const audit: any = { logTenant: jest.fn() };
-    return { service: new StocktakeService(prisma, stock, valuation, numbers, audit, { post: jest.fn().mockResolvedValue(null) } as never), prisma, tx, stock, valuation };
+    return { service: new StocktakeService(prisma, stock, valuation, numbers, audit, ledgerPortStub() as never), prisma, tx, stock, valuation };
   }
 
   it('creates a snapshot without changing inventory', async () => {

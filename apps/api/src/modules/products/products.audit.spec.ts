@@ -1,5 +1,6 @@
 import { AuditAction, Prisma, TaxPreference } from '@prisma/client';
 import { ProductsService } from './products.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 
 type Mock = jest.Mock;
 
@@ -108,7 +109,7 @@ function makeHarness() {
     {} as never,
     {} as never,
     audit as never,
-    { postInflow: jest.fn(), postOutflow: jest.fn() } as never, { post: jest.fn().mockResolvedValue(null) } as never,
+    { postInflow: jest.fn(), postOutflow: jest.fn() } as never, ledgerPortStub() as never,
   );
 
   return { service, prisma, tx: mockTx, stock, audit } as {

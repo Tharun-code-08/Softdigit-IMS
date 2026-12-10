@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { SerialNumberStatus } from '@prisma/client';
 import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
 import { AuditAction, DocumentStatus, Prisma, TransactionType } from '@prisma/client';
@@ -14,7 +14,7 @@ import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentAlreadyPostedException, InsufficientStockException } from '../../common/exceptions/domain.exceptions';
 import { AuditService } from '../audit/audit.service';
 import { buildStockAdjustmentAudit } from '../../common/state-machines/inventory-audit';
-import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 
 @Injectable()
 export class DamagedStockService {
@@ -24,7 +24,7 @@ export class DamagedStockService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly valuation: StockValuationService,
-    private readonly stockVouchers: DocumentVoucherService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
     /** B3.7c: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
   ) {}
@@ -223,21 +223,17 @@ export class DamagedStockService {
         idempotencyKey: `dm:${fresh.id}`,
         userId: user.id,
       });
-      // Books active: Dr Stock Damage / Cr Stock In Hand, at the cost that left.
+      // Tell the books the stock was written off, at the cost that left.
       const value = out.movement.value ?? new Prisma.Decimal(0);
-      await this.stockVouchers.post(tx, {
+      await this.ledger.onStockWrittenOff(tx, {
+        kind: 'DAMAGED_STOCK',
         shopId: fresh.shopId,
-        sourceType: 'DAMAGED_STOCK',
-        sourceId: fresh.id,
-        sourceEvent: 'POST',
-        postingDate: fresh.damageDate,
-        reference: fresh.damageNumber,
-        description: `Damaged stock ${fresh.damageNumber}${fresh.reason ? `: ${fresh.reason}` : ''}`.slice(0, 500),
-        createdById: user.id,
-        lines: [
-          { key: 'stock_damage', shopId: fresh.shopId, amount: value },
-          { key: 'stock_in_hand', shopId: fresh.shopId, amount: value.neg() },
-        ],
+        userId: user.id,
+        damageId: fresh.id,
+        damageNumber: fresh.damageNumber,
+        damageDate: fresh.damageDate,
+        reason: fresh.reason,
+        value,
       });
 
       // Capture after quantity for audit

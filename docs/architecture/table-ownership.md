@@ -14,6 +14,7 @@ it is written down, and what to do when the test fails.
 3. A folder writes the tables of its own app and the `shared` tables. To change another app's data it calls that
    app's service, or publishes an event the owner handles.
 4. The general ledger is read only inside `modules/accounting`. Other apps ask an accounting service for the figure.
+5. Inventory code does not import Accounting or Compliance code (see "Imports between the apps" below).
 
 Reading is otherwise not restricted: a report may read any table.
 
@@ -73,6 +74,34 @@ value, SQL assembled from pieces, and anything a database trigger does. Review c
 | "lets a folder write only the tables of its own app", more found than listed | A folder now writes another app's table | Call the owner's service, or publish an event the owner handles |
 | The same test, more listed than found | A listed write is gone | Delete its entry from `CROSS_OWNER_WRITES` and lower `CROSS_OWNER_WRITE_LIMIT` in the spec |
 | "reads the general ledger only inside modules/accounting" | A new ledger read outside accounting | Ask an accounting service for the figure; delete the entry when a listed read goes |
+
+## Imports between the apps
+
+A folder owned by Inventory may not import a folder that `FOLDERS` gives to Accounting or Compliance, however it
+is reached. `apps/api/src/common/architecture/import-direction.spec.ts` reads the imports of every Inventory file
+(`../..`, `@/..`, `import()` and `export ... from`) and compares them with a pinned list, `ALLOWED`, in both
+directions: a new import fails the spec, and so does a listed import that is gone, so the list can only shrink.
+`data-import` and `integrations/razorpay` also import accounting code today; the rule does not look at them.
+
+Stock documents reach the books through a port, not through an import. `common/ledger-port` holds the
+`LEDGER_PORT` token and the `LedgerPort` interface: one method per thing that happened to stock (`onStockReceived`,
+`onStockIssued`, `onStockTransferred`, `onStockCounted`, `onStockWrittenOff`, `onStockAdjusted`, `onCostOfSale`,
+`onLandedCostPosted`, `onStockRevalued`, `onCustomerReturnReceived`, `onSupplierReturnShipped`). The caller passes the
+facts it alone knows (the document, its number and date, what the stock ledger recorded) and never names an account.
+Accounting implements the port in `modules/accounting/posting/stock-ledger.adapter.ts`; the mapping from a fact to
+ledger lines is in `stock-voucher-lines.ts`, and `stock-voucher-lines.spec.ts` pins each voucher against what the stock
+services used to post inline.
+
+Three properties are the reason for the design, and a change to the port must keep them:
+
+- The posting runs **inside the caller's database transaction**. A refused posting (a closed period, a frozen
+  account) is thrown, never caught, so the stock document is rolled back with it. The books never lag and never drift.
+- With the books not active the port does nothing, so a workspace without accounting behaves as before.
+- The provider is global and imported by `AppModule` (`LedgerPortModule`), so an app without it fails at start-up.
+  Do not give the port an optional or no-op fallback.
+
+The counter sale and returns still create accounting documents (invoice, receipt, credit note, e-invoice request) in
+their own transactions; those imports are what is left in `ALLOWED`.
 
 ## The exceptions that exist today
 

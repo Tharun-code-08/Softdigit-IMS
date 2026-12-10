@@ -4,7 +4,7 @@ import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import { PosShiftsService } from './pos-shifts.service';
 import { enteredRate, toStockLines } from '../units/unit-conversion';
 import { requireCompanyId } from '../../common/utils/shop-scope';
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { invoiceCreatedEvent } from '../invoices/invoice-created-event';
 import { SerialNumbersService } from '../serials/serial-numbers.service';
@@ -28,6 +28,7 @@ import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { EinvoiceRequestService } from '../accounting/posting/einvoice-request.service';
 import { invoiceLines, receiptLines } from '../accounting/posting/sales-lines';
 import { SubscriptionService } from '../billing/subscription.service';
@@ -58,6 +59,7 @@ export class PosService {
     private readonly linePricing: LinePricingService,
     private readonly profiles: PosProfilesService,
     private readonly shifts: PosShiftsService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
     /** B3.7b: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
     /** invoice.created for webhooks; absent in hand-built unit tests. */
@@ -382,21 +384,8 @@ export class PosService {
         const out = await this.valuation.postOutflow(tx, { type: TransactionType.GOODS_ISSUE, ref: soNumber, date: saleDate, shopId, productId: line.product.id, qty: line.computed.quantity, method: costingMethod, remarks: 'POS sale', sourceType: 'POS_SALE', sourceId: order.id, sourceLineId: item.id, idempotencyKey: `pos:${order.id}:${item.id}`, userId: user.id });
         costOfSale = costOfSale.add(out.movement.value ?? 0);
       }
-      // Books active: Dr Cost of Goods Sold / Cr Stock In Hand for the sale's stock, at cost. (The sale itself, tax and
-      // payment post with the invoice and receipt in a later phase.)
-      await this.stockVouchers.post(tx, {
-        shopId,
-        sourceType: 'POS_SALE',
-        sourceId: order.id,
-        sourceEvent: 'COST_OF_SALES',
-        reference: soNumber,
-        description: `Cost of POS sale ${soNumber}`,
-        createdById: user.id,
-        lines: [
-          { key: 'cost_of_goods_sold', shopId, amount: costOfSale },
-          { key: 'stock_in_hand', shopId, amount: costOfSale.neg() },
-        ],
-      });
+      // Tell the books what the sale's stock cost. (The sale itself, tax and payment post with the invoice and receipt.)
+      await this.ledger.onCostOfSale(tx, { kind: 'POS_SALE', shopId, userId: user.id, orderId: order.id, soNumber, cost: costOfSale });
 
       // The tax template the rules pick for the sale (as its GST was charged): its accounts take the tax.
       const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });

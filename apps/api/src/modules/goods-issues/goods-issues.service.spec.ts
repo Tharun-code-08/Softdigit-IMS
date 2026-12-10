@@ -3,6 +3,7 @@ import { DocumentStatus, Prisma, RoleName, TransactionType } from '@prisma/clien
 import type { RequestUser } from '../../common/types/request-user';
 import { DocumentAlreadyPostedException, InsufficientStockException } from '../../common/exceptions/domain.exceptions';
 import { GoodsIssuesService } from './goods-issues.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 import { fakeStockValuation } from '../stock/stock-valuation.fake-spec';
 
 const orgAdmin: RequestUser = {
@@ -61,7 +62,7 @@ function makeService(tx: ReturnType<typeof buildTx>) {
     recordOutflow: jest.fn().mockResolvedValue({ totalCost: new Prisma.Decimal('24.6'), unitCost: new Prisma.Decimal('12.3') }),
   } as any;
   const valuation = fakeStockValuation(stock, costing, 'FIFO') as any;
-  const service = new GoodsIssuesService(prisma, stock, numbers, audit, inventoryLots, notifications, valuation, { post: jest.fn().mockResolvedValue(null) } as never);
+  const service = new GoodsIssuesService(prisma, stock, numbers, audit, inventoryLots, notifications, valuation, ledgerPortStub() as never);
   return { service, prisma, tx, stock, audit, inventoryLots, notifications, costing, valuation };
 }
 
@@ -366,7 +367,7 @@ function statefulGoodsIssue(options: { available?: number } = {}) {
     ),
   } as any;
   const audit = { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() } as any;
-  const vouchers = { post: jest.fn().mockResolvedValue(null) };
+  const ledger = ledgerPortStub();
   const service = new GoodsIssuesService(
     prisma,
     stock,
@@ -375,9 +376,9 @@ function statefulGoodsIssue(options: { available?: number } = {}) {
     { consumeFifo: jest.fn() } as any,
     { notifyRoles: jest.fn() } as any,
     valuation,
-    vouchers as never,
+    ledger as never,
   );
-  return { service, state, prisma, valuation, vouchers, audit };
+  return { service, state, prisma, valuation, ledger, audit };
 }
 
 describe('GoodsIssuesService stock ledger posting', () => {
@@ -408,7 +409,7 @@ describe('GoodsIssuesService stock ledger posting', () => {
   });
 
   it('posting writes one ledger outflow per line inside the posting transaction', async () => {
-    const { service, state, valuation, vouchers, prisma } = statefulGoodsIssue();
+    const { service, state, valuation, ledger, prisma } = statefulGoodsIssue();
 
     const posted = await service.post(orgAdmin, 'gi-1');
 
@@ -417,9 +418,9 @@ describe('GoodsIssuesService stock ledger posting', () => {
       expect.objectContaining({ idempotencyKey: 'gi:gi-1:line-1', productId: 'prod-1', outQty: new Prisma.Decimal(2) }),
     ]);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    // The ledger row and the voucher go through the transaction client, not the base client.
+    // The ledger row and the announcement to the books go through the transaction client, not the base client.
     const txClient = valuation.postOutflow.mock.calls[0][0];
-    expect(vouchers.post).toHaveBeenCalledWith(txClient, expect.objectContaining({ sourceType: 'GOODS_ISSUE', sourceId: 'gi-1' }));
+    expect(ledger.onStockIssued).toHaveBeenCalledWith(txClient, expect.objectContaining({ issueId: 'gi-1', shopId: 'shop-1' }));
   });
 
   it('insufficient stock rolls the whole post back: still a draft, nothing in the ledger', async () => {
@@ -432,8 +433,8 @@ describe('GoodsIssuesService stock ledger posting', () => {
   });
 
   it('a failure after the ledger write (voucher posting) rolls the ledger rows back too', async () => {
-    const { service, state, vouchers } = statefulGoodsIssue();
-    vouchers.post.mockRejectedValueOnce(new Error('ACCOUNTING_PERIOD_NOT_OPEN: closed'));
+    const { service, state, ledger } = statefulGoodsIssue();
+    ledger.onStockIssued.mockRejectedValueOnce(new Error('ACCOUNTING_PERIOD_NOT_OPEN: closed'));
 
     await expect(service.post(orgAdmin, 'gi-1')).rejects.toThrow('ACCOUNTING_PERIOD_NOT_OPEN');
 

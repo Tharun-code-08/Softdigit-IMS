@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { ExpiryTracking, Prisma, PurchaseOrderStatus, TaxPreference, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -10,7 +10,7 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
-import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { itemTaxFor, loadHsnRates, type HsnRates } from '../../common/tax/item-tax';
 import { DocumentNumberService } from '../stock/document-number.service';
 import type { ProductSortField, ProductStockStatus, SortDirection } from './dto/list-products.dto';
@@ -101,7 +101,7 @@ export class ProductsService {
     private readonly images: ProductImageStorageService,
     private readonly audit: AuditService,
     private readonly valuation: StockValuationService,
-    private readonly stockVouchers: DocumentVoucherService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
   ) {}
 
   /**
@@ -1822,21 +1822,16 @@ export class ProductsService {
       delta > 0
         ? await this.valuation.postInflow(tx, { ...movement, type: TransactionType.OPENING, unitCost: args.unitCost })
         : await this.valuation.postOutflow(tx, { ...movement, type: TransactionType.GOODS_ISSUE });
-    // Books active: the change is a stock adjustment (stock up: Dr Stock In Hand / Cr Stock Adjustment; down: the reverse).
+    // Tell the books the stock changed outside a receipt or issue: the movement's value, up or down.
     const value = result.movement.value ?? new Prisma.Decimal(0);
-    const signed = delta > 0 ? value : value.neg();
-    await this.stockVouchers.post(tx, {
+    await this.ledger.onStockAdjusted(tx, {
+      kind: 'BULK_SYNC',
       shopId: args.shopId,
-      sourceType: 'STOCK_MOVEMENT',
-      sourceId: result.movement.id,
-      sourceEvent: 'BULK_SYNC',
+      userId: user.id,
+      movementId: result.movement.id,
       reference: movement.ref,
-      description: `Bulk import stock sync for ${args.productCode}`,
-      createdById: user.id,
-      lines: [
-        { key: 'stock_in_hand', shopId: args.shopId, amount: signed },
-        { key: 'stock_adjustment', shopId: args.shopId, amount: signed.neg() },
-      ],
+      productCode: args.productCode,
+      value: delta > 0 ? value : value.neg(),
     });
   }
 
@@ -1863,21 +1858,17 @@ export class ProductsService {
       idempotencyKey: `opening:${args.productId}:${args.shopId}:${randomUUID()}`,
       userId: user.id,
     });
-    // Books active: stock added outside a receipt is a stock adjustment (Dr Stock In Hand / Cr Stock Adjustment).
-    // Before activation it is part of the opening position instead (see the opening-balance tool).
+    // Tell the books stock was added outside a receipt. Before they are active it is part of the opening position
+    // instead (see the opening-balance tool).
     const value = inflow.movement.value ?? new Prisma.Decimal(0);
-    await this.stockVouchers.post(tx, {
+    await this.ledger.onStockAdjusted(tx, {
+      kind: 'OPENING_STOCK',
       shopId: args.shopId,
-      sourceType: 'STOCK_MOVEMENT',
-      sourceId: inflow.movement.id,
-      sourceEvent: 'OPENING_STOCK',
+      userId: user.id,
+      movementId: inflow.movement.id,
       reference: args.ref,
-      description: args.remarks,
-      createdById: user.id,
-      lines: [
-        { key: 'stock_in_hand', shopId: args.shopId, amount: value },
-        { key: 'stock_adjustment', shopId: args.shopId, amount: value.neg() },
-      ],
+      remarks: args.remarks,
+      value,
     });
   }
 
