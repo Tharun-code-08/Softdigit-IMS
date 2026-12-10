@@ -109,7 +109,7 @@ export class PricingSwitchoverService {
         subscriptionStatus: SubscriptionStatus.ACTIVE,
         subscriptionPayments: { some: { status: 'paid', pricingVersion: LEGACY_PRICING_VERSION } },
       },
-      select: { id: true, name: true, subscriptionPlan: true, subscriptionEndsAt: true, platformMarketingOptOut: true },
+      select: { id: true, subscriptionPlan: true, subscriptionEndsAt: true },
     });
     if (ctx.dryRun) return { matched: companies.length, changed: 0 };
     let sent = 0;
