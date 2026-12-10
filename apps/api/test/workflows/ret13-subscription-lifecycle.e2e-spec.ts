@@ -97,12 +97,14 @@ describe('RET-13 subscription lifecycle (e2e)', () => {
     // ── Trial: writable while it runs ───────────────────────────────────────
     await setCompany({ subscriptionPlan: SubscriptionPlan.TRIAL, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: null, trialStartsAt: new Date(Date.now() - 2 * DAY), trialEndsAt: new Date(Date.now() + 5 * DAY), subscriptionEndsAt: null });
     await expectWritable();
-    // The trial includes the core buying flow (purchase orders), but not contracts, which start at Pro.
+    // The trial has Starter's features: the core buying flow, and contracts too (an empty body gets as far as
+    // validation, 400, instead of being refused for the plan). What is Plus only stays closed and says so.
     const po = await api.post('/api/v1/purchase-orders').send({ poDate: new Date().toISOString().slice(0, 10), shopId: ctx.shopId, supplier: 'Trial Supplier', items: [{ productId: ctx.productId, orderQty: 1, rate: 1 }] });
     expect(po.status).toBe(201);
-    const contract = await api.post('/api/v1/contracts').send({});
-    expect(contract.status).toBe(403);
-    expect(contract.body.error.code).toBe('PLAN_FEATURE_REQUIRED');
+    expect((await api.post('/api/v1/contracts').send({})).status).toBe(400);
+    const budgets = await api.post('/api/v1/accounting/budgets').send({});
+    expect(budgets.status).toBe(403);
+    expect(budgets.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', details: { feature: 'accounting_advanced' } });
 
     // ── Trial ended: read-only, nothing deleted ─────────────────────────────
     const dataBefore = await productCount();
