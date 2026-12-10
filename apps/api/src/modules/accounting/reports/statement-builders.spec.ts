@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { buildCashFlow } from './financial-statements.service';
 import type { AccountTotals } from './gl-balances.service';
-import { cashFlowSections, type ChartAccount, periodColumns, statementSection } from './statement-builders';
+import { byAccountCode, cashFlowSections, type ChartAccount, periodColumns, statementSection } from './statement-builders';
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const D = (n: number) => new Prisma.Decimal(n);
@@ -123,25 +123,49 @@ describe('cashFlowSections', () => {
   });
 });
 
+describe('byAccountCode', () => {
+  it('puts codes in order, numbers as numbers', () => {
+    const codes = ['1100', '999', '1000', '1099'].map((code) => ({ code }));
+    expect(codes.sort(byAccountCode).map((a) => a.code)).toEqual(['999', '1000', '1099', '1100']);
+  });
+});
+
 describe('buildCashFlow', () => {
+  // Opening: owner put in 1000 cash.
+  const opening = totals({ '1131': 1000, '3002': -1000 });
+  // In the period: sold 500 on credit (cost 300), collected 200, bought stock 400 on credit and paid 100,
+  // bought furniture 250 for cash, depreciated 25, borrowed 300.
+  const closing = totals({
+    '1131': 1000 + 200 - 100 - 250 + 300,
+    '1111': 500 - 200,
+    '1161': 400 - 300,
+    '2111': -(400 - 100),
+    '1203': 250,
+    '1208': -25,
+    '2201': -300,
+    '3002': -1000,
+    '4101': -500,
+    '5111': 300,
+    '5214': 25,
+  });
+
+  it('lists its lines in chart order, whatever order the accounts were read in', () => {
+    // The database returns rows in no fixed order (and an updated row moves), so the same books were read two ways and listed two ways.
+    const inChartOrder = buildCashFlow(chart, opening, closing, '2026-04-01', '2026-11-14');
+    const reversed = [...chart].reverse();
+    const rotated = [...chart.slice(11), ...chart.slice(0, 11)];
+    expect(buildCashFlow(reversed, opening, closing, '2026-04-01', '2026-11-14')).toEqual(inChartOrder);
+    expect(buildCashFlow(rotated, opening, closing, '2026-04-01', '2026-11-14')).toEqual(inChartOrder);
+    expect(inChartOrder.sections.find((s) => s.key === 'operating')!.lines.map((l) => l.label)).toEqual([
+      'Net profit',
+      'Net change in Accounts Receivable',
+      'Net change in Stock Assets',
+      'Depreciation',
+      'Net change in Accounts Payable',
+    ]);
+  });
+
   it('explains the change in cash from profit, working capital, investing and financing', () => {
-    // Opening: owner put in 1000 cash.
-    const opening = totals({ '1131': 1000, '3002': -1000 });
-    // In the period: sold 500 on credit (cost 300), collected 200, bought stock 400 on credit and paid 100,
-    // bought furniture 250 for cash, depreciated 25, borrowed 300.
-    const closing = totals({
-      '1131': 1000 + 200 - 100 - 250 + 300,
-      '1111': 500 - 200,
-      '1161': 400 - 300,
-      '2111': -(400 - 100),
-      '1203': 250,
-      '1208': -25,
-      '2201': -300,
-      '3002': -1000,
-      '4101': -500,
-      '5111': 300,
-      '5214': 25,
-    });
     const cf = buildCashFlow(chart, opening, closing, '2026-04-01', '2026-11-14');
     const operating = cf.sections.find((s) => s.key === 'operating')!;
     expect(operating.lines).toEqual([

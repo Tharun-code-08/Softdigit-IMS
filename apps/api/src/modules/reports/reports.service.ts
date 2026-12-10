@@ -13,6 +13,7 @@ import { accessibleShopIds, assertShopScope, requireCompanyId, isShopScopedRole,
 import { SubscriptionService } from '../billing/subscription.service';
 import { StockService } from '../stock/stock.service';
 import { effectiveCurrentStockExpr } from '../stock/effective-current-stock';
+import { businessDate } from '../../common/utils/business-date';
 import { companyToday } from '../../common/utils/tenant-today';
 
 /** Upper bound on rows a single register request loads into memory. */
@@ -91,19 +92,20 @@ export function reorderReasoning(r: { salesQty: number; periodDays: number; avgS
     : `${days} × ${r.avgSalesPerDay}/day = ${cover} qty. Minus current (${r.currentStock}) = ${r.suggestedOrderQty}`;
 }
 
+const isReadableDay = (value?: string): value is string => !!value && ISO_DATE.test(value) && !Number.isNaN(new Date(`${value}T00:00:00Z`).getTime());
+
 /**
  * Period for the fast-moving report as YYYY-MM-DD strings. Valid dates are
  * used as given (no time-zone shift); a missing or invalid one falls back to
- * the last 30 days ending today, and a reversed range is swapped.
+ * the last 30 days ending `today`, and a reversed range is swapped. `today` is
+ * the company's calendar day as `companyToday` gives it (a UTC-midnight date),
+ * India's when none is passed: never the server's own date, which from 18:30 to
+ * 24:00 UTC is still India's yesterday.
  */
-export function fastMovingPeriod(dateFrom?: string, dateTo?: string, now = new Date()): { from: string; to: string } {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const valid = (s?: string) => !!s && ISO_DATE.test(s) && !Number.isNaN(new Date(`${s}T00:00:00Z`).getTime());
-  const start = new Date(now);
-  start.setDate(start.getDate() - 29);
-  const to = valid(dateTo) ? (dateTo as string) : local(now);
-  const from = valid(dateFrom) ? (dateFrom as string) : local(start);
+export function fastMovingPeriod(dateFrom?: string, dateTo?: string, today: Date = businessDate()): { from: string; to: string } {
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  const to = isReadableDay(dateTo) ? dateTo : day(today);
+  const from = isReadableDay(dateFrom) ? dateFrom : day(new Date(today.getTime() - 29 * DAY_MS));
   return from <= to ? { from, to } : { from: to, to: from };
 }
 
@@ -1511,7 +1513,7 @@ COALESCE(
    * - No shop_id: every shop the user can see (it used to compare the ledger
    *   with NULL and return nothing, which is what company-wide users and the
    *   mobile app hit).
-   * - No dates: the last 30 days (missing dates also produced NULL bounds).
+   * - No dates: the last 30 days up to today on the company's calendar (missing dates also produced NULL bounds).
    * - No product_plants join: the product master is shop-independent, and a
    *   product issued from a shop without a plant row disappeared.
    * - "Top decile" is the top 10% by velocity (it was NTILE(5), a quintile, so
@@ -1524,7 +1526,10 @@ COALESCE(
     await this.assertReportsAllowed(user);
     const shopIds = await this.resolveShopIds(user, filters.shop_id || undefined);
     const shopArray = Prisma.sql`ARRAY[${Prisma.join(shopIds.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
-    const { from, to } = fastMovingPeriod(filters.date_from, filters.date_to);
+    // The default window ends on the company's calendar day, not the server's. Only a missing or unreadable date needs it
+    // (one settings lookup), as in resolveDateRange.
+    const today = isReadableDay(filters.date_from) && isReadableDay(filters.date_to) ? undefined : await companyToday(this.prisma, user.companyId);
+    const { from, to } = fastMovingPeriod(filters.date_from, filters.date_to, today);
     const limit = Math.min(Math.max(filters.limit ?? 20, 1), 200);
     return this.prisma.$queryRaw<
       {
@@ -2199,7 +2204,10 @@ COALESCE(
                 // buckets (CRITICAL <7 < WARNING <14 < NORMAL) since they are
                 // monotonic in days_remaining.
                 Prisma.sql`days_remaining ASC`
-        }
+        },
+        -- Products tied on the sort value (every product with no sales shows 999 days left) keep a fixed order, or the
+        -- same product could land on two pages or on none as the page size moves through the ties.
+        product_code ASC, product_id ASC
         OFFSET ${(page - 1) * limit}
         LIMIT ${limit}
       `),
@@ -2309,6 +2317,11 @@ COALESCE(
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
     const sortBy = filters.sort_by ?? 'totalOutstanding';
 
+    // Ages and due dates count from the company's calendar day, not from the database's NOW(): invoice and due dates are
+    // business dates, and from 18:30 to 24:00 UTC the database is still on India's yesterday, which made every age a day
+    // short. An invoice is overdue from the day after its due date.
+    const asOf = Prisma.sql`${(await companyToday(this.prisma, user.companyId)).toISOString().slice(0, 10)}::date`;
+
     const [totalRows, rows, summaryRows] = await Promise.all([
       this.prisma.$queryRaw<[{ count: bigint }]>(Prisma.sql`
         SELECT COUNT(*)::bigint as count FROM (
@@ -2319,7 +2332,7 @@ COALESCE(
           ${filters.customer_name ? Prisma.sql`AND c.customer_name ILIKE ${'%' + filters.customer_name + '%'}` : Prisma.empty}
           GROUP BY c.id
           HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0
-          ${filters.show_overdue_only ? Prisma.sql`AND SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) > 0` : Prisma.empty}
+          ${filters.show_overdue_only ? Prisma.sql`AND SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < ${asOf} THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) > 0` : Prisma.empty}
         ) x
       `),
       this.prisma.$queryRaw<
@@ -2334,6 +2347,7 @@ COALESCE(
           total_outstanding: Prisma.Decimal;
           overdue_amount: Prisma.Decimal;
           overdue_invoice_count: number;
+          oldest_overdue_days: number;
           avg_payment_days: number;
         }>
       >(Prisma.sql`
@@ -2342,14 +2356,15 @@ COALESCE(
             c.id as customer_id,
             c.customer_name,
             MAX(ih.invoice_date) as last_transaction_date,
-            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) <= 30 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as current_0_30,
-            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) BETWEEN 31 AND 60 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as watch_31_60,
-            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) BETWEEN 61 AND 90 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as high_risk_61_90,
-            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) > 90 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as critical_90plus,
+            SUM(CASE WHEN (${asOf} - ih.invoice_date) <= 30 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as current_0_30,
+            SUM(CASE WHEN (${asOf} - ih.invoice_date) BETWEEN 31 AND 60 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as watch_31_60,
+            SUM(CASE WHEN (${asOf} - ih.invoice_date) BETWEEN 61 AND 90 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as high_risk_61_90,
+            SUM(CASE WHEN (${asOf} - ih.invoice_date) > 90 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as critical_90plus,
             SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) as total_outstanding,
-            SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as overdue_amount,
-            COUNT(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() AND (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0 THEN 1 END)::int as overdue_invoice_count,
-            COALESCE(AVG(EXTRACT(DAY FROM NOW() - ih.invoice_date)), 0)::int as avg_payment_days
+            SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < ${asOf} THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as overdue_amount,
+            COUNT(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < ${asOf} AND (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0 THEN 1 END)::int as overdue_invoice_count,
+            COALESCE(MAX(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < ${asOf} AND (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0 THEN ${asOf} - ih.due_date END), 0)::int as oldest_overdue_days,
+            COALESCE(AVG((${asOf} - ih.invoice_date)), 0)::int as avg_payment_days
           FROM customers c
           JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text NOT IN ('DRAFT', 'VOID')
           WHERE c.is_active = true
@@ -2366,7 +2381,9 @@ COALESCE(
             : sortBy === 'overdueAmount'
               ? Prisma.sql`overdue_amount DESC`
               : Prisma.sql`total_outstanding DESC`
-        }
+        },
+        -- Customers tied on the sort value keep a fixed order, so a page boundary never splits or repeats them.
+        customer_name ASC, customer_id ASC
         OFFSET ${(page - 1) * limit}
         LIMIT ${limit}
       `),
@@ -2383,8 +2400,8 @@ COALESCE(
           SELECT
             c.id as customer_id,
             SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) as total_outstanding,
-            SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as overdue_amount,
-            COALESCE(AVG(EXTRACT(DAY FROM NOW() - ih.invoice_date)), 0)::int as avg_payment_days
+            SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < ${asOf} THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as overdue_amount,
+            COALESCE(AVG((${asOf} - ih.invoice_date)), 0)::int as avg_payment_days
           FROM customers c
           JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text NOT IN ('DRAFT', 'VOID')
           WHERE c.is_active = true
@@ -2459,6 +2476,8 @@ COALESCE(
           totalOutstanding: total,
           overdueAmount: overdue,
           overdueInvoiceCount: r.overdue_invoice_count,
+          /** Days past due of the customer's oldest open overdue invoice (0 when none is overdue). */
+          oldestOverdueDays: r.oldest_overdue_days,
           collectionPercentage: Math.round(collectionRate * 10) / 10,
           avgPaymentDays: r.avg_payment_days,
           riskScore,
@@ -2748,12 +2767,13 @@ COALESCE(
           priority: item.riskScore === 'CRITICAL' ? 'CRITICAL' : 'HIGH',
           category: 'cash-flow',
           title: `Collect ₹${(item.overdueAmount / 100000).toFixed(1)}L from ${item.customerName}`,
-          description: `${item.overdueInvoiceCount} invoice(s) overdue by ${item.avgPaymentDays - 30} days`,
+          description: `${item.overdueInvoiceCount} invoice(s) overdue, the oldest by ${item.oldestOverdueDays} days`,
           details: {
             customerId: item.customerId,
             customerName: item.customerName,
             overdueAmount: item.overdueAmount,
             overdueInvoiceCount: item.overdueInvoiceCount,
+            oldestOverdueDays: item.oldestOverdueDays,
             riskScore: item.riskScore,
           },
           suggestedAction: item.riskScore === 'CRITICAL' ? 'Call customer immediately, escalate to management' : 'Send payment reminder',
