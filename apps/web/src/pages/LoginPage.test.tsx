@@ -106,7 +106,7 @@ describe('enterprise login integration', () => {
     expect(initializeSessionFromAuthResponse).not.toHaveBeenCalled();
     await user.click(code); await user.paste('123456');
     await user.click(screen.getByRole('button', { name:'Verify and sign in' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/mfa/login/verify', expect.objectContaining({ challengeToken:'challenge', code:'123456' })));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/mfa/login/verify', expect.objectContaining({ challengeToken:'challenge', code:'123456', method:'totp' })));
     await screen.findByText('Workspace ready');
   });
   it('mobile-code accounts: says where the code went, resends on WhatsApp, then signs in', async () => {
@@ -126,6 +126,64 @@ describe('enterprise login integration', () => {
     await user.click(screen.getByRole('button', { name:'Verify and sign in' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/mfa/login/verify', expect.objectContaining({ challengeToken:'challenge', code:'123456' })));
     await screen.findByText('Workspace ready');
+  });
+
+  it('mobile-code accounts with an authenticator app: "Use another method" leads to the app (MFA)', async () => {
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data:{ data:{ mfaRequired:true, method:'sms', challengeToken:'challenge', email:'owner@example.test', expiresAt:new Date(Date.now()+60000).toISOString(), availableMethods:['sms','whatsapp','totp','backup_code'], phone:'+91••••••3210', codeSent:true, channel:'sms', sendError:null, allowRememberDevice:false } } })
+      .mockResolvedValueOnce({ data:{ data:{ accessToken:'test-token', user:{ id:'owner' } } } });
+    const user = setup(); await fill(user);
+    await user.click(screen.getByRole('button', { name:'Sign in' }));
+    expect(await screen.findByText('Enter the code we sent to your mobile.')).toBeInTheDocument();
+    // The mobile code is the main way; the app is one step away.
+    expect(screen.queryByRole('button', { name:'Use a backup code instead' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name:'Use another method' }));
+    expect(screen.getByRole('button', { name:/Backup code/ })).toBeInTheDocument();
+    // While choosing there is no code to submit.
+    expect(screen.queryByRole('button', { name:'Verify and sign in' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name:/Authenticator app \(MFA\)/ }));
+    expect(screen.getByText('Enter the code from your authenticator app.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name:'Resend code' })).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText('Verification code digit 1 of 6')); await user.paste('654321');
+    await user.click(screen.getByRole('button', { name:'Verify and sign in' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/mfa/login/verify', expect.objectContaining({ challengeToken:'challenge', code:'654321', method:'totp' })));
+    await screen.findByText('Workspace ready');
+  });
+
+  it('mobile-code accounts with an app: the code from the mobile says it is a mobile code, and the app can go back to it', async () => {
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data:{ data:{ mfaRequired:true, method:'sms', challengeToken:'challenge', email:'owner@example.test', expiresAt:new Date(Date.now()+60000).toISOString(), availableMethods:['sms','totp','backup_code'], phone:'+91••••••3210', codeSent:true, channel:'sms', sendError:null, allowRememberDevice:false } } })
+      .mockResolvedValueOnce({ data:{ data:{ accessToken:'test-token', user:{ id:'owner' } } } });
+    const user = setup(); await fill(user);
+    await user.click(screen.getByRole('button', { name:'Sign in' }));
+    await user.click(await screen.findByRole('button', { name:'Use another method' }));
+    await user.click(screen.getByRole('button', { name:/Authenticator app \(MFA\)/ }));
+    await user.click(screen.getByRole('button', { name:'Use the code from my mobile' }));
+    expect(screen.getByText('Enter the code we sent to your mobile.')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Verification code digit 1 of 6')); await user.paste('123456');
+    await user.click(screen.getByRole('button', { name:'Verify and sign in' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/mfa/login/verify', expect.objectContaining({ code:'123456', method:'sms' })));
+  });
+
+  it('mobile-code accounts with an app can still use a backup code from "Use another method"', async () => {
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data:{ data:{ mfaRequired:true, method:'sms', challengeToken:'challenge', email:'owner@example.test', expiresAt:new Date(Date.now()+60000).toISOString(), availableMethods:['sms','totp','backup_code'], phone:'+91••••••3210', codeSent:true, channel:'sms', sendError:null, allowRememberDevice:false } } })
+      .mockResolvedValueOnce({ data:{ data:{ accessToken:'test-token', user:{ id:'owner' } } } });
+    const user = setup(); await fill(user);
+    await user.click(screen.getByRole('button', { name:'Sign in' }));
+    await user.click(await screen.findByRole('button', { name:'Use another method' }));
+    await user.click(screen.getByRole('button', { name:/Backup code/ }));
+    await user.type(screen.getByLabelText('Backup code'), 'abcd-efgh');
+    await user.click(screen.getByRole('button', { name:'Verify and sign in' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/mfa/login/verify', expect.objectContaining({ backupCode:'ABCD-EFGH', code:undefined })));
+  });
+
+  it('mobile-code accounts without an app go straight to the backup code link', async () => {
+    vi.mocked(api.post).mockResolvedValueOnce({ data:{ data:{ mfaRequired:true, method:'sms', challengeToken:'challenge', email:'owner@example.test', expiresAt:new Date(Date.now()+60000).toISOString(), availableMethods:['sms','backup_code'], phone:'+91••••••3210', codeSent:true, channel:'sms', sendError:null } } });
+    const user = setup(); await fill(user);
+    await user.click(screen.getByRole('button', { name:'Sign in' }));
+    expect(await screen.findByRole('button', { name:'Use a backup code instead' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name:'Use another method' })).not.toBeInTheDocument();
   });
 
   it('mobile-code accounts: shows why the first code did not go out', async () => {

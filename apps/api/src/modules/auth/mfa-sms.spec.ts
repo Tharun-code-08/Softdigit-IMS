@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, HttpException } from '@nestjs/c
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { createHash } from 'crypto';
+import { generateSecret, generateSync } from 'otplib';
 import { MfaService } from './mfa.service';
 
 jest.mock('bcrypt');
@@ -24,7 +25,7 @@ function setup(user: Partial<User> = {}) {
   const me: User = { id: 'u1', email: 'owner@example.com', isActive: true, mfaEnabled: false, mfaMethod: null, mfaEnrolledAt: null, mfaSecretEncrypted: null, phoneE164: null, phoneVerifiedAt: null, ...user };
   const tx = {
     user: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'SECURITY', securityReturnStage: 'SETUP' }) },
-    authChallenge: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    authChallenge: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn() },
     userBackupCode: { deleteMany: jest.fn(), createMany: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     trustedMfaDevice: { updateMany: jest.fn() },
   };
@@ -111,7 +112,9 @@ describe('Two-step by mobile code', () => {
       const res = await svc.verifyPhoneEnrollment('u1', { token, phone: PHONE, code: '123456' });
       expect(res).toMatchObject({ enabled: true, method: 'sms', phone: '+91••••••3210' });
       expect(res.backupCodes).toHaveLength(4);
-      expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: expect.objectContaining({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE, phoneVerifiedAt: expect.any(Date), mfaSecretEncrypted: null, onboardingStage: 'SETUP' }) });
+      expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: expect.objectContaining({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE, phoneVerifiedAt: expect.any(Date), onboardingStage: 'SETUP' }) });
+      // Turning mobile codes on never touches an authenticator secret.
+      expect(tx.user.update.mock.calls[0][0].data).not.toHaveProperty('mfaSecretEncrypted');
     });
 
     it('refuses a wrong code and a different number than the one the code went to', async () => {
@@ -147,6 +150,7 @@ describe('Two-step by mobile code', () => {
       const res = await svc.createLoginChallenge('u1', 'owner@example.com');
       expect(otp.sendVerification).toHaveBeenCalledWith('u1', PHONE, 'MFA', 'sms');
       expect(res).toMatchObject({ method: 'sms', codeSent: true, channel: 'sms', phone: '+91••••••3210', availableMethods: ['sms', 'whatsapp', 'backup_code'] });
+      expect(res.availableMethods).not.toContain('totp');
     });
 
     it('still opens the code step when sending fails, with the reason', async () => {
@@ -208,6 +212,191 @@ describe('Two-step by mobile code', () => {
       const { svc } = setup({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE });
       await expect(svc.startAccountEnrollment('u1', {})).rejects.toThrow('code we sent');
       await expect(svc.startAccountEnrollment('u1', {}, '123456')).resolves.toMatchObject({ challengeToken: expect.any(String) });
+    });
+  });
+});
+
+
+/**
+ * A person can have both ways on at once: codes to the mobile (the main way) and an authenticator
+ * app ("Use another method"). One shared cap of tries applies to both.
+ */
+describe('Two ways at once: mobile code (main) and the authenticator app', () => {
+  const encrypt = (svc: MfaService, secret: string) => (svc as unknown as { encryptSecret: (v: string) => string }).encryptSecret(secret);
+
+  /** Both ways on; `appCode()` is a current code from the app. */
+  function both(over: Partial<User> = {}) {
+    const ctx = setup({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE, mfaEnrolledAt: new Date(), ...over });
+    const secret = generateSecret();
+    ctx.me.mfaSecretEncrypted = encrypt(ctx.svc, secret);
+    return { ...ctx, secret, appCode: () => generateSync({ secret }) };
+  }
+
+  /** Only the app is on (the way before mobile codes became the main one). */
+  function appOnly() {
+    const ctx = setup({ mfaEnabled: true, mfaMethod: 'TOTP', mfaEnrolledAt: new Date() });
+    const secret = generateSecret();
+    ctx.me.mfaSecretEncrypted = encrypt(ctx.svc, secret);
+    return { ...ctx, secret, appCode: () => generateSync({ secret }) };
+  }
+
+  describe('status', () => {
+    it('says which of the two ways are on, and which is the main one', async () => {
+      await expect(both().svc.getStatus('u1')).resolves.toMatchObject({ method: 'sms', mobile: true, app: true });
+      await expect(appOnly().svc.getStatus('u1')).resolves.toMatchObject({ method: 'totp', mobile: false, app: true });
+      await expect(setup({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE }).svc.getStatus('u1')).resolves.toMatchObject({ method: 'sms', mobile: true, app: false });
+      await expect(setup().svc.getStatus('u1')).resolves.toMatchObject({ enabled: false, method: null, mobile: false, app: false });
+    });
+  });
+
+  describe('adding the app next to mobile codes', () => {
+    it('keeps mobile codes as the main way and the backup codes already saved', async () => {
+      const { svc, tx } = setup({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE, mfaEnrolledAt: new Date('2026-12-01') });
+      const start = await svc.startAccountEnrollment('u1', {}, '123456');
+      const res = await svc.verifyAccountEnrollment('u1', { token: start.challengeToken, code: generateSync({ secret: start.manualCode }) });
+      expect(res).toMatchObject({ enabled: true, method: 'totp', primary: 'sms', backupCodes: null });
+      // Only the secret is stored: the main way, the enrolment date and the backup codes stay.
+      expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { mfaSecretEncrypted: expect.any(String) } });
+      expect(tx.userBackupCode.createMany).not.toHaveBeenCalled();
+      expect(tx.userBackupCode.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('refuses a second app while one is on', async () => {
+      const { svc } = both();
+      await expect(svc.startAccountEnrollment('u1', {}, '123456')).rejects.toThrow('already enabled');
+    });
+
+    it('a wrong app code adds nothing', async () => {
+      const { svc, tx } = setup({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE });
+      const start = await svc.startAccountEnrollment('u1', {}, '123456');
+      await expect(svc.verifyAccountEnrollment('u1', { token: start.challengeToken, code: '000000' })).rejects.toThrow(/Invalid authenticator code/);
+      expect(tx.user.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('adding mobile codes next to the app', () => {
+    it('needs an app code, makes mobile codes the main way and keeps the app and the backup codes', async () => {
+      const { svc, tx, appCode } = appOnly();
+      await expect(svc.startPhoneEnrollment('u1', { phone: PHONE })).rejects.toThrow('authenticator app');
+      const { token } = await svc.startPhoneEnrollment('u1', { phone: PHONE, currentCode: appCode() });
+      const res = await svc.verifyPhoneEnrollment('u1', { token, phone: PHONE, code: '123456' });
+      expect(res).toMatchObject({ enabled: true, method: 'sms', backupCodes: null });
+      const data = tx.user.update.mock.calls[0][0].data;
+      expect(data).toMatchObject({ mfaMethod: 'SMS', phoneE164: PHONE });
+      expect(data).not.toHaveProperty('mfaSecretEncrypted');
+      expect(tx.userBackupCode.createMany).not.toHaveBeenCalled();
+    });
+
+    it('with both on, a new number can be confirmed with the app code instead of the mobile code', async () => {
+      const { svc, otp, appCode } = both();
+      await expect(svc.startPhoneEnrollment('u1', { phone: OTHER })).rejects.toThrow('code we sent');
+      await expect(svc.startPhoneEnrollment('u1', { phone: OTHER, currentCode: appCode(), currentMethod: 'totp' })).resolves.toMatchObject({ token: expect.any(String) });
+      // The app code never goes to the mobile-code check.
+      expect(otp.verifyVerification).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('sign-in', () => {
+    it('sends the mobile code and offers the app as another method', async () => {
+      const { svc, otp } = both();
+      const res = await svc.createLoginChallenge('u1', 'owner@example.com');
+      expect(otp.sendVerification).toHaveBeenCalledWith('u1', PHONE, 'MFA', 'sms');
+      expect(res).toMatchObject({ method: 'sms', codeSent: true, availableMethods: ['sms', 'whatsapp', 'totp', 'backup_code'] });
+    });
+
+    it('signs in with an app code when the person chose the app, without checking the mobile code', async () => {
+      const { svc, otp, auth, appCode } = both();
+      const { challengeToken } = await svc.createLoginChallenge('u1', 'owner@example.com');
+      await svc.verifyLogin({ challengeToken, code: appCode(), method: 'totp' });
+      expect(otp.verifyVerification).not.toHaveBeenCalled();
+      expect(auth.issueSessionForUser).toHaveBeenCalled();
+    });
+
+    it('a client that sends no method gets the main way (mobile code), as older apps do', async () => {
+      const { svc, otp, auth, appCode } = both();
+      const { challengeToken } = await svc.createLoginChallenge('u1', 'owner@example.com');
+      // An app code sent as if it were the mobile code is wrong.
+      await expect(svc.verifyLogin({ challengeToken, code: appCode() })).rejects.toThrow(/not correct/);
+      expect(otp.verifyVerification).toHaveBeenCalledWith('u1', PHONE, 'MFA', expect.any(String), { once: true });
+      await svc.verifyLogin({ challengeToken, code: '123456' });
+      expect(auth.issueSessionForUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('an app-only account still signs in with no method sent', async () => {
+      const { svc, otp, auth, appCode } = appOnly();
+      const { challengeToken } = await svc.createLoginChallenge('u1', 'owner@example.com');
+      await svc.verifyLogin({ challengeToken, code: appCode() });
+      expect(otp.verifyVerification).not.toHaveBeenCalled();
+      expect(auth.issueSessionForUser).toHaveBeenCalled();
+    });
+
+    it('a wrong app code counts towards the same lock as a wrong mobile code', async () => {
+      const { svc, prisma } = both();
+      const { challengeToken } = await svc.createLoginChallenge('u1', 'owner@example.com');
+      await expect(svc.verifyLogin({ challengeToken, code: '000000', method: 'totp' })).rejects.toThrow(/Invalid authenticator code\. \d tries left/);
+      await expect(svc.verifyLogin({ challengeToken, code: '000000', method: 'sms' })).rejects.toThrow(/not correct\. \d tries left/);
+      // One try is reserved per guess on the one challenge, whichever way it came from.
+      const reserved = prisma.authChallenge.updateMany.mock.calls.filter(([arg]: [{ data?: { attemptCount?: unknown } }]) => arg.data?.attemptCount);
+      expect(reserved).toHaveLength(2);
+    });
+
+    it('a way that is not on is refused without using up a try', async () => {
+      const mobileOnly = setup({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE });
+      const { challengeToken } = await mobileOnly.svc.createLoginChallenge('u1', 'owner@example.com');
+      const before = mobileOnly.prisma.authChallenge.updateMany.mock.calls.length;
+      await expect(mobileOnly.svc.verifyLogin({ challengeToken, code: '123456', method: 'totp' })).rejects.toThrow('Authenticator app is not configured');
+      expect(mobileOnly.prisma.authChallenge.updateMany.mock.calls.length).toBe(before);
+
+      const app = appOnly();
+      const challenge = await app.svc.createLoginChallenge('u1', 'owner@example.com');
+      await expect(app.svc.verifyLogin({ challengeToken: challenge.challengeToken, code: '123456', method: 'sms' })).rejects.toThrow('Codes to a mobile are not on');
+    });
+  });
+
+  describe('settings', () => {
+    it('confirming a change takes the main way unless the other is named', async () => {
+      const { svc, otp, appCode } = both();
+      await expect(svc.regenerateBackupCodes('u1', { code: '123456' })).resolves.toMatchObject({ backupCodes: expect.any(Array) });
+      expect(otp.verifyVerification).toHaveBeenCalledTimes(1);
+      await expect(svc.regenerateBackupCodes('u1', { code: appCode(), method: 'totp' })).resolves.toMatchObject({ backupCodes: expect.any(Array) });
+      expect(otp.verifyVerification).toHaveBeenCalledTimes(1);
+    });
+
+    it('turning two-step off clears both ways', async () => {
+      const { svc, tx, appCode } = both();
+      await svc.disableAccountMfa('u1', { code: appCode(), method: 'totp' });
+      expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { mfaEnabled: false, mfaMethod: null, mfaEnrolledAt: null, mfaSecretEncrypted: null } });
+    });
+
+    it('removing the app keeps mobile codes, and forgets trusted devices', async () => {
+      const { svc, tx } = both();
+      await expect(svc.removeMethod('u1', { remove: 'totp', code: '000000' })).rejects.toThrow('not correct');
+      const res = await svc.removeMethod('u1', { remove: 'totp', code: '123456' });
+      expect(res).toEqual({ mobile: true, app: false, method: 'sms' });
+      expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { mfaSecretEncrypted: null } });
+      expect(tx.trustedMfaDevice.updateMany).toHaveBeenCalled();
+    });
+
+    it('removing mobile codes keeps the app as the way, with the number left on the account', async () => {
+      const { svc, tx, appCode } = both();
+      const res = await svc.removeMethod('u1', { remove: 'sms', code: appCode(), method: 'totp' });
+      expect(res).toEqual({ mobile: false, app: true, method: 'totp' });
+      expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { mfaMethod: 'TOTP' } });
+    });
+
+    it('cannot remove the only way: turn two-step off instead', async () => {
+      const mobileOnly = setup({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE });
+      await expect(mobileOnly.svc.removeMethod('u1', { remove: 'sms', code: '123456' })).rejects.toThrow('Add the other way first');
+      const app = appOnly();
+      await expect(app.svc.removeMethod('u1', { remove: 'totp', code: app.appCode() })).rejects.toThrow('Add the other way first');
+      expect(mobileOnly.tx.user.update).not.toHaveBeenCalled();
+      expect(app.tx.user.update).not.toHaveBeenCalled();
+    });
+
+    it('the step-up fallback accepts an app code from an account that has both', async () => {
+      const { svc, appCode } = both();
+      await expect(svc.verifyAuthenticatorCode('u1', appCode())).resolves.toBe(true);
+      await expect(svc.verifyAuthenticatorCode('u1', '000000')).resolves.toBe(false);
     });
   });
 });

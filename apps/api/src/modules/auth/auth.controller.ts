@@ -47,7 +47,7 @@ import { MobileSignupService } from './mobile-signup.service';
 import { MobileSignupCodeDto, MobileSignupPhoneStartDto, MobileSignupPhoneVerifyDto, MobileSignupStartDto } from './dto/mobile-signup.dto';
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
 import { MobileGoogleExchangeDto, MobileGoogleLinkDto, MobileGoogleLinkStartDto, MobileGoogleStartDto, MobileGoogleTicketDto } from './dto/google-onboarding.dto';
-import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
+import { MfaRemoveMethodDto, MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
 import { MfaAppStartDto, MfaChannelDto, MfaLoginSendDto, MfaPhoneResendDto, MfaPhoneStartDto, MfaPhoneVerifyDto } from './dto/mfa-phone.dto';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 
@@ -851,6 +851,22 @@ export class AuthController {
     @Req() req: Request,
   ) {
     return this.mfa.regenerateBackupCodes(user.id, dto, this.loginCtx(req));
+  }
+
+  @ApiBearerAuth()
+  @RequireStepUp()
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Post('mfa/settings/method/remove')
+  @ApiOperation({ summary: 'Stop using the mobile codes or the authenticator app and keep the other, after a code from either' })
+  async mfaSettingsRemoveMethod(
+    @CurrentUser() user: RequestUser,
+    @Body() dto: MfaRemoveMethodDto,
+    @Res({ passthrough: true }) res: Response,
+    @Req() req: Request,
+  ) {
+    const result = await this.mfa.removeMethod(user.id, dto, this.loginCtx(req));
+    this.clearTrustedMfaCookie(res);
+    return result;
   }
 
   @ApiBearerAuth()

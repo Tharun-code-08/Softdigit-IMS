@@ -71,7 +71,7 @@ describe('Two-step verification setup for owners and admins', () => {
     expect(screen.queryByRole('button', { name: 'Send on WhatsApp instead' })).not.toBeInTheDocument();
   });
 
-  it('can use an authenticator app instead', async () => {
+  it('offers the authenticator app as another method', async () => {
     vi.mocked(api.get)
       .mockResolvedValueOnce({ data: { data: { enabled: false, phone: null } } })
       .mockResolvedValue({ data: { data: { ...owner, onboardingStage: 'DONE' } } });
@@ -80,7 +80,7 @@ describe('Two-step verification setup for owners and admins', () => {
       .mockResolvedValueOnce({ data: { data: { backupCodes: ['AAAA-1111'] } } });
     const user = setup();
 
-    await user.click(await screen.findByRole('button', { name: 'Use an authenticator app instead' }));
+    await user.click(await screen.findByRole('button', { name: 'Use another method: authenticator app (MFA)' }));
     await user.click(screen.getByRole('button', { name: 'Set up authenticator' }));
     expect(api.post).toHaveBeenCalledWith('/auth/mfa/settings/enroll/start');
     await user.type(await screen.findByLabelText('6-digit code from the app'), '123456');

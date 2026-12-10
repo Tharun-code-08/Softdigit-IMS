@@ -16,6 +16,14 @@ const ACTION_LABEL: Record<string, string> = {
   platform_user_sessions_end: 'All sessions ended',
 };
 
+/** The ways a person confirms a sign-in: mobile codes (the main way) and/or an authenticator app. */
+function mfaWays(mfa: { method: string | null; mobile?: boolean; app?: boolean }): string {
+  const ways = [mfa.mobile && 'Mobile code (main way)', mfa.app && 'Authenticator app'].filter(Boolean);
+  if (ways.length) return ways.join(' and ');
+  // Answers from before the two flags existed.
+  return mfa.method === 'SMS' ? 'Mobile code' : 'Authenticator app';
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-2">
@@ -94,7 +102,7 @@ export function UserDetailPage() {
           ['Account created', when(user.createdAt)],
           ['Last sign-in', when(user.lastLoginAt)],
           ['Password changed', when(user.passwordChangedAt)],
-          ['Two-step method', user.mfa.enabled ? `${user.mfa.method === 'TOTP' || !user.mfa.method ? 'Authenticator app' : user.mfa.method.toLowerCase()} since ${when(user.mfa.enrolledAt)}` : 'Off'],
+          ['Two-step method', user.mfa.enabled ? `${mfaWays(user.mfa)} since ${when(user.mfa.enrolledAt)}` : 'Off'],
           ['Backup codes left', user.mfa.enabled ? String(user.mfa.backupCodesLeft) : '—'],
           ['Trusted two-step devices', String(user.mfa.trustedDevices)],
           ...(user.sessionsEndedAt ? [['All sessions last ended', when(user.sessionsEndedAt)]] : []),

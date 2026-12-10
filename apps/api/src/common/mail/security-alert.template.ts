@@ -13,6 +13,7 @@ export type SecurityAlertKind =
   | 'token_reuse'
   | 'mfa_enabled'
   | 'mfa_disabled'
+  | 'mfa_method_changed'
   | 'backup_codes_regenerated'
   | 'backup_code_used'
   | 'google_linked'
@@ -33,6 +34,8 @@ export type SecurityAlertContext = {
 
 export type SecurityAlertExtra = {
   method?: string | null;
+  /** mfa_method_changed: what changed, as a sentence without the full stop. */
+  change?: string;
   backupCodesLeft?: number;
   apiKeyName?: string;
   /** email_changed: the address the account moved to, and which side this copy goes to. */
@@ -223,6 +226,17 @@ export function describeSecurityAlert(
         paragraphs: ['Two-step sign-in was turned off for your account. Signing in now needs only your password.'],
         details: [when, device, ip],
         callout: notYou("If you didn't do this, reset your password now and turn two-step sign-in back on."),
+        button: reset,
+      };
+    case 'mfa_method_changed':
+      return {
+        ...base,
+        subject: 'A two-step sign-in method changed – SoftdigitIMS',
+        title: 'Two-step method changed',
+        preheader: extra.change ? `${extra.change}.` : 'A way to confirm your sign-ins was added or removed.',
+        paragraphs: [`${extra.change ?? 'A way to confirm your sign-ins was added or removed'}. Two-step sign-in is still on, with the other way you have set up.`],
+        details: [when, device, ip],
+        callout: notYou("If you didn't do this, reset your password now and tell your administrator."),
         button: reset,
       };
     case 'backup_codes_regenerated':

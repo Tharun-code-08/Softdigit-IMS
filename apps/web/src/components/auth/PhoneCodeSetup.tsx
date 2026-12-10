@@ -33,6 +33,7 @@ export function useCountdown(): [number, () => void] {
 export function PhoneCodeSetup({
   savedPhone,
   currentCode,
+  currentMethod,
   submitLabel = 'Turn on two-step verification',
   onDone,
   onCancel,
@@ -40,6 +41,8 @@ export function PhoneCodeSetup({
   /** The account's verified number, masked ("+91••••••3210"), offered without retyping. */
   savedPhone?: string | null;
   currentCode?: string;
+  /** Which way `currentCode` came from, when both ways are on. */
+  currentMethod?: 'sms' | 'totp';
   submitLabel?: string;
   onDone: (result: PhoneSetupResult) => void;
   onCancel?: () => void;
@@ -68,7 +71,7 @@ export function PhoneCodeSetup({
   const typedPhone = useSaved ? undefined : phone.trim();
 
   const send = (channel: CodeChannel = 'sms') => run(async () => {
-    const result = unwrap<Started>(await api.post('/auth/mfa/settings/phone/start', { phone: typedPhone, channel, currentCode }));
+    const result = unwrap<Started>(await api.post('/auth/mfa/settings/phone/start', { phone: typedPhone, channel, currentCode, currentMethod }));
     setStarted(result);
     setCode('');
     setInfo(`We sent a 6-digit code ${channelWords(result.channel)} to ${result.phone}.`);

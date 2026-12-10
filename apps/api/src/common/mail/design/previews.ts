@@ -639,6 +639,7 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
   securityAlert('security-alert-token-reuse', 'Alert: signed out everywhere (old sign-in reused)', 'token_reuse'),
   securityAlert('security-alert-mfa-enabled', 'Alert: two-step sign-in on', 'mfa_enabled'),
   securityAlert('security-alert-mfa-disabled', 'Alert: two-step sign-in off', 'mfa_disabled'),
+  securityAlert('security-alert-mfa-method-changed', 'Alert: two-step method changed', 'mfa_method_changed', { change: 'An authenticator app was added as another way to confirm sign-ins' }),
   securityAlert('security-alert-backup-codes', 'Alert: new backup codes', 'backup_codes_regenerated'),
   securityAlert('security-alert-backup-code-used', 'Alert: backup code used', 'backup_code_used', { backupCodesLeft: 7 }),
   securityAlert('security-alert-google-linked', 'Alert: Google sign-in added', 'google_linked'),

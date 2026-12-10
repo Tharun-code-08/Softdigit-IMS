@@ -27,6 +27,7 @@ const REPEAT_WINDOW_SECONDS: Record<SecurityAlertKind, number> = {
   token_reuse: 3600,
   mfa_enabled: 60,
   mfa_disabled: 60,
+  mfa_method_changed: 60,
   backup_codes_regenerated: 60,
   backup_code_used: 60,
   google_linked: 60,

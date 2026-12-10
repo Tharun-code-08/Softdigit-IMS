@@ -137,6 +137,7 @@ export class PlatformUsersService {
         failedLoginCount: true,
         mfaEnabled: true,
         mfaMethod: true,
+        mfaSecretEncrypted: true,
         mfaEnrolledAt: true,
         onboardingStage: true,
         sessionsRevokedAt: true,
@@ -182,7 +183,8 @@ export class PlatformUsersService {
       const companyName = new Map(memberships.map((m) => [m.company.id, m.company.companyName]));
       // Viewing a person's account and sessions is a privileged read: recorded on the platform trail only.
       await this.audit.logPlatformAction({ userId: admin.id, adminEmail: admin.email, action: 'platform_user_view', entityType: 'User', entityId: userId, tenantCopy: false });
-      const { lockedUntil, phoneVerifiedAt, sessionsRevokedAt, ...identity } = user;
+      // The stored authenticator secret never leaves the API: only whether one is set up does.
+      const { lockedUntil, phoneVerifiedAt, sessionsRevokedAt, mfaSecretEncrypted, ...identity } = user;
       return {
         user: {
           ...identity,
@@ -192,7 +194,8 @@ export class PlatformUsersService {
           sessionsEndedAt: iso(sessionsRevokedAt),
           isPlatformAdmin: isPlatformAdminEmail(user.email, this.allowlist()),
           isSelf: user.id === admin.id,
-          mfa: { enabled: user.mfaEnabled, method: user.mfaMethod, enrolledAt: user.mfaEnrolledAt, backupCodesLeft, trustedDevices },
+          // A person can have both ways on: codes to the mobile (the main way) and an authenticator app.
+          mfa: { enabled: user.mfaEnabled, method: user.mfaMethod, mobile: user.mfaEnabled && user.mfaMethod === 'SMS', app: user.mfaEnabled && !!mfaSecretEncrypted, enrolledAt: user.mfaEnrolledAt, backupCodesLeft, trustedDevices },
         },
         memberships: memberships.map((m) => ({
           companyId: m.company.id,

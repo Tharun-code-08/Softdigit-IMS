@@ -32,6 +32,11 @@ export class MfaPhoneStartDto extends MfaChannelDto {
   @IsString()
   @Matches(/^\d{6}$/, { message: 'The code must be 6 digits.' })
   currentCode?: string;
+
+  @ApiPropertyOptional({ enum: ['sms', 'totp'], description: 'Which way `currentCode` came from, when both ways are on. Leave out for the account’s main method.' })
+  @IsOptional()
+  @IsIn(['sms', 'totp'])
+  currentMethod?: 'sms' | 'totp';
 }
 
 export class MfaPhoneResendDto extends MfaChannelDto {

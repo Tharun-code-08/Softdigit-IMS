@@ -66,7 +66,7 @@ export function UserActionDialog({ detail, action, onClose }: { detail: UserDeta
         {action === 'unlock' && <p>Clears the lockout from failed passwords or codes. Nothing else changes.</p>}
         {action === 'mfa_reset' && (
           <p>
-            Removes the authenticator app, {user.mfa.backupCodesLeft} unused backup code{user.mfa.backupCodesLeft === 1 ? '' : 's'} and trusted devices, and ends all{' '}
+            Removes every way they confirm sign-ins (mobile code and authenticator app), {user.mfa.backupCodesLeft} unused backup code{user.mfa.backupCodesLeft === 1 ? '' : 's'} and trusted devices, and ends all{' '}
             {sessions.length} open session{sessions.length === 1 ? '' : 's'}. The next password sign-in asks them to set two-step sign-in up again. Only do this after
             confirming who is asking.
           </p>
