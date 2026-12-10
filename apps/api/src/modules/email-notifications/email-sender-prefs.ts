@@ -20,6 +20,18 @@ export function isPlainEmailAddress(value: unknown): value is string {
   return dot > 0 && dot < domain.length - 1;
 }
 
+/** The text without control characters (a line break is kept when asked), which have no place in a header or a signature. */
+function withoutControls(value: string, keepLineBreaks: boolean): string {
+  let out = '';
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    if (code === 0x0a && keepLineBreaks) out += ch;
+    else if (code >= 0x20 && code !== 0x7f) out += ch;
+    else if (code === 0x09 && keepLineBreaks) out += ch;
+  }
+  return out;
+}
+
 /** What the workspace typed, cleaned: anything that is not usable falls back to the default (empty). */
 export function normalizeSenderPrefs(raw: unknown): EmailSenderPrefs {
   if (!raw || typeof raw !== 'object') return { ...EMPTY_SENDER_PREFS };
@@ -28,11 +40,11 @@ export function normalizeSenderPrefs(raw: unknown): EmailSenderPrefs {
   // A display name goes into a From header: no control characters, quotes or angle brackets.
   const displayName =
     typeof source.displayName === 'string'
-      ? source.displayName.replace(/[\u0000-\u001f\u007f<>"]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_DISPLAY_NAME_LENGTH)
+      ? withoutControls(source.displayName, false).replace(/[<>"]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_DISPLAY_NAME_LENGTH)
       : '';
   const signature =
     typeof source.signature === 'string'
-      ? source.signature.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, MAX_SIGNATURE_LENGTH)
+      ? withoutControls(source.signature.replace(/\r\n/g, '\n'), true).trim().slice(0, MAX_SIGNATURE_LENGTH)
       : '';
   return { replyTo: isPlainEmailAddress(replyTo) ? replyTo : '', displayName, signature };
 }
