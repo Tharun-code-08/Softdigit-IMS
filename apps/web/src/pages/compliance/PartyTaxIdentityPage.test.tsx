@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PartyTaxList, PartyTaxQuery, PartyTaxRow } from '@/hooks/compliance/use-party-tax';
 import { PartyTaxIdentityPage } from './PartyTaxIdentityPage';
 
-// Compliance "Party tax identity": GSTIN, PAN and a supplier's TDS section, moved off the customer and supplier forms.
+// Compliance "Party tax identity": GSTIN, PAN and a supplier's TDS section in one list (GSTIN and PAN can also be set on the forms).
 
 const updateMutate = vi.fn();
 const asked: PartyTaxQuery[] = [];

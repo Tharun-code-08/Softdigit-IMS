@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { GstinCheck, gstStateNameOf } from '@/components/gst/GstinCheck';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -80,6 +81,8 @@ export type SupplierFormState = {
   companyId: string;
   supplierCode: string;
   supplierName: string;
+  taxId: string;
+  vatNumber: string;
   categories: string;
   contactPerson: string;
   email: string;
@@ -102,6 +105,8 @@ export const emptyForm = (): SupplierFormState => ({
   companyId: '',
   supplierCode: '',
   supplierName: '',
+  taxId: '',
+  vatNumber: '',
   categories: '',
   contactPerson: '',
   email: '',
@@ -123,6 +128,8 @@ export function formFromSupplier(s: Supplier): SupplierFormState {
     companyId: s.companyId ?? '',
     supplierCode: s.supplierCode ?? '',
     supplierName: s.supplierName ?? '',
+    taxId: s.taxId ?? '',
+    vatNumber: s.vatNumber ?? '',
     categories: (s.categories ?? []).join(', '),
     contactPerson: s.contactPerson ?? '',
     email: s.email ?? '',
@@ -145,6 +152,8 @@ export function formToPayload(form: SupplierFormState): CreateSupplierPayload {
     companyId: form.companyId || undefined,
     supplierCode: form.supplierCode || undefined,
     supplierName: form.supplierName,
+    taxId: form.taxId ? form.taxId.toUpperCase() : undefined,
+    vatNumber: form.vatNumber ? form.vatNumber.toUpperCase() : undefined,
     rating: form.rating,
     categories: form.categories
       .split(',')
@@ -172,13 +181,15 @@ function clearable(value: string): string | null {
 }
 
 /**
- * What an edit sends. The GSTIN, PAN, TDS section and payment terms are not on this form (Compliance and Accounting
- * keep them), so they are left out and an edit never touches them; sending null would wipe them, and a supplier
- * with no TDS section stops deducting TDS on its bills.
+ * What an edit sends. The TDS section and payment terms are not on this form (Compliance and Accounting keep them),
+ * so they are left out and an edit never touches them; sending null would wipe them, and a supplier with no TDS
+ * section stops deducting TDS on its bills. The GSTIN and PAN are on this form and in Compliance, both ways.
  */
 export function formToUpdatePayload(form: SupplierFormState) {
   return {
     ...formToPayload(form),
+    taxId: form.taxId.trim() ? form.taxId.trim().toUpperCase() : null,
+    vatNumber: form.vatNumber.trim() ? form.vatNumber.trim().toUpperCase() : null,
     contactPerson: clearable(form.contactPerson),
     email: clearable(form.email),
     phone: clearable(form.phone),
@@ -281,7 +292,6 @@ function SupplierFormFields({
   companies,
   codeHint,
   rows = false,
-  taxId,
 }: {
   form: SupplierFormState;
   setForm: Dispatch<SetStateAction<SupplierFormState>>;
@@ -289,8 +299,6 @@ function SupplierFormFields({
   codeHint?: string;
   /** Zoho-style rows (label on the left, sized fields) for the full-page form; the edit sheet keeps its grid. */
   rows?: boolean;
-  /** The stored GSTIN of the supplier being edited (kept in Compliance, so not in the form): it decides the GST state hint. */
-  taxId?: string | null;
 }) {
   const postalLookup = usePostalCodeLookup(form.postalCode);
   // The form renders in the create page and the edit sheet, so ids are unique per instance.
@@ -343,6 +351,34 @@ function SupplierFormFields({
               </SelectContent>
             </Select>
           </div>
+            <div className={rows ? 'fr-pair' : 'contents'}>
+            <div className={rows ? 'fr-md' : 'space-y-2'}>
+              <Label htmlFor={fid('gstin')}>GSTIN</Label>
+              <Input id={fid('gstin')} value={form.taxId} onChange={(e) => setForm((p) => ({ ...p, taxId: e.target.value }))} />
+              <GstinCheck
+                gstin={form.taxId}
+                onUse={(d) =>
+                  setForm((p) => ({
+                    ...p,
+                    supplierName: p.supplierName.trim() ? p.supplierName : d.tradeName ?? d.legalName,
+                    vatNumber: p.vatNumber.trim() ? p.vatNumber : d.gstin.slice(2, 12),
+                    street: d.address ?? p.street,
+                    city: d.city ?? p.city,
+                    state: gstStateNameOf(d.stateCode) ?? p.state,
+                    postalCode: d.pincode ?? p.postalCode,
+                  }))
+                }
+              />
+            </div>
+            <div className={rows ? 'fr-sm' : 'space-y-2'}>
+              <Label htmlFor={fid('pan')}>PAN</Label>
+              <Input
+                id={fid('pan')}
+                value={form.vatNumber}
+                onChange={(e) => setForm((p) => ({ ...p, vatNumber: e.target.value }))}
+              />
+            </div>
+            </div>
           <div className={rows ? 'fr-sm' : 'space-y-2'}>
             <Label htmlFor={fid('rating')}>Rating</Label>
             <Select
@@ -362,7 +398,7 @@ function SupplierFormFields({
             </Select>
           </div>
           <p className={rows ? 'fr-lg text-xs text-muted-foreground' : 'text-xs text-muted-foreground md:col-span-2'} data-testid="tax-identity-note">
-            The GSTIN, PAN and TDS section are kept in Compliance, under Party tax identity.
+            The TDS section is kept in Compliance, under Party tax identity.
           </p>
           <div className={rows ? 'fr-lg' : 'space-y-2 md:col-span-2'}>
             <Label htmlFor={fid('categories')}>Supply categories (comma separated)</Label>
@@ -443,7 +479,7 @@ function SupplierFormFields({
             <div className={rows ? 'fr-pair' : 'contents'}>
             <div className={rows ? 'fr-md' : 'space-y-2'}>
               <Label htmlFor="supplier-state">State / province</Label>
-              <GstStateInput id="supplier-state" value={form.state} taxId={taxId} onChange={(state) => setForm((p) => ({ ...p, state }))} />
+              <GstStateInput id="supplier-state" value={form.state} taxId={form.taxId} onChange={(state) => setForm((p) => ({ ...p, state }))} />
             </div>
             <div className={rows ? 'fr-sm' : 'space-y-2'}>
               <Label htmlFor={fid('country')}>Country</Label>
@@ -951,7 +987,7 @@ function SuppliersListView() {
             </SheetDescription>
           </SheetHeader>
           <div className="mt-6 space-y-5">
-            <SupplierFormFields form={editForm} setForm={setEditForm} companies={companies} taxId={editingSupplier?.taxId} />
+            <SupplierFormFields form={editForm} setForm={setEditForm} companies={companies} />
             <CustomFieldsSection form={customFieldForm} />
             <div className="flex gap-3 border-t pt-4">
               <Button variant="outline" className="flex-1" onClick={() => setEditSheetOpen(false)}>

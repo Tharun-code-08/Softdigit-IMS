@@ -14,9 +14,10 @@ import { useAuthStore } from '@/store/authStore';
 import { STATE_LABELS } from './PartyGstinsPage';
 
 /**
- * Party tax identity: every customer's and supplier's GSTIN and PAN, and the TDS section of each supplier. These are
- * tax details, so they are kept here in Compliance and not on the Inventory customer and supplier forms. A party
- * with no GSTIN is B2C on every new invoice, so those are counted and can be listed.
+ * Party tax identity: every customer's and supplier's GSTIN and PAN, and the TDS section of each supplier, in one list
+ * for whoever does the tax work. The GSTIN and PAN can also be set on the customer and supplier forms (both ways);
+ * the TDS section is set only here. A party with no GSTIN is B2C on every new invoice, so those are counted and can
+ * be listed.
  */
 
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
@@ -162,7 +163,7 @@ export function PartyTaxIdentityPage() {
     <div className="space-y-6">
       <PageHeader
         title="Party tax identity"
-        description="Each customer's and supplier's GSTIN and PAN, and the TDS section of each supplier. A party with no GSTIN is billed as a consumer (B2C) on a new invoice."
+        description="Each customer's and supplier's GSTIN and PAN, and the TDS section of each supplier. You can also set the GSTIN and PAN on the customer and supplier forms. A party with no GSTIN is billed as a consumer (B2C) on a new invoice."
       >
         <Button asChild variant="outline">
           <Link to="/compliance/gst/parties">GSTIN status</Link>

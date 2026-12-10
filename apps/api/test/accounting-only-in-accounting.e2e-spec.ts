@@ -147,7 +147,7 @@ describe('Accounting only in Accounting: screens (e2e)', () => {
     expect(audited).toHaveLength(1);
     expect(audited[0].newValues).toMatchObject({ taxId: GSTIN, pan: 'AAPFU0939F' });
 
-    // The customer and supplier forms no longer send these fields: an edit from them leaves them alone.
+    // An Inventory edit that does not send them leaves them alone.
     const owner = authed(app, ctx.token);
     ok(await owner.patch(`/api/v1/customers/${ctx.customerId}`).send({ customerName: 'Renamed customer', email: null }));
     ok(await owner.patch(`/api/v1/suppliers/${ctx.supplierId}`).send({ supplierName: 'Renamed supplier', contactPerson: null }));
