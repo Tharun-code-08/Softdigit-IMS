@@ -6,7 +6,7 @@ Every route below is behind `PlatformAdminGuard`: an allowlisted email (`PLATFOR
 
 Columns read the source with regular expressions (see the script): **Audit** and **System access** are per controller; **Used by** searches the front ends for the path and can miss dynamic paths.
 
-Total: 197 routes; used by the admin app: 175; by the web app only: 5; by neither: 17.
+Total: 198 routes; used by the admin app: 186; by the web app only: 2; by neither: 10.
 
 | Method | Path | Controller | Throttled | Audit | System access | Used by |
 |---|---|---|---|---|---|---|
@@ -55,19 +55,19 @@ Total: 197 routes; used by the admin app: 175; by the web app only: 5; by neithe
 | GET | `platform/maintenance` | PlatformMaintenanceController | yes | yes | yes | admin |
 | POST | `platform/maintenance` | PlatformMaintenanceController | yes | yes | yes | admin |
 | POST | `platform/maintenance/:id/cancel` | PlatformMaintenanceController | yes | yes | yes | admin, web |
-| GET | `platform/marketing/audience` | PlatformMarketingController | yes | yes | yes | none |
-| GET | `platform/marketing/automated` | PlatformMarketingController | yes | yes | yes | none |
-| GET | `platform/marketing/campaigns` | PlatformMarketingController | yes | yes | yes | none |
-| POST | `platform/marketing/campaigns` | PlatformMarketingController | yes | yes | yes | none |
-| GET | `platform/marketing/campaigns/:id` | PlatformMarketingController | yes | yes | yes | none |
-| PATCH | `platform/marketing/campaigns/:id` | PlatformMarketingController | yes | yes | yes | none |
+| GET | `platform/marketing/audience` | PlatformMarketingController | yes | yes | yes | admin |
+| GET | `platform/marketing/automated` | PlatformMarketingController | yes | yes | yes | admin |
+| GET | `platform/marketing/campaigns` | PlatformMarketingController | yes | yes | yes | admin |
+| POST | `platform/marketing/campaigns` | PlatformMarketingController | yes | yes | yes | admin |
+| GET | `platform/marketing/campaigns/:id` | PlatformMarketingController | yes | yes | yes | admin |
+| PATCH | `platform/marketing/campaigns/:id` | PlatformMarketingController | yes | yes | yes | admin |
 | POST | `platform/marketing/campaigns/:id/cancel` | PlatformMarketingController | yes | yes | yes | admin, web |
 | POST | `platform/marketing/campaigns/:id/pause` | PlatformMarketingController | yes | yes | yes | admin |
-| GET | `platform/marketing/campaigns/:id/preview` | PlatformMarketingController | yes | yes | yes | web |
+| GET | `platform/marketing/campaigns/:id/preview` | PlatformMarketingController | yes | yes | yes | admin, web |
 | POST | `platform/marketing/campaigns/:id/resume` | PlatformMarketingController | yes | yes | yes | admin |
-| POST | `platform/marketing/campaigns/:id/start` | PlatformMarketingController | yes | yes | yes | none |
-| POST | `platform/marketing/campaigns/:id/test` | PlatformMarketingController | yes | yes | yes | web |
-| GET | `platform/marketing/settings` | PlatformMarketingController | yes | yes | yes | web |
+| POST | `platform/marketing/campaigns/:id/start` | PlatformMarketingController | yes | yes | yes | admin |
+| POST | `platform/marketing/campaigns/:id/test` | PlatformMarketingController | yes | yes | yes | admin, web |
+| GET | `platform/marketing/settings` | PlatformMarketingController | yes | yes | yes | admin, web |
 | GET | `platform/notifications` | PlatformNotificationController | global only | yes | yes | admin, web |
 | POST | `platform/notifications/:id/read` | PlatformNotificationController | global only | yes | yes | admin, web |
 | POST | `platform/notifications/read-all` | PlatformNotificationController | global only | yes | yes | admin, web |
@@ -90,6 +90,7 @@ Total: 197 routes; used by the admin app: 175; by the web app only: 5; by neithe
 | GET | `platform/ops/trace/:requestId` | PlatformOpsController | yes | yes | yes | admin |
 | GET | `platform/overview/tenants` | PlatformOverviewController | yes | yes | yes | admin, web |
 | GET | `platform/policy-vocabulary` | PlatformPolicyVocabularyController | global only | yes | no | admin, web |
+| POST | `platform/pricing-switchover` | PlatformPricingSwitchoverController | yes | yes | yes | admin |
 | GET | `platform/revenue` | PlatformLifecycleController | yes | yes | yes | admin, web |
 | GET | `platform/security/events` | PlatformSecurityController | yes | yes | yes | admin, web |
 | GET | `platform/security/retention` | PlatformSecurityController | yes | yes | yes | admin |
