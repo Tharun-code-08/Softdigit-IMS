@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Header, Headers, Param, Patch, Post, Query } from '@nestjs/common';
+import { SendDocumentEmailDto } from '../document-email/dto/send-document-email.dto';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { DocumentStatus } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -94,8 +95,10 @@ export class GoodsReceiptsController {
     @CurrentUser() user: RequestUser,
     @Param('id') id: string,
     @Query('resend') resend?: string,
+    @Query('draft') draft?: string,
+    @Body() body?: SendDocumentEmailDto,
   ) {
-    return this.service.sendToSupplier(user, id, { resend: resend === 'true' });
+    return this.service.sendToSupplier(user, id, { resend: resend === 'true', draft: draft === 'true', compose: body });
   }
 
   @RequirePermission('goods_receipt:create')

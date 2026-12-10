@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { SendDocumentEmailDto } from '../document-email/dto/send-document-email.dto';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -97,8 +98,10 @@ export class SalesOrdersController {
     @CurrentUser() user: RequestUser,
     @Param('id', new ParseUUIDPipe()) id: string,
     @Query('resend') resend?: string,
+    @Query('draft') draft?: string,
+    @Body() body?: SendDocumentEmailDto,
   ) {
-    return this.salesOrders.sendToCustomer(user, id, { resend: resend === 'true' });
+    return this.salesOrders.sendToCustomer(user, id, { resend: resend === 'true', draft: draft === 'true', compose: body });
   }
 
   @RequirePermission('shop:write')

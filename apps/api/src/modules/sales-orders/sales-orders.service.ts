@@ -43,6 +43,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { salesOrderCustomerDefaults } from '../email-notifications/email-notifications.outbound';
 import type { SalesOrderCustomerEmailContent } from '../../common/mail/transactional-email.templates';
 import { formatEmailDate, formatEmailMoney } from '../../common/mail/email-formatters';
+import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
@@ -752,7 +753,7 @@ export class SalesOrdersService {
     return this.get(user, id);
   }
 
-  async sendToCustomer(user: RequestUser, id: string, options?: { resend?: boolean }) {
+  async sendToCustomer(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const order = await this.get(user, id);
     if (order.status === SalesOrderStatus.DRAFT) {
       throw new BadRequestException('Confirm the sales order before emailing it to the customer.');
@@ -787,6 +788,7 @@ export class SalesOrdersService {
 
     const trigger = options?.resend ? DocumentEmailTrigger.RESEND : DocumentEmailTrigger.MANUAL;
     return this.documentEmail.sendSalesOrderEmail(user, {
+      ...sendExtras(options, { customerId: order.customerId }),
       salesOrderId: id,
       companyId: shop.companyId,
       shopId: order.shopId,

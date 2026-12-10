@@ -696,6 +696,27 @@ export class MailService implements OnModuleInit {
     return this.sendWithSender(sender, mail);
   }
 
+  /**
+   * Who a business email from this workspace would come from right now, for the composer to tell
+   * the person ("Sent as Acme via SoftdigitIMS"). Null when it could not be sent at all.
+   */
+  async describeBusinessSender(
+    companyId: string,
+  ): Promise<{ mode: ReturnType<typeof sentViaOf>; fromName: string; fromEmail: string; replyTo: string | null } | null> {
+    if (!this.emailSenders) return null;
+    try {
+      const sender = await this.emailSenders.resolveBusinessSender(companyId);
+      return {
+        mode: sentViaOf(sender.mode),
+        fromName: sender.fromName,
+        fromEmail: sender.mode === 'platform_relay' ? this.getFromAddress() : sender.fromEmail,
+        replyTo: sender.replyTo || null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   /** Short RFQ reference shown in the invite; not a credential. */
   rfqPortalAccessCode(rfqId: string): string {
     return rfqId.replace(/-/g, '').slice(0, 8).toUpperCase();

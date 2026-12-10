@@ -17,6 +17,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { paymentReceivedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { PaymentReceivedEmailContent } from '../../common/mail/transactional-email.templates';
 import { formatEmailMoney } from '../../common/mail/email-formatters';
+import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { emitInvoicePaid } from '../invoices/invoice-paid.event';
@@ -243,7 +244,7 @@ export class PaymentsService {
     return payment;
   }
 
-  async sendToCustomer(user: RequestUser, id: string, options?: { resend?: boolean }) {
+  async sendToCustomer(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const payment = await this.get(user, id);
     const recipient = payment.invoice.customer?.email?.trim();
     if (!recipient) {
@@ -274,6 +275,7 @@ export class PaymentsService {
 
     const trigger = options?.resend ? DocumentEmailTrigger.RESEND : DocumentEmailTrigger.MANUAL;
     return this.documentEmail.sendPaymentEmail(user, {
+      ...sendExtras(options, { customerId: payment.invoice.customerId }),
       paymentId: id,
       companyId: shop.companyId,
       shopId: payment.shopId,

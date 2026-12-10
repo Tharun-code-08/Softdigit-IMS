@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toastDocumentSent } from '@/lib/document-send-result';
-import { Download, Send } from '@/components/ui/icons';
+import { Download, Pencil, Send } from '@/components/ui/icons';
 import { PaperSizeToggle } from '@/components/shared/PaperSizeToggle';
 import { useInvoicePaperSize, type PaperSize } from '@/hooks/use-invoice-paper';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { ComposeEmailDialog } from '@/components/shared/ComposeEmailDialog';
 import { DocumentEmailHistoryPanel } from '@/components/shared/DocumentEmailHistoryPanel';
 import { downloadDocumentPdf, type DocumentPdfKind } from '@/lib/document-pdf';
 import { useSendDocumentEmail } from '@/hooks/use-document-send';
@@ -33,6 +34,7 @@ export function DocumentDetailActions({
   // Invoices print on the company's paper (Settings › Branding); this download can pick the other size.
   const companyPaper = useInvoicePaperSize();
   const [paperChoice, setPaperChoice] = useState<PaperSize | null>(null);
+  const [composeOpen, setComposeOpen] = useState(false);
   const isInvoice = kind === 'invoice';
   const paper = paperChoice ?? companyPaper;
 
@@ -68,7 +70,14 @@ export function DocumentDetailActions({
             {sendMut.isPending ? 'Sending…' : resend ? 'Resend email' : 'Send email'}
           </Button>
         ) : null}
+        {canSend ? (
+          <Button variant="outline" size="sm" onClick={() => setComposeOpen(true)} disabled={sendMut.isPending}>
+            <Pencil className="mr-2 h-4 w-4" />
+            Edit &amp; send
+          </Button>
+        ) : null}
       </div>
+      {canSend ? <ComposeEmailDialog kind={kind} id={id} open={composeOpen} onOpenChange={setComposeOpen} resend={resend} /> : null}
       {showHistory ? (
         <DocumentEmailHistoryPanel
           summary={emailHistoryQuery.data?.summary}

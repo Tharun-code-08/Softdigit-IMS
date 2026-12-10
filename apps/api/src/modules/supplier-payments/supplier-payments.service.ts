@@ -20,6 +20,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { supplierPaymentRecordedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { SupplierPaymentRecordedEmailContent } from '../../common/mail/transactional-email.templates';
 import { formatEmailMoney } from '../../common/mail/email-formatters';
+import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { assertSupplierBillAction } from '../../common/state-machines/assert-action';
 import { assertSupplierBillReversalTransition, assertSupplierBillTransition } from '../../common/state-machines/assert-transition';
@@ -421,7 +422,7 @@ export class SupplierPaymentsService {
     return payment;
   }
 
-  async sendToSupplier(user: RequestUser, id: string, options?: { resend?: boolean }) {
+  async sendToSupplier(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const payment = await this.get(user, id);
     if (payment.reversedAt) throw new BadRequestException('A reversed payment cannot be sent to the supplier');
     const supplier = payment.supplierBill.supplier;
@@ -454,6 +455,7 @@ export class SupplierPaymentsService {
 
     const trigger = options?.resend ? DocumentEmailTrigger.RESEND : DocumentEmailTrigger.MANUAL;
     return this.documentEmail.sendSupplierPaymentEmail(user, {
+      ...sendExtras(options, { supplierId: payment.supplierBill.supplierId }),
       paymentId: id,
       companyId: shop.companyId,
       shopId: payment.shopId,

@@ -12,6 +12,7 @@ import {
   UseInterceptors,
   Query,
 } from '@nestjs/common';
+import { SendDocumentEmailDto } from '../document-email/dto/send-document-email.dto';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -164,8 +165,10 @@ export class ReturnsController {
     @CurrentUser() user: RequestUser,
     @Param('id', new ParseUUIDPipe()) id: string,
     @Query('resend') resend?: string,
+    @Query('draft') draft?: string,
+    @Body() body?: SendDocumentEmailDto,
   ) {
-    return this.service.sendSupplierReturnNotice(user, id, { resend: resend === 'true' });
+    return this.service.sendSupplierReturnNotice(user, id, { resend: resend === 'true', draft: draft === 'true', compose: body });
   }
 
   @Post('supplier/:id/acknowledge')

@@ -15,6 +15,8 @@ function test(value: any, cond: any): boolean {
     if ('lt' in cond) return value != null && value < cond.lt;
     if ('gte' in cond) return value != null && value >= cond.gte;
     if ('startsWith' in cond) return typeof value === 'string' && value.startsWith(cond.startsWith);
+    // A JSON path filter: { path: ['fp'], equals: 'x' }.
+    if ('path' in cond) return (cond.path as string[]).reduce((v: any, k) => v?.[k], value) === cond.equals;
     return false;
   }
   return (value ?? null) === (cond ?? null);

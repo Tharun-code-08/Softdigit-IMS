@@ -27,6 +27,7 @@ import type { GoodsReceiptLineDto } from './dto/create-goods-receipt.dto';
 import { convertLine, loadProductUnits, stockUnitCost, type ConvertedLine } from '../units/unit-conversion';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { goodsReceiptSupplierDefaults } from '../email-notifications/email-notifications.outbound';
+import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { assertGrAction } from '../../common/state-machines/assert-action';
 import { assertGrTransition } from '../../common/state-machines/assert-transition';
@@ -816,7 +817,7 @@ export class GoodsReceiptsService {
     };
   }
 
-  async sendToSupplier(user: RequestUser, id: string, options?: { resend?: boolean }) {
+  async sendToSupplier(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const gr = await this.get(user, id);
     assertGrAction(gr.status, GrAction.SEND);
 
@@ -867,6 +868,7 @@ export class GoodsReceiptsService {
 
     const trigger = options?.resend ? DocumentEmailTrigger.RESEND : DocumentEmailTrigger.MANUAL;
     return this.documentEmail.sendGoodsReceiptEmail(user, {
+      ...sendExtras(options, { supplierId: (supplier as { id?: string } | null)?.id ?? null }),
       grId: id,
       companyId: shopRow.companyId,
       shopId: gr.shopId,

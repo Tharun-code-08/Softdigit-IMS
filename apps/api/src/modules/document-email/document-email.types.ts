@@ -1,5 +1,6 @@
 import type { DocumentEmailStatus, DocumentEmailTrigger } from '@prisma/client';
 import type { SentVia } from '../email-senders/email-sender.constants';
+import type { DocumentEmailDraft } from './document-email.compose';
 import type { PurchaseOrderEmailContent } from '../../common/mail/purchase-order-supplier.template';
 import type { ReturnNoticeEmailContent } from '../../common/mail/return-notice.template';
 import type { SalesQuotationEmailContent } from '../../common/mail/sales-quotation.template';
@@ -129,6 +130,8 @@ export type DocumentEmailSendResult = {
   message?: string;
   /** How it went out: the workspace's own server, its Softdigit address, or the platform address. */
   sentVia?: SentVia;
+  /** Set when the email was only asked for as a draft: what would have gone out. Nothing was sent. */
+  draft?: DocumentEmailDraft;
 };
 
 export function kindToEntityType(kind: DocumentPdfKind): string {

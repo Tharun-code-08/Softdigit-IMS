@@ -20,6 +20,7 @@ import { UpdateSalesQuotationDto } from './dto/update-sales-quotation.dto';
 import { SubscriptionService } from '../billing/subscription.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { salesQuotationDefaults } from '../email-notifications/email-notifications.outbound';
+import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import type { DocumentEmailSendResult } from '../document-email/document-email.types';
 import { baseCurrencyForShop } from '../../common/utils/base-currency';
@@ -81,6 +82,7 @@ export class SalesQuotationsService {
     row: Awaited<ReturnType<typeof this.get>>,
     options: { portalToken: string; isRevision?: boolean },
     trigger: DocumentEmailTrigger,
+    sendOptions?: DocumentSendOptions,
   ): Promise<DocumentEmailSendResult> {
     const customerEmail = row.customer.email?.trim();
     if (!customerEmail) {
@@ -119,6 +121,7 @@ export class SalesQuotationsService {
     }
 
     return this.documentEmail.sendSalesQuotationEmail(user, {
+      ...sendExtras(sendOptions, { customerId: row.customerId }),
       quoteId: row.id,
       companyId: row.shop.companyId,
       shopId: row.shopId,
@@ -394,14 +397,17 @@ export class SalesQuotationsService {
     return this.withEmailDelivery(updated, delivery, whatsAppTo);
   }
 
-  async sendEmail(user: RequestUser, id: string, options?: { resend?: boolean }) {
+  async sendEmail(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const row = await this.get(user, id);
     if (row.status === SalesQuotationStatus.DRAFT) {
+      if (options?.draft) {
+        throw new BadRequestException('Send the quotation to the customer first; the email can be edited when you send it again.');
+      }
       return this.send(user, id);
     }
 
     const portalToken = row.portalToken ?? this.newPortalToken();
-    if (!row.portalToken) {
+    if (!row.portalToken && !options?.draft) {
       await this.prisma.salesQuotationHeader.update({
         where: { id },
         data: { portalToken, updatedById: user.id },
@@ -414,6 +420,7 @@ export class SalesQuotationsService {
       { ...row, portalToken },
       { portalToken, isRevision: row.status === SalesQuotationStatus.USER_REQUESTED },
       trigger,
+      options,
     );
   }
 
