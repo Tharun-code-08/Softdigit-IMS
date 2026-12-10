@@ -88,6 +88,8 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/compliance/gst/registers': () => import('@/pages/compliance/GstRegistersPage'),
   '/compliance/gst/gstr-2b': () => import('@/pages/compliance/Gstr2bPage'),
   '/compliance/gst/parties': () => import('@/pages/compliance/PartyGstinsPage'),
+  '/compliance/gst/party-tax': () => import('@/pages/compliance/PartyTaxIdentityPage'),
+  '/compliance/gst/products': () => import('@/pages/compliance/ProductTaxPage'),
   '/compliance/gst/portal-usage': () => import('@/pages/compliance/GspUsagePage'),
   '/compliance/tds': () => import('@/pages/compliance/TdsSetupPage'),
   '/compliance/tds/report': () => import('@/pages/compliance/TdsReportPage'),

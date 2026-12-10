@@ -28,7 +28,7 @@ const allLinks = APP_MANIFEST.flatMap((app) => app.sections.flatMap((section) =>
 const paths = (apps: ReturnType<typeof visibleApps>, id: string) => apps.find((a) => a.id === id)?.sections.flatMap((s) => s.links.map((l) => l.path)) ?? [];
 
 /** Pages deliberately gated by a module of another app (the module their API requires). */
-const CROSS_APP_PAGES = new Set(['/pos', '/statements']);
+const CROSS_APP_PAGES = new Set(['/pos', '/statements', '/landed-costs']);
 
 describe('app manifest', () => {
   it('has unique link ids and only known modules', () => {
@@ -100,12 +100,12 @@ describe('visibleApps', () => {
     const apps = visibleApps(owner, config(['invoices', 'accounting', 'compliance', 'eway-bills']), 'ACTIVE');
     const accounting = apps.find((a) => a.id === 'accounting')!;
     expect(accounting.sections.map((s) => s.id)).toEqual(['overview', 'receivables', 'payables', 'cash-bank', 'ledger', 'assets-equity', 'planning', 'acc-reports', 'setup']);
-    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/compliance/gst', '/compliance/gst/einvoicing', '/compliance/gst/registers', '/compliance/gst/gstr-2b', '/compliance/gst/parties', '/compliance/gst/portal-usage', '/compliance/gst/bills-of-entry', '/compliance/tds', '/compliance/tds/report', '/compliance/tds/challans', '/compliance/tds/26q', '/eway-bills']);
+    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/compliance/gst', '/compliance/gst/einvoicing', '/compliance/gst/registers', '/compliance/gst/gstr-2b', '/compliance/gst/products', '/compliance/gst/party-tax', '/compliance/gst/parties', '/compliance/gst/portal-usage', '/compliance/gst/bills-of-entry', '/compliance/tds', '/compliance/tds/report', '/compliance/tds/challans', '/compliance/tds/26q', '/eway-bills']);
   });
 
   it('GST & TDS without Accounting: the GST pages show, TDS waits for the books', () => {
     const apps = visibleApps(owner, config(['invoices', 'compliance', 'eway-bills']), 'NOT_SET_UP');
-    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/compliance/gst', '/compliance/gst/einvoicing', '/compliance/gst/registers', '/compliance/gst/gstr-2b', '/compliance/gst/parties', '/compliance/gst/portal-usage', '/compliance/gst/bills-of-entry', '/eway-bills']);
+    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/compliance/gst', '/compliance/gst/einvoicing', '/compliance/gst/registers', '/compliance/gst/gstr-2b', '/compliance/gst/products', '/compliance/gst/party-tax', '/compliance/gst/parties', '/compliance/gst/portal-usage', '/compliance/gst/bills-of-entry', '/eway-bills']);
     // The books alone do not bring GST or TDS back once GST & TDS is switched off.
     expect(paths(visibleApps(owner, config(['accounting', 'eway-bills']), 'ACTIVE'), 'compliance')).toEqual(['/compliance', '/eway-bills']);
   });

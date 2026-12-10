@@ -55,8 +55,10 @@ describe('GST and TDS pages moved to /compliance (module partition)', () => {
     const pages = APP_MANIFEST.find((app) => app.id === 'compliance')!
       .sections.flatMap((section) => section.links.map((link) => link.path))
       .filter((path) => /^\/compliance\/(gst|tds)(\/|$)/.test(path));
-    expect(pages).toHaveLength(11);
-    expect(Object.values(MOVED_TO_COMPLIANCE).sort()).toEqual([...pages].sort());
+    // Product tax and Party tax identity were made in Compliance: they never had an address under /accounting.
+    const madeInCompliance = ['/compliance/gst/products', '/compliance/gst/party-tax'];
+    expect(pages).toHaveLength(13);
+    expect(Object.values(MOVED_TO_COMPLIANCE).sort()).toEqual(pages.filter((path) => !madeInCompliance.includes(path)).sort());
   });
 });
 

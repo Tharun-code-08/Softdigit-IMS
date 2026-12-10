@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -25,6 +25,10 @@ import { RequiresModule } from '../../../common/config/requires-module.decorator
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { GST_COMPONENTS, type GstComponent } from '../../../common/utils/gst-engine';
+import { ListProductTaxDto, UpdateProductTaxDto } from '../../products/dto/product-tax.dto';
+import { ProductTaxService } from '../../products/product-tax.service';
+import { ListPartyTaxDto, UpdatePartyTaxIdentityDto } from '../gsp/party-tax-identity.dto';
+import { PartyTaxIdentityService } from '../gsp/party-tax-identity.service';
 import { REGISTRATION_TYPES, TaxMastersService } from './tax-masters.service';
 import { TaxResolverService } from './tax-resolver.service';
 import { RULE_PARTY, RULE_SUPPLY, TAX_KINDS, type TaxKind } from '../../../common/tax/tax-rule-match';
@@ -165,6 +169,8 @@ export class PreviewDto {
   lines!: PreviewLineDto[];
 }
 
+const PARTY_TYPES = { customers: 'customers', suppliers: 'suppliers' } as const;
+
 /** GST masters: reading needs compliance:read; changing them needs compliance:write. */
 @ApiTags('accounting')
 @ApiBearerAuth()
@@ -174,6 +180,8 @@ export class TaxController {
   constructor(
     private readonly masters: TaxMastersService,
     private readonly resolver: TaxResolverService,
+    private readonly productTax: ProductTaxService,
+    private readonly partyTax: PartyTaxIdentityService,
   ) {}
 
   @RequirePermission('compliance:read')
@@ -181,6 +189,39 @@ export class TaxController {
   @ApiOperation({ summary: 'Every GST master: registrations and shops, rates, HSN codes, categories, templates and rules' })
   overview(@CurrentUser() user: RequestUser) {
     return this.masters.overview(requireCompanyId(user));
+  }
+
+  @RequirePermission('compliance:read')
+  @Get('product-tax')
+  @ApiOperation({ summary: 'Products with their HSN code, GST rate and tax preference (filter: no HSN code yet)' })
+  productTaxList(@CurrentUser() user: RequestUser, @Query() query: ListProductTaxDto) {
+    return this.productTax.list(user, query);
+  }
+
+  @RequirePermission('compliance:write')
+  @Patch('product-tax/:id')
+  @ApiOperation({ summary: "Change a product's HSN code, GST rate or tax preference" })
+  productTaxUpdate(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateProductTaxDto) {
+    return this.productTax.update(user, id, dto);
+  }
+
+  @RequirePermission('compliance:read')
+  @Get('parties')
+  @ApiOperation({ summary: "Customers and suppliers with their GSTIN, PAN and (suppliers) TDS section; filter: no GSTIN yet, or a GSTIN with a problem" })
+  partyTaxList(@CurrentUser() user: RequestUser, @Query() query: ListPartyTaxDto) {
+    return this.partyTax.list(user, query);
+  }
+
+  @RequirePermission('compliance:write')
+  @Patch('parties/:type/:id/tax-identity')
+  @ApiOperation({ summary: "Change a customer's or supplier's GSTIN and PAN, and a supplier's TDS section" })
+  partyTaxUpdate(
+    @CurrentUser() user: RequestUser,
+    @Param('type', new ParseEnumPipe(PARTY_TYPES)) type: keyof typeof PARTY_TYPES,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdatePartyTaxIdentityDto,
+  ) {
+    return this.partyTax.update(user, type, id, dto);
   }
 
   @RequirePermission('compliance:write')

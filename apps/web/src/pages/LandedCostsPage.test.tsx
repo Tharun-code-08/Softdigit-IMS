@@ -38,7 +38,7 @@ vi.mock('@/hooks/use-goods-receipts', () => ({
   useGoodsReceipts: () => ({ data: { items: [{ id: 'gr-1', grNumber: 'GR-1', shopId: 'shop-1', supplierName: 'Acme', totalValue: 300 }, { id: 'gr-2', grNumber: 'GR-2', shopId: 'shop-1', supplierName: 'Bolt', totalValue: 150 }] } }),
 }));
 vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [{ id: 'shop-1', shopName: 'Main street' }] }) }));
-vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
+vi.mock('@/lib/permissions', () => ({ hasPermission: () => true, hasAnyPermission: () => true }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'me', shopId: 'shop-1', companyId: 'c1' } }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));

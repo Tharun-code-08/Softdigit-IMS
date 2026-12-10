@@ -21,8 +21,6 @@ import {
   Plus,
   ClipboardList,
   BarChart3,
-  ShoppingCart,
-  Truck,
   ReceiptText,
 } from '@/components/ui/icons';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -53,13 +51,6 @@ import { DashboardInsightsPanel } from '@/components/dashboard/DashboardInsights
 import { DashboardQuickActions } from '@/components/dashboard/DashboardQuickActions';
 import { DashboardRecentDocuments } from '@/components/dashboard/DashboardRecentDocuments';
 import { CategoryMixCard } from '@/components/dashboard/CategoryMixCard';
-import {
-  DASHBOARD_PERIODS,
-  DASHBOARD_PERIOD_LABELS,
-  dashboardPeriodRange,
-  periodKpiLabel,
-  type DashboardPeriodKey,
-} from '@/components/dashboard/dashboard-period';
 import { computePeriodTrend } from '@/lib/kpi-trend';
 import { useShops } from '@/hooks/use-shops';
 import { useAuthStore } from '@/store/authStore';
@@ -85,25 +76,6 @@ const CHART_THEME = {
 
 /** Legend text in the page's foreground colour; the series colour stays on the swatch (light series fail contrast as text). */
 const legendLabel = (value: string) => <span className="text-foreground">{value}</span>;
-
-function formatAmount(value: number): string {
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-
-/** Money in the tenant's accounting currency (the API converts period totals into it). */
-function moneyFormatter(currency: string): (value: number) => string {
-  let format: Intl.NumberFormat;
-  try {
-    format = new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2 });
-  } catch {
-    format = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
-  }
-  return (value: number) => format.format(value);
-}
 
 const MOVEMENT_LABELS: Record<string, string> = {
   OPENING: 'Opening',
@@ -154,10 +126,8 @@ export function DashboardPage() {
   const isAdmin = isAdminUser(user);
   const { data: shopList = [] } = useShops();
   const [shopFilter, setShopFilter] = useState<string>('all');
-  const [periodKey, setPeriodKey] = useState<DashboardPeriodKey>('today');
-  const period = useMemo(() => dashboardPeriodRange(periodKey), [periodKey]);
   const dashboardShopId = productListShopId(user, shopFilter);
-  const { data, isLoading, isError, error, refetch, isFetching } = useDashboard(dashboardShopId, period);
+  const { data, isLoading, isError, error, refetch, isFetching } = useDashboard(dashboardShopId);
   const dashboardLayout = useDashboardLayout();
   const widgetVisible = (id: string) => dashboardLayout.isLoading || dashboardLayout.widgets.length === 0 || dashboardLayout.widgets.some((widget) => widget.id === id);
   const chart = CHART_THEME;
@@ -198,53 +168,15 @@ export function DashboardPage() {
     return `/reports?${params.toString()}`;
   }, [dashboardShopId]);
 
-  const money = useMemo(
-    () => moneyFormatter(dashboard?.baseCurrency ?? EMPTY_DASHBOARD.baseCurrency),
-    [dashboard?.baseCurrency],
-  );
-
-  // One strip of four tiles: the selected period's activity.
+  // One strip of counts. Money figures (sales, purchases, stock value) belong to Accounting and Reports, not Inventory.
   const { activityCards } = useMemo(() => {
     const ctx = dashboard?.kpiContext ?? EMPTY_DASHBOARD.kpiContext;
-    const periodData = dashboard?.period ?? EMPTY_DASHBOARD.period;
     const transactionTrend = computePeriodTrend(
       dashboard?.recentTransactions ?? 0,
       ctx.transactionsPriorPeriod,
     );
-    const salesLabel = periodKpiLabel(periodKey, 'sales');
-    const purchasesLabel = periodKpiLabel(periodKey, 'purchases');
-    const salesContext = `${periodData.salesCount.toLocaleString('en-IN')} invoice${periodData.salesCount === 1 ? '' : 's'}${
-      periodData.salesReturns > 0 ? ` · ${money(periodData.salesReturns)} returned` : ''
-    }`;
-
     // Only tiles whose module this user can actually use.
     const activity = [
-      {
-        key: 'sales',
-        label: salesLabel,
-        numericValue: periodData.salesTotal,
-        format: money,
-        context: salesContext,
-        icon: ShoppingCart,
-        accent: 'indigo' as const,
-        tooltip: 'Billed invoice value (tax included) for the period; returns are credit notes issued in the period.',
-        ariaLabel: `${salesLabel}: ${money(periodData.salesTotal)} from ${periodData.salesCount} invoices. View invoices.`,
-        path: '/invoices',
-        onClick: () => navigate('/invoices'),
-      },
-      {
-        key: 'purchases',
-        label: purchasesLabel,
-        numericValue: periodData.purchasesTotal,
-        format: money,
-        context: `${periodData.purchasesCount.toLocaleString('en-IN')} purchase order${periodData.purchasesCount === 1 ? '' : 's'} confirmed`,
-        icon: Truck,
-        accent: 'sky' as const,
-        tooltip: 'Value of confirmed purchase orders dated in the period.',
-        ariaLabel: `${purchasesLabel}: ${money(periodData.purchasesTotal)} from ${periodData.purchasesCount} purchase orders. View purchase orders.`,
-        path: '/purchase-orders',
-        onClick: () => navigate('/purchase-orders'),
-      },
       {
         key: 'pending-pos',
         label: 'Pending Purchase Orders',
@@ -271,7 +203,7 @@ export function DashboardPage() {
     ].filter((card) => usable(card.path));
 
     return { activityCards: activity };
-  }, [dashboard, money, navigate, periodKey, usable]);
+  }, [dashboard, navigate, usable]);
 
   return (
     <AppLayout active="Dashboard">
@@ -286,18 +218,6 @@ export function DashboardPage() {
           {usable('/products') && (
             <Button onClick={() => navigate('/products/new')}><Plus className="h-4 w-4" /> Add product</Button>
           )}
-          <Select value={periodKey} onValueChange={(value) => setPeriodKey(value as DashboardPeriodKey)}>
-            <SelectTrigger className="h-9 w-full sm:w-[160px]" aria-label="Sales and purchases period">
-              <SelectValue placeholder="Period" />
-            </SelectTrigger>
-            <SelectContent>
-              {DASHBOARD_PERIODS.map((key) => (
-                <SelectItem key={key} value={key}>
-                  {DASHBOARD_PERIOD_LABELS[key]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
           {isAdmin && shopList.length > 0 && (
             <Select value={shopFilter} onValueChange={setShopFilter}>
               <SelectTrigger className="h-9 w-full sm:w-[200px]" aria-label="Plant">
@@ -333,11 +253,11 @@ export function DashboardPage() {
         )}
 
         {!isError && <>
-        {/* KPI strip: the selected period's activity. Two columns until the content area is wide enough for four. */}
+        {/* KPI strip: open purchase orders and recent stock transactions. */}
         {widgetVisible('kpis') && <>
-          <div className="metric-strip grid-cols-2! xl:grid-cols-4! max-xl:[&>*:nth-child(2n)]:border-r-0! max-xl:[&>*:nth-child(n+3)]:border-t! max-xl:[&>*:nth-child(n+3)]:border-t-border!" aria-label={`Activity · ${DASHBOARD_PERIOD_LABELS[periodKey]}`}>
+          <div className="metric-strip grid-cols-2!" aria-label="Activity">
             {isLoading
-              ? Array.from({ length: 4 }).map((_, i) => <DashboardKpiCardSkeleton key={i} />)
+              ? Array.from({ length: 2 }).map((_, i) => <DashboardKpiCardSkeleton key={i} />)
               : activityCards.map((card) => <DashboardKpiCard {...card} key={card.key} />)}
           </div>
         </>}
@@ -439,7 +359,6 @@ export function DashboardPage() {
                   number: gr.grNumber,
                   date: formatRegionalDate(gr.grDate),
                   detail: gr.supplier,
-                  amount: formatAmount(gr.totalValue ?? 0),
                   status: gr.status,
                 }))}
               />
@@ -489,7 +408,6 @@ export function DashboardPage() {
                       <TableHead>Invoice</TableHead>
                       <TableHead>Date</TableHead>
                       <TableHead>Customer</TableHead>
-                      <TableHead className="text-right">Amount</TableHead>
                       <TableHead>Status</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -503,9 +421,6 @@ export function DashboardPage() {
                         <TableCell className="font-medium">{sale.invoiceNumber}</TableCell>
                         <TableCell>{formatRegionalDate(sale.invoiceDate)}</TableCell>
                         <TableCell className="max-w-[160px] truncate">{sale.customer}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {moneyFormatter(sale.currency)(sale.totalValue)}
-                        </TableCell>
                         <TableCell>
                           <StatusBadge status={sale.status} />
                         </TableCell>
@@ -570,16 +485,16 @@ export function DashboardPage() {
           </Card>}
         </div>
 
-        {/* Top products by stock value */}
+        {/* Top products by stock: ranked by value, shown in units (the money is in Accounting) */}
         {widgetVisible('top-products') && <Card className="surface-1">
           <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0 pb-2">
             <div className="space-y-1">
               <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
                 <TrendingUp className="h-4 w-4 text-emerald-500" />
-                Top Products by Stock Value
+                Top Products by Stock
               </CardTitle>
               <p className="text-xs font-normal text-muted-foreground">
-                Highest inventory value (unit cost × on-hand stock) for your plant.
+                Your biggest stock lines, ranked by what they are worth. The values are in Accounting.
               </p>
             </div>
             <Button
@@ -597,7 +512,7 @@ export function DashboardPage() {
               <TableSkeleton rows={5} />
             ) : !dashboard?.topProducts?.length ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                No products with stock value yet. Add products and post goods receipts to see rankings.
+                No products in stock yet. Add products and post goods receipts to see rankings.
               </p>
             ) : (
               <Table>
@@ -609,8 +524,6 @@ export function DashboardPage() {
                     {showTopPlant && <TableHead>Plant</TableHead>}
                     <TableHead>Category</TableHead>
                     <TableHead className="text-right">Stock</TableHead>
-                    <TableHead className="text-right">Unit Cost</TableHead>
-                    <TableHead className="text-right">Stock Value</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -632,12 +545,6 @@ export function DashboardPage() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{p.currentStock}</TableCell>
-                      <TableCell className="text-right tabular-nums text-muted-foreground">
-                        {formatAmount(p.unitCost)}
-                      </TableCell>
-                      <TableCell className="text-right font-medium tabular-nums">
-                        {formatAmount(p.stockValue)}
-                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

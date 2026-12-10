@@ -2,11 +2,11 @@ import type { INestApplication } from '@nestjs/common';
 import type { Response } from 'supertest';
 import { activateBooks } from './helpers/accounting-books';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, todayDateString, unwrap } from './helpers/e2e-http';
+import { authed, grLineItem, todayDateString, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
 
 type Side = { open: string; openCount: number; overdue: string; overdueCount: number; dueIn7Days: string; dueIn7DaysCount: number; settledThisMonth: string | null };
-type Overview = { asOf: string; receivables: Side | null; payables: Side | null; books: { cashAndBank: string; profitMonthToDate: string } | null };
+type Overview = { asOf: string; stockValue: string | null; receivables: Side | null; payables: Side | null; books: { cashAndBank: string; profitMonthToDate: string } | null };
 
 const shift = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
@@ -51,6 +51,13 @@ describe('Finance overview (e2e)', () => {
     expect(off.receivables!.settledThisMonth).not.toBeUndefined();
     expect(off.payables).toMatchObject({ open: '0.00', openCount: 0 });
     expect(off.books).toBeNull();
+    // The stock value moved here from the Inventory home: nothing in stock yet.
+    expect(off.stockValue).toBe('0.00');
+    const gr = ok<{ id: string }>(
+      await api.post('/api/v1/goods-receipts').send({ grDate: today, shopId: ctx.shopId, supplierName: 'Stock Supplier', items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity: 10, purchaseRate: 20 })] }),
+    ).id;
+    ok(await api.post(`/api/v1/goods-receipts/${gr}/post`));
+    expect(ok<Overview>(await api.get('/api/v1/finance/overview')).stockValue).toBe('200.00');
 
     // Accounting on and the books active: cash and bank, and profit for the month, appear.
     await activateBooks(app, ctx);

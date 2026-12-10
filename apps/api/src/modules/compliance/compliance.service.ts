@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { EinvoiceStatus, EwayBillStatus } from '@prisma/client';
 import { holdsPermission } from '../../common/auth/permission-catalog';
+import { ONE_TIME_SUPPLIER_CODE, WALK_IN_CUSTOMER_CODE } from '../../common/utils/casual-parties';
 import { accessibleShopIds, isShopScopedRole, shopListWhere } from '../../common/utils/shop-scope';
 import { ModuleAccessService } from '../../common/config/module-access.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -13,6 +14,8 @@ export type ComplianceSummary = {
   ewayBills: { active: number; expiringIn24h: number; lapsed: number; expiring: EwayBillItem[]; lapsedList: EwayBillItem[] } | null;
   /** Null unless GST & TDS (the compliance module) is on and the user holds compliance:read. */
   einvoices: { pending: number; failed: number } | null;
+  /** Customers and suppliers with no GSTIN (they are billed as B2C); null on the same terms as e-invoices. */
+  parties: { missingGstin: number } | null;
 };
 
 const DAY_MS = 24 * 3600_000;
@@ -70,7 +73,14 @@ export class ComplianceService {
               failed: rows.find((r) => r.status === EinvoiceStatus.FAILED)?._count._all ?? 0,
             }))
         : null;
-    return { ewayBills, einvoices };
+    const parties =
+      gstOn && holdsPermission(user.permissions ?? [], 'compliance:read')
+        ? await Promise.all([
+            this.prisma.customer.count({ where: { shop: { companyId }, isActive: true, customerCode: { not: WALK_IN_CUSTOMER_CODE }, OR: [{ taxId: null }, { taxId: '' }] } }),
+            this.prisma.supplier.count({ where: { companyId, isActive: true, deletedAt: null, supplierCode: { not: ONE_TIME_SUPPLIER_CODE }, OR: [{ taxId: null }, { taxId: '' }] } }),
+          ]).then(([customers, suppliers]) => ({ missingGstin: customers + suppliers }))
+        : null;
+    return { ewayBills, einvoices, parties };
   }
 
   /**

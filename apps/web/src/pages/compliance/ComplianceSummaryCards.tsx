@@ -18,6 +18,8 @@ export type EwayBillItem = { id: string; ewayBillNumber: string; toName: string;
 export type ComplianceSummary = {
   ewayBills: { active: number; expiringIn24h: number; lapsed: number; expiring: EwayBillItem[]; lapsedList: EwayBillItem[] } | null;
   einvoices: { pending: number; failed: number } | null;
+  /** Customers and suppliers with no GSTIN: they are billed as B2C. Optional for an API that does not send it yet. */
+  parties?: { missingGstin: number } | null;
 };
 type Amounts = { taxable: string; igst: string; cgst: string; sgst: string; cess: string };
 type Gstr1 = { period: { from: string; to: string }; summary: { section: string; documents: number; taxable: string; igst: string; cgst: string; sgst: string; cess: string }[] };
@@ -60,6 +62,7 @@ export function ComplianceSummaryCards() {
 
   const ewb = summary.data?.ewayBills;
   const einv = summary.data?.einvoices;
+  const parties = summary.data?.parties;
   const one = gstr1.data ? gstr1Totals(gstr1.data) : null;
   // 3.1(a) and 3.1(b): exports and SEZ supplies with IGST are output tax too.
   const outwardTax = gstr3b.data ? taxOf(gstr3b.data.outward.taxable) + (gstr3b.data.outward.zeroRated ? taxOf(gstr3b.data.outward.zeroRated) : 0) : null;
@@ -124,6 +127,18 @@ export function ComplianceSummaryCards() {
                 </p>
               </>
             )}
+          </CardContent>
+        </Card>
+      ) : null}
+      {parties ? (
+        <Card data-testid="party-tax-summary">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-base">Parties without a GSTIN</CardTitle>
+            <Link to="/compliance/gst/party-tax" className={headerLink}>Party tax identity</Link>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <Stat testId="parties-no-gstin" label="Customers and suppliers with no GSTIN" value={parties.missingGstin} warn={parties.missingGstin > 0} />
+            <p className="text-xs text-muted-foreground">A customer with no GSTIN is billed as a consumer (B2C), and an invoice keeps that for good once it is made.</p>
           </CardContent>
         </Card>
       ) : null}

@@ -31,7 +31,7 @@ describe('breadcrumbs', () => {
   });
 
   // One app per page: bills, payments, credit notes and statements are Accounting pages.
-  it.each(['/invoices', '/invoices/new', '/credit-notes', '/payments', '/payments/new', '/statements', '/supplier-bills', '/supplier-payments'])(
+  it.each(['/invoices', '/invoices/new', '/credit-notes', '/payments', '/payments/new', '/statements', '/supplier-bills', '/supplier-payments', '/landed-costs'])(
     'starts %s with Accounting',
     (path) => {
       expect(labels(path).slice(0, 2)).toEqual(['Home', 'Accounting']);

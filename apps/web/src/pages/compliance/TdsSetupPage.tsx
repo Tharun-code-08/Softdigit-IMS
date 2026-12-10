@@ -40,7 +40,7 @@ export function TdsSetupPage() {
     <div className="space-y-6">
       <PageHeader
         title="TDS"
-        description="The sections TDS is deducted under on supplier bills and advances: rates, thresholds and the TDS Payable account. Give a supplier its section (and PAN) on the supplier form."
+        description="The sections TDS is deducted under on supplier bills and advances: rates, thresholds and the TDS Payable account. Give a supplier its section (and PAN) under Party tax identity."
       >
         <Button variant="outline" asChild>
           <Link to="/compliance/tds/report">TDS computation</Link>

@@ -8,11 +8,12 @@ import { ProductCategoriesController } from './product-categories.controller';
 import { ProductCategoriesService } from './product-categories.service';
 import { GstHsnService } from './gst-hsn.service';
 import { ProductsService } from './products.service';
+import { ProductTaxService } from './product-tax.service';
 
 @Module({
   imports: [StockModule, BillingModule, DocumentSeriesModule],
   controllers: [ProductsController, ProductCategoriesController],
-  providers: [ProductsService, GstHsnService, ProductImageStorageService, ProductCategoriesService],
-  exports: [ProductsService],
+  providers: [ProductsService, ProductTaxService, GstHsnService, ProductImageStorageService, ProductCategoriesService],
+  exports: [ProductsService, ProductTaxService],
 })
 export class ProductsModule {}

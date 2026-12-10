@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { GoodsReceiptPage } from './GoodsReceiptPage';
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   products: { items: [{ id: 'p1', productCode: 'OIL-01', description: 'Coconut Oil 1L', uom: 'unit', purchasePrice: 520, isActive: true }] },
   locations: [{ id: 'loc1', name: 'Main store', code: 'MAIN', isActive: true }],
   shops: [{ id: 's1', shopNumber: 'SH-001', shopName: 'HQ Store' }],
+  detail: undefined as unknown,
   receiptPage: { items: [] as unknown[], meta: { total: 0, page: 1, limit: 10, totalPages: 1 } },
   create: vi.fn(),
   update: vi.fn(),
@@ -22,7 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-goods-receipts', () => ({
   useGoodsReceipts: () => ({ data: mocks.receiptPage, isLoading: false, isError: false }),
-  useGoodsReceipt: () => ({ data: undefined, isError: false }),
+  useGoodsReceipt: () => ({ data: mocks.detail, isError: false }),
   useCreateGoodsReceipt: () => ({ mutateAsync: mocks.create, isPending: false }),
   useUpdateGoodsReceipt: () => ({ mutateAsync: mocks.update, isPending: false }),
   usePostGoodsReceipt: () => ({ mutateAsync: mocks.post, isPending: false }),
@@ -49,7 +50,6 @@ vi.mock('@/components/shared', () => ({
   P2PFlowTimeline: () => null,
   PageHeader: ({ title, description, children }: { title: string; description?: string; children?: React.ReactNode }) => <header><h1>{title}</h1>{description && <p>{description}</p>}{children}</header>,
 }));
-vi.mock('@/components/documents/LinkedDocuments', () => ({ LinkedDocuments: () => null }));
 vi.mock('@/hooks/use-barcodes', () => ({ lookupBarcode: vi.fn() }));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => () => true }));
 vi.mock('@/store/authStore', () => ({
@@ -310,6 +310,22 @@ describe('Receive stock: validation and saving', () => {
     } finally {
       mocks.products = plain;
     }
+  });
+});
+
+describe('Receive stock: viewing a posted receipt', () => {
+  beforeEach(() => { vi.clearAllMocks(); mocks.po = undefined; mocks.poList = []; });
+  afterEach(() => { mocks.detail = undefined; });
+
+  it('keeps stock actions and shows no supplier bill panel or bill buttons even when the receipt has a bill (billing lives in Accounting)', () => {
+    const posted = { ...draft, status: 'POSTED', supplierBills: [{ id: 'b1', billNumber: 'BILL-1', billDate: '2026-11-21T00:00:00.000Z', status: 'POSTED', totalValue: 1040 }] };
+    setReceipts([posted]);
+    mocks.detail = posted;
+    renderAt('/goods-receipts?record=gr1');
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('button', { name: 'Create Return' })).toBeInTheDocument();
+    expect(dialog.queryByText('Supplier bills')).toBeNull();
+    expect(dialog.queryByRole('button', { name: /^(Create|View) bill$/ })).toBeNull();
   });
 });
 

@@ -35,7 +35,6 @@ import { useFormDraft } from '@/hooks/use-form-draft';
 import { DraftNotice } from '@/components/shared/draft-notice';
 import { Input } from '@/components/ui/input';
 import { GstStateInput } from '@/components/shared/GstStateInput';
-import { useTdsOverview } from '@/hooks/compliance/use-tds';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -78,20 +77,17 @@ import { useCompanies } from '@/hooks/use-companies';
 import { downloadCsv, toCsv, type CsvColumn } from '@/lib/csv';
 import { checkExportAllowed } from '@/lib/export-gate';
 
-type SupplierFormState = {
+export type SupplierFormState = {
   companyId: string;
   supplierCode: string;
   supplierName: string;
   taxId: string;
   vatNumber: string;
-  /** '' for none. */
-  tdsSectionId: string;
   categories: string;
   contactPerson: string;
   email: string;
   phone: string;
   street: string;
-  paymentTerms: string;
   bankName: string;
   accountNumber: string;
   routingNumber: string;
@@ -105,19 +101,17 @@ type SupplierFormState = {
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 
-const emptyForm = (): SupplierFormState => ({
+export const emptyForm = (): SupplierFormState => ({
   companyId: '',
   supplierCode: '',
   supplierName: '',
   taxId: '',
   vatNumber: '',
-  tdsSectionId: '',
   categories: '',
   contactPerson: '',
   email: '',
   phone: '',
   street: '',
-  paymentTerms: 'Net 30',
   bankName: '',
   accountNumber: '',
   routingNumber: '',
@@ -129,20 +123,18 @@ const emptyForm = (): SupplierFormState => ({
   rating: 3,
 });
 
-function formFromSupplier(s: Supplier): SupplierFormState {
+export function formFromSupplier(s: Supplier): SupplierFormState {
   return {
     companyId: s.companyId ?? '',
     supplierCode: s.supplierCode ?? '',
     supplierName: s.supplierName ?? '',
     taxId: s.taxId ?? '',
     vatNumber: s.vatNumber ?? '',
-    tdsSectionId: s.tdsSectionId ?? '',
     categories: (s.categories ?? []).join(', '),
     contactPerson: s.contactPerson ?? '',
     email: s.email ?? '',
     phone: s.phone ?? '',
     street: s.street ?? '',
-    paymentTerms: s.paymentTerms ?? 'Net 30',
     bankName: s.bankName ?? '',
     accountNumber: s.accountNumber ?? '',
     routingNumber: s.routingNumber ?? '',
@@ -155,14 +147,13 @@ function formFromSupplier(s: Supplier): SupplierFormState {
   };
 }
 
-function formToPayload(form: SupplierFormState): CreateSupplierPayload {
+export function formToPayload(form: SupplierFormState): CreateSupplierPayload {
   return {
     companyId: form.companyId || undefined,
     supplierCode: form.supplierCode || undefined,
     supplierName: form.supplierName,
     taxId: form.taxId ? form.taxId.toUpperCase() : undefined,
     vatNumber: form.vatNumber ? form.vatNumber.toUpperCase() : undefined,
-    tdsSectionId: form.tdsSectionId || undefined,
     rating: form.rating,
     categories: form.categories
       .split(',')
@@ -176,7 +167,6 @@ function formToPayload(form: SupplierFormState): CreateSupplierPayload {
     state: form.state || undefined,
     postalCode: form.postalCode || undefined,
     country: form.country || undefined,
-    paymentTerms: form.paymentTerms || undefined,
     bankName: form.bankName || undefined,
     accountNumber: form.accountNumber || undefined,
     routingNumber: form.routingNumber || undefined,
@@ -190,12 +180,16 @@ function clearable(value: string): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
-function formToUpdatePayload(form: SupplierFormState) {
+/**
+ * What an edit sends. The TDS section and payment terms are not on this form (Compliance and Accounting keep them),
+ * so they are left out and an edit never touches them; sending null would wipe them, and a supplier with no TDS
+ * section stops deducting TDS on its bills. The GSTIN and PAN are on this form and in Compliance, both ways.
+ */
+export function formToUpdatePayload(form: SupplierFormState) {
   return {
     ...formToPayload(form),
     taxId: form.taxId.trim() ? form.taxId.trim().toUpperCase() : null,
     vatNumber: form.vatNumber.trim() ? form.vatNumber.trim().toUpperCase() : null,
-    tdsSectionId: form.tdsSectionId || null,
     contactPerson: clearable(form.contactPerson),
     email: clearable(form.email),
     phone: clearable(form.phone),
@@ -204,7 +198,6 @@ function formToUpdatePayload(form: SupplierFormState) {
     state: clearable(form.state),
     postalCode: clearable(form.postalCode),
     country: clearable(form.country),
-    paymentTerms: clearable(form.paymentTerms),
     bankName: clearable(form.bankName),
     accountNumber: clearable(form.accountNumber),
     routingNumber: clearable(form.routingNumber),
@@ -311,9 +304,6 @@ function SupplierFormFields({
   // The form renders in the create page and the edit sheet, so ids are unique per instance.
   const uid = useId();
   const fid = (name: string) => `${uid}-${name}`;
-  // TDS sections (accounting): none for a company without it, so the picker stays hidden.
-  const tdsSections = (useTdsOverview({ quiet: true }).data?.sections ?? []).filter((s) => s.isActive || s.id === form.tdsSectionId);
-
   useEffect(() => {
     if (!postalLookup.data) return;
     setForm((prev) => mergeSupplierPostalLookup(prev, postalLookup.data));
@@ -389,28 +379,6 @@ function SupplierFormFields({
               />
             </div>
             </div>
-            {tdsSections.length ? (
-              <div className={rows ? 'fr-md' : 'space-y-2'}>
-                <Label htmlFor="supplier-tds-section">TDS section</Label>
-                <Select
-                  value={form.tdsSectionId || '__none__'}
-                  onValueChange={(v) => setForm((p) => ({ ...p, tdsSectionId: v === '__none__' ? '' : v }))}
-                >
-                  <SelectTrigger id="supplier-tds-section">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">None: no TDS on their bills</SelectItem>
-                    {tdsSections.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.code} {s.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">TDS is worked out on each of their bills (rates and thresholds in Accounting, TDS).</p>
-              </div>
-            ) : null}
           <div className={rows ? 'fr-sm' : 'space-y-2'}>
             <Label htmlFor={fid('rating')}>Rating</Label>
             <Select
@@ -429,6 +397,9 @@ function SupplierFormFields({
               </SelectContent>
             </Select>
           </div>
+          <p className={rows ? 'fr-lg text-xs text-muted-foreground' : 'text-xs text-muted-foreground md:col-span-2'} data-testid="tax-identity-note">
+            The TDS section is kept in Compliance, under Party tax identity.
+          </p>
           <div className={rows ? 'fr-lg' : 'space-y-2 md:col-span-2'}>
             <Label htmlFor={fid('categories')}>Supply categories (comma separated)</Label>
             <Input
@@ -519,16 +490,8 @@ function SupplierFormFields({
       </div>
 
       <div className="space-y-3 border-t pt-4">
-        <h3 className="text-sm font-semibold">Payment & banking</h3>
+        <h3 className="text-sm font-semibold">Bank details</h3>
         <div className={rows ? 'form-rows' : 'grid gap-4 md:grid-cols-2'}>
-          <div className={rows ? 'fr-md' : 'space-y-2'}>
-            <Label htmlFor={fid('terms')}>Payment terms</Label>
-            <Input
-              id={fid('terms')}
-              value={form.paymentTerms}
-              onChange={(e) => setForm((p) => ({ ...p, paymentTerms: e.target.value }))}
-            />
-          </div>
           <div className={rows ? 'fr-md' : 'space-y-2'}>
             <Label htmlFor={fid('bank')}>Bank name</Label>
             <Input id={fid('bank')} value={form.bankName} onChange={(e) => setForm((p) => ({ ...p, bankName: e.target.value }))} />

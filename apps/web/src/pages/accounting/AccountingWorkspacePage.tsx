@@ -29,6 +29,8 @@ export type FinanceOverview = {
   receivables: Side | null;
   payables: Side | null;
   books: { cashAndBank: string; incomeMonthToDate: string; expenseMonthToDate: string; profitMonthToDate: string } | null;
+  /** What the stock on hand is worth at cost; null without report:view. Inventory pages show quantities only. */
+  stockValue: string | null;
 };
 
 const body = <T,>(res: { data: unknown }) => apiData<T>(res);
@@ -44,12 +46,12 @@ const SECTIONS: { label: string; hint: string; to: string }[] = [
   { label: 'Setup', hint: 'Books setup, readiness and ledger health', to: '/accounting/setup' },
 ];
 
-function Kpi({ label, value, detail, testId, tone }: { label: string; value: ReactNode; detail?: string; testId: string; tone?: 'warn' }) {
+function Kpi({ label, value, detail, testId, tone }: { label: string; value: ReactNode; detail?: ReactNode; testId: string; tone?: 'warn' }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4" data-testid={testId}>
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <p className={`mt-1 text-xl font-semibold tabular-nums ${tone === 'warn' ? 'text-amber-700 dark:text-amber-300' : ''}`}>{value}</p>
-      {detail ? <p className="text-xs text-muted-foreground">{detail}</p> : null}
+      {detail ? <div className="text-xs text-muted-foreground">{detail}</div> : null}
     </div>
   );
 }
@@ -135,12 +137,20 @@ export function AccountingWorkspacePage() {
             {p?.settledThisMonth != null ? <Kpi testId="kpi-paid" label="Paid this month" value={money(p.settledThisMonth)} /> : null}
             {books ? <Kpi testId="kpi-cash" label="Cash and bank" value={money(books.cashAndBank)} /> : null}
             {books ? <Kpi testId="kpi-profit" label="Profit this month" value={<Amount value={Math.round(Number(books.profitMonthToDate))} signed />} detail={`Income ${money(books.incomeMonthToDate)} · expenses ${money(books.expenseMonthToDate)}`} /> : null}
+            {data.stockValue != null ? (
+              <Kpi
+                testId="kpi-stock-value"
+                label="Stock value"
+                value={money(data.stockValue)}
+                detail={<>At cost, for the shops you can see · <Link to="/reports?tab=shop-summary" className="text-primary underline-offset-4 hover:underline">Open report</Link></>}
+              />
+            ) : null}
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
             {r ? <OverdueList title="Most overdue from customers" items={r.mostOverdue} empty="No customer invoice is overdue." to={accountingOn ? '/aging' : '/invoices'} sourceType="INVOICE" /> : null}
             {p ? <OverdueList title="Most overdue to suppliers" items={p.mostOverdue} empty="No supplier bill is overdue." to={accountingOn ? '/aging?side=PAYABLE' : '/supplier-bills'} sourceType="SUPPLIER_BILL" /> : null}
           </div>
-          {!r && !p && !books ? <p className="text-sm text-muted-foreground">Billing and the books are switched off for your company.</p> : null}
+          {!r && !p && !books && data.stockValue == null ? <p className="text-sm text-muted-foreground">Billing and the books are switched off for your company.</p> : null}
         </div>
       ) : null}
       {accountingOn ? (

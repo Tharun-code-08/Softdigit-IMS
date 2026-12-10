@@ -85,6 +85,20 @@ describe('FinanceOverviewService', () => {
     expect((await notActive.svc.overview(notActive.user)).books).toBeNull();
   });
 
+  it('reads the stock value for report:view only, over the shops the user may see', async () => {
+    const withReports = setup({ modules: [], role: RoleName.SALES, permissions: ['shop:read', 'report:view'] });
+    withReports.prisma.$queryRaw.mockResolvedValue([{ total_value: '2500.5' }]);
+    const r = await withReports.svc.overview(withReports.user);
+    expect(r.stockValue).toBe('2500.50');
+    const sql = withReports.prisma.$queryRaw.mock.calls[0][0] as Prisma.Sql;
+    expect(sql.values).toContain('co-1');
+    expect(sql.values).toContainEqual(['s1']);
+
+    const noReports = setup({ modules: [], permissions: ['shop:read'] });
+    expect((await noReports.svc.overview(noReports.user)).stockValue).toBeNull();
+    expect(noReports.prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
   it("limits a shop-scoped user's documents to their shops", async () => {
     const { svc, prisma, user } = setup({ modules: ['invoices'], role: RoleName.SALES });
     await svc.overview(user);

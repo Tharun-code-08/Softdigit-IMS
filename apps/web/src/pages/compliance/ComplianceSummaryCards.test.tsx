@@ -39,8 +39,11 @@ describe('Compliance summary cards', () => {
 
   it("with GST & TDS on, books or not: this month's GSTR-1 and 3B, and e-invoices waiting", async () => {
     modules = ['compliance'];
-    show({ ewayBills: null, einvoices: { pending: 2, failed: 1 } });
+    show({ ewayBills: null, einvoices: { pending: 2, failed: 1 }, parties: { missingGstin: 4 } });
     expect(await screen.findByTestId('gstr1-documents')).toHaveTextContent('10');
+    // A party with no GSTIN is billed as B2C: counted here, with a link to fix them.
+    expect(screen.getByTestId('parties-no-gstin')).toHaveTextContent('4');
+    expect(screen.getByRole('link', { name: 'Party tax identity' })).toHaveAttribute('href', '/compliance/gst/party-tax');
     expect(screen.getByTestId('gstr1-tax')).toHaveTextContent('₹270');
     // 3.1(a) ₹270 and 3.1(b) ₹30: an export's IGST is output tax too.
     expect(screen.getByTestId('gstr3b-outward')).toHaveTextContent('₹300');
@@ -55,6 +58,7 @@ describe('Compliance summary cards', () => {
     show({ ewayBills: { active: 0, expiringIn24h: 0, lapsed: 0, expiring: [], lapsedList: [] }, einvoices: null });
     await screen.findByTestId('eway-active');
     expect(screen.queryByTestId('gst-this-month')).toBeNull();
+    expect(screen.queryByTestId('party-tax-summary')).toBeNull();
     expect(api.get).not.toHaveBeenCalledWith('/accounting/gst-reports/gstr1');
   });
 
