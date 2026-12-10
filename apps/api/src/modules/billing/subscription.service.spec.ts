@@ -50,10 +50,17 @@ describe('SubscriptionService.applyBoundPayment', () => {
 
 describe('Subscription entitlement state enforcement', () => {
   const company = (extra = {}) => ({ subscriptionPlan: 'PLUS', subscriptionStatus: 'ACTIVE', billingCycle: 'MONTHLY', trialStartsAt: null, trialEndsAt: null, subscriptionEndsAt: new Date(Date.now() + 86400000), ...extra });
-  it.each(['SUSPENDED', 'EXPIRED'])('removes paid feature flags for %s subscriptions', status => {
+  it('removes paid feature flags for SUSPENDED subscriptions', () => {
     const service = new SubscriptionService({} as any);
-    const snapshot = service.toSnapshot(company({ subscriptionStatus: status }) as any);
+    const snapshot = service.toSnapshot(company({ subscriptionStatus: 'SUSPENDED' }) as any);
     expect(Object.values(snapshot.features).every(enabled => enabled === false)).toBe(true);
+  });
+  it('removes paid feature flags for EXPIRED subscriptions, except taking data out (manual backups, report downloads)', () => {
+    const service = new SubscriptionService({} as any);
+    const { features } = service.toSnapshot(company({ subscriptionStatus: 'EXPIRED' }) as any);
+    expect(features).toMatchObject({ backups: true, reportExport: true });
+    const rest = Object.entries(features).filter(([key]) => key !== 'backups' && key !== 'reportExport');
+    expect(rest.every(([, enabled]) => enabled === false)).toBe(true);
   });
   it('enforces suspension on the backend even if the browser claims a paid plan', async () => {
     const service = new SubscriptionService({ company: { findUnique: jest.fn().mockResolvedValue(company({ subscriptionStatus: 'SUSPENDED' })) } } as any);

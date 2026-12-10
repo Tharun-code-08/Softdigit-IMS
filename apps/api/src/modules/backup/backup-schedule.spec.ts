@@ -63,7 +63,7 @@ function service(prisma: Record<string, unknown>, extra: Record<string, unknown>
     prisma,
     config: { get: (_k: string, d?: string) => d },
     logger: { warn: jest.fn(), log: jest.fn() },
-    subscriptions: { assertFeature: jest.fn().mockResolvedValue(undefined) },
+    subscriptions: { assertFeature: jest.fn().mockResolvedValue(undefined), assertFeatureWhileEnded: jest.fn().mockResolvedValue(undefined) },
     tenantBackup: { assertEncryptionReady: jest.fn() },
     audit: { logRequired: jest.fn() },
     backupQueue: { add: jest.fn() },

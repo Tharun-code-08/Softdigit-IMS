@@ -110,6 +110,9 @@ describe('RET-13 subscription lifecycle (e2e)', () => {
     await setCompany({ trialEndsAt: new Date(Date.now() - DAY) });
     await expectReadOnly(/trial has ended/i);
     expect(await productCount()).toBe(dataBefore);
+    // Read-only keeps the way out open: manual backups and report downloads are still offered.
+    const ended = unwrap<{ features: { backups: boolean; reportExport: boolean; contracts: boolean } }>((await api.get('/api/v1/billing/subscription').expect(200)).body);
+    expect(ended.features).toMatchObject({ backups: true, reportExport: true, contracts: false });
 
     // ── Upgrade: a signed payment.captured webhook, delivered three times ───
     const upgrade = await order(SubscriptionPlan.PRO, BillingCycle.MONTHLY, 39900);
