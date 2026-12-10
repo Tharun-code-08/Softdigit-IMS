@@ -249,7 +249,7 @@ export class AssistantController {
       return { kind: 'document', status: 'blocked', reply: paused ? GUARD_COOLDOWN_REPLY : GUARD_REFUSAL };
     }
     const conversationId = await this.drafts.conversationFor(user);
-    const result = await this.orchestrator.respondInApp(user, [], note || READ_DOCUMENT, conversationId, [attachment]);
+    const result = await this.orchestrator.respondInApp(user, [], note || READ_DOCUMENT, conversationId, [attachment], { caption: note });
     if (result.status === 'blocked') this.guard.strike(user.id, user.companyId!, 'model-declined');
     const draft = await this.drafts.pending(user);
     return result.status === 'ok' ? { kind: 'document', ...result, sig: this.guard.sign(user.id, result.reply), draft } : { kind: 'document', ...result, draft };

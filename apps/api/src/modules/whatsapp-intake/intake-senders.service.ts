@@ -5,7 +5,7 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PLATFORM_CHANNEL } from './intake.constants';
-import { phoneKey } from './intake-matching';
+import { phoneKey } from '../../common/matching/name-matching';
 
 export type IntakeSender = {
   companyId: string;

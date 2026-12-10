@@ -146,8 +146,15 @@ export class AssistantTurnService {
     if (turn.state === 'done') {
       return { status: statusOf(turn.reply?.outcome), chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.reply, draft: await this.drafts.pending(user, chat.id), usage: await this.allowance.view(user.id) };
     }
-    const result = await this.answer(user, chat.id, turn.turnId, input.prompt, new Date(turn.userMessage.createdAt), [input.attachment], input.note);
-    const message = await this.chats.finishTurn(user, { chatId: chat.id, turnId: turn.turnId, text: result.reply, outcome: outcomeOf(result.status) });
+    const result = await this.answer(user, chat.id, turn.turnId, input.prompt, new Date(turn.userMessage.createdAt), [input.attachment], input.note, undefined, input.note);
+    const message = await this.chats.finishTurn(user, {
+      chatId: chat.id,
+      turnId: turn.turnId,
+      text: result.reply,
+      outcome: outcomeOf(result.status),
+      // What was read stays with the reply, so later turns of the chat know what the photo said.
+      ...(result.readings?.length ? { payload: { readings: result.readings } } : {}),
+    });
     return { status: result.status, chat, turnId: turn.turnId, userMessage: turn.userMessage, message, draft: message ? await this.drafts.pending(user, chat.id) : null, usage: await this.allowance.view(user.id) };
   }
 
@@ -161,6 +168,7 @@ export class AssistantTurnService {
     attachments: AiAttachment[] = [],
     screened: string = text,
     stream?: InAppStream,
+    caption?: string,
   ): Promise<InAppReply> {
     const companyId = user.companyId!;
     if (this.guard.inCooldown(user.id)) return { status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
@@ -171,7 +179,7 @@ export class AssistantTurnService {
     }
     try {
       const history = await this.chats.history(chatId, askedAt);
-      const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments, { turnId, ...(stream ? { stream } : {}) });
+      const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments, { turnId, ...(stream ? { stream } : {}), ...(caption !== undefined ? { caption } : {}) });
       if (result.status === 'blocked') this.guard.strike(user.id, companyId, 'model-declined');
       return result;
     } catch (err) {

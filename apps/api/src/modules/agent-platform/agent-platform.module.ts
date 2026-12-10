@@ -49,6 +49,10 @@ import { TaskExecutorService } from './tasks/task-executor.service';
 import { TaskFlowService } from './tasks/task-flow.service';
 import { UsageLimitService } from './ai/usage/usage-limit.service';
 import { UsageCommandService } from './ai/usage/usage-command.service';
+import { ReadingService } from './reading/reading.service';
+import { ReadingMatchService } from './reading/reading-match.service';
+import { ReadingStoreService } from './reading/reading-store.service';
+import { ReadingTurnService } from './reading/reading-turn.service';
 import { UserAllowanceService } from './ai/usage/user-allowance.service';
 import { PlatformAiAllowanceController } from './ai/usage/platform-ai-allowance.controller';
 import { PlatformAiAllowanceService } from './ai/usage/platform-ai-allowance.service';
@@ -188,6 +192,10 @@ import { SummarizationService } from './ai/summarization.service';
     AiGuardrailsService,
     UserAllowanceService,
     UsageCommandService,
+    ReadingService,
+    ReadingMatchService,
+    ReadingStoreService,
+    ReadingTurnService,
     PlatformAiAllowanceService,
     PlatformAuditService,
     AiOrchestratorService,

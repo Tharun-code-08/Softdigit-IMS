@@ -244,6 +244,18 @@ export const envValidationSchema = Joi.object({
   AI_VISION_PROVIDER: Joi.string().trim().lowercase().valid('bedrock', 'anthropic').empty('').optional(),
   /** Model for photos and PDFs; defaults to anthropic.claude-opus-5-5 on Bedrock, claude-opus-5-5 on Anthropic. */
   AI_VISION_MODEL: Joi.string().trim().empty('').optional(),
+  /**
+   * Reading photos of notes, bills and lists (all optional). AI_READING_MODEL defaults to AI_VISION_MODEL; effort
+   * defaults to high; at most AI_READING_MAX_IMAGES photos of AI_READING_MAX_IMAGE_BYTES each per message; the photos
+   * are kept privately for AI_READING_RETENTION_DAYS and then deleted (the text reading stays).
+   */
+  AI_READING_MODEL: Joi.string().trim().empty('').optional(),
+  AI_READING_EFFORT: Joi.string().trim().lowercase().valid('low', 'medium', 'high', 'xhigh', 'max').empty('').optional(),
+  AI_READING_MAX_TOKENS: Joi.number().integer().min(1_000).max(64_000).optional(),
+  AI_READING_TIMEOUT_MS: Joi.number().integer().min(10_000).max(600_000).optional(),
+  AI_READING_MAX_IMAGES: Joi.number().integer().min(1).max(10).optional(),
+  AI_READING_MAX_IMAGE_BYTES: Joi.number().integer().min(1_000_000).max(30_000_000).optional(),
+  AI_READING_RETENTION_DAYS: Joi.number().integer().min(1).max(365).optional(),
   /** Region of Claude in Amazon Bedrock; AWS_REGION when unset. Credentials come from the AWS chain (IAM role). */
   BEDROCK_REGION: Joi.string().trim().empty('').optional(),
   AI_REQUEST_TIMEOUT_MS: Joi.number().integer().min(5_000).max(300_000).default(60_000),

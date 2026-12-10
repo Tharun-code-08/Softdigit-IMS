@@ -357,7 +357,7 @@ describe('AssistantController', () => {
     const out = await c.attach(user, photo, { message: ' receive this ' }, 'key-12345678');
     expect(out).toMatchObject({ kind: 'document', status: 'ok', draft: card, sig: expect.any(String) });
     expect(files.receive).not.toHaveBeenCalled();
-    expect(orchestrator.respondInApp).toHaveBeenCalledWith(user, [], 'receive this', 'conv-1', [expect.objectContaining({ kind: 'image', mediaType: 'image/jpeg', name: 'bill.jpg' })]);
+    expect(orchestrator.respondInApp).toHaveBeenCalledWith(user, [], 'receive this', 'conv-1', [expect.objectContaining({ kind: 'image', mediaType: 'image/jpeg', name: 'bill.jpg' })], { caption: 'receive this' });
 
     // No words: the reader is asked to read it; a note that tries to override the rules never reaches the model.
     orchestrator.respondInApp.mockClear();

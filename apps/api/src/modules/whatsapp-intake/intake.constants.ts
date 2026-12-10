@@ -96,7 +96,5 @@ export const RATE_WINDOW_MS = 10 * 60_000;
 /** Meta's customer service window: free-form replies only within 24 hours of the person's last message. */
 export const SERVICE_WINDOW_MS = 24 * 60 * 60_000;
 
-/** Matching: at or above this a line is taken as that product; below it a person picks. */
-export const AUTO_MATCH = 0.9;
-/** Below this no product is even suggested. */
-export const SUGGEST_MATCH = 0.55;
+/** Matching thresholds live with the matching code, shared with the chat assistant's photo reading. */
+export { AUTO_MATCH, SUGGEST_MATCH } from '../../common/matching/name-matching';

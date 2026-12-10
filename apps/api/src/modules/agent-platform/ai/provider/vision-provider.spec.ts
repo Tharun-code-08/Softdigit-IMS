@@ -86,6 +86,18 @@ describe('BedrockProvider (AI-3)', () => {
     expect(params).not.toHaveProperty('fallbacks');
     expect(params).not.toHaveProperty('betas');
   });
+
+  it('forces the reply into a JSON schema, with its own effort and time allowance, for one-shot readings', async () => {
+    bedrockCreate.mockReset().mockResolvedValue(reply);
+    const schema = { type: 'object', properties: { kind: { type: 'string' } }, required: ['kind'], additionalProperties: false };
+    await new BedrockProvider(config({ BEDROCK_REGION: 'ap-south-1', AI_EFFORT: 'medium' })).runConversation(
+      request({ responseSchema: schema, effort: 'high', timeoutMs: 120_000, operatorNote: undefined }),
+    );
+    const [params, options] = bedrockCreate.mock.calls[0];
+    expect(params.output_config).toEqual({ effort: 'high', format: { type: 'json_schema', schema } });
+    expect(options).toEqual({ timeout: 120_000 });
+    expect(params).not.toHaveProperty('tools');
+  });
 });
 
 describe('AnthropicProvider with attachments', () => {

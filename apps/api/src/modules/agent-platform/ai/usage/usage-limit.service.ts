@@ -49,6 +49,8 @@ export type UsageEntry = {
   estimated?: boolean;
   /** Default ASSISTANT; support chats write SUPPORT. */
   purpose?: AiUsagePurpose;
+  /** Photos or PDFs the call read (the AI Command Center shows how many were read). */
+  documentCount?: number;
 };
 
 /** How a whole turn went, kept on its first usage row. */
@@ -166,6 +168,7 @@ export class UsageLimitService implements OnModuleInit {
         cacheWrite1hTokens: entry.cacheWrite1hTokens ?? 0,
         estimated: entry.estimated ?? false,
         purpose: entry.purpose ?? AiUsagePurpose.ASSISTANT,
+        documentCount: entry.documentCount ?? 0,
       },
     });
     return row.id;
