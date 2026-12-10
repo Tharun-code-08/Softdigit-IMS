@@ -36,14 +36,25 @@ export function extractMfaChallenge(payload: unknown): MfaChallenge | null {
   };
 }
 
-export type MfaFactor = { code: string } | { backupCode: string };
+/** Which way a 6-digit code came from. Sent only when the person has both (an older server does not know the field). */
+export type MfaCodeMethod = 'sms' | 'totp';
+
+export type MfaFactor = { code: string; method?: MfaCodeMethod } | { backupCode: string };
+
+/**
+ * Whether the person can choose "Use another method" on the code step: the code went to their
+ * mobile and an authenticator app is on the account too.
+ */
+export function canUseAuthenticator(challenge: Pick<MfaChallenge, 'method' | 'availableMethods'>): boolean {
+  return challenge.method === 'sms' && Boolean(challenge.availableMethods?.includes('totp'));
+}
 
 /**
  * Turn what the user typed into the verify request body, or explain what is wrong.
- * Authenticator codes are exactly 6 digits (spaces allowed while typing);
+ * Codes are exactly 6 digits (spaces allowed while typing); `method` says which way it came from;
  * backup codes are sent as typed, trimmed and upper-cased (e.g. ABCD-EFGH).
  */
-export function parseMfaFactor(input: string, useBackupCode: boolean): { factor: MfaFactor } | { error: string } {
+export function parseMfaFactor(input: string, useBackupCode: boolean, method?: MfaCodeMethod): { factor: MfaFactor } | { error: string } {
   if (useBackupCode) {
     const backupCode = input.trim().toUpperCase();
     if (!backupCode) return { error: 'Enter one of your backup codes.' };
@@ -51,7 +62,7 @@ export function parseMfaFactor(input: string, useBackupCode: boolean): { factor:
   }
   const code = input.replace(/\s+/g, '');
   if (!/^\d{6}$/.test(code)) return { error: 'Enter the 6-digit code.' };
-  return { factor: { code } };
+  return { factor: method ? { code, method } : { code } };
 }
 
 /** True once the challenge's expiry time has passed (so the user must enter the password again). */

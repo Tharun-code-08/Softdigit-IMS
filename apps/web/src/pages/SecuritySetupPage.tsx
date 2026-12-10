@@ -18,8 +18,8 @@ const unwrap = <T,>(response: { data: { data?: T } | T }): T => ((response.data 
 /**
  * Owners, admins and accountants must use two-step verification. One who has not set it up
  * is signed in at the SECURITY stage, where the API only allows enrollment, and lands here;
- * finishing returns them to where they were. A code to the mobile is the default; an
- * authenticator app is the other choice.
+ * finishing returns them to where they were. A code to the mobile is the main way; "Use another
+ * method" is the authenticator app (MFA). Either one is enough here, and Settings can add the other.
  */
 export function SecuritySetupPage() {
   const navigate = useNavigate();
@@ -102,7 +102,7 @@ export function SecuritySetupPage() {
       ) : method === 'phone' ? (
         <section className="space-y-4">
           <PhoneCodeSetup key={savedPhone ?? 'none'} savedPhone={savedPhone} onDone={(result) => setBackupCodes(result.backupCodes ?? [])} />
-          <button type="button" className="min-h-6 text-sm underline" onClick={() => { setError(''); setMethod('app'); }}>Use an authenticator app instead</button>
+          <button type="button" className="min-h-6 text-sm underline" onClick={() => { setError(''); setMethod('app'); }}>Use another method: authenticator app (MFA)</button>
         </section>
       ) : !setup ? (
         <section className="space-y-4">

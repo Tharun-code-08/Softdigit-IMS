@@ -17,8 +17,8 @@ import { maskPhone, toE164 } from '../../common/otp/phone';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthService, type LoginContext } from './auth.service';
 import { MfaEnrollVerifyDto } from './dto/mfa-enroll-verify.dto';
-import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
-import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
+import { MfaLoginVerifyDto, type MfaCodeMethod } from './dto/mfa-login-verify.dto';
+import { MfaRemoveMethodDto, MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
 import type { MfaPhoneResendDto, MfaPhoneStartDto, MfaPhoneVerifyDto } from './dto/mfa-phone.dto';
 import { SecurityAlertsService, type SecurityAlertExtra, type SecurityAlertKind } from './security-alerts.service';
 
@@ -31,8 +31,16 @@ const MFA_FAILURE_WINDOW_MS = 30 * 60_000;
 /** "1 try left", "4 tries left". */
 const triesLeft = (n: number) => `${n} ${n === 1 ? 'try' : 'tries'} left`;
 
-/** Marks an authenticator setup that replaces mobile codes (checked again when it is verified). */
-const SWITCH_MARK = 'switch-from-sms';
+/** Marks an authenticator setup that is added next to mobile codes (checked again when it is verified). */
+const ADD_TO_MOBILE_MARK = 'add-to-sms';
+
+/**
+ * The two ways to confirm a sign-in. A person can have both: `mfaMethod` is the main one and
+ * is SMS whenever mobile codes are on; the authenticator app is on whenever a secret is stored.
+ */
+type FactorUser = { mfaEnabled: boolean; mfaMethod: MfaMethod | null; mfaSecretEncrypted: string | null; phoneE164: string | null };
+const hasMobileCodes = (user: FactorUser) => user.mfaEnabled && user.mfaMethod === MfaMethod.SMS && !!user.phoneE164;
+const hasAuthenticator = (user: FactorUser) => user.mfaEnabled && !!user.mfaSecretEncrypted;
 
 /** What the sign-in page needs to say where the code went. */
 export type LoginCodeDelivery = { phone: string; codeSent: boolean; channel: OtpChannel | null; sendError: string | null };
@@ -92,19 +100,22 @@ export class MfaService {
   }
 
   /**
-   * Proves the person holds the current second factor before it is changed or removed: an
-   * authenticator code, or for mobile codes the code just sent to the number on the account.
+   * Proves the person holds a current second factor before it is changed or removed: the code
+   * just sent to the number on the account, or an authenticator code. With both on, `method`
+   * says which one the code came from; left out, it is the account's main method.
    */
   private async verifySecondFactor(
-    user: { id: string; mfaMethod: MfaMethod | null; mfaSecretEncrypted: string | null; phoneE164: string | null },
+    user: FactorUser & { id: string },
     code: string | undefined,
+    method?: MfaCodeMethod,
   ): Promise<void> {
+    const app = method ? method === 'totp' : user.mfaMethod !== MfaMethod.SMS;
     if (!code) {
-      throw new BadRequestException(user.mfaMethod === MfaMethod.SMS ? 'Enter the code we sent to your mobile.' : 'Enter the code from your authenticator app.');
+      throw new BadRequestException(app ? 'Enter the code from your authenticator app.' : 'Enter the code we sent to your mobile.');
     }
-    if (user.mfaMethod === MfaMethod.SMS) {
-      if (!user.phoneE164) throw new BadRequestException('No mobile number is on this account.');
-      await this.checkMfaCode(user.id, user.phoneE164, code);
+    if (!app) {
+      if (!hasMobileCodes(user)) throw new BadRequestException('Codes to a mobile are not on for this account.');
+      await this.checkMfaCode(user.id, user.phoneE164!, code);
       return;
     }
     if (!user.mfaSecretEncrypted || !this.isValidTotp(this.decryptSecret(user.mfaSecretEncrypted), code)) {
@@ -412,10 +423,14 @@ export class MfaService {
 
   async getStatus(userId: string) {
     const user = await this.findActiveUser(userId);
-    const sms = user.mfaEnabled && user.mfaMethod === MfaMethod.SMS;
+    const sms = hasMobileCodes(user);
     return {
       enabled: user.mfaEnabled,
-      method: user.mfaEnabled ? (sms ? ('sms' as const) : ('totp' as const)) : null,
+      /** The main way (the one asked for first at sign-in). */
+      method: user.mfaEnabled ? (user.mfaMethod === MfaMethod.SMS ? ('sms' as const) : ('totp' as const)) : null,
+      /** Which of the two ways are on; a person can have both. */
+      mobile: sms,
+      app: hasAuthenticator(user),
       enrolledAt: user.mfaEnrolledAt?.toISOString() ?? null,
       /** The number codes go to (masked), or the verified number setup would suggest. */
       phone: user.phoneE164 && (sms || user.phoneVerifiedAt) ? maskPhone(user.phoneE164) : null,
@@ -426,11 +441,12 @@ export class MfaService {
 
   async startAccountEnrollment(userId: string, ctx: LoginContext = {}, currentCode?: string) {
     const user = await this.findActiveUser(userId);
-    const switching = user.mfaEnabled && user.mfaMethod === MfaMethod.SMS;
-    if (user.mfaEnabled && !switching) {
+    // With mobile codes already on, the app is added next to them (a code from the mobile proves it is the person).
+    const adding = hasMobileCodes(user) && !hasAuthenticator(user);
+    if (user.mfaEnabled && !adding) {
       throw new BadRequestException('Authenticator app is already enabled for this account.');
     }
-    if (switching) await this.verifySecondFactor(user, currentCode);
+    if (adding) await this.verifySecondFactor(user, currentCode, 'sms');
 
     await this.consumePreviousChallenges(userId, AuthChallengePurpose.SIGNUP_MFA_ENROLL);
     const { rawToken, challenge } = await this.createChallenge(
@@ -445,7 +461,7 @@ export class MfaService {
       data: {
         totpSecretEncrypted: this.encryptSecret(secret),
         attemptCount: 0,
-        codeHash: switching ? SWITCH_MARK : null,
+        codeHash: adding ? ADD_TO_MOBILE_MARK : null,
       },
     });
 
@@ -471,7 +487,7 @@ export class MfaService {
       ctx,
     );
     const user = await TenantContext.runWithSystemAccess(() =>
-      this.prisma.user.findUnique({ where: { id: userId }, select: { mfaMethod: true, phoneE164: true } }),
+      this.prisma.user.findUnique({ where: { id: userId }, select: { mfaMethod: true, phoneE164: true, mfaSecretEncrypted: true } }),
     );
     const base = {
       mfaRequired: true as const,
@@ -498,7 +514,8 @@ export class MfaService {
     return {
       ...base,
       method: 'sms' as const,
-      availableMethods: [...(ways.sms ? ['sms'] : []), ...(ways.whatsapp ? ['whatsapp'] : []), 'backup_code'] as string[],
+      // 'totp' = "Use another method": the authenticator app, when the person has added one.
+      availableMethods: [...(ways.sms ? ['sms'] : []), ...(ways.whatsapp ? ['whatsapp'] : []), ...(user.mfaSecretEncrypted ? ['totp'] : []), 'backup_code'] as string[],
       ...delivery,
       testCode: this.otp?.testCode() ?? null,
     };
@@ -517,17 +534,17 @@ export class MfaService {
 
   /**
    * Step 1 of two-step by mobile code (setup or Settings): checks the number, sends a code and
-   * returns a setup token bound to that number. Switching from the app or to a new number needs
-   * a code from the current method first.
+   * returns a setup token bound to that number. Adding mobile codes next to the app, or moving
+   * to a new number, needs a code from a current method first.
    */
   async startPhoneEnrollment(userId: string, dto: MfaPhoneStartDto, ctx: LoginContext = {}) {
     const user = await this.findActiveUser(userId);
     const phone = this.normalisePhone(dto.phone ?? user.phoneE164);
     if (user.mfaEnabled) {
-      if (user.mfaMethod === MfaMethod.SMS && user.phoneE164 === phone) {
+      if (hasMobileCodes(user) && user.phoneE164 === phone) {
         throw new BadRequestException('Codes already go to this number.');
       }
-      await this.verifySecondFactor(user, dto.currentCode);
+      await this.verifySecondFactor(user, dto.currentCode, dto.currentMethod);
     }
     await this.assertPhoneFree(userId, phone);
     await this.consumePreviousChallenges(userId, AuthChallengePurpose.SIGNUP_MFA_ENROLL);
@@ -561,8 +578,9 @@ export class MfaService {
 
   /**
    * Step 2: the code from the number turns two-step by mobile code on (or moves it to the new
-   * number). The number becomes the account's verified number. Backup codes are made the first
-   * time two-step is turned on; a switch keeps the ones the person already has.
+   * number) and makes it the main way. The number becomes the account's verified number. An
+   * authenticator app already on the account stays. Backup codes are made the first time
+   * two-step is turned on; later changes keep the ones the person already has.
    */
   async verifyPhoneEnrollment(userId: string, dto: MfaPhoneVerifyDto, ctx: LoginContext = {}) {
     const { challenge, phone } = await this.findPhoneEnrollment(userId, dto.token, dto.phone);
@@ -582,7 +600,6 @@ export class MfaService {
             mfaEnabled: true,
             mfaMethod: MfaMethod.SMS,
             mfaEnrolledAt: enrolledAt,
-            mfaSecretEncrypted: null,
             phoneE164: phone,
             phoneVerifiedAt: enrolledAt,
             ...stageAfterSecurity(stage),
@@ -610,11 +627,11 @@ export class MfaService {
   /** Settings: a code to the account's number, needed before backup codes, switching or turning off. */
   async sendSettingsCode(userId: string, channel: OtpChannel = 'sms') {
     const user = await this.findActiveUser(userId);
-    if (!user.mfaEnabled || user.mfaMethod !== MfaMethod.SMS || !user.phoneE164) {
+    if (!hasMobileCodes(user)) {
       throw new BadRequestException('This account uses an authenticator app. Use the code from the app.');
     }
-    const sent = await this.sendMfaCode(userId, user.phoneE164, channel);
-    return { phone: maskPhone(user.phoneE164), channel: sent.channel, expiresAt: sent.expiresAt.toISOString(), testCode: this.otp?.testCode() ?? null };
+    const sent = await this.sendMfaCode(userId, user.phoneE164!, channel);
+    return { phone: maskPhone(user.phoneE164!), channel: sent.channel, expiresAt: sent.expiresAt.toISOString(), testCode: this.otp?.testCode() ?? null };
   }
 
   async verifyAccountEnrollment(userId: string, dto: MfaEnrollVerifyDto, ctx: LoginContext = {}) {
@@ -622,8 +639,8 @@ export class MfaService {
     if (challenge.userId !== userId) {
       throw new UnauthorizedException('MFA setup does not belong to this account.');
     }
-    const switching = challenge.user.mfaEnabled && challenge.user.mfaMethod === MfaMethod.SMS && challenge.codeHash === SWITCH_MARK;
-    if (challenge.user.mfaEnabled && !switching) {
+    const adding = hasMobileCodes(challenge.user) && !hasAuthenticator(challenge.user) && challenge.codeHash === ADD_TO_MOBILE_MARK;
+    if (challenge.user.mfaEnabled && !adding) {
       throw new BadRequestException('Authenticator app is already enabled for this account.');
     }
     const secretEncrypted = challenge.totpSecretEncrypted;
@@ -650,8 +667,8 @@ export class MfaService {
       );
     }
 
-    // A switch from mobile codes keeps the backup codes the person already has.
-    const generated = switching ? null : await this.generateHashedBackupCodes();
+    // An app added next to mobile codes keeps the backup codes the person already has.
+    const generated = adding ? null : await this.generateHashedBackupCodes();
     const enrolledAt = new Date();
 
     await this.prisma.$transaction(async (tx) => {
@@ -667,13 +684,16 @@ export class MfaService {
       });
       await tx.user.update({
         where: { id: userId },
-        data: {
-          mfaEnabled: true,
-          mfaMethod: MfaMethod.TOTP,
-          mfaEnrolledAt: enrolledAt,
-          mfaSecretEncrypted: secretEncrypted,
-          ...stageAfterSecurity(stage),
-        },
+        // Added next to mobile codes, the app is the other way and mobile codes stay the main one.
+        data: adding
+          ? { mfaSecretEncrypted: secretEncrypted }
+          : {
+              mfaEnabled: true,
+              mfaMethod: MfaMethod.TOTP,
+              mfaEnrolledAt: enrolledAt,
+              mfaSecretEncrypted: secretEncrypted,
+              ...stageAfterSecurity(stage),
+            },
       });
       if (generated) {
         await tx.userBackupCode.deleteMany({ where: { userId } });
@@ -685,13 +705,17 @@ export class MfaService {
         });
       }
     });
-    this.alert(userId, 'mfa_enabled', ctx);
+    if (adding) this.alert(userId, 'mfa_method_changed', ctx, { change: 'An authenticator app was added as another way to confirm sign-ins' });
+    else this.alert(userId, 'mfa_enabled', ctx);
 
     return {
       backupCodes: generated?.backupCodes ?? null,
       enabled: true as const,
+      /** The way set up here. */
       method: 'totp' as const,
-      enrolledAt: enrolledAt.toISOString(),
+      /** The main way, asked for first at sign-in. */
+      primary: adding ? ('sms' as const) : ('totp' as const),
+      enrolledAt: (adding ? challenge.user.mfaEnrolledAt ?? enrolledAt : enrolledAt).toISOString(),
     };
   }
 
@@ -707,7 +731,7 @@ export class MfaService {
     if (!user.mfaEnabled) {
       throw new BadRequestException('Two-step verification is not on for this account.');
     }
-    await this.verifySecondFactor(user, dto.code);
+    await this.verifySecondFactor(user, dto.code, dto.method);
 
     const { backupCodes, backupCodeHashes } = await this.generateHashedBackupCodes();
     await this.prisma.$transaction(async (tx) => {
@@ -740,7 +764,7 @@ export class MfaService {
       throw new ForbiddenException('Your role must keep two-step verification on.');
     }
 
-    await this.verifySecondFactor(user, dto.code);
+    await this.verifySecondFactor(user, dto.code, dto.method);
 
     const disabledAt = new Date();
     await this.prisma.$transaction(async (tx) => {
@@ -766,6 +790,35 @@ export class MfaService {
       method: null,
       enrolledAt: null,
     };
+  }
+
+  /**
+   * Stops using one of the two ways and keeps the other. Needs both to be on (to go to none, turn
+   * two-step off instead, which a role that must keep it cannot do) and a current code from
+   * either. Trusted devices are forgotten, since the way that is dropped may be the lost one.
+   */
+  async removeMethod(userId: string, dto: MfaRemoveMethodDto, ctx: LoginContext = {}) {
+    const user = await this.findActiveUser(userId);
+    if (!hasMobileCodes(user) || !hasAuthenticator(user)) {
+      throw new BadRequestException('Add the other way first. To stop using two-step verification, turn it off instead.');
+    }
+    await this.verifySecondFactor(user, dto.code, dto.method);
+
+    const removedAt = new Date();
+    const dropApp = dto.remove === 'totp';
+    await this.prisma.$transaction(async (tx) => {
+      // Removing mobile codes leaves the app as the only (main) way; the number stays on the account.
+      await tx.user.update({
+        where: { id: userId },
+        data: dropApp ? { mfaSecretEncrypted: null } : { mfaMethod: MfaMethod.TOTP },
+      });
+      await tx.trustedMfaDevice.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: removedAt } });
+    });
+    this.alert(userId, 'mfa_method_changed', ctx, {
+      change: dropApp ? 'The authenticator app was removed as a way to confirm sign-ins' : 'Codes to your mobile were removed as a way to confirm sign-ins',
+    });
+    // What is left: the app was dropped, so mobile codes; mobile codes were dropped, so the app.
+    return { mobile: dropApp, app: !dropApp, method: dropApp ? ('sms' as const) : ('totp' as const) };
   }
 
   /**
@@ -815,6 +868,19 @@ export class MfaService {
       throw new BadRequestException('Enter the 6-digit code or a backup code.');
     }
 
+    // Which way the code came from: the app asked for, else the account's main way (clients
+    // that send no method keep working). A way that is not on is refused without using a try.
+    const useApp = dto.method ? dto.method === 'totp' : challenge.user.mfaMethod !== MfaMethod.SMS;
+    if (!usingBackupCode) {
+      if (useApp && !hasAuthenticator(challenge.user)) {
+        throw new BadRequestException('Authenticator app is not configured for this account.');
+      }
+      if (!useApp && !hasMobileCodes(challenge.user)) {
+        throw new BadRequestException(dto.method ? 'Codes to a mobile are not on for this account.' : 'Two-step verification is not set up for this account.');
+      }
+    }
+
+    // One cap for both ways: trying the mobile code and the app does not double the guesses.
     await this.reserveLoginAttempt(challenge);
 
     let matchedBackupCodeId: string | null = null;
@@ -846,13 +912,10 @@ export class MfaService {
           `Invalid backup code. ${triesLeft(failure.remainingAttempts)} before the account is locked for a while.`,
         );
       }
-    } else if (challenge.user.mfaMethod === MfaMethod.SMS) {
-      if (!challenge.user.mfaEnabled || !challenge.user.phoneE164) {
-        throw new BadRequestException('Two-step verification is not set up for this account.');
-      }
+    } else if (!useApp) {
       let problem: string | null = null;
       try {
-        await this.checkMfaCode(challenge.userId, challenge.user.phoneE164, dto.code ?? '');
+        await this.checkMfaCode(challenge.userId, challenge.user.phoneE164!, dto.code ?? '');
       } catch (error) {
         if (!(error instanceof BadRequestException)) throw error;
         problem = error.message;

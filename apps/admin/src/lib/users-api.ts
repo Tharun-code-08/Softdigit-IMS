@@ -39,7 +39,7 @@ export type UserDetail = {
     sessionsEndedAt: string | null;
     isPlatformAdmin: boolean;
     isSelf: boolean;
-    mfa: { enabled: boolean; method: string | null; enrolledAt: string | null; backupCodesLeft: number; trustedDevices: number };
+    mfa: { enabled: boolean; method: string | null; mobile?: boolean; app?: boolean; enrolledAt: string | null; backupCodesLeft: number; trustedDevices: number };
   };
   memberships: {
     companyId: string;

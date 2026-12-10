@@ -8,6 +8,7 @@ import {
   Lock,
   Mail,
   ShieldCheck,
+  Smartphone,
 } from '@/components/ui/icons';
 import { api } from '@/api/client';
 import { AuthStepIndicator } from '@/components/auth/AuthStepIndicator';
@@ -59,6 +60,11 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
   const [codeWait, restartCodeWait] = useCountdown();
   const [sendingCode, setSendingCode] = useState(false);
   const smsStep = mfaInfo?.method === 'sms';
+  // On a mobile-code step the person can switch to the authenticator app ("Use another method").
+  const [useApp, setUseApp] = useState(false);
+  const [otherOpen, setOtherOpen] = useState(false);
+  const canUseApp = smsStep && Boolean(mfaInfo?.availableMethods?.includes('totp'));
+  const showMobile = smsStep && !useApp;
   const [rememberDevice, setRememberDevice] = useState(true);
   const [err, setErr] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -101,11 +107,24 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
     setOtpCode('');
     setBackupCode('');
     setUseBackupCode(false);
+    setUseApp(false);
+    setOtherOpen(false);
     setRememberDevice(Boolean(challenge.allowRememberDevice ?? true) && functionalCookiesEnabled);
     setMfaInfo(challenge);
     setErr(challenge.method === 'sms' && !challenge.codeSent ? (challenge.sendError ?? 'We couldn’t send the code. Try Resend.') : '');
     setCodeNote(challenge.method === 'sms' && challenge.codeSent ? `We sent a 6-digit code ${channelWords(challenge.channel ?? 'sms')} to ${challenge.phone}.` : '');
     if (challenge.method === 'sms' && challenge.codeSent) restartCodeWait();
+  }
+
+  /** Which way the person confirms this sign-in: the mobile code (or the app, when it is their main way), the app, or a backup code. */
+  function chooseWay(way: 'main' | 'app' | 'backup') {
+    setUseApp(way === 'app');
+    setUseBackupCode(way === 'backup');
+    setOtherOpen(false);
+    setErr('');
+    setOtpCode('');
+    setBackupCode('');
+    setRememberDevice(way !== 'backup' && Boolean(mfaInfo?.allowRememberDevice ?? true) && functionalCookiesEnabled);
   }
 
   async function resendCode(channel: CodeChannel) {
@@ -194,6 +213,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
       const res = await api.post('/auth/mfa/login/verify', {
         challengeToken,
         code: useBackupCode ? undefined : otpCode.trim(),
+        method: useBackupCode ? undefined : showMobile ? 'sms' : 'totp',
         backupCode: useBackupCode ? backupCode.trim() : undefined,
         rememberDevice: useBackupCode ? false : functionalCookiesEnabled && rememberDevice,
       });
@@ -212,7 +232,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
     <div className="auth-form-heading">
       <span className="auth-eyebrow">{step === 'mfa' ? 'ONE MORE STEP' : signup ? 'GET STARTED' : 'WELCOME BACK'}</span>
       <h1>{step === 'mfa' ? 'Verify your sign-in' : signup ? 'Create your workspace' : 'Sign in to your workspace'}</h1>
-      <p>{step === 'mfa' ? (useBackupCode ? 'Use one of your single-use backup codes.' : smsStep ? 'Enter the code we sent to your mobile.' : 'Enter the code from your authenticator app.') : signup ? (googleUnavailable ? 'New accounts are set up with our help for now.' : 'Continue with Google. No forms: you choose a plan right after.') : googleUnavailable ? 'Sign in with your email and password.' : 'Continue with Google, or use your email and password.'}</p>
+      <p>{step === 'mfa' ? (useBackupCode ? 'Use one of your single-use backup codes.' : otherOpen ? 'Choose another way to confirm it’s you.' : showMobile ? 'Enter the code we sent to your mobile.' : 'Enter the code from your authenticator app.') : signup ? (googleUnavailable ? 'New accounts are set up with our help for now.' : 'Continue with Google. No forms: you choose a plan right after.') : googleUnavailable ? 'Sign in with your email and password.' : 'Continue with Google, or use your email and password.'}</p>
     </div>
     {sessionExpired && <p className="auth-notice" role="status">Your session has expired. Sign in again to continue where you left off.</p>}
     {workspaceSuspended && <p className="auth-notice" role="alert">This workspace has been suspended. Contact SoftDigit support.</p>}
@@ -298,11 +318,34 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
             ) : (
               <form onSubmit={onVerifyMfa} className="space-y-5">
                 <div className="rounded-2xl border border-border bg-muted p-5">
-                  {!useBackupCode ? (
+                  {otherOpen ? (
+                    <div className="space-y-2" role="group" aria-label="Use another method">
+                      <p className="mb-3 text-center text-sm font-medium text-foreground">Use another method</p>
+                      {canUseApp && (
+                        <button type="button" className="flex w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-sm hover:border-primary" onClick={() => chooseWay('app')}>
+                          <Smartphone className="h-4 w-4 shrink-0 text-primary" />
+                          <span>
+                            <span className="block font-medium text-foreground">Authenticator app (MFA)</span>
+                            <span className="block text-xs text-muted-foreground">Enter the 6-digit code from your app.</span>
+                          </span>
+                        </button>
+                      )}
+                      <button type="button" className="flex w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-sm hover:border-primary" onClick={() => chooseWay('backup')}>
+                        <KeyRound className="h-4 w-4 shrink-0 text-primary" />
+                        <span>
+                          <span className="block font-medium text-foreground">Backup code</span>
+                          <span className="block text-xs text-muted-foreground">One of the single-use codes you saved.</span>
+                        </span>
+                      </button>
+                      <button type="button" className="min-h-6 w-full pt-1 text-center text-sm font-medium text-primary hover:underline" onClick={() => setOtherOpen(false)}>
+                        Back to the code from my mobile
+                      </button>
+                    </div>
+                  ) : !useBackupCode ? (
                     <>
                       <div className="mb-4 text-center">
-                        <p className="text-sm font-medium text-foreground">{smsStep ? 'Code from your mobile' : 'Authenticator code'}</p>
-                        {smsStep ? (
+                        <p className="text-sm font-medium text-foreground">{showMobile ? 'Code from your mobile' : 'Authenticator code'}</p>
+                        {showMobile ? (
                           <>
                             {codeNote && <p className="mt-1 text-xs text-muted-foreground" role="status">{codeNote}</p>}
                             {mfaInfo?.testCode && <p className="mt-1 text-xs text-muted-foreground">Test mode: the code is {mfaInfo.testCode}.</p>}
@@ -319,7 +362,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                         ) : null}
                       </div>
                       <OtpCodeInput value={otpCode} onChange={setOtpCode} hasError={!!err} autoFocus />
-                      {smsStep && (
+                      {showMobile && (
                         <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
                           <button type="button" className="min-h-6 font-medium text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" disabled={sendingCode || codeWait > 0} onClick={() => void resendCode(mfaInfo?.channel ?? 'sms')}>
                             {codeWait > 0 ? `Resend in ${codeWait}s` : 'Resend code'}
@@ -355,7 +398,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                   )}
                 </div>
 
-                {!useBackupCode ? (
+                {!useBackupCode && !otherOpen ? (
                   <label className="flex items-start gap-3 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-foreground">
                     <input
                       type="checkbox"
@@ -375,22 +418,42 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                   </label>
                 ) : null}
 
-                <div className="flex items-center justify-between text-sm">
-                  <button
-                    type="button"
-                    className="min-h-6 font-medium text-primary hover:underline"
-                    onClick={() => {
-                      setUseBackupCode((current) => !current);
-                      setErr('');
-                      setRememberDevice(false);
-                    }}
-                  >
-                    {useBackupCode ? (smsStep ? 'Use the code from my mobile' : 'Use authenticator app instead') : 'Use a backup code instead'}
-                  </button>
+                <div className="flex items-start justify-between gap-3 text-sm">
+                  <div className="flex flex-col items-start gap-1">
+                    {otherOpen ? null : useBackupCode ? (
+                      <>
+                        <button type="button" className="min-h-6 text-left font-medium text-primary hover:underline" onClick={() => chooseWay('main')}>
+                          {smsStep ? 'Use the code from my mobile' : 'Use authenticator app instead'}
+                        </button>
+                        {canUseApp && (
+                          <button type="button" className="min-h-6 text-left font-medium text-primary hover:underline" onClick={() => chooseWay('app')}>
+                            Use the authenticator app (MFA)
+                          </button>
+                        )}
+                      </>
+                    ) : canUseApp && !useApp ? (
+                      <button type="button" className="min-h-6 text-left font-medium text-primary hover:underline" onClick={() => { setErr(''); setOtherOpen(true); }}>
+                        Use another method
+                      </button>
+                    ) : (
+                      <>
+                        {useApp && (
+                          <button type="button" className="min-h-6 text-left font-medium text-primary hover:underline" onClick={() => chooseWay('main')}>
+                            Use the code from my mobile
+                          </button>
+                        )}
+                        <button type="button" className="min-h-6 text-left font-medium text-primary hover:underline" onClick={() => chooseWay('backup')}>
+                          Use a backup code instead
+                        </button>
+                      </>
+                    )}
+                  </div>
                   <button
                     type="button"
                     className="min-h-6 text-muted-foreground hover:text-foreground"
                     onClick={() => {
+                      setUseApp(false);
+                      setOtherOpen(false);
                       setStep('credentials');
                       setErr('');
                       setChallengeToken('');
@@ -410,9 +473,11 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                   </div>
                 ) : null}
 
-                <Button className="h-12 w-full rounded-xl" type="submit" disabled={isSubmitting || isOpening}>
-                  {isSubmitting ? 'Verifying...' : 'Verify and sign in'}
-                </Button>
+                {otherOpen ? null : (
+                  <Button className="h-12 w-full rounded-xl" type="submit" disabled={isSubmitting || isOpening}>
+                    {isSubmitting ? 'Verifying...' : 'Verify and sign in'}
+                  </Button>
+                )}
               </form>
             )}
     <div className="auth-security-note"><ShieldCheck size={15} /><span>Secure access to your business workspace</span></div>

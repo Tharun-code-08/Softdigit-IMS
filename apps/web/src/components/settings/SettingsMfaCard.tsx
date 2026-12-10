@@ -23,7 +23,11 @@ import { getApiErrorMessage } from '@/lib/api-error';
 
 type MfaStatus = {
   enabled: boolean;
+  /** The main way, asked for first at sign-in. */
   method: 'totp' | 'sms' | null;
+  /** Which of the two ways are on; a person can have both. */
+  mobile?: boolean;
+  app?: boolean;
   enrolledAt: string | null;
   /** Masked number codes go to, or the account's verified number. */
   phone: string | null;
@@ -45,6 +49,8 @@ type MfaSetupVerifyPayload = {
   backupCodes: string[] | null;
   enabled: true;
   method: 'totp';
+  /** The main way after this setup: mobile codes when the app was added next to them. */
+  primary?: 'sms' | 'totp';
   enrolledAt: string;
 };
 
@@ -53,8 +59,12 @@ type BackupCodeRegenerationPayload = {
   regeneratedAt: string;
 };
 
-/** regenerate / disable, or switching: `phone` = to mobile codes or a new number, `app` = to the authenticator app. */
-type ManageMode = 'regenerate' | 'disable' | 'phone' | 'app';
+/**
+ * regenerate / disable, or changing a way: `phone` = add mobile codes or change the number,
+ * `app` = add the authenticator app, `remove-mobile` / `remove-app` = stop using one and keep the other.
+ */
+type ManageMode = 'regenerate' | 'disable' | 'phone' | 'app' | 'remove-mobile' | 'remove-app';
+type Way = 'sms' | 'totp';
 
 function formatDateTime(value: string | null) {
   if (!value) return 'Not enrolled';
@@ -79,6 +89,9 @@ export function SettingsMfaCard() {
   const [managedBackupCodes, setManagedBackupCodes] = useState<string[]>([]);
   const [phoneDialogOpen, setPhoneDialogOpen] = useState(false);
   const [phoneCurrentCode, setPhoneCurrentCode] = useState<string | undefined>(undefined);
+  const [phoneCurrentMethod, setPhoneCurrentMethod] = useState<Way | undefined>(undefined);
+  /** With both ways on: which one the code in the confirm step comes from (the main way until chosen). */
+  const [proofChoice, setProofChoice] = useState<Way | null>(null);
   const [phoneBackupCodes, setPhoneBackupCodes] = useState<string[]>([]);
   const [codeSentNote, setCodeSentNote] = useState('');
   const [codeWait, restartCodeWait] = useCountdown();
@@ -90,6 +103,17 @@ export function SettingsMfaCard() {
       return res.data.data as MfaStatus;
     },
   });
+
+  const status = statusQuery.data;
+  const statusEnabled = status?.enabled === true;
+  // A person can have both ways on: mobile codes (the main way) and an authenticator app.
+  const mobileOn = statusEnabled && (status?.mobile ?? status?.method === 'sms');
+  const appOn = statusEnabled && (status?.app ?? status?.method === 'totp');
+  const bothOn = mobileOn && appOn;
+  /** Which way the code typed in a confirm step comes from. */
+  const proof: Way = bothOn ? (proofChoice ?? (status?.method === 'totp' ? 'totp' : 'sms')) : mobileOn ? 'sms' : 'totp';
+  /** Sent to the server only when there is a choice to make. */
+  const proofSent: Way | undefined = bothOn ? proof : undefined;
 
   const startEnrollment = useMutation({
     mutationFn: async (currentCode?: string) => {
@@ -120,7 +144,7 @@ export function SettingsMfaCard() {
     onSuccess: async (payload) => {
       setBackupCodes(payload.backupCodes ?? []);
       if (!payload.backupCodes) handleDialogOpenChange(false);
-      toast.success('Authenticator app is now your two-step method.');
+      toast.success(payload.primary === 'sms' ? 'Authenticator app added as another way to confirm sign-ins.' : 'Authenticator app is now your two-step method.');
       await queryClient.invalidateQueries({ queryKey: ['auth', 'mfa-status'] });
       await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
     },
@@ -133,6 +157,7 @@ export function SettingsMfaCard() {
     mutationFn: async () => {
       const res = await api.post('/auth/mfa/settings/backup-codes/regenerate', {
         code: manageCode,
+        method: proofSent,
       });
       return res.data.data as BackupCodeRegenerationPayload;
     },
@@ -150,6 +175,7 @@ export function SettingsMfaCard() {
     mutationFn: async () => {
       await api.post('/auth/mfa/settings/disable', {
         code: manageCode,
+        method: proofSent,
       });
     },
     onSuccess: async () => {
@@ -161,6 +187,22 @@ export function SettingsMfaCard() {
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to disable MFA.'));
+    },
+  });
+
+  /** Stop using one way and keep the other (only when both are on). */
+  const removeWay = useMutation({
+    mutationFn: async (remove: Way) => {
+      await api.post('/auth/mfa/settings/method/remove', { remove, code: manageCode, method: proofSent });
+    },
+    onSuccess: async (_data, remove) => {
+      toast.success(remove === 'totp' ? 'The authenticator app is removed. Codes to your mobile still confirm sign-ins.' : 'Codes to your mobile are removed. The authenticator app still confirms sign-ins.');
+      resetManageState();
+      setManageDialogOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ['auth', 'mfa-status'] });
+    },
+    onError: (error: unknown) => {
+      toast.error(getApiErrorMessage(error, 'Could not remove that way.'));
     },
   });
 
@@ -179,8 +221,9 @@ export function SettingsMfaCard() {
     },
   });
 
-  const openPhoneDialog = (currentCode?: string) => {
+  const openPhoneDialog = (currentCode?: string, currentMethod?: Way) => {
     setPhoneCurrentCode(currentCode);
+    setPhoneCurrentMethod(currentMethod);
     setPhoneBackupCodes([]);
     setPhoneDialogOpen(true);
   };
@@ -188,9 +231,10 @@ export function SettingsMfaCard() {
   const continueSwitch = () => {
     const current = manageCode;
     const mode = manageMode;
+    const currentMethod = proofSent;
     handleManageDialogOpenChange(false);
     if (mode === 'phone') {
-      openPhoneDialog(current);
+      openPhoneDialog(current, currentMethod);
     } else {
       setDialogOpen(true);
       setSetup(null);
@@ -214,8 +258,10 @@ export function SettingsMfaCard() {
     setCodeSentNote('');
     sendSettingsCode.reset();
     setManagedBackupCodes([]);
+    setProofChoice(null);
     regenerateBackupCodes.reset();
     disableMfa.reset();
+    removeWay.reset();
   };
 
   const openManageDialog = (mode: ManageMode) => {
@@ -224,8 +270,10 @@ export function SettingsMfaCard() {
     setManageCode('');
     setCodeSentNote('');
     setManagedBackupCodes([]);
+    setProofChoice(null);
     regenerateBackupCodes.reset();
     disableMfa.reset();
+    removeWay.reset();
   };
 
   const handleDialogOpenChange = (open: boolean) => {
@@ -246,16 +294,15 @@ export function SettingsMfaCard() {
     }
   };
 
-  const status = statusQuery.data;
-  const statusEnabled = status?.enabled === true;
-  const onSms = statusEnabled && status?.method === 'sms';
   const manageTitle: Record<ManageMode, string> = {
     regenerate: 'Regenerate backup codes',
     disable: 'Turn off two-step verification',
-    phone: onSms ? 'Change the mobile number' : 'Switch to codes on your mobile',
-    app: 'Switch to an authenticator app',
+    phone: mobileOn ? 'Change the mobile number' : 'Add codes to your mobile',
+    app: 'Add an authenticator app',
+    'remove-mobile': 'Stop using codes to your mobile',
+    'remove-app': 'Remove the authenticator app',
   };
-  const currentFactorWords = onSms ? 'the code we send to your mobile' : 'a current code from your authenticator app';
+  const currentFactorWords = proof === 'sms' ? 'the code we send to your mobile' : 'a current code from your authenticator app';
 
   return (
     <>
@@ -294,34 +341,55 @@ export function SettingsMfaCard() {
           ) : statusEnabled ? (
             <div className="space-y-3">
               <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-300">
-                {onSms ? `Sign-ins are confirmed with a code sent to ${status?.phone ?? 'your mobile'}.` : 'Sign-ins are confirmed with a code from your authenticator app.'}
+                {bothOn
+                  ? `Sign-ins are confirmed with a code sent to ${status?.phone ?? 'your mobile'}. If that is not at hand, use the authenticator app.`
+                  : mobileOn
+                    ? `Sign-ins are confirmed with a code sent to ${status?.phone ?? 'your mobile'}.`
+                    : 'Sign-ins are confirmed with a code from your authenticator app.'}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border bg-muted px-4 py-3">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Method</p>
-                  <p className="mt-1 text-sm font-medium text-foreground">
-                    {onSms ? `Code to mobile ${status?.phone ?? ''}` : 'Authenticator app'}
-                  </p>
+                <div className="rounded-xl border bg-muted px-4 py-3" data-testid="way-mobile">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground">Mobile code{mobileOn ? ' · main way' : ''}</p>
+                    <Badge variant={mobileOn ? 'success' : 'secondary'}>{mobileOn ? 'On' : 'Off'}</Badge>
+                  </div>
+                  <p className="mt-1 text-sm font-medium text-foreground">{mobileOn ? `Code to ${status?.phone ?? 'your mobile'}` : 'Not set up'}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" onClick={() => openManageDialog('phone')}>
+                      {mobileOn ? 'Change number' : 'Add mobile codes'}
+                    </Button>
+                    {bothOn && (
+                      <Button size="sm" variant="ghost" onClick={() => openManageDialog('remove-mobile')}>
+                        Remove
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                <div className="rounded-xl border bg-muted px-4 py-3">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Enabled on</p>
-                  <p className="mt-1 text-sm font-medium text-foreground">
-                    {formatDateTime(status?.enrolledAt ?? null)}
-                  </p>
+                <div className="rounded-xl border bg-muted px-4 py-3" data-testid="way-app">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground">Authenticator app (MFA){appOn && !mobileOn ? ' · main way' : ''}</p>
+                    <Badge variant={appOn ? 'success' : 'secondary'}>{appOn ? 'On' : 'Off'}</Badge>
+                  </div>
+                  <p className="mt-1 text-sm font-medium text-foreground">{appOn ? 'Code from your app' : 'Not set up'}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {!appOn && (
+                      <Button size="sm" variant="outline" onClick={() => openManageDialog('app')}>
+                        Add an authenticator app
+                      </Button>
+                    )}
+                    {bothOn && (
+                      <Button size="sm" variant="ghost" onClick={() => openManageDialog('remove-app')}>
+                        Remove
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
+              <p className="text-xs text-muted-foreground">Enabled on {formatDateTime(status?.enrolledAt ?? null)}</p>
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 <Button variant="outline" onClick={() => openManageDialog('regenerate')}>
                   Regenerate backup codes
                 </Button>
-                <Button variant="outline" onClick={() => openManageDialog('phone')}>
-                  {onSms ? 'Change number' : 'Use mobile codes instead'}
-                </Button>
-                {onSms && (
-                  <Button variant="outline" onClick={() => openManageDialog('app')}>
-                    Use an authenticator app instead
-                  </Button>
-                )}
                 <Button variant="destructive" onClick={() => openManageDialog('disable')}>
                   Turn off
                 </Button>
@@ -498,7 +566,9 @@ export function SettingsMfaCard() {
                 className={`rounded-xl border px-4 py-3 text-sm ${
                   manageMode === 'regenerate'
                     ? 'border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-amber-900 dark:text-amber-300'
-                    : 'border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300'
+                    : manageMode === 'phone' || manageMode === 'app'
+                      ? 'border-border bg-muted text-foreground'
+                      : 'border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300'
                 }`}
               >
                 {manageMode === 'regenerate'
@@ -506,11 +576,29 @@ export function SettingsMfaCard() {
                   : manageMode === 'disable'
                     ? 'After two-step verification is off, sign-ins will no longer ask for a code until you turn it on again.'
                     : manageMode === 'phone'
-                      ? 'Next you enter the new number and the code we send to it. Your backup codes stay the same.'
-                      : 'Next you scan a QR code with the app. Your backup codes stay the same.'}
+                      ? (mobileOn
+                        ? 'Next you enter the new number and the code we send to it. Your backup codes stay the same.'
+                        : 'Next you enter your number and the code we send to it. It becomes your main way, and the authenticator app stays as another way. Your backup codes stay the same.')
+                      : manageMode === 'remove-app'
+                        ? 'Sign-ins will no longer accept a code from the authenticator app. Codes to your mobile still work.'
+                        : manageMode === 'remove-mobile'
+                          ? 'Sign-ins will no longer send a code to your mobile. The authenticator app becomes your only way, so keep it safe.'
+                          : 'Next you scan a QR code with the app. Mobile codes stay your main way, and your backup codes stay the same.'}
               </div>
 
-              {onSms && (
+              {bothOn && (
+                <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Which code will you enter?">
+                  <span className="text-muted-foreground">Confirm with:</span>
+                  <Button type="button" size="sm" variant={proof === 'sms' ? 'default' : 'outline'} aria-pressed={proof === 'sms'} onClick={() => { setProofChoice('sms'); setManageCode(''); }}>
+                    Code from my mobile
+                  </Button>
+                  <Button type="button" size="sm" variant={proof === 'totp' ? 'default' : 'outline'} aria-pressed={proof === 'totp'} onClick={() => { setProofChoice('totp'); setManageCode(''); }}>
+                    Authenticator app
+                  </Button>
+                </div>
+              )}
+
+              {proof === 'sms' && (
                 <div className="space-y-1 text-sm">
                   <div className="flex flex-wrap gap-2">
                     <Button type="button" variant="outline" size="sm" disabled={sendSettingsCode.isPending || codeWait > 0} onClick={() => sendSettingsCode.mutate('sms')}>
@@ -527,7 +615,7 @@ export function SettingsMfaCard() {
               )}
 
               <div className="space-y-2">
-                <Label htmlFor="mfa-manage-code">{onSms ? 'Code from your mobile' : 'Current authenticator code'}</Label>
+                <Label htmlFor="mfa-manage-code">{proof === 'sms' ? 'Code from your mobile' : 'Current authenticator code'}</Label>
                 <Input
                   id="mfa-manage-code"
                   inputMode="numeric"
@@ -546,13 +634,22 @@ export function SettingsMfaCard() {
                   type="button"
                   variant="outline"
                   onClick={() => handleManageDialogOpenChange(false)}
-                  disabled={regenerateBackupCodes.isPending || disableMfa.isPending}
+                  disabled={regenerateBackupCodes.isPending || disableMfa.isPending || removeWay.isPending}
                 >
                   Cancel
                 </Button>
                 {manageMode === 'phone' || manageMode === 'app' ? (
                   <Button type="button" onClick={continueSwitch} disabled={manageCode.length !== 6}>
                     Continue
+                  </Button>
+                ) : manageMode === 'remove-app' || manageMode === 'remove-mobile' ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => removeWay.mutate(manageMode === 'remove-app' ? 'totp' : 'sms')}
+                    disabled={manageCode.length !== 6 || removeWay.isPending}
+                  >
+                    {removeWay.isPending ? 'Removing...' : 'Remove'}
                   </Button>
                 ) : manageMode === 'regenerate' ? (
                   <Button
@@ -580,7 +677,7 @@ export function SettingsMfaCard() {
       <Dialog open={phoneDialogOpen} onOpenChange={setPhoneDialogOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{onSms ? 'Change the mobile number' : 'Codes on your mobile'}</DialogTitle>
+            <DialogTitle>{mobileOn ? 'Change the mobile number' : 'Codes on your mobile'}</DialogTitle>
             <DialogDescription>
               We send a 6-digit code to this number each time you sign in on a new device.
             </DialogDescription>
@@ -597,9 +694,10 @@ export function SettingsMfaCard() {
             </div>
           ) : phoneDialogOpen ? (
             <PhoneCodeSetup
-              savedPhone={onSms ? null : status?.phone}
+              savedPhone={mobileOn ? null : status?.phone}
               currentCode={phoneCurrentCode}
-              submitLabel={statusEnabled ? 'Verify and switch' : 'Verify and turn on'}
+              currentMethod={phoneCurrentMethod}
+              submitLabel={statusEnabled ? (mobileOn ? 'Verify and change number' : 'Verify and add') : 'Verify and turn on'}
               onCancel={() => setPhoneDialogOpen(false)}
               onDone={async (result) => {
                 toast.success(`Codes now go to ${result.phone}.`);
