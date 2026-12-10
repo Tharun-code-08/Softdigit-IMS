@@ -94,6 +94,12 @@ export const envValidationSchema = Joi.object({
   MARKETING_SES_CONFIGURATION_SET: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{1,64}$/).empty('').optional(),
   MARKETING_SEND_ENABLED: Joi.string().trim().valid('true', 'false').empty('').optional(),
   MARKETING_POSTAL_ADDRESS: Joi.string().trim().max(300).empty('').optional(),
+  /**
+   * Sending from a workspace's own domain through the platform's mail provider (mail plan 3.2). Off unless "true":
+   * the connect and check routes refuse and mail never goes out as a workspace's own domain. Turn on only once the
+   * server's role may create and read email identities (see predeploy-env-check).
+   */
+  OWN_DOMAIN_SENDING_ENABLED: Joi.string().trim().valid('true', 'false').empty('').optional(),
   /** Recipients a day the platform relays for all workspaces together ("<Shop> via SoftdigitIMS"); 20000 when unset. */
   BUSINESS_RELAY_GLOBAL_DAILY_CAP: Joi.number().integer().min(1).optional(),
   SES_EVENTS_TOPIC_ARN: Joi.string().trim().pattern(/^arn:aws[a-z-]*:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]{1,256}$/).empty('').optional(),

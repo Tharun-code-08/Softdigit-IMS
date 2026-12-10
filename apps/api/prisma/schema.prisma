@@ -3194,6 +3194,22 @@ model EmailSenderDomain {
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  // Mail plan 3.2: sending from the workspace's own domain through the platform's mail provider. A row with
+  // no `sesIdentity` (the identity's name at the provider, which is the domain) is the older TXT-record check for a workspace's own mail server (it proves nothing to
+  // the provider and never lets the platform send as that domain). `verifiedForSending` is true only when the
+  // provider itself reports the domain's DKIM records as verified; it is the only thing own-domain sending reads.
+  // A domain can belong to one workspace only: the database refuses a second claim (partial unique index on
+  // domain where sesIdentity is set, in the migration; Prisma cannot describe it).
+  sesIdentity        String?   @map("ses_identity")
+  dkimTokens         String[]  @default([]) @map("dkim_tokens")
+  dkimStatus         String?   @map("dkim_status")
+  mailFromDomain     String?   @map("mail_from_domain")
+  mailFromStatus     String?   @map("mail_from_status")
+  verifiedForSending Boolean   @default(false) @map("verified_for_sending")
+  sesRequestedAt     DateTime? @map("ses_requested_at") @db.Timestamptz(6)
+  sesCheckedAt       DateTime? @map("ses_checked_at") @db.Timestamptz(6)
+  sesError           String?   @map("ses_error")
+
   company Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   senders EmailSenderIdentity[]
 

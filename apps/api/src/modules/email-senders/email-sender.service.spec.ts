@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { EmailSenderStatus, EmailSenderType } from '@prisma/client';
 import { encryptSecret, getSmtpCredentialsKey } from '../../common/crypto/secret-cipher';
 import { EmailSenderService } from './email-sender.service';
-import { isPublicEmailDomain, parseEmailDomain } from './email-sender.constants';
+import { isPublicEmailDomain, parseEmailDomain, sentViaOf } from './email-sender.constants';
 
 describe('email-sender.constants', () => {
   it('detects public email domains', () => {
@@ -143,6 +143,66 @@ describe('EmailSenderService.resolveTenantSender with a Softdigit address', () =
     await service.releaseWorkspaceMail(workspaceSender as any, 3);
     expect(workspaceMail.reserve).toHaveBeenCalledWith(workspaceSender, 3);
     expect(workspaceMail.release).toHaveBeenCalledWith(workspaceSender, 3);
+  });
+});
+
+describe('EmailSenderService with an own verified domain (mail plan 3.2)', () => {
+  const domainSender = { mode: 'own_domain', senderId: 'i-1', companyId: 'company-1', fromEmail: 'sales@acme.in', dailyCap: 200 };
+  const workspaceSender = { mode: 'workspace_address', senderId: 'addr-1', companyId: 'company-1', fromEmail: 'ramraj@mail.softdigitconsulting.com', dailyCap: 200 };
+  const relaySender = { mode: 'platform_relay', companyId: 'company-1', fromName: 'Acme', replyTo: 'shop@acme.in', dailyCap: 25 };
+  const build = (own: unknown, workspace: unknown = null) => {
+    const prisma = { emailSenderIdentity: { findFirst: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0) } } as any;
+    const workspaceMail = { resolveSender: jest.fn().mockResolvedValue(workspace), resolveRelay: jest.fn().mockResolvedValue({ sender: relaySender }), reserve: jest.fn(), release: jest.fn() } as any;
+    const ownDomain = { resolve: jest.fn().mockResolvedValue(own) } as any;
+    return { service: new EmailSenderService(prisma, {} as any, { get: () => undefined } as any, workspaceMail, null, ownDomain), workspaceMail, ownDomain, prisma };
+  };
+
+  it('puts the own domain first, ahead of a Softdigit address and the platform address', async () => {
+    const { service, workspaceMail } = build({ sender: domainSender }, { sender: workspaceSender });
+    await expect(service.resolveBusinessSender('company-1')).resolves.toBe(domainSender);
+    await expect(service.resolveTenantSender('company-1')).resolves.toBe(domainSender);
+    expect(workspaceMail.resolveSender).not.toHaveBeenCalled();
+    expect(workspaceMail.resolveRelay).not.toHaveBeenCalled();
+  });
+
+  it('carries on to the next way of sending when the workspace has no own domain it may use', async () => {
+    await expect(build(null, { sender: workspaceSender }).service.resolveBusinessSender('company-1')).resolves.toBe(workspaceSender);
+    await expect(build(null).service.resolveBusinessSender('company-1')).resolves.toBe(relaySender);
+  });
+
+  it('refuses, and does not fall back to a shared address, while the workspace is paused for bounces or spam', async () => {
+    const paused = build({ blockedKind: 'paused', blocked: 'Sending from your own domain is paused.' }, { sender: workspaceSender });
+    await expect(paused.service.resolveBusinessSender('company-1')).rejects.toThrow('Sending from your own domain is paused.');
+    await expect(paused.service.resolveTenantSender('company-1')).rejects.toThrow('Sending from your own domain is paused.');
+    expect(paused.workspaceMail.resolveRelay).not.toHaveBeenCalled();
+  });
+
+  it('counts its mail against the same daily cap as a Softdigit address', async () => {
+    const { service, workspaceMail } = build({ sender: domainSender });
+    await service.reserveWorkspaceMail(domainSender as any, 2);
+    await service.releaseWorkspaceMail(domainSender as any, 2);
+    expect(workspaceMail.reserve).toHaveBeenCalledWith(domainSender, 2);
+    expect(workspaceMail.release).toHaveBeenCalledWith(domainSender, 2);
+  });
+
+  it('does not count an address that only the provider verified as a verified own mail server', async () => {
+    const { service, prisma } = build(null);
+    await service.hasVerifiedPrimarySender('company-1');
+    expect(prisma.emailSenderIdentity.count.mock.calls[0][0].where).toEqual({
+      companyId: 'company-1',
+      isPrimary: true,
+      status: EmailSenderStatus.VERIFIED,
+      NOT: { smtpHost: null, domain: { is: { sesIdentity: { not: null } } } },
+    });
+  });
+});
+
+describe('sentViaOf', () => {
+  it('names every way of sending', () => {
+    expect(sentViaOf('tenant_smtp')).toBe('own_smtp');
+    expect(sentViaOf('workspace_address')).toBe('workspace');
+    expect(sentViaOf('own_domain')).toBe('own_domain');
+    expect(sentViaOf('platform_relay')).toBe('relay');
   });
 });
 

@@ -127,6 +127,8 @@ export function SenderEmailPreferencesPanel() {
 
   const renderSmtpAction = (sender: EmailSenderRow) => {
     if (sender.status !== 'VERIFIED') return null;
+    // Verified through the mail provider: it sends through SoftdigitIMS and has no mail server to configure.
+    if (sender.sendsThroughSoftdigit) return <Badge variant="secondary">Sends via SoftdigitIMS</Badge>;
     return (
       <Button size="sm" variant={sender.smtpRequired ? 'default' : 'outline'} onClick={() => openSmtpModal(sender)}>
         {sender.smtpConfigured ? 'Update SMTP' : 'Configure SMTP'}
@@ -299,7 +301,9 @@ export function SenderEmailPreferencesPanel() {
                       <span className="font-medium">{domain.domain}</span>
                       {statusBadge(domain.status)}
                     </div>
-                    {domain.status !== 'VERIFIED' ? (
+                    {domain.method === 'ses_dkim' ? (
+                      <span className="text-xs text-muted-foreground">Managed under Send from your own domain</span>
+                    ) : domain.status !== 'VERIFIED' ? (
                       <Button size="sm" variant="link" onClick={() => openDnsModal(domain.domain)}>
                         Authenticate Now
                       </Button>
@@ -320,7 +324,7 @@ export function SenderEmailPreferencesPanel() {
                         </div>
                         <div className="flex flex-wrap items-center gap-1">
                           {renderSmtpAction(sender)}
-                          {!sender.isPrimary ? (
+                          {!sender.isPrimary && !sender.sendsThroughSoftdigit ? (
                             <Button size="sm" variant="ghost" onClick={() => makePrimary(sender)}>
                               Set primary
                             </Button>

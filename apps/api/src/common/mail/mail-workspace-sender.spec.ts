@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import type { EmailSenderService } from '../../modules/email-senders/email-sender.service';
-import type { ResolvedRelaySender, ResolvedWorkspaceAddressSender } from '../../modules/email-senders/email-sender.constants';
+import type { ResolvedDomainSender, ResolvedRelaySender, ResolvedWorkspaceAddressSender } from '../../modules/email-senders/email-sender.constants';
 import { MailService, providerMessageIdOf } from './mail.service';
 
 jest.mock('nodemailer');
@@ -110,6 +110,65 @@ describe('workspace mail from a Softdigit address', () => {
   it('says how a send went out', async () => {
     const { service } = build(SES);
     expect((await service.sendTenantMail('co-1', message)).sentVia).toBe('workspace');
+  });
+});
+
+describe('business mail from the workspace\'s own verified domain', () => {
+  const domain: ResolvedDomainSender = {
+    mode: 'own_domain', senderId: 'i-1', companyId: 'co-1', fromEmail: 'sales@acme.in', fromName: 'Acme Sales',
+    replyTo: 'sales@acme.in', senderEmail: 'sales@acme.in', displayName: 'Acme Sales', dailyCap: 200,
+  };
+  const withDomain = (env: Record<string, string>) => {
+    const fake = senders();
+    fake.resolveBusinessSender.mockResolvedValue(domain);
+    return build(env, fake);
+  };
+
+  it('goes from the workspace\'s own address, through the platform provider', async () => {
+    const { service } = withDomain(SES);
+    const result = await service.sendTenantMail('co-1', message);
+    expect(nodemailer.createTransport).toHaveBeenCalledWith(expect.objectContaining({ host: SES.SMTP_HOST }));
+    expect(sent().from).toBe('"Acme Sales" <sales@acme.in>');
+    expect(sent().replyTo).toBe('sales@acme.in');
+    expect(result).toMatchObject({ from: 'sales@acme.in', sentVia: 'own_domain' });
+  });
+
+  it("is never copied to the platform's BCC address, and counts its recipients against the daily cap", async () => {
+    const { service, fake } = withDomain(SES);
+    await service.sendTenantMail('co-1', { ...message, cc: 'b@acme.test' });
+    expect(sent().bcc).toBeUndefined();
+    expect(fake.reserveWorkspaceMail).toHaveBeenCalledWith(domain, 2);
+    expect(fake.reserveRelay).not.toHaveBeenCalled();
+  });
+
+  it('gives the count back when the send fails, and does not send when the cap refuses', async () => {
+    transport.sendMail.mockRejectedValueOnce(new Error('554 Message rejected'));
+    const failing = withDomain(SES);
+    await expect(failing.service.sendTenantMail('co-1', message)).rejects.toThrow('554');
+    expect(failing.fake.releaseWorkspaceMail).toHaveBeenCalledWith(domain, 1);
+
+    transport.sendMail.mockClear();
+    const refused = withDomain(SES);
+    refused.fake.reserveWorkspaceMail.mockRejectedValue(new Error("today's limit of 200 emails"));
+    await expect(refused.service.sendTenantMail('co-1', message)).rejects.toThrow(/today's limit/);
+    expect(transport.sendMail).not.toHaveBeenCalled();
+  });
+
+  it("is tagged as the workspace's own domain mail, so its bounces count toward the workspace's health and its own list", async () => {
+    const { service } = withDomain({ ...SES, SES_CONFIGURATION_SET: 'softdigit-events', SES_BUSINESS_CONFIGURATION_SET: 'softdigit-business' });
+    await service.sendTenantMail('co-1', message);
+    expect((transport.sendMail.mock.calls[0][0] as { headers?: Record<string, string> }).headers).toEqual({
+      'X-SES-CONFIGURATION-SET': 'softdigit-business',
+      'X-SES-MESSAGE-TAGS': 'kind=domain, company=co-1',
+    });
+  });
+
+  it('goes through the capture sink with the own-domain sender, so tests see what production would send', async () => {
+    const { service } = withDomain({ MAIL_TRANSPORT: 'json' });
+    (nodemailer.createTransport as jest.Mock).mockReturnValue(transport);
+    const result = await service.sendTenantMail('co-1', message);
+    expect(sent().from).toBe('"Acme Sales" <sales@acme.in>');
+    expect(result.sentVia).toBe('own_domain');
   });
 });
 

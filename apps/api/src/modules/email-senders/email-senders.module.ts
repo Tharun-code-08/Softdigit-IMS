@@ -1,4 +1,6 @@
-import { Module, forwardRef } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
+import { Module, OnModuleInit, forwardRef } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { MailModule } from '../../common/mail/mail.module';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { EmailSenderController } from './email-sender.controller';
@@ -19,11 +21,37 @@ import { SesEventsController } from './ses-events.controller';
 import { SesEventsService } from './ses-events.service';
 import { SnsGateService } from './sns-gate.service';
 import { WorkspaceNoticesService } from './workspace-notices.service';
+import { SENDER_DOMAIN_QUEUE } from './own-domain.constants';
+import { SenderDomainProcessor } from './sender-domain.processor';
+import { SenderDomainScheduler } from './sender-domain.scheduler';
+import { SenderDomainSesService } from './sender-domain-ses.service';
+import { AwsSesIdentityClient, SES_IDENTITY_CLIENT } from './ses-identity.client';
 
 @Module({
-  imports: [PrismaModule, CacheModule, forwardRef(() => MailModule)],
+  imports: [PrismaModule, CacheModule, forwardRef(() => MailModule), BullModule.registerQueue({ name: SENDER_DOMAIN_QUEUE })],
   controllers: [EmailSenderController, EmailLogController, WorkspaceMailController, SesEventsController, PlatformWorkspaceMailController, PlatformEmailPreviewsController, PlatformEmailSuppressionsController, PlatformEmailDeliveriesController],
-  providers: [EmailSenderService, EmailLogService, WorkspaceMailService, SesEventsService, SnsGateService, WorkspaceNoticesService, PlatformAdminGuard, PlatformAuditService, PlatformCommunicationsService],
-  exports: [EmailSenderService, WorkspaceMailService, SnsGateService, WorkspaceNoticesService],
+  providers: [
+    EmailSenderService,
+    EmailLogService,
+    WorkspaceMailService,
+    SesEventsService,
+    SnsGateService,
+    WorkspaceNoticesService,
+    PlatformAdminGuard,
+    PlatformAuditService,
+    PlatformCommunicationsService,
+    SenderDomainSesService,
+    SenderDomainProcessor,
+    SenderDomainScheduler,
+    // The provider's side of own-domain sending; specs and e2e replace this token.
+    { provide: SES_IDENTITY_CLIENT, inject: [ConfigService], useFactory: (config: ConfigService) => new AwsSesIdentityClient(config) },
+  ],
+  exports: [EmailSenderService, WorkspaceMailService, SnsGateService, WorkspaceNoticesService, SenderDomainSesService],
 })
-export class EmailSendersModule {}
+export class EmailSendersModule implements OnModuleInit {
+  constructor(private readonly domainScheduler: SenderDomainScheduler) {}
+
+  onModuleInit() {
+    void this.domainScheduler.registerRepeatableJob();
+  }
+}

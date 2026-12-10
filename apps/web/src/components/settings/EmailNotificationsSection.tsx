@@ -32,6 +32,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { BillingContactCard, EmailLookCard } from '@/components/settings/EmailLookCard';
 import { SenderEmailPreferencesPanel } from '@/components/settings/SenderEmailPreferencesPanel';
+import { OwnDomainCard } from '@/components/settings/OwnDomainCard';
 import { WorkspaceMailCard } from '@/components/settings/WorkspaceMailCard';
 
 const COMPANY_SCOPE = '__company__';
@@ -380,6 +381,7 @@ export function EmailNotificationsSection() {
 
         <div className="space-y-4">
           {view.kind === 'sender' ? <WorkspaceMailCard /> : null}
+          {view.kind === 'sender' ? <OwnDomainCard /> : null}
           {view.kind === 'sender' ? (
             <EmailLookCard value={draft.sender ?? { replyTo: '', displayName: '', signature: '' }} onChange={(sender) => setDraft({ ...draft, sender })} />
           ) : null}

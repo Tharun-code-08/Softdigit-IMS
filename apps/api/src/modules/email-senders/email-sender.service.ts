@@ -37,12 +37,14 @@ import {
   SENDER_OTP_EXPIRY_MINUTES,
   SENDER_OTP_MAX_ATTEMPTS,
   type ResolvedBusinessSender,
+  type ResolvedDomainSender,
   type ResolvedRelaySender,
   type ResolvedSmtpSender,
   type ResolvedTenantSender,
   type ResolvedWorkspaceAddressSender,
   type SenderSmtpConfig,
 } from './email-sender.constants';
+import { SenderDomainSesService } from './sender-domain-ses.service';
 import { WorkspaceMailService } from './workspace-mail.service';
 import { WorkspaceNoticesService, formatNoticeTime } from './workspace-notices.service';
 import type {
@@ -70,6 +72,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
     // workspace's Softdigit address silently stops sending. forwardRef reads the class when it is injected.
     @Optional() @Inject(forwardRef(() => WorkspaceMailService)) private readonly workspaceMail: WorkspaceMailService | null = null,
     @Optional() @Inject(forwardRef(() => WorkspaceNoticesService)) private readonly workspaceNotices: WorkspaceNoticesService | null = null,
+    @Optional() @Inject(forwardRef(() => SenderDomainSesService)) private readonly ownDomain: SenderDomainSesService | null = null,
   ) {}
 
   onApplicationBootstrap() {
@@ -241,15 +244,25 @@ export class EmailSenderService implements OnApplicationBootstrap {
           'Platform emails (signup, password reset) use this mailbox. Business emails send from your verified primary sender via its own SMTP settings.',
       },
       companyName: company?.companyName ?? 'Company',
-      customDomains: domains.map((domain) => ({
-        id: domain.id,
-        domain: domain.domain,
-        status: domain.status,
-        verifiedAt: domain.verifiedAt,
-        dkimHost: domain.dkimHost,
-        dkimValue: domain.dkimValue,
-        senders: (sendersByDomainId.get(domain.id) ?? []).map((sender) => this.toSenderDto(sender)),
-      })),
+      ownDomainSending: {
+        ...((await this.ownDomain?.availability(companyId)) ?? { enabled: false, allowed: false }),
+        canConnect: user.role === RoleName.OWNER,
+      },
+      customDomains: domains.map((domain) => {
+        // A domain connected through the mail provider is described by its DKIM records; the others by the older TXT record.
+        const providerManaged = Boolean(domain.sesIdentity);
+        return {
+          id: domain.id,
+          domain: domain.domain,
+          method: providerManaged ? ('ses_dkim' as const) : ('txt_token' as const),
+          status: domain.status,
+          verifiedAt: domain.verifiedAt,
+          dkimHost: domain.dkimHost,
+          dkimValue: domain.dkimValue,
+          ownDomain: providerManaged && this.ownDomain ? this.ownDomain.describe(domain) : null,
+          senders: (sendersByDomainId.get(domain.id) ?? []).map((sender) => this.toSenderDto(sender, providerManaged && domain.verifiedForSending)),
+        };
+      }),
       publicSenders: publicDomainSenders.map((sender) => this.toSenderDto(sender)),
       primarySenderId,
     };
@@ -266,7 +279,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
     domainId: string | null;
     smtpHost?: string | null;
     smtpLastVerifiedAt?: Date | null;
-  }) {
+  }, providerManaged = false) {
     const smtpConfigured = Boolean(sender.smtpHost && sender.smtpLastVerifiedAt);
     return {
       id: sender.id,
@@ -279,7 +292,8 @@ export class EmailSenderService implements OnApplicationBootstrap {
       domainId: sender.domainId,
       smtpConfigured,
       smtpLastVerifiedAt: sender.smtpLastVerifiedAt ?? null,
-      smtpRequired: sender.status === EmailSenderStatus.VERIFIED && !smtpConfigured,
+      smtpRequired: sender.status === EmailSenderStatus.VERIFIED && !smtpConfigured && !providerManaged,
+      sendsThroughSoftdigit: providerManaged && !smtpConfigured,
       isPublicDomain: isPublicEmailDomain(parseEmailDomain(sender.email)),
     };
   }
@@ -351,6 +365,8 @@ export class EmailSenderService implements OnApplicationBootstrap {
     if (existing) throw new BadRequestException('Sender email already exists');
 
     let domainId: string | null = null;
+    // An address on a domain the mail provider already verified for this workspace needs nothing more.
+    let providerVerified = false;
     if (senderType === EmailSenderType.CUSTOM_DOMAIN) {
       const dkim = this.buildDkimRecord(company.companyCode, domain);
       const domainRow = await this.prisma.emailSenderDomain.upsert({
@@ -359,6 +375,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
         create: { companyId, domain, ...dkim },
       });
       domainId = domainRow.id;
+      providerVerified = Boolean(domainRow.sesIdentity && domainRow.verifiedForSending);
     }
 
     const hasPrimary = await this.prisma.emailSenderIdentity.count({
@@ -372,12 +389,14 @@ export class EmailSenderService implements OnApplicationBootstrap {
         displayName: dto.displayName.trim(),
         email,
         senderType,
-        isPrimary: hasPrimary === 0,
-        status: EmailSenderStatus.PENDING,
+        // Never the primary: the primary sends over its own mail server, which this kind of address does not have.
+        isPrimary: hasPrimary === 0 && !providerVerified,
+        status: providerVerified ? EmailSenderStatus.VERIFIED : EmailSenderStatus.PENDING,
+        verifiedAt: providerVerified ? new Date() : null,
       },
     });
 
-    return this.toSenderDto(sender);
+    return this.toSenderDto(sender, providerVerified);
   }
 
   async updateSender(user: RequestUser, senderId: string, dto: UpdateEmailSenderDto) {
@@ -452,6 +471,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
     });
 
     const dkim = this.buildDkimRecord(company.companyCode, domain);
+    this.refuseIfProviderManaged(await this.prisma.emailSenderDomain.findUnique({ where: { companyId_domain: { companyId, domain } } }));
     const row = await this.prisma.emailSenderDomain.upsert({
       where: { companyId_domain: { companyId, domain } },
       update: dkim,
@@ -466,6 +486,13 @@ export class EmailSenderService implements OnApplicationBootstrap {
       guidance:
         'Add this TXT record at your DNS provider, then click Validate. DNS changes can take up to 24 hours to propagate.',
     };
+  }
+
+  /** A domain connected through the mail provider is checked there, not by the older TXT record. */
+  private refuseIfProviderManaged(row: { sesIdentity: string | null } | null) {
+    if (row?.sesIdentity) {
+      throw new BadRequestException('This domain is verified through SoftdigitIMS with DKIM records. Use "Check now" in its sending setup.');
+    }
   }
 
   private async txtRecordsMatch(host: string, expectedValue: string): Promise<boolean> {
@@ -486,6 +513,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
     });
     if (!row) throw new NotFoundException('Domain not found');
 
+    this.refuseIfProviderManaged(row);
     const matched = await this.txtRecordsMatch(row.dkimHost, row.dkimValue);
     const now = new Date();
 
@@ -741,6 +769,9 @@ export class EmailSenderService implements OnApplicationBootstrap {
    * plan no longer includes it) falls back to the workspace's own server when one is ready.
    */
   async resolveTenantSender(companyId: string): Promise<ResolvedTenantSender> {
+    const domain = await this.ownDomain?.resolve(companyId);
+    if (domain?.sender) return domain.sender;
+    if (domain?.blockedKind === 'paused') throw new MailRefusedError('PAUSED', domain.blocked ?? 'Sending is paused.');
     const workspace = (await this.workspaceMail?.resolveSender(companyId)) ?? null;
     if (workspace?.sender) return workspace.sender;
     try {
@@ -761,6 +792,10 @@ export class EmailSenderService implements OnApplicationBootstrap {
    * damage going), while one blocked only by the plan uses the platform address.
    */
   async resolveBusinessSender(companyId: string): Promise<ResolvedBusinessSender> {
+    // A domain the provider has verified for this workspace goes first; a paused one refuses (never a fallback).
+    const domain = await this.ownDomain?.resolve(companyId);
+    if (domain?.sender) return domain.sender;
+    if (domain?.blockedKind === 'paused') throw new MailRefusedError('PAUSED', domain.blocked ?? 'Sending is paused.');
     const workspace = (await this.workspaceMail?.resolveSender(companyId)) ?? null;
     if (workspace?.sender) return workspace.sender;
     if (await this.hasVerifiedPrimarySender(companyId)) {
@@ -796,11 +831,11 @@ export class EmailSenderService implements OnApplicationBootstrap {
   }
 
   /** Counts a send against the workspace address's daily cap; refuses when it would pass it. */
-  async reserveWorkspaceMail(sender: ResolvedWorkspaceAddressSender, recipients: number): Promise<void> {
+  async reserveWorkspaceMail(sender: ResolvedWorkspaceAddressSender | ResolvedDomainSender, recipients: number): Promise<void> {
     await this.workspaceMail?.reserve(sender, recipients);
   }
 
-  async releaseWorkspaceMail(sender: ResolvedWorkspaceAddressSender, recipients: number): Promise<void> {
+  async releaseWorkspaceMail(sender: ResolvedWorkspaceAddressSender | ResolvedDomainSender, recipients: number): Promise<void> {
     await this.workspaceMail?.release(sender, recipients);
   }
 
@@ -838,9 +873,20 @@ export class EmailSenderService implements OnApplicationBootstrap {
     };
   }
 
+  /**
+   * A verified primary sender with a mail server of its own. An address that is verified only because the
+   * mail provider verified its domain (own-domain sending) has no mail server, so it never counts here:
+   * when that way of sending is not available, the workspace falls back to the platform address instead of
+   * failing for want of an SMTP setup it never made.
+   */
   async hasVerifiedPrimarySender(companyId: string): Promise<boolean> {
     const count = await this.prisma.emailSenderIdentity.count({
-      where: { companyId, isPrimary: true, status: EmailSenderStatus.VERIFIED },
+      where: {
+        companyId,
+        isPrimary: true,
+        status: EmailSenderStatus.VERIFIED,
+        NOT: { smtpHost: null, domain: { is: { sesIdentity: { not: null } } } },
+      },
     });
     return count > 0;
   }

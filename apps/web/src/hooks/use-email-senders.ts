@@ -16,7 +16,32 @@ export type EmailSenderRow = {
   smtpConfigured?: boolean;
   smtpLastVerifiedAt?: string | null;
   smtpRequired?: boolean;
+  /** Verified because the mail provider verified its domain: it sends through SoftdigitIMS and needs no mail server. */
+  sendsThroughSoftdigit?: boolean;
   isPublicDomain?: boolean;
+};
+
+/** One DNS record the owner publishes at their domain host. */
+export type OwnDomainRecord = {
+  purpose: 'dkim' | 'mail_from_mx' | 'mail_from_spf' | 'dmarc';
+  type: 'CNAME' | 'MX' | 'TXT';
+  host: string;
+  value: string;
+  priority?: number;
+  required: boolean;
+};
+
+/** A domain connected for sending through SoftdigitIMS: where the mail provider's check stands. */
+export type OwnDomainSetup = {
+  domain: string;
+  method: 'ses_dkim';
+  status: 'pending' | 'verified' | 'failed';
+  verifiedForSending: boolean;
+  dkimStatus: string | null;
+  mailFromStatus: string | null;
+  checkedAt: string | null;
+  error: string | null;
+  records: OwnDomainRecord[];
 };
 
 export type EmailSenderDomainRow = {
@@ -26,6 +51,9 @@ export type EmailSenderDomainRow = {
   verifiedAt: string | null;
   dkimHost: string;
   dkimValue: string;
+  /** `ses_dkim`: connected for sending through SoftdigitIMS (see `ownDomain`); `txt_token`: the older check for an own mail server. */
+  method?: 'ses_dkim' | 'txt_token';
+  ownDomain?: OwnDomainSetup | null;
   senders: EmailSenderRow[];
 };
 
@@ -38,6 +66,7 @@ export type EmailSendersResponse = {
     guidance: string;
   };
   companyName: string;
+  ownDomainSending?: { enabled: boolean; allowed: boolean; canConnect: boolean };
   customDomains: EmailSenderDomainRow[];
   publicSenders: EmailSenderRow[];
   primarySenderId: string | null;
@@ -110,6 +139,38 @@ export function useFetchDomainDkim() {
       );
       return apiData(res);
     },
+  });
+}
+
+export function useConnectOwnDomain() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (domain: string) => {
+      const res = await api.post('/settings/email-notifications/senders/own-domain', { domain });
+      return apiData(res) as OwnDomainSetup;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+export function useCheckOwnDomain() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (domain: string) => {
+      const res = await api.post(`/settings/email-notifications/senders/domains/${encodeURIComponent(domain)}/ses/check`);
+      return apiData(res) as OwnDomainSetup;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+export function useDisconnectOwnDomain() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (domain: string) => {
+      await api.delete(`/settings/email-notifications/senders/domains/${encodeURIComponent(domain)}/ses`);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
 

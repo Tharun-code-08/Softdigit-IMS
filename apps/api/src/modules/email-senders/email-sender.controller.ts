@@ -5,7 +5,9 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { ConfigureSenderSmtpDto, CreateEmailSenderDto, UpdateEmailSenderDto, VerifySenderOtpDto } from './dto/email-sender.dto';
+import { ConnectOwnDomainDto } from './dto/email-sender.dto';
 import { EmailSenderService } from './email-sender.service';
+import { SenderDomainSesService } from './sender-domain-ses.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 
 @ApiTags('settings')
@@ -15,7 +17,10 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 @RequirePermission('settings:read')
 @Controller('settings/email-notifications/senders')
 export class EmailSenderController {
-  constructor(private readonly emailSenders: EmailSenderService) {}
+  constructor(
+    private readonly emailSenders: EmailSenderService,
+    private readonly ownDomain: SenderDomainSesService,
+  ) {}
 
   @Get()
   list(@CurrentUser() user: RequestUser) {
@@ -47,6 +52,30 @@ export class EmailSenderController {
   @Get('domains/:domain/dkim')
   getDkim(@CurrentUser() user: RequestUser, @Param('domain') domain: string) {
     return this.emailSenders.getDomainDkim(user, decodeURIComponent(domain));
+  }
+
+  /** Sending from your own domain through SoftdigitIMS: the records to publish, and where the provider's check stands. */
+  @Get('domains/:domain/ses')
+  ownDomainStatus(@CurrentUser() user: RequestUser, @Param('domain') domain: string) {
+    return this.ownDomain.status(user, decodeURIComponent(domain));
+  }
+
+  @RequirePermission('settings:write')
+  @Post('own-domain')
+  connectOwnDomain(@CurrentUser() user: RequestUser, @Body() dto: ConnectOwnDomainDto) {
+    return this.ownDomain.connect(user, dto.domain);
+  }
+
+  @RequirePermission('settings:write')
+  @Post('domains/:domain/ses/check')
+  checkOwnDomain(@CurrentUser() user: RequestUser, @Param('domain') domain: string) {
+    return this.ownDomain.check(user, decodeURIComponent(domain));
+  }
+
+  @RequirePermission('settings:write')
+  @Delete('domains/:domain/ses')
+  disconnectOwnDomain(@CurrentUser() user: RequestUser, @Param('domain') domain: string) {
+    return this.ownDomain.disconnect(user, decodeURIComponent(domain));
   }
 
   @RequirePermission('settings:write')

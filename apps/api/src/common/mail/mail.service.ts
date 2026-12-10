@@ -623,8 +623,9 @@ export class MailService implements OnModuleInit {
 
   /**
    * Sends workspace mail the way `sender` says: over the workspace's own mail server, or from
-   * its Softdigit address through the platform's mail provider. The second is counted against
-   * the workspace's daily cap (every recipient counts), and a failed send gives its count back.
+   * its Softdigit address or its own verified domain through the platform's mail provider. The
+   * second kind is counted against the workspace's daily cap (every recipient counts), and a failed
+   * send gives its count back.
    */
   async sendWithSender(
     sender: ResolvedBusinessSender,
@@ -665,7 +666,7 @@ export class MailService implements OnModuleInit {
         replyTo: sender.replyTo,
         // The platform's BCC copy is for its own mail, never a workspace's.
         platformBcc: false,
-        tags: { kind: 'workspace', company: sender.companyId },
+        tags: { kind: sender.mode === 'own_domain' ? 'domain' : 'workspace', company: sender.companyId },
       });
       return { ...sent, sentVia: sentViaOf(sender.mode) };
     } catch (err) {

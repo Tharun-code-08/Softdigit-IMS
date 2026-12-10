@@ -36,7 +36,7 @@ import { MailRefusedError } from '../../common/mail/mail-failure';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { ClaimWorkspaceMailDto, UpdateWorkspaceMailDto } from './dto/workspace-mail.dto';
-import { normalizeSenderEmail, type ResolvedRelaySender, type ResolvedWorkspaceAddressSender } from './email-sender.constants';
+import { normalizeSenderEmail, type ResolvedDomainSender, type ResolvedRelaySender, type ResolvedWorkspaceAddressSender } from './email-sender.constants';
 
 const p2002 = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
@@ -641,7 +641,7 @@ export class WorkspaceMailService {
    * cap. Counting first means two sends at once cannot both slip under it. If the counter
    * store is unreachable the send goes ahead: mail must not stop because a counter did.
    */
-  async reserve(sender: ResolvedWorkspaceAddressSender, recipients: number): Promise<void> {
+  async reserve(sender: ResolvedWorkspaceAddressSender | ResolvedDomainSender, recipients: number): Promise<void> {
     if (!this.redis) return;
     const key = this.capKey(sender.companyId);
     let total: number;
@@ -656,14 +656,14 @@ export class WorkspaceMailService {
       await this.release(sender, recipients);
       throw new MailRefusedError(
         'CAP_REACHED',
-        `Your workspace has reached today's limit of ${sender.dailyCap} emails from its Softdigit address. Sending resumes tomorrow.`,
+        `Your workspace has reached today's limit of ${sender.dailyCap} emails from its ${sender.mode === 'own_domain' ? 'own domain' : 'Softdigit address'}. Sending resumes tomorrow.`,
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
   }
 
   /** Gives back what a failed send reserved. */
-  async release(sender: ResolvedWorkspaceAddressSender, recipients: number): Promise<void> {
+  async release(sender: ResolvedWorkspaceAddressSender | ResolvedDomainSender, recipients: number): Promise<void> {
     if (!this.redis) return;
     try {
       await this.redis.decrby(this.capKey(sender.companyId), recipients);
