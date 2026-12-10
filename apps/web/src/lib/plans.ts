@@ -1,5 +1,7 @@
 export type PlanId = 'trial' | 'pro' | 'plus';
 export type BillingInterval = 'monthly' | 'yearly';
+/** Which set of plans a workspace is on: today's (Trial, Pro, Plus) or the 2027 plans (Trial, Starter, Growth). */
+export type PricingVersion = 'legacy' | '2027';
 
 export const TRIAL_DAYS = 7;
 
@@ -16,14 +18,13 @@ export const PLAN_CATALOG = {
     monthlyDisplay: 0,
     originalMonthly: null as number | null,
     features: [
-      { label: '1 user', included: true },
+      { label: '2 users', included: true },
       { label: '1 warehouse', included: true },
-      { label: '100 SKUs', included: true },
-      { label: 'Stock, purchasing, sales and invoicing', included: true },
-      { label: 'Reports on screen and core accounting (25 invoices, 25 bills)', included: true },
-      { label: 'POS and e-way bills', included: false },
-      { label: 'Contracts and supplier portal', included: false },
-      { label: 'Integrations and backups', included: false },
+      { label: '500 SKUs', included: true },
+      { label: '1 integration', included: true },
+      { label: 'Everything in Pro, except your own workspace email address and documents on WhatsApp', included: true },
+      { label: 'Up to 100 invoices, bills, payments, sales orders and purchase orders, and 50 journal entries', included: true },
+      { label: 'Dispatch, advanced accounting, API and audit logs', included: false },
     ],
     cta: 'Try now for Free',
   },
@@ -36,9 +37,10 @@ export const PLAN_CATALOG = {
     originalMonthly: 499,
     features: [
       { label: 'Up to 3 users', included: true },
-      { label: '2 warehouses', included: true },
-      { label: '2,000 SKUs', included: true },
-      { label: 'Everything in Trial, plus report downloads', included: true },
+      { label: '3 warehouses', included: true },
+      { label: '10,000 SKUs', included: true },
+      { label: 'Everything in Trial, with no document caps', included: true },
+      { label: 'Your own email address on our domain and documents on WhatsApp', included: true },
       { label: 'POS and e-way bills', included: true },
       { label: 'Contracts and supplier portal', included: true },
       { label: 'Price lists, customer groups, serial numbers', included: true },
@@ -56,9 +58,9 @@ export const PLAN_CATALOG = {
     monthlyDisplay: 599,
     originalMonthly: 699,
     features: [
-      { label: 'Up to 5 users', included: true },
-      { label: '5 warehouses', included: true },
-      { label: '5,000 SKUs', included: true },
+      { label: 'Up to 6 users', included: true },
+      { label: '10 warehouses', included: true },
+      { label: '50,000 SKUs', included: true },
       { label: 'Everything in Pro', included: true },
       { label: '3 integrations', included: true },
       { label: 'Dispatch: pick lists and delivery notes', included: true },
@@ -95,22 +97,22 @@ export const ENTERPRISE_PLAN = {
 export const UPGRADE_HIGHLIGHTS = [
   {
     title: 'Pro: room for a team',
-    body: 'The trial is for one person, one warehouse and 100 SKUs. Pro gives you 3 users, 2 warehouses and 2,000 SKUs.',
+    body: 'The trial is for two people, one warehouse and 500 SKUs. Pro gives you 3 users, 3 warehouses and 10,000 SKUs.',
     accent: 'emerald',
   },
   {
-    title: 'Pro: the counter, suppliers, banking and backups',
-    body: 'Pro removes the trial’s document caps and adds the point of sale, e-way bills, supplier contracts and the supplier portal, price lists, serial numbers, bank reconciliation, TDS and GSTR-2B, one integration and backups of your data.',
+    title: 'Pro: no document caps, your own email and WhatsApp',
+    body: 'The trial stops at 100 invoices, bills, payments, sales orders and purchase orders, and 50 journal entries. Pro removes those caps and adds your own email address on our domain and documents on WhatsApp from your own number.',
     accent: 'blue',
   },
   {
     title: 'Plus: more people and more sites',
-    body: 'Plus raises the limits to 5 users, 5 warehouses, 5,000 SKUs and 3 integrations.',
+    body: 'Plus raises the limits to 6 users, 10 warehouses, 50,000 SKUs and 3 integrations.',
     accent: 'violet',
   },
   {
     title: 'Plus: dispatch, advanced accounting, API and audit',
-    body: 'Dispatch with pick lists and delivery notes, budgets, fixed assets, multi-currency and e-invoicing, API keys, outbound webhooks, audit logs and role-based access control are only on Plus.',
+    body: 'Dispatch with pick lists and delivery notes, budgets, fixed assets, multi-currency and e-invoicing, scheduled backups, API keys, outbound webhooks, audit logs and role-based access control are only on Plus.',
     accent: 'amber',
   },
 ] as const;
@@ -130,6 +132,16 @@ export function yearlySavingsLabel(plan?: Exclude<PlanId, 'trial'>) {
   return `Save up to ${Math.max(pct('pro'), pct('plus'))}%`;
 }
 
+/** What the API says about the pricing rules of the signed-in workspace (billing/subscription `pricing`). */
+export type SubscriptionPricing = {
+  version: PricingVersion;
+  /** The display name of the plan; an Enterprise customer's own label. */
+  planName: string;
+  /** Percent off the first yearly payment under the 2027 plans, for a workspace that paid the old prices; null when none. */
+  renewalDiscountPercent: number | null;
+  trialDays: number;
+};
+
 export type SubscriptionSnapshot = {
   plan: 'TRIAL' | 'PRO' | 'PLUS';
   billingCycle: 'MONTHLY' | 'YEARLY' | null;
@@ -141,6 +153,8 @@ export type SubscriptionSnapshot = {
   isTrialExpired: boolean;
   lifecycleStage: string | null;
   trialProgressPct: number | null;
+  /** Absent on an API that predates the 2027 plans: read as legacy. */
+  pricing?: SubscriptionPricing;
   limits: { maxUsers: number | null; maxWarehouses: number | null; maxSkus: number | null; maxIntegrations?: number | null };
   features: {
     reports: boolean;
@@ -168,16 +182,42 @@ export type SubscriptionSnapshot = {
   };
 };
 
+/** Whether the plan includes backups. The API decides: a trial has them too now (an ended trial has none). */
 export function backupsAllowed(sub: SubscriptionSnapshot | null | undefined): boolean {
   if (!sub) return false;
-  if (sub.plan === 'TRIAL') return false;
   return Boolean(sub.features?.backups ?? (sub.plan === 'PRO' || sub.plan === 'PLUS'));
 }
 
-export function planDisplayName(plan: SubscriptionSnapshot['plan']) {
-  if (plan === 'PRO') return 'Pro';
-  if (plan === 'PLUS') return 'Plus';
-  return 'Trial';
+const PLAN_NAMES: Record<PricingVersion, Record<'TRIAL' | 'PRO' | 'PLUS', string>> = {
+  legacy: { TRIAL: 'Trial', PRO: 'Pro', PLUS: 'Plus' },
+  '2027': { TRIAL: 'Trial', PRO: 'Starter', PLUS: 'Growth' },
+};
+
+/**
+ * The name a customer sees for a plan. The ids stay TRIAL, PRO and PLUS everywhere in code and in API payloads (PRO is
+ * Starter and PLUS is Growth under the 2027 plans); only this name changes. Without a version it is today's name.
+ */
+export function planDisplayName(plan: SubscriptionSnapshot['plan'] | PlanId, version: PricingVersion = 'legacy'): string {
+  return PLAN_NAMES[version][String(plan).toUpperCase() as 'TRIAL' | 'PRO' | 'PLUS'] ?? PLAN_NAMES[version].TRIAL;
+}
+
+/** Which plans a signed-in workspace is on: what its subscription says, else today's (a loading or failed request reads as legacy). */
+export function subscriptionPricingVersion(sub: Pick<SubscriptionSnapshot, 'pricing'> | null | undefined): PricingVersion {
+  return sub?.pricing?.version === '2027' ? '2027' : 'legacy';
+}
+
+/**
+ * The name of the workspace's plan. Under the 2027 plans the server's own name is used (it carries an Enterprise
+ * customer's label); under today's plans it is always Trial, Pro or Plus, as before.
+ */
+export function subscriptionPlanName(sub: Pick<SubscriptionSnapshot, 'plan' | 'pricing'>): string {
+  const version = subscriptionPricingVersion(sub);
+  return version === '2027' && sub.pricing?.planName ? sub.pricing.planName : planDisplayName(sub.plan, version);
+}
+
+/** The length of the trial: the workspace's own when the API says, else the 7 days of today's plans. */
+export function subscriptionTrialDays(sub: Pick<SubscriptionSnapshot, 'pricing'> | null | undefined): number {
+  return sub?.pricing?.trialDays ?? TRIAL_DAYS;
 }
 
 export function subscriptionPlanTier(plan: SubscriptionSnapshot['plan'] | PlanId): number {

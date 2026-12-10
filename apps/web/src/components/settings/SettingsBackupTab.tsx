@@ -30,7 +30,7 @@ import {
   type DryRunReport,
 } from '@/hooks/use-backups';
 import { useSubscription } from '@/hooks/use-subscription';
-import { backupsAllowed } from '@/lib/plans';
+import { backupsAllowed, planDisplayName, subscriptionPricingVersion } from '@/lib/plans';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { api } from '@/api/client';
 import { BackupScheduleCard } from './BackupScheduleCard';
@@ -61,6 +61,7 @@ export function SettingsBackupTab() {
   const [searchParams, setSearchParams] = useSearchParams();
   const subQuery = useSubscription();
   const allowed = backupsAllowed(subQuery.data);
+  const pricingVersion = subscriptionPricingVersion(subQuery.data);
   // Scheduled and Google Drive backups are Plus only; an older API that does not say leaves them on.
   const automationAllowed = subQuery.data?.features?.backupAutomation ?? true;
   const statusQuery = useBackupStatus(allowed);
@@ -124,7 +125,7 @@ export function SettingsBackupTab() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm text-muted-foreground">
-          <p>Automated backups and restore are available on Pro and Plus plans.</p>
+          <p>Automated backups and restore are available on {planDisplayName('PRO', pricingVersion)} and {planDisplayName('PLUS', pricingVersion)} plans.</p>
           <Button asChild>
             <Link to="/upgrade">Upgrade to unlock backups</Link>
           </Button>
@@ -291,7 +292,7 @@ export function SettingsBackupTab() {
       <div className="grid items-start gap-3 xl:grid-cols-2">
         <div className="space-y-3">
           {statusQuery.data ? (
-            <BackupScheduleCard status={statusQuery.data} automationAllowed={automationAllowed} />
+            <BackupScheduleCard status={statusQuery.data} automationAllowed={automationAllowed} version={pricingVersion} />
           ) : statusQuery.isError ? (
             <FormErrorBanner
               message={getApiErrorMessage(statusQuery.error, 'Could not load the backup settings.')}
@@ -385,7 +386,7 @@ export function SettingsBackupTab() {
                         driveAvailable ? 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
                       }`}
                     >
-                      {!automationAllowed ? 'Plus plan' : driveAvailable ? 'Free' : 'Setup needed'}
+                      {!automationAllowed ? `${planDisplayName('PLUS', pricingVersion)} plan` : driveAvailable ? 'Free' : 'Setup needed'}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">Requires Google OAuth connect.</p>

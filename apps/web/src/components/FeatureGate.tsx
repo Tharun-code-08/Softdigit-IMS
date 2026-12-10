@@ -7,7 +7,7 @@ import { useMeConfig } from '@/hooks/use-me-config';
 import { moduleKeyForPath } from '@/lib/module-routes';
 import { dashboardHomePath } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
-import type { SubscriptionSnapshot } from '@/lib/plans';
+import { planDisplayName, subscriptionPricingVersion, type PricingVersion, type SubscriptionSnapshot } from '@/lib/plans';
 
 export type TrialFeature =
   | 'purchaseOrders'
@@ -93,13 +93,13 @@ export function FeatureGate({ subscription, feature, module, alsoNeeds, children
   const confirmed = useConfirmedConfig(disabled || planBlocked);
   if (!planAllows(subscription, feature)) {
     const required = feature && PLUS_FEATURES.has(feature) ? 'PLUS' : planBlocked ? entry?.requiredPlan : feature && subscription?.plan === 'TRIAL' ? undefined : 'PRO';
-    return <UpgradeRequired trialEnded={Boolean(subscription?.isTrialExpired)} requiredPlan={required} />;
+    return <UpgradeRequired trialEnded={Boolean(subscription?.isTrialExpired)} requiredPlan={required} version={subscriptionPricingVersion(subscription)} />;
   }
 
   if (key && (disabled || planBlocked)) {
     // The stored config may predate a publish that switched the module on, or an upgrade: check once before refusing.
     if (!confirmed) return <Loading />;
-    if (planBlocked) return <UpgradeRequired requiredPlan={entry?.requiredPlan} />;
+    if (planBlocked) return <UpgradeRequired requiredPlan={entry?.requiredPlan} version={subscriptionPricingVersion(subscription)} />;
     return <ModuleDisabled moduleKey={key} label={meConfig!.modules[key].label} />;
   }
   return <>{children}</>;
@@ -155,14 +155,14 @@ function GateCard({ title, children }: { title: string; children: React.ReactNod
   );
 }
 
-/** The subscribe prompt: for a trial that has ended, or for a feature the current plan does not include. */
-export function UpgradeRequired({ trialEnded = false, requiredPlan }: { trialEnded?: boolean; requiredPlan?: 'PRO' | 'PLUS' }) {
+/** The subscribe prompt: for a trial that has ended, or for a feature the current plan does not include. `version` names the plans (today's Pro and Plus, or the 2027 Starter and Growth). */
+export function UpgradeRequired({ trialEnded = false, requiredPlan, version = 'legacy' }: { trialEnded?: boolean; requiredPlan?: 'PRO' | 'PLUS'; version?: PricingVersion }) {
   const body = trialEnded
     ? 'Subscribe to keep using this feature, with all your existing data.'
     : requiredPlan === 'PLUS'
-      ? 'This feature is part of the Plus plan. Upgrade to unlock it and keep all your existing data.'
+      ? `This feature is part of the ${planDisplayName('PLUS', version)} plan. Upgrade to unlock it and keep all your existing data.`
       : requiredPlan === 'PRO'
-        ? 'This feature starts at the Pro plan. Subscribe to unlock it and keep all your existing data.'
+        ? `This feature starts at the ${planDisplayName('PRO', version)} plan. Subscribe to unlock it and keep all your existing data.`
         : 'This feature is not part of the trial. Subscribe to unlock it and keep all your existing data.';
   return (
     <GateCard title={trialEnded ? 'Your trial has ended' : 'Upgrade to access this feature'}>

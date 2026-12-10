@@ -19,6 +19,8 @@ import {
 } from '@/hooks/use-email-senders';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatRegionalDateTime } from '@/lib/format-money';
+import { planDisplayName } from '@/lib/plans';
+import { useWorkspacePricingVersion } from '@/store/pricingStore';
 
 async function copyText(value: string, label: string) {
   try {
@@ -227,6 +229,7 @@ function ConnectForm() {
  */
 export function OwnDomainCard() {
   const { data } = useEmailSenders();
+  const pricingVersion = useWorkspacePricingVersion();
   const feature = data?.ownDomainSending;
   if (!feature?.enabled) return null;
   const connected = (data?.customDomains ?? []).filter((d) => d.method === 'ses_dkim' && d.ownDomain);
@@ -245,7 +248,7 @@ export function OwnDomainCard() {
         ))}
         {!feature.allowed ? (
           <div className="space-y-3 text-muted-foreground">
-            <p>Sending from your own domain is part of the Pro and Plus plans.</p>
+            <p>Sending from your own domain is part of the {planDisplayName('PRO', pricingVersion)} and {planDisplayName('PLUS', pricingVersion)} plans.</p>
             <Button asChild variant="outline" size="sm">
               <Link to="/upgrade">Upgrade</Link>
             </Button>

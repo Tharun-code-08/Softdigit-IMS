@@ -42,6 +42,7 @@ import { ShopSwitcher } from '@/components/ShopSwitcher';
 import { activeWorkspace } from '@/lib/workspaces';
 import { roleDisplayLabel } from '@/lib/roles';
 import { setExportAllowed } from '@/lib/export-gate';
+import { subscriptionPricingVersion } from '@/lib/plans';
 import { planAllows } from '@/components/FeatureGate';
 import { formatRegionalDateTime } from '@/lib/format-money';
 
@@ -129,7 +130,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
   const { data: subscription } = useSubscription(Boolean(user));
   // Downloads follow the plan: report_export is on Pro and Plus, not the trial.
   useEffect(() => {
-    setExportAllowed(planAllows(subscription, 'reportExport'));
+    setExportAllowed(planAllows(subscription, 'reportExport'), subscriptionPricingVersion(subscription));
   }, [subscription]);
 
   const pageTitle = active ?? resolvePageTitle(location.pathname);
