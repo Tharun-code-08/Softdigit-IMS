@@ -61,7 +61,7 @@ describe('Control Center release 7: navigation and links', () => {
     const items = (label: string) => NAV_GROUPS.find((g) => g.label === label)?.items.map((i) => i.to);
     expect(items('Operations')).toEqual(['/operations', '/operations/queues', '/operations/alerts', '/usage']);
     expect(items('Configuration')).toEqual(['/feature-flags']);
-    expect(items('Communications')).toEqual(['/communications/deliveries', '/communications/suppressions', '/communications/workspace-mail', '/emails']);
+    expect(items('Communications')).toEqual(['/communications/deliveries', '/communications/suppressions', '/communications/workspace-mail', '/communications/campaigns', '/communications/automated', '/emails']);
     const tenantPaths = TENANT_GROUPS.flatMap((g) => g.items.map((i) => i.path));
     expect(tenantPaths).toEqual(expect.arrayContaining(['limits', 'workflows']));
   });

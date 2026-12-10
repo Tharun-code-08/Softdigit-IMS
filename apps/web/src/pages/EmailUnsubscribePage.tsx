@@ -3,17 +3,40 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Mail, XCircle } from '@/components/ui/icons';
 import { portalGet, portalPost } from '@/lib/portal-api';
 
-type TipsState = { email: string; productTips: boolean };
+/** What a signed link controls. `productTips` is what links from before news and offers existed answer with. */
+type LinkState = { email: string; scope?: 'tips' | 'news'; enabled?: boolean; productTips?: boolean };
+
+/** The words for each kind of link. The link says which it is (a news link never touches product tips, nor the other way round). */
+const COPY = {
+  tips: {
+    ask: 'Stop product tips?',
+    onLine: 'Product tips and the monthly update go to',
+    backOnLine: 'Product tips are back on for',
+    off: 'Product tips are off',
+    offLine: 'gets no product tips.',
+    stop: 'Unsubscribe from product tips',
+    turnOn: 'Turn product tips back on',
+  },
+  news: {
+    ask: 'Stop news and offers?',
+    onLine: 'News and offers from SoftdigitIMS go to',
+    backOnLine: 'News and offers are back on for',
+    off: 'News and offers are off',
+    offLine: 'gets no news and offers.',
+    stop: 'Unsubscribe from news and offers',
+    turnOn: 'Turn news and offers back on',
+  },
+} as const;
 
 /**
- * Opened from the unsubscribe link in a product-tip email (email plan slice 7). No sign-in. Opening
- * the page changes nothing (mail scanners open links); the change happens on the button. Mail apps
- * that support one-click unsubscribe call the API directly instead.
+ * Opened from the unsubscribe link in a product-tip or a news-and-offers email (email plan slice 7,
+ * mail plan 3.1). No sign-in. Opening the page changes nothing (mail scanners open links); the change
+ * happens on the button. Mail apps that support one-click unsubscribe call the API directly instead.
  */
 export function EmailUnsubscribePage() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') ?? '';
-  const [state, setState] = useState<TipsState | null>(null);
+  const [state, setState] = useState<LinkState | null>(null);
   const [error, setError] = useState(token ? '' : 'This link is incomplete. Open the full link from the email, or change your emails in Settings.');
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -21,7 +44,7 @@ export function EmailUnsubscribePage() {
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    portalGet<TipsState>('/email-preferences/unsubscribe', { token })
+    portalGet<LinkState>('/email-preferences/unsubscribe', { token })
       .then((s) => !cancelled && setState(s))
       .catch((err: Error) => !cancelled && setError(err.message));
     return () => {
@@ -29,11 +52,11 @@ export function EmailUnsubscribePage() {
     };
   }, [token]);
 
-  async function change(productTips: boolean) {
+  async function change(on: boolean) {
     setBusy(true);
     setError('');
     try {
-      const next = await portalPost<TipsState>(`/email-preferences/${productTips ? 'resubscribe' : 'unsubscribe'}?token=${encodeURIComponent(token)}`);
+      const next = await portalPost<LinkState>(`/email-preferences/${on ? 'resubscribe' : 'unsubscribe'}?token=${encodeURIComponent(token)}`);
       setState(next);
       setChanged(true);
     } catch (err) {
@@ -42,6 +65,9 @@ export function EmailUnsubscribePage() {
       setBusy(false);
     }
   }
+
+  const copy = COPY[state?.scope === 'news' ? 'news' : 'tips'];
+  const enabled = state ? (state.enabled ?? state.productTips ?? false) : false;
 
   const buttonClass =
     'mt-6 inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium disabled:opacity-60';
@@ -67,12 +93,12 @@ export function EmailUnsubscribePage() {
 
           {!error && !state && <p role="status" className="text-muted-foreground">Loading…</p>}
 
-          {state && state.productTips && (
+          {state && enabled && (
             <>
               <Mail className="mx-auto mb-4 h-14 w-14 text-primary" />
-              <h1 className="text-xl font-semibold text-foreground">Stop product tips?</h1>
+              <h1 className="text-xl font-semibold text-foreground">{copy.ask}</h1>
               <p className="mt-2 text-sm text-muted-foreground">
-                {changed ? 'Product tips are back on for ' : 'Product tips and the monthly update go to '}
+                {changed ? `${copy.backOnLine} ` : `${copy.onLine} `}
                 <span className="font-medium text-foreground">{state.email}</span>.
                 {' '}Security, account and billing emails always go.
               </p>
@@ -82,17 +108,17 @@ export function EmailUnsubscribePage() {
                 onClick={() => change(false)}
                 className={`${buttonClass} bg-primary text-primary-foreground hover:bg-primary/90`}
               >
-                {busy ? 'Saving…' : 'Unsubscribe from product tips'}
+                {busy ? 'Saving…' : copy.stop}
               </button>
             </>
           )}
 
-          {state && !state.productTips && (
+          {state && !enabled && (
             <>
               <CheckCircle2 className="mx-auto mb-4 h-14 w-14 text-emerald-600 dark:text-emerald-400" />
-              <h1 className="text-xl font-semibold text-foreground">{changed ? 'You are unsubscribed' : 'Product tips are off'}</h1>
+              <h1 className="text-xl font-semibold text-foreground">{changed ? 'You are unsubscribed' : copy.off}</h1>
               <p className="mt-2 text-sm text-muted-foreground">
-                <span className="font-medium text-foreground">{state.email}</span> gets no product tips. Security, account and billing emails still go.
+                <span className="font-medium text-foreground">{state.email}</span> {copy.offLine} Security, account and billing emails still go.
               </p>
               <button
                 type="button"
@@ -100,7 +126,7 @@ export function EmailUnsubscribePage() {
                 onClick={() => change(true)}
                 className={`${buttonClass} border border-border bg-background text-foreground hover:bg-muted`}
               >
-                {busy ? 'Saving…' : 'Turn product tips back on'}
+                {busy ? 'Saving…' : copy.turnOn}
               </button>
             </>
           )}
