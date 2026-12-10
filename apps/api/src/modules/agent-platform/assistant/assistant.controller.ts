@@ -9,6 +9,7 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -19,7 +20,7 @@ import { AssistantMessageKind, AssistantOutcome } from '@prisma/client';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
@@ -69,6 +70,19 @@ export class AssistantChatDto {
   @ValidateNested({ each: true })
   @Type(() => AssistantTurnDto)
   history?: AssistantTurnDto[];
+}
+
+export class DraftListEditDto {
+  @ApiProperty({ description: 'The version of the list you were looking at (its card says); a list changed since is refused' })
+  @IsInt()
+  @Min(1)
+  version!: number;
+
+  @ApiProperty({ description: 'The changes: set a quantity, rate, selling price, unit or name; remove or restore a line; pick another product; confirm a line; the date, remarks or supplier', type: [Object] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  edits!: unknown[];
 }
 
 export class AssistantFileDto {
@@ -195,6 +209,27 @@ export class AssistantController {
     const decision = await this.drafts.approve(user, id, headers);
     const message = await this.chats.recordDecision(task.conversationId, decision.reply);
     // The phone app's conversation is not a saved chat: its answer stays exactly as before.
+    return message ? { ...decision, message } : decision;
+  }
+
+  @Patch('drafts/:id/list')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 120 } })
+  @ApiOperation({ summary: 'Change the lines of a draft made from a photo (no AI call). Send the version you were looking at' })
+  async editList(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DraftListEditDto): Promise<{ draft: DraftCard }> {
+    if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    return { draft: await this.drafts.editList(user, id, dto.version, dto.edits) };
+  }
+
+  @Post('drafts/:id/retry')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 20 } })
+  @ApiOperation({ summary: 'Carry on a draft that stopped partway: what was done stays done, the rest runs again, once' })
+  async retry(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string): Promise<ChatDraftDecision> {
+    if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    const task = await this.drafts.ownTask(user, id);
+    const decision = await this.drafts.retry(user, id);
+    const message = await this.chats.recordDecision(task.conversationId, decision.reply);
     return message ? { ...decision, message } : decision;
   }
 

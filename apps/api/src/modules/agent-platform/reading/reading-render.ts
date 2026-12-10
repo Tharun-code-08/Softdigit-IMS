@@ -83,5 +83,5 @@ export function renderReading(reading: MatchedReading, number: number): string {
 export const READING_FOLLOW_UP = [
   'The reading above is exactly what the paper says: never change its figures from memory.',
   'Tell the person in one or two short lines what the paper is, who it is for and how many lines it has, then say what you can do with it. If lines say CHECK, or say there is no sure match, ask about all of them in ONE short message, not one by one.',
-  'To make a draft from it, call draft_from_reading with the reading number; do not retype the lines yourself. To change a line, call edit_draft.',
+  'To make a draft from it, call draft_po_from_reading (a purchase order) or draft_products_from_reading (new products) with the reading number; never retype the lines yourself. To change a draft, call edit_draft with the line numbers.',
 ].join('\n');

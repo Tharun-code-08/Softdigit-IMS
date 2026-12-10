@@ -72,6 +72,8 @@ type BulkUpsertRowResult = {
   shopNumber: string;
   message: string;
   warnings: string[];
+  /** The product made (a created row of a real run). */
+  productId?: string;
 };
 
 /**
@@ -1355,7 +1357,12 @@ export class ProductsService {
     });
   }
 
-  async bulkUpsert(user: RequestUser, dto: BulkProductUpsertDto) {
+  /**
+   * `atomic`: all or nothing. One row failing rolls the whole call back and the error lists every row that failed,
+   * so a list of products added from a chat approval is never half added. Without it, rows that pass are kept and
+   * rows that fail are reported (the import screens).
+   */
+  async bulkUpsert(user: RequestUser, dto: BulkProductUpsertDto, options: { atomic?: boolean } = {}) {
     const validateOnly = dto.validateOnly ?? false;
     const accessibleShops = await this.getAccessibleShops(user);
     const explicitCodes = [
@@ -1450,6 +1457,15 @@ export class ProductsService {
         }
       }
 
+      if (options.atomic && failed > 0) {
+        const errors = results.filter((result) => result.status === 'failed').map((result) => ({ row: result.row, message: result.message }));
+        throw new BadRequestException({
+          code: 'BULK_PRODUCTS_FAILED',
+          message: `No products were added. ${errors.slice(0, 3).map((e) => `Row ${e.row - 1}: ${e.message}`).join('; ')}${errors.length > 3 ? ` (and ${errors.length - 3} more)` : ''}`,
+          errors,
+        });
+      }
+
       return {
         validateOnly,
         total: dto.rows.length,
@@ -1499,6 +1515,7 @@ export class ProductsService {
       throw new Error(`Product code ${incomingCode} is not available`);
     }
     const action: 'create' | 'update' = existing ? 'update' : 'create';
+    let createdProductId: string | undefined;
     // locationsByShop is pre-filtered to active; no secondary filter needed.
     const rowLocations = locationsByShop.get(shop.id) ?? [];
     // O(1) location lookup by id — used when building the in-memory plant shape below.
@@ -1593,6 +1610,7 @@ export class ProductsService {
         }
 
         productByCode.set(productCode, created);
+        createdProductId = created.id;
         stockBalances.set(`${created.id}:${shop.id}`, Number(row.openingStock ?? 0));
       } else {
         const planned = {
@@ -1654,6 +1672,7 @@ export class ProductsService {
           ? `Ready to create ${productCode} in plant ${shop.shopNumber}`
           : `Created ${productCode} in plant ${shop.shopNumber}`,
         warnings,
+        ...(createdProductId ? { productId: createdProductId } : {}),
       };
     }
 

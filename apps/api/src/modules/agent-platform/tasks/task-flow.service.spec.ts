@@ -36,9 +36,11 @@ function buildHarness() {
     cancel: jest.fn().mockResolvedValue(true),
     complete: jest.fn().mockResolvedValue(undefined),
     fail: jest.fn().mockResolvedValue(undefined),
+    retryTransition: jest.fn().mockResolvedValue(true),
   };
   const executor = {
     execute: jest.fn().mockResolvedValue({ ok: true, reply: '✅ PO created', result: { id: 'po1' } }),
+    blockersFor: jest.fn().mockReturnValue([]),
   };
   const service = new TaskFlowService(links as never, tasks as never, executor as never, registry);
   return { service, links, tasks, executor };
@@ -114,7 +116,7 @@ describe('TaskFlowService.handleDecision', () => {
 
   it('execution failure marks the task FAILED and replies with the reason', async () => {
     const h = buildHarness();
-    h.executor.execute.mockResolvedValue({ ok: false, error: 'Supplier blocked' });
+    h.executor.execute.mockResolvedValue({ ok: false, error: 'Supplier blocked', done: [] });
     await expect(h.service.handleDecision(link, pending, 'approve')).resolves.toBe(
       TASK_REPLIES.failed(421, 'Supplier blocked'),
     );
@@ -128,5 +130,51 @@ describe('TaskFlowService.handleDecision', () => {
       TASK_REPLIES.cancelled(421),
     );
     expect(h.tasks.cancel).toHaveBeenCalledWith('t1', 'Rejected by user');
+  });
+});
+
+describe('TaskFlowService: drafts with several steps', () => {
+  it('keeps a draft waiting, and runs nothing, while something in it still has to be fixed', async () => {
+    const h = buildHarness();
+    h.executor.blockersFor.mockReturnValue(['Line 2 (Tea): the quantity is missing']);
+    const out = await h.service.approveAs(requestUser, pending);
+    expect(out).toEqual({ ok: false, reply: TASK_REPLIES.needsFixing(421, ['Line 2 (Tea): the quantity is missing']) });
+    expect(h.tasks.approveTransition).not.toHaveBeenCalled();
+    expect(h.executor.execute).not.toHaveBeenCalled();
+  });
+
+  it('says what was done and what was not when a later step fails, instead of "nothing was created"', async () => {
+    const h = buildHarness();
+    h.executor.execute.mockResolvedValue({ ok: false, error: 'Plan limit reached', done: ['✅ Added 3 products.'] });
+    const out = await h.service.approveAs(requestUser, pending);
+    expect(out.ok).toBe(false);
+    expect(out.reply).toContain('✅ Added 3 products.');
+    expect(out.reply).toContain('Plan limit reached');
+    expect(out.reply).toContain('stays done');
+    expect(out.reply).not.toContain('Nothing was created');
+    expect(h.tasks.fail).toHaveBeenCalledWith('t1', 'Plan limit reached');
+    // A first step that fails still says nothing was created.
+    h.executor.execute.mockResolvedValue({ ok: false, error: 'db down', done: [] });
+    expect((await h.service.approveAs(requestUser, pending)).reply).toBe(TASK_REPLIES.failed(421, 'db down'));
+  });
+
+  it('retries a failed task from where it stopped, once', async () => {
+    const h = buildHarness();
+    const out = await h.service.retryAs(requestUser, pending);
+    expect(out).toEqual({ ok: true, reply: '✅ PO created', result: { id: 'po1' } });
+    expect(h.tasks.retryTransition).toHaveBeenCalledWith('t1', 'u1');
+    expect(h.tasks.approveTransition).not.toHaveBeenCalled();
+    h.tasks.retryTransition.mockResolvedValue(false);
+    expect((await h.service.retryAs(requestUser, pending)).reply).toBe(TASK_REPLIES.notFailed(421));
+  });
+
+  it('checks the extra permissions a draft needs, at approval time', async () => {
+    const h = buildHarness();
+    const needs = { ...pending, payload: { requires: ['product:create'] } } as unknown as AgentTaskWithSteps;
+    const out = await h.service.approveAs(requestUser, needs);
+    expect(out.reply).toBe(TASK_REPLIES.permissionLost(421, 'product:create'));
+    expect(h.tasks.cancel).toHaveBeenCalled();
+    expect(h.executor.execute).not.toHaveBeenCalled();
+    await expect(h.service.approveAs({ ...requestUser, permissions: ['purchase_order:create', 'product:create'] } as RequestUser, needs)).resolves.toMatchObject({ ok: true });
   });
 });
