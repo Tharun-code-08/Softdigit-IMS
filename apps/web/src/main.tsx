@@ -10,6 +10,7 @@ import './enterprise.css';
 import { GoogleAnalyticsManager } from './components/analytics/GoogleAnalyticsManager';
 import { captureAttribution } from './lib/attribution';
 import { DocumentTitleManager } from './components/DocumentTitleManager';
+import { SeoManager } from './components/SeoManager';
 import { CookieConsentManager } from './components/cookies/CookieConsentManager';
 import { bootstrapSession } from './lib/bootstrap-session';
 import { installDesktopShell, isDesktopApp } from './platform/desktop';
@@ -68,6 +69,7 @@ async function init() {
         <QueryClientProvider client={qc}>
           <BrowserRouter>
             <DocumentTitleManager />
+            <SeoManager />
             <AppRoutes />
             {/* The desktop app sets no cookies and its CSP blocks analytics. */}
             {!isDesktopApp() && <GoogleAnalyticsManager />}

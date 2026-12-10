@@ -1,6 +1,7 @@
 import { useEffect, useReducer } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useCustomModuleLabel } from '@/hooks/use-module-config';
+import { isMarketingOnlyHost } from '@/lib/marketing-links';
 import {
   DEFAULT_DOCUMENT_TITLE,
   resolveDocumentTitle,
@@ -19,6 +20,8 @@ export function DocumentTitleManager() {
   useEffect(() => subscribeDocumentTitlePageOverride(() => bumpOverride()), []);
 
   useEffect(() => {
+    // The public site's titles come from SeoManager, which knows its few pages.
+    if (isMarketingOnlyHost()) return;
     document.title = resolveDocumentTitle(
       location.pathname,
       searchParams,
@@ -28,6 +31,7 @@ export function DocumentTitleManager() {
 
   useEffect(
     () => () => {
+      if (isMarketingOnlyHost()) return;
       document.title = DEFAULT_DOCUMENT_TITLE;
     },
     [],

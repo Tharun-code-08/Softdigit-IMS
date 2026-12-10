@@ -1,7 +1,8 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react';
 import { fileURLToPath, URL } from 'node:url';
-import { defineConfig, type ProxyOptions } from 'vite';
+import { defineConfig, type Plugin, type ProxyOptions } from 'vite';
+import { SEO_PAGES, injectSeoHead, renderSitemap } from './src/lib/seo.ts';
 
 const webHost = '127.0.0.1';
 // WEB_PORT / API_DEV_TARGET let a second checkout run beside another on the default ports.
@@ -46,8 +47,37 @@ const apiProxy: Record<string, ProxyOptions> = {
 // ships. It has no dev proxy, so it talks to the API by absolute URL.
 const DEFAULT_DESKTOP_API_URL = 'https://api.softdigitconsulting.com';
 
+/**
+ * Search-engine files, built from src/lib/seo.ts so the tags, the sitemap and the pages cannot disagree.
+ *  - index.html gets the home page's title, description, canonical and share tags.
+ *  - Every other public page (/privacy/, /contact/, ...) is written as its own <name>/index.html with its own tags,
+ *    so a crawler that does not run JavaScript (and every link preview) sees that page, not the home page.
+ *    The app inside is the same; the router shows the right page.
+ *  - sitemap.xml lists those pages.
+ * The desktop bundle is one app with no public pages, so it only gets the home tags.
+ */
+function seoPlugin(mode: string): Plugin {
+  const home = SEO_PAGES.find((page) => page.path === '/')!;
+  return {
+    name: 'softdigit-seo',
+    enforce: 'post',
+    transformIndexHtml: { order: 'post', handler: (html) => injectSeoHead(html, home) },
+    generateBundle(_options, bundle) {
+      if (mode === 'desktop') return;
+      const shell = bundle['index.html'];
+      if (!shell || shell.type !== 'asset') throw new Error('softdigit-seo: index.html is not in the bundle');
+      const html = String(shell.source);
+      for (const page of SEO_PAGES.filter((p) => p.path !== '/')) {
+        // '/privacy/' -> 'privacy/index.html'
+        this.emitFile({ type: 'asset', fileName: `${page.path.slice(1)}index.html`, source: injectSeoHead(html, page) });
+      }
+      this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: renderSitemap() });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react()],
+  plugins: [react(), seoPlugin(mode)],
   define: {
     ...(mode === 'desktop'
       ? {
