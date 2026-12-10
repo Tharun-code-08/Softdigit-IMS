@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { CreditNoteStatus, InvoiceStatus, Prisma } from '@prisma/client';
-import { applyCreditToInvoice } from './returns.service';
+import { applyCreditToInvoice } from './apply-credit';
 
 const D = (v: string | number) => new Prisma.Decimal(v);
 

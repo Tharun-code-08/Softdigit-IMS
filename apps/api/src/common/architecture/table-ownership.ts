@@ -233,8 +233,6 @@ export const CROSS_OWNER_WRITES: readonly CrossOwnerWrite[] = [
   { folder: 'modules/notifications', tables: ['DeviceRegistration'], why: 'clears push tokens the push service reports as gone' },
   { folder: 'modules/platform-lifecycle', tables: ['Company'], why: 'an operator action on a workspace (suspend, reactivate, change plan, extend the trial) changes its company row' },
   { folder: 'modules/platform-notifications', tables: ['EmailDeliveryLog'], why: 'records an operator email it sent, so the same one is not sent twice' },
-  { folder: 'modules/pos', tables: ['InvoiceHeader', 'InvoiceItem', 'PaymentReceipt'], why: 'a counter sale saves its bill and payment in one transaction' },
-  { folder: 'modules/returns', tables: ['CreditNote', 'InvoiceHeader', 'SupplierBillHeader'], why: 'a return raises the credit note and updates what was returned on the bill' },
   { folder: 'modules/shops', tables: ['StorageLocation'], why: 'a new store gets its main storage location' },
 ];
 

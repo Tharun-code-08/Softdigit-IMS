@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AccountingPostingModule } from '../accounting/posting/accounting-posting.module';
 import { StockModule } from '../stock/stock.module';
 import { InvoicesController } from './invoices.controller';
 import { InvoicesService } from './invoices.service';
@@ -16,6 +17,7 @@ import { PricingModule } from '../pricing/pricing.module';
 @Module({
   imports: [
     StockModule,
+    AccountingPostingModule,
     BillingModule,
     EmailNotificationsModule,
     DocumentEmailModule, WhatsAppBusinessModule,

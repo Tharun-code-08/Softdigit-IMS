@@ -5,16 +5,13 @@ import { PosShiftsService } from './pos-shifts.service';
 import { enteredRate, toStockLines } from '../units/unit-conversion';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { OutboxService } from '../../common/event-platform/outbox.service';
-import { invoiceCreatedEvent } from '../invoices/invoice-created-event';
 import { SerialNumbersService } from '../serials/serial-numbers.service';
 import { pricingColumns, NO_PRICING } from '../pricing/line-pricing';
 import { LinePricingService } from '../pricing/line-pricing.service';
-import { AuditAction, CostingMethod, EinvoiceDocumentType, InvoiceStatus, Prisma, SalesOrderStatus, TransactionType } from '@prisma/client';
+import { AuditAction, CostingMethod, Prisma, SalesOrderStatus, TransactionType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
-import { documentTaxTemplate } from '../../common/tax/document-tax';
 import { itemTaxFor, loadHsnRates } from '../../common/tax/item-tax';
 import { placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { asMoney, roundMoney } from '../../common/utils/money';
@@ -27,10 +24,8 @@ import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
-import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { BILLING_PORT, type BillingPort } from '../../common/ledger-port/billing-port';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
-import { EinvoiceRequestService } from '../accounting/posting/einvoice-request.service';
-import { invoiceLines, receiptLines } from '../accounting/posting/sales-lines';
 import { SubscriptionService } from '../billing/subscription.service';
 import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
 import { DocumentWhatsAppService } from '../whatsapp-business/document-whatsapp.service';
@@ -54,16 +49,13 @@ export class PosService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly subscriptions: SubscriptionService,
-    private readonly stockVouchers: DocumentVoucherService,
-    private readonly einvoices: EinvoiceRequestService,
     private readonly linePricing: LinePricingService,
     private readonly profiles: PosProfilesService,
     private readonly shifts: PosShiftsService,
     @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
+    @Inject(BILLING_PORT) private readonly billing: BillingPort,
     /** B3.7b: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
-    /** invoice.created for webhooks; absent in hand-built unit tests. */
-    @Optional() private readonly outbox?: OutboxService,
     /** The bill on WhatsApp after a sale; absent in hand-built unit tests. */
     @Optional() private readonly documentWhatsApp?: DocumentWhatsAppService,
   ) {}
@@ -387,73 +379,64 @@ export class PosService {
       // Tell the books what the sale's stock cost. (The sale itself, tax and payment post with the invoice and receipt.)
       await this.ledger.onCostOfSale(tx, { kind: 'POS_SALE', shopId, userId: user.id, orderId: order.id, soNumber, cost: costOfSale });
 
-      // The tax template the rules pick for the sale (as its GST was charged): its accounts take the tax.
-      const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
-      const invoice = await tx.invoiceHeader.create({ data: { pricesIncludeTax, invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, salesPersonId: customer.salesPersonId, posShiftId: shift?.id ?? null, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', ...walkIn, posAmountReceived: dto.amountReceived !== undefined && asMoney(dto.amountReceived).gte(total) ? roundMoney(asMoney(dto.amountReceived)) : null, taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
-      // A sale with a service line keeps its own invoice lines, so the bill, e-invoice and GST returns carry the
-      // service's own text and SAC (the order line only knows the service placeholder).
-      if (lines.some((line) => line.service)) {
-        await tx.invoiceItem.createMany({
-          data: lines.map((line, i) => ({
-            invoiceId: invoice.id,
-            lineNo: i + 1,
-            productId: line.service ? null : line.product.id,
-            description: line.service?.description ?? line.product.description,
-            hsnCode: line.service ? line.service.hsnCode : line.product.hsnCode ?? null,
-            quantity: line.computed.quantity,
-            uom: line.service?.uom ?? line.product.uom,
-            unitPrice: line.computed.unitPrice,
-            discountAmount: line.computed.discountAmount,
-            gstRate: new Prisma.Decimal(line.computed.cgstRate).add(line.computed.sgstRate).add(line.computed.igstRate),
-            taxableValue: line.computed.taxable,
-            cgstAmount: line.computed.cgstAmount,
-            sgstAmount: line.computed.sgstAmount,
-            igstAmount: line.computed.igstAmount,
-            cessRate: line.computed.cessRate,
-            cessPerUnit: line.computed.cessPerUnit,
-            cessAmount: line.computed.cessAmount,
-            lineValue: line.computed.lineValue,
-            ...pricingColumns(line.columns),
-            ...(line.entry ? { entryUom: line.entry.entryUom, entryFactor: line.entry.entryFactor, entryQuantity: line.entry.entryQuantity, entryRate: items[i].entryRate } : {}),
-          })),
-        });
-      }
-      await this.outbox?.emit(tx, invoiceCreatedEvent(invoice, requireCompanyId(user), 'POS'));
-      const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;
-      for (let i = 0; i < dto.payments.length; i += 1) {
-        const payment = dto.payments[i];
-        payments.push(await tx.paymentReceipt.create({ data: { receiptNumber: receiptNumbers[i], receiptDate: saleDate, invoiceId: invoice.id, shopId, amount: roundMoney(asMoney(payment.amount)), currency, method: payment.method.trim().toUpperCase(), reference: payment.reference?.trim() || null, createdById: user.id } }));
-      }
-      // Books active: the sale's invoice (Dr Debtors / Cr Output GST / Cr Sales, with the GST worked out above) and
-      // each payment (Dr Cash or Bank / Cr Debtors), so the customer's balance nets to zero.
-      await this.stockVouchers.post(tx, {
+      // The bill and the payments are the books' to create (invoice, its own lines for a service, receipts, vouchers,
+      // e-invoice request); the till says what was sold and how it was paid, with the numbers it drew.
+      const { invoice, payments } = await this.billing.issuePosSale(tx, {
+        companyId: requireCompanyId(user),
         shopId,
-        sourceType: 'INVOICE',
-        sourceId: invoice.id,
-        sourceEvent: 'POST',
-        postingDate: invoice.invoiceDate,
-        reference: invoiceNumber,
-        description: `POS invoice ${invoiceNumber}`,
-        createdById: user.id,
-        lines: invoiceLines(invoice, { cgst: totalCgst, sgst: totalSgst, igst: totalIgst, cess: totalCess }, tax.accounts),
+        userId: user.id,
+        salesOrderId: order.id,
+        invoiceNumber,
+        saleDate,
+        customer: { id: customer.id, salesPersonId: customer.salesPersonId, taxId: customer.taxId },
+        shiftId: shift?.id ?? null,
+        currency,
+        pricesIncludeTax,
+        placeOfSupply,
+        supplyType,
+        remarks: dto.remarks ?? 'POS sale',
+        walkInName: walkIn.walkInName,
+        walkInPhone: walkIn.walkInPhone,
+        amountReceived: dto.amountReceived !== undefined && asMoney(dto.amountReceived).gte(total) ? roundMoney(asMoney(dto.amountReceived)) : null,
+        discountAmount: totalDiscount,
+        taxAmount: totalTax,
+        totalCgst,
+        totalSgst,
+        totalIgst,
+        totalCess,
+        totalValue: total,
+        // A sale with a service line keeps its own invoice lines, so the bill, e-invoice and GST returns carry the
+        // service's own text and SAC (the order line only knows the service placeholder).
+        serviceLines: lines.some((line) => line.service)
+          ? lines.map((line, i) => ({
+              lineNo: i + 1,
+              productId: line.service ? null : line.product.id,
+              description: line.service?.description ?? line.product.description,
+              hsnCode: line.service ? line.service.hsnCode : line.product.hsnCode ?? null,
+              quantity: line.computed.quantity,
+              uom: line.service?.uom ?? line.product.uom,
+              unitPrice: line.computed.unitPrice,
+              discountAmount: line.computed.discountAmount,
+              gstRate: new Prisma.Decimal(line.computed.cgstRate).add(line.computed.sgstRate).add(line.computed.igstRate),
+              taxableValue: line.computed.taxable,
+              cgstAmount: line.computed.cgstAmount,
+              sgstAmount: line.computed.sgstAmount,
+              igstAmount: line.computed.igstAmount,
+              cessRate: line.computed.cessRate,
+              cessPerUnit: line.computed.cessPerUnit,
+              cessAmount: line.computed.cessAmount,
+              lineValue: line.computed.lineValue,
+              ...pricingColumns(line.columns),
+              ...(line.entry ? { entryUom: line.entry.entryUom, entryFactor: line.entry.entryFactor, entryQuantity: line.entry.entryQuantity, entryRate: items[i].entryRate } : {}),
+          }))
+          : null,
+        payments: dto.payments.map((payment, i) => ({
+          receiptNumber: receiptNumbers[i],
+          amount: roundMoney(asMoney(payment.amount)),
+          method: payment.method.trim().toUpperCase(),
+          reference: payment.reference?.trim() || null,
+        })),
       });
-      // A sale to a registered business under a GSTIN with e-invoicing on: its IRN is asked for once this commits.
-      await this.einvoices.requestInTx(tx, { documentType: EinvoiceDocumentType.INVOICE, documentId: invoice.id, userId: user.id });
-      for (const payment of payments) {
-        const receivedInto = await this.stockVouchers.cashOrBankAccount(tx, shopId, payment.method);
-        if (!receivedInto) break;
-        await this.stockVouchers.post(tx, {
-          shopId,
-          sourceType: 'PAYMENT_RECEIPT',
-          sourceId: payment.id,
-          sourceEvent: 'POST',
-          postingDate: invoice.invoiceDate,
-          reference: payment.receiptNumber,
-          description: `POS receipt ${payment.receiptNumber} for ${invoiceNumber}`,
-          createdById: user.id,
-          lines: receiptLines({ shopId, amount: payment.amount }, customer.id, receivedInto),
-        });
-      }
       await this.audit.logTenant(user, { action: AuditAction.POST, entityType: 'POS_SALE', entityId: invoice.id, newValues: { invoiceNumber, soNumber, total: total.toString(), paymentCount: payments.length } }, tx);
       await setIdempotentResult(tx, idemKey, { invoiceId: invoice.id }, user.id, idemScope, 86400);
       return { invoice: { ...invoice, salesOrder: order, customer, payments }, replayed: false };

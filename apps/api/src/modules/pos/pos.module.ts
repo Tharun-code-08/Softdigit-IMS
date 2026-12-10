@@ -12,9 +12,8 @@ import { PosProfilesController } from './pos-profiles.controller';
 import { PosProfilesService } from './pos-profiles.service';
 import { PosShiftsController } from './pos-shifts.controller';
 import { PosShiftsService } from './pos-shifts.service';
-import { AccountingModule } from '../accounting/accounting.module';
 import { PosDaySummaryController } from './pos-day-summary.controller';
 import { PosDaySummaryService } from './pos-day-summary.service';
 
-@Module({ imports: [PrismaModule, StockModule, BillingModule, AuditModule, PricingModule, AccountingModule, SerialsModule, WhatsAppBusinessModule], controllers: [PosController, PosProfilesController, PosShiftsController, PosDaySummaryController], providers: [PosService, PosProfilesService, PosShiftsService, PosDaySummaryService], exports: [PosService, PosProfilesService, PosShiftsService] })
+@Module({ imports: [PrismaModule, StockModule, BillingModule, AuditModule, PricingModule, SerialsModule, WhatsAppBusinessModule], controllers: [PosController, PosProfilesController, PosShiftsController, PosDaySummaryController], providers: [PosService, PosProfilesService, PosShiftsService, PosDaySummaryService], exports: [PosService, PosProfilesService, PosShiftsService] })
 export class PosModule {}

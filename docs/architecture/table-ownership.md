@@ -79,12 +79,14 @@ value, SQL assembled from pieces, and anything a database trigger does. Review c
 
 A folder owned by Inventory may not import a folder that `FOLDERS` gives to Accounting or Compliance, however it
 is reached. `apps/api/src/common/architecture/import-direction.spec.ts` reads the imports of every Inventory file
-(`../..`, `@/..`, `import()` and `export ... from`) and compares them with a pinned list, `ALLOWED`, in both
-directions: a new import fails the spec, and so does a listed import that is gone, so the list can only shrink.
-`data-import` and `integrations/razorpay` also import accounting code today; the rule does not look at them.
+(`../..`, `@/..`, `import()` and `export ... from`) and fails on any that lands in an Accounting or Compliance
+folder. There is no allowed list any more: it was emptied when the counter sale and the returns moved behind the
+billing port (below). `data-import` and `integrations/razorpay` also import accounting code today; the rule does not
+look at them.
 
-Stock documents reach the books through a port, not through an import. `common/ledger-port` holds the
-`LEDGER_PORT` token and the `LedgerPort` interface: one method per thing that happened to stock (`onStockReceived`,
+Inventory reaches the books through two ports in `common/ledger-port`, never through an import.
+
+**Stock documents** use `LEDGER_PORT`. `common/ledger-port` holds the token and the `LedgerPort` interface: one method per thing that happened to stock (`onStockReceived`,
 `onStockIssued`, `onStockTransferred`, `onStockCounted`, `onStockWrittenOff`, `onStockAdjusted`, `onCostOfSale`,
 `onLandedCostPosted`, `onStockRevalued`, `onCustomerReturnReceived`, `onSupplierReturnShipped`). The caller passes the
 facts it alone knows (the document, its number and date, what the stock ledger recorded) and never names an account.
@@ -100,20 +102,37 @@ Three properties are the reason for the design, and a change to the port must ke
 - The provider is global and imported by `AppModule` (`LedgerPortModule`), so an app without it fails at start-up.
   Do not give the port an optional or no-op fallback.
 
-The counter sale and returns still create accounting documents (invoice, receipt, credit note, e-invoice request) in
-their own transactions; those imports are what is left in `ALLOWED`.
+**The counter sale and returns** use `BILLING_PORT` and the `BillingPort` interface, because they *create*
+accounting documents (invoice, receipts, credit note, e-invoice request) in their own transaction and need the saved
+rows back for the till's response:
+
+- `issuePosSale(tx, fact)` saves the paid invoice (with its own lines for a service), emits `invoice.created`,
+  creates one receipt per payment, posts the invoice (`INVOICE/POST`) and each receipt (`PAYMENT_RECEIPT/POST`) while
+  the books are active, and queues the e-invoice request, in that order. It returns the invoice and receipt rows as
+  created.
+- `issueCreditNoteForReturn(tx, fact)` finds the sale, refuses a foreign-currency or deferred invoice, saves the credit
+  note on the sale's tax template and dimensions, posts it (`CREDIT_NOTE/POST`), queues its e-invoice request and
+  settles the return's invoice with it.
+- `applyCreditNoteToInvoice` (the apply-credit endpoint) and `applyDebitToSupplierBill` (the supplier return's
+  debit note; the return's own row is still written by `modules/returns`) complete the writing side.
+- `supplierReturnAmounts` prices a return to the supplier as the bill priced it, and `cashPaymentMethods`,
+  `shopTakings` and `gstr1ForDay` are what a shift and the end-of-day report read back from the books.
+
+The caller draws the document numbers (so the numbering order did not move) and passes them in. Accounting implements
+the port in `modules/accounting/posting/billing.adapter.ts`, and `billing.adapter.spec.ts` pins the rows, the voucher
+identities and the order of the writes against what the till and the returns used to do inline. The same three
+properties hold: in the caller's transaction, thrown and never caught, a global provider that fails start-up when
+missing.
 
 ## The exceptions that exist today
 
-`CROSS_OWNER_WRITES` has 32 folder-and-table pairs, and `LEDGER_READS_OUTSIDE_ACCOUNTING` has 5 files. Both lists
+`CROSS_OWNER_WRITES` has 26 folder-and-table pairs, and `LEDGER_READS_OUTSIDE_ACCOUNTING` has 5 files. Both lists
 may only shrink: the spec compares them with what the source does, in both directions, and pins the size of the
 first as `CROSS_OWNER_WRITE_LIMIT`. Adding an entry means raising that number in the same pull request, which is
 the point: it needs the same review as a new dependency between two apps.
 
 The larger ones, as a guide to what a cross-owner write looks like:
 
-- A POS sale saves its bill and payment in one transaction (`modules/pos` writes the invoice tables).
-- A return raises the credit note and updates the returned quantity on the bill (`modules/returns`).
 - A generated PDF is recorded on the document it was made for (`common/pdf` writes ten document headers).
 - Posting an invoice queues its e-invoice request in the same transaction (`modules/accounting` writes
   `EinvoiceDocument`).

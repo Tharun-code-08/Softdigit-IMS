@@ -19,7 +19,7 @@ import { creditNoteLines } from '../accounting/posting/sales-lines';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } from '../accounting/posting/einvoice-request.service';
 import { AuditService } from '../audit/audit.service';
-import { applyCreditToInvoice } from '../returns/returns.service';
+import { applyCreditToInvoice } from './apply-credit';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { buildCreditNotePdfViewModel, creditNotePdfFilename, renderCreditNoteHtml } from '../../common/pdf/builders/credit-note.builder';
 import type { CreateCreditNoteDto, ListCreditNotesDto } from './dto/credit-note.dto';
