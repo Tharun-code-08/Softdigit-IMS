@@ -198,6 +198,7 @@ describe('billing emails', () => {
       const orchestrator = {
         resolveOwnerEmail: jest.fn(async (id: string) => ({ email: `${id}@example.com`, companyName: id })),
         onTrialExpired: jest.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined),
+        sendPaymentFollowUps: jest.fn(async () => ({ sent: 1, failed: 0 })),
       };
       const lifecycleMail = {
         sendCampaignEmail: jest.fn().mockRejectedValueOnce(new Error('SES down')).mockResolvedValue({ sent: true }),
@@ -214,8 +215,18 @@ describe('billing emails', () => {
 
       expect(orchestrator.onTrialExpired).toHaveBeenCalledTimes(2);
       expect(lifecycleMail.sendCampaignEmail).toHaveBeenCalledTimes(2);
-      expect(result).toMatchObject({ sent: 1, failed: 2 });
+      // One lifecycle email and one payment reminder went out; the trial-ended email and one lifecycle email failed.
+      expect(result).toMatchObject({ sent: 2, failed: 2 });
+      expect(orchestrator.sendPaymentFollowUps).toHaveBeenCalledTimes(1);
       expect(lifecycleMail.sendCampaignEmail).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1', context: { endsOn: '7 Dec 2026' } }));
+    });
+
+    it('still finishes the day when the payment reminders cannot run', async () => {
+      const prisma = { company: { findMany: jest.fn(async () => []) }, companyEngagementSnapshot: { findUnique: jest.fn(async () => null) } };
+      const engagement = { runDailySnapshot: jest.fn(async () => undefined), expireTrialsPastEnd: jest.fn(async () => []), eligibleCampaignKeys: jest.fn(() => []) };
+      const orchestrator = { sendPaymentFollowUps: jest.fn().mockRejectedValue(new Error('db down')) };
+      const processor = new SubscriptionLifecycleProcessor(prisma as never, { isConfigured: () => true } as never, engagement as never, {} as never, orchestrator as never);
+      await expect(processor.process({} as never)).resolves.toMatchObject({ sent: 0, failed: 1 });
     });
   });
 

@@ -9,6 +9,7 @@ import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, l
 import { PrismaService } from '@/prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
 import { SubscriptionService } from '../billing/subscription.service';
+import { WorkspaceNoticesService, formatNoticeTime } from '../email-senders/workspace-notices.service';
 import { PlatformAuditService, type PlatformAuditAction } from '../platform/platform-audit.service';
 import { isPlatformAdminEmail, parsePlatformAdminEmailsFromConfig } from '../platform/platform-admin.util';
 import type { ChangePlanDto, ExtendTrialDto, PreviewDto, ReactivateDto, SuspendDto } from './platform-lifecycle.dto';
@@ -73,6 +74,7 @@ export class PlatformLifecycleService {
     private readonly audit: PlatformAuditService,
     private readonly subscriptions: SubscriptionService,
     private readonly auth: AuthService,
+    private readonly notices: WorkspaceNoticesService,
   ) {}
 
   private sys<T>(fn: () => Promise<T>): Promise<T> {
@@ -272,7 +274,31 @@ export class PlatformLifecycleService {
       oldValues: change.before,
       extra: { ...change.after, ...(revoked !== undefined ? { sessionsEnded: revoked } : {}), requestId: dto.requestId },
     }));
+    // The workspace's owners, administrators and billing contact hear about it. Never fails the action.
+    await this.tellWorkspace(companyId, action, outcome.result.company, change.after);
     return { ...outcome.result, replayed: false, ...(revoked !== undefined ? { sessionsEnded: revoked } : {}) };
+  }
+
+  /** The mail that goes with each action. The admin's reason stays internal: it is not in the mail. */
+  private async tellWorkspace(companyId: string, action: 'suspend' | 'reactivate' | 'plan' | 'trial_extend', company: Record<string, unknown>, after: Record<string, unknown>) {
+    const date = (value: unknown) =>
+      typeof value === 'string' ? new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : null;
+    if (action === 'suspend') return this.notices.notify(companyId, { type: 'account_suspended', at: formatNoticeTime(new Date()) });
+    if (action === 'reactivate') return this.notices.notify(companyId, { type: 'account_reactivated' });
+    if (action === 'plan') {
+      const plan = String(company.subscriptionPlan ?? '');
+      const cycle = company.billingCycle ? String(company.billingCycle) : null;
+      return this.notices.notify(companyId, {
+        type: 'plan_changed',
+        planName: plan.charAt(0) + plan.slice(1).toLowerCase(),
+        billingCycle: cycle ? cycle.charAt(0) + cycle.slice(1).toLowerCase() : null,
+        until: date(company.subscriptionEndsAt),
+        complimentary: company.complimentary === true,
+      });
+    }
+    const trialEndsOn = date(company.trialEndsAt);
+    const days = Number(after.days);
+    if (trialEndsOn && days > 0) return this.notices.notify(companyId, { type: 'trial_extended', days, trialEndsOn });
   }
 
   // ---- notes and history ----

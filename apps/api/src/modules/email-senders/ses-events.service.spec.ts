@@ -26,9 +26,15 @@ function sns(over: Partial<SnsMessage> = {}): SnsMessage {
 const event = (body: object, tagged = true) =>
   sns({ Message: JSON.stringify({ mail: { messageId: 'ses-msg-0001', timestamp: '2027-02-06T10:00:00.000Z', destination: ['buyer@acme.test'], tags: tagged ? { company: [COMPANY] } : {} }, ...body }) });
 
-function setup(opts: { topic?: string; paused?: string | null; redis?: boolean } = {}) {
+function setup(opts: { topic?: string; paused?: string | null; redis?: boolean; listed?: string | null } = {}) {
   const prisma = {
     documentEmailOutbox: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    systemEmailMessage: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    // The workspace's own blocked list; `listed` is the reason an address is already on it.
+    companyEmailSuppression: {
+      findUnique: jest.fn().mockResolvedValue(opts.listed ? { reason: opts.listed } : null),
+      upsert: jest.fn().mockResolvedValue({}),
+    },
     company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Ramraj Cotton' }) },
     emailSuppression: { upsert: jest.fn().mockResolvedValue({}) },
     user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -112,6 +118,24 @@ describe('what an event does', () => {
     });
     expect(workspaceMail.addStats).toHaveBeenCalledWith(COMPANY, '2027-02-06', { bounced: 1 });
     expect(workspaceMail.pauseIfUnhealthy).toHaveBeenCalledWith(COMPANY);
+    // The system log is updated by the same provider id, and the workspace's own list gets the address.
+    expect(prisma.systemEmailMessage.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ providerMessageId: 'ses-msg-0001' }),
+      data: expect.objectContaining({ status: 'BOUNCED', failureCode: 'PROVIDER_REJECTED' }),
+    }));
+    expect(prisma.companyEmailSuppression.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { companyId_email: { companyId: COMPANY, email: 'gone@acme.test' } },
+      create: expect.objectContaining({ companyId: COMPANY, reason: 'BOUNCE', providerMessageId: 'ses-msg-0001' }),
+    }));
+  });
+
+  it('keeps an address the workspace blocked itself, and never lets a bounce replace a complaint', async () => {
+    const bounce = { bounceType: 'Permanent', bounceSubType: 'General', bouncedRecipients: [{ emailAddress: 'gone@acme.test' }] };
+    for (const listed of ['MANUAL', 'COMPLAINT']) {
+      const { svc, prisma } = setup({ listed });
+      await svc.handle(JSON.stringify(event({ eventType: 'Bounce', bounce })));
+      expect(prisma.companyEmailSuppression.upsert).not.toHaveBeenCalled();
+    }
   });
 
   it('does not hold a full mailbox, or an address the provider already refuses, against the workspace', async () => {
@@ -124,6 +148,7 @@ describe('what an event does', () => {
       expect(prisma.documentEmailOutbox.updateMany.mock.calls[0][0].data).toMatchObject({ status: 'BOUNCED', lastError: `Not delivered: ${bounce.bounceSubType}` });
       expect(workspaceMail.addStats).not.toHaveBeenCalled();
       expect(workspaceMail.pauseIfUnhealthy).not.toHaveBeenCalled();
+      expect(prisma.companyEmailSuppression.upsert).not.toHaveBeenCalled();
     }
   });
 
@@ -133,6 +158,10 @@ describe('what an event does', () => {
     expect(prisma.documentEmailOutbox.updateMany.mock.calls[0][0].data).toEqual({ status: 'COMPLAINED', lastError: 'The recipient marked this email as spam.' });
     expect(workspaceMail.addStats).toHaveBeenCalledWith(COMPANY, '2027-02-06', { complained: 1 });
     expect(workspaceMail.pauseIfUnhealthy).toHaveBeenCalledWith(COMPANY);
+    expect(prisma.systemEmailMessage.updateMany.mock.calls[0][0].data).toMatchObject({ status: 'COMPLAINED' });
+    expect(prisma.companyEmailSuppression.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ companyId: COMPANY, email: 'buyer@acme.test', reason: 'COMPLAINT' }),
+    }));
   });
 
   it('counts every recipient of a sent message, on the Indian calendar day', async () => {
@@ -170,6 +199,7 @@ describe('what an event does', () => {
       expect(workspaceMail.addStats).toHaveBeenCalledWith(COMPANY, '2027-02-06', { bounced: 1 });
       expect(workspaceMail.pauseIfUnhealthy).toHaveBeenCalledWith(COMPANY);
       expect(prisma.emailSuppression.upsert).not.toHaveBeenCalled();
+      expect(prisma.companyEmailSuppression.upsert).toHaveBeenCalledTimes(1);
     });
 
     it('treats the workspace address and own-domain mail the same way', async () => {
@@ -185,6 +215,7 @@ describe('what an event does', () => {
       await svc.handle(JSON.stringify(tagged({ kind: ['forward'] }, { eventType: 'Bounce', bounce })));
       await svc.handle(JSON.stringify(tagged({ kind: ['forward'] }, { eventType: 'Complaint', complaint })));
       expect(prisma.emailSuppression.upsert).not.toHaveBeenCalled();
+      expect(prisma.companyEmailSuppression.upsert).not.toHaveBeenCalled();
       expect(prisma.user.updateMany).not.toHaveBeenCalled();
       expect(workspaceMail.addStats).not.toHaveBeenCalled();
     });
@@ -220,7 +251,8 @@ describe('what an event does', () => {
   it('marks a message the provider rejected as failed', async () => {
     const { svc, prisma } = setup();
     await svc.handle(JSON.stringify(event({ eventType: 'Reject', reject: { reason: 'Bad content' } })));
-    expect(prisma.documentEmailOutbox.updateMany.mock.calls[0][0].data).toEqual({ status: 'FAILED', lastError: 'Rejected by the mail provider: Bad content' });
+    expect(prisma.documentEmailOutbox.updateMany.mock.calls[0][0].data).toEqual({ status: 'FAILED', failureCode: 'PROVIDER_REJECTED', lastError: 'Rejected by the mail provider: Bad content' });
+    expect(prisma.systemEmailMessage.updateMany.mock.calls[0][0].data).toMatchObject({ status: 'FAILED', failureCode: 'PROVIDER_REJECTED' });
   });
 
   it('ignores events it has no use for, and a message with no body it can read', async () => {

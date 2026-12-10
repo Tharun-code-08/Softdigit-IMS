@@ -15,12 +15,24 @@ export type WorkspaceNotice =
   /** Access ended early: revoked by someone in the workspace, or ended by support. */
   | { type: 'support_ended'; companyName: string; operatorName: string; endedBy: string; byWorkspace: boolean }
   /** Someone set or changed the mail server a sender address uses. */
-  | { type: 'smtp_sender_changed'; companyName: string; senderEmail: string; host: string; changedBy: string; at: string };
+  | { type: 'smtp_sender_changed'; companyName: string; senderEmail: string; host: string; changedBy: string; at: string }
+  /** A Softdigit administrator suspended or reactivated the workspace. The reason they gave stays internal. */
+  | { type: 'account_suspended'; companyName: string; at: string }
+  | { type: 'account_reactivated'; companyName: string }
+  /** A Softdigit administrator changed the plan; `until` is when the paid or complimentary period ends. */
+  | { type: 'plan_changed'; companyName: string; planName: string; billingCycle: string | null; until: string | null; complimentary: boolean }
+  | { type: 'trial_extended'; companyName: string; days: number; trialEndsOn: string }
+  /** A backup, manual or scheduled, failed on its last attempt. Nothing about the cause is in the mail. */
+  | { type: 'backup_failed'; companyName: string; scheduled: boolean; at: string };
+
+/** The notices that are about the plan and its billing, so the workspace's billing contact gets them too. */
+export const BILLING_NOTICE_TYPES: ReadonlySet<WorkspaceNotice['type']> = new Set(['account_suspended', 'account_reactivated', 'plan_changed', 'trial_extended']);
 
 export function describeWorkspaceNotice(notice: WorkspaceNotice, origin: string): NoticeEmail {
   const base = { kind: 'account' as const, subtitle: notice.companyName, greetingName: null };
   const emailSettings = { label: 'Open email settings', url: `${origin}/settings?tab=customization` };
   const supportAccess = { label: 'Review support access', url: `${origin}/settings/support-access` };
+  const billing = { ...base, kind: 'billing' as const };
 
   switch (notice.type) {
     case 'mail_paused':
@@ -110,6 +122,79 @@ export function describeWorkspaceNotice(notice: WorkspaceNotice, origin: string)
           'Support can no longer see the workspace. What they did is in the support access history.',
         ],
         button: supportAccess,
+      };
+    case 'account_suspended':
+      return {
+        ...billing,
+        subject: `Your SoftdigitIMS workspace has been suspended`,
+        title: 'Workspace suspended',
+        preheader: `${notice.companyName} is suspended. Your data is kept.`,
+        paragraphs: [
+          `Softdigit has suspended ${notice.companyName}. People in the workspace cannot sign in until it is reactivated. Your data is kept.`,
+          'If you did not expect this, reply to this email and we will look into it with you.',
+        ],
+        details: [
+          ['Workspace', notice.companyName],
+          ['Suspended', notice.at],
+        ],
+      };
+    case 'account_reactivated':
+      return {
+        ...billing,
+        subject: `Your SoftdigitIMS workspace is active again`,
+        title: 'Workspace reactivated',
+        preheader: `${notice.companyName} is active again. Everyone can sign in.`,
+        paragraphs: [`${notice.companyName} has been reactivated. Everyone can sign in again and carry on where they left off.`],
+        button: { label: 'Open SoftdigitIMS', url: `${origin}/login` },
+      };
+    case 'plan_changed':
+      return {
+        ...billing,
+        subject: `Your SoftdigitIMS plan is now ${notice.planName}`,
+        title: 'Plan changed',
+        preheader: `${notice.companyName} is now on the ${notice.planName} plan.`,
+        paragraphs: [
+          `Softdigit changed the plan of ${notice.companyName} to ${notice.planName}${notice.billingCycle ? ` (${notice.billingCycle.toLowerCase()})` : ''}.`,
+          notice.complimentary
+            ? 'This period is complimentary: you are not charged for it. Choose a plan before it ends to keep going.'
+            : 'The change is in effect now.',
+        ],
+        details: [
+          ['Workspace', notice.companyName],
+          ['Plan', notice.planName],
+          ['Billing', notice.billingCycle],
+          [notice.complimentary ? 'Complimentary until' : 'Runs until', notice.until],
+        ],
+        button: { label: 'Open billing', url: `${origin}/upgrade` },
+      };
+    case 'trial_extended':
+      return {
+        ...billing,
+        subject: `Your SoftdigitIMS trial has been extended`,
+        title: 'Trial extended',
+        preheader: `The trial of ${notice.companyName} now runs until ${notice.trialEndsOn}.`,
+        paragraphs: [
+          `Softdigit extended the trial of ${notice.companyName} by ${notice.days} day${notice.days === 1 ? '' : 's'}. It now runs until ${notice.trialEndsOn}.`,
+          'Choose a plan any time before then to keep your data and carry on without a break.',
+        ],
+        button: { label: 'Choose a plan', url: `${origin}/upgrade` },
+      };
+    case 'backup_failed':
+      return {
+        ...base,
+        subject: `Your workspace backup did not complete – SoftdigitIMS`,
+        title: 'Backup failed',
+        preheader: `The ${notice.scheduled ? 'scheduled' : 'manual'} backup of ${notice.companyName} did not complete.`,
+        paragraphs: [
+          `The ${notice.scheduled ? 'scheduled' : 'manual'} backup of ${notice.companyName} could not be completed after several tries. Nothing in your workspace was changed.`,
+          'Open the backup page to see the reason and start a new backup. Until one succeeds, your last good backup is the newest copy.',
+        ],
+        details: [
+          ['Workspace', notice.companyName],
+          ['Type', notice.scheduled ? 'Scheduled' : 'Manual'],
+          ['When', notice.at],
+        ],
+        button: { label: 'Open backups', url: `${origin}/settings?tab=backups` },
       };
     case 'smtp_sender_changed':
       return {

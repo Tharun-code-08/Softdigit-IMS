@@ -57,6 +57,9 @@ describe('Platform tenant lifecycle and billing (e2e)', () => {
     expect(res.status).toBe(403);
     expect(res.body.error).toMatchObject({ code: 'WORKSPACE_SUSPENDED', message: 'This workspace has been suspended. Contact SoftDigit support.' });
   };
+  /** What the workspace was told: the platform's own mail log rows for the company with this subject. */
+  const toldWorkspace = (companyId: string, subject: string) =>
+    asSystem(() => prisma.systemEmailMessage.findMany({ where: { companyId, subject: { contains: subject } } }));
   const trail = (companyId: string, platformAction: string) => asSystem(() => prisma.platformAuditLog.findMany({ where: { companyId, platformAction } }));
   const tenantCopies = (companyId: string, platformAction: string) =>
     asSystem(() => prisma.auditLog.findMany({ where: { companyId, newValues: { path: ['platformAction'], equals: platformAction } } }));
@@ -156,6 +159,11 @@ describe('Platform tenant lifecycle and billing (e2e)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ reason, outcome: 'success' });
     expect(await tenantCopies(ctx.companyId, 'platform_tenant_suspend')).toHaveLength(1);
+    // The owner is told once (the replayed dialog sent nothing more), and the admin's reason stays out of the mail.
+    const suspendedMail = await toldWorkspace(ctx.companyId, 'has been suspended');
+    expect(suspendedMail.map((m) => m.recipient)).toContain(ctx.user.email.toLowerCase());
+    expect(suspendedMail.filter((m) => m.recipient === ctx.user.email.toLowerCase())).toHaveLength(1);
+    expect(JSON.stringify(suspendedMail)).not.toContain('ticket 4411');
     // A second suspension (new dialog) is refused.
     const twice = await api.post(`/api/v1/platform/tenants/${ctx.companyId}/suspend`).send({ reason, requestId: randomUUID(), confirmCode: target.companyCode });
     expect(twice.status).toBe(409);
@@ -348,6 +356,9 @@ describe('Platform tenant lifecycle and billing (e2e)', () => {
     expect(Math.abs((after.trialEndsAt?.getTime() ?? 0) - (Date.now() + 7 * DAY))).toBeLessThan(60_000);
     expect((await write(randomUUID().slice(0, 6).toUpperCase())).status).toBe(201);
     expect(await trail(ctx.companyId, 'platform_tenant_trial_extend')).toHaveLength(1);
+    const extendedMail = await toldWorkspace(ctx.companyId, 'trial has been extended');
+    expect(extendedMail.map((m) => m.recipient)).toContain(ctx.user.email.toLowerCase());
+    expect(JSON.stringify(extendedMail)).not.toContain('ticket 4411');
   });
 
   it('keeps notes admins-only, shows history, and reads billing without creating invoices', async () => {

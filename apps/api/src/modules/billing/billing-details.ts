@@ -8,6 +8,8 @@ export type BillingDetails = {
   gstin: string | null;
   stateCode: string | null;
   address: string | null;
+  /** Where invoices and billing notices are copied, besides the owner (an accounts desk). */
+  email: string | null;
 };
 
 export type BillingDetailsInput = {
@@ -15,7 +17,17 @@ export type BillingDetailsInput = {
   gstin?: string | null;
   stateCode?: string | null;
   address?: string | null;
+  email?: string | null;
 };
+
+const EMAIL_SHAPE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/;
+
+/** The billing contact stored in a workspace's or payment's billing details, or null when there is none. */
+export function billingContactEmail(details: unknown): string | null {
+  if (!details || typeof details !== 'object') return null;
+  const email = (details as { email?: unknown }).email;
+  return typeof email === 'string' && EMAIL_SHAPE.test(email.trim()) ? email.trim().toLowerCase() : null;
+}
 
 const clean = (value: string | null | undefined, max: number): string | null => {
   const text = value?.replace(/\s+/g, ' ').trim() ?? '';
@@ -36,11 +48,14 @@ export function normalizeBillingDetails(input: BillingDetailsInput | null | unde
     if (stateCode && stateCode !== gstin.slice(0, 2)) throw new BadRequestException('The state does not match the GSTIN.');
     stateCode = gstin.slice(0, 2);
   }
+  const email = clean(input.email, 254)?.toLowerCase() ?? null;
+  if (email && !EMAIL_SHAPE.test(email)) throw new BadRequestException('That billing email address is not valid. Check it and try again.');
   const details: BillingDetails = {
     legalName: clean(input.legalName, 150),
     gstin,
     stateCode,
     address: clean(input.address, 300),
+    email,
   };
   return Object.values(details).some((value) => value !== null) ? details : null;
 }

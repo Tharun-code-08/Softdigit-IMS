@@ -244,6 +244,13 @@ export class EngagementTrackerService {
         if (daysSince === campaign.dayOffset) keys.push(campaign.key);
       }
 
+      // The monthly update goes on the 1st (checked above) to workspaces whose plan is paid up.
+      if (campaign.kind === 'paid_engagement' && campaign.monthlyOnFirst) {
+        if (company.subscriptionStatus === SubscriptionStatus.ACTIVE && company.subscriptionEndsAt && company.subscriptionEndsAt.getTime() >= dayStart.getTime()) {
+          keys.push(campaign.key);
+        }
+      }
+
       if (campaign.kind === 'trial_nurture' && campaign.dayOffset != null && company.trialStartsAt) {
         const daysSince = this.daysBetween(company.trialStartsAt, dayStart);
         if (daysSince === campaign.dayOffset && daysSince <= getTrialNurtureDays()) {

@@ -26,7 +26,7 @@ import { SubscriptionInvoiceService } from '../subscription-lifecycle/subscripti
 import { CouponService } from '../coupons/coupon.service';
 import { CouponQuoteDto } from '../coupons/dto/coupon.dto';
 import { BillingQuoteService } from './billing-quote.service';
-import { normalizeBillingDetails } from './billing-details';
+import { billingContactEmail, normalizeBillingDetails } from './billing-details';
 import { CreateOrderDto, VerifyPaymentDto } from './dto/billing.dto';
 import { appendPaymentStatus, historyEntry } from './payment-history';
 import { notifySubscriptionActivated } from './notify-activation';
@@ -133,7 +133,12 @@ export class BillingController {
       });
       // Kept on the workspace so the next order starts with the same details.
       if (companyId && details) {
-        await this.prisma.company.update({ where: { id: companyId }, data: { billingDetails: details as Prisma.InputJsonValue } });
+        // A form that does not ask for the billing contact keeps the one already saved; an empty one clears it.
+        const kept = dto.billingDetails?.email === undefined
+          ? billingContactEmail((await this.prisma.company.findUnique({ where: { id: companyId }, select: { billingDetails: true } }))?.billingDetails)
+          : null;
+        const saved = kept ? { ...details, email: kept } : details;
+        await this.prisma.company.update({ where: { id: companyId }, data: { billingDetails: saved as Prisma.InputJsonValue } });
       }
       return {
         order_id: order.orderId,

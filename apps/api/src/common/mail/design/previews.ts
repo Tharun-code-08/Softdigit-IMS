@@ -64,6 +64,8 @@ import { describeAccountEmail, type AccountEmail } from '../account-email.templa
 import { emailChangeCodeEmail, emailChangeLinkEmail } from '../email-change.template';
 import { describeSecurityAlert, type SecurityAlertExtra, type SecurityAlertKind } from '../security-alert.template';
 import { describeWorkspaceNotice, type WorkspaceNotice } from '../workspace-notice.template';
+import { renderLifecycleCampaign } from '../../../modules/subscription-lifecycle/lifecycle-campaign-render';
+import { LIFECYCLE_CAMPAIGN_MAP } from '../../../modules/subscription-lifecycle/lifecycle-rules.constants';
 import { renderNoticeEmail } from './notice';
 import type { EmailKind } from './layout';
 
@@ -99,7 +101,27 @@ function accountEmail(id: string, label: string, email: AccountEmail): EmailPrev
 
 /** A workspace notice as WorkspaceNoticesService sends it. */
 function workspaceNotice(id: string, label: string, notice: WorkspaceNotice): EmailPreview {
-  return { id, label, kind: 'account', render: () => renderNoticeEmail(describeWorkspaceNotice(notice, app)) };
+  return { id, label, kind: describeWorkspaceNotice(notice, app).kind, render: () => renderNoticeEmail(describeWorkspaceNotice(notice, app)) };
+}
+
+/** A lifecycle campaign as PlatformLifecycleMailService sends it: the same words, rendered with sample data. */
+function lifecycleCampaign(id: string, label: string, kind: EmailKind, campaignKey: string, context: Record<string, string | number | undefined> = {}): EmailPreview {
+  return {
+    id,
+    label,
+    kind,
+    render: () => {
+      const campaign = LIFECYCLE_CAMPAIGN_MAP.get(campaignKey);
+      if (!campaign) throw new Error(`Unknown lifecycle campaign ${campaignKey}`);
+      const { subject, text, html } = renderLifecycleCampaign(campaign, {
+        companyName: company,
+        ctaUrl: `${app}${campaign.ctaPath ?? '/upgrade'}`,
+        unsubscribeUrl: `${app}/upgrade?unsubscribe=1`,
+        context,
+      });
+      return { subject, text, html };
+    },
+  };
 }
 
 /** A workspace template as it goes out when the business never edited it. */
@@ -661,6 +683,43 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     host: 'smtp.zoho.in',
     changedBy: `${user} (priya@example.com)`,
     at: '4 Dec 2026, 3:30 pm IST',
+  }),
+  lifecycleCampaign('billing-renewal-monthly-3', 'Monthly plan ends in 3 days (lifecycle, always sent)', 'billing', 'renewal_monthly_3', { endsOn: '7 Dec 2026' }),
+  lifecycleCampaign('billing-renewal-yearly-0', 'Yearly plan ends today (lifecycle, always sent)', 'billing', 'renewal_yearly_0', { endsOn: '7 Dec 2026' }),
+  lifecycleCampaign('billing-payment-failed-first', 'Payment failed, first attempt (always sent)', 'billing', 'dunning_1d'),
+  lifecycleCampaign('billing-payment-failed-suspended', 'Payment failed, workspace suspended (always sent)', 'billing', 'dunning_7d'),
+  lifecycleCampaign('billing-payment-followup-3d', 'Payment still pending, 3 days later (always sent)', 'billing', 'payment_followup_3d', { failedOn: '4 Dec 2026' }),
+  lifecycleCampaign('billing-trial-expired', 'Trial ended (lifecycle, always sent)', 'billing', 'trial_expired_day_0'),
+  lifecycleCampaign('tips-paid-day-1', 'Day-1 tips for a new paid workspace', 'tips', 'paid_day_1'),
+  lifecycleCampaign('tips-paid-monthly-update', 'Monthly update for paid workspaces', 'tips', 'paid_monthly_update'),
+  workspaceNotice('workspace-suspended', 'Workspace suspended by Softdigit (to owners, admins and billing contact)', {
+    type: 'account_suspended',
+    companyName: company,
+    at: '4 Dec 2026, 3:30 pm IST',
+  }),
+  workspaceNotice('workspace-reactivated', 'Workspace reactivated by Softdigit (to owners, admins and billing contact)', {
+    type: 'account_reactivated',
+    companyName: company,
+  }),
+  workspaceNotice('workspace-plan-changed', 'Plan changed by Softdigit (to owners, admins and billing contact)', {
+    type: 'plan_changed',
+    companyName: company,
+    planName: 'Pro',
+    billingCycle: 'Yearly',
+    until: '4 Dec 2027',
+    complimentary: true,
+  }),
+  workspaceNotice('workspace-trial-extended', 'Trial extended by Softdigit (to owners, admins and billing contact)', {
+    type: 'trial_extended',
+    companyName: company,
+    days: 7,
+    trialEndsOn: '18 Dec 2026',
+  }),
+  workspaceNotice('workspace-backup-failed', 'Backup failed (to owners and admins)', {
+    type: 'backup_failed',
+    companyName: company,
+    scheduled: true,
+    at: '4 Dec 2026, 2:00 am IST',
   }),
   {
     id: 'internal-platform-alert',

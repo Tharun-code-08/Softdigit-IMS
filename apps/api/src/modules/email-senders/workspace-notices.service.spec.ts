@@ -25,6 +25,44 @@ describe('WorkspaceNoticesService', () => {
     expect(where.where.memberships.some.role.name.in).toEqual(['OWNER', 'ADMIN']);
   });
 
+  it('copies plan and billing notices to the workspace billing contact, and nothing else', async () => {
+    for (const notice of [
+      { type: 'account_suspended', at: '4 Dec 2026, 3:30 pm IST' },
+      { type: 'account_reactivated' },
+      { type: 'plan_changed', planName: 'Pro', billingCycle: 'Yearly', until: '4 Dec 2027', complimentary: false },
+      { type: 'trial_extended', days: 7, trialEndsOn: '18 Dec 2026' },
+    ] as const) {
+      const { service, mail, prisma } = setup();
+      prisma.company.findUnique.mockResolvedValue({ companyName: 'Ramraj Traders', billingDetails: { email: 'Accounts@Example.com' } } as never);
+      await service.notify('co-1', notice);
+      const to = mail.sendPlatformMailLater.mock.calls.map((c) => ((c as unknown[])[0] as { to: string }).to);
+      expect({ type: notice.type, to }).toEqual({ type: notice.type, to: ['owner@example.com', 'admin@example.com', 'accounts@example.com'] });
+    }
+    // A support request or a backup failure is not billing mail.
+    const { service, mail, prisma } = setup();
+    prisma.company.findUnique.mockResolvedValue({ companyName: 'Ramraj Traders', billingDetails: { email: 'accounts@example.com' } } as never);
+    await service.notify('co-1', { type: 'backup_failed', scheduled: true, at: '4 Dec 2026, 2:00 am IST' });
+    expect(mail.sendPlatformMailLater.mock.calls.map((c) => ((c as unknown[])[0] as { to: string }).to)).toEqual(['owner@example.com', 'admin@example.com']);
+  });
+
+  it('writes the lifecycle notices without the reason an admin gave, and the backup notice without a cause', () => {
+    const origin = 'https://app.example.com';
+    const notices = [
+      { type: 'account_suspended', companyName: 'R', at: 'now' },
+      { type: 'account_reactivated', companyName: 'R' },
+      { type: 'plan_changed', companyName: 'R', planName: 'Pro', billingCycle: 'Yearly', until: '4 Dec 2027', complimentary: true },
+      { type: 'trial_extended', companyName: 'R', days: 1, trialEndsOn: '18 Dec 2026' },
+      { type: 'backup_failed', companyName: 'R', scheduled: false, at: 'now' },
+    ] as const;
+    for (const notice of notices) {
+      const rendered = renderNoticeEmail(describeWorkspaceNotice(notice, origin));
+      expect({ type: notice.type, empty: !rendered.subject || !rendered.html.includes('R') }).toEqual({ type: notice.type, empty: false });
+    }
+    expect((describeWorkspaceNotice(notices[2], origin).paragraphs ?? []).join(' ')).toContain('complimentary');
+    expect((describeWorkspaceNotice(notices[3], origin).paragraphs ?? []).join(' ')).toContain('by 1 day.');
+    expect((describeWorkspaceNotice(notices[4], origin).paragraphs ?? []).join(' ')).toContain('manual backup');
+  });
+
   it('never rejects, and one failed recipient does not stop the others', async () => {
     const { service, mail } = setup();
     mail.sendPlatformMailLater.mockRejectedValueOnce(new Error('SES down'));
