@@ -139,15 +139,14 @@ describe('edit form defaults', () => {
       materialGroup: '',
       drawingReference: 'DRW-1',
       brand: 'Bosch',
+      taxPreference: 'TAXABLE',
+      gstRate: 18,
       purchasePrice: 10,
       sellingPrice: 12,
       uom: 'pcs',
       isActive: true,
       specifications: [{ label: 'Material', value: 'Steel' }],
     });
-    // GST rate and tax preference are kept in Compliance: they are not part of this form.
-    expect(values).not.toHaveProperty('gstRate');
-    expect(values).not.toHaveProperty('taxPreference');
     expect(values.plants).toEqual([
       {
         id: 'plant-1',
@@ -168,12 +167,12 @@ describe('edit form defaults', () => {
 });
 
 describe('product payload mapping', () => {
-  function editPayload(product = legacyProduct(), change: (v: ReturnType<typeof productToFormValues>) => void = () => {}, hidden: (field: string) => boolean = never) {
+  function editPayload(product = legacyProduct(), change: (v: ReturnType<typeof productToFormValues>) => void = () => {}) {
     const raw = productToFormValues(product);
     change(raw);
     const parsed = productSchema.parse(raw);
     return mapProductFormToPayload({
-      values: formShapeToProductFormValues(parsed, product.productCode, hidden),
+      values: formShapeToProductFormValues(parsed, product.productCode, never),
       finalProductCode: product.productCode,
       mode: 'update',
     });
@@ -189,6 +188,8 @@ describe('product payload mapping', () => {
       materialGroup: null,
       drawingReference: 'DRW-1',
       brand: 'Bosch',
+      taxPreference: 'TAXABLE',
+      gstRate: 18,
       purchasePrice: 10,
       sellingPrice: 12,
       // No MRP stays no MRP.
@@ -210,26 +211,6 @@ describe('product payload mapping', () => {
       ],
       specifications: [{ label: 'Material', value: 'Steel' }],
     });
-  });
-
-  it('never sends the GST rate or tax preference, so a product edit cannot rewrite them (they are kept in Compliance)', () => {
-    const sent = JSON.parse(JSON.stringify(editPayload()));
-    expect(sent).not.toHaveProperty('gstRate');
-    expect(sent).not.toHaveProperty('taxPreference');
-    const created = JSON.parse(JSON.stringify(mapProductFormToPayload({
-      values: formShapeToProductFormValues(productSchema.parse({ ...productToFormValues(legacyProduct()), productCode: 'PUM002' }), 'PUM002', never),
-      finalProductCode: 'PUM002',
-      mode: 'create',
-    })));
-    // A create leaves them to the server: the category's suggested rate, and taxable.
-    expect(created).not.toHaveProperty('gstRate');
-    expect(created).not.toHaveProperty('taxPreference');
-  });
-
-  it('leaves the HSN code alone unless the form shows it (a company that requires it on every product)', () => {
-    const hidden = JSON.parse(JSON.stringify(editPayload(legacyProduct(), () => {}, (field) => field === 'hsnCode')));
-    expect(hidden).not.toHaveProperty('hsnCode');
-    expect(editPayload().hsnCode).toBe('8431');
   });
 
   it('sends null for an optional text field the user cleared', () => {

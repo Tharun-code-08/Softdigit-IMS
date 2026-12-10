@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Product } from '@/hooks/use-products';
 import type { ProductFormValues } from '@/lib/payload-mappers';
 import { normalizeUom } from './uom';
+import { ALLOWED_GST_RATES } from '@/hooks/compliance/use-gst';
 
 const optionalNumber = z
   .union([z.coerce.number().min(0, 'Must be 0 or more'), z.literal(''), z.null(), z.undefined()])
@@ -74,6 +75,12 @@ export const productSchema = z.object({
   materialGroup: z.string().optional(),
   drawingReference: z.string().optional(),
   brand: z.string().optional(),
+  taxPreference: z.enum(['TAXABLE', 'NON_TAXABLE']),
+  gstRate: z.coerce
+    .number()
+    .min(0, 'Must be 0 or more')
+    .max(40, 'Max 40%')
+    .refine((v) => ALLOWED_GST_RATES.includes(v), { message: 'Use a GST rate such as 0, 5, 18 or 40' }),
   purchasePrice: z.coerce.number().min(0, 'Must be 0 or more'),
   sellingPrice: z.coerce.number().min(0, 'Must be 0 or more'),
   /** Maximum retail price; blank when the product has none. */
@@ -130,6 +137,8 @@ export const productFormDefaults: ProductFormShape = {
   materialGroup: '',
   drawingReference: '',
   brand: '',
+  taxPreference: 'TAXABLE',
+  gstRate: 18,
   purchasePrice: 0,
   sellingPrice: 0,
   mrp: '',
@@ -156,6 +165,8 @@ export function productToFormValues(product: Product): ProductFormShape {
     materialGroup: product.materialGroup ?? '',
     drawingReference: product.drawingReference ?? '',
     brand: product.brand ?? '',
+    taxPreference: product.taxPreference ?? 'TAXABLE',
+    gstRate: product.gstRate ?? 0,
     purchasePrice: product.purchasePrice,
     sellingPrice: product.sellingPrice,
     mrp: product.mrp == null ? '' : String(product.mrp),
@@ -186,11 +197,7 @@ export function productToFormValues(product: Product): ProductFormShape {
   };
 }
 
-/**
- * Parsed form values in the shape the payload mapper takes. Hidden config fields are left out. The product's tax
- * details (GST rate, tax preference, and HSN code unless the company requires it here) are kept in Compliance, so
- * they are never part of this form and a save never rewrites them.
- */
+/** Parsed form values in the shape the payload mapper takes. Hidden config fields are left out. */
 export function formShapeToProductFormValues(
   raw: ProductFormShape,
   productCode: string,
@@ -204,6 +211,8 @@ export function formShapeToProductFormValues(
     materialGroup: isHidden('materialGroup') ? undefined : raw.materialGroup,
     drawingReference: isHidden('drawingReference') ? undefined : raw.drawingReference,
     brand: isHidden('brand') ? undefined : raw.brand,
+    taxPreference: raw.taxPreference,
+    gstRate: raw.gstRate,
     purchasePrice: raw.purchasePrice,
     sellingPrice: raw.sellingPrice,
     mrp: raw.mrp.trim() === '' ? null : Number(raw.mrp),

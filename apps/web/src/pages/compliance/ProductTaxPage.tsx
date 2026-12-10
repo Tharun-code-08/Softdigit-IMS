@@ -13,9 +13,9 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
 /**
- * Product tax: every product's HSN code, its own GST rate and whether it is taxable. These are tax details, so they
- * are kept here in Compliance and not on the Inventory product form. A product made without an HSN code is listed
- * under "No HSN code": e-invoices and e-way bills refuse lines without one.
+ * Product tax: every product's HSN code, its own GST rate and whether it is taxable, in one place for whoever does the
+ * tax work. They can also be set when a product is created or edited (the product form), so nothing has to be done here.
+ * A product made without an HSN code is listed under "No HSN code": e-invoices and e-way bills refuse lines without one.
  */
 
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
@@ -129,7 +129,7 @@ export function ProductTaxPage() {
     <div className="space-y-6">
       <PageHeader
         title="Product tax"
-        description="Each product's HSN code, GST rate and whether it is taxable. Invoices, e-invoices and e-way bills read them from here."
+        description="Each product's HSN code, GST rate and whether it is taxable, all in one list. You can also set them when you create or edit a product."
       >
         {canApplyCategoryRules ? (
           <Button type="button" variant="outline" onClick={() => setGstDialogOpen(true)}>

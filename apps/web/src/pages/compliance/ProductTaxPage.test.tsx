@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProductTaxList, ProductTaxQuery, ProductTaxRow } from '@/hooks/compliance/use-product-tax';
 import { ProductTaxPage } from './ProductTaxPage';
 
-// Compliance "Product tax": HSN code, own GST rate and taxable status, moved off the Inventory product form.
+// Compliance "Product tax": HSN code, own GST rate and taxable status in one list (they can also be set on the product form).
 
 const updateMutate = vi.fn();
 const asked: ProductTaxQuery[] = [];

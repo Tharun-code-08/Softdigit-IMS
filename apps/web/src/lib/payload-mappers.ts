@@ -173,9 +173,8 @@ export function mapProductFormToPayload(args: {
     materialGroup: optionalText(values.materialGroup, mode),
     drawingReference: optionalText(values.drawingReference, mode),
     brand: optionalText(values.brand, mode),
-    // Left out unless given: a create gets the category's suggested rate and is taxable; an edit keeps what is stored.
-    taxPreference: values.taxPreference,
-    gstRate: values.gstRate,
+    taxPreference: values.taxPreference ?? 'TAXABLE',
+    gstRate: values.gstRate ?? 0,
     purchasePrice: values.purchasePrice,
     sellingPrice: values.sellingPrice,
     mrp: values.mrp === undefined ? undefined : values.mrp === null ? (mode === 'update' ? null : undefined) : values.mrp,

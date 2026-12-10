@@ -101,7 +101,7 @@ describe('Accounting only in Accounting: screens (e2e)', () => {
     expect((await accountant.patch(`/api/v1/accounting/tax/product-tax/${ctx.productId}`).send({ hsnCode: '71' })).status).toBe(400);
     expect(ok<ProductTaxList['items'][number]>(await accountant.patch(`/api/v1/accounting/tax/product-tax/${ctx.productId}`).send({ hsnCode: '' })).hsnCode).toBeNull();
 
-    // The Inventory product form no longer sends these: an edit from it leaves them alone.
+    // An Inventory edit that does not send them leaves them alone.
     ok(await accountant.patch(`/api/v1/accounting/tax/product-tax/${ctx.productId}`).send({ hsnCode: '7113', gstRate: 3 }));
     const owner = authed(app, ctx.token);
     ok(await owner.patch(`/api/v1/products/${ctx.productId}`).send({ description: 'Renamed widget' }));

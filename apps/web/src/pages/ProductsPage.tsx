@@ -23,6 +23,7 @@ import {
   ShoppingCart,
   ChevronUp,
   ChevronDown,
+  Tags,
 } from '@/components/ui/icons';
 
 import { cn } from '@/lib/cn';
@@ -42,7 +43,12 @@ import {
   buildProductCategoryEntry,
   useProductCategories,
 } from '@/hooks/use-product-categories';
+import { useGstHsnSearch } from '@/hooks/use-gst-hsn-search';
+import { useGstCategoryRules } from '@/hooks/use-gst-category-rules';
+import { gstSuggestionHint, suggestGstRate } from '@/lib/gst-category';
+import { GstCategoryDialog } from '@/components/products/GstCategoryDialog';
 import { ProductSalesReport } from '@/components/products/ProductSalesReport';
+import { resolveHsnSuggestion, type HsnSuggestion } from '@/lib/hsn-suggest';
 import { useAuthStore } from '@/store/authStore';
 import { ProductUnitsPanel } from '@/components/products/ProductUnitsPanel';
 import { ProductVariantsPanel } from '@/components/products/ProductVariantsPanel';
@@ -61,6 +67,7 @@ import {
   type Product,
   type ProductFilters,
   type ProductSortField,
+  TAX_PREFERENCE_OPTIONS,
   formatTaxPreference,
   fetchAllProducts,
 } from '@/hooks/use-products';
@@ -767,6 +774,10 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   };
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [gstDialogOpen, setGstDialogOpen] = useState(false);
+  // Set once the user types a GST % themselves; until then it follows the category suggestion.
+  const [gstManual, setGstManual] = useState(false);
+  const canEditProducts = hasPermission(user, 'product:write');
   const [viewingProduct, setViewingProduct] = useState<Product | null>(null);
   // The product whose sales report is open (from its details or the row's chart button).
   const [salesProduct, setSalesProduct] = useState<Product | null>(null);
@@ -819,6 +830,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   const { categories: categoryConfig, addCategory } = useProductCategories();
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
   const [quickCategory, setQuickCategory] = useState({ name: '', description: '', defaultHsnCode: '' });
+  const [hsnSuggestion, setHsnSuggestion] = useState<HsnSuggestion | null>(null);
+  const [hsnLookupDebounced, setHsnLookupDebounced] = useState('');
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
   const deleteProduct = useDeleteProduct();
@@ -1000,8 +1013,98 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     : 'this plant';
 
   const selectedCategory = form.watch('category');
+  const watchedDescription = form.watch('description');
+  const watchedHsnCode = form.watch('hsnCode');
   const selectedCategoryConfig = categoryConfig.find((c) => c.name === selectedCategory);
   const currentPrefix = selectedCategoryConfig?.skuPrefix ?? 'PRD';
+
+  const hsnLookupRaw = useMemo(() => {
+    const hsn = (watchedHsnCode ?? '').trim();
+    const desc = (watchedDescription ?? '').trim();
+    if (/^\d{3,}$/.test(hsn)) return hsn;
+    if (desc.length >= 3) return desc;
+    return '';
+  }, [watchedHsnCode, watchedDescription]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setHsnLookupDebounced(hsnLookupRaw), 400);
+    return () => window.clearTimeout(timer);
+  }, [hsnLookupRaw]);
+
+  const gstHsnQuery = useGstHsnSearch(hsnLookupDebounced, sheetOpen || createOnly);
+
+  // GST % suggested from the category and item name (GST 2.0 slabs).
+  const gstRules = useGstCategoryRules(sheetOpen || createOnly);
+  const watchedGstRate = form.watch('gstRate');
+  const gstSuggestion = useMemo(
+    () =>
+      gstRules.data && (selectedCategory || watchedDescription?.trim())
+        ? suggestGstRate(gstRules.data, { category: selectedCategory, description: watchedDescription })
+        : null,
+    [gstRules.data, selectedCategory, watchedDescription],
+  );
+  useEffect(() => {
+    if (!gstSuggestion || gstManual) return;
+    // Editing: keep the saved rate until the category or name is changed.
+    if (
+      editingProduct &&
+      selectedCategory === editingProduct.category &&
+      watchedDescription === editingProduct.description
+    ) {
+      return;
+    }
+    if (Number(form.getValues('gstRate')) !== gstSuggestion.rate) {
+      form.setValue('gstRate', gstSuggestion.rate, { shouldValidate: true, shouldDirty: true });
+    }
+  }, [gstSuggestion, gstManual, editingProduct, selectedCategory, watchedDescription, form]);
+  const applyGstSuggestion = () => {
+    if (!gstSuggestion) return;
+    setGstManual(false);
+    form.setValue('gstRate', gstSuggestion.rate, { shouldValidate: true, shouldDirty: true });
+  };
+
+  const refreshHsnSuggestion = useCallback(() => {
+    const gstTop = gstHsnQuery.data?.[0];
+    if (gstTop) {
+      setHsnSuggestion({
+        code: gstTop.code,
+        description: gstTop.description,
+        source: 'gst',
+        confidence: 'high',
+      });
+      return;
+    }
+    const suggestion = resolveHsnSuggestion({
+      description: watchedDescription ?? '',
+      categoryName: selectedCategory,
+      categoryDefaultHsn: selectedCategoryConfig?.defaultHsnCode,
+    });
+    setHsnSuggestion(suggestion);
+  }, [
+    gstHsnQuery.data,
+    selectedCategory,
+    selectedCategoryConfig?.defaultHsnCode,
+    watchedDescription,
+  ]);
+
+  useEffect(() => {
+    refreshHsnSuggestion();
+  }, [refreshHsnSuggestion]);
+
+  const applyHsnSuggestion = () => {
+    if (!hsnSuggestion) return;
+    form.setValue('hsnCode', hsnSuggestion.code, { shouldValidate: true, shouldDirty: true });
+  };
+
+  const applyHsnCode = (code: string) => {
+    form.setValue('hsnCode', code, { shouldValidate: true, shouldDirty: true });
+  };
+
+  const hsnSuggestionSourceLabel = (source: HsnSuggestion['source']) => {
+    if (source === 'gst') return 'from GST portal';
+    if (source === 'category') return 'from category';
+    return 'from product name';
+  };
 
   const composedProductCode = `${currentPrefix}${skuNumber}`;
 
@@ -1036,12 +1139,23 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     }
     form.setValue('category', saved.name, { shouldValidate: true, shouldDirty: true });
     setQuickCategory({ name: '', description: '', defaultHsnCode: '' });
+    setHsnSuggestion(
+      entry.defaultHsnCode
+        ? {
+            code: entry.defaultHsnCode,
+            description: `${entry.name} (category default)`,
+            source: 'category',
+            confidence: 'high',
+          }
+        : null,
+    );
     setCategoryDialogOpen(false);
     toast.success(`Category "${entry.name}" created`);
   }
 
   const resetCreateForm = () => {
     setEditingProduct(null);
+    setGstManual(false);
     // Admins must explicitly pick a plant; auto-selecting the first shop often
     // assigns the wrong plant so the product never appears under the intended filter.
     const defaultPlantShopId = isShopOnlyUser(user) ? user!.shopId! : '';
@@ -1079,16 +1193,18 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   const watchedForm = useWatch({ control: form.control });
   const productDraft = useFormDraft(
     createOnly ? 'product' : null,
-    { form: watchedForm, skuNumber, custom: customFieldForm.values },
+    { form: watchedForm, skuNumber, gstManual, custom: customFieldForm.values },
     (saved) => {
       form.reset({ ...defaultValues, ...(saved.form as Partial<FormShape>) });
       setSkuNumber(saved.skuNumber ?? '');
+      setGstManual(Boolean(saved.gstManual));
       for (const [key, value] of Object.entries(saved.custom ?? {})) customFieldForm.setValue(key, value);
     },
   );
 
   const openEdit = (product: Product) => {
     setEditingProduct(product);
+    setGstManual(false);
     customFieldForm.reset(product);
     form.reset(productToFormValues(product));
     const matchedPrefix = categoryConfig.find((c) => product.productCode.startsWith(c.skuPrefix))?.skuPrefix ?? '';
@@ -1121,13 +1237,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         toast.error(missing);
         return;
       }
-      // HSN, GST rate and tax preference are kept in Compliance > Product tax: the form leaves them out (so an edit
-      // never rewrites them). HSN stays on the form only for a company that made it mandatory.
-      const values = formShapeToProductFormValues(
-        rawValues,
-        finalProductCode,
-        (field) => productFields.isHidden(field) || (field === 'hsnCode' && !productFields.isRequired('hsnCode')),
-      );
+      const values = formShapeToProductFormValues(rawValues, finalProductCode, productFields.isHidden);
       const serialFields = {
         ...(serialsOn ? { isSerialised: Boolean(rawValues.isSerialised), warrantyMonths: rawValues.warrantyMonths?.trim() ? Number(rawValues.warrantyMonths) : null } : {}),
         expiryTracking: rawValues.expiryTracking ?? 'OPTIONAL',
@@ -1665,10 +1775,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           }
         />
       ) : null}
-      {/* HSN code is a tax detail kept in Compliance > Product tax; it shows here only where the company requires it on every product. */}
-      {!productFields.isHidden('hsnCode') && productFields.isRequired('hsnCode') && (
-        <div className="fr-sm">
-          <Label htmlFor="hsnCode">{fieldLabel('HSN Code', true)}</Label>
+      {!productFields.isHidden('hsnCode') && (
+        <div className="fr-sm relative">
+          <Label htmlFor="hsnCode">{fieldLabel('HSN Code', productFields.isRequired('hsnCode'))}</Label>
           <Input
             id="hsnCode"
             inputMode="numeric"
@@ -1681,7 +1790,69 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
               {form.formState.errors.hsnCode.message}
             </p>
           )}
-          <p className="text-[11px] text-muted-foreground">Your company requires an HSN code on every product. It can be changed later in Compliance, under Product tax.</p>
+          {/* Lookups and suggestions need more room than the code: they open under the field, over the page. */}
+          <div className="absolute right-0 top-full z-20 mt-1 w-[440px] max-w-[80vw] space-y-2 empty:hidden [&:has(>*)]:rounded-md [&:has(>*)]:bg-card [&:has(>*)]:p-2 [&:has(>*)]:shadow-lg">
+          {gstHsnQuery.isFetching && hsnLookupDebounced.length >= 3 ? (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Searching GST portal…
+            </p>
+          ) : null}
+          {gstHsnQuery.isError && hsnLookupDebounced.length >= 3 ? (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              GST portal search unavailable — using local suggestions or enter HSN manually.
+            </p>
+          ) : null}
+          {(gstHsnQuery.data?.length ?? 0) > 0 ? (
+            <div className="space-y-1">
+              <p className="text-[11px] font-medium text-muted-foreground">
+                GST portal ({gstHsnQuery.data!.length} result
+                {gstHsnQuery.data!.length === 1 ? '' : 's'})
+              </p>
+            <ul className="max-h-64 overflow-y-auto rounded-md border border-border bg-card text-xs shadow-xs">
+              {gstHsnQuery.data!.map((row) => (
+                <li key={row.code} className="border-b border-border last:border-0">
+                  <button
+                    type="button"
+                    className="flex w-full flex-col gap-0.5 px-2.5 py-2 text-left hover:bg-accent sm:flex-row sm:items-center sm:gap-2"
+                    onClick={() => applyHsnCode(row.code)}
+                  >
+                    <span className="font-mono font-semibold text-foreground">{row.code}</span>
+                    <span className="text-muted-foreground">{row.description}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            </div>
+          ) : null}
+          {hsnSuggestion && watchedHsnCode?.trim() !== hsnSuggestion.code ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted px-2.5 py-2 text-xs text-foreground">
+              <span>
+                Suggested:{' '}
+                <span className="font-mono font-semibold">{hsnSuggestion.code}</span>
+                <span className="text-primary"> — {hsnSuggestion.description}</span>
+                <span className="ml-1 text-primary">
+                  ({hsnSuggestionSourceLabel(hsnSuggestion.source)})
+                </span>
+              </span>
+              <Button type="button" variant="outline" size="sm" className="h-7" onClick={applyHsnSuggestion}>
+                Use this HSN
+              </Button>
+            </div>
+          ) : null}
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Verify on the{' '}
+            <a
+              href="https://services.gst.gov.in/services/searchhsn"
+              target="_blank"
+              rel="noreferrer"
+              className="text-primary underline"
+            >
+              GST HSN search
+            </a>{' '}
+            before invoicing.
+          </p>
         </div>
       )}
     </FormRows>
@@ -1730,6 +1901,70 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             {form.formState.errors.purchasePrice.message}
           </p>
         )}
+      </div>
+      <div className="fr-sm">
+        <Label htmlFor="taxPreference">Tax Preference *</Label>
+        <Controller
+          control={form.control}
+          name="taxPreference"
+          render={({ field }) => (
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger id="taxPreference">
+                <SelectValue placeholder="Select tax preference" />
+              </SelectTrigger>
+              <SelectContent>
+                {TAX_PREFERENCE_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
+        {form.formState.errors.taxPreference && (
+          <p className="text-xs text-destructive">
+            {form.formState.errors.taxPreference.message}
+          </p>
+        )}
+      </div>
+      {/* Wide enough for the hint below; the input itself stays percentage-sized. */}
+      <div className="fr-lg">
+        <Label htmlFor="gstRate">Default GST %</Label>
+        <Input
+          id="gstRate"
+          className="w-[110px]"
+          type="number"
+          min={0}
+          max={40}
+          step="any"
+          {...form.register('gstRate', { onChange: () => setGstManual(true) })}
+        />
+        {form.formState.errors.gstRate && (
+          <p className="text-xs text-destructive">{form.formState.errors.gstRate.message}</p>
+        )}
+        <div className="space-y-1">
+        {gstSuggestion ? (
+          <p className="text-xs text-muted-foreground" data-testid="gst-suggestion-hint">
+            {gstSuggestionHint(gstSuggestion)}
+            {Number(watchedGstRate) !== gstSuggestion.rate ? (
+              <>
+                {' · '}
+                <button
+                  type="button"
+                  className="font-medium text-primary underline-offset-2 hover:underline"
+                  onClick={applyGstSuggestion}
+                >
+                  Use {gstSuggestion.rate}%
+                </button>
+              </>
+            ) : null}
+          </p>
+        ) : null}
+        <p className="text-xs text-muted-foreground">
+          Combined rate (e.g. 18 for 18%). Auto-fills sales order line tax when this product is selected.
+        </p>
+        </div>
       </div>
     </FormRows>
   </section>
@@ -2215,11 +2450,18 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             <Upload className="mr-2 h-4 w-4" />
             {isImporting && !importDryRun ? 'Uploading…' : 'Upload'}
           </Button>
+          {canEditProducts ? (
+            <Button type="button" variant="outline" onClick={() => setGstDialogOpen(true)}>
+              <Tags className="mr-2 h-4 w-4" />
+              GST by category
+            </Button>
+          ) : null}
           <Button onClick={openCreate}>
             <Plus className="mr-2 h-4 w-4" />
             Add Product
           </Button>
         </PageHeader>
+        {canEditProducts ? <GstCategoryDialog open={gstDialogOpen} onOpenChange={setGstDialogOpen} /> : null}
 
         {lowStockFilter ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-300">
