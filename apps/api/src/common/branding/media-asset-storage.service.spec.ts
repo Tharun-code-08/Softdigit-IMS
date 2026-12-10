@@ -20,7 +20,7 @@ describe('MediaAssetStorageService: company logos', () => {
 
   it('takes a 3 MB phone photo (the page allows up to 5 MB) and stores it shrunk, under the public company-logo folder', async () => {
     const stored = await service.storeAsset({ file: file(await png(), 3 * 1024 * 1024), type: MediaAssetType.LOGO, scope: { companyId: COMPANY } });
-    expect(stored.assetKey).toMatch(new RegExp(`^company-logo/${COMPANY}/logo-.+-original\.png$`));
+    expect(stored.assetKey).toMatch(new RegExp(`^company-logo/${COMPANY}/logo-.+-original\\.png$`));
     expect(writeBuffer).toHaveBeenCalledTimes(3);
     const meta = await sharp((writeBuffer.mock.calls[0] as unknown as [string, Buffer])[1]).metadata();
     expect(Math.max(meta.width ?? 0, meta.height ?? 0)).toBeLessThanOrEqual(512);

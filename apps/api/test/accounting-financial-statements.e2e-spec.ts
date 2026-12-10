@@ -15,6 +15,15 @@ type CashFlow = { sections: { key: string; total: string; lines: { label: string
 type TrialBalance = { rows: { code: string; closing: { debit: string; credit: string } }[]; totals: unknown; balanced: boolean };
 
 /**
+ * The cash flow lists the lines of a section in the order the chart's accounts were read, and that read has no ORDER BY, so the order can
+ * change from one request to the next (on CI it did, between two reads of the same books). Compare the lines by label instead.
+ */
+const withLinesByLabel = <T extends { cf: CashFlow }>(read: T): T => ({
+  ...read,
+  cf: { ...read.cf, sections: read.cf.sections.map((s) => ({ ...s, lines: [...s.lines].sort((a, b) => a.label.localeCompare(b.label)) })) },
+});
+
+/**
  * Financial statements (accounting roadmap slice 2.7): after a purchase, a sale
  * and a receipt the Profit and Loss, Balance Sheet and Cash Flow agree with
  * each other and with the trial balance, per period too; balance snapshots
@@ -105,7 +114,7 @@ describe('Financial statements (e2e)', () => {
     const again = await TenantContext.runWithSystemAccess(() => balances.refresh(ctx.companyId));
     expect(again).toEqual({ throughSeq: first.throughSeq, rows: 0 });
     const after = await read();
-    expect(after).toEqual(before);
+    expect(withLinesByLabel(after)).toEqual(withLinesByLabel(before));
 
     // A receipt after the snapshot still counts (it sits above the watermark).
     ok(await api.post('/api/v1/payments').send({ invoiceId: invoice.id, amount: 10, method: 'CASH' }));

@@ -1,8 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { todayDateString, unwrap } from './helpers/e2e-http';
-import { asSystem, ok, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
+import { unwrap } from './helpers/e2e-http';
+import { asSystem, databaseToday, ok, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
 
 type Aging = {
   summary: { totalCustomers: number; totalOutstanding: number; totalOverdue: number; overdueCustomers: number; avgCollectionDays: number };
@@ -32,6 +32,8 @@ describe('Report: customer aging (e2e)', () => {
   let other: ReportCompany;
   let late: { id: string; name: string };
   let prompt: { id: string; name: string };
+  /** Midnight (UTC) of the database's today: the day the report counts ages from (see databaseToday). */
+  let today: number;
   jest.setTimeout(240_000);
 
   /** A customer of the company's shop, made through the API. */
@@ -43,7 +45,6 @@ describe('Report: customer aging (e2e)', () => {
 
   /** An issued invoice `ageDays` old, due `dueInDays` from today (negative: already overdue). */
   const invoice = (company: ReportCompany, customerId: string, n: string, args: { ageDays: number; dueInDays: number; total: number; paid?: number; credited?: number; status?: 'ISSUED' | 'PARTIALLY_PAID' | 'DRAFT' | 'VOID' }) => {
-    const today = new Date(`${todayDateString()}T00:00:00.000Z`).getTime();
     return asSystem(() =>
       app.get(PrismaService).invoiceHeader.create({
         data: {
@@ -64,6 +65,9 @@ describe('Report: customer aging (e2e)', () => {
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
     app = await createE2eApp();
+    // The report ages an invoice with the database's clock (NOW() - invoice_date), so the dates are counted from the database's today,
+    // not from India's business date: between 00:00 and 05:30 IST they differ by a day and every age came out one short.
+    today = new Date(`${await databaseToday(app)}T00:00:00.000Z`).getTime();
     main = await seedReportCompany(app);
     other = await seedOtherCompany(app);
     const tag = main.companyId.slice(0, 6);
