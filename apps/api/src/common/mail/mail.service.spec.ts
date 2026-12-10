@@ -111,42 +111,41 @@ describe('RFQ invites from a workspace without its own sender', () => {
     deadline: null,
     recipients: [{ supplierId: 's1', supplierName: 'Supplier', email: 'x@example.com' }],
   };
+  const relay = { mode: 'platform_relay', companyId: 'company-9', fromName: 'Acme', replyTo: 'shop@acme.test', dailyCap: 25 };
 
-  function buildWith(hasVerified: boolean, env: Record<string, string>) {
+  function buildWith(resolved: () => Promise<unknown>, env: Record<string, string>) {
     const service = buildService(env);
-    const resolve = jest.fn().mockResolvedValue({});
-    (service as unknown as { emailSenders: unknown }).emailSenders = {
-      hasVerifiedPrimarySender: jest.fn().mockResolvedValue(hasVerified),
-      resolveTenantSender: resolve,
-    };
+    const resolve = jest.fn(resolved);
+    (service as unknown as { emailSenders: unknown }).emailSenders = { resolveBusinessSender: resolve };
     const platform = jest.spyOn(service, 'sendPlatformMail').mockResolvedValue({ messageId: 'm1' } as never);
-    const tenant = jest.spyOn(service, 'sendTenantMail').mockResolvedValue({ messageId: 'm2' } as never);
+    const tenant = jest.spyOn(service, 'sendTenantMail').mockResolvedValue({ messageId: 'm2', sentVia: 'relay' } as never);
     return { service, platform, tenant, resolve };
   }
 
-  it('sends from the platform address when no sender is verified', async () => {
-    const { service, platform, tenant } = buildWith(false, { SMTP_HOST: 'smtp.example.com' });
+  it('sends through the same business sender as every other document, never as plain platform mail', async () => {
+    const { service, platform, tenant, resolve } = buildWith(async () => relay, { SMTP_HOST: 'smtp.example.com' });
     const summary = await service.sendRfqInvites(invite);
     expect(summary.configured).toBe(true);
     expect(summary.sent).toBe(1);
-    expect(platform).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledWith('company-9');
+    expect(tenant).toHaveBeenCalledTimes(1);
+    expect(tenant.mock.calls[0][0]).toBe('company-9');
+    expect(platform).not.toHaveBeenCalled();
+  });
+
+  it('answers once, for every supplier, when the workspace may not send (paused, cap, broken own server)', async () => {
+    const { service, tenant } = buildWith(async () => { throw new Error('Sending from the SoftdigitIMS address is paused for your workspace.'); }, { SMTP_HOST: 'smtp.example.com' });
+    const summary = await service.sendRfqInvites({ ...invite, recipients: [...invite.recipients, { supplierId: 's2', supplierName: 'Other', email: 'y@example.com' }] });
+    expect(summary).toMatchObject({ configured: false, sent: 0, failed: 2 });
+    expect(summary.results[0].error).toMatch(/paused/);
     expect(tenant).not.toHaveBeenCalled();
   });
 
-  it('keeps using the workspace sender when one is verified', async () => {
-    const { service, platform, tenant, resolve } = buildWith(true, { SMTP_HOST: 'smtp.example.com' });
-    const summary = await service.sendRfqInvites(invite);
-    expect(summary.sent).toBe(1);
-    expect(resolve).toHaveBeenCalled();
-    expect(tenant).toHaveBeenCalledTimes(1);
-    expect(platform).not.toHaveBeenCalled();
-  });
-
-  it('fails clearly when there is no platform mail either', async () => {
-    const { service, platform } = buildWith(false, {});
+  it('fails clearly when there is no mail provider at all', async () => {
+    const { service, tenant } = buildWith(async () => relay, {});
     const summary = await service.sendRfqInvites(invite);
     expect(summary.configured).toBe(false);
     expect(summary.failed).toBe(1);
-    expect(platform).not.toHaveBeenCalled();
+    expect(tenant).not.toHaveBeenCalled();
   });
 });

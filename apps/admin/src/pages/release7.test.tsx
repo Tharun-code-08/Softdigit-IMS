@@ -257,6 +257,20 @@ describe('Communications', () => {
     await waitFor(() => expect(pause).toHaveBeenCalledWith(CO, expect.objectContaining({ reason: 'High bounce rate' })));
   });
 
+  it('shows a workspace paused on the SoftdigitIMS address, and resumes it with a reason', async () => {
+    vi.spyOn(commsApi, 'workspaceMail').mockResolvedValue([
+      { kind: 'relay', id: `relay:${CO}`, name: '', email: null, displayName: '', status: 'SUSPENDED', useForSending: false, suspendedReason: '5 of 20 went to addresses that do not exist', createdAt: '', companyId: CO, companyName: 'Other Traders', companyCode: 'OTH', plan: 'TRIAL', relayPausedReason: '5 of 20 went to addresses that do not exist', last7Days: { sent: 20, delivered: 15, bounced: 5, complained: 0 } },
+    ]);
+    const resume = vi.spyOn(commsApi, 'resumeMail').mockResolvedValue({ status: 'ACTIVE', replayed: false });
+    wrap(<WorkspaceMailPage />);
+    expect(await screen.findByText(/SoftdigitIMS address \(no address of its own\)/)).toBeTruthy();
+    expect(screen.getByText('5 of 20 went to addresses that do not exist')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Resume…' }));
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Owner cleaned the list' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Resume mail' }));
+    await waitFor(() => expect(resume).toHaveBeenCalledWith(CO, expect.objectContaining({ reason: 'Owner cleaned the list' })));
+  });
+
   it('lists deliveries with masked recipients and redacted provider errors, and filters by status', async () => {
     const list = vi.spyOn(commsApi, 'deliveries').mockResolvedValue({
       days: 7, since: '', byStatus: { DELIVERED: 8, BOUNCED: 2 }, platformMail: [{ templateId: 'welcome', sent: 5 }],

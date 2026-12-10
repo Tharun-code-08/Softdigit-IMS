@@ -1,4 +1,5 @@
 import type { DocumentEmailStatus, DocumentEmailTrigger } from '@prisma/client';
+import type { SentVia } from '../email-senders/email-sender.constants';
 import type { PurchaseOrderEmailContent } from '../../common/mail/purchase-order-supplier.template';
 import type { ReturnNoticeEmailContent } from '../../common/mail/return-notice.template';
 import type { SalesQuotationEmailContent } from '../../common/mail/sales-quotation.template';
@@ -122,6 +123,8 @@ export type DocumentEmailSendResult = {
   emailStatus: string;
   outboxId?: string;
   message?: string;
+  /** How it went out: the workspace's own server, its Softdigit address, or the platform address. */
+  sentVia?: SentVia;
 };
 
 export function kindToEntityType(kind: DocumentPdfKind): string {

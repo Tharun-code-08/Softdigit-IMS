@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import type { EmailSenderService } from '../../modules/email-senders/email-sender.service';
-import type { ResolvedWorkspaceAddressSender } from '../../modules/email-senders/email-sender.constants';
+import type { ResolvedRelaySender, ResolvedWorkspaceAddressSender } from '../../modules/email-senders/email-sender.constants';
 import { MailService, providerMessageIdOf } from './mail.service';
 
 jest.mock('nodemailer');
@@ -10,21 +10,23 @@ jest.mock('nodemailer');
  * Mail plan slice 2: workspace mail from the workspace's Softdigit address goes through the
  * platform's own provider, under the workspace's name, counted against its daily cap.
  */
-const ENV_KEYS = ['MAIL_TRANSPORT', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM', 'MAIL_REPLY_TO', 'MAIL_BCC', 'SES_CONFIGURATION_SET'];
+const ENV_KEYS = ['MAIL_TRANSPORT', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM', 'MAIL_REPLY_TO', 'MAIL_BCC', 'SES_CONFIGURATION_SET', 'SES_BUSINESS_CONFIGURATION_SET'];
 const SES = { SMTP_HOST: 'email-smtp.ap-south-1.amazonaws.com', SMTP_USER: 'AKIAEXAMPLEKEY', SMTP_PASS: 'secret', MAIL_FROM: 'no-reply@softdigitconsulting.com', MAIL_REPLY_TO: 'office@softdigitconsulting.com', MAIL_BCC: 'office@softdigitconsulting.com' };
 const workspace: ResolvedWorkspaceAddressSender = {
   mode: 'workspace_address', senderId: 'addr-1', companyId: 'co-1', fromEmail: 'ramraj@mail.softdigitconsulting.com', fromName: 'Ramraj Cotton',
   replyTo: 'owner@ramraj.test', senderEmail: 'ramraj@mail.softdigitconsulting.com', displayName: 'Ramraj Cotton', dailyCap: 200,
 };
+const relay: ResolvedRelaySender = { mode: 'platform_relay', companyId: 'co-1', fromName: 'Ramraj Cotton', replyTo: 'shop@ramraj.test', dailyCap: 25 };
 const message = { to: 'buyer@acme.test', subject: 'Quotation SQ-7', text: 'Hello', html: '<p>Hello</p>' };
 
 let savedEnv: Record<string, string | undefined>;
 const transport = { verify: jest.fn(), sendMail: jest.fn() };
 const senders = () => ({
-  resolveTenantSender: jest.fn().mockResolvedValue(workspace),
-  resolveWorkspaceSender: jest.fn().mockResolvedValue(workspace),
+  resolveBusinessSender: jest.fn().mockResolvedValue(workspace as unknown),
   reserveWorkspaceMail: jest.fn().mockResolvedValue(undefined),
   releaseWorkspaceMail: jest.fn().mockResolvedValue(undefined),
+  reserveRelay: jest.fn().mockResolvedValue(undefined),
+  releaseRelay: jest.fn().mockResolvedValue(undefined),
 });
 const build = (env: Record<string, string>, fake = senders()) => ({
   service: new MailService({ get: (key: string) => env[key] } as unknown as ConfigService, fake as unknown as EmailSenderService),
@@ -100,18 +102,80 @@ describe('workspace mail from a Softdigit address', () => {
     const { service, fake } = build({ MAIL_TRANSPORT: 'json' });
     (nodemailer.createTransport as jest.Mock).mockReturnValue(transport);
     await service.sendTenantMail('co-1', message);
-    expect(fake.resolveWorkspaceSender).toHaveBeenCalledWith('co-1');
+    expect(fake.resolveBusinessSender).toHaveBeenCalledWith('co-1');
     expect(fake.reserveWorkspaceMail).toHaveBeenCalledWith(workspace, 1);
     expect(sent().from).toBe('"Ramraj Cotton" <ramraj@mail.softdigitconsulting.com>');
   });
 
-  it('leaves the capture sink as it was for a workspace without an address', async () => {
+  it('says how a send went out', async () => {
+    const { service } = build(SES);
+    expect((await service.sendTenantMail('co-1', message)).sentVia).toBe('workspace');
+  });
+});
+
+describe('business mail from the platform address (the relay)', () => {
+  const withRelay = (env: Record<string, string>) => {
     const fake = senders();
-    fake.resolveWorkspaceSender.mockResolvedValue(null);
-    const { service } = build({ MAIL_TRANSPORT: 'json' }, fake);
-    await service.sendTenantMail('co-1', message);
+    fake.resolveBusinessSender.mockResolvedValue(relay);
+    return build(env, fake);
+  };
+
+  it('goes as "<Business> via SoftdigitIMS" from the platform address, with replies to the business', async () => {
+    const { service } = withRelay(SES);
+    const result = await service.sendTenantMail('co-1', message);
+    expect(sent().from).toBe('"Ramraj Cotton via SoftdigitIMS" <no-reply@softdigitconsulting.com>');
+    expect(sent().replyTo).toBe('shop@ramraj.test');
+    expect(result).toMatchObject({ from: 'no-reply@softdigitconsulting.com', replyTo: 'shop@ramraj.test', sentVia: 'relay' });
+  });
+
+  it("is never copied to the platform's BCC address, and counts its recipients against the relay cap", async () => {
+    const { service, fake } = withRelay(SES);
+    await service.sendTenantMail('co-1', { ...message, cc: 'b@acme.test' });
+    expect(sent().bcc).toBeUndefined();
+    expect(fake.reserveRelay).toHaveBeenCalledWith(relay, 2);
     expect(fake.reserveWorkspaceMail).not.toHaveBeenCalled();
-    expect(sent().from).toContain('no-reply@softdigitconsulting.com');
+  });
+
+  it('gives the count back when the send fails, and does not send when the cap refuses', async () => {
+    transport.sendMail.mockRejectedValueOnce(new Error('554 Message rejected'));
+    const failing = withRelay(SES);
+    await expect(failing.service.sendTenantMail('co-1', message)).rejects.toThrow('554');
+    expect(failing.fake.releaseRelay).toHaveBeenCalledWith(relay, 1);
+
+    transport.sendMail.mockClear();
+    const refused = withRelay(SES);
+    refused.fake.reserveRelay.mockRejectedValue(new Error("today's limit of 25 emails"));
+    await expect(refused.service.sendTenantMail('co-1', message)).rejects.toThrow(/today's limit/);
+    expect(transport.sendMail).not.toHaveBeenCalled();
+    expect(refused.fake.releaseRelay).not.toHaveBeenCalled();
+  });
+
+  it('cannot put anything but a name in the sender name', async () => {
+    const fake = senders();
+    fake.resolveBusinessSender.mockResolvedValue({ ...relay, fromName: 'Evil" <ceo@bank.test>\r\nBcc: x@y.test' });
+    const { service } = build(SES, fake);
+    await service.sendTenantMail('co-1', message);
+    expect(sent().from).toBe('"Evil ceo bank.test Bcc: x y.test via SoftdigitIMS" <no-reply@softdigitconsulting.com>');
+  });
+
+  it('is not sent when the mail provider is not set up', async () => {
+    const { service } = withRelay({});
+    await expect(service.sendTenantMail('co-1', message)).rejects.toThrow(/verify a sender/);
+    expect(transport.sendMail).not.toHaveBeenCalled();
+  });
+
+  it('is tagged as the workspace\'s own mail so a customer\'s bounce counts toward its health, not the platform list', async () => {
+    const { service } = withRelay({ ...SES, SES_CONFIGURATION_SET: 'softdigit-events' });
+    await service.sendTenantMail('co-1', message);
+    expect((transport.sendMail.mock.calls[0][0] as { headers?: Record<string, string> }).headers?.['X-SES-MESSAGE-TAGS']).toBe('kind=business, company=co-1');
+  });
+
+  it('goes through the capture sink with the relay sender, so tests see what production would send', async () => {
+    const { service } = withRelay({ MAIL_TRANSPORT: 'json' });
+    (nodemailer.createTransport as jest.Mock).mockReturnValue(transport);
+    const result = await service.sendTenantMail('co-1', message);
+    expect(sent().from).toContain('"Ramraj Cotton via SoftdigitIMS" <');
+    expect(result.sentVia).toBe('relay');
   });
 });
 
@@ -123,6 +187,25 @@ describe('delivery tracking', () => {
     const { service } = build(tracked);
     await service.sendTenantMail('co-1', message);
     expect(headers()).toEqual({ 'X-SES-CONFIGURATION-SET': 'softdigit-events', 'X-SES-MESSAGE-TAGS': 'kind=workspace, company=co-1' });
+  });
+
+  it("sends a workspace's mail through the workspace configuration set when there is one, and the platform's through the platform's", async () => {
+    const both = { ...tracked, SES_BUSINESS_CONFIGURATION_SET: 'softdigit-business' };
+    const business = build(both);
+    await business.service.sendTenantMail('co-1', message);
+    expect(headers()).toEqual({ 'X-SES-CONFIGURATION-SET': 'softdigit-business', 'X-SES-MESSAGE-TAGS': 'kind=workspace, company=co-1' });
+    transport.sendMail.mockClear();
+    await build(both).service.sendPlatformMail(message);
+    expect(headers()).toEqual({ 'X-SES-CONFIGURATION-SET': 'softdigit-events', 'X-SES-MESSAGE-TAGS': 'kind=platform' });
+    transport.sendMail.mockClear();
+    await build(both).service.sendPlatformMail({ ...message, kind: 'internal' });
+    expect(headers()).toEqual({ 'X-SES-CONFIGURATION-SET': 'softdigit-events', 'X-SES-MESSAGE-TAGS': 'kind=internal' });
+  });
+
+  it('keeps using the platform configuration set for a workspace until the workspace one is configured', async () => {
+    const { service } = build(tracked);
+    await service.sendTenantMail('co-1', message);
+    expect(headers()?.['X-SES-CONFIGURATION-SET']).toBe('softdigit-events');
   });
 
   it('tags the platform\'s own mail as such', async () => {

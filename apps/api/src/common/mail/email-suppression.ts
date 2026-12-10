@@ -27,10 +27,12 @@ export async function recordSuppression(
   );
 }
 
-export async function isSuppressed(prisma: PrismaService, email: string): Promise<boolean> {
+/** Whether the address is on the list; with `reasons`, only when it was put there for one of them. */
+export async function isSuppressed(prisma: PrismaService, email: string, reasons?: SuppressionReason[]): Promise<boolean> {
   const address = normaliseAddress(email);
   const row = await TenantContext.runWithSystemAccess(() =>
-    prisma.emailSuppression.findUnique({ where: { email: address }, select: { email: true } }),
+    prisma.emailSuppression.findUnique({ where: { email: address }, select: { email: true, reason: true } }),
   );
-  return Boolean(row);
+  if (!row) return false;
+  return !reasons || reasons.includes(row.reason as SuppressionReason);
 }

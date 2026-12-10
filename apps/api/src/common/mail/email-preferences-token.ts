@@ -8,10 +8,15 @@ import { createHmac, timingSafeEqual } from 'crypto';
  */
 const PURPOSE = 'email-preferences:v1:tips';
 
-function secretFrom(env: (key: string) => string | undefined): string {
-  const secret = env('EMAIL_PREFERENCES_SECRET') || env('JWT_SECRET');
-  if (!secret) throw new Error('EMAIL_PREFERENCES_SECRET (or JWT_SECRET) is required to sign unsubscribe links.');
-  return secret;
+/**
+ * The secrets a link may have been signed with, newest first: EMAIL_PREFERENCES_SECRET, then
+ * JWT_SECRET, which signed every link sent before the dedicated secret was set. New links use
+ * the first; an old link keeps working because verification tries both.
+ */
+function secretsFrom(env: (key: string) => string | undefined): string[] {
+  const secrets = [env('EMAIL_PREFERENCES_SECRET'), env('JWT_SECRET')].filter((value): value is string => Boolean(value));
+  if (secrets.length === 0) throw new Error('EMAIL_PREFERENCES_SECRET (or JWT_SECRET) is required to sign unsubscribe links.');
+  return [...new Set(secrets)];
 }
 
 function mac(secret: string, userId: string): Buffer {
@@ -19,7 +24,7 @@ function mac(secret: string, userId: string): Buffer {
 }
 
 export function signEmailPreferencesToken(userId: string, env: (key: string) => string | undefined): string {
-  const secret = secretFrom(env);
+  const [secret] = secretsFrom(env);
   return `${Buffer.from(userId, 'utf8').toString('base64url')}.${mac(secret, userId).toString('base64url')}`;
 }
 
@@ -36,7 +41,9 @@ export function verifyEmailPreferencesToken(token: string, env: (key: string) =>
     return null;
   }
   if (!/^[0-9a-f-]{36}$/i.test(userId)) return null;
-  const expected = mac(secretFrom(env), userId);
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-  return userId;
+  const valid = secretsFrom(env).some((secret) => {
+    const expected = mac(secret, userId);
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  });
+  return valid ? userId : null;
 }

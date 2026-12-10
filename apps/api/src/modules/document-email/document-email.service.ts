@@ -517,6 +517,7 @@ export class DocumentEmailService {
         pdfAttached: true,
         emailStatus: 'sent',
         outboxId: row.id,
+        sentVia: delivery.sentVia,
       };
     } catch (err) {
       const message = (err as Error).message ?? 'Email send failed';

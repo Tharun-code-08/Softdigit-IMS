@@ -22,6 +22,30 @@ describe('email preferences', () => {
     });
   });
 
+  describe('unsubscribe token when EMAIL_PREFERENCES_SECRET is set later', () => {
+    const JWT = 'test-secret-that-is-long-enough-for-hmac-use';
+    const NEW = 'dedicated-preferences-secret-of-32-chars-or-more';
+    const before = (key: string) => (key === 'JWT_SECRET' ? JWT : undefined);
+    const after = (key: string) => (key === 'JWT_SECRET' ? JWT : key === 'EMAIL_PREFERENCES_SECRET' ? NEW : undefined);
+
+    it('keeps every link already sent working, and signs new ones with the new secret', () => {
+      const sentBefore = signEmailPreferencesToken(USER, before);
+      expect(verifyEmailPreferencesToken(sentBefore, after)).toBe(USER);
+      const sentAfter = signEmailPreferencesToken(USER, after);
+      expect(sentAfter).not.toBe(sentBefore);
+      expect(verifyEmailPreferencesToken(sentAfter, after)).toBe(USER);
+    });
+
+    it('does not accept a link signed with a secret that was never ours', () => {
+      const foreign = signEmailPreferencesToken(USER, () => 'a-secret-nobody-here-has-ever-configured-at-all');
+      expect(verifyEmailPreferencesToken(foreign, after)).toBeNull();
+    });
+
+    it('needs one of the two secrets', () => {
+      expect(() => signEmailPreferencesToken(USER, () => undefined)).toThrow(/EMAIL_PREFERENCES_SECRET/);
+    });
+  });
+
   describe('EmailPreferencesService', () => {
     function setup(user: { productTipsOptIn: boolean | null; consent?: boolean }) {
       const row = {

@@ -2,7 +2,19 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { Prisma, RoleName, SubscriptionPlan, SubscriptionStatus, WorkspaceMailStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import type { ResolvedWorkspaceAddressSender } from './email-sender.constants';
+import type { ResolvedRelaySender } from './email-sender.constants';
 import { WORKSPACE_MAIL_PAUSE, WorkspaceMailService, workspaceMailDay } from './workspace-mail.service';
+
+/** SystemSetting rows kept in memory: the workspace's relay pause flag lives there. */
+function fakeSettings(initial: Record<string, unknown> = {}) {
+  const rows = new Map<string, unknown>(Object.entries(initial));
+  return {
+    rows,
+    findUnique: jest.fn(async ({ where }: { where: { key: string } }) => (rows.has(where.key) ? { key: where.key, value: rows.get(where.key) } : null)),
+    upsert: jest.fn(async ({ where, create }: { where: { key: string }; create: { value: unknown } }) => { rows.set(where.key, create.value); return {}; }),
+    deleteMany: jest.fn(async ({ where }: { where: { key: string } }) => ({ count: rows.delete(where.key) ? 1 : 0 })),
+  };
+}
 
 /**
  * Mail plan slice 2: a paid workspace claims name@WORKSPACE_MAIL_DOMAIN once, sends its
@@ -37,6 +49,9 @@ function setup(opts: { company?: object | null; address?: object | null; env?: R
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => row(data)),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => row({ ...(opts.address ?? {}), ...Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)) })),
     },
+    systemSetting: fakeSettings(),
+    shop: { findFirst: jest.fn().mockResolvedValue({ email: 'shop@ramraj.test' }) },
+    user: { findFirst: jest.fn().mockResolvedValue({ email: 'owner@ramraj.test' }) },
   };
   const audit = { logTenant: jest.fn() };
   const redis = opts.redis === undefined ? fakeRedis() : opts.redis;
@@ -150,9 +165,9 @@ describe('resolving the address as a sender', () => {
 
   it('is blocked, with a reason, when paused or after a downgrade to a trial', async () => {
     const paused = await setup({ address: row({ status: WorkspaceMailStatus.SUSPENDED }) }).svc.resolveSender('co-1');
-    expect(paused).toEqual({ blocked: expect.stringMatching(/paused/) });
+    expect(paused).toEqual({ blockedKind: 'paused', blocked: expect.stringMatching(/paused/) });
     const downgraded = await setup({ address: row(), company: { ...paid, subscriptionPlan: SubscriptionPlan.TRIAL } }).svc.resolveSender('co-1');
-    expect(downgraded).toEqual({ blocked: expect.stringMatching(/needs a paid plan/) });
+    expect(downgraded).toEqual({ blockedKind: 'plan', blocked: expect.stringMatching(/needs a paid plan/) });
   });
 });
 
@@ -214,8 +229,9 @@ describe('changing the address settings', () => {
 });
 
 describe('delivery counts and the automatic pause', () => {
-  function statsSetup(totals: { sent?: number; delivered?: number; bounced?: number; complained?: number } = {}, paused = 1) {
+  function statsSetup(totals: { sent?: number; delivered?: number; bounced?: number; complained?: number } = {}, paused = 1, relayPaused = false) {
     const prisma = {
+      systemSetting: fakeSettings(relayPaused ? { 'business_relay_pause:company:co-1': { reason: 'earlier' } } : {}),
       workspaceMailStats: {
         upsert: jest.fn().mockResolvedValue({}),
         update: jest.fn().mockResolvedValue({}),
@@ -286,7 +302,7 @@ describe('delivery counts and the automatic pause', () => {
   });
 
   it('reports a pause once: an address already paused is left alone', async () => {
-    await expect(statsSetup({ sent: 60, bounced: 6 }, 0).svc.pauseIfUnhealthy('co-1')).resolves.toBeNull();
+    await expect(statsSetup({ sent: 60, bounced: 6 }, 0, true).svc.pauseIfUnhealthy('co-1')).resolves.toBeNull();
   });
 
   it('resuming starts the counts afresh, so the next bounce does not pause it again', async () => {
@@ -330,5 +346,96 @@ describe('receiving mail at workspace addresses', () => {
     await expect(svc.findByRecipients(['ceo@softdigitconsulting.com', ''])).resolves.toEqual([]);
     await expect(setup({ env: { WORKSPACE_MAIL_DOMAIN: '' } }).svc.findByRecipients([`ramraj@${DOMAIN}`])).resolves.toEqual([]);
     expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('sending from the platform address (the relay)', () => {
+  const trial = { ...paid, subscriptionPlan: SubscriptionPlan.TRIAL, trialEndsAt: new Date(Date.now() + 5 * 864e5), subscriptionEndsAt: null };
+  const relay = (over: Partial<ResolvedRelaySender> = {}) => ({ mode: 'platform_relay', companyId: 'co-1', fromName: 'Ramraj Cotton', replyTo: 'shop@ramraj.test', dailyCap: 3, ...over }) as ResolvedRelaySender;
+
+  it("sends as the business, with replies to the shop's own email and a cap by plan", async () => {
+    const lookup = await setup().svc.resolveRelay('co-1');
+    expect(lookup.sender).toEqual({ mode: 'platform_relay', companyId: 'co-1', fromName: 'Ramraj Cotton', replyTo: 'shop@ramraj.test', dailyCap: 200 });
+    expect((await setup({ company: trial }).svc.resolveRelay('co-1')).sender?.dailyCap).toBe(25);
+    expect((await setup({ company: { ...paid, subscriptionPlan: SubscriptionPlan.PLUS } }).svc.resolveRelay('co-1')).sender?.dailyCap).toBe(500);
+  });
+
+  it("replies to the owner when the shop has no email on file", async () => {
+    const { svc, prisma } = setup();
+    prisma.shop.findFirst.mockResolvedValue({ email: '  ' });
+    expect((await svc.resolveRelay('co-1')).sender?.replyTo).toBe('owner@ramraj.test');
+  });
+
+  it('refuses a workspace that is paused, or whose subscription has run out', async () => {
+    const paused = setup();
+    await paused.svc.suspendRelay('co-1', 'too many bounces', false);
+    expect(await paused.svc.resolveRelay('co-1')).toEqual({ blocked: expect.stringMatching(/paused/) });
+    const ended = setup({ company: { ...paid, subscriptionEndsAt: new Date(Date.now() - 10 * 864e5) } });
+    expect(await ended.svc.resolveRelay('co-1')).toEqual({ blocked: expect.stringMatching(/not active/) });
+    expect(await setup({ company: null }).svc.resolveRelay('co-1')).toEqual({ blocked: expect.stringMatching(/not found/) });
+  });
+
+  it('counts recipients against the workspace cap and gives them back when the send fails', async () => {
+    const { svc, redis } = setup();
+    await svc.reserveRelay(relay(), 2);
+    await svc.reserveRelay(relay(), 1);
+    await expect(svc.reserveRelay(relay(), 1)).rejects.toMatchObject({ status: 429 });
+    // The refused send gave its own recipient back; a failed send of 3 gives all of them back.
+    expect(redis!.store.get(`business-relay:sent:co-1:${workspaceMailDay()}`)).toBe(3);
+    await svc.releaseRelay(relay(), 3);
+    expect(redis!.store.get(`business-relay:sent:co-1:${workspaceMailDay()}`)).toBe(0);
+  });
+
+  it('stops at the platform-wide ceiling so that codes and invitations always have room', async () => {
+    const { svc, redis } = setup({ env: { BUSINESS_RELAY_GLOBAL_DAILY_CAP: '4' } });
+    redis!.store.set(`business-relay:sent:all:${workspaceMailDay()}`, 4);
+    await expect(svc.reserveRelay(relay({ dailyCap: 100 }), 1)).rejects.toMatchObject({ status: 503 });
+    expect(redis!.store.get(`business-relay:sent:co-1:${workspaceMailDay()}`)).toBe(0);
+  });
+
+  it('is not counted, or refused, by the capture sink or when the counter store is down', async () => {
+    const sink = setup({ env: { MAIL_TRANSPORT: 'json' } });
+    await sink.svc.reserveRelay(relay({ dailyCap: 1 }), 5);
+    expect(sink.redis!.incrby).not.toHaveBeenCalled();
+    const down = setup();
+    down.redis!.incrby.mockRejectedValue(new Error('ECONNREFUSED'));
+    await expect(down.svc.reserveRelay(relay(), 1)).resolves.toBeUndefined();
+  });
+
+  it('lists the workspaces paused on the platform address next to the addresses, for the Control Center', async () => {
+    const OTHER = '99999999-aaaa-4bbb-8ccc-dddddddddddd';
+    const { svc, prisma } = setup();
+    (prisma.workspaceMailAddress as Record<string, unknown>).findMany = jest.fn().mockResolvedValue([{ ...row(), company: { companyName: 'Ramraj Cotton', companyCode: 'RAM', subscriptionPlan: 'PRO' } }]);
+    (prisma as Record<string, unknown>).company = { findMany: jest.fn().mockResolvedValue([{ id: OTHER, companyName: 'Other Traders', companyCode: 'OTH', subscriptionPlan: 'TRIAL' }]) };
+    prisma.systemSetting.rows.set(`business_relay_pause:company:${OTHER}`, { reason: '5 of 20 bounced', pausedAt: '2027-02-06T10:00:00.000Z' });
+    prisma.systemSetting.rows.set('business_relay_pause:company:co-1', { reason: 'Paused by SoftDigit: spam' });
+    // A pause left by a workspace that no longer exists is not listed.
+    prisma.systemSetting.rows.set('business_relay_pause:company:11111111-aaaa-4bbb-8ccc-dddddddddddd', { reason: 'gone' });
+    (prisma.systemSetting as Record<string, unknown>).findMany = jest.fn(async () =>
+      [...prisma.systemSetting.rows.entries()].map(([key, value]) => ({ key, value, updatedAt: new Date('2027-02-06T10:00:00Z') })),
+    );
+    jest.spyOn(svc, 'recentStats').mockResolvedValue({ sent: 3, delivered: 2, bounced: 1, complained: 0 });
+    const list = await svc.listForPlatform();
+    expect(list).toHaveLength(2);
+    expect(list[0]).toMatchObject({ kind: 'address', companyId: 'co-1', relayPausedReason: 'Paused by SoftDigit: spam' });
+    expect(list[1]).toMatchObject({ kind: 'relay', id: `relay:${OTHER}`, status: 'SUSPENDED', companyName: 'Other Traders', plan: 'TRIAL', suspendedReason: '5 of 20 bounced', email: null });
+  });
+
+  it("pauses a workspace that has no address of its own when its bounces pile up, and says so once", async () => {
+    const { svc, prisma } = (() => {
+      const base = setup();
+      Object.assign(base.prisma, {
+        workspaceMailStats: { aggregate: jest.fn().mockResolvedValue({ _sum: { sent: 60, delivered: null, bounced: 6, complained: null } }), deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      });
+      (base.prisma.workspaceMailAddress as Record<string, unknown>).updateMany = jest.fn().mockResolvedValue({ count: 0 });
+      return base;
+    })();
+    await expect(svc.pauseIfUnhealthy('co-1')).resolves.toMatch(/6 of 60/);
+    expect(prisma.systemSetting.rows.has('business_relay_pause:company:co-1')).toBe(true);
+    await expect(svc.relayPauseReason('co-1')).resolves.toMatch(/6 of 60/);
+    await expect(svc.pauseIfUnhealthy('co-1')).resolves.toBeNull();
+    // One resume lets both the address and the relay send again.
+    await expect(svc.resume('co-1')).resolves.toBe(true);
+    await expect(svc.relayPauseReason('co-1')).resolves.toBeNull();
   });
 });

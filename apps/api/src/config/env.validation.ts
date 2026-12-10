@@ -1,4 +1,4 @@
-import { mailFromProblem } from '../common/mail/platform-sender';
+import { mailFromProblem, mailTransportProblem } from '../common/mail/platform-sender';
 import { webLinkProblem } from '../common/mail/web-link-config';
 import { readAwsSmsConfig } from '../common/otp/aws-sms-config';
 import * as Joi from 'joi';
@@ -77,6 +77,15 @@ export const envValidationSchema = Joi.object({
    * (/webhooks/ses/events) accepts messages from it alone. Unset: tracking is off.
    */
   SES_CONFIGURATION_SET: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{1,64}$/).empty('').optional(),
+  /**
+   * The configuration set for a workspace's own mail (documents, its Softdigit address, its own
+   * domain). It publishes to the same topic, and its suppression options override the account
+   * list, so one workspace's bounced customer does not block that address for everyone.
+   * SES_CONFIGURATION_SET keeps serving platform mail, and workspace mail too while this is unset.
+   */
+  SES_BUSINESS_CONFIGURATION_SET: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{1,64}$/).empty('').optional(),
+  /** Recipients a day the platform relays for all workspaces together ("<Shop> via SoftdigitIMS"); 20000 when unset. */
+  BUSINESS_RELAY_GLOBAL_DAILY_CAP: Joi.number().integer().min(1).optional(),
   SES_EVENTS_TOPIC_ARN: Joi.string().trim().pattern(/^arn:aws[a-z-]*:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]{1,256}$/).empty('').optional(),
   /**
    * Receiving mail at workspace addresses. Amazon SES saves each message to MAIL_INBOUND_BUCKET
@@ -281,7 +290,7 @@ export const envValidationSchema = Joi.object({
   BACKUP_ENCRYPTION_KEYS: Joi.string().trim().empty('').optional(),
   BACKUP_ENCRYPTION_ACTIVE_KEY: Joi.string().trim().empty('').optional(),
 }).custom((env: Record<string, unknown>) => {
-  const problem = secretProblem(env) ?? backupKeyProblem(env) ?? otpProviderProblem(env) ?? mailFromProblem(env) ?? webLinkProblem(env) ?? gstConfigProblem(env);
+  const problem = secretProblem(env) ?? backupKeyProblem(env) ?? otpProviderProblem(env) ?? mailTransportProblem(env) ?? mailFromProblem(env) ?? webLinkProblem(env) ?? gstConfigProblem(env);
   if (problem) throw new Error(problem);
   return env;
 });

@@ -123,6 +123,8 @@ describe('Amazon SES delivery events (e2e)', () => {
     expect((await prisma.workspaceMailAddress.findFirstOrThrow({ where: { companyId } })).status).toBe(WorkspaceMailStatus.ACTIVE);
   });
 
+  const workspaceMailService = () => app.get(WorkspaceMailService);
+
   it('pauses the workspace once its bounces pass the limit, and tells the platform admin', async () => {
     if (!E2E_DB_ENABLED) return;
     for (let i = 1; i < WORKSPACE_MAIL_PAUSE.bounce.min; i += 1) {
@@ -134,13 +136,16 @@ describe('Amazon SES delivery events (e2e)', () => {
     expect(await prisma.platformNotification.count({ where: { companyId, notificationKey: 'workspace_mail_paused' } })).toBe(1);
     // Paused: the address no longer resolves as a sender.
     const lookup = await app.get(WorkspaceMailService).resolveSender(companyId);
-    expect(lookup).toEqual({ blocked: expect.stringMatching(/paused/) });
+    expect(lookup).toEqual({ blocked: expect.stringMatching(/paused/), blockedKind: 'paused' });
+    // The platform address its documents fall back to is paused with it, so the problem is not hidden by sending from there.
+    expect(await workspaceMailService().resolveRelay(companyId)).toEqual({ blocked: expect.stringMatching(/paused/) });
   });
 
   it('resuming lets it send again with fresh counts', async () => {
     if (!E2E_DB_ENABLED) return;
     const workspaceMail = app.get(WorkspaceMailService);
     await expect(workspaceMail.resume(companyId)).resolves.toBe(true);
+    expect((await workspaceMail.resolveRelay(companyId)).sender).toMatchObject({ mode: 'platform_relay', companyId });
     expect(await workspaceMail.recentStats(companyId)).toEqual({ sent: 0, delivered: 0, bounced: 0, complained: 0 });
     expect((await workspaceMail.resolveSender(companyId))?.sender?.fromEmail).toBe(`${name}@mail.e2e.test`);
   });

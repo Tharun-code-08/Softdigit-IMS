@@ -39,6 +39,7 @@ const bad = (msg) => {
   console.log(`PROBLEM  ${msg}`);
 };
 const info = (msg) => console.log(`info     ${msg}`);
+const warn = (msg) => console.log(`warning  ${msg}`);
 
 const prod = env.NODE_ENV === 'production';
 (prod ? ok : bad)(`NODE_ENV is ${prod ? 'production' : 'not production (the startup rules below apply only in production)'}`);
@@ -99,6 +100,17 @@ if (linkUrl) {
   else ok(`links in emails go to ${linkUrl.origin}`);
 }
 
+// Same rules as mailTransportProblem() and mailFromProblem(): mail must really go out, from a real address.
+const mailTransport = (env.MAIL_TRANSPORT || '').trim().toLowerCase();
+if (mailTransport === 'json') bad('MAIL_TRANSPORT=json only captures mail and sends nothing (production refuses to start): use ses or an SMTP_HOST');
+else if (mailTransport !== 'ses' && !(env.SMTP_HOST || '').trim()) bad('no mail provider is set (production refuses to start): use MAIL_TRANSPORT=ses or an SMTP_HOST');
+else ok(`mail goes out through ${mailTransport === 'ses' ? 'the Amazon SES API' : 'SMTP'}`);
+const smtpUser = (env.SMTP_USER || '').trim();
+const looksLikeAddress = (v) => /^[^s@]+@[^s@]+.[^s@]+$/.test(v);
+if (mailTransport === 'ses' && !(env.MAIL_FROM || '').trim()) bad('MAIL_FROM is required with MAIL_TRANSPORT=ses (production refuses to start)');
+else if ((env.SMTP_HOST || '').trim() && smtpUser && !looksLikeAddress(smtpUser) && !(env.MAIL_FROM || '').trim()) bad('MAIL_FROM is required when SMTP_USER is not an email address (production refuses to start)');
+else ok('mail has a real sender address');
+
 // RFQ supplier links are signed with this; without it sending an RFQ fails with a server error.
 if (!(env.SUPPLIER_PORTAL_SECRET || '').trim()) bad('SUPPLIER_PORTAL_SECRET is not set: sending an RFQ would fail (supplier links cannot be signed)');
 else ok('SUPPLIER_PORTAL_SECRET is set');
@@ -115,6 +127,19 @@ if (linkUrl && appBase) {
     /* APP_BASE_URL is not an address; the Google sign-in check reports that */
   }
 }
+// Mail tracking and copies (warnings: the app starts without them, but mail behaves differently).
+if (mailTransport === 'ses') {
+  const hasSet = Boolean((env.SES_CONFIGURATION_SET || '').trim());
+  const hasTopic = Boolean((env.SES_EVENTS_TOPIC_ARN || '').trim());
+  if (hasSet !== hasTopic) warn(`${hasSet ? 'SES_CONFIGURATION_SET' : 'SES_EVENTS_TOPIC_ARN'} is set without ${hasSet ? 'SES_EVENTS_TOPIC_ARN' : 'SES_CONFIGURATION_SET'}: delivery tracking needs both (bounces and spam complaints would be missed)`);
+  else if (!hasSet) warn('delivery tracking is off (SES_CONFIGURATION_SET and SES_EVENTS_TOPIC_ARN unset): bounces, spam complaints and delivery status are not recorded');
+  else ok('delivery tracking is configured (SES_CONFIGURATION_SET and SES_EVENTS_TOPIC_ARN)');
+  if (hasSet && !(env.SES_BUSINESS_CONFIGURATION_SET || '').trim()) {
+    warn("SES_BUSINESS_CONFIGURATION_SET is not set: workspaces' mail still uses SES_CONFIGURATION_SET, so one workspace's bounced customer can block that address for every workspace (create the set with the suppression override first)");
+  }
+}
+if ((env.MAIL_BCC || '').trim()) warn(`MAIL_BCC is set: a copy of ordinary platform mail goes to ${env.MAIL_BCC.trim()} (never codes or reset links, never a workspace's mail)`);
+if (!(env.EMAIL_PREFERENCES_SECRET || '').trim()) warn('EMAIL_PREFERENCES_SECRET is not set: unsubscribe links are signed with JWT_SECRET (it works; rotating JWT_SECRET would break links already sent)');
 if (env.SECRET_VAULT_KEYS && env.SECRET_VAULT_ACTIVE_KEY) ok('SECRET_VAULT_KEYS and SECRET_VAULT_ACTIVE_KEY are set (GST portal credentials, webhooks)');
 else info('SECRET_VAULT_KEYS / SECRET_VAULT_ACTIVE_KEY not both set: GST portal credentials and webhooks will be unavailable');
 info(`REDIS_DB is ${env.REDIS_DB === undefined ? 'unset (0)' : JSON.stringify(env.REDIS_DB)}; staging and production on one Redis need different values`);

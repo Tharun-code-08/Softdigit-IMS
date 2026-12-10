@@ -409,6 +409,8 @@ export class MailInboundService {
         replyTo,
         attachments: included.map((attachment) => ({ filename: attachment.filename, content: attachment.content, contentType: attachment.contentType })),
         platformBcc: false,
+        // Its own kind and no company: a bounce of this copy says nothing about the platform's
+        // list or the workspace's health, and must not suppress the owner's forwarding address.
         tags: { kind: 'forward' },
         // Marks the copy as forwarded by a program, and lets us recognise it if it ever comes back.
         headers: { 'Auto-Submitted': 'auto-forwarded', [FORWARDED_HEADER]: '1' },

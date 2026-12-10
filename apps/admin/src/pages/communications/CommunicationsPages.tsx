@@ -225,7 +225,7 @@ export function WorkspaceMailPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Workspace mail" description="Addresses workspaces send from. Pause one that is sending spam or bouncing; resuming resets its counters." />
+      <PageHeader title="Workspace mail" description="Addresses workspaces send from, and workspaces paused on the SoftdigitIMS address their documents use when they have none. Pause one that is sending spam or bouncing; resuming resets its counters and lifts both." />
       {list.isError ? (
         <InlineError error={list.error} onRetry={() => void list.refetch()} />
       ) : (
@@ -246,7 +246,7 @@ export function WorkspaceMailPage() {
           }
         >
           {list.isPending && <EmptyRow cols={7}>Loading…</EmptyRow>}
-          {list.data?.length === 0 && <EmptyRow cols={7}>No workspace has an address.</EmptyRow>}
+          {list.data?.length === 0 && <EmptyRow cols={7}>No workspace has an address, and none is paused.</EmptyRow>}
           {list.data?.map((w) => (
             <tr key={w.id}>
               <td className={td}>
@@ -257,10 +257,11 @@ export function WorkspaceMailPage() {
                   {w.companyCode} · {w.plan}
                 </span>
               </td>
-              <td className={`${td} font-mono text-xs`}>{w.email ?? w.name}</td>
+              <td className={`${td} font-mono text-xs`}>{w.kind === 'relay' ? <span className="font-sans">SoftdigitIMS address (no address of its own)</span> : (w.email ?? w.name)}</td>
               <td className={td}>
                 <StatusBadge status={w.status} />
                 {w.suspendedReason && <span className="block text-xs text-slate-600">{w.suspendedReason}</span>}
+                {w.kind !== 'relay' && w.relayPausedReason && <span className="block text-xs text-slate-600">Relay paused too: documents are not sent from the SoftdigitIMS address either</span>}
               </td>
               <td className={tdNum}>{w.last7Days.sent}</td>
               <td className={tdNum}>{w.last7Days.bounced}</td>
@@ -289,9 +290,9 @@ export function WorkspaceMailPage() {
           onCancel={() => setTarget(null)}
         >
           {target.status === 'ACTIVE' ? (
-            <p>Mail from {target.email ?? target.name} stops until resumed. The owner sees &quot;Paused by SoftDigit:&quot; and your reason, not your name.</p>
+            <p>Mail from {target.email ?? target.name} stops until resumed, and so do its documents from the SoftdigitIMS address. The owner sees &quot;Paused by SoftDigit:&quot; and your reason, not your name.</p>
           ) : (
-            <p>Mail from {target.email ?? target.name} can go out again, and its daily counters reset.</p>
+            <p>Mail from {target.kind === 'relay' ? 'the SoftdigitIMS address' : (target.email ?? target.name)} can go out again, and its daily counters reset.</p>
           )}
         </ReasonedAction>
       )}

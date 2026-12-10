@@ -149,6 +149,8 @@ export type Delivery = {
 };
 export type Deliveries = { days: number; since: string; byStatus: Record<string, number>; platformMail: { templateId: string; sent: number }[]; items: Delivery[]; nextCursor: string | null };
 export type WorkspaceAddress = {
+  /** 'address': a workspace's own Softdigit address. 'relay': a workspace with no address whose documents go from the platform address and are paused. */
+  kind?: 'address' | 'relay';
   id: string;
   name: string;
   email: string | null;
@@ -161,6 +163,8 @@ export type WorkspaceAddress = {
   companyName: string | null;
   companyCode: string | null;
   plan: string | null;
+  /** Why the workspace's platform-address sending is paused, when it is (it pauses with its address). */
+  relayPausedReason?: string | null;
   last7Days: { sent: number; delivered: number; bounced: number; complained: number };
 };
 

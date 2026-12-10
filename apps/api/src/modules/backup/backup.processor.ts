@@ -132,7 +132,9 @@ export class BackupProcessor extends WorkerHost {
           throw new Error('Backup file too large to email (limit 20MB)');
         }
         const approxSizeKb = Math.max(1, Math.round(buffer.length / 1024));
-        await this.mail.sendMail({ platformBcc: false,
+        // A backup holds the workspace's data: it goes to its recipient only (sensitive), as platform mail.
+        await this.mail.sendPlatformMail({
+          sensitive: true,
           to: recipient,
           subject: backupDeliverySubject({
             companyCode: company?.companyCode ?? null,

@@ -45,6 +45,7 @@ import { SerialPicker } from '@/components/serials/SerialPicker';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
 import { cn } from '@/lib/cn';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { toastDocumentSent } from '@/lib/document-send-result';
 import {
   formatOrderAmount,
   formatOrderDate,
@@ -135,9 +136,7 @@ export function SalesOrderDetailPage() {
     if (!order) return;
     try {
       const result = await sendEmail.mutateAsync({ id: order.id, resend: order.status !== 'DRAFT' });
-      if (result?.sent) toast.success('Sales order emailed with PDF');
-      else if (result?.queued) toast.message(result?.message ?? 'Email queued for delivery');
-      else toast.success('Email submitted');
+      toastDocumentSent(result, navigate, 'Sales order emailed with PDF', 'Email queued for delivery');
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to send email'));
     }

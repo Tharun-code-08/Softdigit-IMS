@@ -1,0 +1,94 @@
+import { BadRequestException } from '@nestjs/common';
+import { PaymentReminderProcessor, REMINDER_PAGE_SIZE } from './payment-reminder.processor';
+
+/**
+ * Payment reminders go to every workspace's customers, so the job reads invoices in pages (it used
+ * to read 200 and stop) and a workspace that may not send does not turn into hundreds of errors.
+ */
+const config = { reminders: { paymentReminderEnabled: true, paymentReminderDaysBefore: [3] } };
+
+function invoice(n: number, companyId = 'co-1') {
+  const id = `inv-${String(n).padStart(5, '0')}`;
+  return {
+    id,
+    shopId: `shop-${companyId}`,
+    invoiceNumber: `INV-${n}`,
+    dueDate: new Date(),
+    totalValue: 1000,
+    paidValue: 0,
+    creditedValue: 0,
+    customer: { customerName: `Customer ${n}`, email: `c${n}@example.com` },
+    shop: { shopName: 'Shop', companyId, company: { companyName: 'Acme' } },
+  };
+}
+
+function setup(all: ReturnType<typeof invoice>[], opts: { sendTenantMail?: jest.Mock } = {}) {
+  const findMany = jest.fn(async ({ where, take }: { where: { id?: { gt: string } }; take: number }) => {
+    const after = where.id?.gt;
+    return all.filter((row) => (after ? row.id > after : true)).slice(0, take);
+  });
+  const prisma = { invoiceHeader: { findMany } };
+  const mail = { isConfigured: jest.fn(() => false), sendTenantMail: opts.sendTenantMail ?? jest.fn().mockResolvedValue({ messageId: 'm' }) };
+  const emailNotifications = {
+    reminderDaysInUse: jest.fn().mockResolvedValue([3]),
+    resolveConfigForShop: jest.fn().mockResolvedValue(config),
+    hasDeliveryLog: jest.fn().mockResolvedValue(false),
+    prepareTemplate: jest.fn().mockReturnValue({ enabled: true, subject: 's', text: 't', html: '<p>h</p>' }),
+    logDelivery: jest.fn().mockResolvedValue(undefined),
+  };
+  const documentPdf = { renderInvoicePdfById: jest.fn().mockResolvedValue({ filename: 'inv.pdf', buffer: Buffer.from('%PDF') }) };
+  const processor = new PaymentReminderProcessor(prisma as never, mail as never, emailNotifications as never, documentPdf as never);
+  return { processor, findMany, mail, emailNotifications, documentPdf };
+}
+
+describe('PaymentReminderProcessor', () => {
+  it('reaches every invoice due that day, not only the first page', async () => {
+    const all = Array.from({ length: REMINDER_PAGE_SIZE + 50 }, (_, i) => invoice(i + 1));
+    const { processor, findMany, mail } = setup(all);
+    const result = await processor.process({} as never);
+    expect(result).toMatchObject({ sent: REMINDER_PAGE_SIZE + 50, failed: 0 });
+    expect(mail.sendTenantMail).toHaveBeenCalledTimes(REMINDER_PAGE_SIZE + 50);
+    // Two pages, the second starting after the last invoice of the first.
+    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(findMany.mock.calls[1][0].where.id).toEqual({ gt: `inv-${String(REMINDER_PAGE_SIZE).padStart(5, '0')}` });
+  });
+
+  it('stops after a short page without reading again', async () => {
+    const { processor, findMany } = setup([invoice(1), invoice(2)]);
+    await processor.process({} as never);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not need platform mail: a workspace that sends from its own server still gets its reminders', async () => {
+    const { processor, mail } = setup([invoice(1)]);
+    expect(mail.isConfigured()).toBe(false);
+    await expect(processor.process({} as never)).resolves.toMatchObject({ sent: 1 });
+  });
+
+  it("says once that a workspace may not send, and skips the rest of that workspace's invoices", async () => {
+    const sendTenantMail = jest.fn(async (companyId: string) => {
+      if (companyId === 'co-1') throw new BadRequestException('Sending from the SoftdigitIMS address is paused for your workspace.');
+      return { messageId: 'm' };
+    });
+    const all = [invoice(1, 'co-1'), invoice(2, 'co-1'), invoice(3, 'co-2'), invoice(4, 'co-1')];
+    const { processor, documentPdf } = setup(all, { sendTenantMail });
+    const result = await processor.process({} as never);
+    expect(result).toMatchObject({ sent: 1, failed: 0, skipped: 3 });
+    // The blocked workspace is tried once; its later invoices cost no PDF and no send.
+    expect(sendTenantMail.mock.calls.filter(([companyId]) => companyId === 'co-1')).toHaveLength(1);
+    expect(documentPdf.renderInvoicePdfById).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts an unexpected failure as failed and carries on', async () => {
+    const sendTenantMail = jest.fn().mockRejectedValueOnce(new Error('socket hang up')).mockResolvedValue({ messageId: 'm' });
+    const { processor } = setup([invoice(1), invoice(2)], { sendTenantMail });
+    await expect(processor.process({} as never)).resolves.toMatchObject({ sent: 1, failed: 1 });
+  });
+
+  it('does nothing when no workspace has reminders on', async () => {
+    const { processor, emailNotifications, findMany } = setup([invoice(1)]);
+    emailNotifications.reminderDaysInUse.mockResolvedValue([]);
+    await expect(processor.process({} as never)).resolves.toMatchObject({ sent: 0 });
+    expect(findMany).not.toHaveBeenCalled();
+  });
+});

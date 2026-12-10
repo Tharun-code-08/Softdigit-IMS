@@ -114,10 +114,18 @@ export class PlatformCommunicationsService {
    */
   async setWorkspaceMail(admin: RequestUser, companyId: string, paused: boolean, reason: string, requestId: string) {
     const outcome = await runOnce(this.prisma, { scope: SCOPE, requestId, payload: { op: paused ? 'pause' : 'resume', companyId, reason }, adminId: admin.id }, async () => {
-      const changed = paused
-        ? await this.workspaceMail.suspend(companyId, `Paused by SoftDigit: ${reason}`)
-        : await this.workspaceMail.resume(companyId);
-      if (!changed) throw new NotFoundException(paused ? 'This workspace has no active address.' : 'This workspace has no paused address.');
+      // A pause covers both ways of sending from the platform's domain: the workspace's address and
+      // the platform address its documents use when it has none ("<Shop> via SoftdigitIMS").
+      let changed: boolean;
+      if (paused) {
+        const note = `Paused by SoftDigit: ${reason}`;
+        const addressPaused = await this.workspaceMail.suspend(companyId, note);
+        const relayPaused = await this.workspaceMail.suspendRelay(companyId, note, !addressPaused);
+        changed = addressPaused || relayPaused;
+      } else {
+        changed = await this.workspaceMail.resume(companyId);
+      }
+      if (!changed) throw new NotFoundException(paused ? "This workspace's mail from the platform's domain is already paused." : 'This workspace has no paused address or platform-address sending.');
       return { companyId, status: paused ? 'SUSPENDED' : 'ACTIVE' };
     });
     if (!outcome.replayed) {

@@ -30,10 +30,13 @@ import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   isPublicEmailDomain,
+  NO_VERIFIED_SENDER_MESSAGE,
   normalizeSenderEmail,
   parseEmailDomain,
   SENDER_OTP_EXPIRY_MINUTES,
   SENDER_OTP_MAX_ATTEMPTS,
+  type ResolvedBusinessSender,
+  type ResolvedRelaySender,
   type ResolvedSmtpSender,
   type ResolvedTenantSender,
   type ResolvedWorkspaceAddressSender,
@@ -745,6 +748,42 @@ export class EmailSenderService implements OnApplicationBootstrap {
       if (workspace?.blocked && err instanceof BadRequestException) throw new BadRequestException(workspace.blocked);
       throw err;
     }
+  }
+
+  /**
+   * Who a business document goes out as: the workspace's Softdigit address, else its own verified
+   * mail server, else the platform address ("<Business> via SoftdigitIMS"), so documents send
+   * before anything is set up. A workspace that has a verified mail server of its own never falls
+   * back: a server that is set up but not working reports its own error (or the reason its Softdigit
+   * address cannot send), so a broken sender is not hidden behind another address. Without a server
+   * of its own, an address paused for bounces or complaints refuses (falling back would keep the
+   * damage going), while one blocked only by the plan uses the platform address.
+   */
+  async resolveBusinessSender(companyId: string): Promise<ResolvedBusinessSender> {
+    const workspace = (await this.workspaceMail?.resolveSender(companyId)) ?? null;
+    if (workspace?.sender) return workspace.sender;
+    if (await this.hasVerifiedPrimarySender(companyId)) {
+      try {
+        return await this.resolveSmtpSender(companyId);
+      } catch (err) {
+        if (workspace?.blocked && err instanceof BadRequestException) throw new BadRequestException(workspace.blocked);
+        throw err;
+      }
+    }
+    if (workspace?.blockedKind === 'paused') throw new BadRequestException(workspace.blocked);
+    if (!this.workspaceMail) throw new BadRequestException(NO_VERIFIED_SENDER_MESSAGE);
+    const relay = await this.workspaceMail.resolveRelay(companyId);
+    if (relay.sender) return relay.sender;
+    throw new BadRequestException(relay.blocked);
+  }
+
+  /** Counts a relay send against the workspace's daily cap (and the platform's); refuses when it would pass. */
+  async reserveRelay(sender: ResolvedRelaySender, recipients: number): Promise<void> {
+    await this.workspaceMail?.reserveRelay(sender, recipients);
+  }
+
+  async releaseRelay(sender: ResolvedRelaySender, recipients: number): Promise<void> {
+    await this.workspaceMail?.releaseRelay(sender, recipients);
   }
 
   /** The workspace's Softdigit address as a sender, or null when it does not send from one. Throws when it may not send now. */

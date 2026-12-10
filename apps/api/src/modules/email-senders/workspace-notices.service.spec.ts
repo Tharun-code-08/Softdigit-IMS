@@ -69,6 +69,7 @@ describe('WorkspaceMailService pause and resume notices', () => {
         findFirst: jest.fn(async () => ({ name: 'ramraj' })),
       },
       workspaceMailStats: { deleteMany: jest.fn(async () => ({ count: 3 })) },
+      systemSetting: { deleteMany: jest.fn(async () => ({ count: 0 })) },
     };
     const config = { get: (key: string) => (key === 'WORKSPACE_MAIL_DOMAIN' ? 'mail.example.com' : undefined) };
     const notices = { notify: jest.fn(async () => undefined) };

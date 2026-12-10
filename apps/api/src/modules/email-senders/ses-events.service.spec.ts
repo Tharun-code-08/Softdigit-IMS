@@ -158,6 +158,55 @@ describe('what an event does', () => {
     expect(odd.workspaceMail.addStats).not.toHaveBeenCalled();
   });
 
+  describe('what the mail was (its kind tag) decides who the event is about', () => {
+    const bounce = { bounceType: 'Permanent', bounceSubType: 'General', bouncedRecipients: [{ emailAddress: 'gone@acme.test' }] };
+    const complaint = { complainedRecipients: [{ emailAddress: 'annoyed@acme.test' }], complaintFeedbackType: 'abuse' };
+    const tagged = (tags: Record<string, string[]>, body: object) =>
+      sns({ Message: JSON.stringify({ mail: { messageId: 'ses-msg-0004', timestamp: '2027-02-06T10:00:00.000Z', destination: ['gone@acme.test'], tags }, ...body }) });
+
+    it("counts a business document's bounce against its workspace, never on the platform's suppression list", async () => {
+      const { svc, prisma, workspaceMail } = setup();
+      await svc.handle(JSON.stringify(tagged({ kind: ['business'], company: [COMPANY] }, { eventType: 'Bounce', bounce })));
+      expect(workspaceMail.addStats).toHaveBeenCalledWith(COMPANY, '2027-02-06', { bounced: 1 });
+      expect(workspaceMail.pauseIfUnhealthy).toHaveBeenCalledWith(COMPANY);
+      expect(prisma.emailSuppression.upsert).not.toHaveBeenCalled();
+    });
+
+    it('treats the workspace address and own-domain mail the same way', async () => {
+      for (const kind of ['workspace', 'domain']) {
+        const { svc, workspaceMail } = setup();
+        await svc.handle(JSON.stringify(tagged({ kind: [kind], company: [COMPANY] }, { eventType: 'Complaint', complaint })));
+        expect(workspaceMail.addStats).toHaveBeenCalledWith(COMPANY, '2027-02-06', { complained: 1 });
+      }
+    });
+
+    it("only logs the copy of a customer's reply sent to the owner: its bounce suppresses nobody", async () => {
+      const { svc, prisma, workspaceMail } = setup();
+      await svc.handle(JSON.stringify(tagged({ kind: ['forward'] }, { eventType: 'Bounce', bounce })));
+      await svc.handle(JSON.stringify(tagged({ kind: ['forward'] }, { eventType: 'Complaint', complaint })));
+      expect(prisma.emailSuppression.upsert).not.toHaveBeenCalled();
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+      expect(workspaceMail.addStats).not.toHaveBeenCalled();
+    });
+
+    it('ignores a company tag on mail that is not a workspace mail, so a platform bounce stays on the platform list', async () => {
+      const { svc, prisma, workspaceMail } = setup();
+      await svc.handle(JSON.stringify(tagged({ kind: ['platform'], company: [COMPANY] }, { eventType: 'Bounce', bounce })));
+      expect(workspaceMail.addStats).not.toHaveBeenCalled();
+      expect(prisma.emailSuppression.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'gone@acme.test' } }));
+    });
+
+    it('puts a bounce of internal alerts on the platform list, and leaves unknown kinds (campaigns) alone', async () => {
+      const internal = setup();
+      await internal.svc.handle(JSON.stringify(tagged({ kind: ['internal'] }, { eventType: 'Bounce', bounce })));
+      expect(internal.prisma.emailSuppression.upsert).toHaveBeenCalled();
+      const campaign = setup();
+      await campaign.svc.handle(JSON.stringify(tagged({ kind: ['marketing'] }, { eventType: 'Bounce', bounce })));
+      expect(campaign.prisma.emailSuppression.upsert).not.toHaveBeenCalled();
+      expect(campaign.workspaceMail.addStats).not.toHaveBeenCalled();
+    });
+  });
+
   it('suppresses an address that marked platform mail as spam and turns its product tips off', async () => {
     const platform = setup();
     const complaint = { complainedRecipients: [{ emailAddress: 'Annoyed@Acme.test' }], complaintFeedbackType: 'abuse' };

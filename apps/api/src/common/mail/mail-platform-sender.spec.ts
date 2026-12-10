@@ -4,7 +4,7 @@ import * as nodemailer from 'nodemailer';
 import type { EmailSenderService } from '../../modules/email-senders/email-sender.service';
 import { NO_VERIFIED_SENDER_MESSAGE } from '../../modules/email-senders/email-sender.constants';
 import * as publicHost from '../utils/public-host';
-import { MailService } from './mail.service';
+import { MailService, cleanDisplayName } from './mail.service';
 import { DEFAULT_PLATFORM_FROM, isMailboxAddress, mailFromProblem } from './platform-sender';
 
 jest.mock('nodemailer');
@@ -108,10 +108,11 @@ describe('platform copy (MAIL_BCC)', () => {
 
 describe('sendTenantMailOrPlatform (team invitations)', () => {
   const env = { ...SES, MAIL_FROM: 'no-reply@softdigitconsulting.com', MAIL_REPLY_TO: 'office@softdigitconsulting.com' };
-  const noSender = () => jest.fn().mockRejectedValue(new BadRequestException(NO_VERIFIED_SENDER_MESSAGE));
+  const relay = { mode: 'platform_relay' as const, companyId: 'company-1', fromName: 'Acme', replyTo: 'shop@acme.test', dailyCap: 25 };
+  const resolving = (resolved: unknown) => ({ resolveBusinessSender: jest.fn().mockResolvedValue(resolved), reserveRelay: jest.fn(), releaseRelay: jest.fn() });
 
   it("uses the workspace's own sender when it has one", async () => {
-    const service = buildService(env, { resolveTenantSender: jest.fn().mockResolvedValue(tenantSender) });
+    const service = buildService(env, resolving(tenantSender));
     const viaSmtp = jest.spyOn(service, 'sendViaSmtp').mockResolvedValue({ messageId: 'm', to: message.to, from: tenantSender.fromEmail, replyTo: tenantSender.replyTo });
     await service.sendTenantMailOrPlatform('company-1', { ...message, fromName: 'Acme', platformReplyTo: 'owner@acme.test' });
     expect(viaSmtp).toHaveBeenCalledWith(tenantSender.smtp, expect.objectContaining({ fromEmail: 'sales@acme.test', replyTo: 'sales@acme.test', fromName: 'Acme', senderId: 'sender-1' }));
@@ -120,35 +121,58 @@ describe('sendTenantMailOrPlatform (team invitations)', () => {
   });
 
   it('falls back to no-reply under the workspace name, with replies to the inviter', async () => {
-    const service = buildService(env, { resolveTenantSender: noSender() });
+    const service = buildService(env, resolving(relay));
     const result = await service.sendTenantMailOrPlatform('company-1', { ...message, fromName: 'Acme', platformReplyTo: 'owner@acme.test' });
     expect(sentMail().from).toBe('"Acme via SoftdigitIMS" <no-reply@softdigitconsulting.com>');
     expect(sentMail().replyTo).toBe('owner@acme.test');
     expect(result.from).toBe('no-reply@softdigitconsulting.com');
+    expect(result.sentVia).toBe('relay');
   });
 
-  it('replies go to MAIL_REPLY_TO when the inviter has no usable address', async () => {
-    const service = buildService(env, { resolveTenantSender: noSender() });
+  it("replies go to the shop's own email when the inviter has no usable address", async () => {
+    const service = buildService(env, resolving(relay));
     await service.sendTenantMailOrPlatform('company-1', { ...message, fromName: 'Acme', platformReplyTo: 'not-an-address' });
-    expect(sentMail().replyTo).toBe('office@softdigitconsulting.com');
+    expect(sentMail().replyTo).toBe('shop@acme.test');
   });
 
   it('does not hide a broken workspace sender behind the fallback', async () => {
-    const service = buildService(env, { resolveTenantSender: jest.fn().mockResolvedValue(tenantSender) });
+    const service = buildService(env, resolving(tenantSender));
     jest.spyOn(service, 'sendViaSmtp').mockRejectedValue(new Error('Invalid login: 535 Authentication failed'));
     await expect(service.sendTenantMailOrPlatform('company-1', message)).rejects.toThrow(/Authentication failed/);
     expect(transport.sendMail).not.toHaveBeenCalled();
   });
 
   it('does not treat a lookup failure as "no sender"', async () => {
-    const service = buildService(env, { resolveTenantSender: jest.fn().mockRejectedValue(new Error('database unavailable')) });
+    const service = buildService(env, { resolveBusinessSender: jest.fn().mockRejectedValue(new Error('database unavailable')) });
     await expect(service.sendTenantMailOrPlatform('company-1', message)).rejects.toThrow('database unavailable');
     expect(transport.sendMail).not.toHaveBeenCalled();
   });
 
   it('says to set up a sender when neither the workspace nor the platform can send', async () => {
-    const service = buildService({}, { resolveTenantSender: noSender() });
+    const service = buildService({}, resolving(relay));
     await expect(service.sendTenantMailOrPlatform('company-1', message)).rejects.toThrow(NO_VERIFIED_SENDER_MESSAGE);
+  });
+
+  it('is refused for a workspace whose platform-address sending is paused', async () => {
+    const service = buildService(env, { resolveBusinessSender: jest.fn().mockRejectedValue(new BadRequestException('Sending from the SoftdigitIMS address is paused for your workspace.')) });
+    await expect(service.sendTenantMailOrPlatform('company-1', message)).rejects.toThrow(/paused/);
+    expect(transport.sendMail).not.toHaveBeenCalled();
+  });
+});
+
+describe('display names', () => {
+  it('cannot break out of the quotes, add an address or add a header', () => {
+    expect(cleanDisplayName('Acme "Traders" <ceo@bank.test>')).toBe('Acme Traders ceo bank.test');
+    expect(cleanDisplayName('Acme\r\nBcc: x@y.test')).toBe('Acme Bcc: x y.test');
+    expect(cleanDisplayName('  Ramraj   Cotton  ')).toBe('Ramraj Cotton');
+    expect(cleanDisplayName(undefined)).toBe('');
+    expect(cleanDisplayName('x'.repeat(200))).toHaveLength(80);
+  });
+
+  it('is applied to every sender name the platform puts on its own address', async () => {
+    const service = buildService({ ...SES, MAIL_FROM: 'no-reply@softdigitconsulting.com' });
+    await service.sendPlatformMail({ ...message, fromName: 'Evil" <a@b.test>' });
+    expect(sentMail().from).toBe('"Evil a b.test" <no-reply@softdigitconsulting.com>');
   });
 });
 

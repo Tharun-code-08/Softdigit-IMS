@@ -8,7 +8,8 @@ import type { Transporter } from 'nodemailer';
 import { EmailSenderService } from '../../modules/email-senders/email-sender.service';
 import { NO_VERIFIED_SENDER_MESSAGE } from '../../modules/email-senders/email-sender.constants';
 import { signSupplierPortalToken, supplierPortalTokenExpiry } from '../crypto/portal-token';
-import type { ResolvedTenantSender, SenderSmtpConfig } from '../../modules/email-senders/email-sender.constants';
+import { sentViaOf } from '../../modules/email-senders/email-sender.constants';
+import type { ResolvedBusinessSender, SenderSmtpConfig, SentVia } from '../../modules/email-senders/email-sender.constants';
 import { DEFAULT_PLATFORM_FROM, isMailboxAddress } from './platform-sender';
 import { isSuppressed } from './email-suppression';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -93,6 +94,8 @@ export class SuppressedRecipientError extends Error {
 }
 
 export type EmailDeliveryResult = {
+  /** How a business send went out (its own server, its Softdigit address, or the platform address). */
+  sentVia?: SentVia;
   messageId: string;
   /** The mail provider's own id for the message (Amazon SES), which its delivery events carry. */
   providerMessageId?: string;
@@ -339,7 +342,7 @@ export class MailService implements OnModuleInit {
     const replyTo = args.replyTo ?? this.getReplyToAddress();
     const bcc = args.platformBcc === false ? undefined : this.getBccAddress();
     const authUser = args.envelopeFrom ?? this.smtpUser();
-    const displayName = args.fromName ?? 'SoftdigitIMS';
+    const displayName = cleanDisplayName(args.fromName) || 'SoftdigitIMS';
 
     const useEnvelopeFrom = authUser && authUser.toLowerCase() === from.toLowerCase();
     const info = await transport.sendMail({
@@ -381,7 +384,11 @@ export class MailService implements OnModuleInit {
    * Nothing when delivery tracking is not set up.
    */
   private providerHeaders(tags?: Record<string, string>): Record<string, string> | undefined {
-    const configurationSet = this.env('SES_CONFIGURATION_SET');
+    // A workspace's mail (documents, its Softdigit address, its own domain) has its own set, where
+    // the provider's account-wide suppression list is overridden: one workspace's bounced customer
+    // must not block that address for every other workspace. Platform mail keeps the account list.
+    const businessSet = tags?.kind && BUSINESS_KINDS.has(tags.kind) ? this.env('SES_BUSINESS_CONFIGURATION_SET') : undefined;
+    const configurationSet = businessSet ?? this.env('SES_CONFIGURATION_SET');
     if (!configurationSet) return undefined;
     const clean = Object.entries(tags ?? {}).filter(([name, value]) => TAG_PART.test(name) && TAG_PART.test(value));
     return {
@@ -408,8 +415,10 @@ export class MailService implements OnModuleInit {
     sensitive?: boolean;
     /** Extra headers, for example List-Unsubscribe on product tips. */
     headers?: Record<string, string>;
+    /** What the mail is, as the provider's delivery events report it (platform when not given). */
+    kind?: 'platform' | 'internal';
   }): Promise<EmailDeliveryResult> {
-    const { sensitive, ...rest } = args;
+    const { sensitive, kind, ...rest } = args;
     // Email plan slice 7: an address that bounced or complained gets only security mail.
     if (!sensitive && this.prisma && (await isSuppressed(this.prisma, args.to).catch(() => false))) {
       this.logger.log(`Platform email not sent: ${args.to} is on the suppression list`);
@@ -421,7 +430,7 @@ export class MailService implements OnModuleInit {
       fromName: args.fromName ?? 'SoftdigitIMS',
       fromEmail: this.getFromAddress(),
       replyTo: args.replyTo ?? this.getReplyToAddress(),
-      tags: { kind: 'platform' },
+      tags: { kind: kind ?? 'platform' },
     });
   }
 
@@ -469,18 +478,16 @@ export class MailService implements OnModuleInit {
       attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
     },
   ): Promise<EmailDeliveryResult> {
-    if (this.useJsonTransport()) {
-      // The capture sink stands in for the workspace's own mail server. A Softdigit address
-      // is still honoured (sender, cap), so tests see what production would send.
-      const workspace = (await this.emailSenders?.resolveWorkspaceSender?.(companyId)) ?? null;
-      if (workspace) return this.sendWithSender(workspace, args);
-      const transport = await this.getTransporter();
-      return this.sendMail({ ...args, transport });
-    }
     if (!this.emailSenders) {
+      if (this.useJsonTransport()) return this.sendMail({ ...args, transport: await this.getTransporter() });
       throw new Error(NO_VERIFIED_SENDER_MESSAGE);
     }
-    return this.sendWithSender(await this.emailSenders.resolveTenantSender(companyId), args);
+    const sender = await this.emailSenders.resolveBusinessSender(companyId);
+    if (this.useJsonTransport() && sender.mode === 'tenant_smtp') {
+      // The capture sink stands in for the workspace's own mail server.
+      return { ...(await this.sendMail({ ...args, transport: await this.getTransporter() })), sentVia: sentViaOf(sender.mode) };
+    }
+    return this.sendWithSender(sender, args);
   }
 
   /**
@@ -489,7 +496,7 @@ export class MailService implements OnModuleInit {
    * the workspace's daily cap (every recipient counts), and a failed send gives its count back.
    */
   async sendWithSender(
-    sender: ResolvedTenantSender,
+    sender: ResolvedBusinessSender,
     args: {
       to: string;
       cc?: string | string[];
@@ -502,19 +509,25 @@ export class MailService implements OnModuleInit {
     },
   ): Promise<EmailDeliveryResult> {
     if (sender.mode === 'tenant_smtp') {
-      return this.sendViaSmtp(sender.smtp, {
+      const sent = await this.sendViaSmtp(sender.smtp, {
         ...args,
         senderId: sender.senderId,
         fromName: args.fromName ?? sender.fromName,
         fromEmail: sender.fromEmail,
         replyTo: sender.replyTo,
       });
+      return { ...sent, sentVia: sentViaOf(sender.mode) };
     }
 
     const recipients = envelopeRecipients(args.to, args.cc, args.bcc).length;
+
+    if (sender.mode === 'platform_relay') {
+      return this.sendViaRelay(sender, args, recipients);
+    }
+
     await this.emailSenders?.reserveWorkspaceMail(sender, recipients);
     try {
-      return await this.sendMail({
+      const sent = await this.sendMail({
         ...args,
         fromName: args.fromName ?? sender.fromName,
         fromEmail: sender.fromEmail,
@@ -523,8 +536,51 @@ export class MailService implements OnModuleInit {
         platformBcc: false,
         tags: { kind: 'workspace', company: sender.companyId },
       });
+      return { ...sent, sentVia: sentViaOf(sender.mode) };
     } catch (err) {
       await this.emailSenders?.releaseWorkspaceMail(sender, recipients);
+      throw err;
+    }
+  }
+
+  /**
+   * A business document from the platform address, "<Business> via SoftdigitIMS", with replies to
+   * the business. Counted against the workspace's relay cap, never copied to MAIL_BCC, and tagged
+   * as the workspace's mail so a customer's bounce counts toward the workspace's own health, not
+   * the platform's suppression list. An address that is known not to exist is not tried again.
+   */
+  private async sendViaRelay(
+    sender: Extract<ResolvedBusinessSender, { mode: 'platform_relay' }>,
+    args: {
+      to: string;
+      cc?: string | string[];
+      bcc?: string | string[];
+      subject: string;
+      text: string;
+      html: string;
+      fromName?: string;
+      attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    },
+    recipients: number,
+  ): Promise<EmailDeliveryResult> {
+    if (!this.isConfigured()) throw new Error(NO_VERIFIED_SENDER_MESSAGE);
+    if (this.prisma && (await isSuppressed(this.prisma, args.to, ['BOUNCE']).catch(() => false))) {
+      throw new SuppressedRecipientError(args.to);
+    }
+    await this.emailSenders?.reserveRelay(sender, recipients);
+    try {
+      const name = cleanDisplayName(args.fromName ?? sender.fromName) || 'SoftdigitIMS';
+      const sent = await this.sendMail({
+        ...args,
+        fromName: `${name} via SoftdigitIMS`,
+        fromEmail: this.getFromAddress(),
+        replyTo: isMailboxAddress(sender.replyTo) ? sender.replyTo : this.getReplyToAddress(),
+        platformBcc: false,
+        tags: { kind: 'business', company: sender.companyId },
+      });
+      return { ...sent, sentVia: sentViaOf(sender.mode) };
+    } catch (err) {
+      await this.emailSenders?.releaseRelay(sender, recipients);
       throw err;
     }
   }
@@ -552,31 +608,17 @@ export class MailService implements OnModuleInit {
     },
   ): Promise<EmailDeliveryResult> {
     const { platformReplyTo, ...mail } = args;
-    if (this.useJsonTransport()) {
-      return this.sendTenantMail(companyId, mail);
-    }
-
-    let sender: ResolvedTenantSender | null = null;
-    if (this.emailSenders) {
-      try {
-        sender = await this.emailSenders.resolveTenantSender(companyId);
-      } catch (err) {
-        // "No sender yet" and "sender not finished" both mean: use the platform address.
-        if (!(err instanceof BadRequestException)) throw err;
-      }
-    }
-    if (sender) {
-      return this.sendWithSender(sender, mail);
-    }
-
-    if (!this.isConfigured()) {
+    if (!this.emailSenders) {
+      if (this.useJsonTransport()) return this.sendTenantMail(companyId, mail);
       throw new Error(NO_VERIFIED_SENDER_MESSAGE);
     }
-    return this.sendPlatformMail({
-      ...mail,
-      fromName: mail.fromName ? `${mail.fromName} via SoftdigitIMS`: undefined,
-      replyTo: isMailboxAddress(platformReplyTo) ? platformReplyTo : undefined,
-    });
+    // The workspace's own sender, else the platform address under the workspace's name. On the
+    // platform address a reply reaches the person who invited, not the shop's general address.
+    let sender = await this.emailSenders.resolveBusinessSender(companyId);
+    if (sender.mode === 'platform_relay' && isMailboxAddress(platformReplyTo)) {
+      sender = { ...sender, replyTo: platformReplyTo as string };
+    }
+    return this.sendWithSender(sender, mail);
   }
 
   /** Short RFQ reference shown in the invite; not a credential. */
@@ -650,19 +692,12 @@ export class MailService implements OnModuleInit {
       };
     }
 
-    // A workspace with no verified sender of its own sends invites from the platform address
-    // (like team invites), so RFQ works before any sender is connected. A sender that exists
-    // but is misconfigured still reports its problem rather than silently switching address.
-    let usePlatformSender = false;
+    // Checked once up front, so a paused or blocked workspace gets one clear answer instead of one
+    // failure per supplier. Each send resolves the sender again (the same decision).
     try {
       if (!this.useJsonTransport()) {
-        if (await this.emailSenders!.hasVerifiedPrimarySender(args.companyId)) {
-          await this.emailSenders!.resolveTenantSender(args.companyId);
-        } else if (this.isConfigured()) {
-          usePlatformSender = true;
-        } else {
-          throw new Error(NO_VERIFIED_SENDER_MESSAGE);
-        }
+        const sender = await this.emailSenders!.resolveBusinessSender(args.companyId);
+        if (sender.mode === 'platform_relay' && !this.isConfigured()) throw new Error(NO_VERIFIED_SENDER_MESSAGE);
       }
     } catch (err) {
       const message = (err as Error).message;
@@ -734,9 +769,7 @@ export class MailService implements OnModuleInit {
           bcc: prepared?.enabled ? prepared.bcc : undefined,
           attachments: args.attachments,
         };
-        const delivery = usePlatformSender
-          ? await this.sendPlatformMail(mailArgs)
-          : await this.sendTenantMail(args.companyId, mailArgs);
+        const delivery = await this.sendTenantMail(args.companyId, mailArgs);
         results.push({
           supplierId: recipient.supplierId,
           supplierName: recipient.supplierName,
@@ -1112,6 +1145,8 @@ export class MailService implements OnModuleInit {
       subject: supplierDeletionSubject(args.supplierName),
       text: supplierDeletionText(content),
       html: supplierDeletionHtml(content),
+      // The confirmation link deletes a supplier: it goes to the administrator only.
+      sensitive: true,
     }).then(() => undefined);
   }
 }
@@ -1124,6 +1159,22 @@ function mergeHeaders(...sets: Array<Record<string, string> | undefined>): Recor
 
 /** Amazon SES message tag names and values: letters, digits, dashes and underscores. */
 const TAG_PART = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** Mail tags whose messages go through the workspace configuration set (SES_BUSINESS_CONFIGURATION_SET). */
+const BUSINESS_KINDS = new Set(['business', 'workspace', 'domain']);
+
+/**
+ * A display name that cannot break out of its quotes or add an address or a header: a shop name
+ * becomes the sender name on the platform's own domain, so it is cleaned before it is used.
+ */
+export function cleanDisplayName(value: string | null | undefined): string {
+  return String(value ?? '')
+    // eslint-disable-next-line no-control-regex -- control characters are exactly what is removed here
+    .replace(/[\u0000-\u001f\u007f"<>\\@]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+}
 
 /**
  * The provider's id from its acceptance line. Amazon SES answers "250 Ok <id>", and that id

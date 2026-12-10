@@ -20,6 +20,11 @@ type SesEvent = {
   reject?: { reason?: string };
 };
 
+/** Mail tags (the `kind` the sender put on the message) that belong to one workspace's own health. */
+const WORKSPACE_KINDS = new Set(['business', 'workspace', 'domain']);
+/** Mail tags whose bounces and complaints belong on the platform's suppression list. */
+const PLATFORM_KINDS = new Set(['platform', 'internal']);
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The provider did not try the address because it bounced or complained before: no new evidence about the sender. */
 const SUPPRESSED = new Set(['OnAccountSuppressionList', 'OnTenantSuppressionList', 'Suppressed']);
@@ -30,9 +35,12 @@ export type SesEventOutcome = { ok: true; handled: string };
  * posts them to the webhook. A message is acted on only when it is for our topic
  * (SES_EVENTS_TOPIC_ARN) and Amazon's signature on it checks out.
  *
- * A delivery, bounce or spam complaint updates the sent document in the email log. For mail
- * from a workspace's own address the events are also counted per workspace, and a workspace
- * with too many bounces or complaints is paused before it can hurt delivery for everyone.
+ * A delivery, bounce or spam complaint updates the sent document in the email log. What the
+ * mail was (the `kind` tag) decides the rest: a workspace's mail (documents, its Softdigit
+ * address, its own domain) is counted per workspace, and a workspace with too many bounces or
+ * complaints is paused before it can hurt delivery for everyone; platform mail puts a bounced
+ * address on the suppression list; the copy of a customer's reply sent to the owner is only
+ * logged. Events with no `kind` (mail sent before it existed) follow their company tag.
  */
 @Injectable()
 export class SesEventsService {
@@ -73,7 +81,12 @@ export class SesEventsService {
     const providerMessageId = event.mail?.messageId;
     if (!providerMessageId) return 'ignored';
     const tagged = event.mail?.tags?.company?.[0];
-    const companyId = tagged && UUID.test(tagged) ? tagged : null;
+    const kind = event.mail?.tags?.kind?.[0];
+    // A workspace's health is only touched by its own mail, whatever else the message carries.
+    const workspaceMail = kind ? WORKSPACE_KINDS.has(kind) : Boolean(tagged);
+    const companyId = workspaceMail && tagged && UUID.test(tagged) ? tagged : null;
+    // Only platform mail says anything about the platform's own sending reputation.
+    const platformMail = !workspaceMail && (!kind || PLATFORM_KINDS.has(kind));
     const day = workspaceMailDay(event.mail?.timestamp ? new Date(event.mail.timestamp) : new Date());
     const recipients = (count: number | undefined) => Math.max(count ?? 0, 1);
 
@@ -105,7 +118,7 @@ export class SesEventsService {
           await this.workspaceMail.addStats(companyId, day, { bounced: recipients(bounce.bouncedRecipients?.length) });
           await this.pauseIfUnhealthy(companyId);
         }
-        if (!companyId && counts) {
+        if (platformMail && counts) {
           this.logger.warn(`Platform mail bounced (${providerMessageId}): ${detail}`);
           // Email plan slice 7: the address gets no more platform mail except security mail.
           for (const r of bounce.bouncedRecipients ?? []) {
@@ -122,7 +135,7 @@ export class SesEventsService {
         if (companyId) {
           await this.workspaceMail.addStats(companyId, day, { complained: recipients(event.complaint?.complainedRecipients?.length) });
           await this.pauseIfUnhealthy(companyId);
-        } else {
+        } else if (platformMail) {
           this.logger.warn(`Platform mail marked as spam (${providerMessageId})`);
           // A complaint stops all but security mail, and counts as unsubscribing from product tips.
           for (const r of event.complaint?.complainedRecipients ?? []) {

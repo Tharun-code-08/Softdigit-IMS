@@ -21,14 +21,21 @@ import {
   workspaceMailNameMessage,
   workspaceMailNameProblem,
 } from '../../common/mail/workspace-mail-name';
-import { isSubscriptionEntitled, planAllowsFeature, planNeededFor, WORKSPACE_MAIL_DAILY_CAP } from '../../common/plans/plan-config';
+import { memberOf } from '../../common/auth/company-members';
+import {
+  BUSINESS_RELAY_DAILY_CAP,
+  isSubscriptionEntitled,
+  planAllowsFeature,
+  planNeededFor,
+  WORKSPACE_MAIL_DAILY_CAP,
+} from '../../common/plans/plan-config';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { WorkspaceNoticesService } from './workspace-notices.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { ClaimWorkspaceMailDto, UpdateWorkspaceMailDto } from './dto/workspace-mail.dto';
-import { normalizeSenderEmail, type ResolvedWorkspaceAddressSender } from './email-sender.constants';
+import { normalizeSenderEmail, type ResolvedRelaySender, type ResolvedWorkspaceAddressSender } from './email-sender.constants';
 
 const p2002 = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
@@ -55,9 +62,24 @@ export type WorkspaceMailCounts = { sent: number; delivered: number; bounced: nu
 const dayToDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
 export type WorkspaceSenderLookup =
-  | { sender: ResolvedWorkspaceAddressSender; blocked?: undefined }
-  /** The workspace has an address switched on for sending, but may not send from it now. */
-  | { sender?: undefined; blocked: string };
+  | { sender: ResolvedWorkspaceAddressSender; blocked?: undefined; blockedKind?: undefined }
+  /**
+   * The workspace has an address switched on for sending, but may not send from it now:
+   * 'paused' (its bounces or complaints, or support) or 'plan' (the plan no longer includes it).
+   */
+  | { sender?: undefined; blocked: string; blockedKind: 'paused' | 'plan' };
+
+export type RelayLookup = { sender: ResolvedRelaySender; blocked?: undefined } | { sender?: undefined; blocked: string };
+
+/** SystemSetting key that holds why a workspace's platform-address sending is paused. */
+const RELAY_PAUSE_PREFIX = 'business_relay_pause:company:';
+const relayPauseKey = (companyId: string) => `${RELAY_PAUSE_PREFIX}${companyId}`;
+const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** True when mail goes to the capture sink (MAIL_TRANSPORT=json): nothing real is sent, so nothing is capped. */
+function sinkTransport(config: ConfigService): boolean {
+  return String(config.get<string>('MAIL_TRANSPORT') ?? process.env.MAIL_TRANSPORT ?? '').trim().toLowerCase() === 'json';
+}
 
 /**
  * A workspace's address on the platform's mail domain (name@WORKSPACE_MAIL_DOMAIN): claiming
@@ -260,11 +282,11 @@ export class WorkspaceMailService {
     });
     if (!row) return null;
     if (row.status === WorkspaceMailStatus.SUSPENDED) {
-      return { blocked: 'Sending from your Softdigit address is paused. Contact support, or connect your own mail server in Settings > Customization > Email Notifications.' };
+      return { blockedKind: 'paused', blocked: 'Sending from your Softdigit address is paused. Contact support, or connect your own mail server in Settings > Customization > Email Notifications.' };
     }
     const { allowed, dailyCap } = await this.entitlement(companyId);
     if (!allowed) {
-      return { blocked: `Your Softdigit address needs ${planNeededFor('workspace_mail')}. Upgrade, or connect your own mail server in Settings > Customization > Email Notifications.` };
+      return { blockedKind: 'plan', blocked: `Your Softdigit address needs ${planNeededFor('workspace_mail')}. Upgrade, or connect your own mail server in Settings > Customization > Email Notifications.` };
     }
     const email = `${row.name}@${domain}`;
     return {
@@ -329,7 +351,140 @@ export class WorkspaceMailService {
       reason = `too many recipients marked the emails as spam (${stats.complained} of ${attempts} in the last ${windowDays} days)`;
     }
     if (!reason) return null;
-    return (await this.suspend(companyId, reason)) ? reason : null;
+    // One health record covers both ways of sending from the platform's domain.
+    const addressPaused = await this.suspend(companyId, reason);
+    const relayPaused = await this.suspendRelay(companyId, reason, !addressPaused);
+    return addressPaused || relayPaused ? reason : null;
+  }
+
+  /**
+   * Who the workspace's documents go out as when it has no mail server of its own and no
+   * Softdigit address: the platform address, under the business's name, with replies to the
+   * business's own email (its first shop's, else its owner's). `blocked` says why it may not.
+   */
+  async resolveRelay(companyId: string): Promise<RelayLookup> {
+    const paused = await this.prisma.systemSetting.findUnique({ where: { key: relayPauseKey(companyId) } });
+    if (paused) {
+      return { blocked: 'Sending from the SoftdigitIMS address is paused for your workspace. Connect your own mail server in Settings > Customization > Email Notifications, or contact support.' };
+    }
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { companyName: true, subscriptionPlan: true, subscriptionStatus: true, trialEndsAt: true, subscriptionEndsAt: true },
+    });
+    if (!company) return { blocked: 'Workspace not found.' };
+    // Real mail needs a live subscription; the capture sink (tests) is never refused for it.
+    if (!sinkTransport(this.config) && !isSubscriptionEntitled(company)) {
+      return { blocked: 'Your subscription is not active, so documents cannot be emailed. Renew it, or connect your own mail server in Settings > Customization > Email Notifications.' };
+    }
+    const shop = await this.prisma.shop.findFirst({
+      where: { companyId, isActive: true },
+      orderBy: { createdAt: 'asc' },
+      select: { email: true },
+    });
+    let replyTo = shop?.email?.trim() ?? '';
+    if (!replyTo) {
+      const owner = await this.prisma.user.findFirst({
+        where: { ...memberOf(companyId, { roles: [RoleName.OWNER] }), isActive: true, deletedAt: null },
+        select: { email: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      replyTo = owner?.email?.trim() ?? '';
+    }
+    return {
+      sender: {
+        mode: 'platform_relay',
+        companyId,
+        fromName: company.companyName,
+        replyTo,
+        dailyCap: BUSINESS_RELAY_DAILY_CAP[company.subscriptionPlan],
+      },
+    };
+  }
+
+  /** Pauses the platform-address sending of a workspace. False when it already was paused. */
+  async suspendRelay(companyId: string, reason: string, tellOwners = true): Promise<boolean> {
+    const key = relayPauseKey(companyId);
+    if (await this.prisma.systemSetting.findUnique({ where: { key } })) return false;
+    const value = { reason: reason.slice(0, 500), pausedAt: new Date().toISOString() };
+    await this.prisma.systemSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    this.logger.warn(`Platform-address sending of company ${companyId} paused: ${reason}`);
+    if (tellOwners && this.notices) {
+      void this.notices
+        .notify(companyId, { type: 'mail_paused', address: null, reason: value.reason })
+        .catch((error: Error) => this.logger.warn(`Could not tell company ${companyId} about its paused mail: ${error.message}`));
+    }
+    return true;
+  }
+
+  /** Lets the workspace send from the platform address again. False when it was not paused. */
+  async resumeRelay(companyId: string): Promise<boolean> {
+    const result = await this.prisma.systemSetting.deleteMany({ where: { key: relayPauseKey(companyId) } });
+    return result.count > 0;
+  }
+
+  /** Why the workspace's platform-address sending is paused, or null. */
+  async relayPauseReason(companyId: string): Promise<string | null> {
+    const row = await this.prisma.systemSetting.findUnique({ where: { key: relayPauseKey(companyId) } });
+    const reason = (row?.value as { reason?: unknown } | null | undefined)?.reason;
+    return row ? (typeof reason === 'string' ? reason : 'paused') : null;
+  }
+
+  private relayCapKey(companyId: string): string {
+    return `business-relay:sent:${companyId}:${workspaceMailDay()}`;
+  }
+
+  private relayGlobalKey(): string {
+    return `business-relay:sent:all:${workspaceMailDay()}`;
+  }
+
+  /** The most recipients the whole platform relays a day (BUSINESS_RELAY_GLOBAL_DAILY_CAP): a share of the provider's quota. */
+  private relayGlobalCap(): number {
+    const raw = Number(this.config.get<string>('BUSINESS_RELAY_GLOBAL_DAILY_CAP') ?? process.env.BUSINESS_RELAY_GLOBAL_DAILY_CAP);
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 20_000;
+  }
+
+  /**
+   * Counts `recipients` against the workspace's relay cap and the platform-wide ceiling before a
+   * send, refusing when either would pass. Like the address cap, an unreachable counter store
+   * lets the send go ahead, and the capture sink is never counted.
+   */
+  async reserveRelay(sender: ResolvedRelaySender, recipients: number): Promise<void> {
+    if (!this.redis || sinkTransport(this.config)) return;
+    const own = this.relayCapKey(sender.companyId);
+    const all = this.relayGlobalKey();
+    let ownTotal: number;
+    let allTotal: number;
+    try {
+      ownTotal = await this.redis.incrby(own, recipients);
+      if (ownTotal === recipients) await this.redis.expire(own, 2 * 86_400);
+      allTotal = await this.redis.incrby(all, recipients);
+      if (allTotal === recipients) await this.redis.expire(all, 2 * 86_400);
+    } catch (err) {
+      this.logger.warn(`Daily relay counter unavailable for company ${sender.companyId}: ${(err as Error).message}`);
+      return;
+    }
+    if (ownTotal > sender.dailyCap) {
+      await this.releaseRelay(sender, recipients);
+      throw new HttpException(
+        `Your workspace has reached today's limit of ${sender.dailyCap} emails sent through SoftdigitIMS. Connect your own mail server in Settings > Customization > Email Notifications to send more; sending resumes tomorrow.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    if (allTotal > this.relayGlobalCap()) {
+      await this.releaseRelay(sender, recipients);
+      throw new HttpException('SoftdigitIMS cannot send documents for you right now. Try again later, or connect your own mail server in Settings > Customization > Email Notifications.', HttpStatus.SERVICE_UNAVAILABLE);
+    }
+  }
+
+  /** Gives back what a failed relay send reserved. */
+  async releaseRelay(sender: ResolvedRelaySender, recipients: number): Promise<void> {
+    if (!this.redis || sinkTransport(this.config)) return;
+    try {
+      await this.redis.decrby(this.relayCapKey(sender.companyId), recipients);
+      await this.redis.decrby(this.relayGlobalKey(), recipients);
+    } catch {
+      // The counts are a little high until the day ends; never worth failing a caller for.
+    }
   }
 
   /** Pauses sending from the workspace's address. False when there was no active address to pause. */
@@ -370,15 +525,25 @@ export class WorkspaceMailService {
       where: { companyId, status: WorkspaceMailStatus.SUSPENDED },
       data: { status: WorkspaceMailStatus.ACTIVE, suspendedReason: null },
     });
-    if (result.count > 0) {
+    const relayResumed = await this.resumeRelay(companyId);
+    if (result.count > 0 || relayResumed) {
       await this.prisma.workspaceMailStats.deleteMany({ where: { companyId } });
-      this.logger.log(`Workspace address of company ${companyId} resumed`);
-      void this.tellOwners(companyId, WorkspaceMailStatus.ACTIVE, (address) => ({ type: 'mail_resumed', address }));
+      this.logger.log(`Workspace mail of company ${companyId} resumed`);
+      if (result.count > 0) {
+        void this.tellOwners(companyId, WorkspaceMailStatus.ACTIVE, (address) => ({ type: 'mail_resumed', address }));
+      } else if (this.notices) {
+        void this.notices.notify(companyId, { type: 'mail_resumed', address: null }).catch(() => undefined);
+      }
     }
-    return result.count > 0;
+    return result.count > 0 || relayResumed;
   }
 
   /** Platform admin: every live address with its workspace and recent counts. */
+  /**
+   * Every workspace address with its status and last 7 days of delivery counts, and, after them,
+   * one row for each workspace whose platform-address sending ("relay") is paused and that has no
+   * address of its own. `relayPausedReason` says when a workspace with an address is paused there too.
+   */
   async listForPlatform() {
     return TenantContext.runWithSystemAccess(async () => {
       const domain = this.domain();
@@ -388,16 +553,63 @@ export class WorkspaceMailService {
         orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
         take: 500,
       });
-      return Promise.all(
+      const paused = await this.prisma.systemSetting.findMany({
+        where: { key: { startsWith: RELAY_PAUSE_PREFIX } },
+        orderBy: { updatedAt: 'desc' },
+        take: 500,
+      });
+      const pausedBy = new Map(
+        paused.map((p) => {
+          const value = p.value as { reason?: unknown; pausedAt?: unknown } | null;
+          return [p.key.slice(RELAY_PAUSE_PREFIX.length), { reason: typeof value?.reason === 'string' ? value.reason : 'paused', pausedAt: typeof value?.pausedAt === 'string' ? value.pausedAt : p.updatedAt.toISOString() }] as const;
+        }),
+      );
+      const addressRows = await Promise.all(
         rows.map(async (row) => ({
           ...this.toDto(row, domain),
+          kind: 'address' as const,
           companyId: row.companyId,
           companyName: row.company?.companyName ?? null,
           companyCode: row.company?.companyCode ?? null,
           plan: row.company?.subscriptionPlan ?? null,
+          relayPausedReason: pausedBy.get(row.companyId!)?.reason ?? null,
           last7Days: await this.recentStats(row.companyId!),
         })),
       );
+      const withAddress = new Set(rows.map((r) => r.companyId));
+      const relayOnly = [...pausedBy.entries()].filter(([companyId]) => UUID_LIKE.test(companyId) && !withAddress.has(companyId));
+      const companies = relayOnly.length
+        ? await this.prisma.company.findMany({
+            where: { id: { in: relayOnly.map(([companyId]) => companyId) } },
+            select: { id: true, companyName: true, companyCode: true, subscriptionPlan: true },
+          })
+        : [];
+      // A pause left behind by a deleted workspace has nobody to resume it for.
+      const relayRows = await Promise.all(
+        relayOnly.flatMap(([companyId, state]) => {
+          const company = companies.find((c) => c.id === companyId);
+          return company ? [{ companyId, state, company }] : [];
+        }).map(async ({ companyId, state, company }) => {
+          return {
+            kind: 'relay' as const,
+            id: `relay:${companyId}`,
+            name: '',
+            email: null,
+            displayName: '',
+            status: WorkspaceMailStatus.SUSPENDED,
+            useForSending: false,
+            suspendedReason: state.reason,
+            createdAt: state.pausedAt,
+            companyId,
+            companyName: company.companyName,
+            companyCode: company.companyCode,
+            plan: company.subscriptionPlan,
+            relayPausedReason: state.reason,
+            last7Days: await this.recentStats(companyId),
+          };
+        }),
+      );
+      return [...addressRows, ...relayRows];
     });
   }
 

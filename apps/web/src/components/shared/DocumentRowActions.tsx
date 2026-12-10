@@ -1,4 +1,6 @@
+import { useNavigate } from 'react-router-dom';
 import { Download, Mail } from '@/components/ui/icons';
+import { toastDocumentSent } from '@/lib/document-send-result';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { downloadDocumentPdf, type DocumentPdfKind } from '@/lib/document-pdf';
@@ -19,6 +21,7 @@ export function DocumentRowActions({
   resend = true,
 }: DocumentRowActionsProps) {
   const sendMut = useSendDocumentEmail(kind);
+  const navigate = useNavigate();
 
   const onDownload = async () => {
     try {
@@ -32,13 +35,7 @@ export function DocumentRowActions({
   const onSend = async () => {
     try {
       const result = await sendMut.mutateAsync({ id, resend });
-      if (result?.sent) {
-        toast.success(result?.message ?? 'Email sent with PDF attachment');
-      } else if (result?.queued) {
-        toast.message(result?.message ?? 'Email queued — PDF will be generated and sent shortly');
-      } else {
-        toast.success('Email request submitted');
-      }
+      toastDocumentSent(result, navigate);
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to send email'));
     }

@@ -6,8 +6,10 @@ import type Redis from 'ioredis';
 import request = require('supertest');
 import { REDIS_CLIENT } from '../src/common/cache/redis.provider';
 import { CSRF_COOKIE_NAME } from '../src/common/guards/csrf.guard';
+import { MailService } from '../src/common/mail/mail.service';
 import { WORKSPACE_MAIL_DAILY_CAP } from '../src/common/plans/plan-config';
-import { workspaceMailDay } from '../src/modules/email-senders/workspace-mail.service';
+import { TenantContext } from '../src/common/tenant/tenant-context';
+import { WorkspaceMailService, workspaceMailDay } from '../src/modules/email-senders/workspace-mail.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
@@ -177,5 +179,39 @@ describe('Workspace mail address (e2e)', () => {
     const res = await as(owner, 'post', '/api/v1/settings/email-log/test').send({});
     expect(res.status).toBe(400);
     expect(JSON.stringify(res.body)).toMatch(/Configure and verify a sender/);
+  });
+
+  describe('a workspace with no sender of its own (the platform address)', () => {
+    const asWorkspace = <T>(companyId: string, fn: () => Promise<T>) => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
+    const message = { to: 'buyer@e2e.local', subject: 'Invoice INV-1', text: 'Hello', html: '<p>Hello</p>' };
+
+    it('sends as the business via SoftdigitIMS, with replies to its own shop email', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const sent = await asWorkspace(trial.companyId, () => app.get(MailService).sendTenantMail(trial.companyId, message));
+      expect(sent.sentVia).toBe('relay');
+      const shop = await prisma.shop.findUniqueOrThrow({ where: { id: trial.shopId }, select: { email: true } });
+      expect(sent.replyTo).toBe(shop.email);
+    });
+
+    it('stops when its platform-address sending is paused, and resumes with one call', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const mail = app.get(MailService);
+      const workspaceMail = app.get(WorkspaceMailService);
+      await asWorkspace(trial.companyId, () => workspaceMail.suspendRelay(trial.companyId, 'e2e: too many bounces', false));
+      await expect(asWorkspace(trial.companyId, () => mail.sendTenantMail(trial.companyId, message))).rejects.toThrow(/paused/);
+      // A paused workspace is listed for the Control Center, with the reason.
+      const listed = await workspaceMail.listForPlatform();
+      expect(listed.find((row) => row.companyId === trial.companyId)).toMatchObject({ kind: 'relay', status: 'SUSPENDED', suspendedReason: 'e2e: too many bounces' });
+      await expect(TenantContext.runWithSystemAccess(() => workspaceMail.resume(trial.companyId))).resolves.toBe(true);
+      const again = await asWorkspace(trial.companyId, () => mail.sendTenantMail(trial.companyId, message));
+      expect(again.sentVia).toBe('relay');
+    });
+
+    it('has a daily limit that follows the plan, and a trial gets the smallest', async () => {
+      if (!E2E_DB_ENABLED) return;
+      // The subscription-ended refusal is skipped under the capture sink (tests stand in for the provider) and is unit-tested.
+      const lookup = await TenantContext.runWithSystemAccess(() => app.get(WorkspaceMailService).resolveRelay(trial.companyId));
+      expect(lookup.sender).toMatchObject({ mode: 'platform_relay', companyId: trial.companyId, dailyCap: 25 });
+    });
   });
 });
