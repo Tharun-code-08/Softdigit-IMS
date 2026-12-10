@@ -58,9 +58,12 @@ const files = sourceFiles(SRC).map((path) => ({ rel: relative(SRC, path).split(s
 
 describe('platform mail call sites', () => {
   const calls = files.flatMap(({ rel, text }) =>
-    [...text.matchAll(/\bsendPlatformMail\(/g)]
+    [...text.matchAll(/\bsendPlatformMail(?:Later)?\(/g)]
       .filter((m) => !/async\s+$/.test(text.slice(Math.max(0, (m.index ?? 0) - 8), m.index)))
-      .map((m) => ({ rel, args: callArguments(text, (m.index ?? 0) + m[0].length - 1) })),
+      .map((m) => ({ rel, args: callArguments(text, (m.index ?? 0) + m[0].length - 1) }))
+      // sendPlatformMailLater falls back to sendPlatformMail with the very arguments it was given (never
+      // sensitive, which the queue refuses): the caller's own call site is the one that is checked.
+      .filter((c) => c.args.trim() !== 'args'),
   );
 
   it('finds the call sites it is meant to check', () => {

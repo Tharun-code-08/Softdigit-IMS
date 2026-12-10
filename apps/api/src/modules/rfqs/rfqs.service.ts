@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { assertProcurementRefs } from '../../common/utils/procurement-refs';
-import { AuditAction, DocumentStatus, Prisma, PurchaseOrderStatus } from '@prisma/client';
+import { AuditAction, DocumentEmailTrigger, DocumentStatus, Prisma, PurchaseOrderStatus } from '@prisma/client';
 import { assertRfqAction } from '../../common/state-machines/assert-action';
 import { assertRfqTransition } from '../../common/state-machines/assert-transition';
 import {
@@ -9,7 +9,8 @@ import {
 } from '../../common/state-machines/document-audit';
 import { RfqAction } from '../../common/state-machines/document-actions';
 import { AuditService } from '../audit/audit.service';
-import { MailService, type RfqInviteDeliverySummary } from '../../common/mail/mail.service';
+import { MailService, type RfqInviteDeliverySummary, type RfqInviteMail } from '../../common/mail/mail.service';
+import { BusinessMailService } from '../business-mail/business-mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
@@ -44,7 +45,26 @@ export class RfqsService {
     private readonly emailNotifications: EmailNotificationsService,
     private readonly audit: AuditService,
     private readonly materialRequests: MaterialRequestLinksService,
+    private readonly businessMail: BusinessMailService,
   ) {}
+
+  /** Sends one RFQ invitation through the workspace's email log, so it shows in Email Activity with its outcome. */
+  private inviteDeliverer(rfq: { id: string; rfqNumber: string; shopId: string; shop: { companyId: string | null } }, userId: string) {
+    return async (mail: RfqInviteMail) => {
+      const outcome = await this.businessMail.deliver({
+        companyId: rfq.shop.companyId as string,
+        shopId: rfq.shopId,
+        sentById: userId,
+        entityType: 'rfq',
+        entityId: rfq.id,
+        documentNumber: rfq.rfqNumber,
+        templateId: 'rfq_invite',
+        trigger: DocumentEmailTrigger.MANUAL,
+        message: mail,
+      });
+      return { sent: outcome.sent, queued: outcome.queued, messageId: outcome.outboxId, error: outcome.error };
+    };
+  }
 
   async list(user: RequestUser) {
     const rfqs = await this.prisma.rfqHeader.findMany({
@@ -359,6 +379,7 @@ export class RfqsService {
       recipients: this.inviteRecipients(suppliers),
       shopId: existing.shopId,
       attachments,
+      deliver: this.inviteDeliverer(existing, user.id),
       prepareInvite: (content) => {
         const defaults = rfqInviteDefaults(content, existing.shop.shopName);
         return this.emailNotifications.prepareTemplate(
@@ -469,6 +490,7 @@ export class RfqsService {
       recipients: this.inviteRecipients(suppliers),
       shopId: existing.shopId,
       attachments,
+      deliver: this.inviteDeliverer(existing, user.id),
       prepareInvite: (content) => {
         const defaults = rfqInviteDefaults(content, existing.shop.shopName);
         return this.emailNotifications.prepareTemplate(

@@ -1,4 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
+import { MailRefusedError } from '../../common/mail/mail-failure';
+import { makeBusinessMail } from '../business-mail/fake-outbox.testing';
 import { PaymentReminderProcessor, REMINDER_PAGE_SIZE } from './payment-reminder.processor';
 
 /**
@@ -37,8 +38,9 @@ function setup(all: ReturnType<typeof invoice>[], opts: { sendTenantMail?: jest.
     logDelivery: jest.fn().mockResolvedValue(undefined),
   };
   const documentPdf = { renderInvoicePdfById: jest.fn().mockResolvedValue({ filename: 'inv.pdf', buffer: Buffer.from('%PDF') }) };
-  const processor = new PaymentReminderProcessor(prisma as never, mail as never, emailNotifications as never, documentPdf as never);
-  return { processor, findMany, mail, emailNotifications, documentPdf };
+  const { businessMail, outbox, prisma: mailPrisma } = makeBusinessMail(mail);
+  const processor = new PaymentReminderProcessor(prisma as never, mail as never, emailNotifications as never, documentPdf as never, businessMail);
+  return { processor, findMany, mail, emailNotifications, documentPdf, outbox, mailPrisma };
 }
 
 describe('PaymentReminderProcessor', () => {
@@ -67,7 +69,7 @@ describe('PaymentReminderProcessor', () => {
 
   it("says once that a workspace may not send, and skips the rest of that workspace's invoices", async () => {
     const sendTenantMail = jest.fn(async (companyId: string) => {
-      if (companyId === 'co-1') throw new BadRequestException('Sending from the SoftdigitIMS address is paused for your workspace.');
+      if (companyId === 'co-1') throw new MailRefusedError('PAUSED', 'Sending from the SoftdigitIMS address is paused for your workspace.');
       return { messageId: 'm' };
     });
     const all = [invoice(1, 'co-1'), invoice(2, 'co-1'), invoice(3, 'co-2'), invoice(4, 'co-1')];
@@ -77,6 +79,18 @@ describe('PaymentReminderProcessor', () => {
     // The blocked workspace is tried once; its later invoices cost no PDF and no send.
     expect(sendTenantMail.mock.calls.filter(([companyId]) => companyId === 'co-1')).toHaveLength(1);
     expect(documentPdf.renderInvoicePdfById).toHaveBeenCalledTimes(2);
+  });
+
+  it('logs every reminder and records it for the next run, so the same reminder is not sent twice in a day', async () => {
+    const { processor, mail, outbox, mailPrisma } = setup([invoice(1)]);
+    await processor.process({} as never);
+    await processor.process({} as never);
+    expect(mail.sendTenantMail).toHaveBeenCalledTimes(1);
+    expect(outbox.rows).toHaveLength(1);
+    expect(outbox.rows[0]).toMatchObject({ entityType: 'invoice-reminder', entityId: 'inv-00001', templateId: 'payment_reminder_3', status: 'SENT', recipient: 'c1@example.com' });
+    expect(mailPrisma.emailDeliveryLog.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: [expect.objectContaining({ templateId: 'payment_reminder_3', entityType: 'invoice', entityId: 'inv-00001', companyId: 'co-1' })] }),
+    );
   });
 
   it('counts an unexpected failure as failed and carries on', async () => {

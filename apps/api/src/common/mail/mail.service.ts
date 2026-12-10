@@ -1,3 +1,5 @@
+import { InjectQueue } from '@nestjs/bullmq';
+import type { Queue } from 'bullmq';
 import { BadRequestException, Inject, Injectable, Logger, OnModuleInit, Optional, forwardRef } from '@nestjs/common';
 import { assertPublicSmtpTarget } from '../utils/public-host';
 import { EgressBlockedError, resolvePublic } from '../net/safe-egress';
@@ -14,6 +16,8 @@ import { DEFAULT_PLATFORM_FROM, isMailboxAddress } from './platform-sender';
 import { isSuppressed } from './email-suppression';
 import { MailRefusedError, SuppressedRecipientError } from './mail-failure';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PLATFORM_MAIL_ATTEMPTS, PLATFORM_MAIL_BACKOFF_MS, PLATFORM_MAIL_QUEUE } from './platform-mail.constants';
+import { recordSystemMessage } from './system-mail-log';
 import {
   buildPasswordResetUrl,
   buildSupplierDeleteConfirmUrl,
@@ -63,6 +67,31 @@ import {
   type PasswordResetOtpEmailContent,
 } from './password-reset-otp.template';
 
+/** What sendPlatformMail takes. */
+export type PlatformMailArgs = {
+  to: string;
+  cc?: string | string[];
+  bcc?: string | string[];
+  subject: string;
+  text: string;
+  html: string;
+  fromName?: string;
+  /** Where replies go; MAIL_REPLY_TO (or the sender) when not given. */
+  replyTo?: string;
+  attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+  /**
+   * True for mail that must reach only its recipient: codes, reset links, security notices and
+   * backups. The platform's own copy (MAIL_BCC) is never added to it, and its log row has no body.
+   */
+  sensitive?: boolean;
+  /** Extra headers, for example List-Unsubscribe on product tips. */
+  headers?: Record<string, string>;
+  /** What the mail is, as the provider's delivery events report it (platform when not given). */
+  kind?: 'platform' | 'internal';
+  /** The workspace the mail is about, for the log (not sent anywhere). */
+  companyId?: string | null;
+};
+
 export type RfqInviteRecipient = {
   supplierId: string;
   supplierName: string;
@@ -76,6 +105,19 @@ export type RfqInviteEmailResult = {
   status: 'sent' | 'failed' | 'skipped';
   error?: string;
   messageId?: string;
+  /** Not sent yet: the mail server did not answer and the send is being retried in the background. */
+  queued?: boolean;
+};
+
+/** The one invitation, as it is handed to whatever sends and logs it. */
+export type RfqInviteMail = {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  cc?: string[];
+  bcc?: string[];
+  attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
 };
 
 export type RfqInviteDeliverySummary = {
@@ -114,6 +156,7 @@ export class MailService implements OnModuleInit {
     @Inject(forwardRef(() => EmailSenderService))
     private readonly emailSenders: EmailSenderService | null = null,
     @Optional() @Inject(PrismaService) private readonly prisma: PrismaService | null = null,
+    @Optional() @InjectQueue(PLATFORM_MAIL_QUEUE) private readonly platformQueue: Queue | null = null,
   ) {}
 
   onModuleInit(): void {
@@ -392,28 +435,49 @@ export class MailService implements OnModuleInit {
     };
   }
 
-  async sendPlatformMail(args: {
-    to: string;
-    cc?: string | string[];
-    bcc?: string | string[];
-    subject: string;
-    text: string;
-    html: string;
-    fromName?: string;
-    /** Where replies go; MAIL_REPLY_TO (or the sender) when not given. */
-    replyTo?: string;
-    attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
-    /**
-     * True for mail that must reach only its recipient: codes, reset links, security notices and
-     * backups. The platform's own copy (MAIL_BCC) is never added to it.
-     */
-    sensitive?: boolean;
-    /** Extra headers, for example List-Unsubscribe on product tips. */
-    headers?: Record<string, string>;
-    /** What the mail is, as the provider's delivery events report it (platform when not given). */
-    kind?: 'platform' | 'internal';
-  }): Promise<EmailDeliveryResult> {
-    const { sensitive, kind, ...rest } = args;
+  /**
+   * Sends the platform's own mail (codes, notices, receipts, alerts) and writes it to the system
+   * email log with how it went. A failed write never stops the send.
+   */
+  async sendPlatformMail(args: PlatformMailArgs): Promise<EmailDeliveryResult> {
+    try {
+      const delivery = await this.deliverPlatformMail(args);
+      await this.logPlatformMail(args, { status: 'SENT', delivery });
+      return delivery;
+    } catch (err) {
+      await this.logPlatformMail(args, { status: err instanceof SuppressedRecipientError ? 'SUPPRESSED' : 'FAILED', error: err });
+      throw err;
+    }
+  }
+
+  /**
+   * Platform mail that can wait: a workspace notice, an alert to the operators. It is handed to a
+   * queue that retries a provider outage five times, and logged once with how it ended. Without a
+   * queue (or with the json transport, which cannot fail) it is sent at once. Never for codes or
+   * links, and never with files: those go through sendPlatformMail.
+   */
+  async sendPlatformMailLater(args: Omit<PlatformMailArgs, 'attachments' | 'sensitive'>): Promise<{ queued: boolean }> {
+    if (this.platformQueue && !this.useJsonTransport()) {
+      try {
+        await this.platformQueue.add('send', args, {
+          attempts: PLATFORM_MAIL_ATTEMPTS,
+          backoff: { type: 'exponential', delay: PLATFORM_MAIL_BACKOFF_MS },
+          removeOnComplete: true,
+          removeOnFail: 200,
+        });
+        return { queued: true };
+      } catch (err) {
+        this.logger.warn(`Platform mail queue unavailable, sending now: ${(err as Error).message}`);
+      }
+    }
+    await this.sendPlatformMail(args);
+    return { queued: false };
+  }
+
+  /** The send itself, without the log (the queue worker logs once, when the mail has ended). */
+  async deliverPlatformMail(args: PlatformMailArgs): Promise<EmailDeliveryResult> {
+    const { sensitive, kind, companyId: _companyId, ...rest } = args;
+    void _companyId;
     // Email plan slice 7: an address that bounced or complained gets only security mail.
     if (!sensitive && this.prisma && (await isSuppressed(this.prisma, args.to).catch(() => false))) {
       this.logger.log(`Platform email not sent: ${args.to} is on the suppression list`);
@@ -426,6 +490,22 @@ export class MailService implements OnModuleInit {
       fromEmail: this.getFromAddress(),
       replyTo: args.replyTo ?? this.getReplyToAddress(),
       tags: { kind: kind ?? 'platform' },
+    });
+  }
+
+  /** Writes a platform mail to the system email log (sensitive mail without its body, with a masked subject). */
+  async logPlatformMail(
+    args: PlatformMailArgs,
+    outcome: { status: 'SENT' | 'FAILED' | 'SUPPRESSED'; delivery?: EmailDeliveryResult; error?: unknown; attempts?: number },
+  ): Promise<void> {
+    await recordSystemMessage(this.prisma, {
+      kind: args.companyId ? 'notice' : (args.kind ?? 'platform'),
+      to: args.to,
+      subject: args.subject,
+      html: args.html,
+      sensitive: Boolean(args.sensitive),
+      companyId: args.companyId,
+      ...outcome,
     });
   }
 
@@ -670,6 +750,14 @@ export class MailService implements OnModuleInit {
       | { enabled: false }
       | { enabled: true; subject: string; text: string; html: string; cc?: string[]; bcc?: string[] };
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    /**
+     * Sends and logs one invitation in the caller's place (the workspace's email log). It reports how
+     * it went instead of throwing. Without it the invitation is sent directly and not logged.
+     */
+    deliver?: (
+      mail: RfqInviteMail,
+      recipient: RfqInviteRecipient,
+    ) => Promise<{ sent: boolean; queued: boolean; messageId?: string; error?: string }>;
   }): Promise<RfqInviteDeliverySummary> {
     if (!this.useJsonTransport() && !this.emailSenders) {
       return {
@@ -764,6 +852,21 @@ export class MailService implements OnModuleInit {
           bcc: prepared?.enabled ? prepared.bcc : undefined,
           attachments: args.attachments,
         };
+        if (args.deliver) {
+          const outcome = await args.deliver(mailArgs, recipient);
+          const accepted = outcome.sent || outcome.queued;
+          if (!accepted) this.logger.error(`RFQ invite email failed for ${email}: ${outcome.error ?? 'Send failed'}`);
+          results.push({
+            supplierId: recipient.supplierId,
+            supplierName: recipient.supplierName,
+            email,
+            status: accepted ? 'sent' : 'failed',
+            messageId: outcome.messageId,
+            error: accepted ? undefined : (outcome.error ?? 'Send failed'),
+            queued: outcome.queued && !outcome.sent ? true : undefined,
+          });
+          continue;
+        }
         const delivery = await this.sendTenantMail(args.companyId, mailArgs);
         results.push({
           supplierId: recipient.supplierId,

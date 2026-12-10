@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { BusinessMailService } from './business-mail.service';
 
 /**
  * An in-memory stand-in for the `document_email_outbox` table, for specs: enough of Prisma's where
@@ -111,4 +112,23 @@ export class FakeOutbox {
     if (!row) throw new Error(`no row ${id}`);
     return row;
   }
+}
+
+/**
+ * A real BusinessMailService over an in-memory outbox, for specs of the services that send through
+ * it. Its `mail.sendTenantMail` is whatever the spec's mail double does.
+ */
+export function makeBusinessMail(mail: { sendTenantMail: unknown }, opts: { suppressed?: string[] } = {}) {
+  const outbox = new FakeOutbox();
+  const suppressed = opts.suppressed ?? [];
+  const prisma = {
+    documentEmailOutbox: outbox,
+    companyEmailSuppression: {
+      findMany: jest.fn(async ({ where }: any) => where.email.in.filter((e: string) => suppressed.includes(e)).map((email: string) => ({ email }))),
+    },
+    emailDeliveryLog: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+  };
+  const queue = { add: jest.fn().mockResolvedValue(undefined) };
+  const businessMail = new BusinessMailService(prisma as never, mail as never, queue as never);
+  return { businessMail, outbox, queue, prisma };
 }

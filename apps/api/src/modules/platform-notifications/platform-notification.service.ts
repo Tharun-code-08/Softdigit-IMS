@@ -142,7 +142,9 @@ export class PlatformNotificationService {
         note: args.message,
       });
       try {
-        await this.mail!.sendPlatformMail({ to, ...email, fromName: 'SoftdigitIMS Platform', kind: 'internal' });
+        // Queued, so a provider outage delays an alert instead of losing it (the dedupe record below is
+        // written when it is queued: an alert is not repeated while its mail is waiting to be sent).
+        await this.mail!.sendPlatformMailLater({ to, ...email, fromName: 'SoftdigitIMS Platform', kind: 'internal' });
       } catch (error) {
         // An administrator whose address bounced is skipped; the others still get the alert.
         if (!(error instanceof SuppressedRecipientError)) throw error;

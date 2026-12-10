@@ -1,6 +1,6 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { BadRequestException, HttpException, Logger } from '@nestjs/common';
-import { InvoiceStatus } from '@prisma/client';
+import { DocumentEmailTrigger, InvoiceStatus } from '@prisma/client';
 import { Job } from 'bullmq';
 import { MailService } from '../../common/mail/mail.service';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../../common/mail/transactional-email.templates';
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { BusinessMailService } from '../business-mail/business-mail.service';
 import { EmailNotificationsService } from './email-notifications.service';
 import type { EmailNotificationsConfig } from './email-notifications.constants';
 import { PAYMENT_REMINDER_QUEUE } from './payment-reminder.constants';
@@ -28,6 +29,7 @@ export class PaymentReminderProcessor extends WorkerHost {
     private readonly mail: MailService,
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentPdf: DocumentPdfService,
+    private readonly businessMail: BusinessMailService,
   ) {
     super();
   }
@@ -170,25 +172,41 @@ export class PaymentReminderProcessor extends WorkerHost {
               continue;
             }
 
-            await this.mail.sendTenantMail(invoice.shop.companyId, {
-              to: recipient,
-              subject: prepared.subject,
-              text: prepared.text,
-              html: prepared.html,
-              cc: prepared.cc,
-              bcc: prepared.bcc,
-              fromName: content.companyName,
-              attachments,
-            });
-
-            await this.emailNotifications.logDelivery({
-              templateId: templateKey,
-              entityType: 'invoice',
-              entityId: invoice.id,
-              recipient,
+            const outcome = await this.businessMail.deliver({
               companyId: invoice.shop.companyId,
+              shopId: invoice.shopId,
+              entityType: 'invoice-reminder',
+              entityId: invoice.id,
+              documentNumber: invoice.invoiceNumber,
+              templateId: templateKey,
+              trigger: DocumentEmailTrigger.AUTO,
+              // Written to the dedupe log the next run checks, and once a day per invoice, reminder and address.
+              dedupe: { entityType: 'invoice', entityId: invoice.id },
+              idempotencyKey: `${templateKey}:${invoice.id}:${recipient.toLowerCase()}:${today.toISOString().slice(0, 10)}`,
+              message: {
+                to: recipient,
+                subject: prepared.subject,
+                text: prepared.text,
+                html: prepared.html,
+                cc: prepared.cc,
+                bcc: prepared.bcc,
+                fromName: content.companyName,
+                attachments,
+              },
             });
-            sent += 1;
+            if (outcome.sent || outcome.queued) {
+              sent += 1;
+            } else if (outcome.failureCode === 'NO_SENDER' || outcome.failureCode === 'PAUSED' || outcome.failureCode === 'CAP_REACHED') {
+              // "May not send" holds for the whole workspace: say it once.
+              blockedCompanies.add(invoice.shop.companyId);
+              skipped += 1;
+              this.logger.warn(`Payment reminders paused for company ${invoice.shop.companyId} today: ${outcome.error}`);
+            } else if (outcome.failureCode === 'SUPPRESSED') {
+              skipped += 1;
+            } else {
+              failed += 1;
+              this.logger.error(`Payment reminder for invoice ${invoice.invoiceNumber} failed: ${outcome.error}`);
+            }
           } catch (err) {
             const companyId = invoice.shop?.companyId;
             // "May not send" (no provider, paused, daily limit) holds for the whole workspace: say it once.

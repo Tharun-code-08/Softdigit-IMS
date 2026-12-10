@@ -141,6 +141,32 @@ describe('RFQ invites from a workspace without its own sender', () => {
     expect(tenant).not.toHaveBeenCalled();
   });
 
+  it('hands each invitation to the caller to send and log, and reports what it says', async () => {
+    const { service, tenant } = buildWith(async () => relay, { SMTP_HOST: 'smtp.example.com' });
+    const deliver = jest
+      .fn()
+      .mockResolvedValueOnce({ sent: true, queued: false, messageId: 'o1' })
+      .mockResolvedValueOnce({ sent: false, queued: true, messageId: 'o2' })
+      .mockResolvedValueOnce({ sent: false, queued: false, error: 'x@z.test no longer receives email from your workspace.' });
+    const summary = await service.sendRfqInvites({
+      ...invite,
+      recipients: [
+        { supplierId: 's1', supplierName: 'A', email: 'a@example.com' },
+        { supplierId: 's2', supplierName: 'B', email: 'b@example.com' },
+        { supplierId: 's3', supplierName: 'C', email: 'x@z.test' },
+      ],
+      deliver,
+    });
+    expect(tenant).not.toHaveBeenCalled();
+    expect(deliver).toHaveBeenCalledTimes(3);
+    expect(deliver.mock.calls[0][0]).toMatchObject({ to: 'a@example.com' });
+    expect(summary).toMatchObject({ sent: 2, failed: 1 });
+    expect(summary.results.map((r) => r.status)).toEqual(['sent', 'sent', 'failed']);
+    // The second was accepted but is still on its way.
+    expect(summary.results[1]).toMatchObject({ queued: true });
+    expect(summary.results[2].error).toMatch(/no longer receives/);
+  });
+
   it('fails clearly when there is no mail provider at all', async () => {
     const { service, tenant } = buildWith(async () => relay, {});
     const summary = await service.sendRfqInvites(invite);

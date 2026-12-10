@@ -6,6 +6,7 @@ import { MailService } from '../../common/mail/mail.service';
 import { DEFAULT_PLATFORM_FROM } from '../../common/mail/platform-sender';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
+import { BusinessMailService } from '../business-mail/business-mail.service';
 import {
   buildDefaultEmailNotificationsConfig,
   customizedTemplateParts,
@@ -48,6 +49,7 @@ export class EmailNotificationsService {
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
     private readonly config: ConfigService,
+    private readonly businessMail: BusinessMailService,
   ) {}
 
   /** Per-shop override row. */
@@ -481,22 +483,29 @@ export class EmailNotificationsService {
         });
         if (alreadySent) continue;
       }
-      await this.mail.sendTenantMail(companyId, {
-        to,
-        subject: internalAlertSubject(content),
-        text: internalAlertText(content),
-        html: internalAlertHtml(content),
-        fromName: content.companyName,
-        attachments: args.attachments,
+      const outcome = await this.businessMail.deliver({
+        companyId,
+        shopId: args.shopId,
+        entityType: 'internal-alert',
+        templateId: args.dedupe?.templateId ?? `internal_alert_${String(args.alertKey)}`,
+        documentNumber: args.title.slice(0, 120),
+        // The dedupe log is keyed by the alert's own entity (a receipt, a product), not by this row.
+        dedupe: args.dedupe ? { entityType: args.dedupe.entityType, entityId: args.dedupe.entityId } : undefined,
+        message: {
+          to,
+          subject: internalAlertSubject(content),
+          text: internalAlertText(content),
+          html: internalAlertHtml(content),
+          fromName: content.companyName,
+          attachments: args.attachments,
+        },
       });
-      if (args.dedupe) {
-        await this.logDelivery({
-          ...args.dedupe,
-          recipient: to,
-          companyId,
-        });
+      if (outcome.sent || outcome.queued) {
+        sent += 1;
+      } else if (outcome.failureCode === 'NO_SENDER' || outcome.failureCode === 'PAUSED' || outcome.failureCode === 'CAP_REACHED') {
+        // The workspace may not send: one answer, not one failure per recipient.
+        return { sent, skipped: outcome.error ?? 'The workspace may not send email right now' };
       }
-      sent += 1;
     }
     return { sent };
   }

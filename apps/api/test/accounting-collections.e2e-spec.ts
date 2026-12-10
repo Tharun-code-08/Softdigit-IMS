@@ -64,6 +64,12 @@ describe('Statement runs and payment requests (e2e)', () => {
     const run = ok<Run>(await api.post('/api/v1/accounting/statement-runs').send({ shopId: ctx.shopId }));
     expect(run).toMatchObject({ sent: 1, failed: 0 });
     expect(run.items.find((i) => i.customerId === ctx.customerId)).toMatchObject({ status: 'SENT', recipient: 'accounts@customer.test', closingBalance: '1000.00' });
+    // The statement is in the workspace's email log, with who sent it and how.
+    const logged = (entityType: string) => TenantContext.runWithSystemAccess(() => prisma.documentEmailOutbox.findMany({ where: { companyId: ctx.companyId, entityType } }));
+    const statements = await logged('statement');
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatchObject({ recipient: 'accounts@customer.test', templateId: 'customer_statement', status: 'SENT', failureCode: null, processingAt: null });
+    expect(statements[0].senderMode).toBeTruthy();
     // Without an email address the customer is skipped, and the reason kept.
     await setEmail(null);
     const second = ok<Run>(await api.post('/api/v1/accounting/statement-runs').send({ shopId: ctx.shopId }));
@@ -77,6 +83,7 @@ describe('Statement runs and payment requests (e2e)', () => {
     expect((await api.post('/api/v1/accounting/payment-requests').send({ invoiceId: invoice.id, amount: 1000.01 })).status).toBe(400);
     const part = ok<Request>(await api.post('/api/v1/accounting/payment-requests').send({ invoiceId: invoice.id, amount: 400, message: 'UPI: shop@okbank' }));
     expect(part).toMatchObject({ status: 'OPEN', amount: '400.00', invoiceNumber: invoice.invoiceNumber, invoiceOpen: '1000.00' });
+    expect(await logged('payment-request')).toEqual([expect.objectContaining({ entityId: invoice.id, recipient: 'accounts@customer.test', status: 'SENT' })]);
     const extra = ok<Request>(await api.post('/api/v1/accounting/payment-requests').send({ invoiceId: invoice.id }));
     expect(extra.amount).toBe('1000.00');
     const cancelled = ok<Request>(await api.post(`/api/v1/accounting/payment-requests/${extra.id}/cancel`).send({}));

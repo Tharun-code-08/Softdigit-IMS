@@ -11,7 +11,7 @@ describe('WorkspaceNoticesService', () => {
       company: { findUnique: jest.fn(async () => ({ companyName: 'Ramraj Traders' })) },
       user: { findMany: jest.fn(async () => recipients) },
     };
-    const mail = { isConfigured: () => true, sendPlatformMail: jest.fn(async () => ({ messageId: 'm' })) };
+    const mail = { isConfigured: () => true, sendPlatformMailLater: jest.fn(async () => ({ queued: true })) };
     const config = { get: (key: string) => (key === 'PUBLIC_WEB_URL' ? 'https://app.example.com' : undefined) };
     return { service: new WorkspaceNoticesService(prisma as never, mail as never, config as never), prisma, mail };
   }
@@ -19,7 +19,7 @@ describe('WorkspaceNoticesService', () => {
   it('emails each owner and administrator once', async () => {
     const { service, mail, prisma } = setup();
     await service.notify('co-1', { type: 'mail_resumed', address: 'ramraj@mail.example.com' });
-    const to = mail.sendPlatformMail.mock.calls.map((c) => ((c as unknown[])[0] as { to: string }).to);
+    const to = mail.sendPlatformMailLater.mock.calls.map((c) => ((c as unknown[])[0] as { to: string }).to);
     expect(to).toEqual(['owner@example.com', 'admin@example.com']);
     const where = (prisma.user.findMany.mock.calls[0] as unknown[])[0] as { where: { memberships: { some: { role: { name: { in: string[] } } } } } };
     expect(where.where.memberships.some.role.name.in).toEqual(['OWNER', 'ADMIN']);
@@ -27,9 +27,9 @@ describe('WorkspaceNoticesService', () => {
 
   it('never rejects, and one failed recipient does not stop the others', async () => {
     const { service, mail } = setup();
-    mail.sendPlatformMail.mockRejectedValueOnce(new Error('SES down'));
+    mail.sendPlatformMailLater.mockRejectedValueOnce(new Error('SES down'));
     await expect(service.notify('co-1', { type: 'mail_resumed', address: null })).resolves.toBeUndefined();
-    expect(mail.sendPlatformMail).toHaveBeenCalledTimes(2);
+    expect(mail.sendPlatformMailLater).toHaveBeenCalledTimes(2);
 
     const broken = setup();
     broken.prisma.company.findUnique.mockRejectedValueOnce(new Error('db down'));

@@ -25,10 +25,13 @@ export type PreparedMailPayload = {
   kind: 'prepared';
   fromName?: string;
   /** Also record the send in the dedupe log (template, entity and recipient), as reminders do. */
-  dedupe?: boolean;
+  dedupe?: boolean | DedupeKey;
   /** The mail carried a file that is only kept while it is being sent, so it cannot be sent again from the log. */
   transientAttachments?: boolean;
 };
+
+/** The entity the dedupe log is keyed by, when it is not the one the log row is about. */
+export type DedupeKey = { entityType: string; entityId: string };
 
 export type BusinessMailInput = {
   companyId: string;
@@ -50,7 +53,7 @@ export type BusinessMailInput = {
     fromName?: string;
     attachments?: TransientAttachment[];
   };
-  dedupe?: boolean;
+  dedupe?: boolean | DedupeKey;
   /** The same key for the same workspace gives one email; the second call returns the first one's outcome. */
   idempotencyKey?: string | null;
   /** 'inline' sends now and waits; 'queue' answers at once and sends in the background (no attachments). */
@@ -200,14 +203,15 @@ export class BusinessMailService {
         processingAt: null,
       },
     });
-    const payload = row.payloadJson as unknown as { dedupe?: boolean } | null;
-    if (payload?.dedupe && row.entityId) {
+    const payload = row.payloadJson as unknown as { dedupe?: boolean | DedupeKey } | null;
+    const key = typeof payload?.dedupe === 'object' ? payload.dedupe : payload?.dedupe && row.entityId ? { entityType: row.entityType, entityId: row.entityId } : null;
+    if (key) {
       await this.prisma.emailDeliveryLog.createMany({
         data: [
           {
             templateId: row.templateId,
-            entityType: row.entityType,
-            entityId: row.entityId,
+            entityType: key.entityType,
+            entityId: key.entityId,
             recipient: row.recipient.toLowerCase(),
             companyId: row.companyId,
           },

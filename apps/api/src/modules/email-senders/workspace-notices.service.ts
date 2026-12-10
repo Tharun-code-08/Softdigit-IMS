@@ -59,7 +59,8 @@ export class WorkspaceNoticesService {
       const addresses = [...new Set(recipients.map((r) => r.email?.trim().toLowerCase()).filter((e): e is string => !!e))];
       for (const to of addresses) {
         try {
-          await this.mail.sendPlatformMail({ to, ...rendered });
+          // Queued: a provider outage delays a notice instead of losing it.
+          await this.mail.sendPlatformMailLater({ to, ...rendered, companyId });
         } catch (error) {
           this.logger.warn(`Workspace notice ${notice.type} to one recipient was not sent: ${(error as Error).message}`);
         }

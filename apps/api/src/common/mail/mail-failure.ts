@@ -43,5 +43,7 @@ export function describeMailFailure(error: unknown): MailFailure {
   if (error instanceof MailRefusedError) return { code: error.code, retry: false, message };
   if (error instanceof SuppressedRecipientError) return { code: 'SUPPRESSED', retry: false, message };
   if (/^Mail server rejected recipient/i.test(message)) return { code: 'PROVIDER_REJECTED', retry: false, message };
+  // The workspace's own mail server is not set up or not usable (a 4xx from the sender settings): waiting will not fix it.
+  if (error instanceof HttpException && error.getStatus() < 500) return { code: 'NO_SENDER', retry: false, message };
   return { code: 'TRANSIENT', retry: true, message };
 }
