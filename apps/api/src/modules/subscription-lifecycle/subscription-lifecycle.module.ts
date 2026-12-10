@@ -2,6 +2,7 @@ import { Module, OnModuleInit } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { MailModule } from '../../common/mail/mail.module';
 import { PdfModule } from '../../common/pdf/pdf.module';
+import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { EmailNotificationsModule } from '../email-notifications/email-notifications.module';
 import { EmailPreferencesModule } from '../email-preferences/email-preferences.module';
@@ -16,6 +17,7 @@ import { SUBSCRIPTION_LIFECYCLE_QUEUE } from './subscription-lifecycle.constants
 
 @Module({
   imports: [
+    WorkflowEngineModule,
     PrismaModule,
     MailModule,
     PdfModule,

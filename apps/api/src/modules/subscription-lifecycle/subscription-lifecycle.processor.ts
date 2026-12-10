@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { MailService } from '../../common/mail/mail.service';
+import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EngagementTrackerService } from './engagement-tracker.service';
 import { LifecycleOrchestratorService } from './lifecycle-orchestrator.service';
@@ -20,6 +21,7 @@ export class SubscriptionLifecycleProcessor extends WorkerHost {
     private readonly engagement: EngagementTrackerService,
     private readonly lifecycleMail: PlatformLifecycleMailService,
     private readonly orchestrator: LifecycleOrchestratorService,
+    private readonly flags: FeatureFlagsService,
   ) {
     super();
   }
@@ -106,6 +108,11 @@ export class SubscriptionLifecycleProcessor extends WorkerHost {
               }
             : undefined,
         );
+        // The data-deletion warnings belong to the 2027 terms: they go only to workspaces on the new pricing, so
+        // deploying this code does not start warning customers whose published terms say nothing is deleted.
+        if (keys.some((k) => k.startsWith('data_deletion_warning_')) && !(await this.flags.isEnabled(company.id, 'new-pricing'))) {
+          keys = keys.filter((k) => !k.startsWith('data_deletion_warning_'));
+        }
         if (keys.length === 0) continue;
         owner = await this.orchestrator.resolveOwnerEmail(company.id);
       } catch (err) {

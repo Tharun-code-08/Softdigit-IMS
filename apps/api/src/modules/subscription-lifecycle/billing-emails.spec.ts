@@ -209,6 +209,7 @@ describe('billing emails', () => {
         engagement as never,
         lifecycleMail as never,
         orchestrator as never,
+        { isEnabled: jest.fn(async () => false) } as never,
       );
 
       const result = await processor.process({} as never);
@@ -225,8 +226,21 @@ describe('billing emails', () => {
       const prisma = { company: { findMany: jest.fn(async () => []) }, companyEngagementSnapshot: { findUnique: jest.fn(async () => null) } };
       const engagement = { runDailySnapshot: jest.fn(async () => undefined), expireTrialsPastEnd: jest.fn(async () => []), eligibleCampaignKeys: jest.fn(() => []) };
       const orchestrator = { sendPaymentFollowUps: jest.fn().mockRejectedValue(new Error('db down')) };
-      const processor = new SubscriptionLifecycleProcessor(prisma as never, { isConfigured: () => true } as never, engagement as never, {} as never, orchestrator as never);
+      const processor = new SubscriptionLifecycleProcessor(prisma as never, { isConfigured: () => true } as never, engagement as never, {} as never, orchestrator as never, { isEnabled: jest.fn(async () => false) } as never);
       await expect(processor.process({} as never)).resolves.toMatchObject({ sent: 0, failed: 1 });
+    });
+
+    it('sends the data-deletion warnings only to workspaces on the new pricing', async () => {
+      const company = (id: string) => ({ id, companyName: id, subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE', trialStartsAt: null, trialEndsAt: null, subscriptionEndsAt: new Date('2026-01-01T00:00:00Z'), billingCycle: 'YEARLY', paidActivatedAt: null, createdAt: new Date('2025-01-01T00:00:00Z'), platformMarketingOptOut: false });
+      const prisma = { company: { findMany: jest.fn(async () => [company('old'), company('new')]) }, companyEngagementSnapshot: { findUnique: jest.fn(async () => null) } };
+      const engagement = { runDailySnapshot: jest.fn(async () => undefined), expireTrialsPastEnd: jest.fn(async () => []), eligibleCampaignKeys: jest.fn(() => ['data_deletion_warning_1']) };
+      const orchestrator = { sendPaymentFollowUps: jest.fn(async () => ({ sent: 0, failed: 0 })), resolveOwnerEmail: jest.fn(async () => ({ email: 'o@x.test', companyName: 'X' })) };
+      const lifecycleMail = { sendCampaignEmail: jest.fn(async () => ({ sent: true })) };
+      const flags = { isEnabled: jest.fn(async (id: string) => id === 'new') };
+      const processor = new SubscriptionLifecycleProcessor(prisma as never, { isConfigured: () => true } as never, engagement as never, lifecycleMail as never, orchestrator as never, flags as never);
+      await processor.process({} as never);
+      expect(lifecycleMail.sendCampaignEmail).toHaveBeenCalledTimes(1);
+      expect(lifecycleMail.sendCampaignEmail).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'new', campaignKey: 'data_deletion_warning_1' }));
     });
   });
 
