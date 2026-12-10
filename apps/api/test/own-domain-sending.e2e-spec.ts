@@ -153,7 +153,7 @@ describe('Own-domain sending (e2e)', () => {
     expect(required).toHaveLength(3);
     for (const r of required) {
       expect(r.type).toBe('CNAME');
-      expect(r.host).toMatch(new RegExp(`\\._domainkey\\.${domainA.replace(/\./g, '\\.')}$`));
+      expect(r.host.endsWith(`._domainkey.${domainA}`)).toBe(true);
       expect(r.value).toMatch(/\.dkim\.amazonses\.com$/);
     }
     expect(client.create).toHaveBeenCalledWith(domainA, 'softdigit-business');
