@@ -3,6 +3,7 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
 import { PrismaService } from '@/prisma/prisma.service';
+import { TenantContext } from '../../../common/tenant/tenant-context';
 import {
   DEFAULT_DAILY_SUMMARY_CRON,
   DEFAULT_LOW_STOCK_CRON,
@@ -18,6 +19,10 @@ const NOTIFICATION_TYPES: NotificationJob['type'][] = ['daily_summary', 'low_sto
  * application startup. Schedulers are keyed by type+company, so a restart or
  * a changed cron updates the schedule in place; schedules that are no longer
  * wanted (feature off, legacy repeatables) are removed.
+ *
+ * The app starts, and this runs, outside any tenant. The company listing therefore asks for system access (#239):
+ * without it, strict mode (the default) shows the database no company, so nothing was scheduled and every existing
+ * schedule was removed at each start.
  */
 @Injectable()
 export class NotificationSchedulerService implements OnApplicationBootstrap {
@@ -42,8 +47,22 @@ export class NotificationSchedulerService implements OnApplicationBootstrap {
     }
   }
 
+  /**
+   * Every company, across tenants. Runs at start, outside any request, so it asks for system access: with neither a
+   * tenant nor system access a query sees no row of a tenant table (strict mode, the default since #239).
+   */
+  private listCompanies() {
+    return TenantContext.runWithSystemAccess(() => this.prisma.company.findMany({ select: { id: true } }));
+  }
+
   private async scheduleAll() {
-    const companies = await this.prisma.company.findMany({ select: { id: true } });
+    const companies = await this.listCompanies();
+    if (companies.length === 0) {
+      // An empty list is not a reason to delete every schedule: a listing that cannot see the companies returns exactly
+      // that, and it is how notifications stayed off unseen. Leave the schedules as they are and say so.
+      this.logger.warn('No company found: notification schedules left as they are');
+      return;
+    }
     const wanted = new Set(
       companies.flatMap((c) => NOTIFICATION_TYPES.map((type) => this.schedulerId(type, c.id))),
     );
@@ -90,8 +109,10 @@ export class NotificationSchedulerService implements OnApplicationBootstrap {
   }
 
   /**
-   * Called when a new company is created so notifications start immediately
-   * without a restart. Fire-and-forget — failures are logged, not thrown.
+   * Registers one company's schedules. Fire-and-forget — failures are logged, not thrown.
+   *
+   * Meant for a company created while the app runs, but nothing calls it yet: such a company is scheduled at the next
+   * start (every deploy restarts the app), not at once.
    */
   async scheduleForCompany(companyId: string) {
     if (!this.notificationsEnabled()) return;
