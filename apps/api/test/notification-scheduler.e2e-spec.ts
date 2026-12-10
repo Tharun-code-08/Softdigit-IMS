@@ -16,6 +16,10 @@ import { seedEmptyCompany, type ReportCompany } from './helpers/report-fixture';
  *
  * The scheduler's unit spec mocks the database, so it cannot see that. This one starts the real scheduler on a real
  * database whose app role has row security enforced, from outside any tenant, as production does.
+ *
+ * A company created while the app runs used to get its schedules only at the next start (every deploy restarts the
+ * app). The app now looks for companies without schedules on a timer; the last test creates a company after the start
+ * and waits for that timer, which here runs every second instead of every ten minutes.
  */
 describe('Staff notification schedules (e2e)', () => {
   let app: INestApplication;
@@ -29,10 +33,21 @@ describe('Staff notification schedules (e2e)', () => {
 
   const schedulerKeys = async () => (await queue.getJobSchedulers()).map((s) => s.key);
   const keysOf = (company: ReportCompany) => [`daily_summary-${company.companyId}`, `low_stock_alert-${company.companyId}`, `overdue_payment-${company.companyId}`];
+  // Polls until the condition holds or the time is up, and returns whether it held.
+  const waitFor = async (condition: () => Promise<boolean>, ms: number) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (await condition()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return condition();
+  };
 
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
     app = await createE2eApp();
+    // Read when the timer is set at the start: every second here, every ten minutes in production.
+    process.env.NOTIFICATION_SCHEDULE_SWEEP_MS = '1000';
     scheduler = app.get(NotificationSchedulerService);
     queue = app.get<Queue<NotificationJob>>(getQueueToken(NOTIFICATION_QUEUE));
     first = await seedEmptyCompany(app);
@@ -49,6 +64,7 @@ describe('Staff notification schedules (e2e)', () => {
       await TenantContext.exit(() => scheduler.onApplicationBootstrap());
     }
     if (app) await app.close();
+    delete process.env.NOTIFICATION_SCHEDULE_SWEEP_MS;
     jest.restoreAllMocks();
   });
 
@@ -66,5 +82,18 @@ describe('Staff notification schedules (e2e)', () => {
     // Not from the test body: that runs with system access and would find the companies whatever the scheduler does.
     await TenantContext.exit(() => scheduler.onApplicationBootstrap());
     expect(await schedulerKeys()).toEqual(expect.arrayContaining([...keysOf(first), ...keysOf(second)]));
+  });
+
+  it('registers the schedules of a company created after the app started, without a restart', async () => {
+    if (!E2E_DB_ENABLED) return;
+    // The previous test's start also set the timer that looks for companies without schedules.
+    const late = await seedEmptyCompany(app);
+    const registered = await waitFor(async () => {
+      const keys = await schedulerKeys();
+      return keysOf(late).every((key) => keys.includes(key));
+    }, 20_000);
+    expect(registered).toBe(true);
+    // The companies that already had theirs still do.
+    expect(await schedulerKeys()).toEqual(expect.arrayContaining([...keysOf(first), ...keysOf(second), ...keysOf(late)]));
   });
 });

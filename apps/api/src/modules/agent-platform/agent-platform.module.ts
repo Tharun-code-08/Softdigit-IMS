@@ -94,7 +94,9 @@ import { SummarizationService } from './ai/summarization.service';
  * idempotency, atomic state transitions, and audit (purchase orders, sales
  * orders, goods receipts, invoices, stock transfers). Scheduled notifications
  * (daily summary, low-stock alert, overdue-payment reminder) are opt-in via
- * AGENT_NOTIFICATIONS_ENABLED=true; cron times are configurable per env.
+ * AGENT_NOTIFICATIONS_ENABLED=true; cron times are configurable per env. The
+ * schedules are registered at start; a company created while the app runs gets
+ * its own within NOTIFICATION_SCHEDULE_SWEEP_MS (ten minutes by default).
  */
 @Module({
   imports: [
