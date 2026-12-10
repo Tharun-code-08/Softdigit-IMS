@@ -83,7 +83,8 @@ describe('recordSystemMessage', () => {
 
 describe('MailService.sendPlatformMailLater', () => {
   it('queues the mail for five attempts with a growing delay when a provider sends it', async () => {
-    const { service, queue, created } = setup({ SMTP_HOST: 'smtp.example.com' });
+    // MAIL_TRANSPORT is named so a json transport in the process environment (ci-local sets one) cannot decide this test.
+    const { service, queue, created } = setup({ MAIL_TRANSPORT: 'smtp', SMTP_HOST: 'smtp.example.com' });
     await expect(service.sendPlatformMailLater(mail)).resolves.toEqual({ queued: true });
     expect(queue.add).toHaveBeenCalledWith('send', mail, expect.objectContaining({ attempts: PLATFORM_MAIL_ATTEMPTS, backoff: expect.objectContaining({ type: 'exponential' }) }));
     // Logged by the worker when it ends, not now.
