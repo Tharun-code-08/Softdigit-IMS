@@ -122,7 +122,7 @@ function CompanyDefault({ companyId, data }: { companyId: string; data: TenantAl
   });
   const cents = toCents(amount);
   const valid = !own || (Number.isInteger(cents) && cents >= 0 && cents <= 50_000);
-  const current = data.companyDefaultCents === null ? `Platform default, ${usd(data.platformDefaultCents)}` : usd(data.companyDefaultCents);
+  const current = data.companyDefaultCents === null ? `Plan default (${data.plan}), ${usd(data.planDefaultCents)}` : usd(data.companyDefaultCents);
   const unchanged = own ? cents === data.companyDefaultCents : data.companyDefaultCents === null;
 
   return (
@@ -146,7 +146,7 @@ function CompanyDefault({ companyId, data }: { companyId: string; data: TenantAl
           <legend className="sr-only">Allowance for each member</legend>
           <label className="flex items-center gap-2">
             <input type="radio" name="allowance-default" checked={!own} onChange={() => setOwn(false)} className="accent-slate-900" />
-            Use the platform default ({usd(data.platformDefaultCents)})
+            Use the plan default: {data.plan}, {usd(data.planDefaultCents)}
           </label>
           <label className="flex flex-wrap items-center gap-2">
             <input type="radio" name="allowance-default" checked={own} onChange={() => setOwn(true)} className="accent-slate-900" />
@@ -170,8 +170,8 @@ function CompanyDefault({ companyId, data }: { companyId: string; data: TenantAl
           </label>
         </fieldset>
         <p className="text-xs text-slate-600">
-          A person in several companies gets the highest allowance among them, so a default below {usd(data.platformDefaultCents)} only
-          limits people whose other companies are lower too. USD 0 turns the assistant off for members with no other company.
+          A person in several companies gets the highest allowance among them, so a lower default here only limits people whose other
+          companies are lower too. USD 0 turns the assistant off for members with no other company.
         </p>
         {!valid && <p className="text-xs text-red-700">Enter whole dollars from 0 to 500.</p>}
         {save.isError && <p role="alert" className="text-sm text-red-700">{errorMessage(save.error)}</p>}

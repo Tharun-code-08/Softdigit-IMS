@@ -1,4 +1,5 @@
-import { allowanceLimit, toAllowanceView } from './user-allowance.service';
+import { SubscriptionPlan } from '@prisma/client';
+import { allowanceLimit, toAllowanceView, UserAllowanceService } from './user-allowance.service';
 
 const USD = 1_000_000;
 const now = new Date('2026-12-05T10:00:00Z');
@@ -41,5 +42,42 @@ describe('toAllowanceView', () => {
 
   it('reads a limit of nothing as reached instead of dividing by zero', () => {
     expect(toAllowanceView(0, 0, 0, now)).toMatchObject({ percentUsed: 100, state: 'reached' });
+  });
+});
+
+describe('UserAllowanceService: the allowance by plan', () => {
+  const service = (env: Record<string, unknown> = {}, memberships: unknown[] = [], grants: unknown[] = []) =>
+    new UserAllowanceService(
+      { companyMembership: { findMany: jest.fn().mockResolvedValue(memberships) }, aiAllowanceGrant: { findMany: jest.fn().mockResolvedValue(grants) } } as never,
+      { get: (key: string) => env[key] } as never,
+    );
+  const member = (userId: string, plan: SubscriptionPlan, own: number | null) => ({
+    userId,
+    company: { subscriptionPlan: plan, aiAllowanceLimit: own === null ? null : { limitMicros: BigInt(own) } },
+  });
+
+  it('gives each plan its own allowance: Trial 1, Pro 3, Plus 5 US dollars', () => {
+    const s = service();
+    expect(s.planDefaultMicros(SubscriptionPlan.TRIAL)).toBe(1 * USD);
+    expect(s.planDefaultMicros(SubscriptionPlan.PRO)).toBe(3 * USD);
+    expect(s.planDefaultMicros(SubscriptionPlan.PLUS)).toBe(5 * USD);
+  });
+
+  it('lets an environment value change one plan without a deploy', () => {
+    expect(service({ AI_ALLOWANCE_CENTS_PRO: 500 }).planDefaultMicros(SubscriptionPlan.PRO)).toBe(5 * USD);
+    expect(service({ AI_ALLOWANCE_CENTS_PRO: 'junk' }).planDefaultMicros(SubscriptionPlan.PRO)).toBe(3 * USD);
+  });
+
+  it("counts a company without its own default at its plan's allowance, and its own default above the plan's", async () => {
+    const limits = await service({}, [member('a', SubscriptionPlan.TRIAL, null), member('b', SubscriptionPlan.PRO, null), member('c', SubscriptionPlan.PRO, 20 * USD)]).limitsFor(['a', 'b', 'c'], now);
+    expect(limits.get('a')!.limitMicros).toBe(1 * USD);
+    expect(limits.get('b')!.limitMicros).toBe(3 * USD);
+    expect(limits.get('c')!.limitMicros).toBe(20 * USD);
+  });
+
+  it('takes the highest plan among a person’s companies, and the platform default for a person with none', async () => {
+    const limits = await service({ AI_USER_MONTHLY_COST_CENTS: 700 }, [member('a', SubscriptionPlan.TRIAL, null), member('a', SubscriptionPlan.PLUS, null)]).limitsFor(['a', 'nobody'], now);
+    expect(limits.get('a')!.baseMicros).toBe(5 * USD);
+    expect(limits.get('nobody')!.baseMicros).toBe(7 * USD);
   });
 });

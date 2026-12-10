@@ -173,6 +173,29 @@ describe('AiOrchestratorService.respond', () => {
     expect(h.allowance.settle).toHaveBeenCalledWith('res-1');
   });
 
+  describe('the 80% warning (WhatsApp has no allowance bar)', () => {
+    it('adds one line to the reply of the turn that took the person past 80%', async () => {
+      const h = buildHarness();
+      h.allowance.reserve.mockResolvedValue({ allowed: true, hold: { reservationId: 'res-1', startPercent: 70, spend: jest.fn() } });
+      h.allowance.view.mockResolvedValue({ percentUsed: 83, state: 'near', resetsAt: '2026-12-31T18:30:00.000Z' });
+      const reply = await h.service.respond(link, conversation, 'stock of pens');
+      expect(reply).toContain('There are 42 pens in stock.');
+      expect(reply).toMatch(/now used 83% of this month's AI allowance.*1 January/);
+      // The warning is read after the turn is released, so the turn's own hold is not counted in it.
+      expect(h.allowance.settle.mock.invocationCallOrder[0]).toBeLessThan(h.allowance.view.mock.invocationCallOrder[0]);
+    });
+
+    it('says nothing when the turn started above 80% already, and never fails the reply', async () => {
+      const h = buildHarness();
+      h.allowance.reserve.mockResolvedValue({ allowed: true, hold: { reservationId: 'res-1', startPercent: 85, spend: jest.fn() } });
+      h.allowance.view.mockResolvedValue({ percentUsed: 90, state: 'near', resetsAt: '2026-12-31T18:30:00.000Z' });
+      await expect(h.service.respond(link, conversation, 'stock of pens')).resolves.toBe('There are 42 pens in stock.');
+      h.allowance.reserve.mockResolvedValue({ allowed: true, hold: { reservationId: 'res-1', startPercent: 10, spend: jest.fn() } });
+      h.allowance.view.mockRejectedValue(new Error('db down'));
+      await expect(h.service.respond(link, conversation, 'stock of pens')).resolves.toBe('There are 42 pens in stock.');
+    });
+  });
+
   it('dispatches tool calls through the registry with the linked user scope', async () => {
     const h = buildHarness();
     let executed: unknown;

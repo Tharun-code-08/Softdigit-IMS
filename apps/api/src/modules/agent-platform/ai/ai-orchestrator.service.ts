@@ -21,6 +21,7 @@ import { AI_PROVIDER, AI_VISION } from './provider/ai-provider.token';
 import { ToolRegistry, type AgentTool, type AgentToolContext } from './tools/tool-registry';
 import { callCostMicros, isPriced, microsToCents } from './usage/model-cost';
 import { UsageLimitService, type TurnStats } from './usage/usage-limit.service';
+import { allowanceWarning } from './usage/usage-command.service';
 import { ALLOWANCE_TZ, UserAllowanceService, type TurnHold } from './usage/user-allowance.service';
 import { PlatformHealthService } from './platform-health.service';
 import { AiGuardrailsService, type AiGateReason } from './usage/ai-guardrails.service';
@@ -328,10 +329,23 @@ export class AiOrchestratorService {
     if (!reserved.allowed) {
       return reserved.reason === 'turn_in_progress' ? REPLIES.turnInProgress : allowanceReachedReply(new Date(reserved.view.resetsAt));
     }
+    let reply: string;
     try {
-      return await this.respondHeld(link, conversation, user, resolved, userMessage, model, reading, provider, attachments, reserved.hold, turnId, excludeMessageId, pendingTask);
+      reply = await this.respondHeld(link, conversation, user, resolved, userMessage, model, reading, provider, attachments, reserved.hold, turnId, excludeMessageId, pendingTask);
     } finally {
       await this.allowance.settle(reserved.hold.reservationId);
+    }
+    return this.withAllowanceWarning(reply, link.userId, reserved.hold.startPercent);
+  }
+
+  /** WhatsApp has no allowance bar: the turn that takes someone past 80% says so, once. Never fails the reply. */
+  private async withAllowanceWarning(reply: string, userId: string, startedAtPercent: number): Promise<string> {
+    try {
+      const warning = allowanceWarning(startedAtPercent, await this.allowance.view(userId));
+      return warning ? `${reply}\n\n${warning}` : reply;
+    } catch (err) {
+      this.logger.warn(`Could not read the AI allowance after a turn: ${err instanceof Error ? err.message : String(err)}`);
+      return reply;
     }
   }
 

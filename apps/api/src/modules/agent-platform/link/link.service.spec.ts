@@ -348,4 +348,20 @@ describe('LinkService.buildRequestUser', () => {
     prisma.user.findUnique.mockResolvedValue({ id: user.id, isActive: false, deletedAt: null });
     await expect(service.buildRequestUser(link)).resolves.toBeNull();
   });
+
+  it('resolves the person in the company the number is linked to, not their last-used company', async () => {
+    const { service, prisma } = buildService();
+    prisma.user.findUnique.mockResolvedValue({ id: user.id, email: user.email, isActive: true, deletedAt: null, shopId: 'shop-1', role: { name: 'OWNER', permissions: [] }, shop: { companyId: 'company-1' } });
+    await service.buildRequestUser(link);
+    expect(prisma.companyMembership.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { userId_companyId: { userId: user.id, companyId: 'company-1' } } }));
+    // The "last used company" lookup is never needed: the link already says which company.
+    expect(prisma.companyMembership.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('refuses a number whose person is no longer a member of the linked company', async () => {
+    const { service, prisma } = buildService();
+    prisma.user.findUnique.mockResolvedValue({ id: user.id, email: user.email, isActive: true, deletedAt: null, shopId: 'shop-1', role: { name: 'OWNER', permissions: [] }, shop: { companyId: 'company-1' } });
+    prisma.companyMembership.findUnique.mockResolvedValueOnce(null);
+    await expect(service.buildRequestUser({ ...(link as object), companyId: 'company-2' } as never)).resolves.toBeNull();
+  });
 });

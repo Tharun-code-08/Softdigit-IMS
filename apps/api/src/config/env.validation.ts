@@ -254,6 +254,10 @@ export const envValidationSchema = Joi.object({
   AI_MONTHLY_TOKEN_LIMIT: Joi.number().integer().min(1).default(5_000_000),
   /** Each person's monthly AI allowance in US cents, across every channel and company (500 = USD 5). */
   AI_USER_MONTHLY_COST_CENTS: Joi.number().integer().min(1).max(1_000_000).default(500),
+  /** A person's monthly allowance by their workspace's plan, in US cents (defaults: Trial 100, Pro 300, Plus 500); a workspace's own allowance outranks it. */
+  AI_ALLOWANCE_CENTS_TRIAL: Joi.number().integer().min(1).max(1_000_000).optional(),
+  AI_ALLOWANCE_CENTS_PRO: Joi.number().integer().min(1).max(1_000_000).optional(),
+  AI_ALLOWANCE_CENTS_PLUS: Joi.number().integer().min(1).max(1_000_000).optional(),
   /** enforce: refuse at 100%. shadow: count and log, refuse nothing (to check real costs before enforcing). */
   AI_USER_ALLOWANCE_MODE: Joi.string().trim().lowercase().valid('enforce', 'shadow').default('enforce'),
   /** Held for each question while it is answered, in micro-USD (150000 = USD 0.15, a heavy turn); also how far a turn may run past the allowance. */

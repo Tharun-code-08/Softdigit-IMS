@@ -2,13 +2,13 @@ import type { AiConversationRequest } from '../provider/ai-provider.interface';
 
 /** Test double for UserAllowanceService (excluded from the build by its *spec.ts name; not a test file itself). */
 /** The person's allowance, with room: every turn is held and settled. */
-export function allowanceMock(overrides: { allowed?: boolean; reason?: 'quota_reached' | 'turn_in_progress'; spend?: jest.Mock } = {}) {
+export function allowanceMock(overrides: { allowed?: boolean; reason?: 'quota_reached' | 'turn_in_progress'; spend?: jest.Mock; startPercent?: number } = {}) {
   const spend = overrides.spend ?? jest.fn();
   return {
     reserve: jest.fn().mockResolvedValue(
       overrides.allowed === false
         ? { allowed: false, reason: overrides.reason ?? 'quota_reached', view: { percentUsed: 100, state: 'reached', resetsAt: '2027-01-31T18:30:00.000Z' } }
-        : { allowed: true, hold: { reservationId: 'res-1', spend } },
+        : { allowed: true, hold: { reservationId: 'res-1', startPercent: overrides.startPercent ?? 0, spend } },
     ),
     settle: jest.fn().mockResolvedValue(undefined),
     view: jest.fn().mockResolvedValue({ percentUsed: 100, state: 'reached', resetsAt: '2027-01-31T18:30:00.000Z' }),

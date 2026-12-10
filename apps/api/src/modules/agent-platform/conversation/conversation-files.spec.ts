@@ -17,7 +17,7 @@ function harness() {
     progress: jest.fn().mockResolvedValue({ status: 'draft', reply: 'Add 2 suppliers from vendors.xlsx.', importId: 'imp-1', draft: { taskNumber: 45 }, link: '/imports/imp-1' }),
   };
   const service = new ConversationService(
-    {} as never, links as never, {} as never, orchestrator as never, tasks as never, {} as never, {} as never, {} as never, {} as never, adapter as never, files as never,
+    {} as never, links as never, {} as never, orchestrator as never, tasks as never, {} as never, {} as never, {} as never, {} as never, adapter as never, files as never, {} as never,
   );
   const reply = (inbound: Partial<InboundFile>) =>
     (service as unknown as { fileReply: (...a: unknown[]) => Promise<{ body: string; buttons?: { id: string }[] }> }).fileReply(

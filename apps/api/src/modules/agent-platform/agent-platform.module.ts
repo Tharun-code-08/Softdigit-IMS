@@ -48,6 +48,7 @@ import { AgentTaskService } from './tasks/agent-task.service';
 import { TaskExecutorService } from './tasks/task-executor.service';
 import { TaskFlowService } from './tasks/task-flow.service';
 import { UsageLimitService } from './ai/usage/usage-limit.service';
+import { UsageCommandService } from './ai/usage/usage-command.service';
 import { UserAllowanceService } from './ai/usage/user-allowance.service';
 import { PlatformAiAllowanceController } from './ai/usage/platform-ai-allowance.controller';
 import { PlatformAiAllowanceService } from './ai/usage/platform-ai-allowance.service';
@@ -186,6 +187,7 @@ import { SummarizationService } from './ai/summarization.service';
     UsageLimitService,
     AiGuardrailsService,
     UserAllowanceService,
+    UsageCommandService,
     PlatformAiAllowanceService,
     PlatformAuditService,
     AiOrchestratorService,
@@ -198,6 +200,6 @@ import { SummarizationService } from './ai/summarization.service';
     NotificationCommandService,
     SummarizationService,
   ],
-  exports: [ConversationService, AI_PROVIDER, AI_VISION, AiSettingsService, UsageLimitService, PlatformHealthService, AiGuardrailsService],
+  exports: [ConversationService, AI_PROVIDER, AI_VISION, AiSettingsService, UsageLimitService, UserAllowanceService, PlatformHealthService, AiGuardrailsService],
 })
 export class AgentPlatformModule {}
