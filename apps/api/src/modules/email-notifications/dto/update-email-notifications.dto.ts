@@ -85,6 +85,14 @@ export class EmailRemindersDto {
   @Min(0, { each: true })
   @Max(365, { each: true })
   paymentReminderDaysBefore?: number[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(365, { each: true })
+  paymentReminderDaysAfter?: number[];
 }
 
 export class EmailInternalAlertsDto {

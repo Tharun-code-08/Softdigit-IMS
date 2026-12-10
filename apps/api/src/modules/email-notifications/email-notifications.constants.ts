@@ -17,6 +17,7 @@ export const EMAIL_TEMPLATE_IDS = [
   'credit_note_customer',
   'customer_statement',
   'supplier_statement',
+  'payment_overdue_reminder',
 ] as const;
 
 export type EmailTemplateId = (typeof EMAIL_TEMPLATE_IDS)[number];
@@ -56,6 +57,8 @@ export type EmailNotificationsConfig = {
   reminders: {
     paymentReminderEnabled: boolean;
     paymentReminderDaysBefore: number[];
+    /** Days after the due date on which an overdue invoice is reminded. Empty means none: off unless the workspace asks. */
+    paymentReminderDaysAfter: number[];
   };
   internalAlerts: {
     lowStock: EmailInternalAlertConfig;
@@ -258,6 +261,18 @@ export const EMAIL_TEMPLATE_DEFINITIONS: EmailTemplateDefinition[] = [
       '<p>Dear {{customer_name}},</p><p>Your statement of account for {{period}} is attached.</p><p>Opening balance: {{opening_balance}}<br/>Closing balance: {{closing_balance}}</p><p>Thank you,<br/>{{company_name}}</p>',
   },
   {
+    id: 'payment_overdue_reminder',
+    label: 'Overdue Payment Reminder',
+    group: 'sales',
+    description: 'Sent to the customer on the days after the due date that you choose, while an invoice is still unpaid.',
+    placeholders: ['customer_name', 'invoice_number', 'due_date', 'days_overdue', 'balance_due', 'company_name'],
+    defaultSubject: 'Overdue: invoice {{invoice_number}} was due on {{due_date}}',
+    defaultBodyText:
+      'Dear {{customer_name}},\n\nInvoice {{invoice_number}} was due on {{due_date}} and is {{days_overdue}} day(s) overdue.\nBalance due: {{balance_due}}\n\nIf you have already paid, thank you, and please ignore this reminder.\n\nThank you,\n{{company_name}}',
+    defaultBodyHtml:
+      '<p>Dear {{customer_name}},</p><p>Invoice <strong>{{invoice_number}}</strong> was due on {{due_date}} and is {{days_overdue}} day(s) overdue.</p><p>Balance due: {{balance_due}}</p><p>If you have already paid, thank you, and please ignore this reminder.</p><p>Thank you,<br/>{{company_name}}</p>',
+  },
+  {
     id: 'supplier_statement',
     label: 'Supplier Statement',
     group: 'procurement',
@@ -290,6 +305,7 @@ export function buildDefaultEmailNotificationsConfig(): EmailNotificationsConfig
     reminders: {
       paymentReminderEnabled: true,
       paymentReminderDaysBefore: [7, 3, 1],
+      paymentReminderDaysAfter: [],
     },
     internalAlerts: {
       lowStock: { emailEnabled: true, recipients: ['role:inventory'] },

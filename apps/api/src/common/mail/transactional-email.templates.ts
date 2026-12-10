@@ -544,3 +544,52 @@ export function documentNoticeHtml(content: DocumentNoticeEmailContent): string 
     ],
   });
 }
+
+export type PaymentOverdueEmailContent = {
+  customerName: string;
+  invoiceNumber: string;
+  dueDate: string;
+  daysOverdue: string;
+  balanceDue: string;
+  companyName: string;
+};
+
+export function paymentOverdueSubject(content: PaymentOverdueEmailContent): string {
+  return `Overdue: invoice ${content.invoiceNumber} was due on ${content.dueDate}`;
+}
+
+export function paymentOverdueText(content: PaymentOverdueEmailContent): string {
+  return workspaceText(
+    [
+      `Dear ${content.customerName},`,
+      '',
+      `Invoice ${content.invoiceNumber} was due on ${content.dueDate} and is ${content.daysOverdue} day(s) overdue.`,
+      `Balance due: ${content.balanceDue}`,
+      '',
+      'If you have already paid, thank you, and please ignore this reminder. If not, please arrange payment soon.',
+      '',
+      'Thank you,',
+      content.companyName,
+    ],
+    content.companyName,
+  );
+}
+
+export function paymentOverdueHtml(content: PaymentOverdueEmailContent): string {
+  return workspaceEmail({
+    companyName: content.companyName,
+    title: 'Payment overdue',
+    preheader: `Invoice ${content.invoiceNumber}: ${content.balanceDue} was due on ${content.dueDate}.`,
+    body: [
+      emailGreeting(content.customerName, 'Dear'),
+      emailParagraph(`Invoice ${content.invoiceNumber} was due on ${content.dueDate} and is ${content.daysOverdue} day(s) overdue.`),
+      emailDetails([
+        ['Invoice', content.invoiceNumber],
+        ['Due date', content.dueDate],
+        ['Balance due', content.balanceDue],
+      ]),
+      emailParagraph('If you have already paid, thank you, and please ignore this reminder. If not, please arrange payment soon.'),
+      emailParagraph(`Thank you, ${content.companyName}`),
+    ],
+  });
+}

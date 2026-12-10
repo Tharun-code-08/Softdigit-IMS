@@ -115,6 +115,7 @@ import { PlatformModule } from './modules/platform/platform.module';
 import { PlatformCouponsModule } from './modules/coupons/platform-coupons.module';
 import { PlatformLeadsModule } from './modules/platform-leads/platform-leads.module';
 import { StatementsModule } from './modules/statements/statements.module';
+import { EmailActivityModule } from './modules/email-activity/email-activity.module';
 import { StoreClosingModule } from './modules/store-closing/store-closing.module';
 import { StocktakeModule } from './modules/stocktake/stocktake.module';
 import { PosModule } from './modules/pos/pos.module';
@@ -305,6 +306,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     PlatformCouponsModule,
     PlatformLeadsModule,
     StatementsModule,
+    EmailActivityModule,
     StoreClosingModule,
     StocktakeModule,
     PosModule,

@@ -22,6 +22,7 @@ const TEMPLATE_TITLES: Record<string, string> = {
   credit_note_customer: 'Credit Note',
   customer_statement: 'Statement of Account',
   supplier_statement: 'Statement of Account',
+  payment_overdue_reminder: 'Payment Overdue',
 };
 
 export function renderTemplateString(

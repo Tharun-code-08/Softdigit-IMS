@@ -94,6 +94,9 @@ export class EmailNotificationsService {
         paymentReminderDaysBefore:
           source.reminders?.paymentReminderDaysBefore?.filter((n) => Number.isFinite(n)) ??
           defaults.reminders.paymentReminderDaysBefore,
+        paymentReminderDaysAfter:
+          source.reminders?.paymentReminderDaysAfter?.filter((n) => Number.isInteger(n) && n > 0) ??
+          defaults.reminders.paymentReminderDaysAfter,
       },
       internalAlerts: {
         lowStock: {
@@ -278,6 +281,23 @@ export class EmailNotificationsService {
       reminders: { ...companyConfig.reminders, ...shopConfig.reminders },
       internalAlerts: { ...companyConfig.internalAlerts, ...shopConfig.internalAlerts },
     };
+  }
+
+  /** Every number of days after the due date on which any company or shop reminds an overdue invoice. */
+  async overdueDaysInUse(): Promise<number[]> {
+    const rows = await this.prisma.systemSetting.findMany({
+      where: { key: { startsWith: `${EMAIL_NOTIFICATIONS_CONFIG_PREFIX}:` } },
+      select: { value: true },
+    });
+    const days = new Set<number>();
+    for (const row of rows) {
+      const config = this.normalizeConfig(row.value);
+      if (!config.reminders.paymentReminderEnabled) continue;
+      for (const day of config.reminders.paymentReminderDaysAfter) {
+        if (Number.isInteger(day) && day > 0) days.add(day);
+      }
+    }
+    return [...days];
   }
 
   /** Every reminder lead time that any company or shop has switched on. */

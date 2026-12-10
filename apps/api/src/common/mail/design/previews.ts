@@ -46,6 +46,9 @@ import {
   paymentReceivedHtml,
   paymentReceivedSubject,
   paymentReceivedText,
+  paymentOverdueHtml,
+  paymentOverdueSubject,
+  paymentOverdueText,
   paymentReminderHtml,
   paymentReminderSubject,
   paymentReminderText,
@@ -518,6 +521,15 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     render: () => {
       const c = { customerName: 'Kumar Hardware', invoiceNumber: 'INV-2026-1187', dueDate: '19 Dec 2026', daysUntilDue: '3', balanceDue: '₹28,260.00', companyName: company };
       return { subject: paymentReminderSubject(c), text: paymentReminderText(c), html: paymentReminderHtml(c) };
+    },
+  },
+  {
+    id: 'workspace-payment-overdue',
+    label: 'Overdue payment reminder to a customer',
+    kind: 'workspace',
+    render: () => {
+      const c = { customerName: 'Kumar Hardware', invoiceNumber: 'INV-2026-1043', dueDate: '26 Nov 2026', daysOverdue: '14', balanceDue: '₹28,260.00', companyName: company };
+      return { subject: paymentOverdueSubject(c), text: paymentOverdueText(c), html: paymentOverdueHtml(c) };
     },
   },
   {

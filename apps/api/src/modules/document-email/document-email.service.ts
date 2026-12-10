@@ -521,6 +521,7 @@ export class DocumentEmailService {
           status: DocumentEmailStatus.PENDING_PDF,
           trigger: args.trigger,
           payloadJson: { ...payload, fp: fingerprint } as unknown as Prisma.InputJsonValue,
+          subject: composed.overrides.subject,
           cc: composed.overrides.cc ?? [],
           bcc: composed.overrides.bcc ?? [],
           sentById: user.id,
