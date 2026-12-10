@@ -6,7 +6,7 @@ import { todayDateString, unwrap } from './helpers/e2e-http';
 import { asSystem, ok, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
 
 type Aging = {
-  summary: { totalCustomers: number; totalOutstanding: number; totalOverdue: number; overdueCustomers: number; avgCollectionDays: number };
+  summary: { totalCustomers: number; totalOutstanding: number; totalOverdue: number; overdueCustomers: number; overdueInvoiceCount: number; oldestOverdueDays: number; avgCollectionDays: number };
   items: {
     customerId: string;
     customerName: string;
@@ -127,7 +127,8 @@ describe('Report: customer aging (e2e)', () => {
       avgPaymentDays: 10,
       riskScore: 'GREEN',
     });
-    expect(report.summary).toMatchObject({ totalCustomers: 2, totalOutstanding: 1500, totalOverdue: 1200, overdueCustomers: 1 });
+    // Two invoices are overdue (due 15 and 90 days ago); the cards count them and age the oldest, as the rows do.
+    expect(report.summary).toMatchObject({ totalCustomers: 2, totalOutstanding: 1500, totalOverdue: 1200, overdueCustomers: 1, overdueInvoiceCount: 2, oldestOverdueDays: 90 });
     expect(report.pagination).toEqual({ page: 1, limit: 50, totalCount: 2 });
   });
 
@@ -151,9 +152,10 @@ describe('Report: customer aging (e2e)', () => {
   it('narrows the summary cards to the customers the filters keep', async () => {
     if (!E2E_DB_ENABLED) return;
     // Late payer owes 1200, all overdue; prompt payer owes 300, none overdue.
-    expect((await aging(main, '?show_overdue_only=true')).summary).toMatchObject({ totalCustomers: 1, totalOutstanding: 1200, totalOverdue: 1200, overdueCustomers: 1 });
-    expect((await aging(main, `?customer_name=${encodeURIComponent('prompt payer')}`)).summary).toMatchObject({ totalCustomers: 1, totalOutstanding: 300, totalOverdue: 0, overdueCustomers: 0 });
-    expect((await aging(main, `?customer_name=${encodeURIComponent('prompt payer')}&show_overdue_only=true`)).summary).toMatchObject({ totalCustomers: 0, totalOutstanding: 0, totalOverdue: 0, overdueCustomers: 0 });
+    expect((await aging(main, '?show_overdue_only=true')).summary).toMatchObject({ totalCustomers: 1, totalOutstanding: 1200, totalOverdue: 1200, overdueCustomers: 1, overdueInvoiceCount: 2, oldestOverdueDays: 90 });
+    expect((await aging(main, `?customer_name=${encodeURIComponent('prompt payer')}`)).summary).toMatchObject({ totalCustomers: 1, totalOutstanding: 300, totalOverdue: 0, overdueCustomers: 0, overdueInvoiceCount: 0, oldestOverdueDays: 0 });
+    expect((await aging(main, `?customer_name=${encodeURIComponent('prompt payer')}&show_overdue_only=true`)).summary).toMatchObject({ totalCustomers: 0, totalOutstanding: 0, totalOverdue: 0, overdueCustomers: 0, overdueInvoiceCount: 0, oldestOverdueDays: 0 });
+    expect((await aging(main, `?customer_name=${encodeURIComponent('late payer')}`)).summary).toMatchObject({ overdueCustomers: 1, overdueInvoiceCount: 2, oldestOverdueDays: 90 });
   });
 
   it('counts an invoice as overdue from the day after its due date, and gives the days of the oldest one', async () => {
@@ -165,8 +167,9 @@ describe('Report: customer aging (e2e)', () => {
     await invoice(company, customer.id, `${tag}-e1`, { ageDays: 5, dueInDays: 0, total: 100 });
     await invoice(company, customer.id, `${tag}-e2`, { ageDays: 6, dueInDays: -1, total: 200 });
     await invoice(company, customer.id, `${tag}-e3`, { ageDays: 50, dueInDays: -40, total: 400, paid: 400, status: 'PAID' });
-    const [item] = (await aging(company)).items;
-    expect(item).toMatchObject({ customerName: 'Edge Case', totalOutstanding: 300, overdueAmount: 200, overdueInvoiceCount: 1, oldestOverdueDays: 1 });
+    const report = await aging(company);
+    expect(report.items[0]).toMatchObject({ customerName: 'Edge Case', totalOutstanding: 300, overdueAmount: 200, overdueInvoiceCount: 1, oldestOverdueDays: 1 });
+    expect(report.summary).toMatchObject({ totalOverdue: 200, overdueCustomers: 1, overdueInvoiceCount: 1, oldestOverdueDays: 1 });
   });
 
   it("counts from each company's own calendar day, not the database's", async () => {
@@ -184,13 +187,14 @@ describe('Report: customer aging (e2e)', () => {
       // 30 days old is still current and 31 is already on watch; the first is due tomorrow, the second two days ago.
       await invoice(company, customer.id, `${tag}-z1`, { ageDays: 30, dueInDays: 1, total: 100 }, today);
       await invoice(company, customer.id, `${tag}-z2`, { ageDays: 31, dueInDays: -2, total: 200 }, today);
-      const [item] = (await aging(company)).items;
-      expect(item).toMatchObject({
+      const report = await aging(company);
+      expect(report.items[0]).toMatchObject({
         agingBuckets: { current_0_30: 100, watch_31_60: 200, highRisk_61_90: 0, critical_90plus: 0 },
         overdueAmount: 200,
         overdueInvoiceCount: 1,
         oldestOverdueDays: 2,
       });
+      expect(report.summary).toMatchObject({ totalOverdue: 200, overdueInvoiceCount: 1, oldestOverdueDays: 2 });
     }
   });
 
@@ -198,7 +202,7 @@ describe('Report: customer aging (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const report = await aging(await seedEmptyCompany(app));
     expect(report.items).toEqual([]);
-    expect(report.summary).toMatchObject({ totalCustomers: 0, totalOutstanding: 0, totalOverdue: 0, overdueCustomers: 0 });
+    expect(report.summary).toMatchObject({ totalCustomers: 0, totalOutstanding: 0, totalOverdue: 0, overdueCustomers: 0, overdueInvoiceCount: 0, oldestOverdueDays: 0 });
     expect(report.pagination.totalCount).toBe(0);
   });
 
@@ -207,10 +211,10 @@ describe('Report: customer aging (e2e)', () => {
     const theirs = await aging(other);
     expect(theirs.items).toHaveLength(1);
     expect(theirs.items[0]).toMatchObject({ totalOutstanding: 4321, agingBuckets: { highRisk_61_90: 4321 } });
-    expect(theirs.summary.totalOutstanding).toBe(4321);
+    expect(theirs.summary).toMatchObject({ totalOutstanding: 4321, overdueInvoiceCount: 1, oldestOverdueDays: 45 });
     const mine = await aging(main);
     expect(mine.items.map((i) => i.customerId)).not.toContain(theirs.items[0].customerId);
-    expect(mine.summary.totalOutstanding).toBe(1500);
+    expect(mine.summary).toMatchObject({ totalOutstanding: 1500, overdueInvoiceCount: 2, oldestOverdueDays: 90 });
     await main.api.get(`/api/v1/reports/customer-aging?shop_id=${other.shopId}`).expect(403);
   });
 });

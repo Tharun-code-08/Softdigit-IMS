@@ -2393,6 +2393,8 @@ COALESCE(
           total_outstanding: string;
           total_overdue: string;
           overdue_customers: number;
+          overdue_invoices: number;
+          oldest_overdue_days: number;
           avg_collection_days: number;
         }>
       >(Prisma.sql`
@@ -2401,6 +2403,8 @@ COALESCE(
             c.id as customer_id,
             SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) as total_outstanding,
             SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < ${asOf} THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as overdue_amount,
+            COUNT(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < ${asOf} AND (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0 THEN 1 END)::int as overdue_invoice_count,
+            COALESCE(MAX(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < ${asOf} AND (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0 THEN ${asOf} - ih.due_date END), 0)::int as oldest_overdue_days,
             COALESCE(AVG((${asOf} - ih.invoice_date)), 0)::int as avg_payment_days
           FROM customers c
           JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text NOT IN ('DRAFT', 'VOID')
@@ -2415,6 +2419,8 @@ COALESCE(
           SUM(total_outstanding)::text as total_outstanding,
           SUM(overdue_amount)::text as total_overdue,
           COUNT(CASE WHEN overdue_amount > 0 THEN 1 END)::int as overdue_customers,
+          COALESCE(SUM(overdue_invoice_count), 0)::int as overdue_invoices,
+          COALESCE(MAX(oldest_overdue_days), 0)::int as oldest_overdue_days,
           AVG(avg_payment_days)::int as avg_collection_days
         FROM customer_invoices
         ${filters.show_overdue_only ? Prisma.sql`WHERE overdue_amount > 0` : Prisma.empty}
@@ -2427,6 +2433,8 @@ COALESCE(
       total_outstanding: '0',
       total_overdue: '0',
       overdue_customers: 0,
+      overdue_invoices: 0,
+      oldest_overdue_days: 0,
       avg_collection_days: 0,
     };
 
@@ -2436,6 +2444,10 @@ COALESCE(
         totalOutstanding: Number(summary.total_outstanding ?? 0),
         totalOverdue: Number(summary.total_overdue ?? 0),
         overdueCustomers: summary.overdue_customers,
+        /** Open invoices past their due date, over all the customers the cards describe. */
+        overdueInvoiceCount: summary.overdue_invoices,
+        /** Days past due of the oldest of them (0 when none is overdue). */
+        oldestOverdueDays: summary.oldest_overdue_days,
         avgCollectionDays: summary.avg_collection_days,
       },
       items: rows.map((r) => {

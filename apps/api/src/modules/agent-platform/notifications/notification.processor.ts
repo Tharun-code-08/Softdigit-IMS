@@ -1,5 +1,5 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import {
   ChannelLinkStatus,
   ChatChannel,
@@ -24,19 +24,6 @@ import {
 import { NotificationPrefsService } from './notification-prefs.service';
 import { businessDate } from '../ai/tools/business-date';
 import { runJobAsCompany } from '../../../common/tenant/job-tenant';
-
-type AnalyticsResult = {
-  totalRevenue?: unknown;
-  salesOrderCount?: unknown;
-  lowStockCount?: unknown;
-  overdueInvoiceCount?: unknown;
-};
-
-type LowStockRow = { description?: string; product_code?: string; current_stock?: unknown; min_stock_level?: unknown };
-
-type AgingRow = { customerName?: string; overdue_amount?: unknown; overdue_invoice_count?: unknown; oldest_overdue_days?: unknown };
-
-type AgingResult = { data?: AgingRow[]; summary?: { total_overdue?: unknown; overdue_customers?: unknown; oldest_overdue_days?: unknown } };
 
 type TemplateParam = { type: 'text'; text: string };
 type TemplateComponent = { type: string; parameters?: TemplateParam[] };
@@ -67,6 +54,15 @@ function amount(value: unknown): string {
  * If the WhatsApp adapter is unconfigured, the job throws UnrecoverableError
  * (no retry storms). If feature flags disable notifications for a company the
  * job is silently skipped per user.
+ *
+ * The figures are read from `ReportsService` through its own return types (no casts), so a report that
+ * renames or drops a key breaks the build instead of quietly sending zeros. Each message says what the
+ * report it points at says:
+ * - daily summary: orders, revenue and low stock are the Analytics Overview's for yesterday (revenue is the
+ *   value of the orders that were not cancelled, as in the Executive Summary), overdue invoices is the
+ *   Customer Aging report's count;
+ * - overdue reminder: customers, total and oldest age are the Customer Aging cards;
+ * - low-stock alert: the Low Stock report's rows.
  */
 @Processor(NOTIFICATION_QUEUE)
 export class NotificationProcessor extends WorkerHost {
@@ -143,15 +139,11 @@ export class NotificationProcessor extends WorkerHost {
     yesterday.setDate(yesterday.getDate() - 1);
     const yStr = businessDate(yesterday);
 
-    let overview: AnalyticsResult;
-    try {
-      overview = (await this.reports.analyticsOverview(user, {
-        date_from: yStr,
-        date_to: yStr,
-      })) as AnalyticsResult;
-    } catch {
-      return null;
-    }
+    const overview = await this.allowed(() => this.reports.analyticsOverview(user, { date_from: yStr, date_to: yStr }));
+    if (!overview) return null;
+    // Only the card's total is needed, so one customer row is enough (overdue customers only, as the reminder asks).
+    const aging = await this.allowed(() => this.reports.customerAging(user, { show_overdue_only: true, limit: 1 }));
+    if (!aging) return null;
 
     // Template: header={{1}}=companyName; body {{1}}=date, {{2}}=orders, {{3}}=revenue, {{4}}=lowStock, {{5}}=overdue
     return {
@@ -167,9 +159,9 @@ export class NotificationProcessor extends WorkerHost {
           parameters: [
             p(yStr),
             p(num(overview.salesOrderCount)),
-            p(amount(overview.totalRevenue)),
+            p(amount(overview.salesValue)),
             p(num(overview.lowStockCount)),
-            p(num(overview.overdueInvoiceCount)),
+            p(num(aging.summary.overdueInvoiceCount)),
           ],
         },
       ],
@@ -182,19 +174,15 @@ export class NotificationProcessor extends WorkerHost {
     userName: string,
     companyName: string,
   ): Promise<NotificationPayload | null> {
-    let items: LowStockRow[];
-    try {
-      items = (await this.reports.lowStock(user)) as LowStockRow[];
-    } catch {
-      return null;
-    }
-    if (items.length === 0) return null;
+    const items = await this.allowed(() => this.reports.lowStock(user));
+    // Asked without paging, the report answers with the plain list.
+    if (!items || !Array.isArray(items) || items.length === 0) return null;
 
     const MAX_LINES = 5;
     const shown = items.slice(0, MAX_LINES);
     const more = items.length - MAX_LINES;
     const lines = shown.map(
-      (r) => `• ${r.description ?? r.product_code ?? 'Unknown'}: ${r.current_stock ?? 0} (min ${r.min_stock_level ?? 0})`,
+      (r) => `• ${r.description || r.product_code || 'Unknown'}: ${r.current_stock} (min ${r.min_stock_level})`,
     );
     if (more > 0) lines.push(`…and ${more} more`);
     const itemsList = lines.join('\n');
@@ -218,23 +206,13 @@ export class NotificationProcessor extends WorkerHost {
     userName: string,
     companyName: string,
   ): Promise<NotificationPayload | null> {
-    let result: AgingResult;
-    try {
-      result = (await this.reports.customerAging(user, {
-        show_overdue_only: true,
-        sort_by: 'overdueAmount',
-        limit: 5,
-      })) as AgingResult;
-    } catch {
-      return null;
-    }
+    // The message is made of the report's cards (customers, total, oldest age), so one customer row is enough.
+    const result = await this.allowed(() => this.reports.customerAging(user, { show_overdue_only: true, sort_by: 'overdueAmount', limit: 1 }));
+    if (!result || result.summary.overdueCustomers === 0) return null;
 
-    const customers = result.data ?? [];
-    if (customers.length === 0) return null;
-
-    const overdueCount = num(result.summary?.overdue_customers ?? customers.length);
-    const totalAmount = amount(result.summary?.total_overdue);
-    const oldestDays = num(result.summary?.oldest_overdue_days ?? customers[0]?.oldest_overdue_days ?? 0);
+    const overdueCount = num(result.summary.overdueCustomers);
+    const totalAmount = amount(result.summary.totalOverdue);
+    const oldestDays = num(result.summary.oldestOverdueDays);
 
     // Template: header={{1}}=userName; body {{1}}=userName, {{2}}=count, {{3}}=company, {{4}}=amount, {{5}}=days
     return {
@@ -257,6 +235,20 @@ export class NotificationProcessor extends WorkerHost {
         },
       ],
     };
+  }
+
+  /**
+   * Reads a report for the person. A report their plan or shops do not allow answers with an HTTP error: that
+   * means no message, not a failure. Anything else (a database error, say) is thrown to the loop in `handle`,
+   * which logs it for that person and goes on, instead of being swallowed as "nothing to send".
+   */
+  private async allowed<T>(read: () => Promise<T>): Promise<T | null> {
+    try {
+      return await read();
+    } catch (err) {
+      if (err instanceof HttpException) return null;
+      throw err;
+    }
   }
 
   private async resolveUserName(userId: string): Promise<string> {
