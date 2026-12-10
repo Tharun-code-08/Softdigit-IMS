@@ -20,6 +20,7 @@ export type LifecycleCampaignKind =
   | 'renewal'
   | 'paid_ended'
   | 'dunning'
+  | 'payment_followup'
   | 'trial_nurture'
   | 'trial_inactive'
   | 'trial_edu'
@@ -35,7 +36,7 @@ export type LifecycleCampaignDefinition = {
   daysBeforeExpiry?: number;
   /** Days after the paid subscription's end date */
   daysAfterExpiry?: number;
-  /** Days after failed payment */
+  /** Days after a failed payment on which this reminder goes out, while the order is still unpaid */
   daysAfterFailure?: number;
   /** Days after trial expiry */
   daysAfterTrialExpiry?: number;
@@ -197,7 +198,6 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
   {
     key: 'dunning_immediate',
     kind: 'dunning',
-    daysAfterFailure: 0,
     transactional: true,
     title: 'Payment failed',
     paragraphs: ['We could not process your subscription payment. Please update your payment method.'],
@@ -207,7 +207,6 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
   {
     key: 'dunning_1d',
     kind: 'dunning',
-    daysAfterFailure: 1,
     transactional: true,
     title: 'Reminder: payment failed',
     paragraphs: ['Your subscription payment is still pending. Retry to avoid interruption.'],
@@ -217,7 +216,6 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
   {
     key: 'dunning_3d',
     kind: 'dunning',
-    daysAfterFailure: 3,
     transactional: true,
     title: 'Action required: subscription payment',
     paragraphs: ['Please complete payment within the next few days to keep your account active.'],
@@ -227,7 +225,6 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
   {
     key: 'dunning_7d',
     kind: 'dunning',
-    daysAfterFailure: 7,
     transactional: true,
     title: 'Subscription suspended',
     paragraphs: ['Your account has been suspended due to failed payment. Renew to restore access.'],
@@ -237,12 +234,52 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
   {
     key: 'dunning_14d',
     kind: 'dunning',
-    daysAfterFailure: 14,
     transactional: true,
     title: 'Subscription expired',
     paragraphs: ['Your subscription has expired. Your data is retained — renew anytime to continue.'],
     ctaPath: '/upgrade?renew=1',
     ctaLabel: 'Renew subscription',
+  },
+  // Reminders for a payment that failed and was never completed (sent by day, see sendPaymentFollowUps). The five
+  // dunning mails above follow the number of failed attempts; these follow the calendar and say only what is true
+  // whatever state the workspace is in.
+  {
+    key: 'payment_followup_1d',
+    kind: 'payment_followup',
+    daysAfterFailure: 1,
+    transactional: true,
+    title: 'Your subscription payment did not go through',
+    paragraphs: [
+      'Your SoftdigitIMS subscription payment on {{failedOn}} did not go through, so your plan has not been updated.',
+      'You can try again from the billing page. If your bank declined it, try another card or UPI.',
+    ],
+    ctaPath: '/upgrade?renew=1',
+    ctaLabel: 'Pay now',
+  },
+  {
+    key: 'payment_followup_3d',
+    kind: 'payment_followup',
+    daysAfterFailure: 3,
+    transactional: true,
+    title: 'Your subscription payment is still pending',
+    paragraphs: [
+      'We have not received the subscription payment that failed on {{failedOn}}. Pay now to keep your plan, or reply to this email if you need help.',
+    ],
+    ctaPath: '/upgrade?renew=1',
+    ctaLabel: 'Pay now',
+  },
+  {
+    key: 'payment_followup_7d',
+    kind: 'payment_followup',
+    daysAfterFailure: 7,
+    transactional: true,
+    title: 'Last reminder: subscription payment',
+    paragraphs: [
+      'A week has passed since your subscription payment failed on {{failedOn}}. This is the last reminder we will send about it.',
+      'You can pay any time from the billing page, or reply to this email and we will help.',
+    ],
+    ctaPath: '/upgrade?renew=1',
+    ctaLabel: 'Pay now',
   },
   // Trial nurture
   ...([1, 3, 7, 14, 21, 30, 45, 60, 75, 90] as const).map((day) => ({
@@ -351,6 +388,20 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
 ];
 
 export const LIFECYCLE_CAMPAIGN_MAP = new Map(LIFECYCLE_CAMPAIGNS.map((c) => [c.key, c]));
+
+/** Days after a failed payment on which an unpaid order gets a reminder (the campaigns above carry the same days). */
+export const PAYMENT_FOLLOW_UP_DAYS = [1, 3, 7] as const;
+
+/**
+ * Billing mail about the plan itself (renewal, plan ended, a failed payment) is copied to the workspace's billing
+ * contact when it has one, so an accounts desk sees it as well as the owner.
+ */
+export function isBillingCampaign(campaign: Pick<LifecycleCampaignDefinition, 'kind' | 'transactional'>): boolean {
+  return (
+    !!campaign.transactional &&
+    (campaign.kind === 'renewal' || campaign.kind === 'paid_ended' || campaign.kind === 'dunning' || campaign.kind === 'payment_followup')
+  );
+}
 
 export const RENEWAL_OFFSETS = {
   MONTHLY: [3, 1, 0],

@@ -3,6 +3,8 @@ import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { DOCUMENT_EMAIL_QUEUE } from './document-email.constants';
 import { DocumentEmailService } from './document-email.service';
+import { BusinessMailService } from '../business-mail/business-mail.service';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { runJobAsCompany } from '../../common/tenant/job-tenant';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -15,12 +17,14 @@ export class DocumentEmailProcessor extends WorkerHost {
   constructor(
     private readonly documentEmail: DocumentEmailService,
     private readonly prisma: PrismaService,
+    private readonly businessMail: BusinessMailService,
   ) {
     super();
   }
 
-  /** Runs as the company whose document is being emailed (#239). */
+  /** Runs as the company whose document is being emailed (#239). The sweep looks across all of them. */
   process(job: Job<OutboxJobData>) {
+    if (job.name === 'sweep') return TenantContext.runWithSystemAccess(() => this.businessMail.sweep());
     return runJobAsCompany(
       'document email',
       async () =>

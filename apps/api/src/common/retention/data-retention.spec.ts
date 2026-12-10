@@ -7,7 +7,7 @@ const cfg = (values: Record<string, unknown>) => ({ get: (key: string) => values
 describe('data retention (release 9 follow-up)', () => {
   describe('retentionConfig', () => {
     it('keeps job failures 30 days and audit logs forever by default', () => {
-      expect(retentionConfig(cfg({}))).toEqual({ jobFailureDays: 30, auditLogDays: null });
+      expect(retentionConfig(cfg({}))).toEqual({ jobFailureDays: 30, auditLogDays: null, emailBodyDays: 90, emailLogDays: 400, systemEmailDays: 180 });
     });
 
     it('clamps job failure days to 7..3650', () => {
@@ -23,6 +23,17 @@ describe('data retention (release 9 follow-up)', () => {
       expect(retentionConfig(cfg({ AUDIT_LOG_RETENTION_DAYS: '' })).auditLogDays).toBeNull();
       expect(retentionConfig(cfg({ AUDIT_LOG_RETENTION_DAYS: '2555' })).auditLogDays).toBe(2555);
       expect(retentionConfig(cfg({ AUDIT_LOG_RETENTION_DAYS: '50000' })).auditLogDays).toBe(3650);
+    });
+  });
+
+  describe('email log retention settings', () => {
+    it('clamps each period, and never keeps a row for less time than its text', () => {
+      expect(retentionConfig(cfg({ EMAIL_BODY_RETENTION_DAYS: '5' })).emailBodyDays).toBe(30);
+      expect(retentionConfig(cfg({ EMAIL_LOG_RETENTION_DAYS: '10' })).emailLogDays).toBe(90);
+      expect(retentionConfig(cfg({ SYSTEM_EMAIL_RETENTION_DAYS: '1' })).systemEmailDays).toBe(30);
+      // A body kept longer than the row would be: the row follows it.
+      expect(retentionConfig(cfg({ EMAIL_BODY_RETENTION_DAYS: '500', EMAIL_LOG_RETENTION_DAYS: '200' }))).toMatchObject({ emailBodyDays: 500, emailLogDays: 500 });
+      expect(retentionConfig(cfg({ EMAIL_BODY_RETENTION_DAYS: 'soon' })).emailBodyDays).toBe(90);
     });
   });
 
@@ -62,6 +73,8 @@ describe('data retention (release 9 follow-up)', () => {
       const prisma = {
         jobFailure: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
         auditLog: { deleteMany: jest.fn().mockResolvedValue({ count: 5 }) },
+        documentEmailOutbox: { updateMany: jest.fn().mockResolvedValue({ count: 7 }), deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
+        systemEmailMessage: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
       };
       return { prisma, service: new DataRetentionService(prisma as never, cfg(values) as never) };
     };
@@ -70,15 +83,35 @@ describe('data retention (release 9 follow-up)', () => {
 
     it('deletes old job failures and leaves audit logs alone by default', async () => {
       const { prisma, service } = make();
-      expect(await service.runIfDue(now)).toEqual({ jobFailures: 3, auditLogs: null });
+      expect(await service.runIfDue(now)).toEqual({ jobFailures: 3, auditLogs: null, email: { bodiesCleared: 7, rowsDeleted: 2, systemDeleted: 4 } });
       expect(prisma.jobFailure.deleteMany).toHaveBeenCalledWith({ where: { failedAt: { lt: cutoff(now, 30) } } });
       expect(prisma.auditLog.deleteMany).not.toHaveBeenCalled();
     });
 
     it('deletes audit logs past the configured period', async () => {
       const { prisma, service } = make({ AUDIT_LOG_RETENTION_DAYS: '400' });
-      expect(await service.runIfDue(now)).toEqual({ jobFailures: 3, auditLogs: 5 });
+      expect(await service.runIfDue(now)).toMatchObject({ jobFailures: 3, auditLogs: 5 });
       expect(prisma.auditLog.deleteMany).toHaveBeenCalledWith({ where: { createdAt: { lt: cutoff(now, 400) } } });
+    });
+
+    it('clears the text of old finished emails, then deletes their rows, and never touches one still being sent', async () => {
+      const { prisma, service } = make();
+      await service.runIfDue(now);
+      const clear = prisma.documentEmailOutbox.updateMany.mock.calls[0][0];
+      expect(clear.where.status.in).toEqual(['SENT', 'DELIVERED', 'FAILED', 'BOUNCED', 'COMPLAINED']);
+      expect(clear.where.createdAt).toEqual({ lt: cutoff(now, 90) });
+      expect(clear.data).toEqual({ bodyHtml: null, bodyText: null, payloadJson: {} });
+      const drop = prisma.documentEmailOutbox.deleteMany.mock.calls[0][0];
+      expect(drop.where.status.in).not.toContain('PENDING_SEND');
+      expect(drop.where.status.in).not.toContain('PENDING_PDF');
+      expect(drop.where.createdAt).toEqual({ lt: cutoff(now, 400) });
+      expect(prisma.systemEmailMessage.deleteMany).toHaveBeenCalledWith({ where: { createdAt: { lt: cutoff(now, 180) } } });
+    });
+
+    it('still deletes job failures when the email retention fails', async () => {
+      const { prisma, service } = make();
+      prisma.documentEmailOutbox.updateMany.mockRejectedValue(new Error('locked'));
+      expect(await service.runIfDue(now)).toEqual({ jobFailures: 3, auditLogs: null, email: null });
     });
 
     it('runs at most every 6 hours unless forced', async () => {

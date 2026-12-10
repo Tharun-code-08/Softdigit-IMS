@@ -16,6 +16,8 @@ import {
   backupDeliveryText,
 } from '../../common/mail/backup-delivery.template';
 import { runJobAsCompany } from '../../common/tenant/job-tenant';
+import { TenantContext } from '../../common/tenant/tenant-context';
+import { WorkspaceNoticesService, formatNoticeTime } from '../email-senders/workspace-notices.service';
 
 type BackupJobPayload = { backupJobId: string };
 
@@ -32,6 +34,7 @@ export class BackupProcessor extends WorkerHost {
     private readonly config: ConfigService,
     private readonly failures: JobFailureService,
     private readonly metrics: MetricsService,
+    private readonly notices: WorkspaceNoticesService,
   ) {
     super();
   }
@@ -47,10 +50,14 @@ export class BackupProcessor extends WorkerHost {
     const durationSec = (Date.now() - (job.processedOn ?? Date.now())) / 1000;
     this.metrics.bullJobDuration.labels('backups', String(job.name), 'failed').observe(Math.max(0, durationSec));
     // Backup jobs carry only the backup job id; its company is on that row.
-    const owner = await this.prisma.backupJob
-      .findUnique({ where: { id: job.data.backupJobId }, select: { companyId: true } })
-      .catch(() => null);
+    const owner = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.backupJob.findUnique({ where: { id: job.data.backupJobId }, select: { companyId: true, createdById: true } }),
+    ).catch(() => null);
     await this.failures.record(job, err, owner?.companyId ?? null);
+    // The workspace is told once, when the last attempt has failed. The mail carries no cause.
+    if (owner?.companyId && job.attemptsMade >= (job.opts?.attempts ?? 1)) {
+      await this.notices.notify(owner.companyId, { type: 'backup_failed', scheduled: !owner.createdById, at: formatNoticeTime(new Date()) });
+    }
   }
 
   /**
@@ -132,7 +139,9 @@ export class BackupProcessor extends WorkerHost {
           throw new Error('Backup file too large to email (limit 20MB)');
         }
         const approxSizeKb = Math.max(1, Math.round(buffer.length / 1024));
-        await this.mail.sendMail({ platformBcc: false,
+        // A backup holds the workspace's data: it goes to its recipient only (sensitive), as platform mail.
+        await this.mail.sendPlatformMail({
+          sensitive: true,
           to: recipient,
           subject: backupDeliverySubject({
             companyCode: company?.companyCode ?? null,

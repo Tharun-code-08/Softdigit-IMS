@@ -68,6 +68,31 @@ export type ResolvedWorkspaceAddressSender = ResolvedSenderBase & { mode: 'works
 
 export type ResolvedTenantSender = ResolvedSmtpSender | ResolvedWorkspaceAddressSender;
 
+/**
+ * The workspace has no sender of its own: its mail goes from the platform address as
+ * "<business> via SoftdigitIMS", with replies to the business's own email. Counted against a
+ * daily cap per workspace and paused with it when bounces or spam complaints pile up.
+ */
+export type ResolvedRelaySender = {
+  mode: 'platform_relay';
+  companyId: string;
+  /** The business's name: shown before "via SoftdigitIMS". */
+  fromName: string;
+  /** The business's own email: where replies go. */
+  replyTo: string;
+  dailyCap: number;
+};
+
+/** Who a business document can be sent as: its own server, its Softdigit address, or the platform address. */
+export type ResolvedBusinessSender = ResolvedTenantSender | ResolvedRelaySender;
+
+/** How a business send went out, as reported to the web app (`sentVia`). */
+export type SentVia = 'own_smtp' | 'workspace' | 'relay';
+
+export function sentViaOf(mode: ResolvedBusinessSender['mode']): SentVia {
+  return mode === 'tenant_smtp' ? 'own_smtp' : mode === 'workspace_address' ? 'workspace' : 'relay';
+}
+
 export function parseEmailDomain(email: string): string {
   const at = email.lastIndexOf('@');
   if (at < 0) return '';

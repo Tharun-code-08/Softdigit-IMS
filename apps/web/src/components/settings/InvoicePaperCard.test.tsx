@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { api } from '@/api/client';
 import { InvoicePaperCard } from './InvoicePaperCard';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
@@ -15,7 +16,12 @@ afterEach(() => {
   vi.mocked(api.put).mockReset();
 });
 
-const wrap = (ui: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
+const wrap = (ui: React.ReactNode) =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </QueryClientProvider>,
+  );
 const setting = (value: string | null) =>
   vi.mocked(api.get).mockImplementation(async (url: string) => {
     if (url.startsWith('/company-settings/')) {

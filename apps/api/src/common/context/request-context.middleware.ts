@@ -48,6 +48,11 @@ export function requestContextMiddleware(onFinish?: RequestContextFinishHook) {
     const userAgent =
       typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null;
 
+    // A client-chosen key for "this request, once": printable ASCII, not too long.
+    const rawKey = req.headers['idempotency-key'] ?? req.headers['x-idempotency-key'];
+    const keyText = (Array.isArray(rawKey) ? rawKey[0] : rawKey)?.trim();
+    const idempotencyKey = keyText && keyText.length <= 128 && /^[\x21-\x7e]+$/.test(keyText) ? keyText : null;
+
     req.requestId = requestId;
     req.traceparent = traceparent;
     res.setHeader('x-request-id', requestId);
@@ -57,7 +62,7 @@ export function requestContextMiddleware(onFinish?: RequestContextFinishHook) {
     const startedAt = Date.now();
 
     RequestContextStore.run(
-      { requestId, traceparent, userId: null, shopId: null, ipAddress, userAgent },
+      { requestId, traceparent, userId: null, shopId: null, ipAddress, userAgent, idempotencyKey },
       () => {
         res.on('finish', () => {
           const userId = req.user?.id ?? null;

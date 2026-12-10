@@ -448,6 +448,44 @@ describe('System Operations and Configuration Center (e2e)', () => {
     }
   });
 
+  it("lists the platform's own mail with masked recipients, no body for a code, and the workspace it is about", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const api = await admin();
+    const ctx = await seedWorkflowMasterData(app);
+    const recipient = `system-${Date.now()}@example.com`;
+    const code = await asSystem(() =>
+      prisma.systemEmailMessage.create({ data: { kind: 'platform', recipient, subject: 'Your code is ••••', sensitive: true, bodyHtml: null, status: 'DELIVERED', sentAt: new Date(), deliveredAt: new Date() } }),
+    );
+    const notice = await asSystem(() =>
+      prisma.systemEmailMessage.create({
+        data: { kind: 'notice', recipient, subject: 'Mail resumed', bodyHtml: '<p>secret notice body</p>', companyId: ctx.companyId, status: 'FAILED', attempts: 5, failureCode: 'TRANSIENT', lastError: `connect ECONNRESET for ${recipient} with Bearer ${LEAKS[1]}` },
+      }),
+    );
+    try {
+      const list = ok<{ scope: string; byStatus: Record<string, number>; items: { id: string; recipient: string; subject: string; sensitive: boolean; companyId: string | null; companyName: string | null; lastError: string | null; failureCode: string | null }[] }>(
+        await api.get('/api/v1/platform/email-deliveries?scope=system&days=1'),
+      );
+      expect(list.scope).toBe('system');
+      const sent = list.items.find((i) => i.id === code.id)!;
+      expect(sent).toMatchObject({ recipient: 's***@example.com', subject: 'Your code is ••••', sensitive: true, companyId: null });
+      const failed = list.items.find((i) => i.id === notice.id)!;
+      expect(failed).toMatchObject({ companyId: ctx.companyId, failureCode: 'TRANSIENT' });
+      expect(failed.companyName).toEqual(expect.any(String));
+      expect(failed.lastError).not.toContain(LEAKS[1]);
+      expect(failed.lastError).not.toContain(recipient);
+      // No message text, ever.
+      expect(JSON.stringify(list)).not.toContain('secret notice body');
+      expect(list.byStatus.FAILED).toBeGreaterThanOrEqual(1);
+      const filtered = ok<{ items: { id: string }[] }>(await api.get('/api/v1/platform/email-deliveries?scope=system&days=1&status=FAILED'));
+      expect(filtered.items.map((i) => i.id)).toContain(notice.id);
+      expect(filtered.items.map((i) => i.id)).not.toContain(code.id);
+      const searched = ok<{ items: { id: string; recipient: string }[] }>(await api.get(`/api/v1/platform/email-deliveries?scope=system&days=1&q=${encodeURIComponent(recipient)}`));
+      expect(searched.items.map((i) => i.recipient)).toEqual([recipient, recipient]);
+    } finally {
+      await asSystem(() => prisma.systemEmailMessage.deleteMany({ where: { id: { in: [code.id, notice.id] } } }));
+    }
+  });
+
   it('reports resources and every queue with its retry policy', async () => {
     if (!E2E_DB_ENABLED) return;
     const api = await admin();

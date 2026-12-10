@@ -22,7 +22,7 @@ const resolvedSender = {
 };
 
 function makeSender(opts: { resolve?: jest.Mock; sendWithSender?: jest.Mock } = {}) {
-  const senders = { resolveTenantSender: opts.resolve ?? jest.fn().mockResolvedValue(resolvedSender) };
+  const senders = { resolveBusinessSender: opts.resolve ?? jest.fn().mockResolvedValue(resolvedSender) };
   const mail = { sendWithSender: opts.sendWithSender ?? jest.fn().mockResolvedValue({ messageId: '<abc@tenant>' }) };
   return { sender: new EmailCustomerSender(senders as never, mail as never), senders, mail };
 }
@@ -49,6 +49,25 @@ describe('EmailCustomerSender', () => {
     expect(res.sent).toBe(false);
     expect(res.detail).toMatch(/Configure and verify/);
     expect(mail.sendWithSender).not.toHaveBeenCalled();
+  });
+
+  it('sends as the business from the platform address when the workspace has no sender of its own', async () => {
+    const relay = { mode: 'platform_relay', companyId: 'co', fromName: 'Ramraj Cotton', replyTo: 'shop@ramraj.test', dailyCap: 25 };
+    const sendWithSender = jest.fn().mockResolvedValue({ messageId: '<r@ses>' });
+    const { sender } = makeSender({ resolve: jest.fn().mockResolvedValue(relay), sendWithSender });
+    const res = await sender.send(request());
+    expect(res).toMatchObject({ sent: true, providerMessageId: '<r@ses>' });
+    expect(res.detail).toMatch(/SoftdigitIMS address/);
+    expect(sendWithSender.mock.calls[0][0]).toBe(relay);
+    expect(sendWithSender.mock.calls[0][1].fromName).toBe('Ramraj Cotton');
+  });
+
+  it('degrades to not-sent when the workspace may not send (paused, daily limit)', async () => {
+    const sendWithSender = jest.fn().mockRejectedValue(new Error("Your workspace has reached today's limit of 25 emails"));
+    const { sender } = makeSender({ sendWithSender });
+    const res = await sender.send(request());
+    expect(res.sent).toBe(false);
+    expect(res.detail).toMatch(/today's limit/);
   });
 
   it("sends from the tenant's sender and returns the message id", async () => {

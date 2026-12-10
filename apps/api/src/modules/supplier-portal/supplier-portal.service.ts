@@ -13,6 +13,7 @@ import { SubmitPortalQuoteDto } from './dto/submit-portal-quote.dto';
 import { RequestPortalLinkDto } from './dto/request-portal-link.dto';
 import { verifySupplierPortalToken } from '../../common/crypto/portal-token';
 import { MailService } from '../../common/mail/mail.service';
+import { BusinessMailService } from '../business-mail/business-mail.service';
 import { rfqInviteHtml, rfqInviteSubject, rfqInviteText } from '../../common/mail/rfq-invite.template';
 import { SubscriptionService } from '../billing/subscription.service';
 import { NotificationService } from '../notifications/services/notification.service';
@@ -29,6 +30,7 @@ export class SupplierPortalService {
     private readonly notifications: NotificationService,
     private readonly mail: MailService,
     private readonly modules: ModuleAccessService,
+    private readonly businessMail: BusinessMailService,
   ) {}
 
   /**
@@ -80,14 +82,18 @@ export class SupplierPortalService {
           supplierName: supplier.supplierName,
           companyName: rfq.shop?.shopName,
         });
-        await this.mail
-          .sendTenantMail(supplier.companyId, {
-            to: supplier.email,
-            subject: rfqInviteSubject(content),
-            text: rfqInviteText(content),
-            html: rfqInviteHtml(content),
-          })
-          .catch((err: Error) => this.logger.warn(`Supplier portal link email failed: ${err.message}`));
+        // One link per supplier and RFQ in any quarter of an hour: asking again and again does not mail again.
+        const quarter = Math.floor(Date.now() / (15 * 60 * 1000));
+        const outcome = await this.businessMail.deliver({
+          companyId: supplier.companyId,
+          entityType: 'rfq-portal-link',
+          entityId: rfq.id,
+          documentNumber: rfq.rfqNumber,
+          templateId: 'supplier_portal_link',
+          idempotencyKey: `portal-link:${rfq.id}:${supplier.id}:${quarter}`,
+          message: { to: supplier.email, subject: rfqInviteSubject(content), text: rfqInviteText(content), html: rfqInviteHtml(content) },
+        });
+        if (!outcome.sent && !outcome.queued) this.logger.warn(`Supplier portal link email failed: ${outcome.error}`);
       }
     }
 

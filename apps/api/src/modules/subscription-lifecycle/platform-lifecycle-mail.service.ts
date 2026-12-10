@@ -3,11 +3,6 @@ import { EmailPreferencesService } from '../email-preferences/email-preferences.
 import { ConfigService } from '@nestjs/config';
 import { LifecycleCampaignStatus, Prisma } from '@prisma/client';
 import {
-  lifecycleEmailHtml,
-  lifecycleEmailSubject,
-  lifecycleEmailText,
-} from '../../common/mail/platform/lifecycle-email.template';
-import {
   renderPaymentReceipt,
   type PaymentReceiptContext,
 } from '../../common/mail/platform/payment-receipt.template';
@@ -20,7 +15,9 @@ import { MailService } from '../../common/mail/mail.service';
 import { resolvePublicWebOrigin } from '../../common/mail/portal-url';
 import { getTrialDays } from '../../common/plans/plan-config';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
-import { LIFECYCLE_CAMPAIGN_MAP } from './lifecycle-rules.constants';
+import { billingContactEmail } from '../billing/billing-details';
+import { renderLifecycleCampaign } from './lifecycle-campaign-render';
+import { LIFECYCLE_CAMPAIGN_MAP, isBillingCampaign } from './lifecycle-rules.constants';
 import { marketingUnsubscribeUrl } from './subscription-lifecycle.constants';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -47,6 +44,16 @@ export class PlatformLifecycleMailService {
 
   private webBase(): string {
     return resolvePublicWebOrigin(this.config);
+  }
+
+  /** The workspace's billing contact (lower case), or null. A failed lookup never blocks the owner's mail. */
+  async billingContact(companyId: string): Promise<string | null> {
+    try {
+      const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { billingDetails: true } });
+      return billingContactEmail(company?.billingDetails);
+    } catch {
+      return null;
+    }
   }
 
   async sendCampaignEmail(args: {
@@ -78,13 +85,24 @@ export class PlatformLifecycleMailService {
     // Recurring campaigns are de-duplicated per cycle, one-off ones per company.
     const cycle = args.cycleKey ?? recurringCycle(args.campaignKey);
     const dedupeEntityId = cycle ? `${args.companyId}:${cycle}` : args.companyId;
-    const alreadySent = await this.emailNotifications.hasDeliveryLog({
-      templateId,
-      entityType: 'company',
-      entityId: dedupeEntityId,
-      recipient: args.recipient,
-    });
-    if (alreadySent) return { sent: false, reason: 'Already sent' };
+
+    // Billing mail is copied to the workspace's billing contact, each address de-duplicated on its own.
+    const recipients = [args.recipient];
+    if (isBillingCampaign(campaign)) {
+      const billing = await this.billingContact(args.companyId);
+      if (billing && billing !== args.recipient.trim().toLowerCase()) recipients.push(billing);
+    }
+    const pending: string[] = [];
+    for (const to of recipients) {
+      const alreadySent = await this.emailNotifications.hasDeliveryLog({
+        templateId,
+        entityType: 'company',
+        entityId: dedupeEntityId,
+        recipient: to,
+      });
+      if (!alreadySent) pending.push(to);
+    }
+    if (pending.length === 0) return { sent: false, reason: 'Already sent' };
 
     const baseUrl = this.webBase();
     const loginUrl = `${baseUrl}/login`;
@@ -106,75 +124,43 @@ export class PlatformLifecycleMailService {
       }
     }
 
-    const content = {
-      title: args.context?.title?.toString() ?? campaign.title,
-      subtitle: campaign.subtitle,
-      greeting: `Hi ${args.companyName},`,
-      paragraphs: campaign.paragraphs.map((p) =>
-        p.replace(/\{\{(\w+)\}\}/g, (_, key: string) => String(args.context?.[key] ?? '')),
-      ),
-      bullets: campaign.bullets,
-      cta: campaign.ctaPath
-        ? { label: campaign.ctaLabel ?? 'Open SoftdigitIMS', url: upgradeUrl }
-        : undefined,
-      unsubscribeUrl: campaign.transactional ? undefined : unsubscribeUrl,
-      transactional: campaign.transactional,
-    };
-
-    const subject = lifecycleEmailSubject(content.title, args.companyName);
-    const text = lifecycleEmailText(content);
-    let html = lifecycleEmailHtml(content);
-
+    let message: { subject: string; text: string; html: string } = renderLifecycleCampaign(campaign, {
+      companyName: args.companyName,
+      ctaUrl: upgradeUrl,
+      unsubscribeUrl,
+      context: args.context,
+    });
     if (campaign.key === 'platform_trial_welcome') {
-      const trialDays = getTrialDays();
-      const trialEndsAt = args.context?.trialEndsAt?.toString() ?? '';
-      html = trialWelcomeHtml({
+      const welcome = {
         companyName: args.companyName,
-        trialDays,
-        trialEndsAt,
+        trialDays: getTrialDays(),
+        trialEndsAt: args.context?.trialEndsAt?.toString() ?? '',
         loginUrl,
         upgradeUrl,
+      };
+      message = { subject: trialWelcomeSubject(welcome), text: trialWelcomeText(welcome), html: trialWelcomeHtml(welcome) };
+    }
+
+    for (const to of pending) {
+      try {
+        await this.mail.sendPlatformMail({ to, ...message, headers: to === args.recipient ? headers : undefined });
+      } catch (err) {
+        // The owner's mail is the one that counts. A failed copy to the billing contact is logged and left.
+        if (to === args.recipient) throw err;
+        this.logger.warn(`Billing copy of ${args.campaignKey} for company ${args.companyId} was not sent: ${(err as Error).message}`);
+        continue;
+      }
+      await this.emailNotifications.logDelivery({
+        templateId,
+        entityType: 'company',
+        entityId: dedupeEntityId,
+        recipient: to,
+        companyId: args.companyId,
       });
     }
 
-    const delivery = await this.mail.sendPlatformMail({
-      to: args.recipient,
-      subject:
-        campaign.key === 'platform_trial_welcome'
-          ? trialWelcomeSubject({
-              companyName: args.companyName,
-              trialDays: getTrialDays(),
-              trialEndsAt: args.context?.trialEndsAt?.toString() ?? '',
-              loginUrl,
-              upgradeUrl,
-            })
-          : subject,
-      text:
-        campaign.key === 'platform_trial_welcome'
-          ? trialWelcomeText({
-              companyName: args.companyName,
-              trialDays: getTrialDays(),
-              trialEndsAt: args.context?.trialEndsAt?.toString() ?? '',
-              loginUrl,
-              upgradeUrl,
-            })
-          : text,
-      html,
-      headers,
-    });
-
-    void delivery;
-
-    await this.emailNotifications.logDelivery({
-      templateId,
-      entityType: 'company',
-      entityId: dedupeEntityId,
-      recipient: args.recipient,
-      companyId: args.companyId,
-    });
-
     await this.markEnrollment(args.companyId, args.campaignKey, LifecycleCampaignStatus.SENT);
-    this.logger.log(`Sent ${args.campaignKey} to ${args.recipient} (company ${args.companyId})`);
+    this.logger.log(`Sent ${args.campaignKey} to ${pending.length} recipient(s) (company ${args.companyId})`);
     return { sent: true };
   }
 
@@ -208,26 +194,34 @@ export class PlatformLifecycleMailService {
     }
 
     const rendered = renderPaymentReceipt({ ...args.receipt, billingUrl: `${this.webBase()}/upgrade` });
+    const message = {
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+      attachments: args.invoicePdf
+        ? [
+            {
+              filename: args.receipt.invoiceNumber ? `${args.receipt.invoiceNumber}.pdf` : 'subscription-invoice.pdf',
+              content: args.invoicePdf,
+              contentType: 'application/pdf',
+            },
+          ]
+        : undefined,
+    };
     try {
-      await this.mail.sendPlatformMail({
-        to: args.recipient,
-        subject: rendered.subject,
-        text: rendered.text,
-        html: rendered.html,
-        attachments: args.invoicePdf
-          ? [
-              {
-                filename: args.receipt.invoiceNumber ? `${args.receipt.invoiceNumber}.pdf` : 'subscription-invoice.pdf',
-                content: args.invoicePdf,
-                contentType: 'application/pdf',
-              },
-            ]
-          : undefined,
-      });
+      await this.mail.sendPlatformMail({ to: args.recipient, ...message });
     } catch (err) {
       // Free the claim so a later report of the same payment can try again.
       await this.prisma.idempotencyKey.deleteMany({ where: { key: claimKey } }).catch(() => undefined);
       throw err;
+    }
+
+    // The workspace's billing contact gets the same receipt and invoice. Its failure never undoes the owner's.
+    const billing = await this.billingContact(args.companyId);
+    if (billing && billing !== args.recipient.trim().toLowerCase()) {
+      await this.mail.sendPlatformMail({ to: billing, ...message }).catch((err: unknown) => {
+        this.logger.warn(`Receipt copy to the billing contact of company ${args.companyId} was not sent: ${(err as Error).message}`);
+      });
     }
 
     await this.emailNotifications.logDelivery({

@@ -4,6 +4,7 @@ import { MailModule } from '../../common/mail/mail.module';
 import { PdfModule } from '../../common/pdf/pdf.module';
 import { CommonPdfModule } from '../../common/pdf/common-pdf.module';
 import { PrismaModule } from '../../prisma/prisma.module';
+import { BusinessMailModule } from '../business-mail/business-mail.module';
 import { EmailSendersModule } from '../email-senders/email-senders.module';
 import { EmailNotificationsController } from './email-notifications.controller';
 import { EmailNotificationsService } from './email-notifications.service';
@@ -15,6 +16,7 @@ import { PaymentReminderScheduler } from './payment-reminder.scheduler';
   imports: [
     PrismaModule,
     MailModule,
+    BusinessMailModule,
     PdfModule,
     CommonPdfModule,
     forwardRef(() => EmailSendersModule),

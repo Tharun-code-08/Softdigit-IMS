@@ -9,15 +9,15 @@ import {
 import { dunningEmail } from '../../mail/transactional-email.templates';
 
 /**
- * Real Email transport for customer dunning (Plan §2/§11 adapters). Sends from
- * the tenant's sender (its Softdigit address, or its own verified primary sender over
- * its configured SMTP: the same path business documents already use), via
- * {@link EmailSenderService}.resolveTenantSender + {@link MailService}.sendWithSender.
+ * Real Email transport for customer dunning (Plan §2/§11 adapters). Sends as the business
+ * (its Softdigit address, its own verified mail server, or "<Business> via SoftdigitIMS" when it
+ * has neither: the same path business documents use), via
+ * {@link EmailSenderService}.resolveBusinessSender + {@link MailService}.sendWithSender.
  *
  * Only invoked when the tenant's `channel-routing` flag is on (the dispatch
  * pipeline gates it). Degrades to `sent:false` (→ ledger-only) — never throws —
- * when the channel isn't Email, no address is on file, or the tenant has no
- * verified+SMTP-ready primary sender. Unlike WhatsApp, email needs no template
+ * when the channel isn't Email, no address is on file, or the workspace may not send (its mail
+ * is paused, its own mail server is set up but broken, its daily limit is reached). Unlike WhatsApp, email needs no template
  * pre-approval, so plain business content is fine.
  */
 @Injectable()
@@ -37,24 +37,26 @@ export class EmailCustomerSender implements CustomerMessageSender {
       return { sent: false, providerMessageId: null, detail: 'email sender: no opted-in email address on file' };
     }
 
-    // A tenant with no verified+SMTP-ready primary sender degrades to ledger-only.
+    // A workspace that may not send degrades to ledger-only.
     let sender;
     try {
-      sender = await this.senders.resolveTenantSender(request.companyId);
+      sender = await this.senders.resolveBusinessSender(request.companyId);
     } catch (err) {
       return { sent: false, providerMessageId: null, detail: `email sender: ${(err as Error).message}` };
     }
 
-    const { subject, text, html } = this.renderDunning(request, sender.fromName);
+    const businessName = sender.fromName;
+    const { subject, text, html } = this.renderDunning(request, businessName);
     try {
       const result = await this.mail.sendWithSender(sender, {
         to: request.address,
         subject,
         text,
         html,
-        fromName: sender.fromName,
+        fromName: businessName,
       });
-      return { sent: true, providerMessageId: result.messageId || null, detail: `email sent from ${sender.fromEmail}` };
+      const from = sender.mode === 'platform_relay' ? 'the SoftdigitIMS address' : sender.fromEmail;
+      return { sent: true, providerMessageId: result.messageId || null, detail: `email sent from ${from}` };
     } catch (err) {
       const message = (err as Error).message;
       this.logger.warn(`Email send failed for customer ${request.customerId}: ${message}`);

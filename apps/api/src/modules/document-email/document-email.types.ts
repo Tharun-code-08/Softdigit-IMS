@@ -1,4 +1,5 @@
 import type { DocumentEmailStatus, DocumentEmailTrigger } from '@prisma/client';
+import type { SentVia } from '../email-senders/email-sender.constants';
 import type { PurchaseOrderEmailContent } from '../../common/mail/purchase-order-supplier.template';
 import type { ReturnNoticeEmailContent } from '../../common/mail/return-notice.template';
 import type { SalesQuotationEmailContent } from '../../common/mail/sales-quotation.template';
@@ -89,7 +90,7 @@ export type DocumentEmailPayload =
 export type DocumentEmailHistoryRow = {
   id: string;
   entityType: string;
-  entityId: string;
+  entityId: string | null;
   documentNumber: string;
   templateId: string;
   recipient: string;
@@ -99,6 +100,10 @@ export type DocumentEmailHistoryRow = {
   attempts: number;
   retryCount: number;
   lastError: string | null;
+  /** Why it failed, in one word, when it did (NO_SENDER, PAUSED, SUPPRESSED, CAP_REACHED, ...). */
+  failureCode: string | null;
+  /** How it went out, when it did. */
+  sentVia: SentVia | null;
   nextRetryAt: string | null;
   sentAt: string | null;
   createdAt: string;
@@ -122,6 +127,8 @@ export type DocumentEmailSendResult = {
   emailStatus: string;
   outboxId?: string;
   message?: string;
+  /** How it went out: the workspace's own server, its Softdigit address, or the platform address. */
+  sentVia?: SentVia;
 };
 
 export function kindToEntityType(kind: DocumentPdfKind): string {

@@ -10,6 +10,24 @@ export function isMailboxAddress(value: unknown): value is string {
 }
 
 /**
+ * Production refuses to start when no mail would really be sent: MAIL_TRANSPORT=json only
+ * captures mail (tests and CI), and with no provider at all every code, invitation and
+ * receipt is skipped without anyone noticing.
+ */
+export function mailTransportProblem(env: Record<string, unknown>): string | null {
+  if (env.NODE_ENV !== 'production') return null;
+  const transport = typeof env.MAIL_TRANSPORT === 'string' ? env.MAIL_TRANSPORT.trim().toLowerCase() : '';
+  if (transport === 'json') {
+    return 'MAIL_TRANSPORT=json only captures mail and sends nothing: use MAIL_TRANSPORT=ses (Amazon SES) or an SMTP_HOST in production.';
+  }
+  const host = typeof env.SMTP_HOST === 'string' ? env.SMTP_HOST.trim() : '';
+  if (transport !== 'ses' && !host) {
+    return 'No mail provider is set: use MAIL_TRANSPORT=ses (Amazon SES) or an SMTP_HOST, otherwise sign-in codes, invitations and receipts are never sent.';
+  }
+  return null;
+}
+
+/**
  * Production refuses to start when mail would have no real sender: the SMTP login is not a
  * mailbox (Amazon SES and similar) and MAIL_FROM does not say which address to send from.
  */

@@ -6,9 +6,12 @@ import { renderHtmlToPdfBuffer } from '../../common/pdf/html-to-pdf.service';
 import { getTrialDays } from '../../common/plans/plan-config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformRevenueService } from '../platform-notifications/platform-revenue.service';
+import { PAYMENT_FOLLOW_UP_DAYS } from './lifecycle-rules.constants';
 import { PlatformLifecycleMailService } from './platform-lifecycle-mail.service';
 import { SubscriptionInvoiceService } from './subscription-invoice.service';
 import { memberOf } from '../../common/auth/company-members';
+const DAY = 86_400_000;
+
 function planLabel(plan: SubscriptionPlan): string {
   if (plan === 'PLUS') return 'Plus';
   if (plan === 'PRO') return 'Pro';
@@ -298,6 +301,61 @@ export class LifecycleOrchestratorService {
       campaignKey: 'trial_expired_day_0',
       context: { trialDays: getTrialDays() },
     });
+  }
+
+  /**
+   * Reminds workspaces whose subscription payment failed and was never completed: one mail on each of the days in
+   * PAYMENT_FOLLOW_UP_DAYS after the order, for the latest failed order only, while nothing has been paid since and the
+   * workspace has no paid period well ahead of it. Each reminder goes out once per order.
+   */
+  async sendPaymentFollowUps(today: Date): Promise<{ sent: number; failed: number }> {
+    const dayStart = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+    const oldest = new Date(dayStart - (Math.max(...PAYMENT_FOLLOW_UP_DAYS) + 1) * DAY);
+    const orders = await this.prisma.subscriptionPayment.findMany({
+      where: { status: 'failed', companyId: { not: null }, createdAt: { gte: oldest } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, companyId: true, createdAt: true },
+      take: 1000,
+    });
+    const seen = new Set<string>();
+    let sent = 0;
+    let failed = 0;
+    for (const order of orders) {
+      const companyId = order.companyId as string;
+      if (seen.has(companyId)) continue;
+      seen.add(companyId);
+      const created = order.createdAt;
+      const days = Math.round((dayStart - Date.UTC(created.getUTCFullYear(), created.getUTCMonth(), created.getUTCDate())) / DAY);
+      if (!(PAYMENT_FOLLOW_UP_DAYS as readonly number[]).includes(days)) continue;
+      try {
+        const paidSince = await this.prisma.subscriptionPayment.findFirst({
+          where: { companyId, createdAt: { gte: created }, OR: [{ status: 'paid' }, { verifiedAt: { not: null } }, { consumedAt: { not: null } }] },
+          select: { id: true },
+        });
+        if (paidSince) continue;
+        const company = await this.prisma.company.findUnique({
+          where: { id: companyId },
+          select: { isActive: true, subscriptionPlan: true, subscriptionEndsAt: true },
+        });
+        if (!company?.isActive) continue;
+        if (company.subscriptionPlan !== SubscriptionPlan.TRIAL && company.subscriptionEndsAt && company.subscriptionEndsAt.getTime() > dayStart + 7 * DAY) continue;
+        const owner = await this.resolveOwnerEmail(companyId);
+        if (!owner) continue;
+        const result = await this.mail.sendCampaignEmail({
+          companyId,
+          companyName: owner.companyName,
+          recipient: owner.email,
+          campaignKey: `payment_followup_${days}d`,
+          cycleKey: order.id,
+          context: { failedOn: formatDate(created) },
+        });
+        if (result.sent) sent += 1;
+      } catch (err) {
+        failed += 1;
+        this.logger.error(`Payment reminder for company ${companyId} failed: ${(err as Error).message}`);
+      }
+    }
+    return { sent, failed };
   }
 
   async resolveOwnerEmail(companyId: string): Promise<{ email: string; companyName: string } | null> {

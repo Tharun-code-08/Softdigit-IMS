@@ -1,3 +1,4 @@
+import { mailTransportProblem } from '../common/mail/platform-sender';
 import { envValidationSchema, secretProblem } from './env.validation';
 
 const strong = (seed: string) => `${seed}-Qx7vR2mL9pT4wZ8kN3bF6hJ1cY5dS0aE`;
@@ -8,6 +9,8 @@ const production = {
   JWT_SECRET: strong('a'),
   REFRESH_SECRET: strong('b'),
   PUBLIC_WEB_URL: 'https://app.example.com',
+  MAIL_TRANSPORT: 'ses',
+  MAIL_FROM: 'no-reply@example.com',
   ...backup,
 };
 
@@ -31,6 +34,27 @@ describe('production secrets', () => {
 
   it('refuses the same value for access and refresh tokens', () => {
     expect(secretProblem({ ...production, REFRESH_SECRET: production.JWT_SECRET })).toMatch(/must be different/);
+  });
+
+  it('refuses mail that would never be sent: the capture sink, or no provider at all', () => {
+    expect(mailTransportProblem({ ...production, MAIL_TRANSPORT: 'json' })).toMatch(/only captures mail/);
+    expect(envValidationSchema.validate({ ...production, MAIL_TRANSPORT: 'json' }).error?.message).toMatch(/only captures mail/);
+    const { MAIL_TRANSPORT: _transport, ...none } = production;
+    expect(mailTransportProblem(none)).toMatch(/No mail provider/);
+    expect(mailTransportProblem({ ...none, MAIL_TRANSPORT: 'smtp' })).toMatch(/No mail provider/);
+    expect(envValidationSchema.validate(none).error?.message).toMatch(/No mail provider/);
+  });
+
+  it('accepts the Amazon SES API, or an SMTP host', () => {
+    expect(mailTransportProblem(production)).toBeNull();
+    expect(mailTransportProblem({ NODE_ENV: 'production', SMTP_HOST: 'smtp.zoho.in' })).toBeNull();
+    expect(mailTransportProblem({ NODE_ENV: 'production', MAIL_TRANSPORT: 'smtp', SMTP_HOST: 'smtp.zoho.in' })).toBeNull();
+  });
+
+  it('lets tests and development capture or skip mail', () => {
+    expect(mailTransportProblem({ NODE_ENV: 'test', MAIL_TRANSPORT: 'json' })).toBeNull();
+    expect(mailTransportProblem({ NODE_ENV: 'development' })).toBeNull();
+    expect(mailTransportProblem({})).toBeNull();
   });
 
   it('leaves development and test alone', () => {

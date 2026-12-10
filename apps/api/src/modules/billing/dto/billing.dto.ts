@@ -27,6 +27,12 @@ export class BillingDetailsDto {
   @IsString()
   @MaxLength(300)
   address?: string | null;
+
+  @ApiPropertyOptional({ description: 'Billing contact: invoices and billing notices are copied here as well as to the owner' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(254)
+  email?: string | null;
 }
 
 export class CreateOrderDto {

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { EmptyRow, ReasonedAction, Section, Table, td, tdNum, th, thNum } from '@/components/OpsBits';
+import { EmptyRow, ReasonedAction, Table, td, tdNum, th, thNum } from '@/components/OpsBits';
 import { buttonClass } from '@/components/ui/button';
 import { Pager } from '@/components/ui/DataTable';
 import { InlineError } from '@/components/ui/InlineError';
@@ -9,10 +9,22 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatTile } from '@/components/ui/StatTile';
 import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
-import { commsApi, when, type Suppression, type WorkspaceAddress } from '@/lib/ops-api';
+import { commsApi, when, type Deliveries, type Delivery, type Suppression, type SystemDeliveries, type SystemDelivery, type WorkspaceAddress } from '@/lib/ops-api';
 
-const DELIVERY_TONE: Record<string, StatusTone> = { DELIVERED: 'success', SENT: 'info', PENDING_PDF: 'neutral', PENDING_SEND: 'neutral', FAILED: 'danger', BOUNCED: 'danger', COMPLAINED: 'danger' };
+const DELIVERY_TONE: Record<string, StatusTone> = { DELIVERED: 'success', SENT: 'info', PENDING_PDF: 'neutral', PENDING_SEND: 'neutral', QUEUED: 'neutral', FAILED: 'danger', BOUNCED: 'danger', COMPLAINED: 'danger', SUPPRESSED: 'warning' };
 const STATUSES = ['PENDING_PDF', 'PENDING_SEND', 'SENT', 'DELIVERED', 'FAILED', 'BOUNCED', 'COMPLAINED'];
+const SYSTEM_STATUSES = ['QUEUED', 'SENT', 'DELIVERED', 'FAILED', 'BOUNCED', 'COMPLAINED', 'SUPPRESSED'];
+const SENT_VIA: Record<string, string> = { relay: 'via SoftdigitIMS', workspace: 'workspace address', own_smtp: 'own mail server', own_domain: 'own domain' };
+const FAILURE: Record<string, string> = {
+  NO_SENDER: 'no sender',
+  PAUSED: 'paused',
+  CAP_REACHED: 'daily limit',
+  SUPPRESSED: 'blocked address',
+  PDF_FAILED: 'no PDF',
+  PROVIDER_REJECTED: 'rejected',
+  TRANSIENT: 'mail server down',
+  STUCK: 'stopped',
+};
 
 function SearchForm({ label, placeholder, initial, onSearch }: { label: string; placeholder: string; initial: string; onSearch: (q: string) => void }) {
   const [value, setValue] = useState(initial);
@@ -35,26 +47,56 @@ function SearchForm({ label, placeholder, initial, onSearch }: { label: string; 
   );
 }
 
-/** Document emails and their provider outcomes. Recipients are masked unless you search for one exactly; no message body is kept. */
+type DeliveryScope = 'business' | 'system';
+const SCOPES: { id: DeliveryScope; label: string; description: string }[] = [
+  { id: 'business', label: 'Workspace mail', description: 'What workspaces emailed their customers and suppliers, with what the provider reported and, when it failed, why.' },
+  { id: 'system', label: 'System mail', description: 'Mail SoftDigit sent itself: sign-in codes, notices, receipts, alerts. Codes and links show no text and hide the digits of the subject.' },
+];
+
+/** The platform's mail logs. Recipients are masked unless you search for one exactly; message text is never shown. */
 export function DeliveriesPage() {
+  const [scope, setScope] = useState<DeliveryScope>('business');
   const [status, setStatus] = useState('');
   const [days, setDays] = useState(7);
   const [q, setQ] = useState('');
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors[cursors.length - 1];
-  const list = useQuery({ queryKey: ['comms', 'deliveries', status, days, q, cursor], queryFn: () => commsApi.deliveries({ status: status || undefined, days, q: q || undefined, cursor }) });
+  const system = scope === 'system';
+  const list = useQuery<Deliveries | SystemDeliveries>({
+    queryKey: ['comms', 'deliveries', scope, status, days, q, cursor],
+    queryFn: () => {
+      const params = { status: status || undefined, days, q: q || undefined, cursor };
+      return system ? commsApi.systemDeliveries(params) : commsApi.deliveries(params);
+    },
+  });
   const d = list.data;
   const reset = () => setCursors([]);
-  const failed = d ? (d.byStatus.FAILED ?? 0) + (d.byStatus.BOUNCED ?? 0) + (d.byStatus.COMPLAINED ?? 0) : 0;
+  const bad = d ? (d.byStatus.FAILED ?? 0) + (d.byStatus.BOUNCED ?? 0) + (d.byStatus.COMPLAINED ?? 0) : 0;
   const total = d ? Object.values(d.byStatus).reduce((a, b) => a + b, 0) : 0;
+  const current = SCOPES.find((t) => t.id === scope)!;
+  const noun = system ? 'System emails' : 'Workspace emails';
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Email deliveries" description="Document emails sent by workspaces, with what the provider reported. Platform mail is counted by template." />
+      <PageHeader title="Email deliveries" description={current.description} />
+      <div role="tablist" aria-label="Which mail" className="flex gap-1">
+        {SCOPES.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={scope === t.id}
+            onClick={() => { setScope(t.id); setStatus(''); reset(); }}
+            className={buttonClass(scope === t.id ? 'primary' : 'ghost', 'sm')}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <StatTile label={`Document emails (${days} days)`} loading={list.isPending} value={total} />
+        <StatTile label={`${noun} (${days} days)`} loading={list.isPending} value={total} />
         <StatTile label="Delivered" loading={list.isPending} value={d?.byStatus.DELIVERED ?? 0} />
-        <StatTile label="Failed, bounced or complained" loading={list.isPending} value={failed} hint={total ? `${Math.round((failed / total) * 100)}%` : undefined} />
+        <StatTile label="Failed, bounced or complained" loading={list.isPending} value={bad} hint={total ? `${Math.round((bad / total) * 100)}%` : undefined} />
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <SearchForm label="Recipient (exact address)" placeholder="name@example.com" initial={q} onSearch={(v) => { setQ(v); reset(); }} />
@@ -62,7 +104,7 @@ export function DeliveriesPage() {
           <span className="block text-slate-700">Status</span>
           <select value={status} onChange={(e) => { setStatus(e.target.value); reset(); }} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
             <option value="">All</option>
-            {STATUSES.map((s) => (
+            {(system ? SYSTEM_STATUSES : STATUSES).map((s) => (
               <option key={s} value={s}>
                 {s.replace('_', ' ').toLowerCase()}
               </option>
@@ -82,58 +124,115 @@ export function DeliveriesPage() {
       </div>
       {list.isError ? (
         <InlineError error={list.error} onRetry={() => void list.refetch()} />
+      ) : system ? (
+        <SystemRows loading={list.isPending} items={(d?.items ?? []) as SystemDelivery[]} />
       ) : (
-        <Table
-          caption="Document emails"
-          head={
-            <>
-              <th className={th}>When</th>
-              <th className={th}>Tenant</th>
-              <th className={th}>Document</th>
-              <th className={th}>Recipient</th>
-              <th className={th}>Status</th>
-              <th className={th}>Provider error (redacted)</th>
-            </>
-          }
-        >
-          {list.isPending && <EmptyRow cols={6}>Loading…</EmptyRow>}
-          {d?.items.length === 0 && <EmptyRow cols={6}>No document emails match.</EmptyRow>}
-          {d?.items.map((r) => (
-            <tr key={r.id}>
-              <td className={`${td} whitespace-nowrap`}>{when(r.createdAt)}</td>
-              <td className={td}>
-                <Link className="underline" to={`/tenants/${r.companyId}`}>
-                  {r.companyName ?? 'Tenant'}
-                </Link>
-              </td>
-              <td className={td}>
-                {r.entityType} {r.documentNumber}
-                <span className="block text-xs text-slate-500">{r.trigger.toLowerCase()}</span>
-              </td>
-              <td className={`${td} font-mono text-xs`}>{r.recipient}</td>
-              <td className={td}>
-                <StatusBadge status={r.status} tone={DELIVERY_TONE[r.status] ?? 'neutral'} />
-                {r.attempts > 1 && <span className="block text-xs text-slate-500">{r.attempts} attempts</span>}
-              </td>
-              <td className={`${td} max-w-sm text-xs text-slate-600`}>{r.lastError ?? '–'}</td>
-            </tr>
-          ))}
-        </Table>
+        <BusinessRows loading={list.isPending} items={(d?.items ?? []) as Delivery[]} />
       )}
       <Pager hasPrevious={cursors.length > 0} hasNext={!!d?.nextCursor} busy={list.isFetching} onPrevious={() => setCursors((c) => c.slice(0, -1))} onNext={() => d?.nextCursor && setCursors((c) => [...c, d.nextCursor!])} />
-
-      <Section title="Platform mail by template" description="Mail SoftDigit sends (sign-up, billing, alerts). Only sending is recorded for these.">
-        <Table caption="Platform mail by template" head={<><th className={th}>Template</th><th className={thNum}>Sent</th></>}>
-          {d?.platformMail.length === 0 && <EmptyRow cols={2}>None in this period.</EmptyRow>}
-          {d?.platformMail.map((p) => (
-            <tr key={p.templateId}>
-              <td className={`${td} font-mono text-xs`}>{p.templateId}</td>
-              <td className={tdNum}>{p.sent}</td>
-            </tr>
-          ))}
-        </Table>
-      </Section>
     </div>
+  );
+}
+
+function FailureNote({ code, error }: { code?: string | null; error: string | null }) {
+  if (!code && !error) return <>–</>;
+  return (
+    <>
+      {code && <span className="mr-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">{FAILURE[code] ?? code.toLowerCase()}</span>}
+      {error}
+    </>
+  );
+}
+
+function BusinessRows({ items, loading }: { items: Delivery[]; loading: boolean }) {
+  return (
+    <Table
+      caption="Workspace emails"
+      head={
+        <>
+          <th className={th}>When</th>
+          <th className={th}>Tenant</th>
+          <th className={th}>Document</th>
+          <th className={th}>Recipient</th>
+          <th className={th}>Status</th>
+          <th className={th}>Why it failed (provider text redacted)</th>
+        </>
+      }
+    >
+      {loading && <EmptyRow cols={6}>Loading…</EmptyRow>}
+      {!loading && items.length === 0 && <EmptyRow cols={6}>No emails match.</EmptyRow>}
+      {items.map((r) => (
+        <tr key={r.id}>
+          <td className={`${td} whitespace-nowrap`}>{when(r.createdAt)}</td>
+          <td className={td}>
+            <Link className="underline" to={`/tenants/${r.companyId}`}>
+              {r.companyName ?? 'Tenant'}
+            </Link>
+          </td>
+          <td className={td}>
+            {r.entityType} {r.documentNumber}
+            <span className="block text-xs text-slate-500">
+              {r.trigger.toLowerCase()}
+              {r.sentVia ? ` · ${SENT_VIA[r.sentVia] ?? r.sentVia}` : ''}
+            </span>
+          </td>
+          <td className={`${td} font-mono text-xs`}>{r.recipient}</td>
+          <td className={td}>
+            <StatusBadge status={r.status} tone={DELIVERY_TONE[r.status] ?? 'neutral'} />
+            {r.attempts > 1 && <span className="block text-xs text-slate-500">{r.attempts} attempts</span>}
+          </td>
+          <td className={`${td} max-w-sm text-xs text-slate-600`}>
+            <FailureNote code={r.failureCode} error={r.lastError} />
+          </td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+function SystemRows({ items, loading }: { items: SystemDelivery[]; loading: boolean }) {
+  return (
+    <Table
+      caption="System emails"
+      head={
+        <>
+          <th className={th}>When</th>
+          <th className={th}>Kind</th>
+          <th className={th}>Subject</th>
+          <th className={th}>Recipient</th>
+          <th className={th}>Status</th>
+          <th className={th}>Why it failed (provider text redacted)</th>
+        </>
+      }
+    >
+      {loading && <EmptyRow cols={6}>Loading…</EmptyRow>}
+      {!loading && items.length === 0 && <EmptyRow cols={6}>No emails match.</EmptyRow>}
+      {items.map((r) => (
+        <tr key={r.id}>
+          <td className={`${td} whitespace-nowrap`}>{when(r.createdAt)}</td>
+          <td className={td}>
+            {r.kind}
+            {r.companyId && (
+              <Link className="block text-xs underline" to={`/tenants/${r.companyId}`}>
+                {r.companyName ?? 'Tenant'}
+              </Link>
+            )}
+          </td>
+          <td className={td}>
+            {r.subject}
+            {r.sensitive && <span className="block text-xs text-slate-500">code or link: no text kept</span>}
+          </td>
+          <td className={`${td} font-mono text-xs`}>{r.recipient}</td>
+          <td className={td}>
+            <StatusBadge status={r.status} tone={DELIVERY_TONE[r.status] ?? 'neutral'} />
+            {r.attempts > 1 && <span className="block text-xs text-slate-500">{r.attempts} attempts</span>}
+          </td>
+          <td className={`${td} max-w-sm text-xs text-slate-600`}>
+            <FailureNote code={r.failureCode} error={r.lastError} />
+          </td>
+        </tr>
+      ))}
+    </Table>
   );
 }
 
@@ -225,7 +324,7 @@ export function WorkspaceMailPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Workspace mail" description="Addresses workspaces send from. Pause one that is sending spam or bouncing; resuming resets its counters." />
+      <PageHeader title="Workspace mail" description="Addresses workspaces send from, and workspaces paused on the SoftdigitIMS address their documents use when they have none. Pause one that is sending spam or bouncing; resuming resets its counters and lifts both." />
       {list.isError ? (
         <InlineError error={list.error} onRetry={() => void list.refetch()} />
       ) : (
@@ -246,7 +345,7 @@ export function WorkspaceMailPage() {
           }
         >
           {list.isPending && <EmptyRow cols={7}>Loading…</EmptyRow>}
-          {list.data?.length === 0 && <EmptyRow cols={7}>No workspace has an address.</EmptyRow>}
+          {list.data?.length === 0 && <EmptyRow cols={7}>No workspace has an address, and none is paused.</EmptyRow>}
           {list.data?.map((w) => (
             <tr key={w.id}>
               <td className={td}>
@@ -257,10 +356,11 @@ export function WorkspaceMailPage() {
                   {w.companyCode} · {w.plan}
                 </span>
               </td>
-              <td className={`${td} font-mono text-xs`}>{w.email ?? w.name}</td>
+              <td className={`${td} font-mono text-xs`}>{w.kind === 'relay' ? <span className="font-sans">SoftdigitIMS address (no address of its own)</span> : (w.email ?? w.name)}</td>
               <td className={td}>
                 <StatusBadge status={w.status} />
                 {w.suspendedReason && <span className="block text-xs text-slate-600">{w.suspendedReason}</span>}
+                {w.kind !== 'relay' && w.relayPausedReason && <span className="block text-xs text-slate-600">Relay paused too: documents are not sent from the SoftdigitIMS address either</span>}
               </td>
               <td className={tdNum}>{w.last7Days.sent}</td>
               <td className={tdNum}>{w.last7Days.bounced}</td>
@@ -289,9 +389,9 @@ export function WorkspaceMailPage() {
           onCancel={() => setTarget(null)}
         >
           {target.status === 'ACTIVE' ? (
-            <p>Mail from {target.email ?? target.name} stops until resumed. The owner sees &quot;Paused by SoftDigit:&quot; and your reason, not your name.</p>
+            <p>Mail from {target.email ?? target.name} stops until resumed, and so do its documents from the SoftdigitIMS address. The owner sees &quot;Paused by SoftDigit:&quot; and your reason, not your name.</p>
           ) : (
-            <p>Mail from {target.email ?? target.name} can go out again, and its daily counters reset.</p>
+            <p>Mail from {target.kind === 'relay' ? 'the SoftdigitIMS address' : (target.email ?? target.name)} can go out again, and its daily counters reset.</p>
           )}
         </ReasonedAction>
       )}

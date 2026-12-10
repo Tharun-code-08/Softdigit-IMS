@@ -142,6 +142,16 @@ export class SubscriptionLifecycleProcessor extends WorkerHost {
       }
     }
 
+    // Payment reminders follow the order, not the workspace snapshot, so they run on their own.
+    try {
+      const reminders = await this.orchestrator.sendPaymentFollowUps(today);
+      sent += reminders.sent;
+      failed += reminders.failed;
+    } catch (err) {
+      failed += 1;
+      this.logger.error(`Payment reminders failed: ${(err as Error).message}`);
+    }
+
     this.logger.log(`Lifecycle daily job complete: ${sent} emails sent, ${failed} failed`);
     return { sent, failed, expiredTrials: expiredTrialIds.length };
   }

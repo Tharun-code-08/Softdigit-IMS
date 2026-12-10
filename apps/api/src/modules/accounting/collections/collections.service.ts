@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AuditAction, InvoiceStatus, Prisma } from '@prisma/client';
+import { AuditAction, DocumentEmailTrigger, InvoiceStatus, Prisma } from '@prisma/client';
 import { MailService } from '../../../common/mail/mail.service';
 import { paymentRequestEmail, statementEmail } from '../../../common/mail/transactional-email.templates';
 import { renderHtmlToPdfBuffer } from '../../../common/pdf/html-to-pdf.service';
@@ -10,6 +10,7 @@ import { assertShopScope } from '../../../common/utils/shop-scope';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
+import { BusinessMailService } from '../../business-mail/business-mail.service';
 import { StatementsService } from '../../statements/statements.service';
 
 const MAX_RUN_CUSTOMERS = 500;
@@ -30,6 +31,7 @@ export class CollectionsService {
     private readonly audit: AuditService,
     private readonly statements: StatementsService,
     private readonly mail: MailService,
+    private readonly businessMail: BusinessMailService,
   ) {}
 
   // ---------------------------------------------------------------- statements
@@ -107,12 +109,20 @@ export class CollectionsService {
           inFavourOfCustomer: statement.closingBalance < 0,
           companyName: company?.companyName ?? '',
         });
-        await this.mail.sendTenantMail(companyId, {
-          to,
-          ...email,
-          fromName: company?.companyName,
-          attachments: [{ filename: pdf.filename, content: pdf.buffer, contentType: 'application/pdf' }],
+        const outcome = await this.businessMail.deliver({
+          companyId,
+          sentById: user.id,
+          entityType: 'statement',
+          entityId: id,
+          documentNumber: `${iso(period.from)} to ${iso(period.to)}`,
+          templateId: 'customer_statement',
+          trigger: DocumentEmailTrigger.MANUAL,
+          message: { to, ...email, fromName: company?.companyName, attachments: [{ filename: pdf.filename, content: pdf.buffer, contentType: 'application/pdf' }] },
         });
+        if (!outcome.sent && !outcome.queued) {
+          items.push({ ...base, recipient: to, status: 'FAILED', detail: (outcome.error ?? 'The email could not be sent').slice(0, 300) });
+          continue;
+        }
         items.push({ ...base, recipient: to, status: 'SENT' });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -175,18 +185,29 @@ export class CollectionsService {
     const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { companyName: true } });
     const message = dto.message?.trim() || null;
 
-    await this.mail.sendTenantMail(companyId, {
-      to: recipient,
-      ...paymentRequestEmail({
-        customerName: invoice.customer.customerName,
-        invoiceNumber: invoice.invoiceNumber,
-        amount: money(amount),
-        dueDate: invoice.dueDate ? iso(invoice.dueDate) : null,
-        message,
-        companyName: company?.companyName ?? '',
-      }),
-      fromName: company?.companyName,
+    const outcome = await this.businessMail.deliver({
+      companyId,
+      shopId: invoice.shopId,
+      sentById: user.id,
+      entityType: 'payment-request',
+      entityId: invoice.id,
+      documentNumber: invoice.invoiceNumber,
+      templateId: 'payment_request',
+      trigger: DocumentEmailTrigger.MANUAL,
+      message: {
+        to: recipient,
+        ...paymentRequestEmail({
+          customerName: invoice.customer.customerName,
+          invoiceNumber: invoice.invoiceNumber,
+          amount: money(amount),
+          dueDate: invoice.dueDate ? iso(invoice.dueDate) : null,
+          message,
+          companyName: company?.companyName ?? '',
+        }),
+        fromName: company?.companyName,
+      },
     });
+    if (!outcome.sent && !outcome.queued) throw new BadRequestException(outcome.error ?? 'The email could not be sent');
     const request = await this.prisma.paymentRequest.create({ data: { companyId, invoiceId: invoice.id, amount, recipient, message, createdById: user.id } });
     await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'PAYMENT_REQUEST', entityId: request.id, newValues: { invoiceId: invoice.id, amount: amount.toFixed(2), recipient } });
     return (await this.requests(companyId, { id: request.id }))[0];

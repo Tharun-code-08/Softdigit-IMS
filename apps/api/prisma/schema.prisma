@@ -469,6 +469,8 @@ model Company {
   brandingProfile           BrandingProfile?              @relation("CompanyBrandingProfile", fields: [brandingProfileId], references: [id])
   ownedBrandingProfiles     BrandingProfile[]             @relation("BrandingProfileCompany")
   emailDeliveryLogs         EmailDeliveryLog[]
+  systemEmailMessages       SystemEmailMessage[]
+  emailSuppressions         CompanyEmailSuppression[]
   shops                     Shop[]
   suppliers                 Supplier[]                    @relation("SupplierCompany")
   groupSuppliers            Supplier[]                    @relation("SupplierGroupCompany")
@@ -2982,10 +2984,14 @@ enum DocumentEmailTrigger {
   RESEND
 }
 
+/// Every email a workspace sends to its customers and suppliers: documents with a PDF, and mail that is
+/// written in full when it is queued (RFQ invites, statements, reminders, links). One table, so the
+/// Email Activity page and the Control Center read the same thing.
 model DocumentEmailOutbox {
   id                 String               @id @default(uuid()) @db.Uuid
   entityType         String               @map("entity_type")
-  entityId           String               @map("entity_id") @db.Uuid
+  /// The document the mail is about. Empty for mail that is not about one document.
+  entityId           String?              @map("entity_id") @db.Uuid
   documentNumber     String               @map("document_number")
   templateId         String               @map("template_id")
   companyId          String               @map("company_id") @db.Uuid
@@ -3005,13 +3011,94 @@ model DocumentEmailOutbox {
   /// The mail provider's own id for the message: what its delivery events refer to.
   providerMessageId  String?              @map("provider_message_id")
   deliveredAt        DateTime?            @map("delivered_at") @db.Timestamptz(6)
+  /// How it went out: own_smtp, workspace (its Softdigit address) or relay ("<Shop> via SoftdigitIMS").
+  senderMode         String?              @map("sender_mode") @db.VarChar(20)
+  cc                 String[]             @default([])
+  bcc                String[]             @default([])
+  /// Mail written in full when it was queued keeps its content here; document mail renders it when it is sent.
+  subject            String?
+  bodyText           String?              @map("body_text")
+  bodyHtml           String?              @map("body_html")
+  /// Why it failed, in one word (NO_SENDER, PAUSED, SUPPRESSED, CAP_REACHED, PDF_FAILED, PROVIDER_REJECTED, STUCK),
+  /// so retries and the Activity page can tell a cause that will pass from one that will not.
+  failureCode        String?              @map("failure_code") @db.VarChar(30)
+  /// Set while one worker is sending the row; a worker only sends a row it has claimed.
+  processingAt       DateTime?            @map("processing_at") @db.Timestamptz(6)
+  /// Sent twice with the same key for one workspace gives one email.
+  idempotencyKey     String?              @map("idempotency_key") @db.VarChar(200)
   createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  @@unique([companyId, idempotencyKey], map: "document_email_outbox_company_idempotency_key")
   @@index([entityType, entityId, createdAt(sort: Desc)])
   @@index([status, nextRetryAt])
   @@index([providerMessageId])
+  @@index([companyId, createdAt(sort: Desc)])
   @@map("document_email_outbox")
+}
+
+enum SystemEmailStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+  BOUNCED
+  COMPLAINED
+  /// Not sent: the address is on the platform's suppression list.
+  SUPPRESSED
+}
+
+/// Every email SoftdigitIMS itself sends (codes, invitations, receipts, alerts), so support can see what
+/// reached whom. Mail with a code or a link ("sensitive") keeps no body and a masked subject.
+model SystemEmailMessage {
+  id                String            @id @default(uuid()) @db.Uuid
+  /// platform (to a person), internal (to the operators) or notice (about a workspace).
+  kind              String            @db.VarChar(30)
+  recipient         String
+  subject           String
+  sensitive         Boolean           @default(false)
+  bodyHtml          String?           @map("body_html")
+  /// The workspace the mail is about, when it is about one.
+  companyId         String?           @map("company_id") @db.Uuid
+  status            SystemEmailStatus @default(QUEUED)
+  attempts          Int               @default(0)
+  lastError         String?           @map("last_error")
+  failureCode       String?           @map("failure_code") @db.VarChar(30)
+  messageId         String?           @map("message_id")
+  providerMessageId String?           @map("provider_message_id")
+  sentAt            DateTime?         @map("sent_at") @db.Timestamptz(6)
+  deliveredAt       DateTime?         @map("delivered_at") @db.Timestamptz(6)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@index([providerMessageId])
+  @@index([createdAt(sort: Desc)])
+  @@index([status, createdAt])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("system_email_messages")
+}
+
+/// Addresses a workspace's own mail bounced to or was reported as spam by. Business mail to them is not
+/// sent again for that workspace; other workspaces are not affected.
+model CompanyEmailSuppression {
+  id                String   @id @default(uuid()) @db.Uuid
+  companyId         String   @map("company_id") @db.Uuid
+  /// Lowercased address.
+  email             String
+  /// BOUNCE, COMPLAINT or MANUAL.
+  reason            String   @db.VarChar(20)
+  detail            String?  @db.VarChar(300)
+  providerMessageId String?  @map("provider_message_id")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, email])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("company_email_suppressions")
 }
 
 model EmailSenderDomain {

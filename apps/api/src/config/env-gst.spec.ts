@@ -10,6 +10,8 @@ const baseEnv = {
   JWT_SECRET: strong('a'),
   REFRESH_SECRET: strong('b'),
   PUBLIC_WEB_URL: 'https://app.example.com',
+  MAIL_TRANSPORT: 'ses',
+  MAIL_FROM: 'no-reply@example.com',
   BACKUP_ENCRYPTION_KEYS: '{"k1":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="}',
   BACKUP_ENCRYPTION_ACTIVE_KEY: 'k1',
 };

@@ -11,7 +11,7 @@ describe('WorkspaceNoticesService', () => {
       company: { findUnique: jest.fn(async () => ({ companyName: 'Ramraj Traders' })) },
       user: { findMany: jest.fn(async () => recipients) },
     };
-    const mail = { isConfigured: () => true, sendPlatformMail: jest.fn(async () => ({ messageId: 'm' })) };
+    const mail = { isConfigured: () => true, sendPlatformMailLater: jest.fn(async () => ({ queued: true })) };
     const config = { get: (key: string) => (key === 'PUBLIC_WEB_URL' ? 'https://app.example.com' : undefined) };
     return { service: new WorkspaceNoticesService(prisma as never, mail as never, config as never), prisma, mail };
   }
@@ -19,17 +19,55 @@ describe('WorkspaceNoticesService', () => {
   it('emails each owner and administrator once', async () => {
     const { service, mail, prisma } = setup();
     await service.notify('co-1', { type: 'mail_resumed', address: 'ramraj@mail.example.com' });
-    const to = mail.sendPlatformMail.mock.calls.map((c) => ((c as unknown[])[0] as { to: string }).to);
+    const to = mail.sendPlatformMailLater.mock.calls.map((c) => ((c as unknown[])[0] as { to: string }).to);
     expect(to).toEqual(['owner@example.com', 'admin@example.com']);
     const where = (prisma.user.findMany.mock.calls[0] as unknown[])[0] as { where: { memberships: { some: { role: { name: { in: string[] } } } } } };
     expect(where.where.memberships.some.role.name.in).toEqual(['OWNER', 'ADMIN']);
   });
 
+  it('copies plan and billing notices to the workspace billing contact, and nothing else', async () => {
+    for (const notice of [
+      { type: 'account_suspended', at: '4 Dec 2026, 3:30 pm IST' },
+      { type: 'account_reactivated' },
+      { type: 'plan_changed', planName: 'Pro', billingCycle: 'Yearly', until: '4 Dec 2027', complimentary: false },
+      { type: 'trial_extended', days: 7, trialEndsOn: '18 Dec 2026' },
+    ] as const) {
+      const { service, mail, prisma } = setup();
+      prisma.company.findUnique.mockResolvedValue({ companyName: 'Ramraj Traders', billingDetails: { email: 'Accounts@Example.com' } } as never);
+      await service.notify('co-1', notice);
+      const to = mail.sendPlatformMailLater.mock.calls.map((c) => ((c as unknown[])[0] as { to: string }).to);
+      expect({ type: notice.type, to }).toEqual({ type: notice.type, to: ['owner@example.com', 'admin@example.com', 'accounts@example.com'] });
+    }
+    // A support request or a backup failure is not billing mail.
+    const { service, mail, prisma } = setup();
+    prisma.company.findUnique.mockResolvedValue({ companyName: 'Ramraj Traders', billingDetails: { email: 'accounts@example.com' } } as never);
+    await service.notify('co-1', { type: 'backup_failed', scheduled: true, at: '4 Dec 2026, 2:00 am IST' });
+    expect(mail.sendPlatformMailLater.mock.calls.map((c) => ((c as unknown[])[0] as { to: string }).to)).toEqual(['owner@example.com', 'admin@example.com']);
+  });
+
+  it('writes the lifecycle notices without the reason an admin gave, and the backup notice without a cause', () => {
+    const origin = 'https://app.example.com';
+    const notices = [
+      { type: 'account_suspended', companyName: 'R', at: 'now' },
+      { type: 'account_reactivated', companyName: 'R' },
+      { type: 'plan_changed', companyName: 'R', planName: 'Pro', billingCycle: 'Yearly', until: '4 Dec 2027', complimentary: true },
+      { type: 'trial_extended', companyName: 'R', days: 1, trialEndsOn: '18 Dec 2026' },
+      { type: 'backup_failed', companyName: 'R', scheduled: false, at: 'now' },
+    ] as const;
+    for (const notice of notices) {
+      const rendered = renderNoticeEmail(describeWorkspaceNotice(notice, origin));
+      expect({ type: notice.type, empty: !rendered.subject || !rendered.html.includes('R') }).toEqual({ type: notice.type, empty: false });
+    }
+    expect((describeWorkspaceNotice(notices[2], origin).paragraphs ?? []).join(' ')).toContain('complimentary');
+    expect((describeWorkspaceNotice(notices[3], origin).paragraphs ?? []).join(' ')).toContain('by 1 day.');
+    expect((describeWorkspaceNotice(notices[4], origin).paragraphs ?? []).join(' ')).toContain('manual backup');
+  });
+
   it('never rejects, and one failed recipient does not stop the others', async () => {
     const { service, mail } = setup();
-    mail.sendPlatformMail.mockRejectedValueOnce(new Error('SES down'));
+    mail.sendPlatformMailLater.mockRejectedValueOnce(new Error('SES down'));
     await expect(service.notify('co-1', { type: 'mail_resumed', address: null })).resolves.toBeUndefined();
-    expect(mail.sendPlatformMail).toHaveBeenCalledTimes(2);
+    expect(mail.sendPlatformMailLater).toHaveBeenCalledTimes(2);
 
     const broken = setup();
     broken.prisma.company.findUnique.mockRejectedValueOnce(new Error('db down'));
@@ -69,6 +107,7 @@ describe('WorkspaceMailService pause and resume notices', () => {
         findFirst: jest.fn(async () => ({ name: 'ramraj' })),
       },
       workspaceMailStats: { deleteMany: jest.fn(async () => ({ count: 3 })) },
+      systemSetting: { deleteMany: jest.fn(async () => ({ count: 0 })) },
     };
     const config = { get: (key: string) => (key === 'WORKSPACE_MAIL_DOMAIN' ? 'mail.example.com' : undefined) };
     const notices = { notify: jest.fn(async () => undefined) };

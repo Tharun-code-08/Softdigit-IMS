@@ -140,6 +140,8 @@ describe('production refuses to start with an unusable link address (webLinkProb
       DATABASE_URL: 'postgres://x',
       JWT_SECRET: 'jwt-Qx7vR2mL9pT4wZ8kN3bF6hJ1cY5dS0aE',
       REFRESH_SECRET: 'refresh-Lm4Tq8Wz2Xc6Vb0Nn9Kj3Hg7Fd5Sa1Pe',
+      MAIL_TRANSPORT: 'ses',
+      MAIL_FROM: 'no-reply@example.com',
       BACKUP_FEATURE_ENABLED: 'false',
     };
     const validate = (extra: Record<string, string>) => envValidationSchema.validate({ ...base, ...extra }, { allowUnknown: true });

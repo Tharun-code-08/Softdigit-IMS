@@ -20,7 +20,7 @@ function setup(suppression: { reason: string } | null = { reason: 'BOUNCE' }) {
     },
   };
   const prisma = { $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
-  const workspaceMail = { suspend: jest.fn().mockResolvedValue(true), resume: jest.fn().mockResolvedValue(true) };
+  const workspaceMail = { suspend: jest.fn().mockResolvedValue(true), suspendRelay: jest.fn().mockResolvedValue(true), resume: jest.fn().mockResolvedValue(true) };
   const audit = { logPlatformAction: jest.fn().mockResolvedValue(undefined) };
   const service = new PlatformCommunicationsService(prisma as never, workspaceMail as never, audit as never);
   return { service, tx, workspaceMail, audit };
@@ -66,6 +66,28 @@ describe('PlatformCommunicationsService', () => {
     expect(workspaceMail.suspend).toHaveBeenCalledWith(COMPANY, 'Paused by SoftDigit: Reported for spam');
     expect(workspaceMail.suspend.mock.calls[0][1]).not.toContain(admin.email);
     expect(audit.logPlatformAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'platform_workspace_mail_pause', companyId: COMPANY, reason: 'Reported for spam', userId: admin.id }));
+  });
+
+  it('pauses the platform-address sending with the address, and tells the owner once', async () => {
+    const { service, workspaceMail } = setup();
+    await service.setWorkspaceMail(admin, COMPANY, true, 'Reported for spam', '66666666-3333-4444-8555-666666666666');
+    expect(workspaceMail.suspendRelay).toHaveBeenCalledWith(COMPANY, 'Paused by SoftDigit: Reported for spam', false);
+  });
+
+  it('pauses a workspace that has no address of its own, through its platform-address sending', async () => {
+    const { service, workspaceMail, audit } = setup();
+    workspaceMail.suspend.mockResolvedValue(false);
+    await service.setWorkspaceMail(admin, COMPANY, true, 'Bouncing', '77777777-3333-4444-8555-666666666666');
+    expect(workspaceMail.suspendRelay).toHaveBeenCalledWith(COMPANY, 'Paused by SoftDigit: Bouncing', true);
+    expect(audit.logPlatformAction).toHaveBeenCalled();
+  });
+
+  it('says so when both are already paused, and audits nothing', async () => {
+    const { service, workspaceMail, audit } = setup();
+    workspaceMail.suspend.mockResolvedValue(false);
+    workspaceMail.suspendRelay.mockResolvedValue(false);
+    await expect(service.setWorkspaceMail(admin, COMPANY, true, 'Again', '88888888-3333-4444-8555-666666666666')).rejects.toBeInstanceOf(NotFoundException);
+    expect(audit.logPlatformAction).not.toHaveBeenCalled();
   });
 
   it('says so when there is nothing to resume, and audits nothing', async () => {

@@ -120,7 +120,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'TenantExtension', 'ExtensionManifestVersion', 'ExtensionRegistryEntry', 'ExtensionRecord', 'ExtensionAuditEvent',
     // Email and WhatsApp
     'EmailSenderDomain', 'EmailSenderIdentity', 'EmailSenderVerification', 'EmailSuppression', 'EmailDeliveryLog',
-    'DocumentEmailOutbox', 'WorkspaceMailAddress', 'WorkspaceMailStats', 'MailThread', 'MailMessage', 'MailAttachment',
+    'SystemEmailMessage', 'CompanyEmailSuppression', 'DocumentEmailOutbox', 'WorkspaceMailAddress', 'WorkspaceMailStats', 'MailThread', 'MailMessage', 'MailAttachment',
     'ChannelAccount', 'WhatsAppMessageTemplate', 'DocumentWhatsAppOutbox', 'WhatsAppDocumentSettings',
     'CustomerContactChannel', 'UserChannelLink', 'WhatsAppLinkToken', 'WhatsAppDevice',
     'WhatsAppIntakeSettings', 'WhatsAppIntakeSender', 'WhatsAppIntakeSession', 'WhatsAppIntakeMessage',
@@ -178,7 +178,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
   reports: ['modules/reports', 'modules/export'],
   admin: [
     'modules/agent-platform', 'modules/alerts', 'modules/api-access', 'modules/audit', 'modules/auth',
-    'modules/backup', 'modules/billing', 'modules/companies', 'modules/company-settings', 'modules/config-admin',
+    'modules/backup', 'modules/billing', 'modules/business-mail', 'modules/companies', 'modules/company-settings', 'modules/config-admin',
     'modules/coupons', 'modules/data-import', 'modules/device-registration', 'modules/document-email',
     'modules/document-series', 'modules/email-notifications', 'modules/email-preferences', 'modules/email-senders',
     'modules/extensions', 'modules/integrations', 'modules/job-health', 'modules/mail-inbox', 'modules/me-config',

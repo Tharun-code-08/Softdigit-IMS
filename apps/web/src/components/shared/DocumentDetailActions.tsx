@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { toastDocumentSent } from '@/lib/document-send-result';
 import { Download, Send } from '@/components/ui/icons';
 import { PaperSizeToggle } from '@/components/shared/PaperSizeToggle';
 import { useInvoicePaperSize, type PaperSize } from '@/hooks/use-invoice-paper';
@@ -26,6 +28,7 @@ export function DocumentDetailActions({
   showHistory = true,
 }: DocumentDetailActionsProps) {
   const sendMut = useSendDocumentEmail(kind);
+  const navigate = useNavigate();
   const emailHistoryQuery = useDocumentEmailHistory(kind, id);
   // Invoices print on the company's paper (Settings › Branding); this download can pick the other size.
   const companyPaper = useInvoicePaperSize();
@@ -45,13 +48,7 @@ export function DocumentDetailActions({
   const onSend = async () => {
     try {
       const result = await sendMut.mutateAsync({ id, resend });
-      if (result?.sent) {
-        toast.success('Email sent with PDF attachment');
-      } else if (result?.queued) {
-        toast.message(result?.message ?? 'Email queued — PDF will be generated and sent shortly');
-      } else {
-        toast.success('Email request submitted');
-      }
+      toastDocumentSent(result, navigate);
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to send email'));
     }

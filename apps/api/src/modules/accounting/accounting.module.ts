@@ -1,6 +1,7 @@
 import { CacheModule } from '../../common/cache/cache.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { TenantConfigModule } from '../../common/config/config.module';
+import { BusinessMailModule } from '../business-mail/business-mail.module';
 import { BullModule } from '@nestjs/bullmq';
 import { Module, OnModuleInit } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module';
@@ -108,6 +109,7 @@ import { YearEndService } from './periods/year-end.service';
   imports: [
     PrismaModule,
     TenantConfigModule,
+    BusinessMailModule,
     CacheModule,
     NotificationsModule,
     AuditModule,

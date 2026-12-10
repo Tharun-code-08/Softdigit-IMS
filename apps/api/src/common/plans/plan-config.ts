@@ -263,3 +263,14 @@ export const WORKSPACE_MAIL_DAILY_CAP: Readonly<Record<SubscriptionPlan, number>
   PRO: 200,
   PLUS: 500,
 };
+
+/**
+ * Recipients a workspace may email a day from the platform address ("<Shop> via SoftdigitIMS"),
+ * which is what its documents use until it connects its own mail server or claims a Softdigit
+ * address. Proposed numbers (mailing plan, PR 1); the day is the Indian calendar day.
+ */
+export const BUSINESS_RELAY_DAILY_CAP: Readonly<Record<SubscriptionPlan, number>> = {
+  TRIAL: 25,
+  PRO: 200,
+  PLUS: 500,
+};

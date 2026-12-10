@@ -5,7 +5,7 @@ import {
   PlatformNotificationCategory,
   PlatformNotificationSeverity,
 } from '@prisma/client';
-import { MailService } from '../../common/mail/mail.service';
+import { MailService, SuppressedRecipientError } from '../../common/mail/mail.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { parsePlatformAdminEmailsFromConfig } from '../platform/platform-admin.util';
@@ -141,7 +141,16 @@ export class PlatformNotificationService {
         preheader: args.message.slice(0, 120),
         note: args.message,
       });
-      await this.mail!.sendMail({ to, ...email, fromName: 'SoftdigitIMS Platform' });
+      try {
+        // Queued, so a provider outage delays an alert instead of losing it (the dedupe record below is
+        // written when it is queued: an alert is not repeated while its mail is waiting to be sent).
+        await this.mail!.sendPlatformMailLater({ to, ...email, fromName: 'SoftdigitIMS Platform', kind: 'internal' });
+      } catch (error) {
+        // An administrator whose address bounced is skipped; the others still get the alert.
+        if (!(error instanceof SuppressedRecipientError)) throw error;
+        this.logger.warn(`Platform alert not emailed to ${to}: the address is on the suppression list`);
+        continue;
+      }
 
       if (args.dedupe) {
         const dedupe = args.dedupe;

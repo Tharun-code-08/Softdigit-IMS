@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { EmailSenderStatus, EmailSenderType } from '@prisma/client';
 import { encryptSecret, getSmtpCredentialsKey } from '../../common/crypto/secret-cipher';
 import { EmailSenderService } from './email-sender.service';
@@ -142,5 +143,67 @@ describe('EmailSenderService.resolveTenantSender with a Softdigit address', () =
     await service.releaseWorkspaceMail(workspaceSender as any, 3);
     expect(workspaceMail.reserve).toHaveBeenCalledWith(workspaceSender, 3);
     expect(workspaceMail.release).toHaveBeenCalledWith(workspaceSender, 3);
+  });
+});
+
+describe('EmailSenderService.resolveBusinessSender (who a business document goes out as)', () => {
+  const workspaceSender = { mode: 'workspace_address', senderId: 'addr-1', companyId: 'company-1', fromEmail: 'ramraj@mail.softdigitconsulting.com', dailyCap: 200 };
+  const relaySender = { mode: 'platform_relay', companyId: 'company-1', fromName: 'Ramraj Cotton', replyTo: 'shop@ramraj.test', dailyCap: 25 };
+  const smtpRow = {
+    id: 's1', email: 'sales@ramraj.test', displayName: 'Ramraj', senderType: EmailSenderType.CUSTOM_DOMAIN, status: EmailSenderStatus.VERIFIED,
+    isPrimary: true, smtpHost: 'smtp.ramraj.test', smtpPort: 587, smtpSecure: false, smtpUser: 'sales@ramraj.test', smtpLastVerifiedAt: new Date(),
+  };
+  const build = (lookup: unknown, ownSender: unknown, relay: unknown = { sender: relaySender }) => {
+    const prisma = {
+      emailSenderIdentity: { findFirst: jest.fn().mockResolvedValue(ownSender), count: jest.fn().mockResolvedValue(ownSender ? 1 : 0) },
+    } as any;
+    const workspaceMail = { resolveSender: jest.fn().mockResolvedValue(lookup), resolveRelay: jest.fn().mockResolvedValue(relay) } as any;
+    return { service: new EmailSenderService(prisma, {} as any, { get: () => undefined } as any, workspaceMail), workspaceMail };
+  };
+  const ownSender = () => {
+    process.env.SMTP_CREDENTIALS_KEY = 'test-key-for-unit-tests-only';
+    return { ...smtpRow, smtpPasswordEnc: encryptSecret('app-password', getSmtpCredentialsKey()) };
+  };
+
+  it('prefers the Softdigit address, then the own mail server, then the platform address', async () => {
+    await expect(build({ sender: workspaceSender }, ownSender()).service.resolveBusinessSender('company-1')).resolves.toBe(workspaceSender);
+    await expect(build(null, ownSender()).service.resolveBusinessSender('company-1')).resolves.toMatchObject({ mode: 'tenant_smtp', fromEmail: 'sales@ramraj.test' });
+    const none = build(null, null);
+    await expect(none.service.resolveBusinessSender('company-1')).resolves.toBe(relaySender);
+    expect(none.workspaceMail.resolveRelay).toHaveBeenCalledWith('company-1');
+  });
+
+  it('never looks at the relay when the workspace has an own mail server', async () => {
+    const own = build(null, ownSender());
+    await own.service.resolveBusinessSender('company-1');
+    expect(own.workspaceMail.resolveRelay).not.toHaveBeenCalled();
+  });
+
+  it('does not hide a mail server that is set up but not working behind the platform address', async () => {
+    const broken = { ...ownSender(), smtpPasswordEnc: null, smtpHost: null };
+    const { service, workspaceMail } = build(null, broken);
+    await expect(service.resolveBusinessSender('company-1')).rejects.toBeInstanceOf(BadRequestException);
+    expect(workspaceMail.resolveRelay).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the own mail server when the Softdigit address may not send', async () => {
+    const { service } = build({ blocked: 'Sending from your Softdigit address is paused.', blockedKind: 'paused' }, ownSender());
+    await expect(service.resolveBusinessSender('company-1')).resolves.toMatchObject({ mode: 'tenant_smtp' });
+  });
+
+  it('refuses, with the reason, a workspace whose Softdigit address is paused and that has no server of its own', async () => {
+    const paused = build({ blocked: 'Sending from your Softdigit address is paused.', blockedKind: 'paused' }, null);
+    await expect(paused.service.resolveBusinessSender('company-1')).rejects.toThrow('Sending from your Softdigit address is paused.');
+    expect(paused.workspaceMail.resolveRelay).not.toHaveBeenCalled();
+  });
+
+  it('uses the platform address for a workspace whose Softdigit address only needs a plan it no longer has', async () => {
+    const { service } = build({ blocked: 'Your Softdigit address needs a paid plan.', blockedKind: 'plan' }, null);
+    await expect(service.resolveBusinessSender('company-1')).resolves.toBe(relaySender);
+  });
+
+  it('says why the platform address cannot be used (paused, subscription ended)', async () => {
+    const { service } = build(null, null, { blocked: 'Sending from the SoftdigitIMS address is paused for your workspace.' });
+    await expect(service.resolveBusinessSender('company-1')).rejects.toThrow(/paused for your workspace/);
   });
 });

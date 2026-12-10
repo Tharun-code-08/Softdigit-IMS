@@ -1,5 +1,6 @@
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { signSupplierPortalToken } from '../../common/crypto/portal-token';
+import { makeBusinessMail } from '../business-mail/fake-outbox.testing';
 import { SupplierPortalService } from './supplier-portal.service';
 
 describe('SupplierPortalService', () => {
@@ -33,8 +34,9 @@ describe('SupplierPortalService', () => {
       isEnabled: jest.fn().mockResolvedValue(true),
       assertEnabled: jest.fn().mockResolvedValue(undefined),
     } as any;
-    const service = new SupplierPortalService(prisma, {} as any, subscriptions, {} as any, mail, modules);
-    return { service, prisma, mail, modules };
+    const { businessMail, outbox } = makeBusinessMail(mail);
+    const service = new SupplierPortalService(prisma, {} as any, subscriptions, {} as any, mail, modules, businessMail);
+    return { service, prisma, mail, modules, outbox };
   }
 
   it('answers request-link the same way for unknown emails and sends nothing', async () => {
@@ -55,6 +57,17 @@ describe('SupplierPortalService', () => {
     expect(res.ok).toBe(true);
     expect(mail.buildRfqInviteContent).toHaveBeenCalledWith(expect.objectContaining({ rfqId: 'rfq-1', supplierId: 'sup-1' }));
     expect(mail.sendTenantMail).toHaveBeenCalledWith('c1', expect.objectContaining({ to: 'sales@acme.test' }));
+  });
+
+  it('logs each link email, and asking again within the quarter of an hour does not mail again', async () => {
+    const { service, prisma, mail, outbox } = setup();
+    prisma.supplier.findMany.mockResolvedValue([{ id: 'sup-1', supplierName: 'Acme', email: 'sales@acme.test', companyId: 'c1' }]);
+    prisma.rfqHeader.findMany.mockResolvedValue([{ id: 'rfq-1', rfqNumber: 'RFQ-00001', title: 'Steel', deadline: null }]);
+    await service.requestLink({ email: 'sales@acme.test' });
+    await service.requestLink({ email: 'sales@acme.test' });
+    expect(mail.sendTenantMail).toHaveBeenCalledTimes(1);
+    expect(outbox.rows).toHaveLength(1);
+    expect(outbox.rows[0]).toMatchObject({ entityType: 'rfq-portal-link', templateId: 'supplier_portal_link', companyId: 'c1', status: 'SENT' });
   });
 
   it('rejects a session without a valid token', async () => {

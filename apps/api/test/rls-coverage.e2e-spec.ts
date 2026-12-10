@@ -429,4 +429,48 @@ describe('Row-level security coverage (e2e)', () => {
     });
     expect(await asTenant(b.companyId, () => prisma.emailDeliveryLog.count({ where: { id: platform.id } }))).toBe(0);
   });
+
+  it("a workspace's blocked addresses are its own: another workspace neither sees them nor can block for it", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const email = `bounced-${randomUUID().slice(0, 8)}@example.test`;
+    await asTenant(b.companyId, () => prisma.companyEmailSuppression.create({ data: { companyId: b.companyId, email, reason: 'BOUNCE' } }));
+    expect(await asTenant(b.companyId, () => prisma.companyEmailSuppression.count({ where: { email } }))).toBe(1);
+    // A sends to the same address freely: B's list is not A's.
+    expect(await asTenant(a.companyId, () => prisma.companyEmailSuppression.count({ where: { email } }))).toBe(0);
+    await expect(asTenant(a.companyId, () => prisma.companyEmailSuppression.create({ data: { companyId: b.companyId, email: `x-${email}`, reason: 'BOUNCE' } }))).rejects.toThrow();
+    // The same address can be blocked by both workspaces, but only once each.
+    await asTenant(a.companyId, () => prisma.companyEmailSuppression.create({ data: { companyId: a.companyId, email, reason: 'COMPLAINT' } }));
+    await expect(asTenant(a.companyId, () => prisma.companyEmailSuppression.create({ data: { companyId: a.companyId, email, reason: 'BOUNCE' } }))).rejects.toThrow();
+  });
+
+  it('system email messages: a workspace sees mail about itself, never platform mail or another workspace\'s', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const about = await prisma.systemEmailMessage.create({ data: { kind: 'notice', recipient: 'owner@b.test', subject: 'Mail resumed', companyId: b.companyId } });
+    const platform = await prisma.systemEmailMessage.create({ data: { kind: 'platform', recipient: 'person@x.test', subject: 'Welcome', sensitive: true } });
+    expect(await asTenant(b.companyId, () => prisma.systemEmailMessage.count({ where: { id: about.id } }))).toBe(1);
+    expect(await asTenant(a.companyId, () => prisma.systemEmailMessage.count({ where: { id: about.id } }))).toBe(0);
+    expect(await asTenant(b.companyId, () => prisma.systemEmailMessage.count({ where: { id: platform.id } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.systemEmailMessage.updateMany({ where: { id: about.id }, data: { status: 'FAILED' } }))).toEqual({ count: 0 });
+  });
+
+  it('the email log keeps mail that is not about a document, and one email per idempotency key per workspace', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const key = `reminder-${randomUUID()}`;
+    const base = { entityType: 'invoice-reminder', documentNumber: '', templateId: 'payment_reminder', recipient: 'c@example.test', payloadJson: { kind: 'prepared' }, subject: 'Reminder', bodyHtml: '<p>x</p>', bodyText: 'x' };
+    await asTenant(a.companyId, () => prisma.documentEmailOutbox.create({ data: { ...base, companyId: a.companyId, idempotencyKey: key } }));
+    await expect(asTenant(a.companyId, () => prisma.documentEmailOutbox.create({ data: { ...base, companyId: a.companyId, idempotencyKey: key } }))).rejects.toThrow();
+    // Another workspace can use the same key; rows without a key never collide.
+    await asTenant(b.companyId, () => prisma.documentEmailOutbox.create({ data: { ...base, companyId: b.companyId, idempotencyKey: key } }));
+    await asTenant(a.companyId, () => prisma.documentEmailOutbox.create({ data: { ...base, companyId: a.companyId } }));
+    await asTenant(a.companyId, () => prisma.documentEmailOutbox.create({ data: { ...base, companyId: a.companyId } }));
+    expect(await asTenant(a.companyId, () => prisma.documentEmailOutbox.count({ where: { entityType: 'invoice-reminder' } }))).toBe(3);
+    expect(await asTenant(b.companyId, () => prisma.documentEmailOutbox.count({ where: { entityType: 'invoice-reminder' } }))).toBe(1);
+  });
+
 });

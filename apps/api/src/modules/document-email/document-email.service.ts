@@ -10,7 +10,10 @@ import {
   DocumentEmailTrigger,
   Prisma,
 } from '@prisma/client';
+import type { DocumentEmailOutbox } from '@prisma/client';
 import { Queue } from 'bullmq';
+import { RequestContextStore } from '../../common/context/request-context';
+import { describeMailFailure } from '../../common/mail/mail-failure';
 import type { RequestUser } from '../../common/types/request-user';
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
 import { MailService } from '../../common/mail/mail.service';
@@ -29,14 +32,16 @@ import { auditRequestMetadata } from '../../common/utils/audit-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ReturnImageStorageService } from '../../common/upload/return-image-storage.service';
+import { BusinessMailService } from '../business-mail/business-mail.service';
+import type { PreparedMailPayload } from '../business-mail/business-mail.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
+import type { SentVia } from '../email-senders/email-sender.constants';
 import {
   DOCUMENT_EMAIL_QUEUE,
   DOCUMENT_KIND_TO_AUDIT_ENTITY,
-  MAX_BACKGROUND_RETRIES,
+  DUPLICATE_WINDOW_MS,
   PDF_IMMEDIATE_RETRIES,
   PDF_RETRY_DELAY_MS,
-  backgroundRetryDelayMs,
 } from './document-email.constants';
 import type {
   DocumentEmailHistoryRow,
@@ -60,6 +65,7 @@ export class DocumentEmailService {
     private readonly emailNotifications: EmailNotificationsService,
     private readonly audit: AuditService,
     private readonly returnImages: ReturnImageStorageService,
+    private readonly businessMail: BusinessMailService,
     @InjectQueue(DOCUMENT_EMAIL_QUEUE) private readonly queue: Queue<OutboxJobData>,
   ) {}
 
@@ -354,24 +360,57 @@ export class DocumentEmailService {
       recipient: string;
       payload: DocumentEmailPayload;
       trigger: DocumentEmailTrigger;
+      /** The caller's own key for this send; the request's Idempotency-Key header is used when absent. */
+      idempotencyKey?: string | null;
     },
     options?: { asyncOnly?: boolean },
   ): Promise<DocumentEmailSendResult> {
-    const outbox = await this.prisma.documentEmailOutbox.create({
-      data: {
-        entityType: args.entityType,
-        entityId: args.entityId,
-        documentNumber: args.documentNumber,
-        templateId: args.templateId,
-        companyId: args.companyId,
-        shopId: args.shopId,
-        recipient: args.recipient.toLowerCase(),
-        status: DocumentEmailStatus.PENDING_PDF,
-        trigger: args.trigger,
-        payloadJson: args.payload as unknown as Prisma.InputJsonValue,
-        sentById: user.id,
-      },
-    });
+    const recipient = args.recipient.toLowerCase();
+    const requestKey = RequestContextStore.get()?.idempotencyKey ?? null;
+    const key = args.idempotencyKey ?? (requestKey ? `${args.entityType}:${args.entityId}:${requestKey}` : null);
+
+    // The same manual send again within a minute (a double click, a retried request) is the same send.
+    // A deliberate resend (trigger RESEND) and automatic sends are never merged here.
+    if (!key && args.trigger === DocumentEmailTrigger.MANUAL) {
+      const recent = await this.prisma.documentEmailOutbox.findFirst({
+        where: {
+          companyId: args.companyId,
+          entityType: args.entityType,
+          entityId: args.entityId,
+          recipient,
+          status: { not: DocumentEmailStatus.FAILED },
+          createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (recent) return this.replayResult(recent);
+    }
+
+    let outbox: DocumentEmailOutbox;
+    try {
+      outbox = await this.prisma.documentEmailOutbox.create({
+        data: {
+          entityType: args.entityType,
+          entityId: args.entityId,
+          documentNumber: args.documentNumber,
+          templateId: args.templateId,
+          companyId: args.companyId,
+          shopId: args.shopId,
+          recipient,
+          status: DocumentEmailStatus.PENDING_PDF,
+          trigger: args.trigger,
+          payloadJson: args.payload as unknown as Prisma.InputJsonValue,
+          sentById: user.id,
+          idempotencyKey: key,
+        },
+      });
+    } catch (err) {
+      if (key && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const existing = await this.prisma.documentEmailOutbox.findFirst({ where: { companyId: args.companyId, idempotencyKey: key } });
+        if (existing) return this.replayResult(existing);
+      }
+      throw err;
+    }
 
     if (options?.asyncOnly) {
       await this.queue.add(
@@ -399,6 +438,10 @@ export class DocumentEmailService {
     try {
       return await this.processOutbox(outbox.id, user.id);
     } catch (err) {
+      // A refusal (no sender, paused, a blocked address, a daily limit) will not pass by waiting: the
+      // person who asked is told why. Anything else is retried in the background.
+      const after = await this.prisma.documentEmailOutbox.findUnique({ where: { id: outbox.id }, select: { status: true } });
+      if (after?.status === DocumentEmailStatus.FAILED) throw err;
       const message = (err as Error).message ?? 'Email delivery failed';
       await this.scheduleBackgroundRetry(outbox.id, message);
       return {
@@ -413,6 +456,22 @@ export class DocumentEmailService {
           'PDF generation failed and will be retried automatically. Email has not been sent.',
       };
     }
+  }
+
+  /** The answer for a send that was already made (same idempotency key, or the same manual send a moment ago). */
+  private replayResult(row: DocumentEmailOutbox): DocumentEmailSendResult {
+    const sent = row.status === DocumentEmailStatus.SENT || row.status === DocumentEmailStatus.DELIVERED;
+    return {
+      sent,
+      queued: !sent && row.status !== DocumentEmailStatus.FAILED,
+      to: row.recipient,
+      attachment: row.attachmentFilename,
+      pdfAttached: Boolean(row.attachmentFilename),
+      emailStatus: row.status.toLowerCase(),
+      outboxId: row.id,
+      message: sent ? 'This email was already sent.' : 'This email was already requested.',
+      sentVia: (row.senderMode as SentVia | null) ?? undefined,
+    };
   }
 
   async processOutbox(outboxId: string, actorUserId?: string): Promise<DocumentEmailSendResult> {
@@ -434,18 +493,75 @@ export class DocumentEmailService {
       throw new BadRequestException(row.lastError ?? 'Email delivery failed permanently');
     }
 
-    const userId = actorUserId ?? row.sentById ?? undefined;
-    await this.prisma.documentEmailOutbox.update({
-      where: { id: outboxId },
-      data: { attempts: { increment: 1 } },
-    });
+    // Three things can reach the same row (the live job, a retry job and the sweeper): only the one
+    // that takes the claim sends, so a customer never gets the same email twice.
+    if (!(await this.businessMail.claim(outboxId))) {
+      return {
+        sent: false,
+        queued: true,
+        to: row.recipient,
+        attachment: row.attachmentFilename,
+        pdfAttached: Boolean(row.attachmentFilename),
+        emailStatus: row.status.toLowerCase(),
+        outboxId: row.id,
+        message: 'This email is already being sent.',
+      };
+    }
+    try {
+      const payload = row.payloadJson as unknown as DocumentEmailPayload | PreparedMailPayload;
+      return payload.kind === 'prepared'
+        ? await this.deliverPrepared(row, payload)
+        : await this.deliverDocument(row, payload, actorUserId ?? row.sentById ?? undefined);
+    } finally {
+      await this.businessMail.release(outboxId);
+    }
+  }
 
-    const payload = row.payloadJson as unknown as DocumentEmailPayload;
+  /** Mail that holds its own content (RFQ invites, reminders, links): sent as stored, no PDF step. */
+  private async deliverPrepared(
+    row: DocumentEmailOutbox,
+    payload: PreparedMailPayload,
+  ): Promise<DocumentEmailSendResult> {
+    if (payload.transientAttachments) {
+      // The file it carried was only kept while it was being sent, so it cannot be sent from the log.
+      const message = 'This email carried a file that is not kept; send it again from where it came from.';
+      await this.businessMail.markFailed(row.id, { code: 'STUCK', message });
+      throw new BadRequestException(message);
+    }
+    await this.prisma.documentEmailOutbox.update({ where: { id: row.id }, data: { status: DocumentEmailStatus.PENDING_SEND } });
+    try {
+      const delivery = await this.businessMail.sendPrepared(row);
+      return {
+        sent: true,
+        to: row.recipient,
+        attachment: null,
+        pdfAttached: false,
+        emailStatus: 'sent',
+        outboxId: row.id,
+        sentVia: delivery.sentVia,
+      };
+    } catch (err) {
+      const failure = describeMailFailure(err);
+      await this.prisma.documentEmailOutbox.update({ where: { id: row.id }, data: { lastError: failure.message.slice(0, 500) } });
+      if (!failure.retry) await this.businessMail.markFailed(row.id, failure);
+      throw err;
+    }
+  }
+
+  /** Document mail: renders the PDF, then sends the stored content with it attached. */
+  private async deliverDocument(
+    row: DocumentEmailOutbox,
+    payload: DocumentEmailPayload,
+    userId: string | undefined,
+  ): Promise<DocumentEmailSendResult> {
+    const outboxId = row.id;
+    if (!row.entityId) throw new BadRequestException('This email is not about a document');
+    const entityId = row.entityId;
     let pdfBuffer: Buffer;
     let pdfFilename: string;
 
     try {
-      const pdfResult = await this.renderPdfForPayload(payload, row.entityId);
+      const pdfResult = await this.renderPdfForPayload(payload, entityId);
       pdfBuffer = pdfResult.buffer;
       pdfFilename = pdfResult.filename;
     } catch (err) {
@@ -475,8 +591,10 @@ export class DocumentEmailService {
     try {
       const extraAttachments =
         payload.kind === 'goods-return'
-          ? await this.loadReturnImageAttachments(row.entityId)
+          ? await this.loadReturnImageAttachments(entityId)
           : [];
+      // An address this workspace's mail already bounced to (or was reported by) is not tried again.
+      await this.businessMail.screenRecipients(row.companyId, row.recipient);
       const delivery = await this.sendMailForPayload(
         payload,
         row.companyId,
@@ -493,7 +611,9 @@ export class DocumentEmailService {
           sentAt: new Date(),
           messageId: delivery.messageId,
           providerMessageId: delivery.providerMessageId ?? null,
+          senderMode: delivery.sentVia ?? null,
           lastError: null,
+          failureCode: null,
           nextRetryAt: null,
         },
       });
@@ -501,7 +621,7 @@ export class DocumentEmailService {
       await this.emailNotifications.logDelivery({
         templateId: row.templateId,
         entityType: row.entityType,
-        entityId: row.entityId,
+        entityId,
         recipient: row.recipient,
         companyId: row.companyId,
       });
@@ -517,76 +637,36 @@ export class DocumentEmailService {
         pdfAttached: true,
         emailStatus: 'sent',
         outboxId: row.id,
+        sentVia: delivery.sentVia,
       };
     } catch (err) {
-      const message = (err as Error).message ?? 'Email send failed';
+      const failure = describeMailFailure(err);
       await this.prisma.documentEmailOutbox.update({
         where: { id: outboxId },
         data: {
           status: DocumentEmailStatus.PENDING_SEND,
-          lastError: message,
+          lastError: failure.message.slice(0, 500),
         },
       });
+      // A refusal does not pass with time: fail it now, with the reason, instead of retrying five times.
+      if (!failure.retry) await this.businessMail.markFailed(outboxId, failure);
       if (userId) {
-        await this.writeAudit(userId, row, 'failed', message, payload);
+        await this.writeAudit(userId, row, 'failed', failure.message, payload);
       }
-      throw new Error(message, { cause: err });
+      throw err instanceof Error ? err : new Error(failure.message, { cause: err });
     }
   }
 
   async scheduleBackgroundRetry(outboxId: string, lastError: string) {
-    const row = await this.prisma.documentEmailOutbox.findUnique({ where: { id: outboxId } });
-    if (!row) return;
-
-    const nextRetryCount = row.retryCount + 1;
-    if (nextRetryCount > MAX_BACKGROUND_RETRIES) {
-      await this.prisma.documentEmailOutbox.update({
-        where: { id: outboxId },
-        data: {
-          status: DocumentEmailStatus.FAILED,
-          retryCount: nextRetryCount,
-          lastError,
-          nextRetryAt: null,
-        },
-      });
-      if (row.sentById) {
-        const payload = row.payloadJson as unknown as DocumentEmailPayload;
+    const before = await this.prisma.documentEmailOutbox.findUnique({ where: { id: outboxId }, select: { status: true } });
+    await this.businessMail.scheduleRetry(outboxId, lastError);
+    if (before && before.status !== DocumentEmailStatus.FAILED) {
+      const row = await this.prisma.documentEmailOutbox.findUnique({ where: { id: outboxId } });
+      const payload = row?.payloadJson as unknown as DocumentEmailPayload | PreparedMailPayload | undefined;
+      if (row?.status === DocumentEmailStatus.FAILED && row.sentById && row.entityId && payload && payload.kind !== 'prepared') {
         await this.writeAudit(row.sentById, row, 'failed', lastError, payload);
       }
-      this.logger.warn(`Document email ${outboxId} failed permanently after ${nextRetryCount} retries`);
-      return;
     }
-
-    const delayMs = backgroundRetryDelayMs(nextRetryCount);
-    const nextRetryAt = new Date(Date.now() + delayMs);
-
-    await this.prisma.documentEmailOutbox.update({
-      where: { id: outboxId },
-      data: {
-        retryCount: nextRetryCount,
-        lastError,
-        nextRetryAt,
-        status:
-          row.status === DocumentEmailStatus.PENDING_SEND
-            ? DocumentEmailStatus.PENDING_SEND
-            : DocumentEmailStatus.PENDING_PDF,
-      },
-    });
-
-    await this.queue.add(
-      'retry',
-      { outboxId },
-      {
-        jobId: `document-email-${outboxId}-${nextRetryCount}`,
-        delay: delayMs,
-        removeOnComplete: true,
-        removeOnFail: false,
-      },
-    );
-
-    this.logger.log(
-      `Queued document email retry ${outboxId} in ${Math.round(delayMs / 1000)}s (attempt ${nextRetryCount})`,
-    );
   }
 
   private async renderPdfForPayload(payload: DocumentEmailPayload, entityId: string) {
@@ -759,7 +839,7 @@ export class DocumentEmailService {
     row: {
       companyId: string;
       entityType: string;
-      entityId: string;
+      entityId: string | null;
       documentNumber: string;
       recipient: string;
       trigger: DocumentEmailTrigger;
@@ -770,6 +850,8 @@ export class DocumentEmailService {
     payload?: DocumentEmailPayload,
     attachmentFilename?: string,
   ) {
+    // Mail that is not about one document has no document to note it on.
+    if (!row.entityId) return;
     const auditEntity =
       DOCUMENT_KIND_TO_AUDIT_ENTITY[row.entityType] ?? row.entityType.toUpperCase();
     const triggerLabel = row.trigger.toLowerCase();
@@ -817,7 +899,7 @@ export class DocumentEmailService {
   private serializeHistoryRow(row: {
     id: string;
     entityType: string;
-    entityId: string;
+    entityId: string | null;
     documentNumber: string;
     templateId: string;
     recipient: string;
@@ -827,6 +909,8 @@ export class DocumentEmailService {
     attempts: number;
     retryCount: number;
     lastError: string | null;
+    failureCode: string | null;
+    senderMode: string | null;
     nextRetryAt: Date | null;
     sentAt: Date | null;
     createdAt: Date;
@@ -844,6 +928,8 @@ export class DocumentEmailService {
       attempts: row.attempts,
       retryCount: row.retryCount,
       lastError: row.lastError,
+      failureCode: row.failureCode,
+      sentVia: (row.senderMode as SentVia | null) ?? null,
       nextRetryAt: row.nextRetryAt?.toISOString() ?? null,
       sentAt: row.sentAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
