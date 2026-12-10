@@ -7,7 +7,7 @@ import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycl
 import { type BillingDetailsInput, normalizeBillingDetails } from './billing-details';
 import { BillingQuoteService } from './billing-quote.service';
 import { notifySubscriptionActivated } from './notify-activation';
-import { historyEntry } from './payment-history';
+import { appendPaymentStatus, historyEntry } from './payment-history';
 import { SubscriptionService } from './subscription.service';
 
 export type OfflinePaymentInput = {
@@ -97,5 +97,21 @@ export class OfflinePaymentService {
       await notifySubscriptionActivated(this.lifecycle, companyId, done);
       return { paymentId: payment.id, replayed: false };
     });
+  }
+  /**
+   * Checkouts opened at one pricing version and never paid are cancelled (used when the prices change, so nobody pays
+   * an old price after the switch). Returns how many there are, or how many were cancelled when not a dry run.
+   */
+  async cancelOpenCheckouts(pricingVersion: string, dryRun: boolean): Promise<{ matched: number; changed: number }> {
+    const open = await this.prisma.subscriptionPayment.findMany({
+      where: { status: 'created', pricingVersion },
+      select: { id: true, razorpayOrderId: true },
+    });
+    if (dryRun) return { matched: open.length, changed: 0 };
+    for (const payment of open) {
+      await this.prisma.subscriptionPayment.update({ where: { id: payment.id }, data: { status: 'cancelled' } });
+      await appendPaymentStatus(this.prisma, payment.razorpayOrderId, 'cancelled', 'pricing_switchover');
+    }
+    return { matched: open.length, changed: open.length };
   }
 }

@@ -4,7 +4,7 @@ import { LEGACY_PRICING_VERSION } from '../../common/plans/billing-quote';
 import { NEW_TRIAL_DAYS, PLAN_PRICING_2027, planDisplayName } from '../../common/plans/plan-config';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
-import { appendPaymentStatus } from '../billing/payment-history';
+import { OfflinePaymentService } from '../billing/offline-payment.service';
 import { RENEWAL_DISCOUNT_PERCENT } from '../billing/billing-quote.service';
 import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
 import { PlatformLifecycleMailService } from '../subscription-lifecycle/platform-lifecycle-mail.service';
@@ -36,6 +36,7 @@ export class PricingSwitchoverService {
     private readonly prisma: PrismaService,
     private readonly lifecycle: LifecycleOrchestratorService,
     private readonly mail: PlatformLifecycleMailService,
+    private readonly offline: OfflinePaymentService,
   ) {}
 
   private sys<T>(fn: () => Promise<T>) {
@@ -96,17 +97,8 @@ export class PricingSwitchoverService {
   }
 
   /** Checkouts opened at the old prices and not paid are cancelled, so nobody pays an old price after the switch. */
-  private async cancelOpenCheckouts(ctx: { dryRun: boolean }) {
-    const open = await this.prisma.subscriptionPayment.findMany({
-      where: { status: 'created', pricingVersion: LEGACY_PRICING_VERSION },
-      select: { id: true, razorpayOrderId: true },
-    });
-    if (ctx.dryRun) return { matched: open.length, changed: 0 };
-    for (const payment of open) {
-      await this.prisma.subscriptionPayment.update({ where: { id: payment.id }, data: { status: 'cancelled' } });
-      await appendPaymentStatus(this.prisma, payment.razorpayOrderId, 'cancelled', 'pricing_switchover');
-    }
-    return { matched: open.length, changed: open.length };
+  private cancelOpenCheckouts(ctx: { dryRun: boolean }) {
+    return this.offline.cancelOpenCheckouts(LEGACY_PRICING_VERSION, ctx.dryRun);
   }
 
   /** The notice goes once to each paying workspace's owner (and billing contact); a repeat is skipped by the mail log. */

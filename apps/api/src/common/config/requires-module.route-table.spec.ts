@@ -42,6 +42,7 @@ const EXEMPT: Record<string, string> = {
   PublicLeadsController: 'public Talk-to-us form, no workspace',
   PublicPlansController: 'public plan catalogue, no workspace',
   PlatformPlanOverrideController: 'platform admin (Enterprise limits and bank-transfer payments)',
+  PlatformPricingSwitchoverController: 'platform admin (one-time steps for the 2027 prices)',
   PlatformNotificationController: 'platform admin',
   PlatformSupportController: 'platform admin (support inbox)',
   PlatformOverviewController: 'platform admin (overview, tenant 360, audit trail)',
