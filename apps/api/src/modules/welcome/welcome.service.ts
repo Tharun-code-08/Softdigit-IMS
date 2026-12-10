@@ -238,6 +238,8 @@ export class WelcomeService {
   private async claimTrial(actor: RequestUser, proof: { phoneE164: string } | { googleSubject: string }, marketingOptIn: boolean, ctx: LoginContext) {
     const phone = 'phoneE164' in proof ? proof.phoneE164 : null;
     const now = new Date();
+    // A new trial is 15 days under the 2027 pricing rules and 7 before them (the switch's default for everyone new).
+    const newPricing = await this.quotes.newRulesFor(null);
     const result = await this.system(async () => {
       try {
         return await this.prisma.$transaction(async tx => {
@@ -248,7 +250,7 @@ export class WelcomeService {
           const user = await this.loadUser(actor.id, tx);
           this.assertCreator(user);
           this.assertStage(user, OnboardingStage.PROFILE, OnboardingStage.PLAN);
-          const trial = { subscriptionPlan: SubscriptionPlan.TRIAL, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: null, trialStartsAt: now, trialEndsAt: trialEndDate(now), subscriptionEndsAt: null };
+          const trial = { subscriptionPlan: SubscriptionPlan.TRIAL, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: null, trialStartsAt: now, trialEndsAt: trialEndDate(now, newPricing), subscriptionEndsAt: null };
           const company = await this.ensureWorkspace(tx, user, trial);
           await tx.trialClaim.create({ data: { ...proof, userId: user.id, companyId: company.id } });
           if (phone) await tx.shop.updateMany({ where: { companyId: company.id, mobile: '' }, data: { mobile: phone } });

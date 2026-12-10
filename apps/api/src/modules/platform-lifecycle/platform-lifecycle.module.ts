@@ -7,12 +7,14 @@ import { PlatformModule } from '../platform/platform.module';
 import { SubscriptionLifecycleModule } from '../subscription-lifecycle/subscription-lifecycle.module';
 import { PlatformBillingService } from './platform-billing.service';
 import { PlatformPlanOverrideController } from './platform-plan-override.controller';
+import { PlatformPricingSwitchoverController } from './platform-pricing-switchover.controller';
+import { PricingSwitchoverService } from './pricing-switchover.service';
 import { PlatformLifecycleController } from './platform-lifecycle.controller';
 import { PlatformLifecycleService } from './platform-lifecycle.service';
 
 @Module({
   imports: [PrismaModule, AuthModule, BillingModule, PlatformModule, SubscriptionLifecycleModule, EmailSendersModule],
-  controllers: [PlatformLifecycleController, PlatformPlanOverrideController],
-  providers: [PlatformLifecycleService, PlatformBillingService],
+  controllers: [PlatformLifecycleController, PlatformPlanOverrideController, PlatformPricingSwitchoverController],
+  providers: [PlatformLifecycleService, PlatformBillingService, PricingSwitchoverService],
 })
 export class PlatformLifecycleModule {}

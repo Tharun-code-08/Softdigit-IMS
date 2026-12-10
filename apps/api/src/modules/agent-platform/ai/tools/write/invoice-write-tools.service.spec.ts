@@ -59,6 +59,7 @@ function buildHarness() {
     shops as never,
     salesOrders as never,
     invoices as never,
+    { assertTrialDocumentCap: jest.fn().mockResolvedValue(undefined) } as never,
   );
   service.onModuleInit();
   const tool = registry.get('sales.create_invoice')!;

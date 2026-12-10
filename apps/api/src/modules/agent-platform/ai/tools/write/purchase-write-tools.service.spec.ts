@@ -45,6 +45,7 @@ function buildHarness() {
     products as never,
     shops as never,
     purchaseOrders as never,
+    { assertTrialDocumentCap: jest.fn().mockResolvedValue(undefined) } as never,
   );
   service.onModuleInit();
   const tool = registry.get('purchase.create_po')!;

@@ -750,6 +750,7 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     at: '4 Dec 2026, 3:30 pm IST',
   }),
   lifecycleCampaign('billing-renewal-monthly-3', 'Monthly plan ends in 3 days (lifecycle, always sent)', 'billing', 'renewal_monthly_3', { endsOn: '7 Dec 2026' }),
+  lifecycleCampaign('billing-pricing-notice', 'New plans and prices: notice to paying workspaces (sent once)', 'billing', 'platform_pricing_notice', { planName: 'Pro', endsOn: '7 March 2027', effectiveOn: '10 January 2027', newPrice: '₹30,000', renewalPrice: '₹15,000' }),
   lifecycleCampaign('billing-renewal-yearly-0', 'Yearly plan ends today (lifecycle, always sent)', 'billing', 'renewal_yearly_0', { endsOn: '7 Dec 2026' }),
   lifecycleCampaign('billing-payment-failed-first', 'Payment failed, first attempt (always sent)', 'billing', 'dunning_1d'),
   lifecycleCampaign('billing-payment-failed-suspended', 'Payment failed, workspace suspended (always sent)', 'billing', 'dunning_7d'),

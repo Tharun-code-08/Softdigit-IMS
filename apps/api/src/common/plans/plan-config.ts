@@ -10,9 +10,16 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
   return Math.round(value);
 }
 
-/** Trial access duration in days (env: TRIAL_DAYS, default 7). */
-export function getTrialDays(): number {
-  return parsePositiveInt(process.env.TRIAL_DAYS, 7);
+/** Trial length before and after the 2027 pricing switch. */
+export const LEGACY_TRIAL_DAYS = 7;
+export const NEW_TRIAL_DAYS = 15;
+
+/**
+ * Trial access duration in days (env: TRIAL_DAYS wins; otherwise 15 under the 2027 pricing rules and 7 before them).
+ * A workspace that already has a trial keeps the length it was given; this is for the ones that start now.
+ */
+export function getTrialDays(newPricing = false): number {
+  return parsePositiveInt(process.env.TRIAL_DAYS, newPricing ? NEW_TRIAL_DAYS : LEGACY_TRIAL_DAYS);
 }
 
 /** Nurture email horizon — may exceed trial access (env: TRIAL_NURTURE_DAYS, default 90). */
@@ -33,9 +40,10 @@ export const TRIAL_DAYS = getTrialDays();
 export type PlanLimits = { maxUsers: number | null; maxWarehouses: number | null; maxSkus: number | null; maxIntegrations: number | null };
 
 export const PLAN_LIMITS: Readonly<Record<SubscriptionPlan, PlanLimits>> = {
-  TRIAL: { maxUsers: 1, maxWarehouses: 1, maxSkus: 100, maxIntegrations: 0 },
-  PRO: { maxUsers: 3, maxWarehouses: 2, maxSkus: 2_000, maxIntegrations: 1 },
-  PLUS: { maxUsers: 5, maxWarehouses: 5, maxSkus: 5_000, maxIntegrations: 3 },
+  // 2027 plans (Trial, Starter = PRO, Growth = PLUS). Every number is higher than before, so these ship without the pricing switch.
+  TRIAL: { maxUsers: 2, maxWarehouses: 1, maxSkus: 500, maxIntegrations: 1 },
+  PRO: { maxUsers: 3, maxWarehouses: 3, maxSkus: 10_000, maxIntegrations: 1 },
+  PLUS: { maxUsers: 6, maxWarehouses: 10, maxSkus: 50_000, maxIntegrations: 3 },
 };
 
 /**
@@ -74,6 +82,27 @@ export const PLAN_PRICING = {
   },
 } as const;
 
+/**
+ * The 2027 prices, before GST: yearly only. The monthly figure is for comparison on the page and is never charged.
+ * Used when the new-pricing switch is on for the workspace; PLAN_PRICING stays as it was for everything else.
+ */
+export const PLAN_PRICING_2027 = {
+  pro: { yearlyPaise: 30_000 * 100, displayPerMonth: 2_500 },
+  plus: { yearlyPaise: 60_000 * 100, displayPerMonth: 5_000 },
+} as const;
+
+/** The yearly price before GST under the 2027 rules. */
+export function yearlyAmountPaise2027(plan: Exclude<PlanId, 'trial'>): number {
+  return PLAN_PRICING_2027[plan].yearlyPaise;
+}
+
+/** Customer-facing plan names. The database and API keep the ids TRIAL, PRO and PLUS. */
+export const PLAN_NAMES_LEGACY: Readonly<Record<SubscriptionPlan, string>> = { TRIAL: 'Trial', PRO: 'Pro', PLUS: 'Plus' };
+export const PLAN_NAMES_2027: Readonly<Record<SubscriptionPlan, string>> = { TRIAL: 'Trial', PRO: 'Starter', PLUS: 'Growth' };
+export function planDisplayName(plan: SubscriptionPlan, newPricing: boolean): string {
+  return (newPricing ? PLAN_NAMES_2027 : PLAN_NAMES_LEGACY)[plan];
+}
+
 export function orderAmountPaise(plan: Exclude<PlanId, 'trial'>, interval: BillingInterval): number {
   const pricing = PLAN_PRICING[plan][interval];
   return 'paiseTotal' in pricing ? pricing.paiseTotal : pricing.paise;
@@ -107,9 +136,18 @@ export function subscriptionEndDate(plan: SubscriptionPlan, cycle: BillingCycle,
   return end;
 }
 
-export function trialEndDate(from = new Date()): Date {
+/** The length of a workspace's own trial, from the dates it was given; the default length when it has no dates. */
+export function trialLengthDays(company: { trialStartsAt: Date | null; trialEndsAt: Date | null }, newPricing = false): number {
+  if (company.trialStartsAt && company.trialEndsAt) {
+    const days = Math.round((company.trialEndsAt.getTime() - company.trialStartsAt.getTime()) / 86_400_000);
+    if (days >= 1) return days;
+  }
+  return getTrialDays(newPricing);
+}
+
+export function trialEndDate(from = new Date(), newPricing = false): Date {
   const end = new Date(from);
-  end.setDate(end.getDate() + getTrialDays());
+  end.setDate(end.getDate() + getTrialDays(newPricing));
   return end;
 }
 
@@ -158,8 +196,8 @@ export type PlanFeature =
  * What each plan includes. supplier_portal and vendor_portal are one feature: the
  * portal suppliers quote through. api covers tenant API keys and outbound webhooks.
  *
- * Trial: the core buying, selling and bookkeeping flows, so a company can try the
- * product end to end. Pro adds contracts, the supplier portal, integrations, backups,
+ * Trial: everything Starter (PRO) has except workspace mail, with small size and document caps, so a company can try
+ * the product end to end. Pro adds contracts, the supplier portal, integrations, backups,
  * the point of sale, e-way bills, price lists, customer groups and serial numbers.
  * Pro also adds the everyday accounting a trial lacks (accounting_standard: bank
  * reconciliation and rules, cheques, TDS, GSTR-2B, bills of entry, collections, the cash
@@ -169,17 +207,12 @@ export type PlanFeature =
  * multi-currency, bank guarantees, payment orders, invoice discounting, shares, customer
  * subscriptions, e-invoicing, analysis and custom statements).
  */
-/** report_export: downloading reports and lists (CSV, Excel, PDF reports) starts at Pro; documents such as invoice PDFs are on every plan. */
-const TRIAL_FEATURES: ReadonlySet<PlanFeature> = new Set([
-  'reports',
-  'purchase_orders',
-  'rfqs',
-  'sales_orders',
-  'sales_quotations',
-  'invoices',
-  'payments',
-  'accounting',
-]);
+/**
+ * The trial has everything Starter (PRO) has, except the workspace address on our mail domain (spam risk from free
+ * accounts) and sending documents from a WhatsApp Business number (a paid-plan decision, 2026-12-05); scheduled backups are Growth only anyway. report_export: downloading reports and lists (CSV, Excel, PDF
+ * reports) is open in the trial; documents such as invoice PDFs are on every plan.
+ */
+const TRIAL_CLOSED: ReadonlySet<PlanFeature> = new Set(['workspace_mail', 'whatsapp_documents']);
 
 /**
  * Also Plus only: enterprise reports, customization (form studio and managing extensions)
@@ -190,7 +223,7 @@ const PLUS_ONLY: ReadonlySet<PlanFeature> = new Set(['api', 'audit_rbac', 'dispa
 export function planAllowsFeature(plan: SubscriptionPlan, feature: PlanFeature): boolean {
   if (plan === SubscriptionPlan.PLUS) return true;
   if (plan === SubscriptionPlan.PRO) return !PLUS_ONLY.has(feature);
-  return TRIAL_FEATURES.has(feature);
+  return !PLUS_ONLY.has(feature) && !TRIAL_CLOSED.has(feature);
 }
 
 /**
@@ -214,9 +247,9 @@ export function isSubscriptionEntitled(
   );
 }
 
-/** What a refusal of `feature` asks for: any paid plan, or Plus when Pro does not have it either. */
-export function planNeededFor(feature: PlanFeature): 'a paid plan' | 'the Plus plan' {
-  return planAllowsFeature(SubscriptionPlan.PRO, feature) ? 'a paid plan' : 'the Plus plan';
+/** What a refusal of `feature` asks for: a paid plan, or a higher one when Starter (PRO) does not have it either. Names no plan, so it reads right under both sets of plan names. */
+export function planNeededFor(feature: PlanFeature): 'a paid plan' | 'a higher plan' {
+  return planAllowsFeature(SubscriptionPlan.PRO, feature) ? 'a paid plan' : 'a higher plan';
 }
 
 /**
@@ -226,10 +259,12 @@ export function planNeededFor(feature: PlanFeature): 'a paid plan' | 'the Plus p
  * @TrialDocumentCap.
  */
 export const TRIAL_DOCUMENT_CAPS = {
-  invoices: { limit: 25, label: 'invoices and credit notes' },
-  supplier_bills: { limit: 25, label: 'supplier bills' },
-  payments: { limit: 25, label: 'payments' },
-  journal_entries: { limit: 10, label: 'journal entries' },
+  invoices: { limit: 100, label: 'invoices, counter bills and credit notes' },
+  supplier_bills: { limit: 100, label: 'supplier bills' },
+  payments: { limit: 100, label: 'payments' },
+  sales_orders: { limit: 100, label: 'sales orders' },
+  purchase_orders: { limit: 100, label: 'purchase orders' },
+  journal_entries: { limit: 50, label: 'journal entries' },
   bank_accounts: { limit: 1, label: 'bank account' },
   fiscal_years: { limit: 1, label: 'fiscal year' },
 } as const;

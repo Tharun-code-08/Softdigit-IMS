@@ -117,7 +117,7 @@ describe('PlanFeatureGuard (e2e)', () => {
     expect((await api.get('/api/v1/accounting/reports/cash-flow')).status).toBe(403);
     // Advanced accounting is Plus only, and says so.
     const budgets = await api.post('/api/v1/accounting/budgets').send({});
-    expect(budgets.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'This accounting feature requires the Plus plan. Upgrade from Settings → Upgrade.', details: { feature: 'accounting_advanced' } });
+    expect(budgets.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'This accounting feature requires a higher plan. Upgrade from Settings → Upgrade.', details: { feature: 'accounting_advanced' } });
 
     // Document caps: one fiscal year (set up with the books) and one bank account.
     const year = await api.post('/api/v1/accounting/fiscal-years').send({});
@@ -157,7 +157,7 @@ describe('PlanFeatureGuard (e2e)', () => {
     await setPlan(t.companyId, SubscriptionPlan.PRO);
     const refused = await report();
     expect(refused.status).toBe(403);
-    expect(refused.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'Enterprise reports requires the Plus plan. Upgrade from Settings → Upgrade.', details: { feature: 'enterprise_reports' } });
+    expect(refused.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'Enterprise reports requires a higher plan. Upgrade from Settings → Upgrade.', details: { feature: 'enterprise_reports' } });
     // Standard reports stay on Pro.
     await api.get('/api/v1/reports/analytics/overview').query({ shop_id: t.shopId }).expect(200);
     const forms = await api.post('/api/v1/forms').send({});
@@ -237,7 +237,7 @@ describe('PlanFeatureGuard (e2e)', () => {
       expect(audit.status).toBe(403);
       expect(audit.body.error).toMatchObject({
         code: 'PLAN_FEATURE_REQUIRED',
-        message: 'Audit logging requires the Plus plan. Upgrade from Settings → Upgrade.',
+        message: 'Audit logging requires a higher plan. Upgrade from Settings → Upgrade.',
         details: { feature: 'audit_rbac' },
       });
       await api.get('/api/v1/audit/export/csv').expect(403);

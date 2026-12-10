@@ -77,13 +77,12 @@ describe('PlanFeatureGuard', () => {
   it('refuses writes to a plan-gated module the plan does not include', async () => {
     const { guard } = setup(SubscriptionPlan.TRIAL);
     for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
-      const error = await guard.canActivate(ctx(ContractsController, method)).catch((e: unknown) => e);
+      const error = await guard.canActivate(ctx(DispatchController, method)).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(ForbiddenException);
       expect((error as ForbiddenException).getResponse()).toMatchObject({
         code: 'PLAN_FEATURE_REQUIRED',
-        // A feature Pro has: any paid plan will do.
-        message: 'Contracts requires a paid plan. Upgrade from Settings → Upgrade.',
-        details: { feature: 'contracts', module: 'contracts' },
+        message: 'Dispatch requires a higher plan. Upgrade from Settings → Upgrade.',
+        details: { feature: 'dispatch', module: 'dispatch' },
       });
     }
     // A feature only Plus has names Plus, on the trial and on Pro alike.
@@ -91,7 +90,7 @@ describe('PlanFeatureGuard', () => {
       const error = await setup(plan).guard.canActivate(ctx(ApiAccessController, 'POST')).catch((e: unknown) => e);
       expect((error as ForbiddenException).getResponse()).toMatchObject({
         code: 'PLAN_FEATURE_REQUIRED',
-        message: 'API Access requires the Plus plan. Upgrade from Settings → Upgrade.',
+        message: 'API Access requires a higher plan. Upgrade from Settings → Upgrade.',
         details: { feature: 'api', module: 'api-access' },
       });
     }
@@ -108,13 +107,9 @@ describe('PlanFeatureGuard', () => {
 
   it('gates a route outside the module registry by the feature it names (#240)', async () => {
     // integrations: writes only, so a downgraded company still sees its connections.
+    // The trial has what Starter has (one integration), so both can write.
     const trial = setup(SubscriptionPlan.TRIAL);
-    const error = await trial.guard.canActivate(ctx(ConnectionsLikeController, 'PUT')).catch((e: unknown) => e);
-    expect((error as ForbiddenException).getResponse()).toEqual({
-      code: 'PLAN_FEATURE_REQUIRED',
-      message: 'Integrations requires a paid plan. Upgrade from Settings → Upgrade.',
-      details: { feature: 'integrations' },
-    });
+    await expect(trial.guard.canActivate(ctx(ConnectionsLikeController, 'PUT'))).resolves.toBe(true);
     await expect(trial.guard.canActivate(ctx(ConnectionsLikeController, 'GET'))).resolves.toBe(true);
     await expect(setup(SubscriptionPlan.PRO).guard.canActivate(ctx(ConnectionsLikeController, 'PUT'))).resolves.toBe(true);
 
@@ -124,7 +119,7 @@ describe('PlanFeatureGuard', () => {
       const refused = await pro.guard.canActivate(ctx(AuditLikeController, method)).catch((e: unknown) => e);
       expect((refused as ForbiddenException).getResponse()).toMatchObject({
         code: 'PLAN_FEATURE_REQUIRED',
-        message: 'Audit logging requires the Plus plan. Upgrade from Settings → Upgrade.',
+        message: 'Audit logging requires a higher plan. Upgrade from Settings → Upgrade.',
         details: { feature: 'audit_rbac' },
       });
     }
@@ -132,41 +127,30 @@ describe('PlanFeatureGuard', () => {
   });
 
   it('gates the point of sale, e-way bills and dispatch by plan', async () => {
-    // The named feature wins over the module: invoicing is on the trial, the point of sale is not.
+    // The trial has the counter and e-way bills, as Starter does.
     const trial = setup(SubscriptionPlan.TRIAL);
-    const pos = await trial.guard.canActivate(ctx(PosLikeController, 'POST')).catch((e: unknown) => e);
-    expect((pos as ForbiddenException).getResponse()).toEqual({
-      code: 'PLAN_FEATURE_REQUIRED',
-      message: 'The point of sale requires a paid plan. Upgrade from Settings → Upgrade.',
-      details: { feature: 'pos', module: 'invoices' },
-    });
-    await expect(trial.guard.canActivate(ctx(PosLikeController, 'GET'))).resolves.toBe(true);
-    const eway = await trial.guard.canActivate(ctx(EwayController, 'POST')).catch((e: unknown) => e);
-    expect((eway as ForbiddenException).getResponse()).toMatchObject({
-      message: 'E-Way Bills requires a paid plan. Upgrade from Settings → Upgrade.',
-      details: { feature: 'eway_bills', module: 'eway-bills' },
-    });
     for (const cls of [PosLikeController, EwayController]) {
+      await expect(trial.guard.canActivate(ctx(cls, 'POST'))).resolves.toBe(true);
       await expect(setup(SubscriptionPlan.PRO).guard.canActivate(ctx(cls, 'POST'))).resolves.toBe(true);
     }
 
     // Dispatch is only on Plus.
     const dispatch = await setup(SubscriptionPlan.PRO).guard.canActivate(ctx(DispatchController, 'POST')).catch((e: unknown) => e);
     expect((dispatch as ForbiddenException).getResponse()).toMatchObject({
-      message: 'Dispatch requires the Plus plan. Upgrade from Settings → Upgrade.',
+      message: 'Dispatch requires a higher plan. Upgrade from Settings → Upgrade.',
       details: { feature: 'dispatch', module: 'dispatch' },
     });
     await expect(setup(SubscriptionPlan.PLUS).guard.canActivate(ctx(DispatchController, 'POST'))).resolves.toBe(true);
   });
 
   it('caps the documents a trial creates, and nothing on a paid plan', async () => {
-    await expect(setup(SubscriptionPlan.TRIAL, 24).guard.canActivate(ctx(InvoicesLikeController, 'POST'))).resolves.toBe(true);
-    const full = setup(SubscriptionPlan.TRIAL, 25);
+    await expect(setup(SubscriptionPlan.TRIAL, 99).guard.canActivate(ctx(InvoicesLikeController, 'POST'))).resolves.toBe(true);
+    const full = setup(SubscriptionPlan.TRIAL, 100);
     const refused = await full.guard.canActivate(ctx(InvoicesLikeController, 'POST')).catch((e: unknown) => e);
     expect((refused as ForbiddenException).getResponse()).toEqual({
       code: 'PLAN_LIMIT_REACHED',
-      message: 'The trial allows up to 25 invoices and credit notes. Subscribe to add more.',
-      details: { limit: 25, plan: 'TRIAL', document: 'invoices' },
+      message: 'The trial allows up to 100 invoices, counter bills and credit notes. Subscribe to add more.',
+      details: { limit: 100, plan: 'TRIAL', document: 'invoices' },
     });
     expect(full.subscriptions.trialDocumentCount).toHaveBeenCalledWith('c1', 'invoices');
     // Reads are never capped, and paid plans are not counted at all.
@@ -180,18 +164,18 @@ describe('PlanFeatureGuard', () => {
     const refused = await setup(SubscriptionPlan.PRO).guard.canActivate(ctx(BudgetsLikeController, 'POST')).catch((e: unknown) => e);
     expect((refused as ForbiddenException).getResponse()).toMatchObject({
       code: 'PLAN_FEATURE_REQUIRED',
-      message: 'This accounting feature requires the Plus plan. Upgrade from Settings → Upgrade.',
+      message: 'This accounting feature requires a higher plan. Upgrade from Settings → Upgrade.',
       details: { feature: 'accounting_advanced', module: 'accounting' },
     });
     await expect(setup(SubscriptionPlan.PLUS).guard.canActivate(ctx(BudgetsLikeController, 'POST'))).resolves.toBe(true);
   });
 
   it('allows writes when the plan includes the feature', async () => {
-    // Purchase orders are on every plan; contracts start at Pro.
+    // Purchase orders and contracts are on every plan, the trial included.
     for (const plan of [SubscriptionPlan.TRIAL, SubscriptionPlan.PRO, SubscriptionPlan.PLUS]) {
       await expect(setup(plan).guard.canActivate(ctx(PoController, 'POST'))).resolves.toBe(true);
     }
-    for (const plan of [SubscriptionPlan.PRO, SubscriptionPlan.PLUS]) {
+    for (const plan of [SubscriptionPlan.TRIAL, SubscriptionPlan.PRO, SubscriptionPlan.PLUS]) {
       await expect(setup(plan).guard.canActivate(ctx(ContractsController, 'POST'))).resolves.toBe(true);
     }
   });

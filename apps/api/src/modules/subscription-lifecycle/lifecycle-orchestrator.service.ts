@@ -3,7 +3,7 @@ import { BillingCycle, RoleName, SubscriptionPlan } from '@prisma/client';
 import type { PaymentReceiptContext, PaymentReceiptVariant } from '../../common/mail/platform/payment-receipt.template';
 import { buildSubscriptionInvoicePdfHtml } from '../../common/pdf/builders/subscription-invoice.builder';
 import { renderHtmlToPdfBuffer } from '../../common/pdf/html-to-pdf.service';
-import { getTrialDays } from '../../common/plans/plan-config';
+import { getTrialDays, trialLengthDays } from '../../common/plans/plan-config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformRevenueService } from '../platform-notifications/platform-revenue.service';
 import { PAYMENT_FOLLOW_UP_DAYS } from './lifecycle-rules.constants';
@@ -43,7 +43,7 @@ export class LifecycleOrchestratorService {
   async onTrialStarted(args: { companyId: string; ownerEmail: string; companyName: string }) {
     const company = await this.prisma.company.findUnique({
       where: { id: args.companyId },
-      select: { trialEndsAt: true, platformMarketingOptOut: true },
+      select: { trialStartsAt: true, trialEndsAt: true, platformMarketingOptOut: true },
     });
     if (!company) return;
 
@@ -55,7 +55,7 @@ export class LifecycleOrchestratorService {
       recipient: args.ownerEmail,
       campaignKey: 'platform_trial_welcome',
       marketingOptOut: company.platformMarketingOptOut,
-      context: { trialEndsAt },
+      context: { trialEndsAt, trialDays: trialLengthDays(company) },
     });
 
     await this.platformRevenue
@@ -289,6 +289,7 @@ export class LifecycleOrchestratorService {
   }
 
   async onTrialExpired(args: { companyId: string; ownerEmail: string; companyName: string }) {
+    const trialDates = await this.prisma.company.findUnique({ where: { id: args.companyId }, select: { trialStartsAt: true, trialEndsAt: true } });
     await this.prisma.company.update({
       where: { id: args.companyId },
       data: { subscriptionStatus: 'EXPIRED' },
@@ -299,7 +300,7 @@ export class LifecycleOrchestratorService {
       companyName: args.companyName,
       recipient: args.ownerEmail,
       campaignKey: 'trial_expired_day_0',
-      context: { trialDays: getTrialDays() },
+      context: { trialDays: trialDates ? trialLengthDays(trialDates) : getTrialDays() },
     });
   }
 

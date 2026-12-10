@@ -133,7 +133,7 @@ export class PlatformLifecycleMailService {
     if (campaign.key === 'platform_trial_welcome') {
       const welcome = {
         companyName: args.companyName,
-        trialDays: getTrialDays(),
+        trialDays: Number(args.context?.trialDays) || getTrialDays(),
         trialEndsAt: args.context?.trialEndsAt?.toString() ?? '',
         loginUrl,
         upgradeUrl,

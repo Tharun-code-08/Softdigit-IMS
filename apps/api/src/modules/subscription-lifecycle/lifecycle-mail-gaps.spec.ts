@@ -24,9 +24,9 @@ describe('lifecycle campaigns as written', () => {
     }
   });
 
-  it('copies only plan and payment mail to the billing contact, never tips', () => {
+  it('copies only plan, price and payment mail to the billing contact, never tips', () => {
     const copied = LIFECYCLE_CAMPAIGNS.filter((c) => isBillingCampaign(c)).map((c) => c.kind);
-    expect(new Set(copied)).toEqual(new Set(['renewal', 'paid_ended', 'dunning', 'payment_followup']));
+    expect(new Set(copied)).toEqual(new Set(['renewal', 'paid_ended', 'dunning', 'payment_followup', 'pricing_notice']));
     expect(LIFECYCLE_CAMPAIGNS.filter((c) => c.marketing).some((c) => isBillingCampaign(c))).toBe(false);
   });
 

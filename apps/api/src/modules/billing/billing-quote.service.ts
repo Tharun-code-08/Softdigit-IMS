@@ -15,16 +15,29 @@ import {
 import {
   type BillingInterval,
   orderAmountPaise,
+  getTrialDays,
   PLAN_LIMITS,
+  planDisplayName,
+  trialLengthDays,
+  yearlyAmountPaise2027,
   toBillingCycle,
   toSubscriptionPlan,
   type PlanId,
 } from '../../common/plans/plan-config';
+import type { CatalogueVersion } from '../../common/plans/plan-catalogue';
 import { countActiveSkus } from '../../common/plans/plan-override';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CouponService, type CouponQuote } from '../coupons/coupon.service';
+
+/** Per-workspace pricing facts that signed-in screens read next to the subscription. */
+export type PricingContext = {
+  version: CatalogueVersion;
+  planName: string;
+  renewalDiscountPercent: number | null;
+  trialDays: number;
+};
 
 export type QuoteRequest = {
   /** The workspace paying; null for a sign-up checkout, where the workspace does not exist yet. */
@@ -59,7 +72,12 @@ export type OrderQuote = {
   /** Free months added to the period. */
   bonusMonths: number;
   coupon: CouponQuote | null;
+  /** Which promotion lowered the price, if any: a coupon the buyer typed, or the renewal discount for old-price payers. */
+  promotion: 'coupon' | 'renewal_discount' | null;
 };
+
+/** The renewal discount for workspaces that paid under the old prices: half off their first yearly payment under the new ones. */
+export const RENEWAL_DISCOUNT_PERCENT = 50;
 
 /**
  * Works out an order once: price, promotion, upgrade credit and GST. While the new-pricing switch is off for the
@@ -88,9 +106,29 @@ export class BillingQuoteService {
     return Number.isFinite(value) && value > 0 ? value : 0;
   }
 
-  /** The plan's price before any promotion. Prices change in one place, here. */
-  listPaise(plan: Exclude<PlanId, 'trial'>, billing: BillingInterval): number {
-    return orderAmountPaise(plan, billing);
+  /**
+   * The plan's price before any promotion. Prices change in one place, here: today's table while the switch is off, the
+   * 2027 yearly price once it is on (plans are billed yearly only then).
+   */
+  listPaise(plan: Exclude<PlanId, 'trial'>, billing: BillingInterval, newRules = false): number {
+    if (!newRules) return orderAmountPaise(plan, billing);
+    if (billing !== 'yearly') throw new BadRequestException('Plans are billed yearly. Choose the yearly option.');
+    return yearlyAmountPaise2027(plan);
+  }
+
+  /**
+   * Half off the first yearly payment under the new rules, for a workspace that has paid under the old prices and has
+   * not yet paid under the new ones. Worked out from the payment history, so there is nothing to switch on or clear.
+   */
+  private async renewalDiscountApplies(companyId: string | null | undefined): Promise<boolean> {
+    if (!companyId) return false;
+    const paid = await this.prisma.subscriptionPayment.findMany({
+      where: { companyId, status: 'paid' },
+      select: { pricingVersion: true },
+      distinct: ['pricingVersion'],
+    });
+    const versions = new Set(paid.map((p) => p.pricingVersion));
+    return versions.has(LEGACY_PRICING_VERSION) && !versions.has(RULES_PRICING_VERSION);
   }
 
   /** The yearly price (before GST) agreed with one Enterprise customer, or null when there is none. */
@@ -102,6 +140,26 @@ export class BillingQuoteService {
     return row?.agreedYearlyPaise ?? null;
   }
 
+  /**
+   * What a signed-in screen needs to price and name things for one workspace: which rules apply, the name of its plan
+   * (an Enterprise customer's own label when it has one), whether the renewal discount is waiting, and the trial length.
+   */
+  async pricingContext(companyId: string): Promise<PricingContext> {
+    const newRules = await this.newRulesFor(companyId);
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { subscriptionPlan: true, trialStartsAt: true, trialEndsAt: true },
+    });
+    const plan = company?.subscriptionPlan ?? SubscriptionPlan.TRIAL;
+    const override = plan === SubscriptionPlan.PLUS ? await this.prisma.companyPlanOverride.findUnique({ where: { companyId }, select: { label: true } }) : null;
+    return {
+      version: newRules ? '2027' : 'legacy',
+      planName: override?.label?.trim() || planDisplayName(plan, newRules),
+      renewalDiscountPercent: newRules && (await this.renewalDiscountApplies(companyId)) ? RENEWAL_DISCOUNT_PERCENT : null,
+      trialDays: company ? trialLengthDays(company, newRules) : getTrialDays(newRules),
+    };
+  }
+
   async quote(req: QuoteRequest): Promise<OrderQuote> {
     const now = req.now ?? new Date();
     const plan = toSubscriptionPlan(req.plan);
@@ -109,7 +167,7 @@ export class BillingQuoteService {
     const newRules = await this.newRulesFor(req.companyId);
     // An Enterprise customer's agreed yearly price replaces the catalogue price, once the new rules are on.
     const agreed = newRules ? await this.agreedYearlyPaise(req.companyId, plan, billingCycle) : null;
-    const listPaise = agreed ?? this.listPaise(req.plan, req.billing);
+    const listPaise = agreed ?? this.listPaise(req.plan, req.billing, newRules);
 
     const code = req.couponCode?.trim();
     const coupon = code
@@ -134,6 +192,7 @@ export class BillingQuoteService {
         totalPaise: netPaise,
         bonusMonths: coupon?.bonusMonths ?? 0,
         coupon,
+        promotion: coupon ? 'coupon' : null,
       };
     }
 
@@ -160,7 +219,13 @@ export class BillingQuoteService {
       }
     }
 
-    const afterDiscountPaise = coupon ? coupon.amountPaise : listPaise;
+    // One promotion per order: the renewal discount and a coupon are never combined, and neither stacks on an Enterprise agreed price.
+    const renewalDiscount = agreed === null && (await this.renewalDiscountApplies(req.companyId));
+    if (renewalDiscount && coupon) {
+      throw new BadRequestException('Your renewal discount cannot be combined with a coupon. Remove the coupon to keep the discount.');
+    }
+    const renewalDiscountPaise = renewalDiscount ? Math.floor((listPaise * RENEWAL_DISCOUNT_PERCENT) / 100) : 0;
+    const afterDiscountPaise = coupon ? coupon.amountPaise : listPaise - renewalDiscountPaise;
     const totals = orderTotals({ afterDiscountPaise, creditPaise, gstPercent: this.gstPercent() });
     return {
       plan,
@@ -169,7 +234,7 @@ export class BillingQuoteService {
       pricingVersion: RULES_PRICING_VERSION,
       changeMode,
       listPaise,
-      discountPaise: coupon?.discountPaise ?? 0,
+      discountPaise: (coupon?.discountPaise ?? 0) + renewalDiscountPaise,
       creditPaise: totals.creditPaise,
       netPaise: totals.netPaise,
       taxPaise: totals.taxPaise,
@@ -177,6 +242,7 @@ export class BillingQuoteService {
       totalPaise: totals.totalPaise,
       bonusMonths: coupon?.bonusMonths ?? 0,
       coupon,
+      promotion: coupon ? 'coupon' : renewalDiscount ? 'renewal_discount' : null,
     };
   }
 

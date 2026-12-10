@@ -1,14 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BillingCycle } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export const LIFECYCLE_ACTIONS = ['suspend', 'reactivate', 'plan', 'trial_extend'] as const;
 export type LifecycleAction = (typeof LIFECYCLE_ACTIONS)[number];
 export const ADMIN_PLANS = ['PRO', 'PLUS'] as const;
 
 /** Every lifecycle change: why, and one id per dialog so a retry never applies it twice. */
-class LifecycleBase {
+export class LifecycleBase {
   @ApiProperty({ minLength: 3, maxLength: 500, description: 'Why; kept on the audit trail' })
   @IsString()
   @MinLength(3)
@@ -153,4 +153,26 @@ export class RecordOfflinePaymentDto extends LifecycleBase {
 
   @ApiPropertyOptional({ type: OfflineBillingDetailsDto })
   @IsOptional() @ValidateNested() @Type(() => OfflineBillingDetailsDto) billingDetails?: OfflineBillingDetailsDto;
+}
+
+export const SWITCHOVER_STEPS = ['extend_ending_periods', 'extend_running_trials', 'cancel_open_checkouts', 'send_notice'] as const;
+export type SwitchoverStep = (typeof SWITCHOVER_STEPS)[number];
+
+/**
+ * The one-time steps that go with turning the 2027 prices on for everyone. Each step can be run alone, and each
+ * is safe to run again. Nothing is changed unless dryRun is false.
+ */
+export class PricingSwitchoverDto extends LifecycleBase {
+  @ApiProperty({ enum: SWITCHOVER_STEPS, isArray: true })
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsIn(SWITCHOVER_STEPS, { each: true })
+  steps!: SwitchoverStep[];
+
+  @ApiProperty({ description: 'The day the notice goes (or went) out, YYYY-MM-DD. The new prices apply 30 days later; every paid period is extended to at least that day.' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  noticeOn!: string;
+
+  @ApiPropertyOptional({ description: 'Default true: report what would change and change nothing' })
+  @IsOptional() @IsBoolean() dryRun?: boolean;
 }

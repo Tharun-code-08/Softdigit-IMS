@@ -25,7 +25,8 @@ export type LifecycleCampaignKind =
   | 'trial_inactive'
   | 'trial_edu'
   | 'trial_expiry'
-  | 'trial_expired';
+  | 'trial_expired'
+  | 'pricing_notice';
 
 export type LifecycleCampaignDefinition = {
   key: string;
@@ -75,6 +76,22 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
     transactional: true,
     title: 'Trial welcome',
     paragraphs: [],
+  },
+  // The 2027 price change, sent once to each paying workspace by the Control Center's switch-over step.
+  {
+    key: 'platform_pricing_notice',
+    kind: 'pricing_notice',
+    paidOnly: true,
+    transactional: true,
+    title: 'Our plans and prices are changing',
+    paragraphs: [
+      'From {{effectiveOn}}, SoftdigitIMS has two plans, Starter and Growth, both billed yearly. You are on {{planName}} and your plan is paid until {{endsOn}}. Nothing changes for you until then, and everything you have paid for stays yours.',
+      'When you renew for a year, your first yearly payment is half price: {{renewalPrice}} plus GST for your plan, instead of {{newPrice}}. The discount is applied for you at checkout.',
+      'Your data stays yours. You can export it at any time from Settings.',
+      'Questions? Reply to this email, or write to us and we will call you.',
+    ],
+    ctaPath: '/upgrade?renew=1',
+    ctaLabel: 'See the new plans',
   },
   // Paid engagement
   {
@@ -167,7 +184,7 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
       ctaLabel: 'Renew now',
     },
   ]),
-  ...([7, 3, 1, 0] as const).flatMap((days) => [
+  ...([30, 15, 7, 3, 1, 0] as const).flatMap((days) => [
     {
       key: `renewal_yearly_${days}`,
       kind: 'renewal' as const,
@@ -340,7 +357,7 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
     trialOnly: true,
     transactional: true,
     title: days === 1 ? 'Trial ends tomorrow' : `Trial ends in ${days} days`,
-    paragraphs: ['Upgrade to Pro or Plus to keep your data and continue using SoftdigitIMS.'],
+    paragraphs: ['Choose a plan to keep your data and continue using SoftdigitIMS.'],
     ctaPath: '/upgrade',
     ctaLabel: 'Upgrade now',
   })),
@@ -371,7 +388,7 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
     daysAfterTrialExpiry: 7,
     marketing: true,
     title: 'Your data is waiting',
-    paragraphs: ['Upgrade to Pro or Plus and restore full access to your workspace.'],
+    paragraphs: ['Choose a plan and restore full access to your workspace.'],
     ctaPath: '/upgrade',
     ctaLabel: 'Upgrade',
   },
@@ -399,7 +416,7 @@ export const PAYMENT_FOLLOW_UP_DAYS = [1, 3, 7] as const;
 export function isBillingCampaign(campaign: Pick<LifecycleCampaignDefinition, 'kind' | 'transactional'>): boolean {
   return (
     !!campaign.transactional &&
-    (campaign.kind === 'renewal' || campaign.kind === 'paid_ended' || campaign.kind === 'dunning' || campaign.kind === 'payment_followup')
+    (campaign.kind === 'renewal' || campaign.kind === 'paid_ended' || campaign.kind === 'dunning' || campaign.kind === 'payment_followup' || campaign.kind === 'pricing_notice')
   );
 }
 

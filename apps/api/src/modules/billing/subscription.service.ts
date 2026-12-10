@@ -18,7 +18,8 @@ import {
   isSubscriptionEntitled,
   planNeededFor,
   trialEndDate,
-  getTrialDays,
+  trialLengthDays,
+  TRIAL_DOCUMENT_CAPS,
   type TrialDocumentKind,
 } from '../../common/plans/plan-config';
 import { countActiveSkus, limitsFor, loadLimitOverride, type LimitOverride } from '../../common/plans/plan-override';
@@ -209,7 +210,7 @@ export class SubscriptionService {
       const graceMs = (Number.isFinite(graceDays) && graceDays >= 0 ? graceDays : 3) * 24 * 60 * 60 * 1000;
       if (company.subscriptionPlan === SubscriptionPlan.TRIAL) {
         if (this.toSnapshot(company).isTrialExpired) {
-          reason = `Your ${getTrialDays()}-day trial has ended. Your data is read-only until you upgrade.`;
+          reason = `Your ${trialLengthDays(company)}-day trial has ended. Your data is read-only until you upgrade.`;
         }
       } else if (
         company.subscriptionStatus === SubscriptionStatus.EXPIRED ||
@@ -258,6 +259,12 @@ export class SubscriptionService {
       switch (kind) {
         case 'invoices':
           return (await this.prisma.invoiceHeader.count({ where: { ...shop, isOpening: false } })) + (await this.prisma.creditNote.count({ where: shop }));
+        case 'sales_orders':
+          // Counter sales write an order of their own, so they count here as well as under invoices: the trial's
+          // 100 counter bills therefore also fill the 100 sales orders, which is the same moment either cap bites.
+          return this.prisma.salesOrderHeader.count({ where: shop });
+        case 'purchase_orders':
+          return this.prisma.purchaseOrderHeader.count({ where: shop });
         case 'supplier_bills':
           return this.prisma.supplierBillHeader.count({ where: { ...shop, isOpening: false } });
         case 'payments':
@@ -276,6 +283,24 @@ export class SubscriptionService {
     });
   }
 
+  /**
+   * Refuses a document of `kind` when the company is on the trial and has made as many as the trial allows
+   * (TRIAL_DOCUMENT_CAPS): what PlanFeatureGuard does for the routes, for callers that do not go through a route
+   * (the assistant's create tools). Paid plans are not capped.
+   */
+  async assertTrialDocumentCap(companyId: string | null | undefined, kind: TrialDocumentKind): Promise<void> {
+    if (!companyId) return;
+    if ((await this.currentPlan(companyId)) !== SubscriptionPlan.TRIAL) return;
+    const { limit, label } = TRIAL_DOCUMENT_CAPS[kind];
+    if ((await this.trialDocumentCount(companyId, kind)) >= limit) {
+      throw new ForbiddenException({
+        code: 'PLAN_LIMIT_REACHED',
+        message: `The trial allows up to ${limit} ${label}. Subscribe to add more.`,
+        details: { limit, plan: 'TRIAL', document: kind },
+      });
+    }
+  }
+
   async assertActiveSubscription(companyId: string, tx?: Prisma.TransactionClient): Promise<void> {
     const company = await (tx ?? this.prisma).company.findUnique({ where: { id: companyId } });
     if (!company) throw new NotFoundException('Company not found');
@@ -285,7 +310,7 @@ export class SubscriptionService {
     const snap = this.toSnapshot(company);
     if (snap.isTrialExpired) {
       throw new ForbiddenException(
-        `Your ${getTrialDays()}-day trial has ended. Upgrade to Pro or Plus to continue using SoftdigitIMS.`,
+        `Your ${trialLengthDays(company)}-day trial has ended. Upgrade to continue using SoftdigitIMS.`,
       );
     }
     if (
@@ -508,7 +533,7 @@ export class SubscriptionService {
     }
   }
 
-  async startTrial(companyId: string) {
+  async startTrial(companyId: string, newPricing = false) {
     const now = new Date();
     await this.prisma.company.update({
       where: { id: companyId },
@@ -516,7 +541,7 @@ export class SubscriptionService {
         subscriptionPlan: SubscriptionPlan.TRIAL,
         subscriptionStatus: SubscriptionStatus.ACTIVE,
         trialStartsAt: now,
-        trialEndsAt: trialEndDate(now),
+        trialEndsAt: trialEndDate(now, newPricing),
         billingCycle: null,
         subscriptionEndsAt: null,
       },

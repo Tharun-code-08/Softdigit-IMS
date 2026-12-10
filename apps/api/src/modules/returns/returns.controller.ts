@@ -28,6 +28,7 @@ import { UpdateSupplierReturnDto } from './dto/update-supplier-return.dto';
 import { UploadSupplierReturnImageDto } from './dto/upload-supplier-return-image.dto';
 import { ReturnsService } from './returns.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
 
 @ApiTags('Returns')
 @ApiBearerAuth()
@@ -55,6 +56,7 @@ export class ReturnsController {
 
   @Post('customer/:id/post')
   @RequirePermission('shop:write')
+  @TrialDocumentCap('invoices')
   @ApiOperation({ summary: 'Post a customer return: stock back-in + credit note' })
   postCustomer(
     @CurrentUser() user: RequestUser,
