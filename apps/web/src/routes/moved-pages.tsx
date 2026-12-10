@@ -24,6 +24,11 @@ export const MOVED_TO_COMPLIANCE: Readonly<Record<string, string>> = {
   '/accounting/tds/26q': '/compliance/tds/26q',
 };
 
+/** The email log became Communication -> Email activity. */
+export const MOVED_TO_COMMUNICATION: Readonly<Record<string, string>> = {
+  '/settings/email-log': '/communication/email-activity',
+};
+
 /** The redirect routes for a table of moved pages, to place inside `<Routes>`. */
 export const movedPageRoutes = (moved: Readonly<Record<string, string>>) =>
   Object.entries(moved).map(([from, to]) => <Route key={from} path={from} element={<RedirectKeepingQuery to={to} />} />);
