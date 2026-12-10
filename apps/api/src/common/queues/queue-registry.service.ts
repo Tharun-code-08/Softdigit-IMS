@@ -19,6 +19,7 @@ export const RETRY_POLICY: Readonly<Record<string, RetryPolicy>> = {
   'agent-notifications': { retry: false, why: 'Sends messages: a repeat can reach people twice.' },
   'notification-dispatch': { retry: false, why: 'Sends messages: a repeat can reach people twice.' },
   'document-email': { retry: false, why: 'Sends documents by email: use Resend on the document instead.' },
+  'platform-mail': { retry: false, why: 'Sends the platform own notices and alerts, and already retries itself five times: a repeat can reach people twice.' },
   push: { retry: false, why: 'Sends push notifications: a repeat can reach people twice.' },
   whatsapp: { retry: false, why: 'Sends WhatsApp messages and calls the AI provider: a repeat can answer twice.' },
   'whatsapp-intake': { retry: false, why: 'Replies on WhatsApp and calls the AI provider: retry a document from the WhatsApp Inbox instead (applying carries on from its last step).' },

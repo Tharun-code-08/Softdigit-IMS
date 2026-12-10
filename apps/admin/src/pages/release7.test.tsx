@@ -273,16 +273,42 @@ describe('Communications', () => {
 
   it('lists deliveries with masked recipients and redacted provider errors, and filters by status', async () => {
     const list = vi.spyOn(commsApi, 'deliveries').mockResolvedValue({
-      days: 7, since: '', byStatus: { DELIVERED: 8, BOUNCED: 2 }, platformMail: [{ templateId: 'welcome', sent: 5 }],
-      items: [{ id: 'd1', createdAt: '2026-12-05T10:00:00Z', updatedAt: '', status: 'BOUNCED', trigger: 'MANUAL', templateId: null, entityType: 'INVOICE', documentNumber: 'INV-1', companyId: CO, companyName: 'Acme Traders', recipient: 'r***@example.com', attempts: 1, lastError: 'mailbox r***@example.com full', sentAt: null, deliveredAt: null }],
+      scope: 'business', days: 7, since: '', byStatus: { DELIVERED: 8, BOUNCED: 2 },
+      items: [
+        { id: 'd1', createdAt: '2026-12-05T10:00:00Z', updatedAt: '', status: 'BOUNCED', trigger: 'MANUAL', templateId: null, entityType: 'INVOICE', documentNumber: 'INV-1', companyId: CO, companyName: 'Acme Traders', recipient: 'r***@example.com', attempts: 1, lastError: 'mailbox r***@example.com full', failureCode: null, sentVia: 'relay', sentAt: null, deliveredAt: null },
+        { id: 'd2', createdAt: '2026-12-05T11:00:00Z', updatedAt: '', status: 'FAILED', trigger: 'AUTO', templateId: null, entityType: 'rfq', documentNumber: 'RFQ-1', companyId: CO, companyName: 'Acme Traders', recipient: 's***@example.com', attempts: 1, lastError: 'Sending from the SoftdigitIMS address is paused for your workspace.', failureCode: 'PAUSED', sentVia: null, sentAt: null, deliveredAt: null },
+      ],
       nextCursor: null,
     });
     wrap(<DeliveriesPage />);
     expect(await screen.findByText('r***@example.com')).toBeTruthy();
     expect(screen.getByText('mailbox r***@example.com full')).toBeTruthy();
-    expect(within(screen.getByRole('table', { name: 'Platform mail by template' })).getByText('welcome')).toBeTruthy();
+    // How it went out, and why a failure failed, in words.
+    expect(screen.getByText(/via SoftdigitIMS/)).toBeTruthy();
+    expect(screen.getByText('paused', { selector: 'span.rounded' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'BOUNCED' } });
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'BOUNCED', days: 7 })));
+  });
+
+  it("shows the platform's own mail on the System tab, with code mail as a masked subject and no text", async () => {
+    vi.spyOn(commsApi, 'deliveries').mockResolvedValue({ scope: 'business', days: 7, since: '', byStatus: {}, items: [], nextCursor: null });
+    const system = vi.spyOn(commsApi, 'systemDeliveries').mockResolvedValue({
+      scope: 'system', days: 7, since: '', byStatus: { DELIVERED: 3, FAILED: 1, SUPPRESSED: 1 },
+      items: [
+        { id: 's1', createdAt: '2026-12-05T10:00:00Z', kind: 'platform', subject: 'Your code is ••••', sensitive: true, companyId: null, companyName: null, recipient: 'p***@example.com', status: 'DELIVERED', attempts: 1, lastError: null, failureCode: null, sentAt: '2026-12-05T10:00:01Z', deliveredAt: '2026-12-05T10:00:05Z' },
+        { id: 's2', createdAt: '2026-12-05T10:05:00Z', kind: 'notice', subject: 'Mail resumed', sensitive: false, companyId: CO, companyName: 'Acme Traders', recipient: 'o***@example.com', status: 'FAILED', attempts: 5, lastError: 'connect ECONNRESET', failureCode: 'TRANSIENT', sentAt: null, deliveredAt: null },
+      ],
+      nextCursor: null,
+    });
+    wrap(<DeliveriesPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'System mail' }));
+    expect(await screen.findByText('Your code is ••••')).toBeTruthy();
+    expect(screen.getByText('code or link: no text kept')).toBeTruthy();
+    expect(screen.getByText('mail server down', { selector: 'span.rounded' })).toBeTruthy();
+    expect(screen.getByText('5 attempts')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Acme Traders' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'SUPPRESSED' } });
+    await waitFor(() => expect(system).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'SUPPRESSED', days: 7 })));
   });
 });
 

@@ -7,7 +7,7 @@ describe('retry policy', () => {
   });
 
   it('refuses queues that send, bill, post to the ledger or call providers', () => {
-    for (const q of ['notifications', 'document-email', 'whatsapp', 'webhook-delivery', 'einvoice', 'recurring-journals', 'customer-subscriptions', 'payment-reminders']) {
+    for (const q of ['notifications', 'document-email', 'platform-mail', 'whatsapp', 'webhook-delivery', 'einvoice', 'recurring-journals', 'customer-subscriptions', 'payment-reminders']) {
       expect(retryPolicyFor(q).retry).toBe(false);
       expect(retryPolicyFor(q).why.length).toBeGreaterThan(10);
     }

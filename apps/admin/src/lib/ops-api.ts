@@ -144,10 +144,34 @@ export type Delivery = {
   recipient: string;
   attempts: number;
   lastError: string | null;
+  /** Why it failed, in a word (NO_SENDER, PAUSED, CAP_REACHED, SUPPRESSED, PDF_FAILED, PROVIDER_REJECTED, TRANSIENT, STUCK). */
+  failureCode?: string | null;
+  /** How it went out: own_domain, workspace, own_smtp or relay. */
+  sentVia?: string | null;
   sentAt: string | null;
   deliveredAt: string | null;
 };
-export type Deliveries = { days: number; since: string; byStatus: Record<string, number>; platformMail: { templateId: string; sent: number }[]; items: Delivery[]; nextCursor: string | null };
+export type Deliveries = { scope: 'business'; days: number; since: string; byStatus: Record<string, number>; items: Delivery[]; nextCursor: string | null };
+/** A mail the platform sent itself (a code, a notice, an alert), as the Control Center shows it. */
+export type SystemDelivery = {
+  id: string;
+  createdAt: string;
+  /** platform (to a person), internal (to the operators) or notice (about a workspace). */
+  kind: string;
+  /** Hidden digits for a code or link. */
+  subject: string;
+  sensitive: boolean;
+  companyId: string | null;
+  companyName: string | null;
+  recipient: string;
+  status: string;
+  attempts: number;
+  lastError: string | null;
+  failureCode: string | null;
+  sentAt: string | null;
+  deliveredAt: string | null;
+};
+export type SystemDeliveries = { scope: 'system'; days: number; since: string; byStatus: Record<string, number>; items: SystemDelivery[]; nextCursor: string | null };
 export type WorkspaceAddress = {
   /** 'address': a workspace's own Softdigit address. 'relay': a workspace with no address whose documents go from the platform address and are paused. */
   kind?: 'address' | 'relay';
@@ -206,7 +230,8 @@ export const configCenterApi = {
 export const commsApi = {
   suppressions: (q?: string) => get<Suppressions>('/platform/email-suppressions', q ? { q } : undefined),
   removeSuppression: (email: string, body: Reasoned) => post<{ removed: boolean; replayed: boolean }>(`/platform/email-suppressions/${seg(email)}/remove`, body),
-  deliveries: (params: { status?: string; days?: number; q?: string; cursor?: string }) => get<Deliveries>('/platform/email-deliveries', params),
+  deliveries: (params: { status?: string; days?: number; q?: string; cursor?: string }) => get<Deliveries>('/platform/email-deliveries', { ...params, scope: 'business' }),
+  systemDeliveries: (params: { status?: string; days?: number; q?: string; cursor?: string }) => get<SystemDeliveries>('/platform/email-deliveries', { ...params, scope: 'system' }),
   workspaceMail: () => get<WorkspaceAddress[]>('/platform/workspace-mail'),
   pauseMail: (companyId: string, body: Reasoned) => post<{ status: string; replayed: boolean }>(`/platform/workspace-mail/${seg(companyId)}/pause`, body),
   resumeMail: (companyId: string, body: Reasoned) => post<{ status: string; replayed: boolean }>(`/platform/workspace-mail/${seg(companyId)}/resume`, body),

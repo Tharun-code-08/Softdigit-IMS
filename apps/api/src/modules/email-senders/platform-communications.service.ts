@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, DocumentEmailStatus, Prisma } from '@prisma/client';
+import { AuditAction, DocumentEmailStatus, Prisma, SystemEmailStatus } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { normaliseAddress } from '../../common/mail/email-suppression';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -151,24 +151,24 @@ export class PlatformCommunicationsService {
    * complained, failed), and a count of platform mail by template, which records sending only.
    * Recipients are masked unless searched for; no message body is stored or shown.
    */
-  async deliveries(params: { status?: string; days?: number; q?: string; cursor?: string }) {
+  async deliveries(params: { scope?: string; status?: string; days?: number; q?: string; cursor?: string }) {
+    if (params.scope === 'system') return this.systemDeliveries(params);
     const days = Math.min(Math.max(Number(params.days) || 7, 1), 90);
     const since = new Date(Date.now() - days * 86_400_000);
     const status = params.status && (Object.values(DocumentEmailStatus) as string[]).includes(params.status) ? (params.status as DocumentEmailStatus) : undefined;
     const search = typeof params.q === 'string' ? normaliseAddress(params.q).slice(0, 200) : '';
     const where: Prisma.DocumentEmailOutboxWhereInput = { createdAt: { gte: since }, ...(status ? { status } : {}), ...(search ? { recipient: search } : {}) };
     const cursor = params.cursor && /^[0-9a-f-]{36}$/i.test(params.cursor) ? params.cursor : undefined;
-    const [rows, byStatus, platformMail] = await this.sys(() =>
+    const [rows, byStatus] = await this.sys(() =>
       Promise.all([
         this.prisma.documentEmailOutbox.findMany({
           where,
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: PAGE + 1,
           ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-          select: { id: true, createdAt: true, updatedAt: true, status: true, trigger: true, templateId: true, entityType: true, documentNumber: true, companyId: true, recipient: true, attempts: true, lastError: true, sentAt: true, deliveredAt: true },
+          select: { id: true, createdAt: true, updatedAt: true, status: true, trigger: true, templateId: true, entityType: true, documentNumber: true, companyId: true, recipient: true, attempts: true, lastError: true, failureCode: true, senderMode: true, sentAt: true, deliveredAt: true },
         }),
         this.prisma.documentEmailOutbox.groupBy({ by: ['status'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
-        this.prisma.emailDeliveryLog.groupBy({ by: ['templateId'], where: { sentAt: { gte: since }, companyId: null }, _count: { _all: true }, orderBy: { _count: { templateId: 'desc' } }, take: 20 }),
       ]),
     );
     const page = rows.slice(0, PAGE);
@@ -176,10 +176,10 @@ export class PlatformCommunicationsService {
     const companies = companyIds.length ? await this.sys(() => this.prisma.company.findMany({ where: { id: { in: companyIds } }, select: { id: true, companyName: true } })) : [];
     const companyName = new Map(companies.map((c) => [c.id, c.companyName]));
     return {
+      scope: 'business' as const,
       days,
       since: since.toISOString(),
       byStatus: Object.fromEntries(byStatus.map((s) => [s.status, s._count._all])),
-      platformMail: platformMail.map((p) => ({ templateId: p.templateId, sent: p._count._all })),
       items: page.map((r) => ({
         id: r.id,
         createdAt: r.createdAt,
@@ -194,6 +194,61 @@ export class PlatformCommunicationsService {
         recipient: search ? r.recipient : maskAddress(r.recipient),
         attempts: r.attempts,
         lastError: safeProviderError(r.lastError),
+        failureCode: r.failureCode,
+        sentVia: r.senderMode,
+        sentAt: r.sentAt,
+        deliveredAt: r.deliveredAt,
+      })),
+      nextCursor: rows.length > PAGE ? page[page.length - 1].id : null,
+    };
+  }
+
+  /**
+   * The platform's own mail (codes, notices, receipts, alerts): who it went to (masked unless searched
+   * exactly), what kind, how it ended. A code or link is logged without its text and with the digits of
+   * its subject hidden, so nothing secret can be read here.
+   */
+  private async systemDeliveries(params: { status?: string; days?: number; q?: string; cursor?: string }) {
+    const days = Math.min(Math.max(Number(params.days) || 7, 1), 90);
+    const since = new Date(Date.now() - days * 86_400_000);
+    const status = params.status && (Object.values(SystemEmailStatus) as string[]).includes(params.status) ? (params.status as SystemEmailStatus) : undefined;
+    const search = typeof params.q === 'string' ? normaliseAddress(params.q).slice(0, 200) : '';
+    const where: Prisma.SystemEmailMessageWhereInput = { createdAt: { gte: since }, ...(status ? { status } : {}), ...(search ? { recipient: search } : {}) };
+    const cursor = params.cursor && /^[0-9a-f-]{36}$/i.test(params.cursor) ? params.cursor : undefined;
+    const [rows, byStatus] = await this.sys(() =>
+      Promise.all([
+        this.prisma.systemEmailMessage.findMany({
+          where,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: PAGE + 1,
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+          select: { id: true, createdAt: true, kind: true, subject: true, sensitive: true, recipient: true, companyId: true, status: true, attempts: true, lastError: true, failureCode: true, sentAt: true, deliveredAt: true },
+        }),
+        this.prisma.systemEmailMessage.groupBy({ by: ['status'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
+      ]),
+    );
+    const page = rows.slice(0, PAGE);
+    const companyIds = [...new Set(page.map((r) => r.companyId).filter((id): id is string => !!id))];
+    const companies = companyIds.length ? await this.sys(() => this.prisma.company.findMany({ where: { id: { in: companyIds } }, select: { id: true, companyName: true } })) : [];
+    const companyName = new Map(companies.map((c) => [c.id, c.companyName]));
+    return {
+      scope: 'system' as const,
+      days,
+      since: since.toISOString(),
+      byStatus: Object.fromEntries(byStatus.map((s) => [s.status, s._count._all])),
+      items: page.map((r) => ({
+        id: r.id,
+        createdAt: r.createdAt,
+        kind: r.kind,
+        subject: r.subject,
+        sensitive: r.sensitive,
+        companyId: r.companyId,
+        companyName: r.companyId ? (companyName.get(r.companyId) ?? null) : null,
+        recipient: search ? r.recipient : maskAddress(r.recipient),
+        status: r.status,
+        attempts: r.attempts,
+        lastError: safeProviderError(r.lastError),
+        failureCode: r.failureCode,
         sentAt: r.sentAt,
         deliveredAt: r.deliveredAt,
       })),
