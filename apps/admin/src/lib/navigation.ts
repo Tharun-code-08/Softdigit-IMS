@@ -7,7 +7,7 @@ export type NavGroup = { label: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
   { label: 'Overview', items: [{ to: '/overview', label: 'Overview' }] },
-  { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }, { to: '/users', label: 'Users' }, { to: '/support', label: 'Support' }] },
+  { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }, { to: '/users', label: 'Users' }, { to: '/support', label: 'Support' }, { to: '/leads', label: 'Leads' }] },
   { label: 'Billing', items: [{ to: '/revenue', label: 'Revenue' }, { to: '/coupons', label: 'Coupons' }] },
   {
     label: 'Operations',
@@ -50,6 +50,7 @@ export const TENANT_GROUPS: { label: string; items: { path: string; label: strin
     label: 'Billing & lifecycle',
     items: [
       { path: 'billing', label: 'Billing' },
+      { path: 'enterprise', label: 'Enterprise' },
       { path: 'lifecycle', label: 'Lifecycle & notes' },
     ],
   },

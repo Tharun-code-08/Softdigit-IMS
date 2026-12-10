@@ -8,7 +8,7 @@ import { performance } from 'perf_hooks';
 import { REDIS_CLIENT } from '../../common/cache/redis.provider';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import { assertIntegrationLimit, connectionLimit } from '../../common/integrations/integration-limits';
-import { PLAN_LIMITS } from '../../common/plans/plan-config';
+import { limitsFor, loadLimitOverride } from '../../common/plans/plan-override';
 import { SHOPIFY_API_VERSION, SHOPIFY_STORE_URL, SHOPIFY_TOKEN_HEADER, ShopifyError, shopifyGraphql, type ShopifyAccess } from '../../common/integrations/shopify/shopify-admin';
 import { listLocations } from '../../common/integrations/shopify/shopify-catalog';
 import { parseMailAddress, parseSmtpUrl, SmtpError, smtpUrl, smtpVerify, type SmtpAccess, type SmtpDeps } from '../../common/integrations/smtp/smtp-client';
@@ -557,9 +557,9 @@ export class ConnectionsService {
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         await assertIntegrationLimit(tx, 'connections', companyId, connectionLimit(), () => tx.integrationConnection.count({ where: { companyId } }));
-        // The plan's quota (#240): Pro has two integrations, Plus unlimited. Counted under the same lock.
+        // The plan's quota (#240): Each plan has its own number, and an Enterprise record can change it. Counted under the same lock.
         const plan = (await tx.company.findUnique({ where: { id: companyId }, select: { subscriptionPlan: true } }))?.subscriptionPlan;
-        const quota = plan ? PLAN_LIMITS[plan].maxIntegrations : null;
+        const quota = plan ? limitsFor(plan, await loadLimitOverride(tx, companyId)).maxIntegrations : null;
         if (quota !== null && (await tx.integrationConnection.count({ where: { companyId } })) >= quota) {
           throw new ForbiddenException({ code: 'PLAN_LIMIT_REACHED', message: `Your plan allows up to ${quota} integration(s). Upgrade to add more.`, details: { limit: quota, plan } });
         }

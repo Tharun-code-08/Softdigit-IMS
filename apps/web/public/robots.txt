@@ -6,6 +6,7 @@ Allow: /
 Allow: /privacy
 Allow: /terms
 Allow: /cancellation
+Allow: /contact
 Allow: /login
 Allow: /signup
 

@@ -11,7 +11,7 @@ export class PlatformCheckScheduler {
   constructor(@InjectQueue(PLATFORM_CHECKS_QUEUE) private readonly queue: Queue) {}
 
   async registerRepeatableJobs() {
-    await removeStaleJobSchedulers(this.queue, ['platform-health-check', 'platform-revenue-milestones']);
+    await removeStaleJobSchedulers(this.queue, ['platform-health-check', 'platform-revenue-milestones', 'platform-lead-retention']);
     await this.queue.upsertJobScheduler(
       'platform-health-check',
       { pattern: '*/5 * * * *' },
@@ -24,6 +24,12 @@ export class PlatformCheckScheduler {
       { name: 'revenue-milestones', data: { kind: 'revenue-milestones' }, opts: { removeOnComplete: 10, removeOnFail: 10 } },
     );
 
-    this.logger.log('Scheduled platform check jobs (health every 5m, revenue milestones daily)');
+    await this.queue.upsertJobScheduler(
+      'platform-lead-retention',
+      { pattern: '30 3 * * *' },
+      { name: 'lead-retention', data: { kind: 'lead-retention' }, opts: { removeOnComplete: 10, removeOnFail: 10 } },
+    );
+
+    this.logger.log('Scheduled platform check jobs (health every 5m, revenue milestones and lead retention daily)');
   }
 }

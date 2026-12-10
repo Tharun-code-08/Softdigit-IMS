@@ -475,6 +475,7 @@ model Company {
   groupCustomers            Customer[]                    @relation("CustomerGroupCompany")
   products                  Product[]
   subscriptionPayments      SubscriptionPayment[]
+  planOverride              CompanyPlanOverride?
   subscriptionInvoices      SubscriptionInvoice[]
   engagementSnapshots       CompanyEngagementSnapshot[]
   lifecycleCampaigns        LifecycleCampaignEnrollment[]
@@ -1200,6 +1201,72 @@ model SubscriptionPayment {
   @@index([invoiceId])
   @@index([couponId])
   @@map("subscription_payments")
+}
+
+/// Enterprise: one customer's own limits, label and yearly price on top of the Growth (PLUS) plan.
+/// A null limit means "as the plan"; written only by platform admins, read under the company's own scope.
+model CompanyPlanOverride {
+  companyId         String   @id @map("company_id") @db.Uuid
+  /// Shown instead of the plan name, for example "Enterprise".
+  label             String?
+  maxUsers          Int?     @map("max_users")
+  maxShops          Int?     @map("max_shops")
+  maxSkus           Int?     @map("max_skus")
+  maxIntegrations   Int?     @map("max_integrations")
+  /// Agreed yearly price before GST, in paise; used by the quote once new pricing is on.
+  agreedYearlyPaise Int?     @map("agreed_yearly_paise")
+  notes             String?
+  updatedByEmail    String?  @map("updated_by_email")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("company_plan_overrides")
+}
+
+/// A request from the "Talk to us" form (Enterprise, demo, contact page). Platform data: only system access reads it.
+model SalesLead {
+  id              String    @id @default(uuid()) @db.Uuid
+  name            String
+  businessName    String    @map("business_name")
+  phone           String
+  email           String
+  city            String?
+  businessType    String?   @map("business_type")
+  shops           Int?
+  users           Int?
+  currentSoftware String?   @map("current_software")
+  message         String?
+  preferredCall   String?   @map("preferred_call")
+  /// Where the form was opened: enterprise_card, demo_button, contact_page, pricing_page.
+  source          String
+  /// new, contacted, demo_booked, quoted, won, lost.
+  status          String    @default("new")
+  ownerEmail      String?   @map("owner_email")
+  followUpOn      DateTime? @map("follow_up_on") @db.Date
+  statusChangedAt DateTime  @default(now()) @map("status_changed_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  notes SalesLeadNote[]
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+  @@map("sales_leads")
+}
+
+model SalesLeadNote {
+  id          String   @id @default(uuid()) @db.Uuid
+  leadId      String   @map("lead_id") @db.Uuid
+  body        String
+  authorEmail String   @map("author_email")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  lead SalesLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, createdAt])
+  @@map("sales_lead_notes")
 }
 
 /// Discount code created in the Control Center and entered at checkout.

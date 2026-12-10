@@ -73,6 +73,25 @@ export const PLAN_CATALOG = {
   },
 } as const;
 
+/**
+ * The Enterprise card: no fixed price, the sales team quotes it. Kept apart from PLAN_CATALOG because
+ * it is not a plan anyone can buy or be on (PlanId, limits and checkout know only trial, pro and plus).
+ */
+export const ENTERPRISE_PLAN = {
+  name: 'Enterprise',
+  badge: 'Custom',
+  price: 'Custom, yearly',
+  note: 'Quoted for your business',
+  cta: 'Talk to us',
+  features: [
+    'Custom users, shops and SKUs',
+    'Dedicated onboarding',
+    'Training and data migration (quoted)',
+    'A written reply-time agreement',
+    'Custom integrations, scoped and quoted',
+  ],
+} as const;
+
 export const UPGRADE_HIGHLIGHTS = [
   {
     title: 'Pro: room for a team',

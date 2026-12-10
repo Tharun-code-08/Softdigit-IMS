@@ -17,11 +17,11 @@ import {
   planAllowsFeature,
   isSubscriptionEntitled,
   planNeededFor,
-  PLAN_LIMITS,
   trialEndDate,
   getTrialDays,
   type TrialDocumentKind,
 } from '../../common/plans/plan-config';
+import { countActiveSkus, limitsFor, loadLimitOverride, type LimitOverride } from '../../common/plans/plan-override';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { memberOf } from '../../common/auth/company-members';
@@ -97,7 +97,7 @@ export class SubscriptionService {
       select: { lifecycleStage: true, trialProgressPct: true },
     });
 
-    const base = this.toSnapshot(company);
+    const base = this.toSnapshot(company, await loadLimitOverride(this.prisma, companyId));
     return {
       ...base,
       lifecycleStage: snapshot?.lifecycleStage ?? null,
@@ -112,7 +112,7 @@ export class SubscriptionService {
     trialStartsAt: Date | null;
     trialEndsAt: Date | null;
     subscriptionEndsAt: Date | null;
-  }): SubscriptionSnapshot {
+  }, override?: LimitOverride | null): SubscriptionSnapshot {
     const now = Date.now();
     const trialEnds = company.trialEndsAt?.getTime() ?? null;
     const isTrial = company.subscriptionPlan === SubscriptionPlan.TRIAL;
@@ -123,8 +123,7 @@ export class SubscriptionService {
           ? trialEnds < now
           : false;
 
-    const limitsKey = company.subscriptionPlan === SubscriptionPlan.PLUS ? 'PLUS' : company.subscriptionPlan === SubscriptionPlan.PRO ? 'PRO' : 'TRIAL';
-    const limits = PLAN_LIMITS[limitsKey];
+    const limits = limitsFor(company.subscriptionPlan, override);
     const entitled = isSubscriptionEntitled(company, now);
     const allows = (feature: Parameters<typeof planAllowsFeature>[1]) => entitled && planAllowsFeature(company.subscriptionPlan, feature);
 
@@ -335,8 +334,7 @@ export class SubscriptionService {
     await this.assertActiveSubscription(companyId, tx);
     const company = await (tx ?? this.prisma).company.findUnique({ where: { id: companyId } });
     if (!company) return;
-    const limitsKey = company.subscriptionPlan === SubscriptionPlan.PLUS ? 'PLUS' : company.subscriptionPlan === SubscriptionPlan.PRO ? 'PRO' : 'TRIAL';
-    const max = PLAN_LIMITS[limitsKey].maxUsers;
+    const max = limitsFor(company.subscriptionPlan, await loadLimitOverride(tx ?? this.prisma, companyId)).maxUsers;
     if (max == null) return;
     await this.lockLimit(tx, 'users', companyId);
     const count = await (tx ?? this.prisma).user.count({
@@ -353,8 +351,7 @@ export class SubscriptionService {
     await this.assertActiveSubscription(companyId, tx);
     const company = await (tx ?? this.prisma).company.findUnique({ where: { id: companyId } });
     if (!company) return;
-    const limitsKey = company.subscriptionPlan === SubscriptionPlan.PLUS ? 'PLUS' : company.subscriptionPlan === SubscriptionPlan.PRO ? 'PRO' : 'TRIAL';
-    const max = PLAN_LIMITS[limitsKey].maxWarehouses;
+    const max = limitsFor(company.subscriptionPlan, await loadLimitOverride(tx ?? this.prisma, companyId)).maxWarehouses;
     if (max == null) return;
     await this.lockLimit(tx, 'warehouses', companyId);
     const count = await (tx ?? this.prisma).shop.count({ where: { companyId } });
@@ -371,18 +368,11 @@ export class SubscriptionService {
     await this.assertActiveSubscription(companyId, tx);
     const company = await (tx ?? this.prisma).company.findUnique({ where: { id: companyId } });
     if (!company) return;
-    const limitsKey = company.subscriptionPlan === SubscriptionPlan.PLUS ? 'PLUS' : company.subscriptionPlan === SubscriptionPlan.PRO ? 'PRO' : 'TRIAL';
-    const max = PLAN_LIMITS[limitsKey].maxSkus;
+    const max = limitsFor(company.subscriptionPlan, await loadLimitOverride(tx ?? this.prisma, companyId)).maxSkus;
     if (max == null) return;
     await this.lockLimit(tx, 'skus', companyId);
-    const db = tx ?? this.prisma;
-    const shopIds = await db.shop.findMany({
-      where: { companyId },
-      select: { id: true },
-    });
-    const count = await db.productPlant.count({
-      where: { shopId: { in: shopIds.map((s) => s.id) }, isActive: true },
-    });
+    // Each product counts once, whatever number of shops stock it.
+    const count = await countActiveSkus(tx ?? this.prisma, companyId);
     if (count >= max) {
       throw new ForbiddenException(`Your plan allows up to ${max} SKUs. Upgrade to add more products.`);
     }

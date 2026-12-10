@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { OtpCodeInput } from '@/components/auth/OtpCodeInput';
 import { TurnstileField } from '@/components/TurnstileField';
+import { TalkToUsButton } from '@/components/talk-to-us/TalkToUsButton';
 import { CouponBox, formatPaise } from '@/components/billing/CouponBox';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,7 +14,7 @@ import { useCouponQuotes } from '@/hooks/use-coupon-quotes';
 import { useRazorpayCheckout } from '@/hooks/use-razorpay-checkout';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
-import { PLAN_CATALOG, TRIAL_DAYS, planPrice, yearlySavingsLabel, type BillingInterval } from '@/lib/plans';
+import { ENTERPRISE_PLAN, PLAN_CATALOG, TRIAL_DAYS, planPrice, yearlySavingsLabel, type BillingInterval } from '@/lib/plans';
 import { refreshCurrentUser } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
 
@@ -208,6 +209,18 @@ export function ChoosePlanPage() {
           action={<Button className="w-full" disabled={disabled} onClick={() => buy(plan)}>Choose {PLAN_CATALOG[plan].name}</Button>}
         />
       ))}
+      <article className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 md:col-span-3 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h2 className="text-base font-semibold">{ENTERPRISE_PLAN.name}</h2>
+          <p className="mt-1 text-lg font-bold">{ENTERPRISE_PLAN.price}</p>
+          <ul className="mt-3 grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+            {ENTERPRISE_PLAN.features.map((feature) => (
+              <li key={feature} className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" />{feature}</li>
+            ))}
+          </ul>
+        </div>
+        <TalkToUsButton source="pricing_page" variant="outline" className="shrink-0">{ENTERPRISE_PLAN.cta}</TalkToUsButton>
+      </article>
     </div>
 
     {trialOpen && trialState === 'open' && trial?.method === 'google' && <section aria-label="Start your free trial" className="mt-5 space-y-4 rounded-xl border border-border p-4">

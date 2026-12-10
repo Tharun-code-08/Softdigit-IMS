@@ -20,6 +20,7 @@ import {
   toSubscriptionPlan,
   type PlanId,
 } from '../../common/plans/plan-config';
+import { countActiveSkus } from '../../common/plans/plan-override';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -92,12 +93,23 @@ export class BillingQuoteService {
     return orderAmountPaise(plan, billing);
   }
 
+  /** The yearly price (before GST) agreed with one Enterprise customer, or null when there is none. */
+  private async agreedYearlyPaise(companyId: string | null | undefined, plan: SubscriptionPlan, cycle: BillingCycle): Promise<number | null> {
+    if (!companyId || plan !== SubscriptionPlan.PLUS || cycle !== BillingCycle.YEARLY) return null;
+    const row = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.companyPlanOverride.findUnique({ where: { companyId }, select: { agreedYearlyPaise: true } }),
+    );
+    return row?.agreedYearlyPaise ?? null;
+  }
+
   async quote(req: QuoteRequest): Promise<OrderQuote> {
     const now = req.now ?? new Date();
     const plan = toSubscriptionPlan(req.plan);
     const billingCycle = toBillingCycle(req.billing);
     const newRules = await this.newRulesFor(req.companyId);
-    const listPaise = this.listPaise(req.plan, req.billing);
+    // An Enterprise customer's agreed yearly price replaces the catalogue price, once the new rules are on.
+    const agreed = newRules ? await this.agreedYearlyPaise(req.companyId, plan, billingCycle) : null;
+    const listPaise = agreed ?? this.listPaise(req.plan, req.billing);
 
     const code = req.couponCode?.trim();
     const coupon = code
@@ -197,9 +209,7 @@ export class BillingQuoteService {
     const shops = await this.prisma.shop.findMany({ where: { companyId }, select: { id: true } });
     const [users, skus, integrations] = await Promise.all([
       this.prisma.user.count({ where: { ...memberOf(companyId), deletedAt: null } }),
-      this.prisma.productPlant
-        .groupBy({ by: ['productId'], where: { shopId: { in: shops.map((s) => s.id) }, isActive: true } })
-        .then((rows) => rows.length),
+      countActiveSkus(this.prisma, companyId),
       this.prisma.integrationConnection.count({ where: { companyId } }),
     ]);
     return { users, warehouses: shops.length, skus, integrations };

@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { buttonClass } from '@/components/ui/button';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { day, lifecycleApi, paise, saveFile, type TenantBilling } from '@/lib/lifecycle-api';
+import { BankTransferDialog } from './BankTransferDialog';
 
 type Invoice = TenantBilling['invoices'][number];
 type Payment = TenantBilling['payments'][number];
@@ -18,6 +20,7 @@ export function TenantBillingPage() {
   const { companyId = '' } = useParams();
   const toast = useToast();
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
   const billing = useQuery({ queryKey: ['tenant', companyId, 'billing'], queryFn: () => lifecycleApi.billing(companyId) });
 
   const download = async (invoice: Invoice) => {
@@ -59,7 +62,16 @@ export function TenantBillingPage() {
 
   return (
     <section className="space-y-6">
-      <PageHeader level={2} title="Billing" description="Invoices and payments for this tenant. Refunds and retries are made in Razorpay, not here." />
+      <PageHeader
+        level={2}
+        title="Billing"
+        description="Invoices and payments for this tenant. Refunds and retries are made in Razorpay, not here."
+        actions={
+          <button type="button" onClick={() => setRecording(true)} className={buttonClass('secondary')}>
+            Record bank transfer
+          </button>
+        }
+      />
       <div>
         <h3 className="mb-2 text-sm font-semibold text-slate-900">Invoices</h3>
         <DataTable
@@ -87,6 +99,7 @@ export function TenantBillingPage() {
           empty="No payments yet."
         />
       </div>
+      {recording && <BankTransferDialog companyId={companyId} onClose={() => setRecording(false)} />}
     </section>
   );
 }

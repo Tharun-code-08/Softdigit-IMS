@@ -4,6 +4,8 @@ import { Job } from 'bullmq';
 import { PLATFORM_CHECKS_QUEUE } from './platform-notification.constants';
 import { PlatformHealthService } from './platform-health.service';
 import { PlatformRevenueService } from './platform-revenue.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { purgeExpiredLeads } from '../platform-leads/lead-retention';
 import { TenantContext } from '../../common/tenant/tenant-context';
 
 @Processor(PLATFORM_CHECKS_QUEUE)
@@ -13,6 +15,7 @@ export class PlatformCheckProcessor extends WorkerHost {
   constructor(
     private readonly health: PlatformHealthService,
     private readonly revenue: PlatformRevenueService,
+    private readonly prisma: PrismaService,
   ) {
     super();
   }
@@ -32,6 +35,9 @@ export class PlatformCheckProcessor extends WorkerHost {
     }
     if (kind === 'revenue-milestones') {
       return this.revenue.checkRevenueMilestones();
+    }
+    if (kind === 'lead-retention') {
+      return purgeExpiredLeads(this.prisma);
     }
     this.logger.warn(`Unknown platform check job: ${kind}`);
     return { skipped: true };
