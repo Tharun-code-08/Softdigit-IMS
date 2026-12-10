@@ -22,7 +22,7 @@ import {
   type LandedCostVoucher,
 } from '@/hooks/use-landed-costs';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
 const fieldClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
@@ -281,7 +281,7 @@ function VoucherDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: 
 /** B3.4a: landed costs: freight, duty and insurance added to the cost of goods received. */
 export function LandedCostsPage() {
   const user = useAuthStore((s) => s.user);
-  const canEdit = hasPermission(user, 'goods_receipt:create');
+  const canEdit = hasAnyPermission(user, 'goods_receipt:create', 'accounting:post');
   const [params, setParams] = useSearchParams();
   const record = params.get('record');
   const [form, setForm] = useState<{ editing?: LandedCostVoucher } | null>(null);

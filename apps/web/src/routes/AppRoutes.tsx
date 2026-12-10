@@ -77,6 +77,8 @@ const GstSetupPage = lazyPage(() => import('@/pages/compliance/GstSetupPage'), '
 const GstRegistersPage = lazyPage(() => import('@/pages/compliance/GstRegistersPage'), 'GstRegistersPage');
 const Gstr2bPage = lazyPage(() => import('@/pages/compliance/Gstr2bPage'), 'Gstr2bPage');
 const PartyGstinsPage = lazyPage(() => import('@/pages/compliance/PartyGstinsPage'), 'PartyGstinsPage');
+const PartyTaxIdentityPage = lazyPage(() => import('@/pages/compliance/PartyTaxIdentityPage'), 'PartyTaxIdentityPage');
+const ProductTaxPage = lazyPage(() => import('@/pages/compliance/ProductTaxPage'), 'ProductTaxPage');
 const GspUsagePage = lazyPage(() => import('@/pages/compliance/GspUsagePage'), 'GspUsagePage');
 const BillsOfEntryPage = lazyPage(() => import('@/pages/compliance/BillsOfEntryPage'), 'BillsOfEntryPage');
 const TdsSetupPage = lazyPage(() => import('@/pages/compliance/TdsSetupPage'), 'TdsSetupPage');
@@ -813,6 +815,8 @@ export function AppRoutes() {
           <Route path="/compliance/gst/registers" element={<CompliancePage subscription={subscription}><GstRegistersPage /></CompliancePage>} />
           <Route path="/compliance/gst/gstr-2b" element={<CompliancePage subscription={subscription} tier="standard"><Gstr2bPage /></CompliancePage>} />
           <Route path="/compliance/gst/parties" element={<CompliancePage subscription={subscription}><PartyGstinsPage /></CompliancePage>} />
+          <Route path="/compliance/gst/party-tax" element={<CompliancePage subscription={subscription}><PartyTaxIdentityPage /></CompliancePage>} />
+          <Route path="/compliance/gst/products" element={<CompliancePage subscription={subscription}><ProductTaxPage /></CompliancePage>} />
           <Route path="/compliance/gst/portal-usage" element={<CompliancePage subscription={subscription}><GspUsagePage /></CompliancePage>} />
           <Route path="/compliance/gst/bills-of-entry" element={<CompliancePage subscription={subscription} tier="standard"><BillsOfEntryPage /></CompliancePage>} />
           <Route path="/compliance/tds" element={<CompliancePage subscription={subscription} tier="standard" needsBooks><TdsSetupPage /></CompliancePage>} />

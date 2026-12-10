@@ -10,6 +10,7 @@ import { assertSupplierInTenant, isShopScopedRole, shopListWhere } from '../../c
 import { supplierPan } from '../../common/tax/tds';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GlBalancesService, withoutYearEnd } from '../accounting/reports/gl-balances.service';
+import { EFFECTIVE_CURRENT_STOCK_SQL } from '../stock/effective-current-stock';
 
 const ZERO = new Prisma.Decimal(0);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -50,6 +51,11 @@ export type FinanceOverview = {
   payables: SideOverview | null;
   /** Null unless accounting is on, the books are active and the user may read them. */
   books: BooksOverview | null;
+  /**
+   * What the stock on hand is worth at cost, in the base currency; null without report:view.
+   * Inventory pages show quantities only: the money figure is read here, in Accounting.
+   */
+  stockValue: string | null;
 };
 
 /**
@@ -77,7 +83,7 @@ export class FinanceOverviewService {
     const shopIds = !isShopScopedRole(user.role) ? undefined : (await this.prisma.shop.findMany({ where: shopListWhere(user), select: { id: true } })).map((s) => s.id);
     const shopWhere = shopIds ? { shopId: { in: shopIds } } : { shop: { companyId } };
 
-    const [receivables, payables, books] = await Promise.all([
+    const [receivables, payables, books, stockValue] = await Promise.all([
       invoicesOn
         ? Promise.all([
             openReceivables(this.prisma, companyId, { shopIds }),
@@ -91,8 +97,29 @@ export class FinanceOverviewService {
           ]).then(async ([docs, paid]) => ({ ...summarizeOpen(docs, today), settledThisMonth: paid ? (paid._sum.amount ?? ZERO).toFixed(2) : null, mostOverdue: await this.overdueList(docs, today, 'supplier') }))
         : null,
       accountingOn && holdsPermission(user.permissions ?? [], 'accounting:read') ? this.books(companyId, today, monthStart) : null,
+      holdsPermission(user.permissions ?? [], 'report:view') ? this.stockValue(companyId, shopIds) : null,
     ]);
-    return { asOf: iso(today), receivables, payables, books };
+    return { asOf: iso(today), receivables, payables, books, stockValue };
+  }
+
+  /**
+   * Stock on hand times unit cost over the shops the user may see. Same quantity and cost rules as the
+   * Inventory value in Reports and the old Inventory home tile (ledger net when movements exist, else the
+   * summary; average cost, falling back to the purchase price), so the figures reconcile.
+   */
+  private async stockValue(companyId: string, shopIds: string[] | undefined): Promise<string> {
+    const stockQty = Prisma.raw(`(${EFFECTIVE_CURRENT_STOCK_SQL})`);
+    const rows = await this.prisma.$queryRaw<Array<{ total_value: string | null }>>(Prisma.sql`
+      SELECT COALESCE(SUM(${stockQty} * COALESCE(NULLIF(s.avg_cost, 0), NULLIF(p.purchase_price, 0), 0)), 0)::text AS total_value
+      FROM product_plants pp
+      JOIN products p ON p.id = pp.product_id AND p.is_active = true
+      JOIN shops sh ON sh.id = pp.shop_id
+      LEFT JOIN stock_summary s ON s.shop_id = pp.shop_id AND s.product_id = pp.product_id
+      WHERE pp.is_active = true
+        AND sh.company_id = ${companyId}::uuid
+        ${shopIds ? Prisma.sql`AND pp.shop_id = ANY(${shopIds}::uuid[])` : Prisma.empty}
+    `);
+    return new Prisma.Decimal(rows[0]?.total_value ?? '0').toFixed(2);
   }
 
   /**

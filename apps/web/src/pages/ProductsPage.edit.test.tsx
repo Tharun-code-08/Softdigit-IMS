@@ -9,6 +9,7 @@ import { ProductsPage } from './ProductsPage';
 
 const updateMutateAsync = vi.fn();
 const modulesOn = { serials: false };
+let requiredFields: string[] = [];
 let listedProducts: Product[] = [];
 
 // Query hooks return the same data object between renders, as react-query does;
@@ -102,7 +103,7 @@ vi.mock('@/hooks/use-table-columns', () => ({
   useTableColumns: (_key: string, columns: unknown[]) => ({ visible: columns, all: columns }),
 }));
 vi.mock('@/hooks/use-module-config', () => ({
-  useModuleFields: () => ({ isHidden: () => false, isRequired: () => false, missing: () => [] }),
+  useModuleFields: () => ({ isHidden: () => false, isRequired: (field: string) => requiredFields.includes(field), missing: () => [] }),
   useCustomModuleLabel: () => () => null,
   useModuleUsable: () => (key: string) => (key === 'serials' ? modulesOn.serials : true),
 }));
@@ -188,7 +189,8 @@ describe('ProductsPage edit product', () => {
     const sheet = await openEditSheet();
 
     expect(within(sheet).getByLabelText('Product Name *')).toHaveValue('Widget');
-    expect(within(sheet).getByLabelText('HSN Code')).toHaveValue('8431');
+    // Tax details are kept in Compliance > Product tax, not on this form.
+    for (const label of ['HSN Code', 'Default GST %', 'Tax Preference *']) expect(within(sheet).queryByLabelText(label)).toBeNull();
     expect(within(sheet).getByLabelText('Brand')).toHaveValue('Bosch');
     expect(within(sheet).getByLabelText('Selling Price *')).toHaveValue(12);
     expect(within(sheet).getByLabelText('Cost Price *')).toHaveValue(10);
@@ -247,11 +249,9 @@ describe('ProductsPage edit product', () => {
         description: 'Widget',
         uom: 'pcs',
         category: 'Pump',
-        hsnCode: '8431',
         brand: 'Bosch',
         purchasePrice: 10,
         sellingPrice: 12,
-        gstRate: 18,
         isActive: true,
         plants: [
           expect.objectContaining({
@@ -268,6 +268,11 @@ describe('ProductsPage edit product', () => {
         ],
       }),
     );
+    // An edit never rewrites the product's tax details: they are kept in Compliance.
+    const sent = updateMutateAsync.mock.calls[0][0];
+    expect(sent.hsnCode).toBeUndefined();
+    expect(sent.gstRate).toBeUndefined();
+    expect(sent.taxPreference).toBeUndefined();
     // No success message before the API answers, and the button is locked meanwhile.
     expect(toast.success).not.toHaveBeenCalled();
     await waitFor(() => expect(submit).toBeDisabled());
@@ -298,43 +303,26 @@ describe('ProductsPage edit product', () => {
     await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(2));
   });
 
-  it('keeps the saved GST % until the name changes, then follows the category suggestion', async () => {
+  it('has no GST rate, tax preference or GST by category here: they are kept in Compliance > Product tax', async () => {
     const sheet = await openEditSheet();
-    const gst = within(sheet).getByLabelText('Default GST %');
-    expect(gst).toHaveValue(18);
-    expect(within(sheet).getByTestId('gst-suggestion-hint')).toHaveTextContent('18% — Standard rate');
-
-    fireEvent.change(within(sheet).getByLabelText('Product Name *'), { target: { value: 'Cola 500ml' } });
-
-    await waitFor(() => expect(gst).toHaveValue(40));
-    expect(within(sheet).getByTestId('gst-suggestion-hint')).toHaveTextContent(
-      '40% — Aerated, sweetened and energy drinks (suggested from the item name)',
-    );
-  });
-
-  it('leaves a GST % typed by hand alone and offers the suggestion instead', async () => {
-    const sheet = await openEditSheet();
-    const gst = within(sheet).getByLabelText('Default GST %');
-    fireEvent.change(gst, { target: { value: '5' } });
-    fireEvent.change(within(sheet).getByLabelText('Product Name *'), { target: { value: 'Cola 500ml' } });
-
-    const useSuggestion = await within(sheet).findByRole('button', { name: 'Use 40%' });
-    expect(gst).toHaveValue(5);
-    fireEvent.click(useSuggestion);
-    await waitFor(() => expect(gst).toHaveValue(40));
-  });
-
-  it('offers "GST by category" to users who can edit products', () => {
-    renderPage();
-    expect(screen.getByRole('button', { name: 'GST by category' })).toBeInTheDocument();
-  });
-
-  it('hides "GST by category" from users who cannot edit products', () => {
-    useAuthStore.setState({
-      user: { id: 'u2', name: 'Viewer', email: 'v@example.com', role: 'VIEWER', permissions: ['product:read'], shopId: 'shop-1', companyId: 'c1' } as never,
-    });
-    renderPage();
+    expect(within(sheet).queryByLabelText('Default GST %')).toBeNull();
+    expect(within(sheet).queryByLabelText('Tax Preference *')).toBeNull();
+    expect(within(sheet).queryByTestId('gst-suggestion-hint')).toBeNull();
     expect(screen.queryByRole('button', { name: 'GST by category' })).toBeNull();
+  });
+
+  it('shows the HSN code field only for a company that requires it on every product', async () => {
+    requiredFields = ['hsnCode'];
+    try {
+      const sheet = await openEditSheet();
+      expect(within(sheet).getByLabelText('HSN Code *')).toHaveValue('8431');
+      updateMutateAsync.mockResolvedValue({});
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Update Product' }));
+      await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
+      expect(updateMutateAsync.mock.calls[0][0].hsnCode).toBe('8431');
+    } finally {
+      requiredFields = [];
+    }
   });
 
   it('blocks the save with a visible message when a product with required expiry dates gets a new plant with stock but no batch/expiry', async () => {

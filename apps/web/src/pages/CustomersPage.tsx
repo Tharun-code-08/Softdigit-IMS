@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { GstinCheck, gstStateNameOf } from '@/components/gst/GstinCheck';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -75,13 +74,11 @@ import { checkExportAllowed } from '@/lib/export-gate';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 
-type CustomerForm = {
+export type CustomerForm = {
   shopId: string;
   customerName: string;
   email: string;
   phone: string;
-  taxId: string;
-  pan: string;
   street: string;
   city: string;
   state: string;
@@ -92,13 +89,11 @@ type CustomerForm = {
   salesPersonId: string;
 };
 
-const emptyForm = (): CustomerForm => ({
+export const emptyForm = (): CustomerForm => ({
   shopId: '',
   customerName: '',
   email: '',
   phone: '',
-  taxId: '',
-  pan: '',
   street: '',
   city: '',
   state: '',
@@ -250,40 +245,9 @@ function CustomerFormFields({
           </Select>
         </div>
       ) : null}
-      <div className={rows ? 'fr-pair' : 'grid gap-3 md:grid-cols-2'}>
-        <div className={rows ? 'fr-md' : 'space-y-2'}>
-          <Label htmlFor="customer-gstin">GSTIN</Label>
-          <Input
-            id="customer-gstin"
-            value={form.taxId}
-            onChange={(e) => setForm((p) => ({ ...p, taxId: e.target.value }))}
-            placeholder="15-character GSTIN"
-          />
-          <GstinCheck
-            gstin={form.taxId}
-            onUse={(d) =>
-              setForm((p) => ({
-                ...p,
-                customerName: p.customerName.trim() ? p.customerName : d.tradeName ?? d.legalName,
-                pan: p.pan.trim() ? p.pan : d.gstin.slice(2, 12),
-                street: d.address ?? p.street,
-                city: d.city ?? p.city,
-                state: gstStateNameOf(d.stateCode) ?? p.state,
-                postalCode: d.pincode ?? p.postalCode,
-              }))
-            }
-          />
-        </div>
-        <div className={rows ? 'fr-sm' : 'space-y-2'}>
-          <Label htmlFor="customer-pan">PAN</Label>
-          <Input
-            id="customer-pan"
-            value={form.pan}
-            onChange={(e) => setForm((p) => ({ ...p, pan: e.target.value }))}
-            placeholder="10-character PAN"
-          />
-        </div>
-      </div>
+      <p className={cn('text-xs text-muted-foreground', rows && 'fr-lg')} data-testid="tax-identity-note">
+        The GSTIN and PAN are kept in Compliance, under Party tax identity.
+      </p>
       <div className={rows ? 'fr-pair' : 'space-y-4'}>
         <div className={rows ? 'fr-md' : 'space-y-2'}>
           <Label htmlFor="customer-email">Email</Label>
@@ -348,7 +312,7 @@ function CustomerFormFields({
         </div>
         <div className={rows ? 'fr-md' : 'space-y-2'}>
           <Label htmlFor="customer-state">State</Label>
-          <GstStateInput id="customer-state" value={form.state} taxId={form.taxId} onChange={(state) => setForm((p) => ({ ...p, state }))} />
+          <GstStateInput id="customer-state" value={form.state} onChange={(state) => setForm((p) => ({ ...p, state }))} />
         </div>
       </div>
       <CustomerGroupingFields value={form} creating={creating} rows={rows} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))} />
@@ -356,14 +320,30 @@ function CustomerFormFields({
   );
 }
 
-function buildCustomerPayload(form: CustomerForm, resolvedShopId: string) {
+/**
+ * What an edit sends. The GSTIN and PAN are not on this form (Compliance keeps them), so they are left out here and
+ * an edit never touches them; sending them as null would wipe them.
+ */
+export function buildCustomerUpdatePayload(form: CustomerForm, crmUsable: boolean) {
+  return {
+    customerName: form.customerName.trim(),
+    email: clearable(form.email),
+    phone: clearable(form.phone),
+    street: clearable(form.street),
+    city: clearable(form.city),
+    state: clearable(form.state),
+    postalCode: clearable(form.postalCode),
+    // B2.2: sent only while customer groups are on (the fields show then); blank clears.
+    ...(crmUsable ? { customerGroupId: form.customerGroupId || null, territoryId: form.territoryId || null, salesPersonId: form.salesPersonId || null } : {}),
+  };
+}
+
+export function buildCustomerPayload(form: CustomerForm, resolvedShopId: string) {
   return {
     shopId: resolvedShopId || undefined,
     customerName: form.customerName.trim(),
     email: stripOptional(form.email),
     phone: stripOptional(form.phone),
-    taxId: stripOptional(form.taxId)?.toUpperCase?.(),
-    pan: stripOptional(form.pan)?.toUpperCase?.(),
     street: stripOptional(form.street),
     city: stripOptional(form.city),
     state: stripOptional(form.state),
@@ -561,8 +541,6 @@ function CustomersListView() {
       customerName: c.customerName,
       email: c.email ?? '',
       phone: c.phone ?? '',
-      taxId: c.taxId ?? '',
-      pan: c.pan ?? '',
       street: c.street ?? '',
       city: c.city ?? '',
       state: c.state ?? '',
@@ -582,17 +560,7 @@ function CustomersListView() {
     }
 
     const payload = {
-      customerName: form.customerName.trim(),
-      email: clearable(form.email),
-      phone: clearable(form.phone),
-      taxId: clearable(form.taxId)?.toUpperCase() ?? null,
-      pan: clearable(form.pan)?.toUpperCase() ?? null,
-      street: clearable(form.street),
-      city: clearable(form.city),
-      state: clearable(form.state),
-      postalCode: clearable(form.postalCode),
-      // B2.2: sent only while customer groups are on (the fields show then); blank clears.
-      ...(crmUsable ? { customerGroupId: form.customerGroupId || null, territoryId: form.territoryId || null, salesPersonId: form.salesPersonId || null } : {}),
+      ...buildCustomerUpdatePayload(form, crmUsable),
       ...customFieldForm.payload(),
     };
     if (!customFieldForm.validate()) return;

@@ -6,7 +6,10 @@ import { EventBus } from '../../common/event-platform/event-bus';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { AccountingPostingModule } from '../accounting/posting/accounting-posting.module';
 import { AuditModule } from '../audit/audit.module';
+import { CustomersModule } from '../customers/customers.module';
 import { InvoicesModule } from '../invoices/invoices.module';
+import { ProductsModule } from '../products/products.module';
+import { SuppliersModule } from '../suppliers/suppliers.module';
 import { ComplianceController } from './compliance.controller';
 import { ComplianceService } from './compliance.service';
 import { EINVOICE_QUEUE, EinvoiceProcessor, EinvoiceRequestedConsumer } from './gsp/einvoice.jobs';
@@ -15,6 +18,7 @@ import { GspModule } from './gsp/gsp.module';
 import { EinvoicesController, GstPortalController } from './gsp/gst-portal.controller';
 import { PARTY_GSTIN_QUEUE, PartyGstinProcessor, PartyGstinScheduler } from './gsp/party-gstins.jobs';
 import { PartyGstinsService } from './gsp/party-gstins.service';
+import { PartyTaxIdentityService } from './gsp/party-tax-identity.service';
 import { GstLutsController } from './gst/gst-luts.controller';
 import { GstLutsService } from './gst/gst-luts.service';
 import { GstRegistersController } from './gst/gst-registers.controller';
@@ -50,6 +54,9 @@ import { TdsService } from './tds/tds.service';
     CacheModule,
     AuditModule,
     InvoicesModule,
+    ProductsModule,
+    CustomersModule,
+    SuppliersModule,
     AccountingPostingModule,
     GspModule,
     BullModule.registerQueue({ name: EINVOICE_QUEUE }),
@@ -82,6 +89,7 @@ import { TdsService } from './tds/tds.service';
     EinvoiceRequestedConsumer,
     EinvoiceProcessor,
     PartyGstinsService,
+    PartyTaxIdentityService,
     PartyGstinScheduler,
     PartyGstinProcessor,
     TdsService,

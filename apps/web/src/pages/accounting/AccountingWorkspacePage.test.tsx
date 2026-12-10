@@ -48,6 +48,20 @@ describe('Accounting workspace', () => {
     expect(screen.getByRole('link', { name: 'Journal entry' })).toHaveAttribute('href', '/accounting/journals/new');
   });
 
+  it('shows the value of the stock on hand, with a link to the report, and hides it without report access', async () => {
+    modules = ['invoices'];
+    books = null;
+    show({ asOf: '2026-11-17', receivables: side('0.00', '0.00'), payables: null, books: null, stockValue: '2500.50' });
+    const card = await screen.findByTestId('kpi-stock-value');
+    expect(card).toHaveTextContent('Stock value');
+    expect(card).toHaveTextContent('₹2,501');
+    expect(within(card).getByRole('link', { name: 'Open report' })).toHaveAttribute('href', '/reports?tab=shop-summary');
+    cleanup();
+    show({ asOf: '2026-11-17', receivables: side('0.00', '0.00'), payables: null, books: null, stockValue: null });
+    await screen.findByTestId('kpi-receivable');
+    expect(screen.queryByTestId('kpi-stock-value')).toBeNull();
+  });
+
   it('lists the areas of accounting only: GST and TDS open from the Compliance app', async () => {
     modules = ['accounting', 'compliance'];
     books = 'ACTIVE';

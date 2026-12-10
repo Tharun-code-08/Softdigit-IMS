@@ -14,6 +14,8 @@ function setup(modules: string[], permissions: string[] = ['compliance:read']) {
       count: jest.fn().mockResolvedValueOnce(7).mockResolvedValueOnce(2).mockResolvedValueOnce(1),
       findMany: jest.fn().mockResolvedValueOnce([bill('EWB-1', '2026-11-17T20:00:00Z')]).mockResolvedValueOnce([bill('EWB-0', '2026-11-16T20:00:00Z')]),
     },
+    customer: { count: jest.fn().mockResolvedValue(3) },
+    supplier: { count: jest.fn().mockResolvedValue(2) },
     einvoiceDocument: { groupBy: jest.fn().mockResolvedValue([{ status: EinvoiceStatus.PENDING, _count: { _all: 3 } }, { status: EinvoiceStatus.FAILED, _count: { _all: 1 } }]) },
   };
   const access = { isEnabled: jest.fn(async (_c: string, _s: string | null, key: string) => modules.includes(key)) };
@@ -39,6 +41,20 @@ describe('ComplianceService.summary', () => {
     const r = await svc.summary(user, now);
     expect(r.ewayBills).toBeNull();
     expect(r.einvoices).toEqual({ pending: 3, failed: 1 });
+  });
+
+  it('counts customers and suppliers with no GSTIN, leaving out the walk-in customer and the one-time supplier', async () => {
+    const { svc, prisma, user } = setup(['compliance']);
+    expect((await svc.summary(user, now)).parties).toEqual({ missingGstin: 5 });
+    const customerWhere = JSON.stringify(prisma.customer.count.mock.calls[0][0].where);
+    expect(customerWhere).toContain('WALK-IN');
+    expect(customerWhere).toContain('"taxId":null');
+    expect(JSON.stringify(prisma.supplier.count.mock.calls[0][0].where)).toContain('ONE-TIME');
+    // Not for a company with only e-way bills, nor without compliance:read.
+    const eway = setup(['eway-bills']);
+    expect((await eway.svc.summary(eway.user, now)).parties).toBeNull();
+    const noRead = setup(['compliance'], []);
+    expect((await noRead.svc.summary(noRead.user, now)).parties).toBeNull();
   });
 
   it('leaves e-invoices out without compliance:read, and is refused with neither module', async () => {

@@ -1,12 +1,10 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { DashboardPage } from './DashboardPage';
 import { dashboardQuickActions } from '@/components/dashboard/DashboardQuickActions';
-import { dashboardPeriodRange, periodKpiLabel } from '@/components/dashboard/dashboard-period';
-import { localDateString } from '@/lib/local-date';
 
 const apiGet = vi.fn();
 vi.mock('@/api/client', () => ({ api: { get: (...args: unknown[]) => apiGet(...args) } }));
@@ -95,23 +93,46 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe('DashboardPage KPIs', () => {
-  it('renders every KPI from the dashboard API response for today', async () => {
+  it('renders the activity counts from the dashboard API response', async () => {
     renderDashboard();
 
-    const activity = await screen.findByLabelText('Activity · Today');
+    const activity = await screen.findByLabelText('Activity');
     // The stock-position row (products, inventory value, low stock, out of stock) is not on the dashboard.
     expect(screen.queryByLabelText('Stock position')).not.toBeInTheDocument();
     for (const name of [/^Total Products/, /^Inventory Value/, /^Low Stock Alerts/, /^Out of Stock/]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
-    expect(await within(activity).findByRole('button', { name: /^Today's sales: ₹1,180\.00 from 1 invoices/ })).toBeInTheDocument();
-    expect(within(activity).getByRole('button', { name: /^Today's purchases: ₹5,000\.00 from 2 purchase orders/ })).toBeInTheDocument();
-    expect(within(activity).getByRole('button', { name: /^Pending Purchase Orders: 4\./ })).toBeInTheDocument();
-    expect(screen.getByText(/1 invoice · ₹118\.00 returned/)).toBeInTheDocument();
+    expect(await within(activity).findByRole('button', { name: /^Pending Purchase Orders: 4\./ })).toBeInTheDocument();
+    expect(within(activity).getByRole('button', { name: /^Recent Transactions: 5\./ })).toBeInTheDocument();
+    // Sales and purchases totals are money: they are in Accounting and Reports, not on the Inventory home.
+    expect(screen.queryByRole('button', { name: /sales:|purchases:/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Sales and purchases period' })).not.toBeInTheDocument();
+    expect(summaryCalls()[0]?.[1]).toEqual({ params: undefined });
+  });
 
-    // The period is the user's own calendar day, sent explicitly.
-    const today = localDateString();
-    expect(summaryCalls()[0]?.[1]).toEqual({ params: { date_from: today, date_to: today } });
+  it('shows no money figure: stock value, receipt totals and sales amounts stay in Accounting', async () => {
+    apiGet.mockImplementation((url: string) =>
+      url === '/dashboard/summary'
+        ? Promise.resolve({
+            data: {
+              data: {
+                ...SUMMARY,
+                recentGoodsReceipts: [{ id: 'gr-1', grNumber: 'GR-1', grDate: '2026-11-19T00:00:00.000Z', supplier: 'Acme Supplies', totalValue: 7500, status: 'POSTED' }],
+                topProducts: [{ id: 'p-1', productCode: 'TOP-1', description: 'Top widget', category: 'Tools', currentStock: 12, unitCost: 50, stockValue: 600 }],
+              },
+            },
+          })
+        : Promise.resolve({ data: { data: [] } }),
+    );
+    renderDashboard();
+    expect(await screen.findByText('GR-1')).toBeInTheDocument();
+    expect(await screen.findByText('Top Products by Stock')).toBeInTheDocument();
+    expect(screen.getByText('TOP-1')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Recent sales' })).toBeInTheDocument();
+    expect(screen.queryByText(/₹/)).not.toBeInTheDocument();
+    for (const heading of ['Unit Cost', 'Stock Value', 'Amount']) {
+      expect(screen.queryByRole('columnheader', { name: heading })).not.toBeInTheDocument();
+    }
   });
 
   it('lists recent sales and recent stock movements from the API', async () => {
@@ -140,7 +161,6 @@ describe('DashboardPage KPIs', () => {
     usableModules = (path) => !path.startsWith('/invoices') && !path.startsWith('/purchase-orders');
     renderDashboard();
     expect(await screen.findByRole('button', { name: /^Recent Transactions: / })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Today's sales/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Pending Purchase Orders/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Recent sales' })).not.toBeInTheDocument();
   });
@@ -214,43 +234,5 @@ describe('DashboardPage quick actions', () => {
     const actions = dashboardQuickActions((path) => path !== '/pos' && path !== '/sales');
     expect(actions.map((a) => a.id)).not.toContain('create-sale');
     expect(actions).toHaveLength(7);
-  });
-});
-
-describe('dashboard period', () => {
-  const now = new Date(2026, 10, 20, 0, 30); // 20 Nov 2026, 00:30 local: still the 20th locally.
-
-  it('builds local calendar ranges', () => {
-    expect(dashboardPeriodRange('today', now)).toEqual({ dateFrom: '2026-11-20', dateTo: '2026-11-20' });
-    expect(dashboardPeriodRange('yesterday', now)).toEqual({ dateFrom: '2026-11-19', dateTo: '2026-11-19' });
-    expect(dashboardPeriodRange('7d', now)).toEqual({ dateFrom: '2026-11-14', dateTo: '2026-11-20' });
-    expect(dashboardPeriodRange('30d', now)).toEqual({ dateFrom: '2026-10-22', dateTo: '2026-11-20' });
-    expect(dashboardPeriodRange('month', now)).toEqual({ dateFrom: '2026-11-01', dateTo: '2026-11-20' });
-  });
-
-  it('labels the period KPIs', () => {
-    expect(periodKpiLabel('today', 'sales')).toBe("Today's sales");
-    expect(periodKpiLabel('7d', 'purchases')).toBe('Purchases · Last 7 days');
-  });
-
-  it('refetches the KPIs for the period picked in the filter', async () => {
-    // Radix Select relies on pointer-capture and scrolling APIs jsdom lacks.
-    Object.assign(Element.prototype, {
-      hasPointerCapture: () => false,
-      releasePointerCapture: () => undefined,
-      scrollIntoView: () => undefined,
-    });
-    renderDashboard();
-    await screen.findByRole('button', { name: /^Pending Purchase Orders: 4\./ });
-
-    fireEvent.pointerDown(screen.getByRole('combobox', { name: 'Sales and purchases period' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    fireEvent.click(await screen.findByRole('option', { name: 'Last 7 days' }));
-
-    const { dateFrom, dateTo } = dashboardPeriodRange('7d');
-    await waitFor(() =>
-      expect(summaryCalls().at(-1)?.[1]).toEqual({ params: { date_from: dateFrom, date_to: dateTo } }),
-    );
-    expect(await screen.findByLabelText('Activity · Last 7 days')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Sales · Last 7 days: / })).toBeInTheDocument();
   });
 });

@@ -222,7 +222,7 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
   },
   {
     path: '/landed-costs',
-    buildItems: (ctx) => [homeItem(ctx), procurementItem(), { label: 'Landed Costs' }],
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Landed Costs' }],
     subtitle: () => 'Add freight, duty and insurance to the cost of goods received.',
   },
   {
@@ -541,9 +541,19 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Imported goods: the customs duty, IGST and cess paid at customs.',
   },
   {
+    path: '/compliance/gst/products',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'GST setup', href: '/compliance/gst' }, { label: 'Product tax' }],
+    subtitle: () => 'HSN code, GST rate and taxable status of each product.',
+  },
+  {
     path: '/compliance/gst/parties',
     buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'GST setup', href: '/compliance/gst' }, { label: 'Party GSTINs' }],
     subtitle: () => 'Customer and supplier GSTINs as the GST portal last reported them.',
+  },
+  {
+    path: '/compliance/gst/party-tax',
+    buildItems: (ctx) => [homeItem(ctx), complianceItem(), { label: 'GST setup', href: '/compliance/gst' }, { label: 'Party tax identity' }],
+    subtitle: () => "Each customer's and supplier's GSTIN and PAN, and each supplier's TDS section.",
   },
   {
     path: '/compliance/gst/portal-usage',

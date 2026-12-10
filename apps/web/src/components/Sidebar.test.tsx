@@ -314,7 +314,7 @@ describe('section tabs', () => {
 
   it('shows the Payables tabs on Supplier bills, not the Buying ones', () => {
     renderAt('/supplier-bills', <ModuleNavigation />);
-    expect(tabLinks('Payables navigation')).toEqual(['Payables', 'Supplier bills', 'Pay suppliers', 'Payment orders']);
+    expect(tabLinks('Payables navigation')).toEqual(['Payables', 'Supplier bills', 'Pay suppliers', 'Payment orders', 'Landed costs']);
     expect(screen.queryByRole('navigation', { name: 'Buying navigation' })).toBeNull();
   });
 
