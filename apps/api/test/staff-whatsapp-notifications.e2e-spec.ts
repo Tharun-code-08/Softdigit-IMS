@@ -1,4 +1,4 @@
-import { Logger, type INestApplication } from '@nestjs/common';
+import type { INestApplication, Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { WhatsAppAdapter, type OutboundTemplate } from '../src/modules/agent-platform/channels/whatsapp/whatsapp.adapter';
 import type { NotificationJob } from '../src/modules/agent-platform/notifications/notification-jobs';
@@ -93,7 +93,9 @@ describe('Staff WhatsApp messages (e2e)', () => {
     const idTag = Date.now().toString(36);
     let sentCount = 0;
     sendTemplate = jest.spyOn(WhatsAppAdapter.prototype, 'sendTemplate').mockImplementation(async () => ({ providerMessageId: `wamid.e2e.${idTag}.${++sentCount}` }));
-    warnings = jest.spyOn(Logger.prototype, 'warn');
+    // The processor's own logger only: other workers of this process share a Redis with other suites' apps, and their
+    // warnings are not this test's business.
+    warnings = jest.spyOn((app.get(NotificationProcessor) as unknown as { logger: Logger }).logger, 'warn');
 
     // Overdue: Acme owes 800 on an invoice 15 days past due and 500 on one 90 days past due; the fixture customer owes 300,
     // 3 days past due. Nobody else owes anything overdue (a third customer's invoice is not due for 10 days).
