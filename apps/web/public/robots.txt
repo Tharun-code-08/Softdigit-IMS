@@ -7,8 +7,6 @@ Allow: /privacy
 Allow: /terms
 Allow: /cancellation
 Allow: /contact
-Allow: /login
-Allow: /signup
 
 # Block authenticated ERP routes from crawlers
 Disallow: /dashboard
@@ -54,8 +52,5 @@ Disallow: /quotation-portal
 # Block API routes
 Disallow: /api/
 
-# Sitemaps
+# The sitemap is written by the build from src/lib/seo.ts (no Crawl-delay: Google ignores it and it slows Bing).
 Sitemap: https://softdigitconsulting.com/sitemap.xml
-
-# Crawl rate — be polite
-Crawl-delay: 2
