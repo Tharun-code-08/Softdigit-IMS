@@ -43,9 +43,18 @@ export function uniqueCode(prefix: string) {
  * Today as the books see it: the calendar date in the tenants' default time zone (India). From midnight to
  * 05:30 IST the UTC date is still yesterday, and a document dated with it would fall before books activated
  * today. (Date guards accept any date that is already today somewhere, so this is never "in the future".)
+ * The database's own date (`NOW()`, `CURRENT_DATE`, in UTC) and the server's can still be a day behind this one in that window: a test
+ * that expects an exact age measured by SQL counts from `databaseToday()` (report-fixture) instead.
  */
 export function todayDateString() {
   return businessDate().toISOString().slice(0, 10);
+}
+
+/** The business date `days` days before today (negative: after), as YYYY-MM-DD: `todayDateString()` counted back. */
+export function daysBeforeToday(days: number) {
+  const d = businessDate();
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
 }
 
 export function tomorrowDateString() {

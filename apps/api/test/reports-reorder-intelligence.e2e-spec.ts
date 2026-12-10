@@ -76,12 +76,18 @@ describe('Report: reorder intelligence (e2e)', () => {
 
   it('reads demand from the chosen dates, sorts and narrows by category', async () => {
     if (!E2E_DB_ENABLED) return;
-    // A month with no sales: no demand, so only the top-up to the minimum is suggested.
+    // A month with no sales: no demand, so only the top-up to the minimum is suggested. Both products then show 999 days left, and the
+    // report sorts by days left alone, so which of the two comes first is up to the query plan (on CI it flips between runs): compare
+    // the two rows without their order.
     const quiet = await reorder(main, '&date_from=2020-01-01&date_to=2020-01-31');
-    expect(quiet.items.map((i) => [i.productCode, i.salesLast30Days, i.daysRemaining, i.suggestedOrderQty])).toEqual([
-      [main.productA.code, 0, 999, 3],
-      [main.productB.code, 0, 999, 6],
-    ]);
+    const quietRows = quiet.items.map((i) => [i.productCode, i.salesLast30Days, i.daysRemaining, i.suggestedOrderQty]);
+    expect(quietRows).toHaveLength(2);
+    expect(quietRows).toEqual(
+      expect.arrayContaining([
+        [main.productA.code, 0, 999, 3],
+        [main.productB.code, 0, 999, 6],
+      ]),
+    );
     expect((await reorder(main, '&sort_by=avgSalesPerDay')).items[0].productCode).toBe(main.productA.code);
     expect((await reorder(main, '&category=no-such-category')).items).toEqual([]);
     expect((await reorder(main, '&limit=1&page=2')).items.map((i) => i.productCode)).toEqual([main.productB.code]);

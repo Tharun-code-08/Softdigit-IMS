@@ -42,6 +42,17 @@ export function ok<T>(res: Response, status?: number): T {
 
 export const asSystem = <T>(fn: () => Promise<T>): Promise<T> => TenantContext.runWithSystemAccess(fn);
 
+/**
+ * Today by the database's clock, as YYYY-MM-DD. The aging reports measure an invoice's age in SQL (`NOW() - invoice_date`) and the app's
+ * connections run in UTC, so a test that seeds invoice dates and then expects an exact age ("overdue by 10 days") has to count from this
+ * date, not from the business date (`todayDateString()`, India's calendar): between 00:00 and 05:30 IST the two differ by a day and every
+ * age comes out one short.
+ */
+export async function databaseToday(app: INestApplication): Promise<string> {
+  const [row] = await asSystem(() => app.get(PrismaService).$queryRaw<{ today: string }[]>`SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today`);
+  return row.today;
+}
+
 /** Receives stock through a posted goods receipt. */
 export async function receive(app: INestApplication, ctx: WorkflowContext, productId: string, quantity: number, rate: number, supplierName = 'Report Supplier'): Promise<string> {
   const api = authed(app, ctx.token);

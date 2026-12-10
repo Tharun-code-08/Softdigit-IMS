@@ -1,8 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { todayDateString, unwrap } from './helpers/e2e-http';
-import { addProduct, asSystem, ok, posSale, receive, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
+import { unwrap } from './helpers/e2e-http';
+import { addProduct, asSystem, databaseToday, ok, posSale, receive, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
 
 type ActionCenter = {
   generatedAt: string;
@@ -47,7 +47,9 @@ describe('Report: action center (e2e)', () => {
     const name = `Big Debtor ${tag}`;
     const customer = ok<{ id: string }>(await main.api.post('/api/v1/customers').send({ customerCode: `AC-${tag}`.toUpperCase(), customerName: name, shopId: main.shopId, phone: '+94771234571' }));
     debtor = { id: customer.id, name };
-    const today = new Date(`${todayDateString()}T00:00:00.000Z`).getTime();
+    // The overdue days come from the aging report, which counts with the database's clock (NOW() - invoice_date), so count from the
+    // database's today, not from India's business date: between 00:00 and 05:30 IST they differ by a day (see databaseToday).
+    const today = new Date(`${await databaseToday(app)}T00:00:00.000Z`).getTime();
     await asSystem(() =>
       prisma.invoiceHeader.create({
         data: { invoiceNumber: `INV-AC-${tag}`, invoiceDate: new Date(today - 40 * DAY), dueDate: new Date(today - 10 * DAY), customerId: debtor.id, shopId: main.shopId, status: 'ISSUED', totalValue: 200000 },
