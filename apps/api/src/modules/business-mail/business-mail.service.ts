@@ -13,6 +13,9 @@ import {
   CLAIM_TTL_MS,
   DOCUMENT_EMAIL_QUEUE,
   MAX_BACKGROUND_RETRIES,
+  STUCK_AFTER_MS,
+  SWEEP_BATCH,
+  SWEEP_IDLE_MS,
   backgroundRetryDelayMs,
 } from '../document-email/document-email.constants';
 
@@ -293,6 +296,45 @@ export class BusinessMailService {
     } finally {
       await this.release(row.id);
     }
+  }
+
+  /**
+   * Finds emails that are waiting but that nothing is working on (the job that was to send them or
+   * retry them was lost: a restart, a Redis flush) and hands each to the queue again; one that could
+   * not be sent for a day, or that carried a file that is not kept, is ended as failed with the
+   * reason. The claim makes a second worker harmless, so this may run as often as it likes.
+   */
+  async sweep(now = new Date()): Promise<{ redispatched: number; failed: number }> {
+    const rows = await this.prisma.documentEmailOutbox.findMany({
+      where: {
+        status: { in: [DocumentEmailStatus.PENDING_PDF, DocumentEmailStatus.PENDING_SEND] },
+        updatedAt: { lt: new Date(now.getTime() - SWEEP_IDLE_MS) },
+        AND: [
+          { OR: [{ processingAt: null }, { processingAt: { lt: new Date(now.getTime() - CLAIM_TTL_MS) } }] },
+          { OR: [{ nextRetryAt: null }, { nextRetryAt: { lt: now } }] },
+        ],
+      },
+      orderBy: { createdAt: 'asc' },
+      take: SWEEP_BATCH,
+    });
+    let redispatched = 0;
+    let failed = 0;
+    const slot = Math.floor(now.getTime() / SWEEP_IDLE_MS);
+    for (const row of rows) {
+      const payload = row.payloadJson as unknown as PreparedMailPayload | null;
+      if (now.getTime() - row.createdAt.getTime() > STUCK_AFTER_MS) {
+        await this.markFailed(row.id, { code: 'STUCK', message: 'This email could not be sent for 24 hours, so it was stopped. Send it again from the document.' });
+        failed += 1;
+      } else if (payload?.kind === 'prepared' && payload.transientAttachments) {
+        await this.markFailed(row.id, { code: 'STUCK', message: 'This email carried a file that is not kept, so it cannot be sent again from here. Send it again from where it came from.' });
+        failed += 1;
+      } else {
+        await this.queue.add('retry', { outboxId: row.id }, { jobId: `document-email-${row.id}-sweep-${slot}`, removeOnComplete: true, removeOnFail: false });
+        redispatched += 1;
+      }
+    }
+    if (redispatched || failed) this.logger.warn(`Email sweeper: ${redispatched} sent to the queue again, ${failed} ended as failed`);
+    return { redispatched, failed };
   }
 
   /** The outcome a row stands for, for a caller that asked for the same send again. */

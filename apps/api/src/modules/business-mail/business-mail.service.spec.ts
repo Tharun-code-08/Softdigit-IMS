@@ -170,3 +170,54 @@ describe('BusinessMailService.scheduleRetry', () => {
     expect(queue.add).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('BusinessMailService.sweep', () => {
+  const minutes = (n: number) => new Date(Date.now() - n * 60_000);
+
+  /** A queued email whose job was lost: it has been idle for `idleMinutes`. */
+  async function stranded(s: ReturnType<typeof setup>, idleMinutes: number, over: Record<string, unknown> = {}) {
+    const id = (await s.service.deliver(input({ mode: 'queue' }))).outboxId;
+    Object.assign(s.outbox.get(id), { updatedAt: minutes(idleMinutes), createdAt: minutes(idleMinutes), ...over });
+    s.queue.add.mockClear();
+    return id;
+  }
+
+  it('hands an email that nothing is working on back to the queue', async () => {
+    const s = setup();
+    const id = await stranded(s, 20);
+    await expect(s.service.sweep()).resolves.toEqual({ redispatched: 1, failed: 0 });
+    expect(s.queue.add).toHaveBeenCalledWith('retry', { outboxId: id }, expect.objectContaining({ jobId: expect.stringContaining(`document-email-${id}-sweep-`) }));
+  });
+
+  it('leaves alone an email that is new, being sent, waiting for its retry, or already done', async () => {
+    const s = setup();
+    await stranded(s, 5);
+    await stranded(s, 30, { processingAt: minutes(2) });
+    await stranded(s, 30, { nextRetryAt: new Date(Date.now() + 10 * 60_000) });
+    await stranded(s, 30, { status: DocumentEmailStatus.SENT });
+    await expect(s.service.sweep()).resolves.toEqual({ redispatched: 0, failed: 0 });
+    expect(s.queue.add).not.toHaveBeenCalled();
+  });
+
+  it('takes up an email whose worker died, and one whose retry time has passed', async () => {
+    const s = setup();
+    await stranded(s, 30, { processingAt: minutes(15) });
+    await stranded(s, 30, { nextRetryAt: minutes(3) });
+    await expect(s.service.sweep()).resolves.toEqual({ redispatched: 2, failed: 0 });
+  });
+
+  it('ends an email that could not be sent for a day, with the reason', async () => {
+    const s = setup();
+    const id = await stranded(s, 25 * 60);
+    await expect(s.service.sweep()).resolves.toEqual({ redispatched: 0, failed: 1 });
+    expect(s.outbox.get(id)).toMatchObject({ status: DocumentEmailStatus.FAILED, failureCode: 'STUCK', processingAt: null });
+    expect(s.queue.add).not.toHaveBeenCalled();
+  });
+
+  it('ends an email that carried a file that was not kept, since it cannot be sent again from here', async () => {
+    const s = setup();
+    const id = await stranded(s, 20, { payloadJson: { kind: 'prepared', transientAttachments: true } });
+    await expect(s.service.sweep()).resolves.toEqual({ redispatched: 0, failed: 1 });
+    expect(s.outbox.get(id).lastError).toMatch(/not kept/);
+  });
+});

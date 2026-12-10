@@ -1,8 +1,8 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
-import { DocumentEmailStatus, PlatformNotificationCategory, PlatformNotificationSeverity } from '@prisma/client';
-import { recordSuppression } from '../../common/mail/email-suppression';
+import { DocumentEmailStatus, PlatformNotificationCategory, PlatformNotificationSeverity, SystemEmailStatus } from '@prisma/client';
+import { recordSuppression, recordWorkspaceSuppression } from '../../common/mail/email-suppression';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformNotificationService } from '../platform-notifications/platform-notification.service';
@@ -35,12 +35,14 @@ export type SesEventOutcome = { ok: true; handled: string };
  * posts them to the webhook. A message is acted on only when it is for our topic
  * (SES_EVENTS_TOPIC_ARN) and Amazon's signature on it checks out.
  *
- * A delivery, bounce or spam complaint updates the sent document in the email log. What the
+ * A delivery, bounce or spam complaint updates the sent mail in the email log (the workspace's log for
+ * business mail, the system log for the platform's own). What the
  * mail was (the `kind` tag) decides the rest: a workspace's mail (documents, its Softdigit
  * address, its own domain) is counted per workspace, and a workspace with too many bounces or
  * complaints is paused before it can hurt delivery for everyone; platform mail puts a bounced
  * address on the suppression list; the copy of a customer's reply sent to the owner is only
- * logged. Events with no `kind` (mail sent before it existed) follow their company tag.
+ * logged; an address a workspace's mail bounced to or was reported by goes on that workspace's own
+ * blocked list, which its later sends check. Events with no `kind` (mail sent before it existed) follow their company tag.
  */
 @Injectable()
 export class SesEventsService {
@@ -96,9 +98,14 @@ export class SesEventsService {
         return 'send';
       }
       case 'Delivery': {
+        const now = new Date();
         await this.prisma.documentEmailOutbox.updateMany({
           where: { providerMessageId, status: DocumentEmailStatus.SENT },
-          data: { status: DocumentEmailStatus.DELIVERED, deliveredAt: new Date() },
+          data: { status: DocumentEmailStatus.DELIVERED, deliveredAt: now },
+        });
+        await this.prisma.systemEmailMessage.updateMany({
+          where: { providerMessageId, status: SystemEmailStatus.SENT },
+          data: { status: SystemEmailStatus.DELIVERED, deliveredAt: now },
         });
         if (companyId) await this.workspaceMail.addStats(companyId, day, { delivered: recipients(event.delivery?.recipients?.length) });
         return 'delivery';
@@ -111,11 +118,19 @@ export class SesEventsService {
           where: { providerMessageId, status: { in: [DocumentEmailStatus.SENT, DocumentEmailStatus.DELIVERED] } },
           data: { status: DocumentEmailStatus.BOUNCED, lastError: `Not delivered: ${detail}` },
         });
+        await this.prisma.systemEmailMessage.updateMany({
+          where: { providerMessageId, status: { in: [SystemEmailStatus.SENT, SystemEmailStatus.DELIVERED] } },
+          data: { status: SystemEmailStatus.BOUNCED, lastError: `Not delivered: ${detail}`, failureCode: 'PROVIDER_REJECTED' },
+        });
         // Only an address that does not exist says something about the sender's list. A full
         // mailbox does not, and an address the provider already refuses was never tried.
         const counts = bounce.bounceType === 'Permanent' && !SUPPRESSED.has(String(bounce.bounceSubType));
         if (companyId && counts) {
           await this.workspaceMail.addStats(companyId, day, { bounced: recipients(bounce.bouncedRecipients?.length) });
+          // The workspace's own list: its later mail to this address is refused, other workspaces' is not.
+          for (const r of bounce.bouncedRecipients ?? []) {
+            if (r.emailAddress) await recordWorkspaceSuppression(this.prisma, companyId, r.emailAddress, 'BOUNCE', r.diagnosticCode || detail, providerMessageId);
+          }
           await this.pauseIfUnhealthy(companyId);
         }
         if (platformMail && counts) {
@@ -132,8 +147,15 @@ export class SesEventsService {
           where: { providerMessageId, status: { in: [DocumentEmailStatus.SENT, DocumentEmailStatus.DELIVERED] } },
           data: { status: DocumentEmailStatus.COMPLAINED, lastError: 'The recipient marked this email as spam.' },
         });
+        await this.prisma.systemEmailMessage.updateMany({
+          where: { providerMessageId, status: { in: [SystemEmailStatus.SENT, SystemEmailStatus.DELIVERED] } },
+          data: { status: SystemEmailStatus.COMPLAINED, lastError: 'The recipient marked this email as spam.' },
+        });
         if (companyId) {
           await this.workspaceMail.addStats(companyId, day, { complained: recipients(event.complaint?.complainedRecipients?.length) });
+          for (const r of event.complaint?.complainedRecipients ?? []) {
+            if (r.emailAddress) await recordWorkspaceSuppression(this.prisma, companyId, r.emailAddress, 'COMPLAINT', event.complaint?.complaintFeedbackType ?? null, providerMessageId);
+          }
           await this.pauseIfUnhealthy(companyId);
         } else if (platformMail) {
           this.logger.warn(`Platform mail marked as spam (${providerMessageId})`);
@@ -151,7 +173,11 @@ export class SesEventsService {
       case 'Reject': {
         await this.prisma.documentEmailOutbox.updateMany({
           where: { providerMessageId, status: DocumentEmailStatus.SENT },
-          data: { status: DocumentEmailStatus.FAILED, lastError: `Rejected by the mail provider: ${(event.reject?.reason ?? 'unknown').slice(0, 200)}` },
+          data: { status: DocumentEmailStatus.FAILED, failureCode: 'PROVIDER_REJECTED', lastError: `Rejected by the mail provider: ${(event.reject?.reason ?? 'unknown').slice(0, 200)}` },
+        });
+        await this.prisma.systemEmailMessage.updateMany({
+          where: { providerMessageId, status: SystemEmailStatus.SENT },
+          data: { status: SystemEmailStatus.FAILED, failureCode: 'PROVIDER_REJECTED', lastError: `Rejected by the mail provider: ${(event.reject?.reason ?? 'unknown').slice(0, 200)}` },
         });
         return 'reject';
       }

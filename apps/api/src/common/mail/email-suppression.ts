@@ -36,3 +36,30 @@ export async function isSuppressed(prisma: PrismaService, email: string, reasons
   if (!row) return false;
   return !reasons || reasons.includes(row.reason as SuppressionReason);
 }
+
+/**
+ * A workspace's own list: an address its mail bounced to (it does not exist) or was reported as spam
+ * by. Mail from that workspace to it is not sent again; other workspaces are not affected. A
+ * complaint replaces a bounce, and a list entry a person added is kept as it is.
+ */
+export async function recordWorkspaceSuppression(
+  prisma: PrismaService,
+  companyId: string,
+  email: string,
+  reason: 'BOUNCE' | 'COMPLAINT',
+  detail?: string | null,
+  providerMessageId?: string | null,
+): Promise<void> {
+  const address = normaliseAddress(email);
+  if (!address.includes('@')) return;
+  const data = { reason, detail: detail ? detail.slice(0, 300) : null, providerMessageId: providerMessageId ?? null };
+  await TenantContext.runWithSystemAccess(async () => {
+    const existing = await prisma.companyEmailSuppression.findUnique({ where: { companyId_email: { companyId, email: address } }, select: { reason: true } });
+    if (existing?.reason === 'MANUAL' || (existing?.reason === 'COMPLAINT' && reason === 'BOUNCE')) return;
+    await prisma.companyEmailSuppression.upsert({
+      where: { companyId_email: { companyId, email: address } },
+      create: { companyId, email: address, ...data },
+      update: data,
+    });
+  });
+}

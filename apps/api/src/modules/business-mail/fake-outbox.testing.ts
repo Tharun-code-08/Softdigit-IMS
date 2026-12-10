@@ -87,7 +87,7 @@ export class FakeOutbox {
     if (orderBy?.createdAt === 'desc') found = [...found].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     return found[0] ? { ...found[0] } : null;
   });
-  findMany = jest.fn(async ({ where, take }: { where?: Row; take?: number }) => this.rows.filter((r) => matches(r, where)).slice(0, take ?? 1000).map((r) => ({ ...r })));
+  findMany = jest.fn(async ({ where, take }: { where?: Row; take?: number; orderBy?: unknown; select?: unknown }) => this.rows.filter((r) => matches(r, where)).slice(0, take ?? 1000).map((r) => ({ ...r })));
   update = jest.fn(async ({ where, data }: { where: Row; data: Row }) => {
     const row = this.rows.find((r) => matches(r, where));
     if (!row) throw new Error('Record not found');
