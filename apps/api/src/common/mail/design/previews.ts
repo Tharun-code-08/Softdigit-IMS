@@ -31,6 +31,8 @@ import {
   returnNoticeDefaults,
   rfqInviteDefaults,
   salesQuotationDefaults,
+  creditNoteDefaults,
+  partyStatementDefaults,
   userInviteDefaults,
 } from '../../../modules/email-notifications/email-notifications.outbound';
 import {
@@ -393,6 +395,57 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
           },
           company,
         ),
+      ),
+  },
+  {
+    id: 'workspace-credit-note',
+    label: 'Credit note to a customer',
+    kind: 'workspace',
+    render: () =>
+      workspace(
+        'credit_note_customer',
+        creditNoteDefaults({
+          customerName: 'Kumar Hardware',
+          creditNoteNumber: 'CN-2026-0041',
+          creditDate: '04 Dec 2026',
+          amount: '₹4,720.00',
+          invoiceNumber: 'INV-2026-0912',
+          companyName: company,
+        }),
+      ),
+  },
+  {
+    id: 'workspace-customer-statement',
+    label: 'Statement of account to a customer',
+    kind: 'workspace',
+    render: () =>
+      workspace(
+        'customer_statement',
+        partyStatementDefaults({
+          side: 'customer',
+          partyName: 'Kumar Hardware',
+          period: '01 Dec 2026 to 10 Dec 2026',
+          openingBalance: '₹12,400.00',
+          closingBalance: '₹36,800.00',
+          companyName: company,
+        }),
+      ),
+  },
+  {
+    id: 'workspace-supplier-statement',
+    label: 'Statement of account to a supplier',
+    kind: 'workspace',
+    render: () =>
+      workspace(
+        'supplier_statement',
+        partyStatementDefaults({
+          side: 'supplier',
+          partyName: 'Sri Lakshmi Traders',
+          period: '01 Dec 2026 to 10 Dec 2026',
+          openingBalance: '₹58,000.00',
+          closingBalance: '₹21,500.00',
+          companyName: company,
+        }),
       ),
   },
   {

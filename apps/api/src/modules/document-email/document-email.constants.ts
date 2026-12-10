@@ -48,6 +48,9 @@ export const DOCUMENT_KIND_TO_AUDIT_ENTITY: Record<string, string> = {
   'supplier-payment': 'SUPPLIER_PAYMENT',
   payment: 'PAYMENT',
   'sales-quotation': 'SALES_QUOTATION',
+  'credit-note': 'CREDIT_NOTE',
+  'customer-statement': 'CUSTOMER',
+  'supplier-statement': 'SUPPLIER',
 };
 
 export function statusToClient(status: string): string {

@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/client';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared';
+import { ComposeEmailDialog } from '@/components/shared/ComposeEmailDialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -45,6 +47,7 @@ export function StatementsPage() {
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
   const accountingOn = useModuleUsable()('accounting');
+  const [composeOpen, setComposeOpen] = useState(false);
 
   const customers = useCustomers(undefined, { fetchAll: true });
   const suppliers = useSuppliers();
@@ -85,12 +88,27 @@ export function StatementsPage() {
     <AppLayout active="Reports">
       <div className="space-y-6">
       <PageHeader title="Account statements" description="A customer's or supplier's documents in a period, with opening, running and closing balances">
+        {accountingOn && partyId ? (
+          <Button variant="outline" onClick={() => setComposeOpen(true)}>
+            Email this statement
+          </Button>
+        ) : null}
         {accountingOn && kind === 'customer' && partyId ? (
           <Button variant="outline" asChild>
             <Link to="/accounting/collections">Email statements</Link>
           </Button>
         ) : null}
       </PageHeader>
+
+      {accountingOn && partyId && composeOpen ? (
+        <ComposeEmailDialog
+          kind={kind === 'customer' ? 'customer-statement' : 'supplier-statement'}
+          id={partyId}
+          open={composeOpen}
+          onOpenChange={setComposeOpen}
+          period={{ from: from || undefined, to: to || undefined }}
+        />
+      ) : null}
 
       <Card>
         <CardContent className="grid gap-3 pt-6 sm:grid-cols-2 lg:grid-cols-4">

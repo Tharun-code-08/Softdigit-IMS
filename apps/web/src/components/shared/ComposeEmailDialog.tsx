@@ -15,9 +15,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { fetchEmailDraft, useSendDocumentEmail, type ComposeBody, type EmailDraft } from '@/hooks/use-document-send';
+import { fetchEmailDraft, useSendDocumentEmail, type ComposeBody, type EmailDraft, type SendableKind, type SendPeriod } from '@/hooks/use-document-send';
 import { getApiErrorMessage } from '@/lib/api-error';
-import type { DocumentPdfKind } from '@/lib/document-pdf';
 import { toastDocumentSent } from '@/lib/document-send-result';
 
 const MAX_MESSAGE = 5000;
@@ -31,12 +30,14 @@ export function parseAddressList(value: string): string[] {
 }
 
 type ComposeEmailDialogProps = {
-  kind: DocumentPdfKind;
+  kind: SendableKind;
   id: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** A document that was sent before is sent again on purpose. */
   resend?: boolean;
+  /** For a statement of account: the period it covers (the API defaults it to this month so far). */
+  period?: SendPeriod;
 };
 
 /**
@@ -44,16 +45,16 @@ type ComposeEmailDialogProps = {
  * recipients, copies or another subject. Nothing here is a free-form mail client: the email is always
  * about this one document, with its PDF.
  */
-export function ComposeEmailDialog({ kind, id, open, onOpenChange, resend = false }: ComposeEmailDialogProps) {
+export function ComposeEmailDialog({ kind, id, open, onOpenChange, resend = false, period }: ComposeEmailDialogProps) {
   const navigate = useNavigate();
   const sendMut = useSendDocumentEmail(kind);
 
   const draftQuery = useQuery({
-    queryKey: ['email-draft', kind, id],
+    queryKey: ['email-draft', kind, id, period?.from ?? '', period?.to ?? ''],
     enabled: open,
     staleTime: 0,
     gcTime: 0,
-    queryFn: () => fetchEmailDraft(kind, id),
+    queryFn: () => fetchEmailDraft(kind, id, {}, period),
   });
   const draft = draftQuery.data;
 
@@ -100,7 +101,7 @@ export function ComposeEmailDialog({ kind, id, open, onOpenChange, resend = fals
     setTab('preview');
     setPreviewing(true);
     try {
-      setPreview(await fetchEmailDraft(kind, id, compose));
+      setPreview(await fetchEmailDraft(kind, id, compose, period));
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Could not prepare the preview'));
       setTab('edit');
@@ -111,7 +112,7 @@ export function ComposeEmailDialog({ kind, id, open, onOpenChange, resend = fals
 
   const onSend = async () => {
     try {
-      const result = await sendMut.mutateAsync({ id, resend, compose });
+      const result = await sendMut.mutateAsync({ id, resend, compose, period });
       toastDocumentSent(result, navigate);
       onOpenChange(false);
     } catch (err: unknown) {

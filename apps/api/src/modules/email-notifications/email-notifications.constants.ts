@@ -14,6 +14,9 @@ export const EMAIL_TEMPLATE_IDS = [
   'goods_receipt_supplier',
   'user_invite',
   'goods_receipt_posted',
+  'credit_note_customer',
+  'customer_statement',
+  'supplier_statement',
 ] as const;
 
 export type EmailTemplateId = (typeof EMAIL_TEMPLATE_IDS)[number];
@@ -229,6 +232,42 @@ export const EMAIL_TEMPLATE_DEFINITIONS: EmailTemplateDefinition[] = [
       'Hello {{supplier_name}},\n\nGoods receipt {{gr_number}} dated {{gr_date}} has been posted for {{shop_name}}.\nPurchase order: {{po_number}}\nTotal: {{total_value}}\n\n{{company_name}}',
     defaultBodyHtml:
       '<p>Hello {{supplier_name}},</p><p>Goods receipt <strong>{{gr_number}}</strong> dated {{gr_date}} has been posted for {{shop_name}}.</p><p>Purchase order: {{po_number}}<br/>Total: {{total_value}}</p><p>{{company_name}}</p>',
+  },
+  {
+    id: 'credit_note_customer',
+    label: 'Credit Note',
+    group: 'sales',
+    description: 'Sent to the customer when a credit note is emailed.',
+    placeholders: ['customer_name', 'credit_note_number', 'credit_date', 'amount', 'invoice_number', 'company_name'],
+    defaultSubject: 'Credit note {{credit_note_number}} from {{company_name}}',
+    defaultBodyText:
+      'Dear {{customer_name}},\n\nCredit note {{credit_note_number}} dated {{credit_date}} has been issued.\nAmount: {{amount}}\nAgainst invoice: {{invoice_number}}\n\nThank you,\n{{company_name}}',
+    defaultBodyHtml:
+      '<p>Dear {{customer_name}},</p><p>Credit note <strong>{{credit_note_number}}</strong> dated {{credit_date}} has been issued.</p><p>Amount: {{amount}}<br/>Against invoice: {{invoice_number}}</p><p>Thank you,<br/>{{company_name}}</p>',
+  },
+  {
+    id: 'customer_statement',
+    label: 'Customer Statement',
+    group: 'sales',
+    description: "Sent to the customer when their statement of account is emailed.",
+    placeholders: ['customer_name', 'period', 'opening_balance', 'closing_balance', 'company_name'],
+    defaultSubject: 'Statement of account {{period}} from {{company_name}}',
+    defaultBodyText:
+      'Dear {{customer_name}},\n\nYour statement of account for {{period}} is attached.\nOpening balance: {{opening_balance}}\nClosing balance: {{closing_balance}}\n\nThank you,\n{{company_name}}',
+    defaultBodyHtml:
+      '<p>Dear {{customer_name}},</p><p>Your statement of account for {{period}} is attached.</p><p>Opening balance: {{opening_balance}}<br/>Closing balance: {{closing_balance}}</p><p>Thank you,<br/>{{company_name}}</p>',
+  },
+  {
+    id: 'supplier_statement',
+    label: 'Supplier Statement',
+    group: 'procurement',
+    description: "Sent to the supplier when their statement of account is emailed.",
+    placeholders: ['supplier_name', 'period', 'opening_balance', 'closing_balance', 'company_name'],
+    defaultSubject: 'Statement of account {{period}} from {{company_name}}',
+    defaultBodyText:
+      'Hello {{supplier_name}},\n\nOur statement of account with you for {{period}} is attached.\nOpening balance: {{opening_balance}}\nClosing balance: {{closing_balance}}\n\nPlease tell us if anything does not match your records.\n{{company_name}}',
+    defaultBodyHtml:
+      '<p>Hello {{supplier_name}},</p><p>Our statement of account with you for {{period}} is attached.</p><p>Opening balance: {{opening_balance}}<br/>Closing balance: {{closing_balance}}</p><p>Please tell us if anything does not match your records.</p><p>{{company_name}}</p>',
   },
 ];
 

@@ -4,7 +4,16 @@ import type { DocumentPdfKind } from '@/lib/document-pdf';
 import { apiData } from '@/lib/api-data';
 import type { SentVia } from '@/lib/document-send-result';
 
-const SEND_PATH_BY_KIND: Partial<Record<DocumentPdfKind, string>> = {
+/** Everything that can be emailed from the composer: the documents with a PDF, a credit note and a statement of account. */
+export type SendableKind = DocumentPdfKind | 'credit-note' | 'customer-statement' | 'supplier-statement';
+
+/** A statement is for a period; the others have none. */
+export type SendPeriod = { from?: string; to?: string };
+
+const SEND_PATH_BY_KIND: Partial<Record<SendableKind, string>> = {
+  'credit-note': '/credit-notes',
+  'customer-statement': '/accounting/statements',
+  'supplier-statement': '/accounting/statements/suppliers',
   'purchase-order': '/purchase-orders',
   invoice: '/invoices',
   payment: '/payments',
@@ -39,30 +48,38 @@ export type EmailDraft = {
   warnings: string[];
 };
 
-export function canSendDocumentEmail(kind: DocumentPdfKind): boolean {
+export function canSendDocumentEmail(kind: SendableKind): boolean {
   return Boolean(SEND_PATH_BY_KIND[kind]);
 }
 
 /** Asks for the email as it would go out with these changes. Nothing is sent. */
-export async function fetchEmailDraft(kind: DocumentPdfKind, id: string, compose: ComposeBody = {}): Promise<EmailDraft> {
+export async function fetchEmailDraft(kind: SendableKind, id: string, compose: ComposeBody = {}, period?: SendPeriod): Promise<EmailDraft> {
   const basePath = SEND_PATH_BY_KIND[kind];
   if (!basePath) throw new Error(`Send not supported for document kind: ${kind}`);
-  const res = await api.post(`${basePath}/${id}/send?draft=true`, compose);
+  const res = await api.post(`${basePath}/${id}/send${sendQuery({ draft: 'true', ...period })}`, compose);
   const result = apiData<{ draft?: EmailDraft }>(res);
   if (!result?.draft) throw new Error('The email could not be prepared.');
   return result.draft;
 }
 
-export function useSendDocumentEmail(kind: DocumentPdfKind) {
+/** "?a=1&b=2" from the values that are set. */
+function sendQuery(values: Record<string, string | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) if (value) query.set(key, value);
+  const text = query.toString();
+  return text ? `?${text}` : '';
+}
+
+export function useSendDocumentEmail(kind: SendableKind) {
   const qc = useQueryClient();
   const basePath = SEND_PATH_BY_KIND[kind];
 
   return useMutation({
-    mutationFn: async ({ id, resend, compose }: { id: string; resend?: boolean; compose?: ComposeBody }) => {
+    mutationFn: async ({ id, resend, compose, period }: { id: string; resend?: boolean; compose?: ComposeBody; period?: SendPeriod }) => {
       if (!basePath) {
         throw new Error(`Send not supported for document kind: ${kind}`);
       }
-      const res = await api.post(`${basePath}/${id}/send${resend ? '?resend=true' : ''}`, compose);
+      const res = await api.post(`${basePath}/${id}/send${sendQuery({ resend: resend ? 'true' : undefined, ...period })}`, compose);
       return apiData(res);
     },
     onSuccess: (_data, { id }) => {
@@ -86,6 +103,8 @@ export function useSendDocumentEmail(kind: DocumentPdfKind) {
         qc.invalidateQueries({ queryKey: ['sales-quotations'] });
       } else if (kind === 'goods-return') {
         qc.invalidateQueries({ queryKey: ['returns'] });
+      } else if (kind === 'credit-note') {
+        qc.invalidateQueries({ queryKey: ['credit-notes'] });
       }
     },
   });

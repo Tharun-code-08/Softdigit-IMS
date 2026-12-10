@@ -368,6 +368,101 @@ export class DocumentEmailService {
     });
   }
 
+  /**
+   * Emails a document whose PDF is made while the request runs (a credit note, a statement of account).
+   * Nothing stored could make the file again, so it goes with this one attempt and a refusal or failure is
+   * told to the person who asked, not retried in the background. The composer works as for any document.
+   */
+  async sendRenderedDocument(
+    user: RequestUser,
+    args: SendExtras & {
+      entityType: string;
+      entityId: string;
+      documentNumber: string;
+      templateId: string;
+      companyId: string;
+      shopId: string;
+      recipient: string;
+      prepared: EmailOverrides;
+      /** The business name shown as the sender when the email goes from the SoftdigitIMS address. */
+      fromName?: string;
+      trigger: DocumentEmailTrigger;
+      pdf: () => Promise<{ buffer: Buffer; filename: string }>;
+    },
+  ): Promise<DocumentEmailSendResult> {
+    const composed = applyCompose({ recipient: args.recipient, overrides: args.prepared, compose: args.compose });
+    const recipient = composed.recipient;
+    const overrides = composed.overrides;
+    if (args.draft) return this.draftResult(args, recipient, overrides);
+
+    // The same manual send again within a minute (a double click) is the same send; a changed note is not.
+    if (args.trigger === DocumentEmailTrigger.MANUAL) {
+      const recent = await this.prisma.documentEmailOutbox.findFirst({
+        where: {
+          companyId: args.companyId,
+          entityType: args.entityType,
+          entityId: args.entityId,
+          recipient,
+          subject: overrides.subject,
+          bodyText: overrides.text,
+          status: { not: DocumentEmailStatus.FAILED },
+          createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (recent) return this.replayResult(recent);
+    }
+
+    const screened = await this.businessMail.screenRecipients(args.companyId, recipient, overrides.cc, overrides.bcc);
+    const file = await args.pdf();
+    const requestKey = RequestContextStore.get()?.idempotencyKey ?? null;
+    const outcome = await this.businessMail.deliver({
+      companyId: args.companyId,
+      shopId: args.shopId,
+      sentById: user.id,
+      entityType: args.entityType,
+      entityId: args.entityId,
+      documentNumber: args.documentNumber,
+      templateId: args.templateId,
+      trigger: args.trigger,
+      idempotencyKey: requestKey ? `${args.entityType}:${args.entityId}:${requestKey}` : null,
+      message: {
+        to: recipient,
+        cc: screened.cc,
+        bcc: screened.bcc,
+        subject: overrides.subject,
+        text: overrides.text,
+        html: overrides.html,
+        fromName: args.fromName,
+        attachments: [{ filename: file.filename, content: file.buffer }],
+      },
+    });
+    const row = {
+      companyId: args.companyId,
+      entityType: args.entityType,
+      entityId: args.entityId,
+      documentNumber: args.documentNumber,
+      recipient,
+      trigger: args.trigger,
+      templateId: args.templateId,
+    };
+    if (!outcome.sent && !outcome.queued) {
+      await this.writeAudit(user.id, row, 'failed', outcome.error, undefined, file.filename);
+      throw new BadRequestException(outcome.error ?? 'The email could not be sent');
+    }
+    await this.writeAudit(user.id, row, 'sent', undefined, undefined, file.filename);
+    return {
+      sent: outcome.sent,
+      queued: outcome.queued,
+      to: recipient,
+      attachment: file.filename,
+      pdfAttached: true,
+      emailStatus: outcome.status,
+      outboxId: outcome.outboxId,
+      sentVia: outcome.sentVia,
+    };
+  }
+
   private async enqueueDocumentEmail(
     user: RequestUser,
     args: {

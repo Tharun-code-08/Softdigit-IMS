@@ -234,3 +234,86 @@ describe('DocumentEmailService: the composer', () => {
     expect(result.draft?.sender.label).toBe('No sender set up');
   });
 });
+
+describe('DocumentEmailService: a document made while the request runs (a credit note, a statement)', () => {
+  const pdf = () => jest.fn().mockResolvedValue({ buffer: Buffer.from('pdf'), filename: 'CN-1.pdf' });
+  const args = (over: Record<string, unknown> = {}) => ({
+    entityType: 'credit-note',
+    entityId: INVOICE,
+    documentNumber: 'CN-1',
+    templateId: 'credit_note_customer',
+    companyId: COMPANY,
+    shopId: '44444444-4444-4444-8444-444444444444',
+    recipient: 'Buyer@Acme.test',
+    prepared: { subject: 'Credit note CN-1', text: 'Body', html: '<p>Body</p>' },
+    fromName: 'Acme',
+    trigger: DocumentEmailTrigger.MANUAL,
+    pdf: pdf(),
+    ...over,
+  });
+  const sent = () => ({ messageId: '<cn@x>', providerMessageId: 'ses-cn', sentVia: 'relay' });
+
+  it('sends it with its PDF attached, from the business, and logs it', async () => {
+    const { service, mail, outbox } = setup();
+    mail.sendTenantMail.mockResolvedValue(sent());
+    const result = await service.sendRenderedDocument(user, args());
+    expect(result).toMatchObject({ sent: true, pdfAttached: true, attachment: 'CN-1.pdf', sentVia: 'relay', to: 'buyer@acme.test' });
+    expect(mail.sendTenantMail).toHaveBeenCalledWith(COMPANY, expect.objectContaining({ to: 'buyer@acme.test', subject: 'Credit note CN-1', fromName: 'Acme', attachments: [expect.objectContaining({ filename: 'CN-1.pdf' })] }));
+    expect(outbox.rows[0]).toMatchObject({ entityType: 'credit-note', entityId: INVOICE, status: DocumentEmailStatus.SENT, recipient: 'buyer@acme.test' });
+  });
+
+  it('notes on the document who it went to', async () => {
+    const { service, mail, audit } = setup();
+    mail.sendTenantMail.mockResolvedValue(sent());
+    await service.sendRenderedDocument(user, args());
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ entityType: 'CREDIT_NOTE', entityId: INVOICE }));
+  });
+
+  it('answers the same manual send again within a minute with the first, and makes no second PDF', async () => {
+    const { service, mail } = setup();
+    mail.sendTenantMail.mockResolvedValue(sent());
+    const file = pdf();
+    await service.sendRenderedDocument(user, args({ pdf: file }));
+    const again = await service.sendRenderedDocument(user, args({ pdf: file }));
+    expect(again).toMatchObject({ sent: true, message: 'This email was already sent.' });
+    expect(mail.sendTenantMail).toHaveBeenCalledTimes(1);
+    expect(file).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a different send when the person adds a note, and the note goes above the standard email', async () => {
+    const { service, mail } = setup();
+    mail.sendTenantMail.mockResolvedValue(sent());
+    await service.sendRenderedDocument(user, args());
+    await service.sendRenderedDocument(user, args({ compose: { message: 'Please confirm.', cc: ['boss@acme.test'] } }));
+    expect(mail.sendTenantMail).toHaveBeenCalledTimes(2);
+    expect(mail.sendTenantMail.mock.calls[1][1]).toMatchObject({ cc: ['boss@acme.test'] });
+    expect(mail.sendTenantMail.mock.calls[1][1].text).toMatch(/^Please confirm./);
+  });
+
+  it('shows it as a draft without making the PDF, sending or recording anything', async () => {
+    const { service, mail, outbox } = setup();
+    const file = pdf();
+    const result = await service.sendRenderedDocument(user, args({ pdf: file, draft: true, party: { customerId: '55555555-5555-4555-8555-555555555555' } }));
+    expect(result).toMatchObject({ emailStatus: 'draft', sent: false });
+    expect(result.draft).toMatchObject({ to: 'buyer@acme.test', subject: 'Credit note CN-1', documentNumber: 'CN-1' });
+    expect(file).not.toHaveBeenCalled();
+    expect(mail.sendTenantMail).not.toHaveBeenCalled();
+    expect(outbox.rows).toHaveLength(0);
+  });
+
+  it('refuses an address that bounced before without making the PDF', async () => {
+    const { service, mail } = setup({ suppressed: ['buyer@acme.test'] });
+    const file = pdf();
+    await expect(service.sendRenderedDocument(user, args({ pdf: file }))).rejects.toThrow(/no longer receives email from your workspace/);
+    expect(file).not.toHaveBeenCalled();
+    expect(mail.sendTenantMail).not.toHaveBeenCalled();
+  });
+
+  it('tells the person why when the workspace may not send, and notes the failure', async () => {
+    const { service, mail, outbox, audit } = setup();
+    mail.sendTenantMail.mockRejectedValue(new MailRefusedError('NO_SENDER', 'Configure and verify a sender email.'));
+    await expect(service.sendRenderedDocument(user, args())).rejects.toThrow('Configure and verify a sender email.');
+    expect(outbox.rows[0]).toMatchObject({ status: DocumentEmailStatus.FAILED, failureCode: 'NO_SENDER' });
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ newValues: expect.objectContaining({ status: 'failed' }) }));
+  });
+});

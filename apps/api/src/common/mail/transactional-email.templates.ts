@@ -499,3 +499,48 @@ export function senderTestEmail(content: { senderEmail: string; sentAt: string; 
     ],
   });
 }
+
+/** A document sent as a PDF with a short note: a credit note, a statement of account. */
+export type DocumentNoticeEmailContent = {
+  recipientName: string;
+  /** "Credit note", "Statement of account". */
+  documentLabel: string;
+  documentNumber: string;
+  /** The one sentence that says what is attached. */
+  headline: string;
+  details: Array<[string, string]>;
+  companyName: string;
+};
+
+export function documentNoticeSubject(content: DocumentNoticeEmailContent): string {
+  return `${content.documentLabel} ${content.documentNumber} from ${content.companyName}`;
+}
+
+export function documentNoticeText(content: DocumentNoticeEmailContent): string {
+  return workspaceText(
+    [
+      `Dear ${content.recipientName},`,
+      '',
+      content.headline,
+      ...content.details.map(([label, value]) => `${label}: ${value}`),
+      '',
+      'Thank you,',
+      content.companyName,
+    ],
+    content.companyName,
+  );
+}
+
+export function documentNoticeHtml(content: DocumentNoticeEmailContent): string {
+  return workspaceEmail({
+    companyName: content.companyName,
+    title: content.documentLabel,
+    preheader: content.headline,
+    body: [
+      emailGreeting(content.recipientName, 'Dear'),
+      emailParagraph(content.headline),
+      content.details.length ? emailDetails(content.details) : '',
+      emailParagraph(`Thank you, ${content.companyName}`),
+    ],
+  });
+}

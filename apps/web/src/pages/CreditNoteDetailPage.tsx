@@ -12,6 +12,7 @@ import { downloadCreditNotePdf } from '@/hooks/use-credit-notes';
 import { useCreditNoteDetail } from '@/hooks/use-document-detail';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { PaperSizeToggle } from '@/components/shared/PaperSizeToggle';
+import { ComposeEmailDialog } from '@/components/shared/ComposeEmailDialog';
 import { useInvoicePaperSize, type PaperSize } from '@/hooks/use-invoice-paper';
 
 /** A credit note's page (apps plan S11a) at /credit-notes/:id: details and ledger, with its invoice and return. */
@@ -23,11 +24,13 @@ export function CreditNoteDetailPage() {
   // Credit notes print on the company's invoice paper; this download can pick the other size.
   const companyPaper = useInvoicePaperSize();
   const [paperChoice, setPaperChoice] = useState<PaperSize | null>(null);
+  const [composeOpen, setComposeOpen] = useState(false);
   const note = q.data;
   const tax = note ? num(note.cgstAmount) + num(note.sgstAmount) + num(note.igstAmount) + num(note.cessAmount) : 0;
 
   return (
     <AppLayout active="Invoices">
+      {note && composeOpen ? <ComposeEmailDialog kind="credit-note" id={note.id} open={composeOpen} onOpenChange={setComposeOpen} /> : null}
       {q.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
       {q.isError ? <p role="alert" className="text-sm text-destructive">{getApiErrorMessage(q.error, 'Could not open this credit note.')}</p> : null}
       {note ? (
@@ -41,6 +44,11 @@ export function CreditNoteDetailPage() {
               <Button variant="outline" size="sm" onClick={() => downloadCreditNotePdf(note.id, note.creditNumber, paperChoice ?? undefined).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download the PDF')))}>
                 Download PDF
               </Button>
+              {note.status !== 'VOID' ? (
+                <Button size="sm" onClick={() => setComposeOpen(true)}>
+                  Email to customer
+                </Button>
+              ) : null}
             </div>
           }
           back={{ to: '/credit-notes', label: 'Credit notes' }}

@@ -38,6 +38,10 @@ import {
   supplierPaymentRecordedHtml,
   supplierPaymentRecordedSubject,
   supplierPaymentRecordedText,
+  documentNoticeHtml,
+  documentNoticeSubject,
+  documentNoticeText,
+  type DocumentNoticeEmailContent,
   goodsReceiptSupplierHtml,
   goodsReceiptSupplierSubject,
   goodsReceiptSupplierText,
@@ -247,6 +251,78 @@ export function goodsReceiptSupplierDefaults(content: GoodsReceiptSupplierEmailC
       total_value: content.totalAmount,
       po_number: content.poNumber,
       company_name: content.companyName,
+    },
+  };
+}
+
+/** A credit note sent to the customer it was issued to. */
+export function creditNoteDefaults(args: {
+  customerName: string;
+  creditNoteNumber: string;
+  creditDate: string;
+  amount: string;
+  invoiceNumber: string | null;
+  companyName: string;
+}) {
+  const content: DocumentNoticeEmailContent = {
+    recipientName: args.customerName,
+    documentLabel: 'Credit note',
+    documentNumber: args.creditNoteNumber,
+    headline: `Credit note ${args.creditNoteNumber} dated ${args.creditDate} has been issued to you.`,
+    details: [
+      ['Amount', args.amount],
+      ...(args.invoiceNumber ? ([['Against invoice', args.invoiceNumber]] as Array<[string, string]>) : []),
+    ],
+    companyName: args.companyName,
+  };
+  return {
+    subject: documentNoticeSubject(content),
+    text: documentNoticeText(content),
+    html: documentNoticeHtml(content),
+    context: {
+      customer_name: args.customerName,
+      credit_note_number: args.creditNoteNumber,
+      credit_date: args.creditDate,
+      amount: args.amount,
+      invoice_number: args.invoiceNumber ?? '',
+      company_name: args.companyName,
+    },
+  };
+}
+
+/** A statement of account sent to a customer (their balance) or a supplier (what is owed to them). */
+export function partyStatementDefaults(args: {
+  side: 'customer' | 'supplier';
+  partyName: string;
+  period: string;
+  openingBalance: string;
+  closingBalance: string;
+  companyName: string;
+}) {
+  const content: DocumentNoticeEmailContent = {
+    recipientName: args.partyName,
+    documentLabel: 'Statement of account',
+    documentNumber: args.period,
+    headline:
+      args.side === 'customer'
+        ? `Your statement of account for ${args.period} is attached.`
+        : `Our statement of account with you for ${args.period} is attached. Please tell us if anything does not match your records.`,
+    details: [
+      ['Opening balance', args.openingBalance],
+      ['Closing balance', args.closingBalance],
+    ],
+    companyName: args.companyName,
+  };
+  return {
+    subject: `Statement of account ${args.period} from ${args.companyName}`,
+    text: documentNoticeText(content),
+    html: documentNoticeHtml(content),
+    context: {
+      [args.side === 'customer' ? 'customer_name' : 'supplier_name']: args.partyName,
+      period: args.period,
+      opening_balance: args.openingBalance,
+      closing_balance: args.closingBalance,
+      company_name: args.companyName,
     },
   };
 }

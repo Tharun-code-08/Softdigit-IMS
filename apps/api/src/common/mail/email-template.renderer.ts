@@ -19,6 +19,9 @@ const TEMPLATE_TITLES: Record<string, string> = {
   supplier_bill_issued: 'Supplier Bill',
   supplier_payment_recorded: 'Payment Made',
   goods_receipt_supplier: 'Goods Receipt',
+  credit_note_customer: 'Credit Note',
+  customer_statement: 'Statement of Account',
+  supplier_statement: 'Statement of Account',
 };
 
 export function renderTemplateString(

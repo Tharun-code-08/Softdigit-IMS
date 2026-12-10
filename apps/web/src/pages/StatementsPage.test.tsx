@@ -5,9 +5,10 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { StatementsPage } from './StatementsPage';
 
 const get = vi.fn();
+const post = vi.fn();
 const accounting = { on: true };
 
-vi.mock('@/api/client', () => ({ api: { get: (...args: unknown[]) => get(...args) } }));
+vi.mock('@/api/client', () => ({ api: { get: (...args: unknown[]) => get(...args), post: (...args: unknown[]) => post(...args) } }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => (key: string) => (key === 'accounting' ? accounting.on : true), useCustomModuleLabel: () => () => null }));
@@ -78,6 +79,30 @@ describe('StatementsPage', () => {
     expect(screen.getByLabelText('Supplier')).toHaveValue('s-1');
     // Collections email customers only.
     expect(screen.queryByRole('link', { name: 'Email statements' })).not.toBeInTheDocument();
+  });
+
+  it('opens the composer for the statement of the party and period on screen', async () => {
+    post.mockResolvedValue({ data: { data: { draft: { to: 'buyer@acme.test', cc: [], bcc: [], subject: 'Statement', text: 'Body', html: '<p>Body</p>', documentNumber: 'CUS-00001', suggestions: [], sender: { mode: 'relay', label: 'Acme via SoftdigitIMS', replyTo: null }, warnings: [] } } } });
+    renderAt('/statements?customer=c-1&from=2026-12-01&to=2026-12-10');
+    await screen.findByTestId('statement');
+    fireEvent.click(screen.getByRole('button', { name: 'Email this statement' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/accounting/statements/c-1/send?draft=true&from=2026-12-01&to=2026-12-10', {}));
+    expect(await screen.findByDisplayValue('buyer@acme.test')).toBeInTheDocument();
+  });
+
+  it('emails a supplier statement through the supplier route', async () => {
+    post.mockResolvedValue({ data: { data: { draft: { to: 's@x.test', cc: [], bcc: [], subject: 'Statement', text: 'Body', html: '<p>Body</p>', documentNumber: 'SUP-0002', suggestions: [], sender: { mode: 'relay', label: 'Acme via SoftdigitIMS', replyTo: null }, warnings: [] } } } });
+    renderAt('/statements?supplier=s-1');
+    await screen.findByTestId('statement');
+    fireEvent.click(screen.getByRole('button', { name: 'Email this statement' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/accounting/statements/suppliers/s-1/send?draft=true', {}));
+  });
+
+  it('does not offer to email a statement when accounting is off', async () => {
+    accounting.on = false;
+    renderAt('/statements?customer=c-1');
+    await screen.findByTestId('statement');
+    expect(screen.queryByRole('button', { name: 'Email this statement' })).not.toBeInTheDocument();
   });
 
   it('switching to suppliers clears the customer picked', async () => {
