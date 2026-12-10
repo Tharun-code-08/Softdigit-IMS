@@ -42,50 +42,47 @@ function statusBadge(status: OwnDomainSetup['status']) {
   return <Badge variant="secondary">Waiting for DNS</Badge>;
 }
 
+/** One line of a DNS record: its label, the text (breaks anywhere, names are long) and a copy button. */
+function RecordField({ label, text, copy, copyLabel, aria }: { label: string; text: string; copy: string; copyLabel: string; aria: string }) {
+  return (
+    <div>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <div className="flex items-start gap-1">
+        <code className="min-w-0 break-all text-xs">{text}</code>
+        <Button type="button" variant="ghost" size="icon" className="h-6 w-6 shrink-0" aria-label={aria} onClick={() => copyText(copy, copyLabel)}>
+          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Stacked, not a table: the card sits in a narrow column and the names are far longer than it is wide. */
 function RecordRow({ record }: { record: OwnDomainRecord }) {
   const value = record.priority != null ? `${record.priority} ${record.value}` : record.value;
   return (
-    <tr className="border-t align-top">
-      <td className="py-2 pr-3 font-mono text-xs">{record.type}</td>
-      <td className="py-2 pr-3">
-        <div className="flex items-start gap-1">
-          <code className="break-all text-xs">{record.host}</code>
-          <Button type="button" variant="ghost" size="icon" className="h-6 w-6 shrink-0" aria-label={`Copy host ${record.host}`} onClick={() => copyText(record.host, 'Host name')}>
-            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-        </div>
-        <p className="mt-0.5 text-xs text-muted-foreground">{PURPOSE[record.purpose]}</p>
-      </td>
-      <td className="py-2">
-        <div className="flex items-start gap-1">
-          <code className="break-all text-xs">{value}</code>
-          <Button type="button" variant="ghost" size="icon" className="h-6 w-6 shrink-0" aria-label={`Copy value for ${record.host}`} onClick={() => copyText(record.value, 'Value')}>
-            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-        </div>
-      </td>
-    </tr>
+    <li className="space-y-1.5 border-t py-3 first:border-t-0 first:pt-0">
+      <div className="flex flex-wrap items-center gap-x-2 text-xs">
+        <span className="rounded border px-1.5 py-0.5 font-mono">{record.type}</span>
+        <span className="text-muted-foreground">{PURPOSE[record.purpose]}</span>
+      </div>
+      <RecordField label="Name" text={record.host} copy={record.host} copyLabel="Host name" aria={`Copy host ${record.host}`} />
+      <RecordField label="Value" text={value} copy={record.value} copyLabel="Value" aria={`Copy value for ${record.host}`} />
+    </li>
   );
 }
 
 function RecordsTable({ records, caption }: { records: OwnDomainRecord[]; caption: string }) {
   if (records.length === 0) return null;
   return (
-    <table className="w-full text-left text-sm">
-      <caption className="pb-1 text-left text-xs font-medium uppercase text-muted-foreground">{caption}</caption>
-      <thead className="sr-only">
-        <tr>
-          <th>Type</th>
-          <th>Host</th>
-          <th>Value</th>
-        </tr>
-      </thead>
-      <tbody>
+    <div>
+      <p className="pb-2 text-xs font-medium uppercase text-muted-foreground">{caption}</p>
+      <ul aria-label={caption}>
         {records.map((record) => (
           <RecordRow key={`${record.purpose}-${record.host}`} record={record} />
         ))}
-      </tbody>
-    </table>
+      </ul>
+    </div>
   );
 }
 
@@ -159,6 +156,7 @@ function DomainSetup({ setup, canManage }: { setup: OwnDomainSetup; canManage: b
         ) : null}
       </div>
 
+      {setup.status === 'failed' && setup.error ? <p role="alert" className="text-sm text-destructive">{setup.error}</p> : null}
       {setup.status === 'verified' ? (
         <p className="text-sm text-muted-foreground">
           Verified. Add an address on {setup.domain} under Sender Email Preferences below, and your emails go out from it with no mail server to set up.
@@ -171,7 +169,6 @@ function DomainSetup({ setup, canManage }: { setup: OwnDomainSetup; canManage: b
           <RecordsTable records={required} caption="Required: DKIM" />
         </>
       )}
-      {setup.status === 'failed' && setup.error ? <p role="alert" className="text-sm text-destructive">{setup.error}</p> : null}
       {optional.length > 0 ? (
         <details className="text-sm">
           <summary className="cursor-pointer font-medium">Recommended records</summary>
