@@ -57,6 +57,25 @@ describe('applyCompose', () => {
     expect(() => applyCompose({ recipient: 'a@b.test', overrides: base, compose: { cc: many.slice(0, MAX_COMPOSE_RECIPIENTS - 1) } })).not.toThrow();
   });
 
+  it('accepts ordinary addresses, including dots and plus tags', () => {
+    for (const address of ['a@b.co', 'first.last+tag@mail.example.co.in', "o'brien@shop-1.example.com"]) {
+      expect(applyCompose({ recipient: address, overrides: base }).recipient).toBe(address.toLowerCase());
+    }
+  });
+
+  it('refuses addresses with an empty domain label or no dot, and any over 254 characters', () => {
+    for (const bad of ['a@b', 'a@.com', 'a@b..com', 'a@b.', `${'x'.repeat(250)}@b.co`]) {
+      expect(() => applyCompose({ recipient: 'ok@b.test', overrides: base, compose: { to: bad } })).toThrow(/not a valid email/);
+    }
+  });
+
+  it('checks a hostile address in linear time (a long run of dots must not stall the server)', () => {
+    const hostile = `!@!${'.!'.repeat(100_000)}`;
+    const started = Date.now();
+    expect(() => applyCompose({ recipient: 'ok@b.test', overrides: base, compose: { to: hostile } })).toThrow(/not a valid email/);
+    expect(Date.now() - started).toBeLessThan(250);
+  });
+
   it('refuses a note that is too long', () => {
     expect(() => applyCompose({ recipient: 'a@b.test', overrides: base, compose: { message: 'x'.repeat(5001) } })).toThrow(/at most 5000/);
   });

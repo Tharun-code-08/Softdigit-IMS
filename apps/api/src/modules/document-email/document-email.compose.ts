@@ -53,7 +53,14 @@ export type DocumentEmailDraft = {
   warnings: string[];
 };
 
-const ADDRESS = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
+/**
+ * One address. The domain's labels cannot contain a dot, so each string has exactly one way to match
+ * (a dot-tolerant pattern backtracks badly on a long run of dots: CodeQL js/polynomial-redos).
+ */
+const ADDRESS = /^[^\s@<>",;]+@[^\s@<>",;.]+(?:\.[^\s@<>",;.]+)+$/;
+/** The longest address SMTP allows. */
+const MAX_ADDRESS_LENGTH = 254;
+const isAddress = (value: string) => value.length <= MAX_ADDRESS_LENGTH && ADDRESS.test(value);
 
 export function normalizeAddress(value: string): string {
   return value.trim().toLowerCase();
@@ -105,14 +112,14 @@ export function applyCompose(args: {
 }): ComposedEmail {
   const compose = args.compose;
   const to = normalizeAddress(compose?.to?.trim() ? compose.to : args.recipient);
-  if (!ADDRESS.test(to)) throw new BadRequestException(`"${to}" is not a valid email address.`);
+  if (!isAddress(to)) throw new BadRequestException(`"${to}" is not a valid email address.`);
 
   const taken = new Set([to]);
   const cc = uniqueAddresses([...(args.overrides.cc ?? []), ...(compose?.cc ?? [])], taken);
   cc.forEach((a) => taken.add(a));
   const bcc = uniqueAddresses([...(args.overrides.bcc ?? []), ...(compose?.bcc ?? [])], taken);
   for (const address of [...cc, ...bcc]) {
-    if (!ADDRESS.test(address)) throw new BadRequestException(`"${address}" is not a valid email address.`);
+    if (!isAddress(address)) throw new BadRequestException(`"${address}" is not a valid email address.`);
   }
   if (1 + cc.length + bcc.length > MAX_COMPOSE_RECIPIENTS) {
     throw new BadRequestException(`An email can go to at most ${MAX_COMPOSE_RECIPIENTS} addresses in total.`);
