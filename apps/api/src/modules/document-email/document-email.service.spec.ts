@@ -1,0 +1,167 @@
+import { DocumentEmailStatus, DocumentEmailTrigger } from '@prisma/client';
+import { RequestContextStore } from '../../common/context/request-context';
+import { MailRefusedError } from '../../common/mail/mail-failure';
+import { BusinessMailService } from '../business-mail/business-mail.service';
+import { FakeOutbox } from '../business-mail/fake-outbox.testing';
+import { DocumentEmailService } from './document-email.service';
+
+const COMPANY = '11111111-1111-4111-8111-111111111111';
+const INVOICE = '22222222-2222-4222-8222-222222222222';
+const user = { id: '33333333-3333-4333-8333-333333333333' } as never;
+
+function setup(over: { sendInvoiceCreated?: jest.Mock; renderPdf?: jest.Mock; suppressed?: string[] } = {}) {
+  const outbox = new FakeOutbox();
+  const suppressed = over.suppressed ?? [];
+  const prisma = {
+    documentEmailOutbox: outbox,
+    companyEmailSuppression: { findMany: jest.fn(async ({ where }: any) => where.email.in.filter((e: string) => suppressed.includes(e)).map((email: string) => ({ email }))) },
+    emailDeliveryLog: { createMany: jest.fn() },
+  };
+  const queue = { add: jest.fn().mockResolvedValue(undefined) };
+  const mail = {
+    sendInvoiceCreated: over.sendInvoiceCreated ?? jest.fn().mockResolvedValue({ messageId: '<inv@x>', providerMessageId: 'ses-inv', sentVia: 'relay' }),
+    sendTenantMail: jest.fn(),
+  };
+  const documentPdf = { renderInvoicePdfByIdWithRetry: over.renderPdf ?? jest.fn().mockResolvedValue({ buffer: Buffer.from('pdf'), filename: 'INV-1.pdf' }) };
+  const emailNotifications = { logDelivery: jest.fn().mockResolvedValue(undefined) };
+  const audit = { log: jest.fn().mockResolvedValue(undefined) };
+  const businessMail = new BusinessMailService(prisma as never, mail as never, queue as never);
+  const service = new DocumentEmailService(prisma as never, documentPdf as never, mail as never, emailNotifications as never, audit as never, {} as never, businessMail, queue as never);
+  const send = (over2: Record<string, unknown> = {}) =>
+    service.sendInvoiceEmail(user, {
+      invoiceId: INVOICE,
+      companyId: COMPANY,
+      shopId: '44444444-4444-4444-8444-444444444444',
+      recipient: 'Buyer@Acme.test',
+      content: {} as never,
+      prepared: { subject: 's', text: 't', html: '<p>t</p>' },
+      documentNumber: 'INV-1',
+      trigger: DocumentEmailTrigger.MANUAL,
+      ...over2,
+    });
+  return { service, outbox, prisma, queue, mail, documentPdf, audit, emailNotifications, send };
+}
+
+describe('DocumentEmailService: sending a document', () => {
+  it('sends the document with its PDF, and tells the caller how it went out', async () => {
+    const { send, outbox, mail } = setup();
+    const result = await send();
+    expect(result).toMatchObject({ sent: true, emailStatus: 'sent', pdfAttached: true, sentVia: 'relay', to: 'buyer@acme.test' });
+    expect(mail.sendInvoiceCreated).toHaveBeenCalledTimes(1);
+    expect(outbox.rows[0]).toMatchObject({ status: DocumentEmailStatus.SENT, senderMode: 'relay', providerMessageId: 'ses-inv', recipient: 'buyer@acme.test', processingAt: null, attachmentFilename: 'INV-1.pdf' });
+  });
+
+  it('sends once when two workers process the same row at the same moment', async () => {
+    const { service, outbox, mail, send } = setup();
+    // Created, but not yet processed: as a queued row waiting for its job.
+    const { outboxId } = await send({ trigger: DocumentEmailTrigger.AUTO }).then(async () => ({ outboxId: outbox.rows[0].id }));
+    Object.assign(outbox.rows[0], { status: DocumentEmailStatus.PENDING_PDF, sentAt: null, processingAt: null, attempts: 0 });
+    mail.sendInvoiceCreated.mockClear();
+    const results = await Promise.all([service.processOutbox(outboxId), service.processOutbox(outboxId)]);
+    expect(mail.sendInvoiceCreated).toHaveBeenCalledTimes(1);
+    expect(results.filter((r) => r.sent)).toHaveLength(1);
+    expect(results.find((r) => !r.sent)).toMatchObject({ queued: true, message: 'This email is already being sent.' });
+  });
+
+  it('answers a repeated manual send within a minute with the first one, and sends nothing new', async () => {
+    const { send, mail, outbox } = setup();
+    await send();
+    const again = await send();
+    expect(again).toMatchObject({ sent: true, message: 'This email was already sent.' });
+    expect(mail.sendInvoiceCreated).toHaveBeenCalledTimes(1);
+    expect(outbox.rows).toHaveLength(1);
+  });
+
+  it('sends again when the person asks for a resend', async () => {
+    const { send, mail } = setup();
+    await send();
+    await send({ trigger: DocumentEmailTrigger.RESEND });
+    expect(mail.sendInvoiceCreated).toHaveBeenCalledTimes(2);
+  });
+
+  it('merges two requests that carry the same Idempotency-Key, whatever the time between them', async () => {
+    const { send, mail, outbox } = setup();
+    await RequestContextStore.run({ requestId: 'r1', idempotencyKey: 'abc-123' }, () => send({ trigger: DocumentEmailTrigger.RESEND }));
+    const second = await RequestContextStore.run({ requestId: 'r2', idempotencyKey: 'abc-123' }, () => send({ trigger: DocumentEmailTrigger.RESEND }));
+    expect(second.message).toBe('This email was already sent.');
+    expect(mail.sendInvoiceCreated).toHaveBeenCalledTimes(1);
+    expect(outbox.rows).toHaveLength(1);
+    expect(outbox.rows[0].idempotencyKey).toBe(`invoice:${INVOICE}:abc-123`);
+  });
+
+  it('fails at once, with the reason, when the workspace may not send, and does not retry', async () => {
+    const sendInvoiceCreated = jest.fn().mockRejectedValue(new MailRefusedError('NO_SENDER', 'Configure and verify a sender email.'));
+    const { send, outbox, queue, audit } = setup({ sendInvoiceCreated });
+    await expect(send()).rejects.toThrow('Configure and verify a sender email.');
+    expect(outbox.rows[0]).toMatchObject({ status: DocumentEmailStatus.FAILED, failureCode: 'NO_SENDER', processingAt: null });
+    expect(queue.add).not.toHaveBeenCalled();
+    expect(audit.log).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an address this workspace has bounced to, before any mail is sent', async () => {
+    const { send, outbox, mail } = setup({ suppressed: ['buyer@acme.test'] });
+    await expect(send()).rejects.toThrow(/no longer receives email from your workspace/);
+    expect(outbox.rows[0]).toMatchObject({ status: DocumentEmailStatus.FAILED, failureCode: 'SUPPRESSED' });
+    expect(mail.sendInvoiceCreated).not.toHaveBeenCalled();
+  });
+
+  it('retries in the background when the mail server fails for a reason that can pass', async () => {
+    const sendInvoiceCreated = jest.fn().mockRejectedValue(new Error('connect ECONNRESET'));
+    const { send, outbox, queue } = setup({ sendInvoiceCreated });
+    const result = await send();
+    expect(result).toMatchObject({ sent: false, queued: true });
+    expect(outbox.rows[0]).toMatchObject({ status: DocumentEmailStatus.PENDING_SEND, retryCount: 1, processingAt: null });
+    expect(queue.add).toHaveBeenCalledWith('retry', { outboxId: outbox.rows[0].id }, expect.objectContaining({ delay: expect.any(Number) }));
+  });
+
+  it('retries when the PDF cannot be rendered yet, and leaves the row waiting for its PDF', async () => {
+    const renderPdf = jest.fn().mockRejectedValue(new Error('browser busy'));
+    const { send, outbox, mail } = setup({ renderPdf });
+    const result = await send();
+    expect(result.queued).toBe(true);
+    expect(outbox.rows[0]).toMatchObject({ status: DocumentEmailStatus.PENDING_PDF, lastError: 'browser busy' });
+    expect(mail.sendInvoiceCreated).not.toHaveBeenCalled();
+  });
+
+  it('notes on the document, once, when a send fails for good after every retry', async () => {
+    const renderPdf = jest.fn().mockRejectedValue(new Error('browser busy'));
+    const { send, service, outbox, audit } = setup({ renderPdf });
+    await send();
+    outbox.rows[0].retryCount = 5;
+    audit.log.mockClear();
+    await service.scheduleBackgroundRetry(outbox.rows[0].id, 'browser busy');
+    expect(outbox.rows[0]).toMatchObject({ status: DocumentEmailStatus.FAILED, failureCode: 'PDF_FAILED' });
+    expect(audit.log).toHaveBeenCalledTimes(1);
+    await service.scheduleBackgroundRetry(outbox.rows[0].id, 'browser busy');
+    expect(audit.log).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a mail that holds its own content as stored, without rendering a PDF', async () => {
+    const { service, outbox, mail, documentPdf } = setup();
+    mail.sendTenantMail.mockResolvedValue({ messageId: '<r@x>', providerMessageId: 'ses-r', sentVia: 'workspace' });
+    const row = await outbox.create({
+      data: {
+        entityType: 'rfq', entityId: null, documentNumber: '', templateId: 'rfq_invite', companyId: COMPANY, recipient: 'sup@x.test',
+        status: DocumentEmailStatus.PENDING_SEND, trigger: DocumentEmailTrigger.AUTO, subject: 'RFQ', bodyText: 't', bodyHtml: '<p>t</p>', cc: [], bcc: [],
+        payloadJson: { kind: 'prepared', fromName: 'Ramraj' },
+      },
+    });
+    const result = await service.processOutbox(row.id);
+    expect(result).toMatchObject({ sent: true, pdfAttached: false, sentVia: 'workspace' });
+    expect(documentPdf.renderInvoicePdfByIdWithRetry).not.toHaveBeenCalled();
+    expect(outbox.get(row.id)).toMatchObject({ status: DocumentEmailStatus.SENT, senderMode: 'workspace' });
+  });
+
+  it('will not send again, from the log, a mail that carried a file that is not kept', async () => {
+    const { service, outbox } = setup();
+    const row = await outbox.create({
+      data: {
+        entityType: 'statement', entityId: null, documentNumber: '', templateId: 'statement', companyId: COMPANY, recipient: 'c@x.test',
+        status: DocumentEmailStatus.PENDING_SEND, trigger: DocumentEmailTrigger.AUTO, subject: 'S', bodyText: 't', bodyHtml: 'h', cc: [], bcc: [],
+        payloadJson: { kind: 'prepared', transientAttachments: true },
+      },
+    });
+    await expect(service.processOutbox(row.id)).rejects.toThrow(/send it again from where it came from/);
+    expect(outbox.get(row.id)).toMatchObject({ status: DocumentEmailStatus.FAILED, failureCode: 'STUCK' });
+  });
+});

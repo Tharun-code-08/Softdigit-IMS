@@ -4,6 +4,7 @@ import { PdfModule } from '../../common/pdf/pdf.module';
 import { CommonPdfModule } from '../../common/pdf/common-pdf.module';
 import { MailModule } from '../../common/mail/mail.module';
 import { PrismaModule } from '../../prisma/prisma.module';
+import { BusinessMailModule } from '../business-mail/business-mail.module';
 import { EmailNotificationsModule } from '../email-notifications/email-notifications.module';
 import { DOCUMENT_EMAIL_QUEUE } from './document-email.constants';
 import { DocumentEmailProcessor } from './document-email.processor';
@@ -17,6 +18,7 @@ import { ReturnImageStorageService } from '../../common/upload/return-image-stor
     CommonPdfModule,
     MailModule,
     EmailNotificationsModule,
+    BusinessMailModule,
     BullModule.registerQueue({ name: DOCUMENT_EMAIL_QUEUE }),
   ],
   providers: [DocumentEmailService, DocumentEmailProcessor, ReturnImageStorageService],

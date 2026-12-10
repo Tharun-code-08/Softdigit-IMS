@@ -5,6 +5,11 @@ export const PDF_RETRY_DELAY_MS = 500;
 export const BACKGROUND_RETRY_BASE_MS = 5 * 60 * 1000;
 export const MAX_BACKGROUND_RETRIES = 5;
 
+/** A worker that took an email and has not finished in this long is taken to have died; another may take it. */
+export const CLAIM_TTL_MS = 10 * 60 * 1000;
+/** The same manual send of the same document to the same address within this long is the same send. */
+export const DUPLICATE_WINDOW_MS = 60 * 1000;
+
 export function backgroundRetryDelayMs(retryCount: number): number {
   return BACKGROUND_RETRY_BASE_MS * Math.max(1, retryCount);
 }

@@ -369,10 +369,10 @@ describe('sending from the platform address (the relay)', () => {
   it('refuses a workspace that is paused, or whose subscription has run out', async () => {
     const paused = setup();
     await paused.svc.suspendRelay('co-1', 'too many bounces', false);
-    expect(await paused.svc.resolveRelay('co-1')).toEqual({ blocked: expect.stringMatching(/paused/) });
+    expect(await paused.svc.resolveRelay('co-1')).toEqual({ blockedKind: 'paused', blocked: expect.stringMatching(/paused/) });
     const ended = setup({ company: { ...paid, subscriptionEndsAt: new Date(Date.now() - 10 * 864e5) } });
-    expect(await ended.svc.resolveRelay('co-1')).toEqual({ blocked: expect.stringMatching(/not active/) });
-    expect(await setup({ company: null }).svc.resolveRelay('co-1')).toEqual({ blocked: expect.stringMatching(/not found/) });
+    expect(await ended.svc.resolveRelay('co-1')).toEqual({ blockedKind: 'subscription', blocked: expect.stringMatching(/not active/) });
+    expect(await setup({ company: null }).svc.resolveRelay('co-1')).toEqual({ blockedKind: 'missing', blocked: expect.stringMatching(/not found/) });
   });
 
   it('counts recipients against the workspace cap and gives them back when the send fails', async () => {

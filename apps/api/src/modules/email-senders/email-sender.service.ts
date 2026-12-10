@@ -27,6 +27,7 @@ import {
   getSmtpCredentialsKeys,
 } from '../../common/crypto/secret-cipher';
 import type { RequestUser } from '../../common/types/request-user';
+import { MailRefusedError } from '../../common/mail/mail-failure';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   isPublicEmailDomain,
@@ -770,11 +771,11 @@ export class EmailSenderService implements OnApplicationBootstrap {
         throw err;
       }
     }
-    if (workspace?.blockedKind === 'paused') throw new BadRequestException(workspace.blocked);
-    if (!this.workspaceMail) throw new BadRequestException(NO_VERIFIED_SENDER_MESSAGE);
+    if (workspace?.blockedKind === 'paused') throw new MailRefusedError('PAUSED', workspace.blocked);
+    if (!this.workspaceMail) throw new MailRefusedError('NO_SENDER', NO_VERIFIED_SENDER_MESSAGE);
     const relay = await this.workspaceMail.resolveRelay(companyId);
     if (relay.sender) return relay.sender;
-    throw new BadRequestException(relay.blocked);
+    throw new MailRefusedError(relay.blockedKind === 'paused' ? 'PAUSED' : 'NO_SENDER', relay.blocked);
   }
 
   /** Counts a relay send against the workspace's daily cap (and the platform's); refuses when it would pass. */

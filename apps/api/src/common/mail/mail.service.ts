@@ -12,6 +12,7 @@ import { sentViaOf } from '../../modules/email-senders/email-sender.constants';
 import type { ResolvedBusinessSender, SenderSmtpConfig, SentVia } from '../../modules/email-senders/email-sender.constants';
 import { DEFAULT_PLATFORM_FROM, isMailboxAddress } from './platform-sender';
 import { isSuppressed } from './email-suppression';
+import { MailRefusedError, SuppressedRecipientError } from './mail-failure';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   buildPasswordResetUrl,
@@ -85,13 +86,7 @@ export type RfqInviteDeliverySummary = {
   results: RfqInviteEmailResult[];
 };
 
-/** A platform email was not sent because its address is on the suppression list. */
-export class SuppressedRecipientError extends Error {
-  constructor(readonly recipient: string) {
-    super('This address no longer receives SoftdigitIMS emails (it bounced or reported spam).');
-    this.name = 'SuppressedRecipientError';
-  }
-}
+export { SuppressedRecipientError };
 
 export type EmailDeliveryResult = {
   /** How a business send went out (its own server, its Softdigit address, or the platform address). */
@@ -480,7 +475,7 @@ export class MailService implements OnModuleInit {
   ): Promise<EmailDeliveryResult> {
     if (!this.emailSenders) {
       if (this.useJsonTransport()) return this.sendMail({ ...args, transport: await this.getTransporter() });
-      throw new Error(NO_VERIFIED_SENDER_MESSAGE);
+      throw new MailRefusedError('NO_SENDER', NO_VERIFIED_SENDER_MESSAGE);
     }
     const sender = await this.emailSenders.resolveBusinessSender(companyId);
     if (this.useJsonTransport() && sender.mode === 'tenant_smtp') {
@@ -563,7 +558,7 @@ export class MailService implements OnModuleInit {
     },
     recipients: number,
   ): Promise<EmailDeliveryResult> {
-    if (!this.isConfigured()) throw new Error(NO_VERIFIED_SENDER_MESSAGE);
+    if (!this.isConfigured()) throw new MailRefusedError('NO_SENDER', NO_VERIFIED_SENDER_MESSAGE);
     if (this.prisma && (await isSuppressed(this.prisma, args.to, ['BOUNCE']).catch(() => false))) {
       throw new SuppressedRecipientError(args.to);
     }
@@ -610,7 +605,7 @@ export class MailService implements OnModuleInit {
     const { platformReplyTo, ...mail } = args;
     if (!this.emailSenders) {
       if (this.useJsonTransport()) return this.sendTenantMail(companyId, mail);
-      throw new Error(NO_VERIFIED_SENDER_MESSAGE);
+      throw new MailRefusedError('NO_SENDER', NO_VERIFIED_SENDER_MESSAGE);
     }
     // The workspace's own sender, else the platform address under the workspace's name. On the
     // platform address a reply reaches the person who invited, not the shop's general address.
@@ -697,7 +692,7 @@ export class MailService implements OnModuleInit {
     try {
       if (!this.useJsonTransport()) {
         const sender = await this.emailSenders!.resolveBusinessSender(args.companyId);
-        if (sender.mode === 'platform_relay' && !this.isConfigured()) throw new Error(NO_VERIFIED_SENDER_MESSAGE);
+        if (sender.mode === 'platform_relay' && !this.isConfigured()) throw new MailRefusedError('NO_SENDER', NO_VERIFIED_SENDER_MESSAGE);
       }
     } catch (err) {
       const message = (err as Error).message;

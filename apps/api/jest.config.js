@@ -35,6 +35,7 @@ module.exports = {
     '!src/**/*.dto.ts',
     '!src/**/dto/**',
     '!src/**/*.controller.ts',
+    '!src/**/*.testing.ts',
     '!src/main.ts',
     '!src/load-env.ts',
   ],

@@ -138,7 +138,7 @@ describe('Amazon SES delivery events (e2e)', () => {
     const lookup = await app.get(WorkspaceMailService).resolveSender(companyId);
     expect(lookup).toEqual({ blocked: expect.stringMatching(/paused/), blockedKind: 'paused' });
     // The platform address its documents fall back to is paused with it, so the problem is not hidden by sending from there.
-    expect(await workspaceMailService().resolveRelay(companyId)).toEqual({ blocked: expect.stringMatching(/paused/) });
+    expect(await workspaceMailService().resolveRelay(companyId)).toEqual({ blockedKind: 'paused', blocked: expect.stringMatching(/paused/) });
   });
 
   it('resuming lets it send again with fresh counts', async () => {

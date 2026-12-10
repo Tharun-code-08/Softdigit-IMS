@@ -90,7 +90,7 @@ export type DocumentEmailPayload =
 export type DocumentEmailHistoryRow = {
   id: string;
   entityType: string;
-  entityId: string;
+  entityId: string | null;
   documentNumber: string;
   templateId: string;
   recipient: string;
@@ -100,6 +100,10 @@ export type DocumentEmailHistoryRow = {
   attempts: number;
   retryCount: number;
   lastError: string | null;
+  /** Why it failed, in one word, when it did (NO_SENDER, PAUSED, SUPPRESSED, CAP_REACHED, ...). */
+  failureCode: string | null;
+  /** How it went out, when it did. */
+  sentVia: SentVia | null;
   nextRetryAt: string | null;
   sentAt: string | null;
   createdAt: string;

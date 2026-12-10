@@ -2,7 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
   HttpStatus,
   Inject,
   Injectable,
@@ -32,6 +31,7 @@ import {
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { WorkspaceNoticesService } from './workspace-notices.service';
+import { MailRefusedError } from '../../common/mail/mail-failure';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { ClaimWorkspaceMailDto, UpdateWorkspaceMailDto } from './dto/workspace-mail.dto';
@@ -69,7 +69,10 @@ export type WorkspaceSenderLookup =
    */
   | { sender?: undefined; blocked: string; blockedKind: 'paused' | 'plan' };
 
-export type RelayLookup = { sender: ResolvedRelaySender; blocked?: undefined } | { sender?: undefined; blocked: string };
+export type RelayLookup =
+  | { sender: ResolvedRelaySender; blocked?: undefined; blockedKind?: undefined }
+  /** 'paused' (bounces, complaints or support), 'subscription' (not active) or 'missing' (no such workspace). */
+  | { sender?: undefined; blocked: string; blockedKind: 'paused' | 'subscription' | 'missing' };
 
 /** SystemSetting key that holds why a workspace's platform-address sending is paused. */
 const RELAY_PAUSE_PREFIX = 'business_relay_pause:company:';
@@ -365,16 +368,16 @@ export class WorkspaceMailService {
   async resolveRelay(companyId: string): Promise<RelayLookup> {
     const paused = await this.prisma.systemSetting.findUnique({ where: { key: relayPauseKey(companyId) } });
     if (paused) {
-      return { blocked: 'Sending from the SoftdigitIMS address is paused for your workspace. Connect your own mail server in Settings > Customization > Email Notifications, or contact support.' };
+      return { blockedKind: 'paused', blocked: 'Sending from the SoftdigitIMS address is paused for your workspace. Connect your own mail server in Settings > Customization > Email Notifications, or contact support.' };
     }
     const company = await this.prisma.company.findUnique({
       where: { id: companyId },
       select: { companyName: true, subscriptionPlan: true, subscriptionStatus: true, trialEndsAt: true, subscriptionEndsAt: true },
     });
-    if (!company) return { blocked: 'Workspace not found.' };
+    if (!company) return { blockedKind: 'missing', blocked: 'Workspace not found.' };
     // Real mail needs a live subscription; the capture sink (tests) is never refused for it.
     if (!sinkTransport(this.config) && !isSubscriptionEntitled(company)) {
-      return { blocked: 'Your subscription is not active, so documents cannot be emailed. Renew it, or connect your own mail server in Settings > Customization > Email Notifications.' };
+      return { blockedKind: 'subscription', blocked: 'Your subscription is not active, so documents cannot be emailed. Renew it, or connect your own mail server in Settings > Customization > Email Notifications.' };
     }
     const shop = await this.prisma.shop.findFirst({
       where: { companyId, isActive: true },
@@ -465,14 +468,19 @@ export class WorkspaceMailService {
     }
     if (ownTotal > sender.dailyCap) {
       await this.releaseRelay(sender, recipients);
-      throw new HttpException(
+      throw new MailRefusedError(
+        'CAP_REACHED',
         `Your workspace has reached today's limit of ${sender.dailyCap} emails sent through SoftdigitIMS. Connect your own mail server in Settings > Customization > Email Notifications to send more; sending resumes tomorrow.`,
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
     if (allTotal > this.relayGlobalCap()) {
       await this.releaseRelay(sender, recipients);
-      throw new HttpException('SoftdigitIMS cannot send documents for you right now. Try again later, or connect your own mail server in Settings > Customization > Email Notifications.', HttpStatus.SERVICE_UNAVAILABLE);
+      throw new MailRefusedError(
+        'CAP_REACHED',
+        'SoftdigitIMS cannot send documents for you right now. Try again later, or connect your own mail server in Settings > Customization > Email Notifications.',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
     }
   }
 
@@ -644,7 +652,8 @@ export class WorkspaceMailService {
     }
     if (total > sender.dailyCap) {
       await this.release(sender, recipients);
-      throw new HttpException(
+      throw new MailRefusedError(
+        'CAP_REACHED',
         `Your workspace has reached today's limit of ${sender.dailyCap} emails from its Softdigit address. Sending resumes tomorrow.`,
         HttpStatus.TOO_MANY_REQUESTS,
       );
