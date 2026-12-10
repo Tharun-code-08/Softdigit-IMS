@@ -8,6 +8,7 @@ import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
+import { SubscriptionService } from '@/modules/billing/subscription.service';
 
 const CREATE_PO = 'purchase.create_po';
 
@@ -55,6 +56,7 @@ export class PurchaseWriteToolsService implements OnModuleInit {
     private readonly products: ProductsService,
     private readonly shops: ShopsService,
     private readonly purchaseOrders: PurchaseOrdersService,
+    private readonly subscriptions: SubscriptionService,
   ) {}
 
   onModuleInit(): void {
@@ -101,13 +103,15 @@ export class PurchaseWriteToolsService implements OnModuleInit {
 
     this.executor.registerRunner({
       name: CREATE_PO,
-      run: (user, payload, task, step) =>
-        this.purchaseOrders.create(user, {
+      run: async (user, payload, task, step) => {
+        await this.subscriptions.assertTrialDocumentCap(user.companyId, 'purchase_orders');
+        return this.purchaseOrders.create(user, {
           ...(payload as never as Parameters<PurchaseOrdersService['create']>[1]),
           // Deterministic per step: a re-run after a transient failure returns
           // the already-created PO instead of creating a duplicate.
           idempotencyKey: `agent-task:${task.id}:${step.order}`,
-        }),
+        });
+      },
       verify: (result) => {
         const po = result as PoResult;
         if (!po?.id || !po?.poNumber) {

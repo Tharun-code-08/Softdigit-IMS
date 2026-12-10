@@ -10,8 +10,10 @@ describe('planAllowsFeature backups', () => {
     expect(planAllowsFeature(SubscriptionPlan.PLUS, 'backups')).toBe(true);
   });
 
-  it('blocks backups on Trial', () => {
-    expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'backups')).toBe(false);
+  it('allows manual backups on Trial (it has Starter\'s features) but not scheduled ones', () => {
+    expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'backups')).toBe(true);
+    expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'backup_automation')).toBe(false);
+    expect(planAllowsFeature(SubscriptionPlan.PRO, 'backup_automation')).toBe(false);
   });
 });
 

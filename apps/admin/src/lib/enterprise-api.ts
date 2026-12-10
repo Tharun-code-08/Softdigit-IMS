@@ -80,6 +80,24 @@ export function planName(plan: string): string {
 }
 
 /**
+ * How the Control Center names a plan: the display name first and the internal id in brackets, so an admin who sees
+ * tenants on both pricing versions never has to guess which id a name means ("Starter (Pro)", "Growth (Plus)").
+ * Payloads keep the ids; only what an admin reads goes through here. Accepts either case ("pro" from coupons).
+ */
+export function planLabel(plan: string | null | undefined): string {
+  switch ((plan ?? '').toUpperCase()) {
+    case 'PRO':
+      return 'Starter (Pro)';
+    case 'PLUS':
+      return 'Growth (Plus)';
+    case 'TRIAL':
+      return 'Trial';
+    default:
+      return plan ?? '–';
+  }
+}
+
+/**
  * Rupees typed by an admin ("1,25,000" or "999.50") as whole paise, or null when it is not an amount with at most two
  * decimals. Done on the digits, not with floating point, so 1.15 is 115 paise.
  */

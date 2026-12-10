@@ -30,8 +30,15 @@ describe('ModuleRegistryService.isUsable', () => {
 
   it('is false when enabled in config but blocked by the plan', () => {
     const perms = new Set([...all, 'contract:read']);
-    expect(service.isUsable('contracts', config(), SubscriptionPlan.TRIAL, perms)).toBe(false);
-    expect(service.isUsable('supplier-portal', config(), SubscriptionPlan.TRIAL, perms)).toBe(false);
+    const withShop = new Set([...perms, 'shop:read']);
+    const dispatchOn = config();
+    dispatchOn.modules.dispatch.enabled = true;
+    expect(service.isUsable('dispatch', dispatchOn, SubscriptionPlan.TRIAL, withShop)).toBe(false);
+    expect(service.isUsable('dispatch', dispatchOn, SubscriptionPlan.PRO, withShop)).toBe(false);
+    expect(service.isUsable('dispatch', dispatchOn, SubscriptionPlan.PLUS, withShop)).toBe(true);
+    // The trial has Starter's features: contracts and the supplier portal too.
+    expect(service.isUsable('contracts', config(), SubscriptionPlan.TRIAL, perms)).toBe(true);
+    expect(service.isUsable('supplier-portal', config(), SubscriptionPlan.TRIAL, perms)).toBe(true);
     expect(service.isUsable('contracts', config(), SubscriptionPlan.PRO, perms)).toBe(true);
     // The trial includes the core buying flow and reports.
     expect(service.isUsable('purchase-orders', config(), SubscriptionPlan.TRIAL, perms)).toBe(true);

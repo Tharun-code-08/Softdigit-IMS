@@ -185,12 +185,17 @@ describe('Tenant config isolation (e2e)', () => {
 
   it('a module enabled in config but blocked by plan or permission stays blocked', async () => {
     if (!E2E_DB_ENABLED) return;
-    // B is on TRIAL; the supplier portal is enabled in its config (the default) but starts at Pro.
+    // B is on TRIAL, which has Starter's features: the supplier portal is open to it. Dispatch is a Growth feature:
+    // enabled in config it is still blocked by the plan.
     const bConfig = await asTenant(b, () => resolver.resolve());
     expect(bConfig.modules['supplier-portal'].enabled).toBe(true);
-    const everything = new Set(['purchase_order:read', 'product:read', 'supplier:read', 'report:view']);
-    expect(registry.isUsable('supplier-portal', bConfig, SubscriptionPlan.TRIAL, everything)).toBe(false);
-    expect(registry.isUsable('supplier-portal', bConfig, SubscriptionPlan.PRO, everything)).toBe(true);
+    const everything = new Set(['purchase_order:read', 'product:read', 'supplier:read', 'report:view', 'shop:read']);
+    expect(registry.isUsable('supplier-portal', bConfig, SubscriptionPlan.TRIAL, everything)).toBe(true);
+    const dispatchOn = structuredClone(bConfig);
+    dispatchOn.modules.dispatch.enabled = true;
+    expect(registry.isUsable('dispatch', dispatchOn, SubscriptionPlan.TRIAL, everything)).toBe(false);
+    expect(registry.isUsable('dispatch', dispatchOn, SubscriptionPlan.PRO, everything)).toBe(false);
+    expect(registry.isUsable('dispatch', dispatchOn, SubscriptionPlan.PLUS, everything)).toBe(true);
     // Purchase orders and reports are part of the trial.
     expect(registry.isUsable('purchase-orders', bConfig, SubscriptionPlan.TRIAL, everything)).toBe(true);
     expect(registry.isUsable('reports', bConfig, SubscriptionPlan.TRIAL, everything)).toBe(true);

@@ -55,7 +55,7 @@ describe('Coupons page', () => {
     await userEvent.selectOptions(screen.getByLabelText('Discount type'), 'AMOUNT');
     await userEvent.type(screen.getByLabelText('Amount off in rupees'), '150');
     await userEvent.type(screen.getByPlaceholderText('No limit'), '25');
-    await userEvent.click(screen.getByLabelText('Plus'));
+    await userEvent.click(screen.getByLabelText('Growth (Plus)'));
     await userEvent.type(screen.getByPlaceholderText(/kept on the audit trail/), 'Diwali offer');
     await userEvent.click(screen.getByRole('button', { name: 'Create coupon' }));
     await waitFor(() => expect(post).toHaveBeenCalled());

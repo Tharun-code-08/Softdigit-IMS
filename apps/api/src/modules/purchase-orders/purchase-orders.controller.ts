@@ -20,6 +20,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { ModuleFields, ModuleFieldsWrite } from '../../common/config/module-fields.interceptor';
 import { CustomFieldsWrite } from '../../common/config/custom-field-values';
 import { CustomFieldsFilter } from '../../common/config/custom-field-values';
+import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
 
 @ApiTags('purchase-orders')
 @ApiBearerAuth()
@@ -46,6 +47,7 @@ export class PurchaseOrdersController {
   @RequirePermission('purchase_order:create')
   @ModuleFieldsWrite('create')
   @CustomFieldsWrite('create')
+  @TrialDocumentCap('purchase_orders')
   @Post()
   async create(
     @CurrentUser() user: RequestUser,

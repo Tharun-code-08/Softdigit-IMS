@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { buttonClass } from '@/components/ui/button';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
+import { planLabel } from '@/lib/enterprise-api';
 import { lifecycleApi, paise, type RevenueMonth } from '@/lib/lifecycle-api';
 import { inr } from '@/lib/overview-api';
 
@@ -100,8 +101,8 @@ export function RevenuePage() {
           <Bars months={d.months} />
           <p className="text-xs text-slate-500">
             <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-sky-600" aria-hidden="true" />
-            PLUS <span className="ml-3 mr-1 inline-block h-2 w-2 rounded-sm bg-sky-300" aria-hidden="true" />
-            PRO. Read {new Date(d.generatedAt).toLocaleString()}.
+            {planLabel('PLUS')} <span className="ml-3 mr-1 inline-block h-2 w-2 rounded-sm bg-sky-300" aria-hidden="true" />
+            {planLabel('PRO')}. Read {new Date(d.generatedAt).toLocaleString()}.
           </p>
           <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
             <table className="w-full text-left text-sm">
@@ -113,8 +114,8 @@ export function RevenuePage() {
                   <th scope="col" className="px-3 py-2 text-right font-medium">GST</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Credit notes</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Revenue</th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">PRO</th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">PLUS</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">{planLabel('PRO')}</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">{planLabel('PLUS')}</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Paid</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Failed</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Refunded</th>

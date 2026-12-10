@@ -9,6 +9,7 @@ import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
+import { SubscriptionService } from '@/modules/billing/subscription.service';
 
 const CREATE_INVOICE = 'sales.create_invoice';
 
@@ -55,6 +56,7 @@ export class InvoiceWriteToolsService implements OnModuleInit {
     private readonly shops: ShopsService,
     private readonly salesOrders: SalesOrdersService,
     private readonly invoices: InvoicesService,
+    private readonly subscriptions: SubscriptionService,
   ) {}
 
   onModuleInit(): void {
@@ -95,13 +97,15 @@ export class InvoiceWriteToolsService implements OnModuleInit {
 
     this.executor.registerRunner({
       name: CREATE_INVOICE,
-      run: (user, payload, task, step) =>
-        this.invoices.create(user, {
+      run: async (user, payload, task, step) => {
+        await this.subscriptions.assertTrialDocumentCap(user.companyId, 'invoices');
+        return this.invoices.create(user, {
           ...(payload as never as Parameters<InvoicesService['create']>[1]),
           // Deterministic per step: a re-run after a transient failure returns
           // the already-issued invoice instead of issuing (and emailing) twice.
           idempotencyKey: `agent-task:${task.id}:${step.order}`,
-        }),
+        });
+      },
       verify: (result) => {
         const invoice = result as InvoiceResult;
         if (!invoice?.id || !invoice?.invoiceNumber) {

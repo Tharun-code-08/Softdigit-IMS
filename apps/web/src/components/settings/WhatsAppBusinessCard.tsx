@@ -16,6 +16,8 @@ import {
 } from '@/hooks/use-whatsapp-business';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { EmbeddedSignupCancelled, runEmbeddedSignup } from '@/lib/whatsapp-embedded-signup';
+import { planDisplayName } from '@/lib/plans';
+import { useWorkspacePricingVersion } from '@/store/pricingStore';
 
 /**
  * The workspace's own WhatsApp Business number: customer documents go out from it, in the
@@ -24,6 +26,7 @@ import { EmbeddedSignupCancelled, runEmbeddedSignup } from '@/lib/whatsapp-embed
  */
 export function WhatsAppBusinessCard({ canManage }: { canManage: boolean }) {
   const { data } = useWhatsAppBusiness();
+  const pricingVersion = useWorkspacePricingVersion();
   if (!data?.available) return null;
 
   return (
@@ -40,7 +43,7 @@ export function WhatsAppBusinessCard({ canManage }: { canManage: boolean }) {
       <CardContent className="space-y-5 text-sm">
         {!data.planAllowed ? (
           <div className="space-y-3 text-muted-foreground">
-            <p>Sending documents on WhatsApp is part of the Pro and Plus plans.</p>
+            <p>Sending documents on WhatsApp is part of the {planDisplayName('PRO', pricingVersion)} and {planDisplayName('PLUS', pricingVersion)} plans.</p>
             <Button asChild variant="outline" size="sm">
               <Link to="/upgrade">Upgrade</Link>
             </Button>

@@ -13,6 +13,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { ModuleFields, ModuleFieldsWrite } from '../../common/config/module-fields.interceptor';
 import { CustomFieldsWrite } from '../../common/config/custom-field-values';
 import { CustomFieldsFilter } from '../../common/config/custom-field-values';
+import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
 
 @ApiTags('sales-orders')
 @ApiBearerAuth()
@@ -41,6 +42,7 @@ export class SalesOrdersController {
   @RequirePermission('shop:write')
   @ModuleFieldsWrite('create')
   @CustomFieldsWrite('create')
+  @TrialDocumentCap('sales_orders')
   @Post()
   @ApiOperation({ summary: 'Create a sales order (DRAFT)' })
   @ApiResponse({ status: 201, description: 'The created sales order with line items.' })

@@ -9,6 +9,7 @@ import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
+import { SubscriptionService } from '@/modules/billing/subscription.service';
 
 const CREATE_SO = 'sales.create_so';
 
@@ -64,6 +65,7 @@ export class SalesWriteToolsService implements OnModuleInit {
     private readonly customers: CustomersService,
     private readonly shops: ShopsService,
     private readonly salesOrders: SalesOrdersService,
+    private readonly subscriptions: SubscriptionService,
   ) {}
 
   onModuleInit(): void {
@@ -113,13 +115,15 @@ export class SalesWriteToolsService implements OnModuleInit {
 
     this.executor.registerRunner({
       name: CREATE_SO,
-      run: (user, payload, task, step) =>
-        this.salesOrders.create(user, {
+      run: async (user, payload, task, step) => {
+        await this.subscriptions.assertTrialDocumentCap(user.companyId, 'sales_orders');
+        return this.salesOrders.create(user, {
           ...(payload as never as Parameters<SalesOrdersService['create']>[1]),
           // Deterministic per step: a re-run after a transient failure returns
           // the already-created SO instead of creating a duplicate.
           idempotencyKey: `agent-task:${task.id}:${step.order}`,
-        }),
+        });
+      },
       verify: (result) => {
         const so = result as SoResult;
         if (!so?.id || !so?.soNumber) {

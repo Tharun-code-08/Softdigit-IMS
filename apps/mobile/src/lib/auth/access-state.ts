@@ -7,6 +7,8 @@
  * - SUBSCRIPTION_READ_ONLY: the plan has ended → a banner; reading still works.
  * - WORKSPACE_SUSPENDED: SoftDigit suspended the workspace (Control Center) → signed out, told why, as on the web.
  */
+import { planDisplayName, type PricingVersion } from '@/lib/plan-names';
+
 export type AccessState =
   | { kind: 'no-workspace'; message: string }
   | { kind: 'suspended'; message: string }
@@ -51,11 +53,11 @@ export function accessStateFromError(status: number | undefined, body: unknown):
 export type ModuleBlock = { usable: boolean; blockedBy?: string | null; requiredPlan?: string | null; label?: string };
 
 /** Why a module is not available, in plain words (from /me/config). */
-export function moduleBlockedMessage(module: ModuleBlock | undefined): string {
+export function moduleBlockedMessage(module: ModuleBlock | undefined, pricingVersion?: PricingVersion): string {
   const name = module?.label?.trim() || 'This module';
   switch (module?.blockedBy) {
     case 'plan': {
-      const plan = module.requiredPlan === 'PLUS' ? 'Plus' : module.requiredPlan === 'PRO' ? 'Pro' : 'a higher';
+      const plan = planDisplayName(module.requiredPlan, pricingVersion) ?? 'a higher';
       return `${name} is part of the ${plan} plan. Upgrade on the website to use it.`;
     }
     case 'config':

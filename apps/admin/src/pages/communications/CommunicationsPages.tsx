@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatTile } from '@/components/ui/StatTile';
 import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
+import { planLabel } from '@/lib/enterprise-api';
 import { commsApi, when, type Deliveries, type Delivery, type Suppression, type SystemDeliveries, type SystemDelivery, type WorkspaceAddress } from '@/lib/ops-api';
 
 const DELIVERY_TONE: Record<string, StatusTone> = { DELIVERED: 'success', SENT: 'info', PENDING_PDF: 'neutral', PENDING_SEND: 'neutral', QUEUED: 'neutral', FAILED: 'danger', BOUNCED: 'danger', COMPLAINED: 'danger', SUPPRESSED: 'warning' };
@@ -353,7 +354,7 @@ export function WorkspaceMailPage() {
                   {w.companyName ?? 'Tenant'}
                 </Link>
                 <span className="block text-xs text-slate-500">
-                  {w.companyCode} · {w.plan}
+                  {w.companyCode} · {planLabel(w.plan)}
                 </span>
               </td>
               <td className={`${td} font-mono text-xs`}>{w.kind === 'relay' ? <span className="font-sans">SoftdigitIMS address (no address of its own)</span> : (w.email ?? w.name)}</td>

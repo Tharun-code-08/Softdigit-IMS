@@ -37,9 +37,10 @@ function setup(user = userRow(), otpAvailable = true) {
   const lifecycle = { onTrialStarted: jest.fn().mockResolvedValue(undefined) };
   // The real quote service is covered on its own; here it prices with today's catalogue, as with the switch off.
   const quotes = {
+    newRulesFor: jest.fn().mockResolvedValue(false),
     quote: jest.fn(async (a: { plan: 'pro' | 'plus'; billing: 'monthly' | 'yearly' }) => {
       const total = orderAmountPaise(a.plan, a.billing);
-      return { plan: toSubscriptionPlan(a.plan), billingCycle: toBillingCycle(a.billing), newRules: false, pricingVersion: LEGACY_PRICING_VERSION, changeMode: 'legacy', listPaise: total, discountPaise: 0, creditPaise: 0, netPaise: total, taxPaise: 0, gstPercent: 0, totalPaise: total, bonusMonths: 0, coupon: null };
+      return { plan: toSubscriptionPlan(a.plan), billingCycle: toBillingCycle(a.billing), newRules: false, pricingVersion: LEGACY_PRICING_VERSION, changeMode: 'legacy', listPaise: total, discountPaise: 0, creditPaise: 0, netPaise: total, taxPaise: 0, gstPercent: 0, totalPaise: total, bonusMonths: 0, coupon: null, promotion: null };
     }),
   };
   const service = new WelcomeService(prisma as never, new ConfigService({ TERMS_VERSION: '2.0', PRIVACY_POLICY_VERSION: '2.1' }), otp as never, billing as never, lifecycle as never, {} as never, quotes as never);

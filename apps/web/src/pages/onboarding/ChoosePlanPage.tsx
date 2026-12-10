@@ -4,6 +4,7 @@ import { AuthLayout } from '@/components/auth/AuthLayout';
 import { OtpCodeInput } from '@/components/auth/OtpCodeInput';
 import { TurnstileField } from '@/components/TurnstileField';
 import { TalkToUsButton } from '@/components/talk-to-us/TalkToUsButton';
+import { BillingDetailsFields } from '@/components/billing/BillingDetailsFields';
 import { CouponBox, formatPaise } from '@/components/billing/CouponBox';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,10 +12,13 @@ import { Label } from '@/components/ui/label';
 import { Check, X } from '@/components/ui/icons';
 import { api } from '@/api/client';
 import { useCouponQuotes } from '@/hooks/use-coupon-quotes';
+import { usePlanCatalogue } from '@/hooks/use-plan-catalogue';
 import { useRazorpayCheckout } from '@/hooks/use-razorpay-checkout';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
-import { ENTERPRISE_PLAN, PLAN_CATALOG, TRIAL_DAYS, planPrice, yearlySavingsLabel, type BillingInterval } from '@/lib/plans';
+import { EMPTY_BILLING_DETAILS, billingDetailsPayload, validateBillingDetails, type BillingDetailsErrors, type BillingDetailsForm } from '@/lib/billing-details';
+import { cataloguePlan, formatRupees, supportLines, yearlyLine, type CataloguePlan } from '@/lib/plan-catalogue';
+import { ENTERPRISE_PLAN, PLAN_CATALOG, planDisplayName, planPrice, yearlySavingsLabel, type BillingInterval } from '@/lib/plans';
 import { refreshCurrentUser } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
 
@@ -55,6 +59,11 @@ export function ChoosePlanPage() {
   const [error, setError] = useState('');
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
   const coupon = useCouponQuotes('/welcome/coupon-quote', billing);
+  // The 2027 plans: yearly only, details for the GST invoice, and a coupon typed without a price preview (the
+  // coupon check on this step prices from today's list, so under 2027 the server applies the code when the order is made).
+  const [typedCoupon, setTypedCoupon] = useState('');
+  const [details, setDetails] = useState<BillingDetailsForm>(EMPTY_BILLING_DETAILS);
+  const [detailErrors, setDetailErrors] = useState<BillingDetailsErrors>({});
 
   const load = useCallback(async () => {
     const state = unwrap<PlanSnapshot>(await api.get('/welcome/plan'));
@@ -65,6 +74,10 @@ export function ChoosePlanPage() {
   }, []);
 
   useEffect(() => { load().catch((err) => setError(getApiErrorMessage(err, 'Could not load plans. Reload the page.'))); }, [load]);
+  // After the first request above, so the plan snapshot is always asked for first. A visitor without a workspace follows the platform default.
+  const view = usePlanCatalogue();
+  const is2027 = view.version === '2027' && view.catalogue !== null;
+  const period: BillingInterval = is2027 ? 'yearly' : billing;
 
   async function enterWorkspace() {
     await refreshCurrentUser();
@@ -117,14 +130,21 @@ export function ChoosePlanPage() {
     });
   };
 
-  const buy = (plan: Paid, couponCode = coupon.codeFor(plan)) => {
+  const buy = (plan: Paid, couponCode = is2027 ? typedCoupon.trim().toUpperCase() || undefined : coupon.codeFor(plan)) => {
     if (needConsent()) return;
+    let billingDetails: ReturnType<typeof billingDetailsPayload>;
+    if (is2027) {
+      const found = validateBillingDetails(details);
+      setDetailErrors(found);
+      if (Object.keys(found).length > 0) { setError('Check the details for your GST invoice.'); return; }
+      billingDetails = billingDetailsPayload(details, false);
+    }
     void run('Preparing secure checkout…', async () => {
       try {
         await checkout({
-          plan, billing,
+          plan, billing: period,
           orderEndpoint: '/welcome/checkout',
-          orderBody: { plan, billing, agreedToTerms: true, marketingOptIn: marketing, ...(couponCode ? { couponCode } : {}) },
+          orderBody: { plan, billing: period, agreedToTerms: true, marketingOptIn: marketing, ...(couponCode ? { couponCode } : {}), ...(billingDetails ? { billingDetails } : {}) },
           verifyEndpoint: '/welcome/payment/verify',
           prefill: { name: user?.name, email: user?.email },
           onSuccess: enterWorkspace,
@@ -154,8 +174,10 @@ export function ChoosePlanPage() {
   const pending = snapshot?.pendingCheckout;
   const trial = snapshot?.trial;
   const trialState = !trial ? 'loading' : !trial.available ? 'soon' : !trial.eligible ? 'used' : 'open';
+  const trialDays = view.trialDays;
+  const names = { pro: planDisplayName('PRO', view.version), plus: planDisplayName('PLUS', view.version) };
 
-  return <AuthLayout full headline={'Pick a plan.\nStart working today.'} description="Start free for 7 days, or go straight to Pro or Plus. Change or cancel any time.">
+  return <AuthLayout full headline={'Pick a plan.\nStart working today.'} description={`Start free for ${trialDays} days, or go straight to ${names.pro} or ${names.plus}. Change or cancel any time.`}>
     <div className="auth-form-heading">
       <span className="auth-eyebrow">CHOOSE YOUR PLAN</span>
       <h1>{snapshot?.firstName ? `${snapshot.firstName}, choose a plan` : 'Choose a plan'}</h1>
@@ -163,7 +185,7 @@ export function ChoosePlanPage() {
     </div>
 
     {pending && <div role="status" className="mb-5 rounded-xl border border-amber-300/60 bg-amber-50 p-4 text-sm dark:border-amber-500/30 dark:bg-amber-500/10">
-      <p className="font-medium">You have an unfinished {pending.plan === 'pro' ? 'Pro' : 'Plus'} ({pending.billing}) checkout of {inr(pending.amountPaise / 100)}.</p>
+      <p className="font-medium">You have an unfinished {names[pending.plan]} ({pending.billing}) checkout of {inr(pending.amountPaise / 100)}.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" disabled={disabled} onClick={() => { setAgreed(true); buy(pending.plan, pending.couponCode ?? undefined); }}>Resume payment</Button>
         <Button size="sm" variant="outline" disabled={disabled} onClick={checkStatus}>Check payment status</Button>
@@ -171,7 +193,7 @@ export function ChoosePlanPage() {
       </div>
     </div>}
 
-    <div className="mb-5 inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 p-1" role="group" aria-label="Billing period">
+    {!is2027 && <div className="mb-5 inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 p-1" role="group" aria-label="Billing period">
       {(['monthly', 'yearly'] as const).map((interval) => (
         <button key={interval} type="button" aria-pressed={billing === interval} onClick={() => setBilling(interval)}
           className={cn('rounded-full px-4 py-1.5 text-sm font-medium transition', billing === interval ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
@@ -179,7 +201,7 @@ export function ChoosePlanPage() {
           {interval === 'yearly' && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">{yearlySavingsLabel()}</span>}
         </button>
       ))}
-    </div>
+    </div>}
 
     <div className="mb-5 space-y-2 text-sm">
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
@@ -188,16 +210,34 @@ export function ChoosePlanPage() {
         <span>Send me product tips and offers by email (optional).</span></label>
     </div>
 
-    <CouponBox coupon={coupon} disabled={disabled} className="mb-5" />
+    {is2027 ? <div className="mb-5 max-w-sm">
+      <Label htmlFor="typed-coupon">Coupon code (optional)</Label>
+      <Input id="typed-coupon" className="uppercase" maxLength={32} value={typedCoupon} disabled={disabled} onChange={(event) => setTypedCoupon(event.target.value)} />
+      <p className="mt-1 text-xs text-muted-foreground">The discount is applied when you pay; the payment window shows the total.</p>
+    </div> : <CouponBox coupon={coupon} disabled={disabled} className="mb-5" />}
 
     <div className="grid gap-4 md:grid-cols-3">
       <PlanCard
-        title="Free trial" price={inr(0)} period={`for ${TRIAL_DAYS} days`} features={PLAN_CATALOG.trial.features}
+        title="Free trial" price={inr(0)} period={`for ${trialDays} days`} features={is2027 ? catalogueFeatures(cataloguePlan(view.catalogue!, 'TRIAL')) : PLAN_CATALOG.trial.features} all={is2027}
         note={trialState === 'soon' ? 'Free trial coming soon' : trialState === 'used' ? 'You have already used your free trial' : 'No payment details needed'}
         action={<Button className="w-full" variant="outline" disabled={disabled || trialState !== 'open' || Boolean(pending)} onClick={() => setTrialOpen(true)}>{trialState === 'soon' ? 'Coming soon' : 'Start free trial'}</Button>}
         selected={trialOpen}
       />
-      {(['pro', 'plus'] as const).map((plan) => (
+      {(['pro', 'plus'] as const).map((plan) => {
+        if (is2027) {
+          const entry = cataloguePlan(view.catalogue!, plan === 'pro' ? 'PRO' : 'PLUS');
+          return (
+            <PlanCard key={plan}
+              title={entry.name} badge={entry.badge ?? undefined}
+              price={formatRupees((entry.perMonthRupees ?? 0) * 100)} period="a month, billed annually"
+              features={catalogueFeatures(entry)} all
+              note={`${yearlyLine(entry)}${view.gstPercent ? ` (${view.gstPercent}% GST)` : ''}`}
+              selected={snapshot?.preselect?.plan === plan && !pending}
+              action={<Button className="w-full" disabled={disabled} onClick={() => buy(plan)}>Choose {entry.name}</Button>}
+            />
+          );
+        }
+        return (
         <PlanCard key={plan}
           title={PLAN_CATALOG[plan].name} badge={plan === 'pro' ? PLAN_CATALOG.pro.badge : undefined}
           price={inr(planPrice(plan, billing))} period={billing === 'yearly' ? '/month, billed yearly' : '/month'}
@@ -208,7 +248,8 @@ export function ChoosePlanPage() {
           selected={snapshot?.preselect?.plan === plan && !pending}
           action={<Button className="w-full" disabled={disabled} onClick={() => buy(plan)}>Choose {PLAN_CATALOG[plan].name}</Button>}
         />
-      ))}
+        );
+      })}
       <article className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 md:col-span-3 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-base font-semibold">{ENTERPRISE_PLAN.name}</h2>
@@ -224,7 +265,7 @@ export function ChoosePlanPage() {
     </div>
 
     {trialOpen && trialState === 'open' && trial?.method === 'google' && <section aria-label="Start your free trial" className="mt-5 space-y-4 rounded-xl border border-border p-4">
-      <h2 className="font-semibold">Start your {TRIAL_DAYS}-day free trial</h2>
+      <h2 className="font-semibold">Start your {trialDays}-day free trial</h2>
       <p className="text-sm text-muted-foreground">Your Google account verifies the trial: one free trial per Google account. No payment details needed.</p>
       <TurnstileField siteKey={siteKey} onToken={setTurnstileToken} resetKey={turnstileReset} />
       <Button disabled={disabled || (Boolean(siteKey) && !turnstileToken)} onClick={startGoogleTrial}>Start free trial</Button>
@@ -249,12 +290,28 @@ export function ChoosePlanPage() {
 
     {(busy || paying) && <p role="status" className="auth-notice mt-4">{paying && !busy ? 'Complete the secure Razorpay checkout…' : busy}</p>}
     {error && <p role="alert" className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</p>}
-    <p className="mt-5 text-xs text-muted-foreground">Prices include tax under current pricing. Paid access starts only after the payment is verified. <Link className="underline" to="/welcome/about">Back</Link></p>
+    {is2027 && <section aria-label="Details for your GST invoice" className="mt-5 space-y-3 rounded-xl border border-border p-4">
+      <div>
+        <h2 className="font-semibold">Details for your GST invoice (optional)</h2>
+        <p className="mt-1 text-xs text-muted-foreground">Add your GSTIN to claim input tax credit. Without one you still get an invoice.</p>
+      </div>
+      <BillingDetailsFields value={details} errors={detailErrors} disabled={disabled} idPrefix="signup-billing" showEmail={false} onChange={(next) => { setDetails(next); setDetailErrors({}); }} />
+    </section>}
+    <p className="mt-5 text-xs text-muted-foreground">{is2027 ? 'Prices are before GST, which is added when you pay.' : 'Prices include tax under current pricing.'} Paid access starts only after the payment is verified. <Link className="underline" to="/welcome/about">Back</Link></p>
   </AuthLayout>;
 }
 
-function PlanCard({ title, badge, price, period, features, note, action, selected }: {
-  title: string; badge?: string; price: string; period: string; note: string; selected?: boolean;
+/** A catalogue plan as the card's feature list: what it includes, what it leaves out, and its support promises. */
+function catalogueFeatures(plan: CataloguePlan): { label: string; included: boolean }[] {
+  return [
+    ...plan.included.map((label) => ({ label, included: true })),
+    ...supportLines(plan.support).map((label) => ({ label, included: true })),
+    ...plan.notIncluded.map((label) => ({ label, included: false })),
+  ];
+}
+
+function PlanCard({ title, badge, price, period, features, note, action, selected, all }: {
+  title: string; badge?: string; price: string; period: string; note: string; selected?: boolean; all?: boolean;
   features: readonly { label: string; included: boolean }[]; action: React.ReactNode;
 }) {
   return <article className={cn('flex flex-col rounded-2xl border bg-card p-5', selected ? 'border-primary ring-2 ring-primary/20' : 'border-border')}>
@@ -262,7 +319,7 @@ function PlanCard({ title, badge, price, period, features, note, action, selecte
     <p className="mt-3"><span className="text-3xl font-bold">{price}</span> <span className="text-sm text-muted-foreground">{period}</span></p>
     <p className="mt-1 text-xs text-muted-foreground">{note}</p>
     <ul className="my-4 flex-1 space-y-1.5 text-sm">
-      {features.slice(0, 6).map((feature) => (
+      {(all ? features : features.slice(0, 6)).map((feature) => (
         <li key={feature.label} className={cn('flex items-center gap-2', !feature.included && 'text-muted-foreground line-through')}>
           {feature.included ? <Check className="h-4 w-4 text-emerald-600" /> : <X className="h-4 w-4" />}{feature.label}
         </li>

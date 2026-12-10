@@ -191,11 +191,11 @@ describe('GET /me/config and PUT /me/preferences (e2e)', () => {
     expect(body.modules.invoices).toMatchObject({ label: 'Billing Desk', usable: true, blockedBy: null });
     expect(links.find((l) => l.key === 'purchase-orders')).toMatchObject({ locked: false });
     expect(body.modules['purchase-orders']).toMatchObject({ usable: true, blockedBy: null, config: { mandatoryFields: ['remarks'] } });
-    // The supplier portal starts at Pro: still listed (behind an upgrade prompt) but not usable.
-    expect(links.find((l) => l.key === 'supplier-portal')).toMatchObject({ locked: true });
-    expect(body.modules['supplier-portal']).toMatchObject({ usable: false, blockedBy: 'plan', requiredPlan: 'PRO' });
-    // So do e-way bills; a usable module names no plan.
-    expect(body.modules['eway-bills']).toMatchObject({ usable: false, blockedBy: 'plan', requiredPlan: 'PRO' });
+    // The trial has Starter's features: the supplier portal and e-way bills are open to it. (A module blocked by
+    // plan is covered by the module registry specs; none that is on by default is Growth-only.)
+    expect(links.find((l) => l.key === 'supplier-portal')).toMatchObject({ locked: false });
+    expect(body.modules['supplier-portal']).toMatchObject({ usable: true, blockedBy: null });
+    expect(body.modules['eway-bills']).toMatchObject({ usable: true, blockedBy: null });
     expect(body.modules.invoices).not.toHaveProperty('requiredPlan');
     expect(links.find((l) => l.key === 'products')).toMatchObject({ locked: false });
   });

@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
+import { planLabel } from '@/lib/enterprise-api';
 import { day, lifecycleApi, paise, saveFile, type TenantBilling } from '@/lib/lifecycle-api';
 import { BankTransferDialog } from './BankTransferDialog';
 
@@ -38,7 +39,7 @@ export function TenantBillingPage() {
   const invoiceColumns: Column<Invoice>[] = [
     { key: 'number', header: 'Invoice', cell: (i) => <span className="font-mono text-xs">{i.invoiceNumber}</span> },
     { key: 'issued', header: 'Issued', className: 'text-slate-600', cell: (i) => day(i.issuedAt) },
-    { key: 'plan', header: 'Plan', cell: (i) => `${i.plan}${i.billingCycle ? ` · ${i.billingCycle.toLowerCase()}` : ''}` },
+    { key: 'plan', header: 'Plan', cell: (i) => `${planLabel(i.plan)}${i.billingCycle ? ` · ${i.billingCycle.toLowerCase()}` : ''}` },
     { key: 'total', header: 'Total', className: 'text-right tabular-nums', cell: (i) => paise(i.totalPaise) },
     {
       key: 'pdf',
@@ -54,7 +55,7 @@ export function TenantBillingPage() {
 
   const paymentColumns: Column<Payment>[] = [
     { key: 'when', header: 'Date', className: 'text-slate-600', cell: (p) => day(p.consumedAt ?? p.createdAt) },
-    { key: 'plan', header: 'Plan', cell: (p) => `${p.plan}${p.billingCycle ? ` · ${p.billingCycle.toLowerCase()}` : ''}${p.renewalAttempt ? ` · renewal try ${p.renewalAttempt}` : ''}` },
+    { key: 'plan', header: 'Plan', cell: (p) => `${planLabel(p.plan)}${p.billingCycle ? ` · ${p.billingCycle.toLowerCase()}` : ''}${p.renewalAttempt ? ` · renewal try ${p.renewalAttempt}` : ''}` },
     { key: 'amount', header: 'Amount', className: 'text-right tabular-nums', cell: (p) => paise(p.amountPaise) },
     { key: 'status', header: 'Status', cell: (p) => <StatusBadge status={p.status.toUpperCase()} tone={PAYMENT_TONE[p.status] ?? 'neutral'} label={p.status} /> },
     { key: 'detail', header: 'Detail', className: 'text-slate-600', cell: (p) => p.failureReason ?? (p.razorpayPaymentId ? <span className="font-mono text-xs">{p.razorpayPaymentId}</span> : '—') },

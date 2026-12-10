@@ -47,6 +47,7 @@ import { SupportSessionPage } from '@/pages/support-access/SupportSessionPage';
 import { UserDetailPage } from '@/pages/users/UserDetailPage';
 import { UsersPage } from '@/pages/users/UsersPage';
 import { CouponsPage } from './pages/billing/CouponsPage';
+import { PricingSwitchoverPage } from './pages/billing/PricingSwitchoverPage';
 import { TenantEnterprisePage } from './pages/billing/TenantEnterprisePage';
 import { LeadsPage } from './pages/leads/LeadsPage';
 
@@ -89,6 +90,7 @@ export function App() {
           <Route path="/support-access" element={<SupportAccessPage />} />
           <Route path="/support-access/:id" element={<SupportSessionPage />} />
           <Route path="/coupons" element={<CouponsPage />} />
+          <Route path="/pricing-switchover" element={<PricingSwitchoverPage />} />
           <Route path="/leads" element={<LeadsPage />} />
           <Route path="/tenants/:companyId" element={<TenantLayout />}>
             <Route index element={<TenantDetailPage />} />

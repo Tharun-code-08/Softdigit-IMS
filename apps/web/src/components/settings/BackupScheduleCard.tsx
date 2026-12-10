@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useUpdateBackupSchedule, type BackupFrequency, type BackupStatus } from '@/hooks/use-backups';
+import { planDisplayName, type PricingVersion } from '@/lib/plans';
 
 const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
 
@@ -19,7 +20,7 @@ function when(iso: string | null | undefined) {
  * like every backup and stored on the server; backups taken by hand are never pruned.
  */
 /** automationAllowed: scheduled backups are Plus only; on other plans the card says so instead of offering a schedule. */
-export function BackupScheduleCard({ status, automationAllowed = true }: { status: BackupStatus; automationAllowed?: boolean }) {
+export function BackupScheduleCard({ status, automationAllowed = true, version = 'legacy' }: { status: BackupStatus; automationAllowed?: boolean; version?: PricingVersion }) {
   const save = useUpdateBackupSchedule();
   const [frequency, setFrequency] = useState<BackupFrequency>('off');
   const [keep, setKeep] = useState('7');
@@ -37,9 +38,9 @@ export function BackupScheduleCard({ status, automationAllowed = true }: { statu
           <CardTitle className="text-base">Scheduled backups</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm text-muted-foreground">
-          <p>Daily or weekly backups, and backups to Google Drive, are part of the Plus plan. You can still create a backup by hand below.</p>
+          <p>Daily or weekly backups, and backups to Google Drive, are part of the {planDisplayName('PLUS', version)} plan. You can still create a backup by hand below.</p>
           <Button asChild variant="outline" size="sm">
-            <Link to="/upgrade">Upgrade to Plus</Link>
+            <Link to="/upgrade">Upgrade to {planDisplayName('PLUS', version)}</Link>
           </Button>
         </CardContent>
       </Card>

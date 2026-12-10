@@ -81,7 +81,9 @@ describe('Phone app: invitations (e2e)', () => {
     jest.spyOn(app.get(GoogleIdentityService), 'exchange').mockImplementation(async () => identity);
     a = await createCompany();
     b = await createCompany();
-    full = await createCompany(SubscriptionPlan.TRIAL); // one seat, taken by its owner
+    full = await createCompany(SubscriptionPlan.TRIAL); // two seats (the trial's limit): the owner and one more
+    const seatRole = await prisma.role.findFirstOrThrow({ where: { name: RoleName.SALES } });
+    await prisma.user.create({ data: { name: 'Second seat', email: email('secondseat'), passwordHash: await bcrypt.hash(PASSWORD, 4), roleId: seatRole.id, shopId: full.shopId } });
   });
 
   afterAll(async () => {

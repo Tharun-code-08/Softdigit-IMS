@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, CheckCircle2, CreditCard, Download, BadgeCheck } from '@/components/ui/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -17,13 +17,8 @@ import {
   useSubscriptionInvoices,
 } from '@/hooks/use-billing-invoices';
 import { formatInr, formatRegionalDate } from '@/lib/format-money';
-import { planDisplayName, type SubscriptionSnapshot } from '@/lib/plans';
-import { apiData } from '@/lib/api-data';
-
-async function fetchSubscription(): Promise<SubscriptionSnapshot> {
-  const res = await api.get('/billing/subscription');
-  return apiData(res);
-}
+import { planDisplayName, subscriptionPlanName, subscriptionPricingVersion } from '@/lib/plans';
+import { useSubscription } from '@/hooks/use-subscription';
 
 function lifecycleStageLabel(stage: string | null | undefined): string | null {
   if (!stage) return null;
@@ -63,10 +58,9 @@ export function UpgradePage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { data, isLoading } = useQuery({
-    queryKey: ['billing', 'subscription'],
-    queryFn: fetchSubscription,
-  });
+  const { data, isLoading } = useSubscription();
+  // Which plans this workspace is on: what its subscription says; today's until it has loaded.
+  const version = subscriptionPricingVersion(data);
   const { data: invoices = [], isLoading: invoicesLoading } = useSubscriptionInvoices();
 
   // The link in lifecycle emails sent before email preferences existed. It still opts the workspace out in
@@ -141,7 +135,7 @@ export function UpgradePage() {
           {data ? (
             <Badge variant="secondary" className="gap-1">
               <BadgeCheck className="h-3.5 w-3.5" />
-              {planDisplayName(data.plan)} plan
+              {subscriptionPlanName(data)} plan
             </Badge>
           ) : null}
           {stageLabel ? <Badge variant="outline">{stageLabel}</Badge> : null}
@@ -160,7 +154,7 @@ export function UpgradePage() {
                   <BadgeCheck className="h-4 w-4" /> Current plan
                 </div>
                 <div className="relative">
-                  <p className="text-3xl font-semibold tracking-tight">{planDisplayName(data.plan)}</p>
+                  <p className="text-3xl font-semibold tracking-tight">{subscriptionPlanName(data)}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <span
                       className={cn(
@@ -229,7 +223,7 @@ export function UpgradePage() {
                 <PlanStat
                   icon={<BadgeCheck className="h-4 w-4" />}
                   label="Plan"
-                  value={planDisplayName(data.plan)}
+                  value={subscriptionPlanName(data)}
                 />
               </div>
             </div>
@@ -266,7 +260,7 @@ export function UpgradePage() {
                   {invoices.map((inv) => (
                     <tr key={inv.id} className="border-b border-border last:border-0">
                       <td className="py-2 pr-4 font-medium text-foreground">{inv.invoiceNumber}</td>
-                      <td className="py-2 pr-4">{inv.plan}</td>
+                      <td className="py-2 pr-4">{version === '2027' ? planDisplayName(inv.plan as 'PRO', version) : inv.plan}</td>
                       <td className="py-2 pr-4 text-right tabular-nums">{formatInr(inv.totalPaise / 100)}</td>
                       <td className="py-2 pr-4">{formatRegionalDate(inv.issuedAt)}</td>
                       <td className="py-2 text-right">
@@ -291,13 +285,15 @@ export function UpgradePage() {
 
         {data?.isTrialExpired ? (
           <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-300">
-            Your trial has ended. Upgrade to Pro or Plus to restore full access.
+            Your trial has ended. Upgrade to {planDisplayName('PRO', version)} or {planDisplayName('PLUS', version)} to restore full access.
           </div>
         ) : null}
 
         <div className="overflow-hidden rounded-2xl border border-border bg-card">
           <PricingSection
             variant="upgrade"
+            version={version}
+            subscription={data}
             currentPlan={data?.plan}
             onPaidUpgrade={async (payload) => {
               try {

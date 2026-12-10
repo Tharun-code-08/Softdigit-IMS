@@ -7,6 +7,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 import { CompletePosSaleDto, PreviewPosSaleDto } from './dto/complete-pos-sale.dto';
 import { PosService } from './pos.service';
+import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
 
 @ApiTags('pos')
 @ApiBearerAuth()
@@ -26,6 +27,7 @@ export class PosController {
 
   @Post('sales')
   @RequirePermission('shop:write')
+  @TrialDocumentCap('invoices')
   @ApiOperation({ summary: 'Complete a POS sale with invoice, stock and payment records atomically' })
   completeSale(@CurrentUser() user: RequestUser, @Body() dto: CompletePosSaleDto, @Headers('x-idempotency-key') headerKey?: string) {
     return this.pos.completeSale(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? headerKey });

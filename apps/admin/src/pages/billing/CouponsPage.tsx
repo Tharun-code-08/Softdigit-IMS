@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
+import { planLabel } from '@/lib/enterprise-api';
 import {
   couponStatus,
   couponsApi,
@@ -86,7 +87,7 @@ function validity(c: Coupon): string {
 }
 
 function appliesTo(c: Coupon): string {
-  const plans = c.plans.length ? c.plans.map((p) => (p === 'pro' ? 'Pro' : 'Plus')).join(', ') : 'Pro, Plus';
+  const plans = c.plans.length ? c.plans.map(planLabel).join(', ') : `${planLabel('pro')}, ${planLabel('plus')}`;
   const cycles = c.billingCycles.length ? c.billingCycles.join(', ') : 'monthly, yearly';
   return `${plans} · ${cycles}`;
 }
@@ -193,7 +194,7 @@ export function CouponsPage() {
     <section className="space-y-6">
       <PageHeader
         title="Coupons"
-        description="Discount codes customers enter when they buy Pro or Plus, at sign-up or when upgrading. Each workspace can use a code once, and a coupon never brings the price below ₹1. A free-months code keeps the price and adds months to the first period."
+        description="Discount codes customers enter when they buy a paid plan (Starter (Pro) or Growth (Plus)), at sign-up or when upgrading. Each workspace can use a code once, and a coupon never brings the price below ₹1. A free-months code keeps the price and adds months to the first period."
       />
 
       <form onSubmit={submit} aria-label="Create coupon" className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -256,7 +257,7 @@ export function CouponsPage() {
               {(['pro', 'plus'] as const).map((p) => (
                 <label key={p} className="inline-flex items-center gap-2">
                   <input type="checkbox" checked={form.plans.includes(p)} onChange={() => set('plans', toggle(form.plans, p))} />
-                  {p === 'pro' ? 'Pro' : 'Plus'}
+                  {planLabel(p)}
                 </label>
               ))}
             </div>

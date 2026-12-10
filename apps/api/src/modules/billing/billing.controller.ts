@@ -26,7 +26,7 @@ import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycl
 import { SubscriptionInvoiceService } from '../subscription-lifecycle/subscription-invoice.service';
 import { CouponService } from '../coupons/coupon.service';
 import { CouponQuoteDto } from '../coupons/dto/coupon.dto';
-import { BillingQuoteService } from './billing-quote.service';
+import { BillingQuoteService, type PricingContext } from './billing-quote.service';
 import { billingContactEmail, normalizeBillingDetails } from './billing-details';
 import { BillingContactDto, CreateOrderDto, VerifyPaymentDto } from './dto/billing.dto';
 import { appendPaymentStatus, historyEntry } from './payment-history';
@@ -206,7 +206,18 @@ export class BillingController {
   async subscription(@CurrentUser() user: RequestUser) {
     const snap = await this.subscriptions.getSnapshotForUser(user);
     if (!snap) throw new BadRequestException('No organisation linked to this account');
-    return snap;
+    return this.withPricing(user, snap);
+  }
+
+  private async snapshotWithPricing(user: RequestUser) {
+    const snap = await this.subscriptions.getSnapshotForUser(user);
+    return snap ? this.withPricing(user, snap) : snap;
+  }
+
+  /** The subscription with the pricing facts of its workspace: rules in force, plan name, renewal discount, trial length. */
+  private async withPricing<T extends object>(user: RequestUser, snap: T): Promise<T & { pricing: PricingContext }> {
+    const companyId = await this.subscriptions.resolveCompanyIdForUser(user);
+    return { ...snap, pricing: await this.quotes.pricingContext(companyId as string) };
   }
 
   @Post('upgrade')
@@ -232,7 +243,7 @@ export class BillingController {
     if (payment.consumedAt) {
       // A retry after a lost response: this payment already activated this
       // organisation, so report success instead of an error.
-      if (payment.companyId === companyId) return this.subscriptions.getSnapshotForUser(user);
+      if (payment.companyId === companyId) return this.snapshotWithPricing(user);
       throw new BadRequestException('Payment already used');
     }
     if (payment.companyId && payment.companyId !== companyId) {
@@ -261,7 +272,7 @@ export class BillingController {
 
     await notifySubscriptionActivated(this.lifecycle, companyId, payment);
 
-    return this.subscriptions.getSnapshotForUser(user);
+    return this.snapshotWithPricing(user);
   }
 
   @Get('contact')

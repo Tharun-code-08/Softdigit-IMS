@@ -14,7 +14,7 @@ import { spacing } from '@/theme';
 
 /**
  * Sign-up set-up, step 2 (mobile roadmap P6): the free trial in the app, with the number proved
- * at sign-up as the proof (no second code), or the linked Google account. Pro and Plus are
+ * at sign-up as the proof (no second code), or the linked Google account. The paid plans are
  * chosen on the website until buying in the app exists (Android, R1/P16).
  */
 export default function PlanScreen() {
@@ -125,14 +125,14 @@ export default function PlanScreen() {
             <Subtitle>{path === 'used' ? 'Your free trial has been used' : 'Free trial'}</Subtitle>
             <Muted>
               {path === 'used'
-                ? 'This account or number has already had a free trial. Choose Pro or Plus on the website to continue.'
+                ? 'This account or number has already had a free trial. Choose a paid plan on the website to continue.'
                 : 'Start the free trial on the website, then come back here.'}
             </Muted>
           </Card>
         )}
 
         <Card style={styles.card}>
-          <Subtitle>Pro or Plus</Subtitle>
+          <Subtitle>Paid plans</Subtitle>
           <Muted>Paid plans are chosen on the website for now. Then come back and tap “I’ve finished”.</Muted>
           <Muted style={styles.small}>Created your account in this app? On the website’s sign-in page, use “Forgot password” to set a password first.</Muted>
           <Button label="Open the website" variant="secondary" icon="open-outline" onPress={() => void Linking.openURL(`${getWebOrigin()}/welcome/plan`)} />

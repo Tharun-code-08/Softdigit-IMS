@@ -24,7 +24,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 /** Campaigns that repeat every billing period get a per-month dedupe key. */
 function recurringCycle(campaignKey: string): string | undefined {
   const key = campaignKey.replace(/^platform_/, '');
-  if (key.startsWith('renewal_') || key === 'paid_monthly_update' || key === 'paid_ended' || key.startsWith('dunning_')) {
+  if (key.startsWith('renewal_') || key === 'paid_monthly_update' || key === 'paid_ended' || key.startsWith('data_deletion_warning_') || key.startsWith('dunning_')) {
     return new Date().toISOString().slice(0, 7);
   }
   return undefined;
@@ -133,7 +133,7 @@ export class PlatformLifecycleMailService {
     if (campaign.key === 'platform_trial_welcome') {
       const welcome = {
         companyName: args.companyName,
-        trialDays: getTrialDays(),
+        trialDays: Number(args.context?.trialDays) || getTrialDays(),
         trialEndsAt: args.context?.trialEndsAt?.toString() ?? '',
         loginUrl,
         upgradeUrl,

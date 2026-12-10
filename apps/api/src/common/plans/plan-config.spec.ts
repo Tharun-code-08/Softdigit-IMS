@@ -25,12 +25,16 @@ describe('planAllowsFeature', () => {
     expect(planAllowsFeature(SubscriptionPlan.PRO, 'vendor_portal')).toBe(true);
   });
 
-  it('gives Trial the core buying, selling and bookkeeping flows and nothing else', () => {
-    expect(allowed(SubscriptionPlan.TRIAL)).toEqual(
-      ['accounting', 'invoices', 'payments', 'purchase_orders', 'reports', 'rfqs', 'sales_orders', 'sales_quotations'],
-    );
-    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac', 'pos', 'eway_bills', 'pricing', 'customer_groups', 'serials', 'dispatch', 'accounting_standard', 'accounting_advanced', 'enterprise_reports', 'customization', 'backup_automation', 'report_export', 'workspace_mail', 'whatsapp_documents'] as const) {
+  it('gives Trial everything Starter has except the workspace address and WhatsApp documents', () => {
+    const missing = ALL_FEATURES.filter((feature) => planAllowsFeature(SubscriptionPlan.PRO, feature) && !planAllowsFeature(SubscriptionPlan.TRIAL, feature)).sort();
+    expect(missing).toEqual(['whatsapp_documents', 'workspace_mail']);
+    // The trial still stops at Starter: no Growth features.
+    for (const feature of ['api', 'audit_rbac', 'dispatch', 'accounting_advanced', 'enterprise_reports', 'customization', 'backup_automation'] as const) {
       expect(planAllowsFeature(SubscriptionPlan.TRIAL, feature)).toBe(false);
+    }
+    // The counter, e-way bills and report downloads are open so the trial can show them.
+    for (const feature of ['pos', 'eway_bills', 'report_export', 'serials', 'pricing'] as const) {
+      expect(planAllowsFeature(SubscriptionPlan.TRIAL, feature)).toBe(true);
     }
   });
 
@@ -43,10 +47,10 @@ describe('planAllowsFeature', () => {
 });
 
 describe('PLAN_LIMITS', () => {
-  it('caps every plan: Trial 1 user, Pro 3, Plus 5', () => {
-    expect(PLAN_LIMITS.TRIAL).toEqual({ maxUsers: 1, maxWarehouses: 1, maxSkus: 100, maxIntegrations: 0 });
-    expect(PLAN_LIMITS.PRO).toEqual({ maxUsers: 3, maxWarehouses: 2, maxSkus: 2_000, maxIntegrations: 1 });
-    expect(PLAN_LIMITS.PLUS).toEqual({ maxUsers: 5, maxWarehouses: 5, maxSkus: 5_000, maxIntegrations: 3 });
+  it('caps every plan: Trial 2 users, Starter 3, Growth 6', () => {
+    expect(PLAN_LIMITS.TRIAL).toEqual({ maxUsers: 2, maxWarehouses: 1, maxSkus: 500, maxIntegrations: 1 });
+    expect(PLAN_LIMITS.PRO).toEqual({ maxUsers: 3, maxWarehouses: 3, maxSkus: 10_000, maxIntegrations: 1 });
+    expect(PLAN_LIMITS.PLUS).toEqual({ maxUsers: 6, maxWarehouses: 10, maxSkus: 50_000, maxIntegrations: 3 });
   });
 
   it('has no unlimited quota, and each plan allows at least as much as the one below', () => {
@@ -76,12 +80,12 @@ describe('planNeededFor', () => {
     expect(planNeededFor('contracts')).toBe('a paid plan');
     expect(planNeededFor('integrations')).toBe('a paid plan');
     expect(planNeededFor('supplier_portal')).toBe('a paid plan');
-    expect(planNeededFor('audit_rbac')).toBe('the Plus plan');
-    expect(planNeededFor('api')).toBe('the Plus plan');
+    expect(planNeededFor('audit_rbac')).toBe('a higher plan');
+    expect(planNeededFor('api')).toBe('a higher plan');
     expect(planNeededFor('pos')).toBe('a paid plan');
-    expect(planNeededFor('dispatch')).toBe('the Plus plan');
+    expect(planNeededFor('dispatch')).toBe('a higher plan');
     expect(planNeededFor('accounting_standard')).toBe('a paid plan');
-    expect(planNeededFor('accounting_advanced')).toBe('the Plus plan');
+    expect(planNeededFor('accounting_advanced')).toBe('a higher plan');
     expect(planNeededFor('report_export')).toBe('a paid plan');
   });
 });
@@ -89,10 +93,12 @@ describe('planNeededFor', () => {
 describe('TRIAL_DOCUMENT_CAPS', () => {
   it('lets a trial try the books end to end, in small numbers', () => {
     expect(Object.fromEntries(Object.entries(TRIAL_DOCUMENT_CAPS).map(([kind, cap]) => [kind, cap.limit]))).toEqual({
-      invoices: 25,
-      supplier_bills: 25,
-      payments: 25,
-      journal_entries: 10,
+      invoices: 100,
+      supplier_bills: 100,
+      payments: 100,
+      sales_orders: 100,
+      purchase_orders: 100,
+      journal_entries: 50,
       bank_accounts: 1,
       fiscal_years: 1,
     });
@@ -116,7 +122,7 @@ describe('workspace_mail', () => {
 });
 
 describe('whatsapp_documents', () => {
-  it('starts at Pro, with no cap (Meta bills the workspace)', () => {
+  it('starts at Starter, with no cap (Meta bills the workspace)', () => {
     expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'whatsapp_documents')).toBe(false);
     expect(planAllowsFeature(SubscriptionPlan.PRO, 'whatsapp_documents')).toBe(true);
     expect(planAllowsFeature(SubscriptionPlan.PLUS, 'whatsapp_documents')).toBe(true);

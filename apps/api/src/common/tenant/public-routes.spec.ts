@@ -62,6 +62,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'MailInboundController.handle': 'system',
   'PostalCodesController.lookup': 'none',
   'PublicLeadsController.submit': 'system',
+  'PublicPlansController.plans': 'system',
   'QuotationPortalController.accept': 'system',
   'QuotationPortalController.getQuote': 'system',
   'QuotationPortalController.requestRevision': 'system',

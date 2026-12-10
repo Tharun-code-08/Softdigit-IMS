@@ -241,7 +241,8 @@ describe('Config export, import and templates (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await newCompany();
     await prisma.company.update({ where: { id: ctx.companyId }, data: { subscriptionPlan: 'TRIAL' } });
-    // Manufacturing switches contracts on, which the trial does not include.
+    // The trial has Starter's features, so a template no longer switches on anything it does not include;
+    // what the import reports as plan-locked is whatever the plan really lacks.
     const imported = await applyTemplate(ctx.companyId, 'manufacturing');
     const expected = Object.entries(BUSINESS_TEMPLATES.find((t) => t.key === 'manufacturing')!.configuration.modules)
       .filter(([moduleKey, mod]) => {
@@ -249,7 +250,7 @@ describe('Config export, import and templates (e2e)', () => {
         return mod.enabled && gate !== null && !planAllowsFeature('TRIAL', gate);
       })
       .map(([moduleKey]) => moduleKey);
-    expect(expected).toEqual(['contracts']);
+    expect(expected).toEqual([]);
     expect(imported.planLocked).toEqual(expected);
   });
 

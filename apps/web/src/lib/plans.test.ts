@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { PLAN_CATALOG, UPGRADE_HIGHLIGHTS, backupsAllowed, type SubscriptionSnapshot } from './plans';
+import {
+  PLAN_CATALOG,
+  UPGRADE_HIGHLIGHTS,
+  backupsAllowed,
+  planDisplayName,
+  subscriptionPlanName,
+  subscriptionPricingVersion,
+  subscriptionTrialDays,
+  type SubscriptionSnapshot,
+} from './plans';
 
 const baseSnapshot = (): SubscriptionSnapshot => ({
   plan: 'PRO',
@@ -46,6 +55,12 @@ describe('backupsAllowed', () => {
     ).toBe(false);
   });
 
+  it('follows the plan flag for a trial too: the API gives a trial backups now, and an ended trial none', () => {
+    const trial = { ...baseSnapshot(), plan: 'TRIAL' as const };
+    expect(backupsAllowed({ ...trial, features: { ...trial.features, backups: true } })).toBe(true);
+    expect(backupsAllowed({ ...trial, features: { ...trial.features, backups: false } })).toBe(false);
+  });
+
   it('returns false when subscription is missing', () => {
     expect(backupsAllowed(null)).toBe(false);
     expect(backupsAllowed(undefined)).toBe(false);
@@ -56,11 +71,23 @@ describe('PLAN_CATALOG', () => {
   const labels = (plan: keyof typeof PLAN_CATALOG, included: boolean) =>
     PLAN_CATALOG[plan].features.filter((feature) => feature.included === included).map((feature) => feature.label);
 
-  // The numbers enforced by PLAN_LIMITS in the API's plan-config.ts.
+  // The numbers enforced by PLAN_LIMITS in the API's plan-config.ts (the same for everyone, whatever the pricing switch says).
   it('states each plan’s user, warehouse and SKU limits', () => {
-    expect(labels('trial', true)).toEqual(expect.arrayContaining(['1 user', '1 warehouse', '100 SKUs']));
-    expect(labels('pro', true)).toEqual(expect.arrayContaining(['Up to 3 users', '2 warehouses', '2,000 SKUs', '1 integration and manual backups']));
-    expect(labels('plus', true)).toEqual(expect.arrayContaining(['Up to 5 users', '5 warehouses', '5,000 SKUs', '3 integrations']));
+    expect(labels('trial', true)).toEqual(expect.arrayContaining(['2 users', '1 warehouse', '500 SKUs', '1 integration']));
+    expect(labels('pro', true)).toEqual(expect.arrayContaining(['Up to 3 users', '3 warehouses', '10,000 SKUs', '1 integration and manual backups']));
+    expect(labels('plus', true)).toEqual(expect.arrayContaining(['Up to 6 users', '10 warehouses', '50,000 SKUs', '3 integrations']));
+  });
+
+  it('no longer states the old limits anywhere a customer reads them', () => {
+    const everything = [...Object.values(PLAN_CATALOG).flatMap((plan) => plan.features.map((feature) => feature.label)), ...UPGRADE_HIGHLIGHTS.map((item) => `${item.title} ${item.body}`)].join(' | ');
+    expect(everything).not.toMatch(/\b100 SKUs|\b2,000 SKUs|\b5,000 SKUs|\b1 user\b|\b5 users|25 invoices|25 bills/);
+  });
+
+  it('describes the trial as it now is: the Pro features without the workspace address and WhatsApp documents, and with document caps', () => {
+    expect(labels('trial', true)).toEqual(expect.arrayContaining([
+      'Everything in Pro, except your own workspace email address and documents on WhatsApp',
+      'Up to 100 invoices, bills, payments, sales orders and purchase orders, and 50 journal entries',
+    ]));
   });
 
   it('promises no plan anything unlimited', () => {
@@ -68,8 +95,9 @@ describe('PLAN_CATALOG', () => {
     expect(everything.join(' | ')).not.toMatch(/unlimited|no limits?/i);
   });
 
-  it('shows what each plan leaves out: the trial has no POS, supplier portal, integrations or backups; Pro no dispatch, API access or audit logs', () => {
-    expect(labels('trial', false)).toEqual(['POS and e-way bills', 'Contracts and supplier portal', 'Integrations and backups']);
+  // The trial has the point of sale, the supplier portal, an integration and backups now (the API gives them to everyone).
+  it('shows what each plan leaves out: the trial and Pro have no dispatch, advanced accounting, API access or audit logs', () => {
+    expect(labels('trial', false)).toEqual(['Dispatch, advanced accounting, API and audit logs']);
     expect(labels('pro', false)).toEqual(['Dispatch, advanced accounting, API and audit logs']);
     expect(labels('pro', true)).toContain('Banking, TDS and GSTR-2B accounting');
     expect(labels('plus', true)).toContain('Budgets, fixed assets, multi-currency, e-invoicing');
@@ -81,5 +109,33 @@ describe('PLAN_CATALOG', () => {
 
   it('keeps the prices', () => {
     expect([PLAN_CATALOG.trial.monthlyDisplay, PLAN_CATALOG.pro.monthlyDisplay, PLAN_CATALOG.plus.monthlyDisplay]).toEqual([0, 399, 599]);
+  });
+});
+
+describe('plan names by pricing version', () => {
+  it('keeps today’s names without a version and names the 2027 plans Starter and Growth; the ids do not change', () => {
+    expect(['TRIAL', 'PRO', 'PLUS'].map((id) => planDisplayName(id as 'PRO'))).toEqual(['Trial', 'Pro', 'Plus']);
+    expect(['TRIAL', 'PRO', 'PLUS'].map((id) => planDisplayName(id as 'PRO', 'legacy'))).toEqual(['Trial', 'Pro', 'Plus']);
+    expect(['TRIAL', 'PRO', 'PLUS'].map((id) => planDisplayName(id as 'PRO', '2027'))).toEqual(['Trial', 'Starter', 'Growth']);
+    expect([planDisplayName('pro', '2027'), planDisplayName('plus', '2027')]).toEqual(['Starter', 'Growth']);
+  });
+
+  it('reads the version from the subscription, and anything else as today’s', () => {
+    expect(subscriptionPricingVersion(undefined)).toBe('legacy');
+    expect(subscriptionPricingVersion(null)).toBe('legacy');
+    expect(subscriptionPricingVersion(baseSnapshot())).toBe('legacy');
+    expect(subscriptionPricingVersion({ pricing: { version: '2027', planName: 'Starter', renewalDiscountPercent: null, trialDays: 15 } })).toBe('2027');
+  });
+
+  it('uses the server’s plan name only under the 2027 plans, so a legacy workspace never shows an Enterprise label early', () => {
+    const labelled = { planName: 'Acme Enterprise', renewalDiscountPercent: null, trialDays: 15 };
+    expect(subscriptionPlanName({ plan: 'PLUS', pricing: { ...labelled, version: '2027' } })).toBe('Acme Enterprise');
+    expect(subscriptionPlanName({ plan: 'PLUS', pricing: { ...labelled, version: 'legacy' } })).toBe('Plus');
+    expect(subscriptionPlanName({ plan: 'PRO' })).toBe('Pro');
+  });
+
+  it('takes the trial length from the subscription, else the 7 days of today’s plans', () => {
+    expect(subscriptionTrialDays({ pricing: { version: '2027', planName: 'Trial', renewalDiscountPercent: null, trialDays: 15 } })).toBe(15);
+    expect(subscriptionTrialDays(baseSnapshot())).toBe(7);
   });
 });

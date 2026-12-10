@@ -81,8 +81,8 @@ describe('payment write tools (AI-4)', () => {
     expect(h.payments.create).toHaveBeenCalledWith(user, expect.objectContaining({ amount: 400, idempotencyKey: 'ai-pay-1' }));
     expect(h.runners[RECORD_PAYMENT].describe(await h.payments.create.mock.results[0].value)).toBe('✅ Payment of ₹400 recorded on invoice INV-1 (receipt RCPT-1).');
 
-    const trial = harness({ plan: 'TRIAL', used: 25 });
-    await expect(trial.runners[RECORD_PAYMENT].run(user, payload)).rejects.toThrow('The trial allows up to 25 payments');
+    const trial = harness({ plan: 'TRIAL', used: 100 });
+    await expect(trial.runners[RECORD_PAYMENT].run(user, payload)).rejects.toThrow('The trial allows up to 100 payments');
     expect(trial.payments.create).not.toHaveBeenCalled();
   });
 });

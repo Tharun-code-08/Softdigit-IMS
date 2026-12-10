@@ -56,6 +56,15 @@ describe('blocked module messages', () => {
     expect(moduleBlockedMessage({ usable: false, blockedBy: 'plan', requiredPlan: 'PLUS', label: 'Dispatch' })).toBe('Dispatch is part of the Plus plan. Upgrade on the website to use it.');
     expect(moduleBlockedMessage({ usable: false, blockedBy: 'plan', requiredPlan: 'PRO', label: 'Serial numbers' })).toContain('Pro plan');
   });
+  it('uses the Starter and Growth names for a 2027 workspace, and the legacy names when the version is unknown', () => {
+    const plus = { usable: false, blockedBy: 'plan', requiredPlan: 'PLUS', label: 'Dispatch' };
+    const pro = { usable: false, blockedBy: 'plan', requiredPlan: 'PRO', label: 'Serial numbers' };
+    expect(moduleBlockedMessage(plus, '2027')).toBe('Dispatch is part of the Growth plan. Upgrade on the website to use it.');
+    expect(moduleBlockedMessage(pro, '2027')).toContain('Starter plan');
+    expect(moduleBlockedMessage(plus, 'legacy')).toContain('Plus plan');
+    expect(moduleBlockedMessage(plus, null)).toContain('Plus plan');
+    expect(moduleBlockedMessage({ usable: false, blockedBy: 'plan', label: 'Reports' }, '2027')).toContain('a higher plan');
+  });
   it('config, role and unknown reasons', () => {
     expect(moduleBlockedMessage({ usable: false, blockedBy: 'config', label: 'Pricing' })).toMatch(/switched off/);
     expect(moduleBlockedMessage({ usable: false, blockedBy: 'permission', label: 'Reports' })).toMatch(/Your role does not include Reports/);

@@ -4,6 +4,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { buttonClass } from '@/components/ui/button';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
+import { planLabel } from '@/lib/enterprise-api';
 import { day, lifecycleApi, type BillingCycle, type LifecycleAction, type LifecycleParams, type LifecyclePreview, type LifecycleSnapshot, type PaidPlan } from '@/lib/lifecycle-api';
 import type { TenantDetail } from '@/lib/platform-api';
 
@@ -113,7 +114,7 @@ export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; a
       const done: Record<LifecycleAction, string> = {
         suspend: `${tenant.companyName} is suspended.${result.sessionsEnded ? ` ${result.sessionsEnded} open session${result.sessionsEnded === 1 ? '' : 's'} ended.` : ''}`,
         reactivate: `${tenant.companyName} is active again.`,
-        plan: `${tenant.companyName} is now on ${plan} (${cycle.toLowerCase()}).`,
+        plan: `${tenant.companyName} is now on ${planLabel(plan)} (${cycle.toLowerCase()}).`,
         trial_extend: `Trial extended by ${days} day${days === 1 ? '' : 's'}.`,
       };
       toast.show(done[action], 'success');
@@ -151,8 +152,8 @@ export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; a
             <label className="text-sm">
               <span className="block text-xs font-medium text-slate-600">Plan</span>
               <select value={plan} onChange={(e) => setPlan(e.target.value as PaidPlan)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
-                <option value="PRO">PRO</option>
-                <option value="PLUS">PLUS</option>
+                <option value="PRO">{planLabel('PRO')}</option>
+                <option value="PLUS">{planLabel('PLUS')}</option>
               </select>
             </label>
             <label className="text-sm">
@@ -207,7 +208,7 @@ export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; a
               </p>
               {data.impact.exceeded.length > 0 && (
                 <div role="note" className="rounded border border-amber-200 bg-amber-50 p-2 text-amber-900">
-                  Over the {plan} limits:{' '}
+                  Over the {planLabel(plan)} limits:{' '}
                   {data.impact.exceeded.map((e) => `${e.limit} ${e.current} of ${e.max}`).join(', ')}. Existing data is kept. Today only bulk product import enforces plan limits, so this is a warning, not a block.
                 </div>
               )}

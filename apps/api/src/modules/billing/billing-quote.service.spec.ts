@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { LEGACY_PRICING_VERSION, RULES_PRICING_VERSION } from '../../common/plans/billing-quote';
-import { orderAmountPaise } from '../../common/plans/plan-config';
+import { orderAmountPaise, yearlyAmountPaise2027 } from '../../common/plans/plan-config';
 import type { CouponQuote } from '../coupons/coupon.service';
 import { BillingQuoteService } from './billing-quote.service';
 
@@ -25,7 +25,7 @@ function setup(opts: {
     shop: { findMany: jest.fn().mockResolvedValue(Array.from({ length: usage.shops }, (_, i) => ({ id: `s${i}` }))) },
     user: { count: jest.fn().mockResolvedValue(usage.users) },
     $queryRaw: jest.fn().mockResolvedValue([{ n: usage.skus }]),
-    companyPlanOverride: { findUnique: jest.fn().mockResolvedValue(opts.agreedYearlyPaise === undefined ? null : { agreedYearlyPaise: opts.agreedYearlyPaise }) },
+    companyPlanOverride: { findUnique: jest.fn().mockResolvedValue(opts.agreedYearlyPaise === undefined ? null : { agreedYearlyPaise: opts.agreedYearlyPaise, label: null }) },
     integrationConnection: { count: jest.fn().mockResolvedValue(usage.integrations) },
   };
   const flags = {
@@ -81,7 +81,7 @@ describe('BillingQuoteService with the switch on', () => {
   it('adds GST to a first purchase from a trial', async () => {
     const { service } = setup({ newRules: true, gst: 18, company: trial });
     const q = await service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', now: NOW });
-    const list = orderAmountPaise('pro', 'yearly');
+    const list = yearlyAmountPaise2027('pro');
     expect(q).toMatchObject({ newRules: true, pricingVersion: RULES_PRICING_VERSION, changeMode: 'now', netPaise: list, gstPercent: 18, creditPaise: 0 });
     expect(q.taxPaise).toBe(Math.round((list * 18) / 200) * 2);
     expect(q.totalPaise).toBe(list + q.taxPaise);
@@ -91,7 +91,7 @@ describe('BillingQuoteService with the switch on', () => {
     const { service } = setup({ newRules: true, gst: 0, company: trial });
     const q = await service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', now: NOW });
     expect(q.taxPaise).toBe(0);
-    expect(q.totalPaise).toBe(orderAmountPaise('pro', 'yearly'));
+    expect(q.totalPaise).toBe(yearlyAmountPaise2027('pro'));
   });
 
   it('credits the unused part of the running period to an upgrade that starts now, then adds GST to what is left', async () => {
@@ -104,7 +104,7 @@ describe('BillingQuoteService with the switch on', () => {
     expect(q.changeMode).toBe('now');
     expect(q.creditPaise).toBeGreaterThan(0);
     expect(q.creditPaise).toBeLessThan(paidNet);
-    expect(q.netPaise).toBe(orderAmountPaise('plus', 'yearly') - q.creditPaise);
+    expect(q.netPaise).toBe(yearlyAmountPaise2027('plus') - q.creditPaise);
     expect(q.totalPaise).toBe(q.netPaise + q.taxPaise);
   });
 
@@ -127,10 +127,9 @@ describe('BillingQuoteService with the switch on', () => {
       ],
     });
     const q = await service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW });
-    // The whole future year plus the unused part of the running one is worth more than today's Growth price, so the
-    // credit is capped at the price less the ₹1 floor.
-    expect(q.netPaise).toBe(100);
-    expect(q.creditPaise).toBe(orderAmountPaise('plus', 'yearly') - 100);
+    // The whole future year (₹30,000) plus the unused part of the running one is credited, and what is left is charged.
+    expect(q.creditPaise).toBeGreaterThan(3_000_000);
+    expect(q.netPaise).toBe(yearlyAmountPaise2027('plus') - q.creditPaise);
   });
 
   it('never takes the net price below ₹1 and says how much credit was really used', async () => {
@@ -140,7 +139,7 @@ describe('BillingQuoteService with the switch on', () => {
     });
     const q = await service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW });
     expect(q.netPaise).toBe(100);
-    expect(q.creditPaise).toBe(orderAmountPaise('plus', 'yearly') - 100);
+    expect(q.creditPaise).toBe(yearlyAmountPaise2027('plus') - 100);
     expect(q.totalPaise).toBeGreaterThanOrEqual(100);
   });
 
@@ -152,7 +151,7 @@ describe('BillingQuoteService with the switch on', () => {
   });
 
   it('carries a bonus-months coupon without changing the price', async () => {
-    const list = orderAmountPaise('pro', 'yearly');
+    const list = yearlyAmountPaise2027('pro');
     const { service } = setup({ newRules: true, gst: 18, company: trial, coupon: { kind: 'BONUS_MONTHS', bonusMonths: 2, discountPaise: 0, amountPaise: list } });
     const q = await service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', couponCode: 'launch', now: NOW });
     expect(q.bonusMonths).toBe(2);
@@ -208,16 +207,74 @@ describe('BillingQuoteService with an Enterprise agreed price', () => {
     expect(off.prisma.companyPlanOverride.findUnique).not.toHaveBeenCalled();
 
     const pro = setup({ newRules: true, company: running('PRO', 100), agreedYearlyPaise: agreed });
-    expect((await pro.service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', now: NOW })).listPaise).toBe(orderAmountPaise('pro', 'yearly'));
+    expect((await pro.service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', now: NOW })).listPaise).toBe(yearlyAmountPaise2027('pro'));
 
     const monthly = setup({ newRules: true, company: running('PLUS', 100), agreedYearlyPaise: agreed });
-    expect((await monthly.service.quote({ companyId: 'co', plan: 'plus', billing: 'monthly', now: NOW })).listPaise).toBe(orderAmountPaise('plus', 'monthly'));
+    await expect(monthly.service.quote({ companyId: 'co', plan: 'plus', billing: 'monthly', now: NOW })).rejects.toThrow(/billed yearly/);
   });
 
   it('uses the catalogue price when the workspace has no Enterprise record or no agreed price', async () => {
     const none = setup({ newRules: true, company: running('PLUS', 100) });
-    expect((await none.service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW })).listPaise).toBe(orderAmountPaise('plus', 'yearly'));
+    expect((await none.service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW })).listPaise).toBe(yearlyAmountPaise2027('plus'));
     const unset = setup({ newRules: true, company: running('PLUS', 100), agreedYearlyPaise: null });
-    expect((await unset.service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW })).listPaise).toBe(orderAmountPaise('plus', 'yearly'));
+    expect((await unset.service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW })).listPaise).toBe(yearlyAmountPaise2027('plus'));
+  });
+});
+
+describe('BillingQuoteService 2027 prices and the renewal discount', () => {
+  it('charges ₹30,000 and ₹60,000 a year before GST, ₹35,400 and ₹70,800 with 18% GST', async () => {
+    const starter = await setup({ newRules: true, gst: 18, company: trial }).service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', now: NOW });
+    expect(starter).toMatchObject({ listPaise: 3_000_000, netPaise: 3_000_000, taxPaise: 540_000, totalPaise: 3_540_000 });
+    const growth = await setup({ newRules: true, gst: 18, company: trial }).service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW });
+    expect(growth).toMatchObject({ listPaise: 6_000_000, netPaise: 6_000_000, taxPaise: 1_080_000, totalPaise: 7_080_000 });
+  });
+
+  it('refuses a monthly order once the new rules are on, and still sells monthly while they are off', async () => {
+    const on = setup({ newRules: true, gst: 18, company: trial });
+    await expect(on.service.quote({ companyId: 'co', plan: 'pro', billing: 'monthly', now: NOW })).rejects.toThrow(/billed yearly/);
+    const off = setup({ newRules: false, company: trial });
+    expect((await off.service.quote({ companyId: 'co', plan: 'pro', billing: 'monthly', now: NOW })).totalPaise).toBe(orderAmountPaise('pro', 'monthly'));
+  });
+
+  const oldPayer = [{ amountPaise: 39_900, netPaise: null, taxPaise: 0, periodStartsAt: null, periodEndsAt: null, consumedAt: day(-20), pricingVersion: LEGACY_PRICING_VERSION }];
+
+  it('takes half off the first yearly payment of a workspace that paid under the old prices', async () => {
+    const { service } = setup({ newRules: true, gst: 18, company: running('PRO', 10), payments: oldPayer });
+    const q = await service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', now: NOW });
+    expect(q).toMatchObject({ listPaise: 3_000_000, discountPaise: 1_500_000, promotion: 'renewal_discount', netPaise: 1_500_000, taxPaise: 270_000, totalPaise: 1_770_000 });
+  });
+
+  it('gives it once only: a workspace that has already paid under the new rules pays the full price', async () => {
+    const paidNew = [...oldPayer, { ...oldPayer[0], pricingVersion: RULES_PRICING_VERSION }];
+    const { service } = setup({ newRules: true, gst: 0, company: running('PRO', 10), payments: paidNew });
+    const q = await service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', now: NOW });
+    expect(q).toMatchObject({ discountPaise: 0, promotion: null, netPaise: 3_000_000 });
+  });
+
+  it('is not for a workspace that never paid, or while the new rules are off', async () => {
+    const never = setup({ newRules: true, gst: 0, company: trial, payments: [] });
+    expect((await never.service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', now: NOW })).promotion).toBeNull();
+    const off = setup({ newRules: false, company: running('PRO', 10), payments: oldPayer });
+    expect((await off.service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', now: NOW })).promotion).toBeNull();
+  });
+
+  it('is never combined with a coupon', async () => {
+    const { service } = setup({ newRules: true, gst: 0, company: running('PRO', 10), payments: oldPayer, coupon: { discountPaise: 100, amountPaise: 2_999_900 } });
+    await expect(service.quote({ companyId: 'co', plan: 'pro', billing: 'yearly', couponCode: 'X', now: NOW })).rejects.toThrow(/cannot be combined/);
+  });
+
+  it('does not stack on an Enterprise agreed price', async () => {
+    const { service } = setup({ newRules: true, gst: 0, company: running('PLUS', 10), payments: oldPayer, agreedYearlyPaise: 15_000_000 });
+    const q = await service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW });
+    expect(q).toMatchObject({ netPaise: 15_000_000, promotion: null });
+  });
+
+  it('reports the rules, plan name, waiting discount and trial length of a workspace', async () => {
+    const on = setup({ newRules: true, company: running('PRO', 10), payments: oldPayer });
+    on.prisma.company.findUnique.mockResolvedValue({ subscriptionPlan: 'PRO', trialStartsAt: null, trialEndsAt: null });
+    expect(await on.service.pricingContext('co')).toEqual({ version: '2027', planName: 'Starter', renewalDiscountPercent: 50, trialDays: 15 });
+    const off = setup({ newRules: false, company: running('PLUS', 10) });
+    off.prisma.company.findUnique.mockResolvedValue({ subscriptionPlan: 'PLUS', trialStartsAt: null, trialEndsAt: null });
+    expect(await off.service.pricingContext('co')).toEqual({ version: 'legacy', planName: 'Plus', renewalDiscountPercent: null, trialDays: 7 });
   });
 });
