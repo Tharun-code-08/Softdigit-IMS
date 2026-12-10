@@ -13,9 +13,10 @@ import {
   Post,
   Query,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { AssistantMessageKind, AssistantOutcome } from '@prisma/client';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -33,7 +34,7 @@ import {
   normalizeUserText,
 } from './assistant-guard';
 import { AssistantFilesService, type FileReply } from './assistant-files.service';
-import { READ_DOCUMENT, assistantAttachmentMulterOptions, inspectDocument, isSpreadsheet } from './attachment-inspection';
+import { MAX_UPLOAD_PHOTOS, READ_DOCUMENT, assistantAttachmentMulterOptions, assistantPhotosMulterOptions, inspectDocument, inspectPhotos, isSpreadsheet } from './attachment-inspection';
 import { InAppDraftsService, type DraftCard, type DraftDecision } from './in-app-drafts.service';
 import { AssistantChatsService, type ChatMessageView } from './assistant-chats.service';
 import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allowance.service';
@@ -274,6 +275,27 @@ export class AssistantController {
     return this.readDocument(user, file, note);
   }
 
+  @Post('photos')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 10 } })
+  @UseInterceptors(FilesInterceptor('files', MAX_UPLOAD_PHOTOS, assistantPhotosMulterOptions))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Attach photos or a PDF of one paper (a note, an order or product list, a bill; several photos are its pages). The AI reads ' +
+      'them together, answers in the chat, and may draft what they show. Send the clientKey that names this turn',
+  })
+  async photos(@CurrentUser() user: RequestUser, @UploadedFiles() files: Express.Multer.File[] | undefined, @Body() dto: AssistantFileDto): Promise<ChatFileReply> {
+    if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    if (!dto.clientKey) throw new BadRequestException({ code: 'CLIENT_KEY_REQUIRED', message: 'Send a clientKey that names this message' });
+    const attachments = inspectPhotos(files ?? []);
+    const note = dto.message ? normalizeUserText(dto.message) : '';
+    const names = attachments.map((a) => displayName(a.name));
+    const fileName = names.length === 1 ? names[0]! : `${names.length} photos`;
+    const turn = await this.turns.askAboutDocument(user, { chatId: dto.chatId, clientKey: dto.clientKey, note, fileName, attachments, prompt: note || READ_DOCUMENT });
+    return { kind: 'document', status: turn.status, reply: turn.message?.text ?? '', draft: turn.draft, chat: turn.chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.message };
+  }
+
   /** A photo or PDF (AI-3): checked, screened like a chat message, then read by the provider that reads documents. */
   private async readDocument(user: RequestUser, file: Express.Multer.File, note: string): Promise<AssistantDocumentReply> {
     const attachment = inspectDocument(file);
@@ -302,7 +324,7 @@ export class AssistantController {
     const fileName = displayName(file.originalname);
     if (!isSpreadsheet(file.originalname ?? '')) {
       const attachment = inspectDocument(file);
-      const turn = await this.turns.askAboutDocument(user, { chatId, clientKey, note, fileName, attachment, prompt: note || READ_DOCUMENT });
+      const turn = await this.turns.askAboutDocument(user, { chatId, clientKey, note, fileName, attachments: [attachment], prompt: note || READ_DOCUMENT });
       return { kind: 'document', status: turn.status, reply: turn.message?.text ?? '', draft: turn.draft, chat: turn.chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.message };
     }
     const turn = await this.chats.beginTurn(user, { chatId, clientKey, text: note || `Attached ${fileName}`, kind: AssistantMessageKind.ATTACHMENT, title: note || fileName });

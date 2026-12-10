@@ -129,7 +129,7 @@ export class AssistantTurnService {
    */
   async askAboutDocument(
     user: RequestUser,
-    input: { chatId?: string; clientKey: string; note: string; fileName: string; attachment: AiAttachment; prompt: string },
+    input: { chatId?: string; clientKey: string; note: string; fileName: string; attachments: AiAttachment[]; prompt: string },
   ): Promise<ChatTurnReply> {
     const shown = input.note || `Attached ${input.fileName}`;
     const turn = await this.chats.beginTurn(user, {
@@ -146,7 +146,7 @@ export class AssistantTurnService {
     if (turn.state === 'done') {
       return { status: statusOf(turn.reply?.outcome), chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.reply, draft: await this.drafts.pending(user, chat.id), usage: await this.allowance.view(user.id) };
     }
-    const result = await this.answer(user, chat.id, turn.turnId, input.prompt, new Date(turn.userMessage.createdAt), [input.attachment], input.note, undefined, input.note);
+    const result = await this.answer(user, chat.id, turn.turnId, input.prompt, new Date(turn.userMessage.createdAt), input.attachments, input.note, undefined, input.note);
     const message = await this.chats.finishTurn(user, {
       chatId: chat.id,
       turnId: turn.turnId,
