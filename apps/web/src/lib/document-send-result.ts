@@ -20,7 +20,7 @@ export const EMAIL_SENDER_SETUP_PATH = '/settings?tab=customization&section=emai
  */
 export function relayNote(result: DocumentSendResult): string | null {
   if (result?.sentVia !== 'relay') return null;
-  return 'Sent as "<your business> via SoftdigitIMS". Replies reach your shop email. Set up your own sender to send from your own address.';
+  return 'Sent from the SoftdigitIMS address, under your business name. Replies reach your shop email. Set up your own sender to send from your own address.';
 }
 
 /**
