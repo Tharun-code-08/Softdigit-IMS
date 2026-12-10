@@ -1,5 +1,5 @@
 import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { AuditAction, CostingMethod, DocumentStatus, Prisma, SerialNumberStatus, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -16,7 +16,7 @@ import { DocumentAlreadyPostedException, InsufficientStockException } from '../.
 import { AuditService } from '../audit/audit.service';
 import { buildTransferStockAudit } from '../../common/state-machines/inventory-audit';
 import type { CreateStockTransferDto } from './dto/create-stock-transfer.dto';
-import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import type { ListStockTransfersDto } from './dto/list-stock-transfers.dto';
 import {
   assertProductsInShopCompany,
@@ -41,7 +41,7 @@ export class StockTransfersService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly valuation: StockValuationService,
-    private readonly stockVouchers: DocumentVoucherService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
     private readonly materialRequests: MaterialRequestLinksService,
     /** B3.7d: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
@@ -487,22 +487,16 @@ export class StockTransfersService {
         }
       }
 
-      // Books active: Dr Stock In Hand at the destination / Cr Stock In Hand at the source. Each side is what
-      // that shop's stock ledger recorded; a rounding paisa between them goes to Stock Adjustment.
-      await this.stockVouchers.post(tx, {
-        shopId: fresh.fromShopId,
-        sourceType: 'STOCK_TRANSFER',
-        sourceId: fresh.id,
-        sourceEvent: 'POST',
-        postingDate: fresh.transferDate,
-        reference: fresh.transferNumber,
-        description: `Stock transfer ${fresh.transferNumber}`,
-        createdById: user.id,
-        lines: [
-          { key: 'stock_in_hand', shopId: fresh.toShopId, amount: valueIn },
-          { key: 'stock_in_hand', shopId: fresh.fromShopId, amount: valueOut.neg() },
-          { key: 'stock_adjustment', shopId: fresh.toShopId, amount: valueOut.sub(valueIn) },
-        ],
+      // Tell the books: each side is what that shop's stock ledger recorded (the rounding paisa between them is theirs).
+      await this.ledger.onStockTransferred(tx, {
+        fromShopId: fresh.fromShopId,
+        toShopId: fresh.toShopId,
+        userId: user.id,
+        transferId: fresh.id,
+        transferNumber: fresh.transferNumber,
+        transferDate: fresh.transferDate,
+        valueOut,
+        valueIn,
       });
 
       const posted = await tx.stockTransferHeader.findUniqueOrThrow({

@@ -3,6 +3,7 @@ import { CostingMethod, DocumentStatus, Prisma, RoleName, TransactionType } from
 import type { RequestUser } from '../../common/types/request-user';
 import { DocumentAlreadyPostedException } from '../../common/exceptions/domain.exceptions';
 import { GoodsReceiptsService } from './goods-receipts.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 
 function makeService() {
   const tx = {
@@ -55,7 +56,7 @@ function makeService() {
     { renderDocumentPdf: jest.fn() } as any,
     { sendDocument: jest.fn() } as any,
     { create: jest.fn() } as any,
-    { emit: jest.fn().mockResolvedValue('evt-1') } as any, { post: jest.fn().mockResolvedValue(null) } as never,
+    { emit: jest.fn().mockResolvedValue('evt-1') } as any, ledgerPortStub() as never,
   );
   return { service, prisma, tx, stock, audit, costing };
 }
@@ -222,7 +223,7 @@ describe('GoodsReceiptsService.create', () => {
       documentPdfFactory(),
       documentEmailFactory(),
       notificationsFactory(),
-      outboxFactory(), { post: jest.fn().mockResolvedValue(null) } as never,
+      outboxFactory(), ledgerPortStub() as never,
     );
     const future = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString().slice(0, 10);
     await expect(
@@ -247,7 +248,7 @@ describe('GoodsReceiptsService.create', () => {
       documentPdfFactory(),
       documentEmailFactory(),
       notificationsFactory(),
-      outboxFactory(), { post: jest.fn().mockResolvedValue(null) } as never,
+      outboxFactory(), ledgerPortStub() as never,
     );
     await expect(
       service.create(adminUser, {
@@ -271,7 +272,7 @@ describe('GoodsReceiptsService.create', () => {
       documentPdfFactory(),
       documentEmailFactory(),
       notificationsFactory(),
-      outboxFactory(), { post: jest.fn().mockResolvedValue(null) } as never,
+      outboxFactory(), ledgerPortStub() as never,
     );
     await expect(
       service.create(adminUser, {
@@ -306,7 +307,7 @@ describe('GoodsReceiptsService.post', () => {
       documentPdfFactory(),
       documentEmailFactory(),
       notificationsFactory(),
-      outboxFactory(), { post: jest.fn().mockResolvedValue(null) } as never,
+      outboxFactory(), ledgerPortStub() as never,
     );
     await expect(service.post(adminUser, 'gr-1')).rejects.toBeInstanceOf(
       DocumentAlreadyPostedException,
@@ -355,7 +356,7 @@ describe('GoodsReceiptsService.post', () => {
       documentPdfFactory(),
       documentEmailFactory(),
       notificationsFactory(),
-      outboxFactory(), { post: jest.fn().mockResolvedValue(null) } as never,
+      outboxFactory(), ledgerPortStub() as never,
     );
     await expect(service.post(adminUser, 'gr-1')).rejects.toBeInstanceOf(
       DocumentAlreadyPostedException,
@@ -421,7 +422,7 @@ describe('GoodsReceiptsService.post', () => {
       documentPdfFactory(),
       documentEmailFactory(),
       notificationsFactory(),
-      outboxFactory(), { post: jest.fn().mockResolvedValue(null) } as never,
+      outboxFactory(), ledgerPortStub() as never,
     );
 
     await service.post(adminUser, 'gr-1');
@@ -491,7 +492,7 @@ describe('GoodsReceiptsService.post', () => {
       documentPdfFactory(),
       documentEmailFactory(),
       notificationsFactory(),
-      outboxFactory(), { post: jest.fn().mockResolvedValue(null) } as never,
+      outboxFactory(), ledgerPortStub() as never,
     );
     await service.post(adminUser, 'gr-1');
 
@@ -546,7 +547,7 @@ describe('GoodsReceiptsService.post', () => {
       documentPdfFactory(),
       documentEmailFactory(),
       notificationsFactory(),
-      outboxFactory(), { post: jest.fn().mockResolvedValue(null) } as never,
+      outboxFactory(), ledgerPortStub() as never,
     );
     // 6 + 6 = 12 against an order of 10.
     await expect(service.post(adminUser, 'gr-1')).rejects.toThrow('exceeds PO quantity');
@@ -611,7 +612,7 @@ describe('GoodsReceiptsService.post', () => {
       documentPdfFactory(),
       documentEmailFactory(),
       notificationsFactory(),
-      outbox, { post: jest.fn().mockResolvedValue(null) } as never,
+      outbox, ledgerPortStub() as never,
     );
 
     await service.post(adminUser, 'gr-1');
@@ -678,7 +679,7 @@ describe('GoodsReceiptsService hardening: drafts, idempotency, tenancy, races', 
       documentEmailFactory(),
       notificationsFactory(),
       outboxFactory(),
-      { post: jest.fn().mockResolvedValue(null) } as never,
+      ledgerPortStub() as never,
     );
   }
 

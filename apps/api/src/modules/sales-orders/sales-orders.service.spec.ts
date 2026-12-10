@@ -3,6 +3,7 @@ import { pricingOff } from '../pricing/line-pricing.testing';
 import { Prisma, RoleName, SalesOrderStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { SalesOrdersService } from './sales-orders.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 import { fakeStockValuation } from '../stock/stock-valuation.fake-spec';
 
 const adminUser: RequestUser = {
@@ -28,7 +29,7 @@ function makeService(
   costingSvc = costing(),
 ) {
   const valuation = fakeStockValuation(stockSvc, costingSvc) as any;
-  return new SalesOrdersService(prisma, stockSvc, numbersSvc, auditSvc, valuation, subscriptions(), {} as any, {} as any, { post: jest.fn().mockResolvedValue(null) } as never, pricingOff, { reserve: jest.fn(), consume: jest.fn(), releaseOrder: jest.fn() } as any, { isEnabled: jest.fn().mockResolvedValue(false) } as any);
+  return new SalesOrdersService(prisma, stockSvc, numbersSvc, auditSvc, valuation, subscriptions(), {} as any, {} as any, ledgerPortStub() as never, pricingOff, { reserve: jest.fn(), consume: jest.fn(), releaseOrder: jest.fn() } as any, { isEnabled: jest.fn().mockResolvedValue(false) } as any);
 }
 
 function buildTx() {

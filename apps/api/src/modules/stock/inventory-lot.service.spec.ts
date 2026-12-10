@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { InventoryLotService } from './inventory-lot.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 
 describe('InventoryLotService.consumeFifo', () => {
   function makeTx(lotCount: number) {
@@ -10,7 +11,7 @@ describe('InventoryLotService.consumeFifo', () => {
   }
 
   it('issues optional-tracking products on the ledger balance even when lots exist', async () => {
-    const service = new InventoryLotService({} as never, {} as never, { post: jest.fn().mockResolvedValue(null) } as never);
+    const service = new InventoryLotService({} as never, {} as never, ledgerPortStub() as never);
     const allocate = jest.spyOn(service as never, 'allocateFefo' as never);
     const tx = makeTx(1); // a used-up LEGACY backfill lot
 
@@ -23,7 +24,7 @@ describe('InventoryLotService.consumeFifo', () => {
   });
 
   it('still rejects mandatory-tracking products with no lots', async () => {
-    const service = new InventoryLotService({} as never, {} as never, { post: jest.fn().mockResolvedValue(null) } as never);
+    const service = new InventoryLotService({} as never, {} as never, ledgerPortStub() as never);
     await expect(
       service.consumeFifo(makeTx(0) as never, 'shop-1', 'prod-1', new Prisma.Decimal(5), {
         product: { expiryTracking: 'MANDATORY' },

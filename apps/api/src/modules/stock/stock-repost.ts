@@ -120,10 +120,3 @@ export function replayCosts(rows: ReplayRow[], method: CostingMethod): ReplayRes
   }
   return { value: roundMoney(value), qty, costs, layers: layers.filter((l) => l.qty.gt(0)) };
 }
-
-/** The account an outflow's cost was charged to, which takes its share of the difference. */
-export function repostAccount(type: TransactionType): 'stock_damage' | 'stock_adjustment' | 'cost_of_goods_sold' {
-  if (type === TransactionType.DAMAGE) return 'stock_damage';
-  if (type === TransactionType.ADJUSTMENT) return 'stock_adjustment';
-  return 'cost_of_goods_sold';
-}

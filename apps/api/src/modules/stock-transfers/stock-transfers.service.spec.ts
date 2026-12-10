@@ -3,6 +3,7 @@ import { DocumentStatus, Prisma, RoleName, TransactionType } from '@prisma/clien
 import type { RequestUser } from '../../common/types/request-user';
 import { DocumentAlreadyPostedException } from '../../common/exceptions/domain.exceptions';
 import { StockTransfersService } from './stock-transfers.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 
 const orgAdmin: RequestUser = {
   id: 'user-admin',
@@ -67,7 +68,7 @@ function makeService(tx: ReturnType<typeof buildTx>) {
     postInflow: jest.fn().mockResolvedValue({ movement: { value: new Prisma.Decimal('10.01') } }),
   } as any;
 
-  const service = new StockTransfersService(prisma, stock, numbers, audit, valuation, { post: jest.fn().mockResolvedValue(null) } as never, { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any);
+  const service = new StockTransfersService(prisma, stock, numbers, audit, valuation, ledgerPortStub() as never, { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any);
   return { service, prisma, tx, stock, audit, numbers, valuation };
 }
 
@@ -409,9 +410,7 @@ function statefulTransfer() {
   } as any;
   const stock = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)) } as any;
   const audit = { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() } as any;
-  const service = new StockTransfersService(prisma, stock, { nextShopScopedNumber: jest.fn() } as any, audit, valuation, {
-    post: jest.fn().mockResolvedValue(null),
-  } as never, { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any);
+  const service = new StockTransfersService(prisma, stock, { nextShopScopedNumber: jest.fn() } as any, audit, valuation, ledgerPortStub() as never, { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any);
   return { service, state, prisma };
 }
 

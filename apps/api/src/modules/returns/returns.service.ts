@@ -1,5 +1,5 @@
 import { ModuleAccessService } from '../../common/config/module-access.service';
-import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { SerialNumberStatus } from '@prisma/client';
 import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
 import { ConfigService } from '@nestjs/config';
@@ -40,8 +40,9 @@ import { DocumentVoucherService } from '../accounting/posting/document-voucher.s
 import { EinvoiceRequestService } from '../accounting/posting/einvoice-request.service';
 import { storedDimensions } from '../accounting/dimensions/dimension-rules';
 import { creditNoteLines } from '../accounting/posting/sales-lines';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { templateAccounts } from '../../common/tax/document-tax';
-import { supplierReturnAmounts, supplierReturnVoucherLines } from '../supplier-bills/supplier-return-lines';
+import { supplierReturnAmounts } from '../supplier-bills/supplier-return-lines';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
@@ -161,6 +162,7 @@ export class ReturnsService {
     private readonly outbox: OutboxService,
     private readonly stockVouchers: DocumentVoucherService,
     private readonly einvoices: EinvoiceRequestService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
     /** B3.7c: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
   ) {}
@@ -460,23 +462,15 @@ export class ReturnsService {
           writtenOffValue = writtenOffValue.add(writtenOff.value);
         }
       }
-      // Books active: the stock comes back at cost against cost of goods sold (Dr Stock In Hand / Cr Cost of
-      // Goods Sold); damaged lines then leave to Stock Damage. The credit note's sales side posts in a later phase.
-      await this.stockVouchers.post(tx, {
+      // Tell the books the stock came back at cost, and how much of it was written off as damaged.
+      await this.ledger.onCustomerReturnReceived(tx, {
         shopId: ret.shopId,
-        sourceType: 'CUSTOMER_RETURN',
-        sourceId: ret.id,
-        sourceEvent: 'POST',
-        postingDate: ret.returnDate,
-        reference: ret.returnNumber,
-        description: `Customer return ${ret.returnNumber}: stock back at cost`,
-        createdById: user.id,
-        lines: [
-          { key: 'stock_in_hand', shopId: ret.shopId, amount: returnedValue },
-          { key: 'cost_of_goods_sold', shopId: ret.shopId, amount: returnedValue.neg() },
-          { key: 'stock_damage', shopId: ret.shopId, amount: writtenOffValue },
-          { key: 'stock_in_hand', shopId: ret.shopId, amount: writtenOffValue.neg() },
-        ],
+        userId: user.id,
+        returnId: ret.id,
+        returnNumber: ret.returnNumber,
+        returnDate: ret.returnDate,
+        returnedValue,
+        writtenOffValue,
       });
 
       const creditNumber = await this.numbers.nextConfiguredNumber(tx, {
@@ -1331,21 +1325,19 @@ export class ReturnsService {
     // The goods have left: the return is a debit note against the supplier's bill (RET-06), GST included.
     await applyDebitToSupplierBill(tx, { ...ret, totalValue: priced.totals.totalValue }, userId);
 
-    // Books active: the supplier owes the return back (Dr Creditors, whether or not a bill took it yet: a bill that
-    // comes later credits them in full), the stock leaves at cost (Cr Stock In Hand), the input tax the bill claimed
-    // is given up (on its tax accounts; under reverse charge both RCM sides reverse), and the difference is a
-    // purchase variance. With no supplier recorded the return reduces Stock Received But Not Billed.
-    const accounts = priced.taxTemplateId ? await templateAccounts(tx, priced.taxTemplateId) : undefined;
-    await this.stockVouchers.post(tx, {
+    // Tell the books what went back and what the supplier owes for it. The bill's tax template is the one whose
+    // accounts take the tax given up.
+    await this.ledger.onSupplierReturnShipped(tx, {
       shopId: ret.shopId,
-      sourceType: 'SUPPLIER_RETURN',
-      sourceId: ret.id,
-      sourceEvent: 'POST',
-      postingDate: ret.returnDate,
-      reference: ret.returnNumber,
-      description: `Supplier return ${ret.returnNumber} to ${ret.supplierName}`,
-      createdById: userId,
-      lines: supplierReturnVoucherLines({ shopId: ret.shopId, supplierId: ret.supplierId, ...priced.totals, items: priced.rows }, stockValue, accounts),
+      userId,
+      returnId: ret.id,
+      returnNumber: ret.returnNumber,
+      returnDate: ret.returnDate,
+      supplierId: ret.supplierId,
+      supplierName: ret.supplierName,
+      stockValue,
+      pricing: { ...priced.totals, items: priced.rows },
+      taxTemplateId: priced.taxTemplateId,
     });
   }
 

@@ -1,5 +1,5 @@
 import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
-import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ApprovalService } from '../approvals/services/approval.service';
 
 import { ApprovalStatus, ApprovalType, AuditAction, Prisma, SerialNumberStatus, StockCountStatus, TransactionType } from '@prisma/client';
@@ -12,7 +12,7 @@ import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
-import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import type { CreateStocktakeDto, RejectStocktakeDto, UpdateStocktakeItemDto } from './dto/stocktake.dto';
 import { memberOf } from '../../common/auth/company-members';
 
@@ -24,7 +24,7 @@ export class StocktakeService {
     private readonly valuation: StockValuationService,
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
-    private readonly stockVouchers: DocumentVoucherService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
     /** B3.7d: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
     /** S17: tells the approver and the requester (absent in hand-built unit tests). */
@@ -206,19 +206,13 @@ export class StocktakeService {
           netValue = netValue.sub(lost.movement.value ?? 0);
         }
       }
-      // Books active: a net surplus is Dr Stock In Hand / Cr Stock Adjustment; a net shortfall the reverse.
-      await this.stockVouchers.post(tx, {
+      // Tell the books the count's net effect on stock value (a surplus is positive, a shortfall negative).
+      await this.ledger.onStockCounted(tx, {
         shopId: locked.shopId,
-        sourceType: 'STOCKTAKE',
-        sourceId: locked.id,
-        sourceEvent: 'POST',
-        reference: locked.sessionNumber,
-        description: `Stocktake ${locked.sessionNumber} variances`,
-        createdById: user.id,
-        lines: [
-          { key: 'stock_in_hand', shopId: locked.shopId, amount: netValue },
-          { key: 'stock_adjustment', shopId: locked.shopId, amount: netValue.neg() },
-        ],
+        userId: user.id,
+        sessionId: locked.id,
+        sessionNumber: locked.sessionNumber,
+        netValue,
       });
       return tx.stockCountSession.update({ where: { id: locked.id }, data: { status: StockCountStatus.POSTED, postedAt: new Date() }, include: { items: true } });
     });

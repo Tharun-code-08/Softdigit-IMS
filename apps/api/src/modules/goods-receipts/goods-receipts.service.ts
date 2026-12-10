@@ -1,6 +1,6 @@
 import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
 import { ONE_TIME_SUPPLIER_SELECT, type OneTimeSupplierFields } from '../../common/utils/casual-parties';
-import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { AuditAction, CostingMethod, DocumentEmailTrigger, DocumentStatus, Prisma, TransactionType } from '@prisma/client';
 import { NotificationService } from '../notifications/services/notification.service';
 import * as Handlebars from 'handlebars';
@@ -16,7 +16,7 @@ import { assertNotFuture } from '../../common/utils/date-guards';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { CostingService } from '../stock/costing.service';
-import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { DocumentAlreadyPostedException } from '../../common/exceptions/domain.exceptions';
 import { AuditService } from '../audit/audit.service';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
@@ -60,7 +60,7 @@ export class GoodsReceiptsService {
     private readonly documentEmail: DocumentEmailService,
     private readonly notifications: NotificationService,
     private readonly outbox: OutboxService,
-    private readonly stockVouchers: DocumentVoucherService,
+    @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
     /** B3.7a: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
   ) {}
@@ -691,20 +691,15 @@ export class GoodsReceiptsService {
         throw new DocumentAlreadyPostedException();
       }
 
-      // Books active: Dr Stock In Hand / Cr Stock Received But Not Billed (cleared when the bill is posted).
-      await this.stockVouchers.post(tx, {
+      // Tell the books the stock came in. A no-op unless they are active; a refusal rolls this receipt back.
+      await this.ledger.onStockReceived(tx, {
         shopId: fresh.shopId,
-        sourceType: 'GOODS_RECEIPT',
-        sourceId: fresh.id,
-        sourceEvent: 'POST',
-        postingDate: fresh.grDate,
-        reference: fresh.grNumber,
-        description: `Goods receipt ${fresh.grNumber} from ${fresh.supplierName}`,
-        createdById: user.id,
-        lines: [
-          { key: 'stock_in_hand', shopId: fresh.shopId, amount: stockValue },
-          { key: 'stock_received_not_billed', shopId: fresh.shopId, amount: stockValue.neg() },
-        ],
+        userId: user.id,
+        goodsReceiptId: fresh.id,
+        grNumber: fresh.grNumber,
+        grDate: fresh.grDate,
+        supplierName: fresh.supplierName,
+        stockValue,
       });
 
       const posted = await tx.goodsReceiptHeader.findUniqueOrThrow({

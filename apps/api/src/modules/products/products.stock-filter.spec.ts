@@ -1,4 +1,5 @@
 import { ProductsService } from './products.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 
 /** Flattens a Prisma.sql template into text plus bound values. */
 function sqlOf(query: unknown): { text: string; values: unknown[] } {
@@ -26,7 +27,7 @@ function makeService(matchingIds: string[]) {
     {} as never,
     {} as never,
     { log: jest.fn() } as never,
-    {} as never, { post: jest.fn().mockResolvedValue(null) } as never,
+    {} as never, ledgerPortStub() as never,
   );
   return { service, prisma };
 }

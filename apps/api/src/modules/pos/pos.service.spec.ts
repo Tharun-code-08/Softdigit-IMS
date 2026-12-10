@@ -1,4 +1,5 @@
 import { PosService } from './pos.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 import { pricingOff } from '../pricing/line-pricing.testing';
 import { Prisma } from '@prisma/client';
 
@@ -41,7 +42,7 @@ describe('PosService', () => {
     const numbers: any = { nextConfiguredShopScopedNumber: jest.fn().mockResolvedValue('SO-1'), nextConfiguredNumber: jest.fn().mockResolvedValue('RCPT-N').mockResolvedValueOnce('INV-1').mockResolvedValueOnce('RCPT-1') };
     const audit: any = { logTenant: jest.fn() };
     const subscriptions: any = { assertFeatureForShop: jest.fn() };
-    return { service: new PosService(prisma, stock, valuation, numbers, audit, subscriptions, { post: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never, { requestInTx: jest.fn().mockResolvedValue(null), beforeVoid: jest.fn().mockResolvedValue(undefined) } as never, pricingOff, { forSale: jest.fn().mockResolvedValue(null) } as never, { openShiftFor: jest.fn().mockResolvedValue(null) } as never), tx, prisma, stock, valuation, audit };
+    return { service: new PosService(prisma, stock, valuation, numbers, audit, subscriptions, { post: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never, { requestInTx: jest.fn().mockResolvedValue(null), beforeVoid: jest.fn().mockResolvedValue(undefined) } as never, pricingOff, { forSale: jest.fn().mockResolvedValue(null) } as never, { openShiftFor: jest.fn().mockResolvedValue(null) } as never, ledgerPortStub() as never), tx, prisma, stock, valuation, audit };
   }
 
   it('creates a GST sale, one stock issue, invoice and payment atomically', async () => {

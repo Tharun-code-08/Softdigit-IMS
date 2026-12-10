@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, ReturnStatus, SupplierReturnReasonCode } from '@prisma/client';
 import { ReturnsService } from './returns.service';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 import { fakeStockValuation } from '../stock/stock-valuation.fake-spec';
 
 function makeBaseReturn(status: ReturnStatus = ReturnStatus.DRAFT) {
@@ -191,6 +192,7 @@ function makeService() {
     documentEmail,
     modules,
     { emit: jest.fn() } as any, { post: jest.fn().mockResolvedValue(null) } as never, { requestInTx: jest.fn().mockResolvedValue(null), beforeVoid: jest.fn().mockResolvedValue(undefined) } as never,
+    ledgerPortStub() as never,
   );
 
   return { service, prisma, tx, stock, costing, numbers, audit, returnImages, emailNotifications, documentEmail, modules };
