@@ -13,6 +13,7 @@ import {
   type ChatMessage,
   type ChatPage,
   type ChatSummary,
+  type DraftListEdit,
 } from '@/api/assistant';
 import { streamChatTurn, type StreamedChat } from '@/api/assistant-stream';
 import { Button } from '@/components/ui/button';
@@ -20,6 +21,7 @@ import { ArrowDown, ChevronLeft, History as HistoryIcon, Maximize2, Minimize2, P
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAssistantStore } from '@/lib/assistant-store';
+import { PhotoPrepError, preparePhoto, sortPicked } from '@/lib/photo-prep';
 import { cn } from '@/lib/cn';
 import { useSupportStore } from '@/lib/support-store';
 import { useAuthStore } from '@/store/authStore';
@@ -37,9 +39,8 @@ export const ASSISTANT_SUGGESTIONS = [
 
 /** Spreadsheets the panel accepts (the same as Data import), and photos and PDFs when the server reads them (AI-3). */
 export const ATTACH_ACCEPT = '.csv,.xlsx,.xls';
-export const DOCUMENT_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf';
+export const DOCUMENT_ACCEPT = '.jpg,.jpeg,.png,.webp,.heic,.heif,.pdf';
 const isSpreadsheet = (name: string) => /\.(csv|xlsx|xls)$/i.test(name);
-const isDocument = (name: string) => /\.(jpe?g|png|webp|pdf)$/i.test(name);
 
 /** A UUID: the server needs one to name each question, so a retry never asks twice. */
 export const newKey = (): string => {
@@ -156,7 +157,8 @@ export function AiAssistant() {
   const inflightHere = inflight && inflight.chatId === activeId ? inflight : null;
   const shown: MessageLike[] = inflightHere ? [...saved, { role: 'user', text: inflightHere.text, kind: inflightHere.kind }] : saved;
   const draft = activeId ? chat.data?.draft : null;
-  const draftCard = draft && draft.status === 'WAITING_APPROVAL' ? draft : null;
+  // A list that stopped partway stays on screen, so it can be carried on.
+  const draftCard = draft && (draft.status === 'WAITING_APPROVAL' || (draft.status === 'FAILED' && draft.list)) ? draft : null;
   const title = activeId ? (chat.data?.chat.title ?? chats.find((c) => c.id === activeId)?.title ?? '') : 'New chat';
 
   const busy = !!inflight;
@@ -233,13 +235,30 @@ export function AiAssistant() {
   }, [open, fullscreen]);
 
   const decide = useMutation({
-    mutationFn: ({ id, how }: { id: string; how: 'approve' | 'cancel'; chatId: string }) => (how === 'approve' ? assistantApi.approve(id) : assistantApi.cancel(id)),
+    mutationFn: ({ id, how }: { id: string; how: 'approve' | 'cancel' | 'retry'; chatId: string }) =>
+      how === 'approve' ? assistantApi.approve(id) : how === 'retry' ? assistantApi.retry(id) : assistantApi.cancel(id),
     onSuccess: (decision, { chatId }) => {
       const info = queryClient.getQueryData<ChatDetail>(chatKey(companyId, chatId))?.chat ?? { id: chatId, title };
       putTurn(chatId, info, [decision.message], null);
       void queryClient.invalidateQueries({ queryKey: chatKey(companyId, chatId) });
     },
-    onError: (err, { chatId }) => setFailed({ message: getApiErrorMessage(err, 'That did not go through. Try again.'), question: '', key: null, chatId }),
+    onError: (err, { chatId }) => {
+      setFailed({ message: getApiErrorMessage(err, 'That did not go through. Try again.'), question: '', key: null, chatId });
+      // A list that stopped or changed: show it as it is now.
+      void queryClient.invalidateQueries({ queryKey: chatKey(companyId, chatId) });
+    },
+  });
+
+  /** A change to the lines of a draft made from a photo: saved at once, no AI call. The card shows the list as the server now has it. */
+  const editList = useMutation({
+    mutationFn: ({ id, version, edits }: { id: string; version: number; edits: DraftListEdit[]; chatId: string }) => assistantApi.editList(id, version, edits),
+    onSuccess: (updated, { chatId }) => {
+      queryClient.setQueryData<ChatDetail>(chatKey(companyId, chatId), (old) => (old ? { ...old, draft: updated } : old));
+    },
+    onError: (err, { chatId }) => {
+      toast.error(getApiErrorMessage(err, 'That change did not go through. The list is shown as it is now.'));
+      void queryClient.invalidateQueries({ queryKey: chatKey(companyId, chatId) });
+    },
   });
 
   const remove = useMutation({
@@ -395,17 +414,16 @@ export function AiAssistant() {
     inputRef.current?.focus();
   }
 
-  /** An attached file: what the user typed goes with it as a note ("these are my suppliers"). */
-  async function attach(file: File | undefined) {
+  /**
+   * Attached files: what the user typed goes with them as a note ("these are my suppliers", "make a PO"). A spreadsheet
+   * goes on its own to the importer; photos or a PDF (up to four, the pages of one paper) are read together by the AI.
+   */
+  async function attach(picked: File[] | undefined) {
     if (fileRef.current) fileRef.current.value = '';
-    if (!file || busy) return;
-    if (!isSpreadsheet(file.name) && !(readsDocuments && isDocument(file.name))) {
-      setFailed({
-        message: readsDocuments ? 'Attach an Excel or CSV file, a photo (JPG, PNG, WebP) or a PDF.' : 'Attach an Excel or CSV file.',
-        question: '',
-        key: null,
-        chatId: activeId,
-      });
+    if (!picked?.length || busy) return;
+    const sorted = sortPicked(picked, { readsDocuments, isSpreadsheet });
+    if (sorted.kind === 'refused') {
+      if (sorted.message) setFailed({ message: sorted.message, question: '', key: null, chatId: activeId });
       return;
     }
     const note = input.trim().slice(0, 500);
@@ -414,10 +432,21 @@ export function AiAssistant() {
     setInput('');
     setFailed(null);
     setLink(null);
-    setInflight({ key, chatId, text: note || `Attached ${file.name}`, kind: 'attachment', label: `${isSpreadsheet(file.name) ? 'Checking' : 'Reading'} ${file.name}…` });
     stickRef.current = true;
+    const photos = sorted.kind === 'photos' ? sorted.files : null;
+    const sheet = sorted.kind === 'spreadsheet' ? sorted.file : null;
+    const what = photos && photos.length > 1 ? `${photos.length} photos` : (photos?.[0] ?? sheet)!.name;
+    setInflight({
+      key,
+      chatId,
+      text: note || `Attached ${what}`,
+      kind: 'attachment',
+      label: `${sorted.kind === 'spreadsheet' ? 'Checking' : 'Reading'} ${what}…`,
+    });
     try {
-      const sent = await assistantApi.attachFile(file, note, key, { chatId });
+      const sent = photos
+        ? await assistantApi.attachPhotos(await Promise.all(photos.map(preparePhoto)), note, key, { chatId })
+        : await assistantApi.attachFile(sheet!, note, key, { chatId });
       const savedIn = sent.chat?.id ?? null;
       if (sent.chat) putTurn(sent.chat.id, sent.chat, [sent.userMessage, sent.message], 'draft' in sent ? sent.draft : undefined);
       if (savedIn) settleInto(chatId, savedIn);
@@ -434,10 +463,15 @@ export function AiAssistant() {
       const href = result.link ?? (result.status === 'checking' && result.importId ? `/imports/${result.importId}` : null);
       if (href && savedIn) setLink({ href, chatId: savedIn });
     } catch (err) {
-      setFailed({ message: getApiErrorMessage(err, 'The file could not be sent. Check your connection and try again.'), question: '', key: null, chatId });
+      setFailed({
+        message: err instanceof PhotoPrepError ? err.message : getApiErrorMessage(err, 'The file could not be sent. Check your connection and try again.'),
+        question: '',
+        key: null,
+        chatId,
+      });
     } finally {
-      // A photo or PDF is read by the AI, which counts towards the allowance.
-      if (!isSpreadsheet(file.name)) void queryClient.invalidateQueries({ queryKey: usageKey });
+      // Photos and PDFs are read by the AI, which counts towards the allowance.
+      if (photos) void queryClient.invalidateQueries({ queryKey: usageKey });
       setInflight(null);
     }
   }
@@ -487,7 +521,7 @@ export function AiAssistant() {
       if (!hasFiles(event)) return;
       event.preventDefault();
       setDragging(false);
-      void attach(event.dataTransfer.files?.[0]);
+      void attach(Array.from(event.dataTransfer.files ?? []));
     },
   };
 
@@ -566,8 +600,11 @@ export function AiAssistant() {
             <DraftCard
               draft={draftCard}
               busy={decide.isPending ? (decide.variables?.how ?? null) : null}
+              saving={editList.isPending}
               onApprove={() => decide.mutate({ id: draftCard.id, how: 'approve', chatId: activeId })}
               onCancel={() => decide.mutate({ id: draftCard.id, how: 'cancel', chatId: activeId })}
+              onRetry={() => decide.mutate({ id: draftCard.id, how: 'retry', chatId: activeId })}
+              onEdit={draftCard.list ? (edits) => editList.mutate({ id: draftCard.id, version: draftCard.list!.version, edits, chatId: activeId }) : undefined}
             />
           )}
           {linkHere && (
@@ -611,8 +648,8 @@ export function AiAssistant() {
           onChange={setInput}
           onSubmit={() => void send(input)}
           onStop={stop}
-          onPasteFile={(file) => void attach(file)}
-          onPickFile={(file) => void attach(file)}
+          onPasteFile={(files) => void attach(files)}
+          onPickFile={(files) => void attach(files)}
           accept={accept}
           asking={!!inflight?.controller}
           busy={busy}

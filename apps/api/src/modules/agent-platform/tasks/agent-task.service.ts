@@ -116,6 +116,16 @@ export class AgentTaskService {
     });
   }
 
+  /** The newest task of a conversation (since a time) when it stopped with an error: what a person may carry on with. */
+  async findStopped(conversationId: string, since: Date): Promise<AgentTaskWithSteps | null> {
+    const latest = await this.prisma.agentTask.findFirst({
+      where: { conversationId, createdAt: { gte: since } },
+      orderBy: { createdAt: 'desc' },
+      include: { steps: { orderBy: { order: 'asc' } } },
+    });
+    return latest && latest.status === AgentTaskStatus.FAILED ? latest : null;
+  }
+
   /**
    * WAITING_APPROVAL → RUNNING, exactly once. Returns false when the task was
    * already approved/cancelled (the concurrent-approve guard).

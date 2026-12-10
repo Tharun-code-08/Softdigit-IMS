@@ -11,6 +11,9 @@ import { DraftEditError, draftView, parseDraftEdits, type DraftView } from '../r
 import { ReadingDraftService, isReadingDraft } from '../reading/reading-draft.service';
 
 /** A draft as the app shows it: what will happen, and whether it still waits for a decision. */
+/** How long a list that stopped partway is still offered for Retry. */
+export const STOPPED_DRAFT_VISIBLE_MS = 24 * 60 * 60 * 1000;
+
 export type DraftCard = {
   id: string;
   taskNumber: number;
@@ -99,8 +102,12 @@ export class InAppDraftsService {
    * default their original in-app conversation. A person has one waiting draft at a time across all their chats.
    */
   async pending(user: RequestUser, conversationId?: string): Promise<DraftCard | null> {
-    const task = await this.tasks.findPending(conversationId ?? (await this.conversationFor(user)));
-    return task ? toCard(task, Boolean(this.registry.get(task.type)?.stepUp)) : null;
+    const id = conversationId ?? (await this.conversationFor(user));
+    const task = await this.tasks.findPending(id);
+    if (task) return toCard(task, Boolean(this.registry.get(task.type)?.stepUp));
+    // A list that stopped partway stays on screen for a day, so the person can carry on (Retry) instead of starting over.
+    const stopped = await this.tasks.findStopped(id, new Date(Date.now() - STOPPED_DRAFT_VISIBLE_MS));
+    return stopped && isReadingDraft(stopped.payload) ? toCard(stopped, false) : null;
   }
 
   /**

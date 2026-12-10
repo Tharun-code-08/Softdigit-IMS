@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
   cancel: vi.fn(),
   attachFile: vi.fn(),
+  attachPhotos: vi.fn(),
+  editList: vi.fn(),
+  retry: vi.fn(),
   fileProgress: vi.fn(),
 }));
 vi.mock('@/api/assistant', () => ({ assistantApi: mocks, ASSISTANT_HISTORY_LIMIT: 12 }));
@@ -691,6 +694,74 @@ describe('drafts (AI-1)', () => {
   });
 });
 
+describe('a list read from a photo', () => {
+  beforeEach(resetAll);
+  const listLine = (index: number, over: Record<string, unknown> = {}) => ({
+    index, name: `Item ${index}`, written: `Item ${index}`, productId: `p-${index}`, label: `Item ${index} 1kg`, suggestions: [], isNew: false,
+    unit: 'bag', quantity: 10, rate: 100, rateFromCatalog: false, sellingPrice: null, removed: false, removedWhy: null, doubts: [], ...over,
+  });
+  const card = (version: number, quantity: number, over: Partial<AssistantDraft> = {}) =>
+    ({
+      id: 'task-5', taskNumber: 5, type: 'reading.po', summary: 'PO draft', status: 'WAITING_APPROVAL', createdAt: '2026-12-10T00:00:00.000Z',
+      list: {
+        version, action: 'purchase_order', readingNumber: 3, supplier: 'Ravi Traders', supplierOnFile: true, warehouse: 'Main shop', date: '2026-12-10',
+        remarks: null, total: quantity * 100, lines: [listLine(1, { quantity })], blockers: [],
+      },
+      ...over,
+    }) as unknown as AssistantDraft;
+
+  it('saves a change to a cell at once with the version it saw, and shows the list as the server now has it', async () => {
+    const chatId = seedChat('PO from photo', [['(photo)', 'I read it.']], card(1, 10));
+    act(() => useAssistantStore.getState().selectChat(chatId));
+    mocks.editList.mockImplementationOnce(async () => {
+      const updated = card(2, 25);
+      server.get(chatId)!.draft = updated;
+      return updated;
+    });
+    renderAssistant();
+    openPanel();
+    const qty = await screen.findByLabelText('Quantity of line 1');
+    fireEvent.change(qty, { target: { value: '25' } });
+    fireEvent.blur(qty);
+    await waitFor(() => expect(mocks.editList).toHaveBeenCalledWith('task-5', 1, [{ op: 'set', line: 1, field: 'quantity', value: 25 }]));
+    expect(await screen.findByText(/total ₹2,500/)).toBeInTheDocument();
+    expect(mocks.approve).not.toHaveBeenCalled();
+  });
+
+  it('carries on a list that stopped partway with Retry, and saves the outcome in the chat', async () => {
+    const chatId = seedChat('PO from photo', [['(photo)', 'I read it.']], card(2, 10, { status: 'FAILED' }));
+    act(() => useAssistantStore.getState().selectChat(chatId));
+    mocks.retry.mockImplementationOnce(async () => {
+      const message = msg('assistant', '✅ Purchase order PO-9 created.', 'retry-turn', { kind: 'decision' });
+      server.get(chatId)!.messages.push(message);
+      server.get(chatId)!.draft = null;
+      return { status: 'COMPLETED', reply: '✅ Purchase order PO-9 created.', message };
+    });
+    renderAssistant();
+    openPanel();
+    const draftCard = within(await screen.findByTestId('ai-assistant-draft'));
+    expect(draftCard.getByText('Draft #5 · stopped partway')).toBeInTheDocument();
+    fireEvent.click(draftCard.getByRole('button', { name: /Retry the rest/ }));
+    await waitFor(() => expect(mocks.retry).toHaveBeenCalledWith('task-5'));
+    expect(await panel().findByText('✅ Purchase order PO-9 created.')).toBeInTheDocument();
+    expect(mocks.approve).not.toHaveBeenCalled();
+  });
+
+  it('shows the list again as it is when a change is refused', async () => {
+    const chatId = seedChat('PO from photo', [['(photo)', 'I read it.']], card(1, 10));
+    act(() => useAssistantStore.getState().selectChat(chatId));
+    mocks.editList.mockRejectedValueOnce(new Error('conflict'));
+    renderAssistant();
+    openPanel();
+    const qty = await screen.findByLabelText('Quantity of line 1');
+    server.get(chatId)!.draft = card(2, 12);
+    fireEvent.change(qty, { target: { value: '25' } });
+    fireEvent.blur(qty);
+    await waitFor(() => expect(mocks.editList).toHaveBeenCalled());
+    expect(await screen.findByText(/total ₹1,200/)).toBeInTheDocument();
+  });
+});
+
 describe('attached files (AI-2)', () => {
   beforeEach(resetAll);
   const fileCard = {
@@ -752,20 +823,54 @@ describe('attached files (AI-2)', () => {
   it('takes photos and PDFs when the server reads them, and shows the answer and its card (AI-3)', async () => {
     mocks.status.mockResolvedValue({ available: true, readsDocuments: true });
     const grCard = { ...fileCard, id: 'task-11', taskNumber: 11, type: 'purchase.create_gr', summary: 'Receive 10 pens from Acme' } as AssistantDraft;
-    mocks.attachFile.mockImplementationOnce(async (file: File, note: string, key: string, where?: { chatId: string | null }) => {
-      const result = await savedFile({ kind: 'document', status: 'ok', reply: 'A bill from Acme for ₹1,200. I drafted the goods receipt.' }, 'Attached bill.jpg')(file, note, key, where);
+    mocks.attachPhotos.mockImplementationOnce(async (files: File[], note: string, key: string, where?: { chatId: string | null }) => {
+      const result = await savedFile({ kind: 'document', status: 'ok', reply: 'A bill from Acme for ₹1,200. I drafted the goods receipt.' }, 'Attached bill.jpg')(files[0]!, note, key, where);
       server.get(result.chat.id)!.draft = grCard;
       return { ...result, draft: grCard };
     });
     renderAssistant();
     openPanel();
     const button = await panel().findByRole('button', { name: 'Attach a file, photo or PDF' });
-    expect(screen.getByTestId('ai-assistant-file')).toHaveAttribute('accept', '.csv,.xlsx,.xls,.jpg,.jpeg,.png,.webp,.pdf');
+    expect(screen.getByTestId('ai-assistant-file')).toHaveAttribute('accept', '.csv,.xlsx,.xls,.jpg,.jpeg,.png,.webp,.heic,.heif,.pdf');
     expect(button).toBeEnabled();
     fireEvent.change(screen.getByTestId('ai-assistant-file'), { target: { files: [new File(['x'], 'bill.jpg', { type: 'image/jpeg' })] } });
     expect(await panel().findByText('A bill from Acme for ₹1,200. I drafted the goods receipt.')).toBeInTheDocument();
     expect(within(await screen.findByTestId('ai-assistant-draft')).getByText('Receive 10 pens from Acme')).toBeInTheDocument();
     expect(mocks.fileProgress).not.toHaveBeenCalled();
+  });
+
+  it('reads several photos of one paper together, with the typed note, in one message', async () => {
+    mocks.status.mockResolvedValue({ available: true, readsDocuments: true });
+    mocks.attachPhotos.mockImplementationOnce(async (files: File[], note: string, key: string, where?: { chatId: string | null }) =>
+      savedFile({ kind: 'document', status: 'ok', reply: 'I read 2 pages: a PO for Ravi Traders.' }, `${note}\n(Attached 2 photos)`)(files[0]!, note, key, where),
+    );
+    renderAssistant();
+    openPanel();
+    await panel().findByRole('button', { name: 'Attach a file, photo or PDF' });
+    expect(screen.getByTestId('ai-assistant-file')).toHaveAttribute('multiple');
+    type('make a PO');
+    fireEvent.change(screen.getByTestId('ai-assistant-file'), {
+      target: { files: [new File(['x'], 'page1.jpg', { type: 'image/jpeg' }), new File(['y'], 'page2.jpg', { type: 'image/jpeg' })] },
+    });
+    expect(await panel().findByText('I read 2 pages: a PO for Ravi Traders.')).toBeInTheDocument();
+    const [sent, note, key, where] = mocks.attachPhotos.mock.calls[0]!;
+    expect((sent as File[]).map((f) => f.name)).toEqual(['page1.jpg', 'page2.jpg']);
+    expect([note, key, where]).toEqual(['make a PO', expect.stringMatching(UUID), { chatId: null }]);
+    expect(mocks.attachFile).not.toHaveBeenCalled();
+  });
+
+  it('refuses a spreadsheet mixed with photos, and too many photos, without sending anything', async () => {
+    mocks.status.mockResolvedValue({ available: true, readsDocuments: true });
+    renderAssistant();
+    openPanel();
+    await panel().findByRole('button', { name: 'Attach a file, photo or PDF' });
+    const picker = screen.getByTestId('ai-assistant-file');
+    fireEvent.change(picker, { target: { files: [new File(['a'], 'v.csv'), new File(['x'], 'a.jpg', { type: 'image/jpeg' })] } });
+    expect(await panel().findByRole('alert')).toHaveTextContent('not both at once');
+    fireEvent.change(picker, { target: { files: Array.from({ length: 5 }, (_, i) => new File(['x'], `${i}.jpg`, { type: 'image/jpeg' })) } });
+    expect(await panel().findByRole('alert')).toHaveTextContent('up to 4 photos');
+    expect(mocks.attachPhotos).not.toHaveBeenCalled();
+    expect(mocks.attachFile).not.toHaveBeenCalled();
   });
 
   it('refuses a file type it cannot take, without sending it', async () => {
