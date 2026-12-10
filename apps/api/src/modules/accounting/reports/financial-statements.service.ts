@@ -7,6 +7,7 @@ import { buildPnlByDimension, MAX_VALUE_COLUMNS, type PnlByDimensionColumn } fro
 import { type AccountTotals, balanceOf, GlBalancesService, withoutYearEnd } from './gl-balances.service';
 import {
   addDays,
+  byAccountCode,
   cashFlowSections,
   type ChartAccount,
   MAX_COLUMNS,
@@ -203,7 +204,10 @@ export class FinancialStatementsService {
 /**
  * The indirect-method cash flow from opening and closing account totals: net
  * profit, then every other account's change with its sign turned to cash
- * (an asset that grew used cash; a liability that grew provided it).
+ * (an asset that grew used cash; a liability that grew provided it). The lines
+ * follow the chart's order (by account code), not the order the accounts were
+ * read in: the database hands back rows in no fixed order, and a row that was
+ * updated moves, so the same books could list their lines differently twice.
  */
 export function buildCashFlow(
   accounts: ChartAccount[],
@@ -227,7 +231,7 @@ export function buildCashFlow(
   let netProfit = ZERO;
   let openingCash = ZERO;
   let closingCash = ZERO;
-  for (const account of accounts) {
+  for (const account of [...accounts].sort(byAccountCode)) {
     if (account.isGroup) continue;
     const section = sections.get(account.id)!;
     if (section === 'cash') {

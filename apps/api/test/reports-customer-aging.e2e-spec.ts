@@ -1,8 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
+import { businessDate } from '../src/common/utils/business-date';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { unwrap } from './helpers/e2e-http';
-import { asSystem, databaseToday, ok, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
+import { todayDateString, unwrap } from './helpers/e2e-http';
+import { asSystem, ok, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
 
 type Aging = {
   summary: { totalCustomers: number; totalOutstanding: number; totalOverdue: number; overdueCustomers: number; avgCollectionDays: number };
@@ -13,6 +14,7 @@ type Aging = {
     totalOutstanding: number;
     overdueAmount: number;
     overdueInvoiceCount: number;
+    oldestOverdueDays: number;
     collectionPercentage: number;
     avgPaymentDays: number;
     riskScore: string;
@@ -32,8 +34,6 @@ describe('Report: customer aging (e2e)', () => {
   let other: ReportCompany;
   let late: { id: string; name: string };
   let prompt: { id: string; name: string };
-  /** Midnight (UTC) of the database's today: the day the report counts ages from (see databaseToday). */
-  let today: number;
   jest.setTimeout(240_000);
 
   /** A customer of the company's shop, made through the API. */
@@ -43,8 +43,17 @@ describe('Report: customer aging (e2e)', () => {
     return { id: customer.id, name };
   };
 
-  /** An issued invoice `ageDays` old, due `dueInDays` from today (negative: already overdue). */
-  const invoice = (company: ReportCompany, customerId: string, n: string, args: { ageDays: number; dueInDays: number; total: number; paid?: number; credited?: number; status?: 'ISSUED' | 'PARTIALLY_PAID' | 'DRAFT' | 'VOID' }) => {
+  /**
+   * An issued invoice `ageDays` old, due `dueInDays` from today (negative: already overdue). Today is India's business date unless the
+   * company keeps another calendar: pass its day (midnight UTC, as `businessDate` gives it).
+   */
+  const invoice = (
+    company: ReportCompany,
+    customerId: string,
+    n: string,
+    args: { ageDays: number; dueInDays: number; total: number; paid?: number; credited?: number; status?: 'ISSUED' | 'PARTIALLY_PAID' | 'PAID' | 'DRAFT' | 'VOID' },
+    today = new Date(`${todayDateString()}T00:00:00.000Z`).getTime(),
+  ) => {
     return asSystem(() =>
       app.get(PrismaService).invoiceHeader.create({
         data: {
@@ -65,9 +74,6 @@ describe('Report: customer aging (e2e)', () => {
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
     app = await createE2eApp();
-    // The report ages an invoice with the database's clock (NOW() - invoice_date), so the dates are counted from the database's today,
-    // not from India's business date: between 00:00 and 05:30 IST they differ by a day and every age came out one short.
-    today = new Date(`${await databaseToday(app)}T00:00:00.000Z`).getTime();
     main = await seedReportCompany(app);
     other = await seedOtherCompany(app);
     const tag = main.companyId.slice(0, 6);
@@ -106,6 +112,7 @@ describe('Report: customer aging (e2e)', () => {
       totalOutstanding: 1200,
       overdueAmount: 1200,
       overdueInvoiceCount: 2,
+      oldestOverdueDays: 90, // due 15 and 90 days ago: the oldest counts
       collectionPercentage: 0,
       riskScore: 'HIGH',
     });
@@ -115,6 +122,7 @@ describe('Report: customer aging (e2e)', () => {
       totalOutstanding: 300,
       overdueAmount: 0,
       overdueInvoiceCount: 0,
+      oldestOverdueDays: 0,
       collectionPercentage: 100,
       avgPaymentDays: 10,
       riskScore: 'GREEN',
@@ -146,6 +154,44 @@ describe('Report: customer aging (e2e)', () => {
     expect((await aging(main, '?show_overdue_only=true')).summary).toMatchObject({ totalCustomers: 1, totalOutstanding: 1200, totalOverdue: 1200, overdueCustomers: 1 });
     expect((await aging(main, `?customer_name=${encodeURIComponent('prompt payer')}`)).summary).toMatchObject({ totalCustomers: 1, totalOutstanding: 300, totalOverdue: 0, overdueCustomers: 0 });
     expect((await aging(main, `?customer_name=${encodeURIComponent('prompt payer')}&show_overdue_only=true`)).summary).toMatchObject({ totalCustomers: 0, totalOutstanding: 0, totalOverdue: 0, overdueCustomers: 0 });
+  });
+
+  it('counts an invoice as overdue from the day after its due date, and gives the days of the oldest one', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const company = await seedEmptyCompany(app);
+    const customer = await addCustomer(company, 'Edge Case');
+    const tag = company.companyId.slice(0, 6);
+    // Due today: not late yet. Due yesterday: late by one day. Paid in full and long past due: owes nothing, so it is not late at all.
+    await invoice(company, customer.id, `${tag}-e1`, { ageDays: 5, dueInDays: 0, total: 100 });
+    await invoice(company, customer.id, `${tag}-e2`, { ageDays: 6, dueInDays: -1, total: 200 });
+    await invoice(company, customer.id, `${tag}-e3`, { ageDays: 50, dueInDays: -40, total: 400, paid: 400, status: 'PAID' });
+    const [item] = (await aging(company)).items;
+    expect(item).toMatchObject({ customerName: 'Edge Case', totalOutstanding: 300, overdueAmount: 200, overdueInvoiceCount: 1, oldestOverdueDays: 1 });
+  });
+
+  it("counts from each company's own calendar day, not the database's", async () => {
+    if (!E2E_DB_ENABLED) return;
+    // The database's date (UTC) differs from UTC+14's from 10:00 to 24:00 and from UTC-12's from 00:00 to 12:00, so whenever this runs at
+    // least one of the two companies is on a day the database clock is not on (and an age taken from it would be a day out).
+    for (const timeZone of ['Pacific/Kiritimati', 'Etc/GMT+12']) {
+      const company = await seedEmptyCompany(app);
+      await asSystem(() =>
+        app.get(PrismaService).tenantRegionalSettings.upsert({ where: { companyId: company.companyId }, create: { companyId: company.companyId, timeZone }, update: { timeZone } }),
+      );
+      const today = businessDate(new Date(), timeZone).getTime();
+      const customer = await addCustomer(company, `Zone ${timeZone}`);
+      const tag = company.companyId.slice(0, 6);
+      // 30 days old is still current and 31 is already on watch; the first is due tomorrow, the second two days ago.
+      await invoice(company, customer.id, `${tag}-z1`, { ageDays: 30, dueInDays: 1, total: 100 }, today);
+      await invoice(company, customer.id, `${tag}-z2`, { ageDays: 31, dueInDays: -2, total: 200 }, today);
+      const [item] = (await aging(company)).items;
+      expect(item).toMatchObject({
+        agingBuckets: { current_0_30: 100, watch_31_60: 200, highRisk_61_90: 0, critical_90plus: 0 },
+        overdueAmount: 200,
+        overdueInvoiceCount: 1,
+        oldestOverdueDays: 2,
+      });
+    }
   });
 
   it('answers a company with no unpaid invoices with zeros and no items', async () => {

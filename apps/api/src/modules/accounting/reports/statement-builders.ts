@@ -64,6 +64,9 @@ export type ChartAccount = {
   templateKey: string | null;
 };
 
+/** Chart order: by account code, with numbers read as numbers ("999" before "1000"). */
+export const byAccountCode = (a: Pick<ChartAccount, 'code'>, b: Pick<ChartAccount, 'code'>) => a.code.localeCompare(b.code, undefined, { numeric: true });
+
 export type StatementRow = { accountId: string; code: string; name: string; depth: number; isGroup: boolean; amounts: string[] };
 export type StatementSection = { rows: StatementRow[]; total: string[] };
 
@@ -88,7 +91,7 @@ export function statementSection(
     list.push(account);
     children.set(parent, list);
   }
-  for (const list of children.values()) list.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  for (const list of children.values()) list.sort(byAccountCode);
 
   const rows: StatementRow[] = [];
   const visit = (account: ChartAccount, depth: number): Prisma.Decimal[] => {

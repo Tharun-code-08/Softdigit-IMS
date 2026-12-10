@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
-import { EXPECTED, ok, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
+import { addProduct, EXPECTED, ok, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
 
 type Bucket = { count: number; totalOrderQty: number };
 type Reorder = {
@@ -76,9 +76,9 @@ describe('Report: reorder intelligence (e2e)', () => {
 
   it('reads demand from the chosen dates, sorts and narrows by category', async () => {
     if (!E2E_DB_ENABLED) return;
-    // A month with no sales: no demand, so only the top-up to the minimum is suggested. Both products then show 999 days left, and the
-    // report sorts by days left alone, so which of the two comes first is up to the query plan (on CI it flips between runs): compare
-    // the two rows without their order.
+    // A month with no sales: no demand, so only the top-up to the minimum is suggested. Both products then show 999 days left and tie, and
+    // ties come in product-code order (pinned with codes made for it in the next test). Here the two rows are compared without their order:
+    // which of the fixture's two codes sorts first is the database's collation to say.
     const quiet = await reorder(main, '&date_from=2020-01-01&date_to=2020-01-31');
     const quietRows = quiet.items.map((i) => [i.productCode, i.salesLast30Days, i.daysRemaining, i.suggestedOrderQty]);
     expect(quietRows).toHaveLength(2);
@@ -91,6 +91,27 @@ describe('Report: reorder intelligence (e2e)', () => {
     expect((await reorder(main, '&sort_by=avgSalesPerDay')).items[0].productCode).toBe(main.productA.code);
     expect((await reorder(main, '&category=no-such-category')).items).toEqual([]);
     expect((await reorder(main, '&limit=1&page=2')).items.map((i) => i.productCode)).toEqual([main.productB.code]);
+  });
+
+  it('keeps products with equal days left in product-code order, page after page', async () => {
+    if (!E2E_DB_ENABLED) return;
+    // Three products made out of code order and never sold: each shows 999 days left, so they tie on every sort. Before the report broke
+    // ties by code they came back in whatever order the query plan produced, and that order moved between requests (and between CI runs).
+    const company = await seedEmptyCompany(app);
+    const tag = company.companyId.slice(0, 6).toUpperCase(); // product codes are kept in capitals
+    const codes = ['C', 'A', 'B'].map((letter) => `TIE-${tag}-${letter}`);
+    for (const code of codes) await addProduct(app, company, { code, description: `Tie ${code}`, purchasePrice: 5, sellingPrice: 9, minStockLevel: 4 });
+
+    const mine = (items: Reorder['items']) => items.map((i) => i.productCode).filter((c) => codes.includes(c));
+    const inCodeOrder = [...codes].sort();
+    for (const sort of ['urgency', 'daysLeft', 'avgSalesPerDay']) {
+      expect(mine((await reorder(company, `&sort_by=${sort}`)).items)).toEqual(inCodeOrder);
+    }
+    // Read one row at a time, the pages show every product once, in the order of the whole list.
+    const whole = (await reorder(company)).items.map((i) => i.productCode);
+    const paged: string[] = [];
+    for (let page = 1; page <= whole.length; page++) paged.push(...(await reorder(company, `&limit=1&page=${page}`)).items.map((i) => i.productCode));
+    expect(paged).toEqual(whole);
   });
 
   it('refuses a reversed or unreadable date range', async () => {
