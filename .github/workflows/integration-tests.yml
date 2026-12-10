@@ -21,7 +21,8 @@ jobs:
   api-business-workflows:
     name: API business workflows
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The full API e2e takes 22-30 minutes and grows with every module; at 30 it was cancelled with no test failing.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:15-alpine
