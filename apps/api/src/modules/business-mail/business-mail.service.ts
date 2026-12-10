@@ -256,6 +256,7 @@ export class BusinessMailService {
           subject: message.subject,
           bodyText: message.text,
           bodyHtml: message.html,
+          attachmentFilename: attachments?.[0]?.filename ?? null,
           status: DocumentEmailStatus.PENDING_SEND,
           trigger: input.trigger ?? DocumentEmailTrigger.AUTO,
           payloadJson: payload as unknown as Prisma.InputJsonValue,

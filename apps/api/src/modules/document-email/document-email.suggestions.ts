@@ -19,7 +19,8 @@ export async function partyEmailSuggestions(
   try {
     if (party.customerId) {
       const [customer, contacts] = await Promise.all([
-        prisma.customer.findFirst({ where: { id: party.customerId, companyId }, select: { email: true } }),
+        // A customer belongs to a shop; the shop belongs to the company.
+        prisma.customer.findFirst({ where: { id: party.customerId, shop: { companyId } }, select: { email: true } }),
         prisma.partyContact.findMany({
           where: { companyId, customerId: party.customerId, isActive: true, email: { not: null } },
           orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }],

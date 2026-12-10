@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Res } from '@
 import { SendDocumentEmailDto } from '../../document-email/dto/send-document-email.dto';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsBoolean, IsEmail, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
@@ -22,6 +22,14 @@ export class StatementPeriodDto {
   @IsOptional()
   @IsISO8601({ strict: true })
   to?: string;
+}
+
+/** The period of one party's statement, and whether to only draft the email (nothing is sent). */
+export class StatementSendQueryDto extends StatementPeriodDto {
+  @ApiPropertyOptional({ description: 'true returns the email without sending it' })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  draft?: string;
 }
 
 export class StatementRunDto extends StatementPeriodDto {
@@ -104,11 +112,10 @@ export class CollectionsController {
   sendStatement(
     @CurrentUser() user: RequestUser,
     @Param('customerId', new ParseUUIDPipe()) customerId: string,
-    @Query() query: StatementPeriodDto,
-    @Query('draft') draft?: string,
+    @Query() query: StatementSendQueryDto,
     @Body() body?: SendDocumentEmailDto,
   ) {
-    return this.collections.sendCustomerStatement(user, requireCompanyId(user), customerId, query, { draft: draft === 'true', compose: body });
+    return this.collections.sendCustomerStatement(user, requireCompanyId(user), customerId, query, { draft: query.draft === 'true', compose: body });
   }
 
   @RequirePermission('accounting:post')
@@ -118,11 +125,10 @@ export class CollectionsController {
   sendSupplierStatement(
     @CurrentUser() user: RequestUser,
     @Param('supplierId', new ParseUUIDPipe()) supplierId: string,
-    @Query() query: StatementPeriodDto,
-    @Query('draft') draft?: string,
+    @Query() query: StatementSendQueryDto,
     @Body() body?: SendDocumentEmailDto,
   ) {
-    return this.collections.sendSupplierStatement(user, requireCompanyId(user), supplierId, query, { draft: draft === 'true', compose: body });
+    return this.collections.sendSupplierStatement(user, requireCompanyId(user), supplierId, query, { draft: query.draft === 'true', compose: body });
   }
 
   @RequirePermission('accounting:read')
