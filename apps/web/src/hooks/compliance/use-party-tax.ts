@@ -53,6 +53,8 @@ export function useUpdatePartyTax() {
       apiData<PartyTaxRow>(await api.patch(`/accounting/tax/parties/${row.partyType === 'CUSTOMER' ? 'customers' : 'suppliers'}/${row.partyId}/tax-identity`, change)),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: partyTaxKeys.all });
+      // The "no GSTIN" count on the Compliance home.
+      void queryClient.invalidateQueries({ queryKey: ['compliance', 'summary'] });
       void queryClient.invalidateQueries({ queryKey: [...accountingKeys.all, 'party-gstins'] });
       void queryClient.invalidateQueries({ queryKey: ['customers'] });
       void queryClient.invalidateQueries({ queryKey: ['suppliers'] });

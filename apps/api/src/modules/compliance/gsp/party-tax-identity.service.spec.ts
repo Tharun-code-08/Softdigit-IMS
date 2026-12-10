@@ -11,21 +11,22 @@ function setup() {
         { id: 'c1', customerName: 'Asha Stores', customerCode: 'C-1', taxId: GSTIN, pan: 'AAPFU0939F' },
         { id: 'c2', customerName: 'Counter Cash', customerCode: 'C-2', taxId: null, pan: null },
       ]),
-      findFirst: jest.fn().mockResolvedValue({ id: 'c2' }),
+      findFirst: jest.fn().mockResolvedValue({ id: 'c2', taxId: null, pan: null }),
     },
     supplier: {
       findMany: jest.fn().mockResolvedValue([
         { id: 's1', supplierName: 'Mill Co', supplierCode: 'S-1', taxId: null, vatNumber: 'ABCDE1234F', tdsSection: { id: 't1', code: '194C', name: 'Contractors' } },
       ]),
-      findFirst: jest.fn().mockResolvedValue({ id: 's1' }),
+      findFirst: jest.fn().mockResolvedValue({ id: 's1', taxId: null, vatNumber: 'ABCDE1234F', tdsSectionId: 't1' }),
     },
     gstinLookup: { findMany: jest.fn().mockResolvedValue([{ gstin: GSTIN, status: 'CANCELLED', checkedAt: new Date(), legalName: 'Asha Stores & Co' }]) },
     gstinCheckFailure: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const customers = { update: jest.fn().mockResolvedValue({}) };
   const suppliers = { update: jest.fn().mockResolvedValue({}) };
+  const audit = { logTenant: jest.fn().mockResolvedValue(undefined) };
   const user = { id: 'u1', companyId: 'co-1' } as never;
-  return { svc: new PartyTaxIdentityService(prisma as never, customers as never, suppliers as never), prisma, customers, suppliers, user };
+  return { svc: new PartyTaxIdentityService(prisma as never, customers as never, suppliers as never, audit as never), prisma, customers, suppliers, audit, user };
 }
 
 describe('PartyTaxIdentityService.list', () => {
@@ -59,7 +60,44 @@ describe('PartyTaxIdentityService.list', () => {
   });
 });
 
+describe('PartyTaxIdentityService.list scope', () => {
+  it('keeps a shop-scoped user to the customers of their shops', async () => {
+    const { svc, prisma } = setup();
+    const scoped = { id: 'u2', companyId: 'co-1', role: 'STORE_MANAGER', shopId: 'shop-1', shopIds: ['shop-1'], tenantShopIds: ['shop-1'] } as never;
+    await svc.list(scoped, {});
+    expect(JSON.stringify(prisma.customer.findMany.mock.calls[0][0].where)).toContain('shop-1');
+  });
+});
+
 describe('PartyTaxIdentityService.update', () => {
+  it('reloads only the party it edited, even one that is switched off', async () => {
+    const { svc, prisma, user } = setup();
+    await svc.update(user, 'customers', 'c2', { taxId: GSTIN });
+    const where = prisma.customer.findMany.mock.calls[0][0].where;
+    expect(where.id).toBe('c2');
+    expect(where).not.toHaveProperty('isActive');
+    expect(prisma.supplier.findMany).not.toHaveBeenCalled();
+  });
+
+  it('records what changed in the audit log, and only that', async () => {
+    const { svc, audit, user, prisma } = setup();
+    prisma.customer.findMany.mockResolvedValue([{ id: 'c2', customerName: 'Counter Cash', customerCode: 'C-2', taxId: GSTIN, pan: null }]);
+    await svc.update(user, 'customers', 'c2', { taxId: GSTIN });
+    expect(audit.logTenant).toHaveBeenCalledWith(user, expect.objectContaining({
+      entityType: 'CUSTOMER_TAX_IDENTITY',
+      entityId: 'c2',
+      oldValues: { taxId: null },
+      newValues: { taxId: GSTIN },
+    }));
+  });
+
+  it('writes no audit entry when nothing changed', async () => {
+    const { svc, audit, user } = setup();
+    await svc.update(user, 'suppliers', 's1', { pan: 'ABCDE1234F' });
+    expect(audit.logTenant).not.toHaveBeenCalled();
+  });
+
+
   it('sends a customer’s GSTIN (upper case) and PAN through the customer service', async () => {
     const { svc, customers, user } = setup();
     await svc.update(user, 'customers', 'c2', { taxId: ' 27aapfu0939f1zv ', pan: 'AAPFU0939F' });

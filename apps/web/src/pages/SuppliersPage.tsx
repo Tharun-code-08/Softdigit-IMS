@@ -281,6 +281,7 @@ function SupplierFormFields({
   companies,
   codeHint,
   rows = false,
+  taxId,
 }: {
   form: SupplierFormState;
   setForm: Dispatch<SetStateAction<SupplierFormState>>;
@@ -288,6 +289,8 @@ function SupplierFormFields({
   codeHint?: string;
   /** Zoho-style rows (label on the left, sized fields) for the full-page form; the edit sheet keeps its grid. */
   rows?: boolean;
+  /** The stored GSTIN of the supplier being edited (kept in Compliance, so not in the form): it decides the GST state hint. */
+  taxId?: string | null;
 }) {
   const postalLookup = usePostalCodeLookup(form.postalCode);
   // The form renders in the create page and the edit sheet, so ids are unique per instance.
@@ -440,7 +443,7 @@ function SupplierFormFields({
             <div className={rows ? 'fr-pair' : 'contents'}>
             <div className={rows ? 'fr-md' : 'space-y-2'}>
               <Label htmlFor="supplier-state">State / province</Label>
-              <GstStateInput id="supplier-state" value={form.state} onChange={(state) => setForm((p) => ({ ...p, state }))} />
+              <GstStateInput id="supplier-state" value={form.state} taxId={taxId} onChange={(state) => setForm((p) => ({ ...p, state }))} />
             </div>
             <div className={rows ? 'fr-sm' : 'space-y-2'}>
               <Label htmlFor={fid('country')}>Country</Label>
@@ -948,7 +951,7 @@ function SuppliersListView() {
             </SheetDescription>
           </SheetHeader>
           <div className="mt-6 space-y-5">
-            <SupplierFormFields form={editForm} setForm={setEditForm} companies={companies} />
+            <SupplierFormFields form={editForm} setForm={setEditForm} companies={companies} taxId={editingSupplier?.taxId} />
             <CustomFieldsSection form={customFieldForm} />
             <div className="flex gap-3 border-t pt-4">
               <Button variant="outline" className="flex-1" onClick={() => setEditSheetOpen(false)}>

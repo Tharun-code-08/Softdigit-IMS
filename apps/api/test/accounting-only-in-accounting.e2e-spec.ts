@@ -126,6 +126,13 @@ describe('Accounting only in Accounting: screens (e2e)', () => {
     expect(missing.summary).toMatchObject({ parties: 2, missingGstin: 2 });
     expect(ok<{ parties: { missingGstin: number } | null }>(await accountant.get('/api/v1/compliance/summary')).parties).toEqual({ missingGstin: 2 });
 
+    // The customer sits in a customer group: fixing its GSTIN from Compliance must not touch that.
+    const group = await TenantContext.runWithSystemAccess(async () => {
+      const g = await prisma.customerGroup.create({ data: { companyId: ctx.companyId, name: `Group ${ctx.customerId.slice(0, 8)}` } });
+      await prisma.customer.update({ where: { id: ctx.customerId }, data: { customerGroupId: g.id } });
+      return g;
+    });
+
     const customer = ok<PartyTaxList['items'][number]>(await accountant.patch(`/api/v1/accounting/tax/parties/customers/${ctx.customerId}/tax-identity`).send({ taxId: GSTIN.toLowerCase(), pan: 'aapfu0939f' }));
     expect(customer).toMatchObject({ partyType: 'CUSTOMER', taxId: GSTIN, pan: 'AAPFU0939F', state: 'UNCHECKED' });
     const supplier = ok<PartyTaxList['items'][number]>(await accountant.patch(`/api/v1/accounting/tax/parties/suppliers/${ctx.supplierId}/tax-identity`).send({ taxId: GSTIN, pan: 'AAPFU0939F' }));
@@ -134,6 +141,11 @@ describe('Accounting only in Accounting: screens (e2e)', () => {
     const stored = await TenantContext.runWithSystemAccess(() => prisma.supplier.findUniqueOrThrow({ where: { id: ctx.supplierId }, select: { taxId: true, vatNumber: true } }));
     expect(stored).toEqual({ taxId: GSTIN, vatNumber: 'AAPFU0939F' });
     expect(ok<{ parties: { missingGstin: number } | null }>(await accountant.get('/api/v1/compliance/summary')).parties).toEqual({ missingGstin: 0 });
+    expect((await TenantContext.runWithSystemAccess(() => prisma.customer.findUniqueOrThrow({ where: { id: ctx.customerId }, select: { customerGroupId: true } }))).customerGroupId).toBe(group.id);
+    // The change is in the audit log, with what it was and what it became.
+    const audited = await TenantContext.runWithSystemAccess(() => prisma.auditLog.findMany({ where: { entityType: 'CUSTOMER_TAX_IDENTITY', entityId: ctx.customerId } }));
+    expect(audited).toHaveLength(1);
+    expect(audited[0].newValues).toMatchObject({ taxId: GSTIN, pan: 'AAPFU0939F' });
 
     // The customer and supplier forms no longer send these fields: an edit from them leaves them alone.
     const owner = authed(app, ctx.token);

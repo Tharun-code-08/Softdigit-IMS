@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { GstinLookup, GstinCheckFailure } from '@prisma/client';
+import { AuditAction, GstinLookup, GstinCheckFailure } from '@prisma/client';
 import { ONE_TIME_SUPPLIER_CODE, WALK_IN_CUSTOMER_CODE } from '../../../common/utils/casual-parties';
 import { isValidGstin } from '../../../common/utils/gstin';
 import type { RequestUser } from '../../../common/types/request-user';
-import { requireCompanyId } from '../../../common/utils/shop-scope';
+import { requireCompanyId, shopIdsForUser } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { AuditService } from '../../audit/audit.service';
 import { CustomersService } from '../../customers/customers.service';
 import { SuppliersService } from '../../suppliers/suppliers.service';
 import type { UpdateCustomerDto } from '../../customers/dto/update-customer.dto';
@@ -40,17 +41,22 @@ export class PartyTaxIdentityService {
     private readonly prisma: PrismaService,
     private readonly customers: CustomersService,
     private readonly suppliers: SuppliersService,
+    private readonly audit: AuditService,
   ) {}
 
-  private async rows(companyId: string): Promise<PartyTaxRow[]> {
+  /** One company's parties; `only` narrows it to one party (an edit returns just that row, even when the party is switched off). */
+  private async rows(user: RequestUser, only?: { type: 'customers' | 'suppliers'; id: string }): Promise<PartyTaxRow[]> {
+    const companyId = requireCompanyId(user);
+    // Customers belong to a shop, so a shop-scoped user sees only theirs (the customer list does the same); suppliers are company-wide.
+    const shops = shopIdsForUser(user);
     const [customers, suppliers] = await Promise.all([
-      this.prisma.customer.findMany({
-        where: { shop: { companyId }, isActive: true, customerCode: { not: WALK_IN_CUSTOMER_CODE } },
+      only?.type === 'suppliers' ? [] : this.prisma.customer.findMany({
+        where: { shop: { companyId }, ...(shops ? { shopId: { in: shops } } : {}), ...(only ? { id: only.id } : { isActive: true }), customerCode: { not: WALK_IN_CUSTOMER_CODE } },
         select: { id: true, customerName: true, customerCode: true, taxId: true, pan: true },
         orderBy: { customerName: 'asc' },
       }),
-      this.prisma.supplier.findMany({
-        where: { companyId, isActive: true, deletedAt: null, supplierCode: { not: ONE_TIME_SUPPLIER_CODE } },
+      only?.type === 'customers' ? [] : this.prisma.supplier.findMany({
+        where: { companyId, ...(only ? { id: only.id } : { isActive: true }), deletedAt: null, supplierCode: { not: ONE_TIME_SUPPLIER_CODE } },
         select: { id: true, supplierName: true, supplierCode: true, taxId: true, vatNumber: true, tdsSection: { select: { id: true, code: true, name: true } } },
         orderBy: { supplierName: 'asc' },
       }),
@@ -74,8 +80,7 @@ export class PartyTaxIdentityService {
   }
 
   async list(user: RequestUser, query: ListPartyTaxDto) {
-    const companyId = requireCompanyId(user);
-    const all = await this.rows(companyId);
+    const all = await this.rows(user);
     const page = query.page ?? 1;
     const limit = query.limit ?? 25;
     const term = query.search?.trim().toLowerCase();
@@ -102,19 +107,37 @@ export class PartyTaxIdentityService {
   async update(user: RequestUser, type: 'customers' | 'suppliers', id: string, dto: UpdatePartyTaxIdentityDto) {
     const companyId = requireCompanyId(user);
     const taxId = dto.taxId === undefined ? undefined : dto.taxId === null ? null : dto.taxId.trim().toUpperCase() || null;
+    let before: Record<string, string | null>;
     if (type === 'customers') {
       if (dto.tdsSectionId !== undefined) throw new BadRequestException('A TDS section is set on suppliers only');
-      const customer = await this.prisma.customer.findFirst({ where: { id, shop: { companyId } }, select: { id: true } });
+      const customer = await this.prisma.customer.findFirst({ where: { id, shop: { companyId } }, select: { taxId: true, pan: true } });
       if (!customer) throw new NotFoundException('Customer not found');
+      before = { taxId: customer.taxId, pan: customer.pan };
       await this.customers.update(user, id, { taxId, pan: dto.pan } as unknown as UpdateCustomerDto);
     } else {
-      const supplier = await this.prisma.supplier.findFirst({ where: { id, companyId, deletedAt: null }, select: { id: true } });
+      const supplier = await this.prisma.supplier.findFirst({ where: { id, companyId, deletedAt: null }, select: { taxId: true, vatNumber: true, tdsSectionId: true } });
       if (!supplier) throw new NotFoundException('Supplier not found');
+      before = { taxId: supplier.taxId, pan: supplier.vatNumber, tdsSectionId: supplier.tdsSectionId };
       // A supplier's PAN is stored as vatNumber (apps plan S13).
       await this.suppliers.update(user, id, { taxId, vatNumber: dto.pan, tdsSectionId: dto.tdsSectionId } as unknown as UpdateSupplierDto);
     }
-    const row = (await this.rows(companyId)).find((r) => r.partyId === id);
+    const row = (await this.rows(user, { type, id })).find((r) => r.partyId === id);
     if (!row) throw new NotFoundException('Party not found');
+    await this.recordChange(user, type, id, before, { taxId: row.taxId, pan: row.pan, ...(type === 'suppliers' ? { tdsSectionId: row.tdsSection?.id ?? null } : {}) });
     return row;
+  }
+
+  /** The customer and supplier edits are not audited, but a GSTIN, PAN or TDS change decides how documents are taxed, so it is. */
+  private async recordChange(user: RequestUser, type: 'customers' | 'suppliers', id: string, before: Record<string, string | null>, after: Record<string, string | null>) {
+    const same = (k: string) => (before[k]?.trim() || null) === (after[k]?.trim() || null);
+    const changed = Object.keys(after).filter((k) => !same(k));
+    if (changed.length === 0) return;
+    await this.audit.logTenant(user, {
+      action: AuditAction.UPDATE,
+      entityType: type === 'customers' ? 'CUSTOMER_TAX_IDENTITY' : 'SUPPLIER_TAX_IDENTITY',
+      entityId: id,
+      oldValues: Object.fromEntries(changed.map((k) => [k, before[k] ?? null])),
+      newValues: Object.fromEntries(changed.map((k) => [k, after[k] ?? null])),
+    });
   }
 }

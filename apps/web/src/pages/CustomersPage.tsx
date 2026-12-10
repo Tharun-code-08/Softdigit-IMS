@@ -188,6 +188,8 @@ type CustomerFormFieldsProps = {
   creating?: boolean;
   /** Zoho-style rows (label on the left, sized fields) for the full-page form; the narrow edit sheet stacks. */
   rows?: boolean;
+  /** The stored GSTIN of the customer being edited (kept in Compliance, so not in the form): it decides the GST state hint. */
+  taxId?: string | null;
 };
 
 function CustomerFormFields({
@@ -201,6 +203,7 @@ function CustomerFormFields({
   fieldErrors = {},
   creating = false,
   rows = false,
+  taxId,
 }: CustomerFormFieldsProps) {
   const postalLookup = usePostalCodeLookup(form.postalCode);
 
@@ -312,7 +315,7 @@ function CustomerFormFields({
         </div>
         <div className={rows ? 'fr-md' : 'space-y-2'}>
           <Label htmlFor="customer-state">State</Label>
-          <GstStateInput id="customer-state" value={form.state} onChange={(state) => setForm((p) => ({ ...p, state }))} />
+          <GstStateInput id="customer-state" value={form.state} taxId={taxId} onChange={(state) => setForm((p) => ({ ...p, state }))} />
         </div>
       </div>
       <CustomerGroupingFields value={form} creating={creating} rows={rows} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))} />
@@ -829,6 +832,7 @@ function CustomersListView() {
               shops={shops}
               resolvedShopId={resolvedShopId}
               functionalCookiesEnabled={functionalCookiesEnabled}
+              taxId={editing?.taxId}
             />
             <CustomFieldsSection form={customFieldForm} />
             <Button
