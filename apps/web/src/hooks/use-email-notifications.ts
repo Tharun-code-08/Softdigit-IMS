@@ -36,6 +36,8 @@ export type EmailNotificationsConfig = {
   reminders: {
     paymentReminderEnabled: boolean;
     paymentReminderDaysBefore: number[];
+    /** Days after the due date on which an overdue invoice is reminded; empty means none. */
+    paymentReminderDaysAfter: number[];
   };
   internalAlerts: {
     lowStock: { emailEnabled: boolean; recipients: string[] };

@@ -327,13 +327,22 @@ export const APP_MANIFEST: AppManifest[] = [
         ],
       },
       {
+        id: 'communication',
+        title: 'Communication',
+        icon: 'notifications',
+        links: [
+          { id: 'email-activity', label: 'Email activity', hint: 'Every email sent to customers and suppliers, what went wrong, and try again', path: '/communication/email-activity', module: 'settings', permission: 'audit_log:read', keywords: ['email', 'mail', 'delivery', 'bounce', 'failed', 'resend', 'test email', 'blocked', 'email log'] },
+          { id: 'email-templates', label: 'Email templates', hint: 'The wording of each email your business sends', path: '/settings?tab=customization&section=email-notifications', module: 'settings', permission: 'settings:write', keywords: ['email', 'template', 'subject', 'signature', 'reply-to', 'sender'] },
+          { id: 'notification-rules', label: 'Notification rules', hint: 'Payment reminders before and after the due date, and internal alerts', path: '/settings?tab=customization&section=email-notifications&panel=reminders', module: 'settings', permission: 'settings:write', keywords: ['reminder', 'overdue', 'alert', 'low stock', 'dunning', 'notification'] },
+        ],
+      },
+      {
         id: 'security-health',
         title: 'Security and health',
         icon: 'platformAdmin',
         links: [
           { id: 'backups', label: 'Backups', hint: 'Scheduled and manual backups, and restore', path: '/settings?tab=backups', module: 'settings', permission: 'security:manage', keywords: ['backup', 'restore', 'schedule'] },
           { id: 'audit-log', label: 'Audit log', hint: 'Who changed what and when; CSV export', path: '/settings/audit', module: 'settings', permission: 'audit_log:read', keywords: ['audit', 'history', 'edit trail', 'changes'] },
-          { id: 'email-log', label: 'Email log', hint: 'Emails sent, failures, and a test email', path: '/settings/email-log', module: 'settings', permission: 'audit_log:read', keywords: ['email', 'mail', 'smtp', 'delivery', 'test email'] },
           { id: 'background-jobs', label: 'Background jobs', hint: 'Failed backups, imports and notifications; run again', path: '/settings/jobs', module: 'settings', permission: 'audit_log:read', keywords: ['jobs', 'queue', 'failed', 'retry', 'health'] },
           { id: 'api-keys', label: 'API keys', hint: 'Keys for your own systems to call the API', path: '/settings/api-keys', module: 'api-access', permission: 'api:manage', keywords: ['api', 'api key', 'token', 'integration', 'developer'] },
           { id: 'webhooks', label: 'Webhooks', hint: 'Send events to your own systems as they happen', path: '/settings/webhooks', module: 'api-access', permission: 'api:manage', keywords: ['webhook', 'events', 'callback', 'integration', 'developer'] },

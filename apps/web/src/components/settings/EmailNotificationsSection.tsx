@@ -87,8 +87,8 @@ function formatEmailList(values?: string[]): string {
   return (values ?? []).join(', ');
 }
 
-function parseDays(value: string): number[] {
-  return [...new Set(value.split(',').map((part) => Number(part.trim())).filter((n) => Number.isFinite(n) && n >= 0))];
+function parseDays(value: string, min = 0): number[] {
+  return [...new Set(value.split(',').map((part) => Number(part.trim())).filter((n) => Number.isInteger(n) && n >= min && n <= 365))];
 }
 
 function formatDays(values?: number[]): string {
@@ -425,6 +425,26 @@ export function EmailNotificationsSection() {
                   />
                   <p className="text-xs text-muted-foreground">
                     Comma-separated list, e.g. 7, 3, 1 sends reminders 7, 3, and 1 days before due date.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="reminder-days-after">Days after due date</Label>
+                  <Input
+                    id="reminder-days-after"
+                    value={formatDays(draft.reminders.paymentReminderDaysAfter)}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        reminders: {
+                          ...draft.reminders,
+                          paymentReminderDaysAfter: parseDays(event.target.value, 1),
+                        },
+                      })
+                    }
+                    placeholder="Off. For example 3, 7, 14"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Off until you add days. For example 3, 7, 14 reminds a customer whose invoice is still unpaid 3, 7 and 14 days after it was due. The wording is the Overdue Payment Reminder template.
                   </p>
                 </div>
               </CardContent>
