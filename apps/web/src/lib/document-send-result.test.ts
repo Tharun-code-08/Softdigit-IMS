@@ -21,7 +21,8 @@ describe('document send result', () => {
     toastDocumentSent({ sent: true, sentVia: 'relay' }, navigate, 'Invoice emailed');
     const [message, options] = vi.mocked(toast.success).mock.calls[0] as [string, { description?: string; action?: { label: string; onClick: () => void } }];
     expect(message).toBe('Invoice emailed');
-    expect(options.description).toMatch(/via SoftdigitIMS/);
+    expect(options.description).toMatch(/SoftdigitIMS address, under your business name/);
+    expect(options.description).not.toMatch(/[<>]/); // no placeholder left in the text
     expect(options.action?.label).toBe('Set up sender');
     options.action?.onClick();
     expect(navigate).toHaveBeenCalledWith(EMAIL_SENDER_SETUP_PATH);
