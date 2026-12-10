@@ -184,6 +184,17 @@ Check, as an ordinary workspace and as a visitor who is not signed in:
 - [ ] Monitor: the renewal reminders for yearly plans (30, 15, 7, 3, 1 and 0 days), the first readonly conversions (paid plans after 3 days; trials at once), and the leads job (unwon leads are deleted 24 months after creation).
 - [ ] Workspace deletion (12 months after the end, after two warnings) is **manual** and **not yet safe** (invoice cascade). Write the runbook before the first workspace reaches 12 months.
 
+## Stage 4: landing
+
+The public pages (the landing page and `/pricing`) read the plan catalogue when they open (`GET /api/v1/public/plans`) and show the version it names as its default, so they follow the flag on their own. Three build-time settings of the web app decide the rest. Set them only after the pricing flag is on for everyone (step 9) and the launch coupon exists and is switched on (step 8):
+
+- [ ] `VITE_LANDING_PRICING=2027`: the plans the pages fall back to when the catalogue request fails, and the prices the page markup (JSON-LD) states. Left unset it is `legacy`, today's data.
+- [ ] `VITE_LAUNCH_OFFER_CODE=<the coupon code>`: switches the launch ribbon on until the end of 31 January 2027 (India time). Never set it before the coupon exists: the ribbon prints the code.
+- [ ] `VITE_SALES_WHATSAPP=<digits with the country code>`: the "Chat on WhatsApp" button on the pages (not shown when unset).
+- [ ] Rebuild and release the web app (the three are read at build time).
+
+Check: the prices and limits on `/` and `/pricing` equal a real quote (`POST /api/v1/billing/quote` for Starter and Growth), the ribbon shows the coupon's real code, the view-source JSON-LD says ₹30,000 and ₹60,000 and its FAQ matches the visible FAQ, and `/pricing/` is in `sitemap.xml`. Search Console: resubmit the sitemap.
+
 ## How to turn it off again
 
 Fastest first:

@@ -64,7 +64,7 @@ describe('SeoManager on the public site', () => {
     expect(head()).toMatchObject({ title: 'Terms of Service | SoftdigitIMS', canonical: 'https://softdigitconsulting.com/terms/' });
     go('/');
     expect(head().canonical).toBe('https://softdigitconsulting.com/');
-    expect(head().title).toMatch(/^SoftdigitIMS: GST Billing/);
+    expect(head().title).toMatch(/^SoftdigitIMS: Inventory, Sales, Purchase & GST/);
   });
 
   it('keeps a path that is not a page out of search: noindex, no canonical, its own title', () => {

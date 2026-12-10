@@ -1,5 +1,3 @@
-import { BRAND } from '@/lib/brand';
-
 export type MarketingCta = {
   label: string;
   href: string;
@@ -21,22 +19,21 @@ export type MarketingFooterColumn = {
 };
 
 export const MARKETING_NAV: MarketingNavLink[] = [
-  { label: 'How it works', href: '#how-it-works' },
-  { label: 'Features', href: '#features' },
-  { label: 'Pricing', href: '#pricing' },
-  { label: 'FAQ', href: '#faq' },
+  { label: 'How it works', href: '/#how-it-works' },
+  { label: 'Features', href: '/#features' },
+  { label: 'Pricing', href: '/pricing' },
+  { label: 'FAQ', href: '/#faq' },
   { label: 'Contact', href: '/contact' },
 ];
 
 export const MARKETING_FOOTER = {
-  tagline: 'Retail inventory and procurement software for multi-store businesses.',
+  tagline: 'Inventory, sales, purchasing and accounts software for businesses in India.',
   navColumns: [
     {
       heading: 'Product',
       links: [
-        { label: 'Features', href: '#features' },
-        { label: BRAND.productName, href: '#ims' },
-        { label: 'Pricing', href: '#pricing' },
+        { label: 'Features', href: '/#features' },
+        { label: 'Pricing', href: '/pricing' },
       ],
     },
     {

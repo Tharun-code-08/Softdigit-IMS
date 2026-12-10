@@ -55,4 +55,21 @@ describe('analytics consent and event data', () => {
       href: '/catalog',
     });
   });
+
+  it('sends the public-page events with the same fields they were given, once analytics is allowed, and nothing before', () => {
+    const events: [string, Record<string, string>][] = [
+      ['plan_click', { plan: 'pro', location: 'landing_pricing' }],
+      ['talk_to_us_open', { source: 'hero_demo' }],
+      ['talk_to_us_submit', { source: 'hero_demo' }],
+      ['whatsapp_click', { location: 'landing_pricing' }],
+    ];
+    for (const [name, params] of events) trackEvent(name, params);
+    expect(gtag).not.toHaveBeenCalled();
+
+    useCookieConsentStore.setState((state) => ({
+      preferences: { ...state.preferences, analytics: true },
+    }));
+    for (const [name, params] of events) trackEvent(name, params);
+    expect(gtag.mock.calls).toEqual(events.map(([name, params]) => ['event', name, params]));
+  });
 });
