@@ -49,7 +49,7 @@ describe('PlanFeatureGuard (e2e)', () => {
     return unwrap<{ id: string }>(res.body).id;
   };
 
-  it('a company downgraded to TRIAL keeps reading its contracts but cannot change them, and keeps purchase orders', async () => {
+  it('a company downgraded to TRIAL keeps the Starter features, and is refused the Growth-only ones', async () => {
     if (!E2E_DB_ENABLED) return;
     const a = await seedWorkflowMasterData(app);
     const b = await seedWorkflowMasterData(app);
@@ -58,16 +58,13 @@ describe('PlanFeatureGuard (e2e)', () => {
     // Downgrade A to an active trial (not expired, so the read-only guard stays out of the way).
     await setPlan(a.companyId, SubscriptionPlan.TRIAL);
 
-    // Contracts start at Pro: reads stay open, writes are refused before the body is even looked at.
+    // The trial has Starter's features: contracts, the point of sale and e-way bills get as far as validation.
     const apiA = authed(app, a.token);
     await apiA.get('/api/v1/contracts').expect(200);
-    const refused = await apiA.post('/api/v1/contracts').send({});
-    expect(refused.status).toBe(403);
-    expect(refused.body.error).toMatchObject({
-      code: 'PLAN_FEATURE_REQUIRED',
-      message: 'Contracts requires a paid plan. Upgrade from Settings → Upgrade.',
-      details: { feature: 'contracts', module: 'contracts' },
-    });
+    expect((await apiA.post('/api/v1/contracts').send({})).status).toBe(400);
+    expect((await apiA.post('/api/v1/pos/sales').send({})).status).toBe(400);
+    expect((await apiA.post('/api/v1/eway-bills').send({})).status).toBe(400);
+    await apiA.get('/api/v1/eway-bills').expect(200);
 
     // Purchase orders are part of the trial, and so are modules without a plan gate.
     await apiA.get(`/api/v1/purchase-orders/${poA}`).expect(200);
@@ -78,18 +75,10 @@ describe('PlanFeatureGuard (e2e)', () => {
       .send({ supplierCode: `PG-${Date.now()}`.slice(0, 30), supplierName: 'Still allowed' })
       .expect(201);
 
-    // The point of sale and e-way bills start at Pro: reads stay open, writes are refused.
-    const till = await apiA.post('/api/v1/pos/sales').send({});
-    expect(till.status).toBe(403);
-    expect(till.body.error).toMatchObject({
-      code: 'PLAN_FEATURE_REQUIRED',
-      message: 'The point of sale requires a paid plan. Upgrade from Settings → Upgrade.',
-      details: { feature: 'pos', module: 'invoices' },
-    });
-    const eway = await apiA.post('/api/v1/eway-bills').send({});
-    expect(eway.status).toBe(403);
-    expect(eway.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', details: { feature: 'eway_bills', module: 'eway-bills' } });
-    await apiA.get('/api/v1/eway-bills').expect(200);
+    // Advanced accounting is for the higher plan only, and says so.
+    const budgets = await apiA.post('/api/v1/accounting/budgets').send({});
+    expect(budgets.status).toBe(403);
+    expect(budgets.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', details: { feature: 'accounting_advanced' } });
 
     // The other company keeps its plan: the same empty requests get as far as validation.
     const apiB = authed(app, b.token);
@@ -98,7 +87,7 @@ describe('PlanFeatureGuard (e2e)', () => {
     expect((await apiB.post('/api/v1/eway-bills').send({})).status).toBe(400);
   });
 
-  it('accounting by plan: the trial has the core books with document caps, Pro everyday accounting, Plus the rest', async () => {
+  it('accounting by plan: the trial has Starter\'s accounting with document caps, Pro no caps, Plus the rest', async () => {
     if (!E2E_DB_ENABLED) return;
     const t = await seedWorkflowMasterData(app);
     await activateBooks(app, t);
@@ -107,14 +96,11 @@ describe('PlanFeatureGuard (e2e)', () => {
     expect(fiscalYears).toBeGreaterThanOrEqual(1);
 
     await setPlan(t.companyId, SubscriptionPlan.TRIAL);
-    // The core books stay open on the trial.
+    // The core books and everyday accounting are open on the trial.
     await api.get('/api/v1/accounting/reports/trial-balance').expect(200);
     await api.get('/api/v1/accounting/reports/profit-and-loss').expect(200);
-    // Everyday accounting starts at Pro; the cash flow statement is gated even for reading.
-    const rules = await api.post('/api/v1/accounting/bank-rules').send({});
-    expect(rules.status).toBe(403);
-    expect(rules.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'This accounting feature requires a paid plan. Upgrade from Settings → Upgrade.', details: { feature: 'accounting_standard' } });
-    expect((await api.get('/api/v1/accounting/reports/cash-flow')).status).toBe(403);
+    expect((await api.post('/api/v1/accounting/bank-rules').send({})).status).toBe(400);
+    await api.get('/api/v1/accounting/reports/cash-flow').expect(200);
     // Advanced accounting is Plus only, and says so.
     const budgets = await api.post('/api/v1/accounting/budgets').send({});
     expect(budgets.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'This accounting feature requires a higher plan. Upgrade from Settings → Upgrade.', details: { feature: 'accounting_advanced' } });
@@ -128,10 +114,8 @@ describe('PlanFeatureGuard (e2e)', () => {
     expect(second.status).toBe(403);
     expect(second.body.error).toMatchObject({ code: 'PLAN_LIMIT_REACHED', message: 'The trial allows up to 1 bank account. Subscribe to add more.' });
 
-    // Report downloads start at Pro: the GST register shows on screen but its CSV is refused.
-    const csv = await api.get('/api/v1/accounting/gst-reports/sales-register/csv');
-    expect(csv.status).toBe(403);
-    expect(csv.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'Downloading reports requires a paid plan. Upgrade from Settings → Upgrade.', details: { feature: 'report_export' } });
+    // Report downloads are open on the trial too.
+    await api.get('/api/v1/accounting/gst-reports/sales-register/csv').expect(200);
     await api.get('/api/v1/accounting/gst-reports/sales-register').expect(200);
 
     // Pro: no document caps, everyday accounting open, advanced accounting still refused.
@@ -168,23 +152,13 @@ describe('PlanFeatureGuard (e2e)', () => {
     await api.get('/api/v1/settings/extensions').expect(200);
   });
 
-  it('integrations need a paid plan; Pro has one connection and Plus three (#240)', async () => {
+  it('integrations: the trial and Pro have one connection, Plus three (#240)', async () => {
     if (!E2E_DB_ENABLED) return;
     const t = await seedWorkflowMasterData(app);
     const api = authed(app, t.token);
     const connect = (name: string) => api.put(`/api/v1/integrations/connections/${name}`).send({ baseUrl: `https://${name}.example.com` });
 
     await setPlan(t.companyId, SubscriptionPlan.TRIAL);
-    const refused = await connect('erp');
-    expect(refused.status).toBe(403);
-    expect(refused.body.error).toMatchObject({
-      code: 'PLAN_FEATURE_REQUIRED',
-      message: 'Integrations requires a paid plan. Upgrade from Settings → Upgrade.',
-      details: { feature: 'integrations' },
-    });
-    // Every integration write is gated, the vault and syncs included; reads are not.
-    await api.put('/api/v1/integrations/secrets/erp-token').send({ value: 'not-stored' }).expect(403);
-    await api.put('/api/v1/integrations/syncs/invoices').send({ connection: 'erp', intervalMinutes: 15 }).expect(403);
     await api.get('/api/v1/integrations/connections').expect(200);
     await api.get('/api/v1/integrations/secrets').expect(200);
 
@@ -201,14 +175,16 @@ describe('PlanFeatureGuard (e2e)', () => {
     expect(fourth.status).toBe(403);
     expect(fourth.body.error).toMatchObject({ code: 'PLAN_LIMIT_REACHED', details: { limit: 3, plan: SubscriptionPlan.PLUS } });
 
-    // After a downgrade the connections stay readable, and changing them needs a plan with integrations again.
+    // After a downgrade the connections stay readable, and no new one can be added above the plan's one.
     await setPlan(t.companyId, SubscriptionPlan.TRIAL);
     const names = unwrap<{ name: string }[]>((await api.get('/api/v1/integrations/connections').expect(200)).body).map((c) => c.name);
     expect(names).toEqual(['crm', 'erp', 'shop']);
-    await api.patch('/api/v1/integrations/connections/erp').send({ baseUrl: 'https://erp.example.com/v3' }).expect(403);
+    const overTrial = await connect('warehouse');
+    expect(overTrial.status).toBe(403);
+    expect(overTrial.body.error).toMatchObject({ code: 'PLAN_LIMIT_REACHED', details: { limit: 1, plan: SubscriptionPlan.TRIAL } });
   });
 
-  it('audit logs are a Plus feature, and the supplier portal starts at Pro (#240)', async () => {
+  it('audit logs are a Plus feature, and the supplier portal works from the trial (#240)', async () => {
     if (!E2E_DB_ENABLED) return;
     const previousSecret = process.env.SUPPLIER_PORTAL_SECRET;
     process.env.SUPPLIER_PORTAL_SECRET = 'e2e-supplier-portal-secret';
@@ -244,11 +220,9 @@ describe('PlanFeatureGuard (e2e)', () => {
       expect((await portal()).status).toBe(404);
       await createPo(t);
 
-      // Trial: the portal is refused, and any paid plan will do.
+      // Trial: the portal is part of Starter's features, so it works there too.
       await setPlan(t.companyId, SubscriptionPlan.TRIAL);
-      const refused = await portal();
-      expect(refused.status).toBe(403);
-      expect(refused.body.error.message).toBe('This feature requires a paid plan. Upgrade from Settings → Upgrade.');
+      expect((await portal()).status).toBe(404);
     } finally {
       if (previousSecret === undefined) delete process.env.SUPPLIER_PORTAL_SECRET;
       else process.env.SUPPLIER_PORTAL_SECRET = previousSecret;

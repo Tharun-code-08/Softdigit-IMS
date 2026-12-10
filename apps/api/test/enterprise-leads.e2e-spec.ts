@@ -119,7 +119,7 @@ describe('Enterprise overrides, offline payments and sales leads (e2e)', () => {
 
     const cleared = await api.delete(`/api/v1/platform/tenants/${id}/plan-override`).send({ reason, requestId: randomUUID() });
     expect(cleared.status).toBe(200);
-    expect(cleared.body.data).toMatchObject({ changed: true, override: null, limits: { maxUsers: 5 } });
+    expect(cleared.body.data).toMatchObject({ changed: true, override: null, limits: { maxUsers: 6 } });
     await expect(subscriptions.assertUserLimit(id)).resolves.toBeUndefined();
     expect(await trail(id, 'platform_plan_override_clear')).toHaveLength(1);
   });
