@@ -1,5 +1,6 @@
 import { RequireStepUp } from '../../common/auth/step-up';
 import { Body, Controller, Get, Headers, Param, Patch, Post, Query, Res, ServiceUnavailableException } from '@nestjs/common';
+import { SendDocumentEmailDto } from '../document-email/dto/send-document-email.dto';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { BadRequestException, HttpException } from '@nestjs/common';
@@ -118,8 +119,10 @@ export class PurchaseOrdersController {
     @CurrentUser() user: RequestUser,
     @Param('id') id: string,
     @Query('resend') resend?: string,
+    @Query('draft') draft?: string,
+    @Body() body?: SendDocumentEmailDto,
   ) {
-    return this.service.sendToSupplier(user, id, { resend: resend === 'true' });
+    return this.service.sendToSupplier(user, id, { resend: resend === 'true', draft: draft === 'true', compose: body });
   }
 
   @SkipEnvelope()

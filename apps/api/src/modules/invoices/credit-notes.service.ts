@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import { toStockLines } from '../units/unit-conversion';
 import { requireCompanyId as companyOf } from '../../common/utils/shop-scope';
-import { AuditAction, CreditNoteStatus, EinvoiceDocumentType, GstInvoiceType, InvoiceStatus, Prisma } from '@prisma/client';
+import { AuditAction, CreditNoteStatus, DocumentEmailTrigger, EinvoiceDocumentType, GstInvoiceType, InvoiceStatus, Prisma } from '@prisma/client';
 import { assertBaseCurrencyInvoice } from '../accounting/posting/document-fx';
 import { assertNoLiveDeferral } from '../accounting/deferred/deferred.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
@@ -27,6 +27,11 @@ import { emitInvoicePaid } from './invoice-paid.event';
 import { buildInvoiceLines, totalsOf } from './invoice-lines';
 import { documentTaxTemplate, templateAccounts } from '../../common/tax/document-tax';
 import { companyInvoicePaperSize, type PaperSize } from '../../common/pdf/paper-size';
+import { DocumentEmailService } from '../document-email/document-email.service';
+import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
+import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
+import { creditNoteDefaults } from '../email-notifications/email-notifications.outbound';
+import { formatDocumentCurrency, formatDocumentDate } from '../../common/pdf/document-pdf.formatters';
 
 const detail = {
   customer: { select: { id: true, customerName: true, customerCode: true } },
@@ -52,6 +57,8 @@ export class CreditNotesService {
     private readonly vouchers: DocumentVoucherService,
     private readonly outbox: OutboxService,
     private readonly einvoices: EinvoiceRequestService,
+    private readonly documentEmail: DocumentEmailService,
+    private readonly emailNotifications: EmailNotificationsService,
   ) {}
 
   async list(user: RequestUser, query: ListCreditNotesDto) {
@@ -282,6 +289,49 @@ export class CreditNotesService {
       });
       await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'CREDIT_NOTE', entityId: id, newValues: { status: 'VOID', reason: why } }, tx);
       return tx.creditNote.findUniqueOrThrow({ where: { id }, include: detail });
+    });
+  }
+
+  /** Emails the credit note, with its PDF, to the customer it was issued to (or the address the composer chose). */
+  async sendToCustomer(user: RequestUser, id: string, options?: DocumentSendOptions) {
+    const note = await this.get(user, id);
+    if (note.status === CreditNoteStatus.VOID) throw new BadRequestException('A voided credit note cannot be emailed.');
+    const customer = await this.prisma.customer.findUnique({ where: { id: note.customerId }, select: { email: true, customerName: true } });
+    const recipient = customer?.email?.trim();
+    if (!recipient && !options?.compose?.to) {
+      throw new BadRequestException(`Customer email is missing for "${customer?.customerName ?? 'this customer'}". Add an email on the customer record and try again.`);
+    }
+    const shop = await this.prisma.shop.findUnique({ where: { id: note.shopId }, select: { companyId: true, company: { select: { companyName: true } } } });
+    if (!shop?.companyId) throw new BadRequestException('Shop not linked to a company');
+    const companyName = shop.company?.companyName ?? 'Company';
+    const defaults = creditNoteDefaults({
+      customerName: customer?.customerName ?? note.customer.customerName,
+      creditNoteNumber: note.creditNumber,
+      creditDate: formatDocumentDate(note.creditDate),
+      amount: formatDocumentCurrency(Number(note.amount)),
+      invoiceNumber: note.invoice?.invoiceNumber ?? null,
+      companyName,
+    });
+    const prepared = await this.emailNotifications.prepareTemplateForShop(
+      note.shopId,
+      'credit_note_customer',
+      { subject: defaults.subject, text: defaults.text, html: defaults.html },
+      defaults.context,
+    );
+    if (!prepared.enabled) throw new BadRequestException('Credit note email notifications are disabled in settings.');
+    return this.documentEmail.sendRenderedDocument(user, {
+      ...sendExtras(options, { customerId: note.customerId }),
+      entityType: 'credit-note',
+      entityId: note.id,
+      documentNumber: note.creditNumber,
+      templateId: 'credit_note_customer',
+      companyId: shop.companyId,
+      shopId: note.shopId,
+      recipient: recipient ?? options!.compose!.to!,
+      prepared,
+      fromName: companyName,
+      trigger: options?.resend ? DocumentEmailTrigger.RESEND : DocumentEmailTrigger.MANUAL,
+      pdf: () => this.pdf(user, note.id),
     });
   }
 

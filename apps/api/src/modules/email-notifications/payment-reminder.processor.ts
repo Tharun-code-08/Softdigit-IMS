@@ -4,6 +4,9 @@ import { DocumentEmailTrigger, InvoiceStatus } from '@prisma/client';
 import { Job } from 'bullmq';
 import { MailService } from '../../common/mail/mail.service';
 import {
+  paymentOverdueHtml,
+  paymentOverdueSubject,
+  paymentOverdueText,
   paymentReminderHtml,
   paymentReminderSubject,
   paymentReminderText,
@@ -49,7 +52,10 @@ export class PaymentReminderProcessor extends WorkerHost {
     // Each company (or shop) has its own reminder settings, so scan every
     // lead time in use and check the invoice's own settings below.
     const daysBefore = await this.emailNotifications.reminderDaysInUse();
-    if (daysBefore.length === 0) return { sent: 0, skipped: 'Reminders disabled' };
+    const daysAfter = await this.emailNotifications.overdueDaysInUse();
+    if (daysBefore.length === 0 && daysAfter.length === 0) return { sent: 0, skipped: 'Reminders disabled' };
+    // Before the due date, and (for workspaces that turned it on) on chosen days after it.
+    const schedule = [...daysBefore.map((days) => ({ days, overdue: false })), ...daysAfter.map((days) => ({ days, overdue: true }))];
     const configByShop = new Map<string, EmailNotificationsConfig>();
 
     const today = new Date();
@@ -60,9 +66,9 @@ export class PaymentReminderProcessor extends WorkerHost {
     // Workspaces that may not send today: found once, then their other invoices are skipped without work.
     const blockedCompanies = new Set<string>();
 
-    for (const daysUntilDue of daysBefore) {
+    for (const { days: daysUntilDue, overdue } of schedule) {
       const targetDue = new Date(today);
-      targetDue.setUTCDate(targetDue.getUTCDate() + daysUntilDue);
+      targetDue.setUTCDate(targetDue.getUTCDate() + (overdue ? -daysUntilDue : daysUntilDue));
 
       let cursor: string | undefined;
       for (;;) {
@@ -98,14 +104,12 @@ export class PaymentReminderProcessor extends WorkerHost {
               config = await this.emailNotifications.resolveConfigForShop(invoice.shopId);
               configByShop.set(invoice.shopId, config);
             }
-            if (
-              !config.reminders.paymentReminderEnabled ||
-              !config.reminders.paymentReminderDaysBefore.includes(daysUntilDue)
-            ) {
+            const wanted = overdue ? (config.reminders.paymentReminderDaysAfter ?? []) : config.reminders.paymentReminderDaysBefore;
+            if (!config.reminders.paymentReminderEnabled || !wanted.includes(daysUntilDue)) {
               continue;
             }
 
-            const templateKey = `payment_reminder_${daysUntilDue}`;
+            const templateKey = overdue ? `payment_overdue_${daysUntilDue}` : `payment_reminder_${daysUntilDue}`;
             const alreadySent = await this.emailNotifications.hasDeliveryLog({
               templateId: templateKey,
               entityType: 'invoice',
@@ -135,23 +139,23 @@ export class PaymentReminderProcessor extends WorkerHost {
                   })
                 : '',
               daysUntilDue: String(daysUntilDue),
+              daysOverdue: String(daysUntilDue),
               balanceDue: formatMoney(balance),
               companyName: invoice.shop?.company?.companyName ?? 'Softdigit Consulting',
             };
 
             const prepared = this.emailNotifications.prepareTemplate(
               config,
-              'payment_reminder',
-              {
-                subject: paymentReminderSubject(content),
-                text: paymentReminderText(content),
-                html: paymentReminderHtml(content),
-              },
+              overdue ? 'payment_overdue_reminder' : 'payment_reminder',
+              overdue
+                ? { subject: paymentOverdueSubject(content), text: paymentOverdueText(content), html: paymentOverdueHtml(content) }
+                : { subject: paymentReminderSubject(content), text: paymentReminderText(content), html: paymentReminderHtml(content) },
               {
                 customer_name: content.customerName,
                 invoice_number: content.invoiceNumber,
                 due_date: content.dueDate,
                 days_until_due: content.daysUntilDue,
+                days_overdue: content.daysOverdue,
                 balance_due: content.balanceDue,
                 company_name: content.companyName,
               },

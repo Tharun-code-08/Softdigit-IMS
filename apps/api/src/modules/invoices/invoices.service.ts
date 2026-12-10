@@ -28,6 +28,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { invoiceCreatedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { InvoiceCreatedEmailContent } from '../../common/mail/transactional-email.templates';
 import { formatEmailDate, formatEmailMoney } from '../../common/mail/email-formatters';
+import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
@@ -688,7 +689,7 @@ export class InvoicesService {
     await this.documentWhatsApp?.queueAuto(actorId, 'invoice', invoice.id);
   }
 
-  async sendToCustomer(user: RequestUser, id: string, options?: { resend?: boolean }) {
+  async sendToCustomer(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const invoice = await this.get(user, id);
     const recipient = invoice.customer.email?.trim();
     if (!recipient) {
@@ -719,6 +720,7 @@ export class InvoicesService {
 
     const trigger = options?.resend ? DocumentEmailTrigger.RESEND : DocumentEmailTrigger.MANUAL;
     return this.documentEmail.sendInvoiceEmail(user, {
+      ...sendExtras(options, { customerId: invoice.customerId }),
       invoiceId: id,
       companyId: shop.companyId,
       shopId: invoice.shopId,

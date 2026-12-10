@@ -14,7 +14,7 @@ import { TrialFeatureGate } from '@/components/TrialFeatureGate';
 import { moduleKeyForPath } from '@/lib/module-routes';
 import { preloadForCurrentRoute } from '@/lib/route-preload';
 import { hasPermission } from '@/lib/permissions';
-import { MOVED_TO_COMPLIANCE, movedPageRoutes, RedirectKeepingQuery } from './moved-pages';
+import { MOVED_TO_COMMUNICATION, MOVED_TO_COMPLIANCE, movedPageRoutes, RedirectKeepingQuery } from './moved-pages';
 const HomePage = lazyPage(() => import('@/pages/HomePage'), 'HomePage');
 const NotFoundPage = lazyPage(() => import('@/pages/NotFoundPage'), 'NotFoundPage');
 const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
@@ -189,7 +189,7 @@ const SecuritySessionsPage = lazyPage(() => import('@/pages/SecuritySessionsPage
 const ApiKeysPage = lazyPage(() => import('@/pages/ApiKeysPage'), 'ApiKeysPage');
 const WebhooksPage = lazyPage(() => import('@/pages/WebhooksPage'), 'WebhooksPage');
 const AuditLogPage = lazyPage(() => import('@/pages/AuditLogPage'), 'AuditLogPage');
-const EmailLogPage = lazyPage(() => import('@/pages/EmailLogPage'), 'EmailLogPage');
+const EmailActivityPage = lazyPage(() => import('@/pages/EmailActivityPage'), 'EmailActivityPage');
 const WhatsAppInboxPage = lazyPage(() => import('@/pages/WhatsAppInboxPage'), 'WhatsAppInboxPage');
 const BackgroundJobsPage = lazyPage(() => import('@/pages/BackgroundJobsPage'), 'BackgroundJobsPage');
 const ComplianceHomePage = lazyPage(() => import('@/pages/compliance/ComplianceHomePage'), 'ComplianceHomePage');
@@ -801,7 +801,9 @@ export function AppRoutes() {
           <Route path="/settings/api-keys" element={<Protected module="api-access"><PermissionOnly permission="api:manage"><ApiKeysPage /></PermissionOnly></Protected>} />
           <Route path="/settings/webhooks" element={<Protected module="api-access"><PermissionOnly permission="api:manage"><WebhooksPage /></PermissionOnly></Protected>} />
           <Route path="/settings/audit" element={<Protected><PermissionOnly permission="audit_log:read"><AuditLogPage /></PermissionOnly></Protected>} />
-          <Route path="/settings/email-log" element={<Protected><PermissionOnly permission="audit_log:read"><EmailLogPage /></PermissionOnly></Protected>} />
+          <Route path="/communication/email-activity" element={<Protected><PermissionOnly permission="audit_log:read"><EmailActivityPage /></PermissionOnly></Protected>} />
+          {/* The email log became Communication -> Email activity; the old address keeps working. */}
+          {movedPageRoutes(MOVED_TO_COMMUNICATION)}
           <Route path="/settings/jobs" element={<Protected><PermissionOnly permission="audit_log:read"><BackgroundJobsPage /></PermissionOnly></Protected>} />
           {/* Module partition: GST and TDS pages moved from /accounting/... to /compliance/...; the old addresses keep working. */}
           {movedPageRoutes(MOVED_TO_COMPLIANCE)}

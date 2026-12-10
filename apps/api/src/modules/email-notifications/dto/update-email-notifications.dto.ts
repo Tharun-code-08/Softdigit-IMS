@@ -9,10 +9,33 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
-import { EMAIL_TEMPLATE_IDS, type EmailTemplateId } from '../email-notifications.constants';
+import {
+  EMAIL_TEMPLATE_IDS,
+  MAX_DISPLAY_NAME_LENGTH,
+  MAX_SIGNATURE_LENGTH,
+  type EmailTemplateId,
+} from '../email-notifications.constants';
+
+export class EmailSenderPrefsDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(254)
+  replyTo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_DISPLAY_NAME_LENGTH * 2)
+  displayName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_SIGNATURE_LENGTH * 2)
+  signature?: string;
+}
 
 export class EmailTemplateConfigDto {
   @IsBoolean()
@@ -62,6 +85,14 @@ export class EmailRemindersDto {
   @Min(0, { each: true })
   @Max(365, { each: true })
   paymentReminderDaysBefore?: number[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(365, { each: true })
+  paymentReminderDaysAfter?: number[];
 }
 
 export class EmailInternalAlertsDto {
@@ -94,6 +125,11 @@ export class UpdateEmailNotificationsDto {
   @IsOptional()
   @IsObject()
   templates?: Partial<Record<EmailTemplateId, EmailTemplateConfigDto>>;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EmailSenderPrefsDto)
+  sender?: EmailSenderPrefsDto;
 
   @IsOptional()
   @ValidateNested()

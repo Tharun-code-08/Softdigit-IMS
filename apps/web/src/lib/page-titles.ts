@@ -158,7 +158,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/settings/api-keys': { page: 'API keys', module: 'Admin' },
   '/settings/webhooks': { page: 'Webhooks', module: 'Admin' },
   '/settings/audit': { page: 'Audit log', module: 'Admin' },
-  '/settings/email-log': { page: 'Email log', module: 'Admin' },
+  '/communication/email-activity': { page: 'Email activity', module: 'Admin' },
   '/settings/jobs': { page: 'Background jobs', module: 'Admin' },
   '/compliance': { page: 'Compliance', module: 'Compliance' },
   '/settings/regional': { page: 'Regional', module: 'Admin' },

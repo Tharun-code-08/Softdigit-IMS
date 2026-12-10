@@ -366,6 +366,31 @@ describe('sending from the platform address (the relay)', () => {
     expect((await svc.resolveRelay('co-1')).sender?.replyTo).toBe('owner@ramraj.test');
   });
 
+  it('uses the Reply-To and display name the workspace chose in its email settings', async () => {
+    const { svc, prisma } = setup();
+    const findUnique = prisma.systemSetting.findUnique as jest.Mock;
+    const original = findUnique.getMockImplementation();
+    prisma.systemSetting.findUnique = jest.fn(async (args: { where: { key: string } }) =>
+      args.where.key === 'email_notifications_config_v1:company:co-1'
+        ? { value: { sender: { replyTo: 'Accounts@Ramraj.test', displayName: 'Ramraj Cotton Billing' } } }
+        : original ? original(args) : null,
+    ) as never;
+    expect((await svc.resolveRelay('co-1')).sender).toMatchObject({ fromName: 'Ramraj Cotton Billing', replyTo: 'accounts@ramraj.test' });
+  });
+
+  it('ignores a Reply-To that is not an address, and keeps the business name', async () => {
+    const { svc, prisma } = setup();
+    const original = (prisma.systemSetting.findUnique as jest.Mock).getMockImplementation();
+    prisma.systemSetting.findUnique = jest.fn(async (args: { where: { key: string } }) =>
+      args.where.key === 'email_notifications_config_v1:company:co-1'
+        ? { value: { sender: { replyTo: 'not an address', displayName: '<b>x</b>\r\nBcc: a@b.c' } } }
+        : original ? original(args) : null,
+    ) as never;
+    const sender = (await svc.resolveRelay('co-1')).sender;
+    expect(sender?.replyTo).toBe('shop@ramraj.test');
+    expect(sender?.fromName).not.toMatch(/[<>\r\n]/);
+  });
+
   it('refuses a workspace that is paused, or whose subscription has run out', async () => {
     const paused = setup();
     await paused.svc.suspendRelay('co-1', 'too many bounces', false);

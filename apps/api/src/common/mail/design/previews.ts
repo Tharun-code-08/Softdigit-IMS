@@ -31,6 +31,8 @@ import {
   returnNoticeDefaults,
   rfqInviteDefaults,
   salesQuotationDefaults,
+  creditNoteDefaults,
+  partyStatementDefaults,
   userInviteDefaults,
 } from '../../../modules/email-notifications/email-notifications.outbound';
 import {
@@ -44,6 +46,9 @@ import {
   paymentReceivedHtml,
   paymentReceivedSubject,
   paymentReceivedText,
+  paymentOverdueHtml,
+  paymentOverdueSubject,
+  paymentOverdueText,
   paymentReminderHtml,
   paymentReminderSubject,
   paymentReminderText,
@@ -396,6 +401,57 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
       ),
   },
   {
+    id: 'workspace-credit-note',
+    label: 'Credit note to a customer',
+    kind: 'workspace',
+    render: () =>
+      workspace(
+        'credit_note_customer',
+        creditNoteDefaults({
+          customerName: 'Kumar Hardware',
+          creditNoteNumber: 'CN-2026-0041',
+          creditDate: '04 Dec 2026',
+          amount: '₹4,720.00',
+          invoiceNumber: 'INV-2026-0912',
+          companyName: company,
+        }),
+      ),
+  },
+  {
+    id: 'workspace-customer-statement',
+    label: 'Statement of account to a customer',
+    kind: 'workspace',
+    render: () =>
+      workspace(
+        'customer_statement',
+        partyStatementDefaults({
+          side: 'customer',
+          partyName: 'Kumar Hardware',
+          period: '01 Dec 2026 to 10 Dec 2026',
+          openingBalance: '₹12,400.00',
+          closingBalance: '₹36,800.00',
+          companyName: company,
+        }),
+      ),
+  },
+  {
+    id: 'workspace-supplier-statement',
+    label: 'Statement of account to a supplier',
+    kind: 'workspace',
+    render: () =>
+      workspace(
+        'supplier_statement',
+        partyStatementDefaults({
+          side: 'supplier',
+          partyName: 'Sri Lakshmi Traders',
+          period: '01 Dec 2026 to 10 Dec 2026',
+          openingBalance: '₹58,000.00',
+          closingBalance: '₹21,500.00',
+          companyName: company,
+        }),
+      ),
+  },
+  {
     id: 'workspace-sales-quotation',
     label: 'Sales quotation to a customer',
     kind: 'workspace',
@@ -465,6 +521,15 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     render: () => {
       const c = { customerName: 'Kumar Hardware', invoiceNumber: 'INV-2026-1187', dueDate: '19 Dec 2026', daysUntilDue: '3', balanceDue: '₹28,260.00', companyName: company };
       return { subject: paymentReminderSubject(c), text: paymentReminderText(c), html: paymentReminderHtml(c) };
+    },
+  },
+  {
+    id: 'workspace-payment-overdue',
+    label: 'Overdue payment reminder to a customer',
+    kind: 'workspace',
+    render: () => {
+      const c = { customerName: 'Kumar Hardware', invoiceNumber: 'INV-2026-1043', dueDate: '26 Nov 2026', daysOverdue: '14', balanceDue: '₹28,260.00', companyName: company };
+      return { subject: paymentOverdueSubject(c), text: paymentOverdueText(c), html: paymentOverdueHtml(c) };
     },
   },
   {

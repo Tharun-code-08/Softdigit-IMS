@@ -24,7 +24,7 @@ function invoice(n: number, companyId = 'co-1') {
 }
 
 function setup(all: ReturnType<typeof invoice>[], opts: { sendTenantMail?: jest.Mock } = {}) {
-  const findMany = jest.fn(async ({ where, take }: { where: { id?: { gt: string } }; take: number }) => {
+  const findMany = jest.fn(async ({ where, take }: { where: { id?: { gt: string }; dueDate?: Date }; take: number }) => {
     const after = where.id?.gt;
     return all.filter((row) => (after ? row.id > after : true)).slice(0, take);
   });
@@ -32,6 +32,7 @@ function setup(all: ReturnType<typeof invoice>[], opts: { sendTenantMail?: jest.
   const mail = { isConfigured: jest.fn(() => false), sendTenantMail: opts.sendTenantMail ?? jest.fn().mockResolvedValue({ messageId: 'm' }) };
   const emailNotifications = {
     reminderDaysInUse: jest.fn().mockResolvedValue([3]),
+    overdueDaysInUse: jest.fn().mockResolvedValue([]),
     resolveConfigForShop: jest.fn().mockResolvedValue(config),
     hasDeliveryLog: jest.fn().mockResolvedValue(false),
     prepareTemplate: jest.fn().mockReturnValue({ enabled: true, subject: 's', text: 't', html: '<p>h</p>' }),
@@ -97,6 +98,42 @@ describe('PaymentReminderProcessor', () => {
     const sendTenantMail = jest.fn().mockRejectedValueOnce(new Error('socket hang up')).mockResolvedValue({ messageId: 'm' });
     const { processor } = setup([invoice(1), invoice(2)], { sendTenantMail });
     await expect(processor.process({} as never)).resolves.toMatchObject({ sent: 1, failed: 1 });
+  });
+
+  describe('after the due date', () => {
+    const overdueConfig = { reminders: { paymentReminderEnabled: true, paymentReminderDaysBefore: [], paymentReminderDaysAfter: [3] } };
+
+    it('reminds an overdue invoice on the chosen day after it was due, with its own wording and key', async () => {
+      const { processor, findMany, outbox, emailNotifications } = setup([invoice(1)]);
+      emailNotifications.reminderDaysInUse.mockResolvedValue([]);
+      emailNotifications.overdueDaysInUse.mockResolvedValue([3]);
+      emailNotifications.resolveConfigForShop.mockResolvedValue(overdueConfig);
+      await expect(processor.process({} as never)).resolves.toMatchObject({ sent: 1 });
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      expect(findMany.mock.calls[0][0].where.dueDate).toEqual(new Date(today.getTime() - 3 * 86_400_000));
+      expect(emailNotifications.prepareTemplate).toHaveBeenCalledWith(overdueConfig, 'payment_overdue_reminder', expect.objectContaining({ subject: expect.stringMatching(/^Overdue: invoice INV-1/) }), expect.objectContaining({ days_overdue: '3' }));
+      expect(outbox.rows[0]).toMatchObject({ entityType: 'invoice-reminder', templateId: 'payment_overdue_3' });
+    });
+
+    it('sends nothing after the due date for a workspace that did not choose those days', async () => {
+      const { processor, emailNotifications, mail } = setup([invoice(1)]);
+      emailNotifications.reminderDaysInUse.mockResolvedValue([]);
+      emailNotifications.overdueDaysInUse.mockResolvedValue([3]);
+      // Another workspace asked for them; this invoice's workspace did not.
+      emailNotifications.resolveConfigForShop.mockResolvedValue({ reminders: { paymentReminderEnabled: true, paymentReminderDaysBefore: [], paymentReminderDaysAfter: [] } });
+      await expect(processor.process({} as never)).resolves.toMatchObject({ sent: 0 });
+      expect(mail.sendTenantMail).not.toHaveBeenCalled();
+    });
+
+    it('does both when a workspace reminds before and after the due date', async () => {
+      const { processor, emailNotifications, findMany } = setup([invoice(1)]);
+      emailNotifications.overdueDaysInUse.mockResolvedValue([7]);
+      emailNotifications.resolveConfigForShop.mockResolvedValue({ reminders: { paymentReminderEnabled: true, paymentReminderDaysBefore: [3], paymentReminderDaysAfter: [7] } });
+      await processor.process({} as never);
+      // One read for the day before the due date, one for the day after; the fake returns the same invoice for both.
+      expect(findMany).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('does nothing when no workspace has reminders on', async () => {

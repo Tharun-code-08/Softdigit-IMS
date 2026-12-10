@@ -17,6 +17,7 @@ import {
   type EmailNotificationsConfig,
   type EmailTemplateId,
 } from './email-notifications.constants';
+import { isPlainEmailAddress, mergeSenderPrefs, normalizeSenderPrefs } from './email-sender-prefs';
 import type { PreviewEmailTemplateDto, UpdateEmailNotificationsDto } from './dto/update-email-notifications.dto';
 import type { EmailTemplateConfig } from './email-notifications.constants';
 
@@ -29,19 +30,7 @@ type PreparedEmail = {
   bcc?: string[];
 };
 
-const EMAIL_FORBIDDEN = /[\s,;<>]/;
-
-/** One plain address: local@domain.tld, no separators or angle brackets. */
-function isEmailAddress(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
-  const email = value.trim();
-  if (email.length > 254 || EMAIL_FORBIDDEN.test(email)) return false;
-  const at = email.indexOf('@');
-  if (at < 1 || at !== email.lastIndexOf('@')) return false;
-  const domain = email.slice(at + 1);
-  const dot = domain.lastIndexOf('.');
-  return dot > 0 && dot < domain.length - 1;
-}
+const isEmailAddress = isPlainEmailAddress;
 
 @Injectable()
 export class EmailNotificationsService {
@@ -98,12 +87,16 @@ export class EmailNotificationsService {
     return {
       version: '1.0',
       templates,
+      sender: normalizeSenderPrefs((raw as { sender?: unknown }).sender),
       reminders: {
         paymentReminderEnabled:
           source.reminders?.paymentReminderEnabled ?? defaults.reminders.paymentReminderEnabled,
         paymentReminderDaysBefore:
           source.reminders?.paymentReminderDaysBefore?.filter((n) => Number.isFinite(n)) ??
           defaults.reminders.paymentReminderDaysBefore,
+        paymentReminderDaysAfter:
+          source.reminders?.paymentReminderDaysAfter?.filter((n) => Number.isInteger(n) && n > 0) ??
+          defaults.reminders.paymentReminderDaysAfter,
       },
       internalAlerts: {
         lowStock: {
@@ -155,6 +148,7 @@ export class EmailNotificationsService {
           ...companyConfig,
           ...shopConfig,
           templates: { ...companyConfig.templates, ...shopConfig.templates },
+          sender: mergeSenderPrefs(companyConfig.sender, shopConfig.sender),
           reminders: { ...companyConfig.reminders, ...shopConfig.reminders },
           internalAlerts: { ...companyConfig.internalAlerts, ...shopConfig.internalAlerts },
           isOverride: true,
@@ -283,9 +277,27 @@ export class EmailNotificationsService {
     return {
       ...companyConfig,
       templates: { ...companyConfig.templates, ...shopConfig.templates },
+      sender: mergeSenderPrefs(companyConfig.sender, shopConfig.sender),
       reminders: { ...companyConfig.reminders, ...shopConfig.reminders },
       internalAlerts: { ...companyConfig.internalAlerts, ...shopConfig.internalAlerts },
     };
+  }
+
+  /** Every number of days after the due date on which any company or shop reminds an overdue invoice. */
+  async overdueDaysInUse(): Promise<number[]> {
+    const rows = await this.prisma.systemSetting.findMany({
+      where: { key: { startsWith: `${EMAIL_NOTIFICATIONS_CONFIG_PREFIX}:` } },
+      select: { value: true },
+    });
+    const days = new Set<number>();
+    for (const row of rows) {
+      const config = this.normalizeConfig(row.value);
+      if (!config.reminders.paymentReminderEnabled) continue;
+      for (const day of config.reminders.paymentReminderDaysAfter) {
+        if (Number.isInteger(day) && day > 0) days.add(day);
+      }
+    }
+    return [...days];
   }
 
   /** Every reminder lead time that any company or shop has switched on. */
@@ -318,7 +330,8 @@ export class EmailNotificationsService {
       text: defaults.text,
       html: defaults.html,
       overrides: customizedTemplateParts(templateId, template),
-      context,
+      context: { ...context, signature: config.sender?.signature ?? '' },
+      signature: config.sender?.signature,
       templateId,
     });
     return {

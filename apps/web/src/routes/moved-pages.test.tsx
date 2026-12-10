@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { APP_MANIFEST } from '@/lib/apps/manifest';
-import { MOVED_TO_COMPLIANCE, movedPageRoutes } from './moved-pages';
+import { MOVED_TO_COMMUNICATION, MOVED_TO_COMPLIANCE, movedPageRoutes } from './moved-pages';
 
 afterEach(cleanup);
 
@@ -17,6 +17,7 @@ function open(url: string) {
     <MemoryRouter initialEntries={[url]}>
       <Routes>
         {movedPageRoutes(MOVED_TO_COMPLIANCE)}
+        {movedPageRoutes(MOVED_TO_COMMUNICATION)}
         <Route path="*" element={<Where />} />
       </Routes>
     </MemoryRouter>,
@@ -56,5 +57,19 @@ describe('GST and TDS pages moved to /compliance (module partition)', () => {
       .filter((path) => /^\/compliance\/(gst|tds)(\/|$)/.test(path));
     expect(pages).toHaveLength(11);
     expect(Object.values(MOVED_TO_COMPLIANCE).sort()).toEqual([...pages].sort());
+  });
+});
+
+describe('The email log moved to Communication', () => {
+  it('opens Email activity from the old address, keeping the query', () => {
+    expect(MOVED_TO_COMMUNICATION).toEqual({ '/settings/email-log': '/communication/email-activity' });
+    expect(open('/settings/email-log')).toBe('/communication/email-activity');
+    expect(open('/settings/email-log?status=FAILED')).toBe('/communication/email-activity?status=FAILED');
+  });
+
+  it('is a link of the Admin app, and the old Email log link is gone', () => {
+    const links = APP_MANIFEST.flatMap((app) => app.sections.flatMap((section) => section.links));
+    expect(links.some((link) => link.path === '/communication/email-activity')).toBe(true);
+    expect(links.some((link) => link.path === '/settings/email-log')).toBe(false);
   });
 });

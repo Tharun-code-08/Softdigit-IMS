@@ -3,6 +3,7 @@ import { convertLine, loadProductUnits } from '../units/unit-conversion';
 import { AuditAction, Prisma, PurchaseOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
+import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { DocumentEmailTrigger } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
@@ -1210,7 +1211,7 @@ export class PurchaseOrdersService {
     }
   }
 
-  async sendToSupplier(user: RequestUser, id: string, options?: { resend?: boolean }) {
+  async sendToSupplier(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const po = await this.get(user, id);
     assertPoAction(po.status, PurchaseOrderAction.SEND);
     const shopRow = await this.prisma.shop.findUnique({
@@ -1264,6 +1265,7 @@ export class PurchaseOrdersService {
     const trigger = options?.resend ? DocumentEmailTrigger.RESEND : DocumentEmailTrigger.MANUAL;
 
     const result = await this.documentEmail.sendPurchaseOrderEmail(user, {
+      ...sendExtras(options, { supplierId: linkedId ?? null }),
       poId: id,
       companyId: shopRow.companyId,
       shopId: po.shopId,
@@ -1273,6 +1275,8 @@ export class PurchaseOrdersService {
       documentNumber: po.poNumber,
       trigger,
     });
+
+    if (options?.draft) return result;
 
     await this.audit.log(
       buildDocumentActionAudit({

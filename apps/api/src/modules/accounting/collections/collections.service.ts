@@ -12,6 +12,10 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { BusinessMailService } from '../../business-mail/business-mail.service';
 import { StatementsService } from '../../statements/statements.service';
+import { DocumentEmailService } from '../../document-email/document-email.service';
+import { sendExtras, type DocumentSendOptions } from '../../document-email/document-email.compose';
+import { EmailNotificationsService } from '../../email-notifications/email-notifications.service';
+import { partyStatementDefaults } from '../../email-notifications/email-notifications.outbound';
 
 const MAX_RUN_CUSTOMERS = 500;
 const money = (n: Prisma.Decimal.Value) => new Prisma.Decimal(n).toNumber().toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -32,6 +36,8 @@ export class CollectionsService {
     private readonly statements: StatementsService,
     private readonly mail: MailService,
     private readonly businessMail: BusinessMailService,
+    private readonly documentEmail: DocumentEmailService,
+    private readonly emailNotifications: EmailNotificationsService,
   ) {}
 
   // ---------------------------------------------------------------- statements
@@ -67,6 +73,116 @@ export class CollectionsService {
     };
     const viewModel = await buildSupplierStatementPdfViewModel(this.prisma, shopId, statement, supplier);
     return { buffer: await renderHtmlToPdfBuffer(renderStatementHtml(viewModel)), filename: statementPdfFilename(supplier.supplierCode, period.to) };
+  }
+
+  /** Emails one customer their statement for a period (default: this month to date), with its PDF. */
+  async sendCustomerStatement(user: RequestUser, companyId: string, customerId: string, dto: { from?: string; to?: string }, options?: DocumentSendOptions) {
+    const period = await this.period(companyId, dto.from, dto.to);
+    const rendered = await this.renderStatement(user, customerId, period);
+    const { customer, statement } = rendered;
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { companyName: true } });
+    const companyName = company?.companyName ?? 'Company';
+    const defaults = partyStatementDefaults({
+      side: 'customer',
+      partyName: customer.customerName,
+      period: `${iso(period.from)} to ${iso(period.to)}`,
+      openingBalance: money(statement.openingBalance),
+      closingBalance: money(statement.closingBalance),
+      companyName,
+    });
+    return this.sendStatement(user, {
+      options,
+      companyId,
+      companyName,
+      shopId: customer.shopId,
+      entityType: 'customer-statement',
+      entityId: customer.id,
+      documentNumber: `${customer.customerCode} ${iso(period.to)}`,
+      templateId: 'customer_statement',
+      recipient: customer.email?.trim() || null,
+      partyLabel: customer.customerName,
+      party: { customerId: customer.id },
+      defaults,
+      pdf: async () => rendered.pdf,
+    });
+  }
+
+  /** Emails one supplier the statement of what is owed to them for a period, with its PDF. */
+  async sendSupplierStatement(user: RequestUser, companyId: string, supplierId: string, dto: { from?: string; to?: string }, options?: DocumentSendOptions) {
+    const period = await this.period(companyId, dto.from, dto.to);
+    const supplier = await this.prisma.supplier.findFirst({ where: { id: supplierId, companyId }, select: { id: true, supplierName: true, supplierCode: true, email: true } });
+    if (!supplier) throw new NotFoundException('Supplier not found');
+    const shopId = user.shopId;
+    if (!shopId) throw new BadRequestException('Choose a shop to email a supplier statement');
+    const raw = await this.statements.supplier(user, supplierId, { shopId, from: iso(period.from), to: iso(period.to) });
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { companyName: true } });
+    const companyName = company?.companyName ?? 'Company';
+    const defaults = partyStatementDefaults({
+      side: 'supplier',
+      partyName: supplier.supplierName,
+      period: `${iso(period.from)} to ${iso(period.to)}`,
+      openingBalance: money(Number(raw.openingBalance)),
+      closingBalance: money(Number(raw.closingBalance)),
+      companyName,
+    });
+    return this.sendStatement(user, {
+      options,
+      companyId,
+      companyName,
+      shopId,
+      entityType: 'supplier-statement',
+      entityId: supplier.id,
+      documentNumber: `${supplier.supplierCode} ${iso(period.to)}`,
+      templateId: 'supplier_statement',
+      recipient: supplier.email?.trim() || null,
+      partyLabel: supplier.supplierName,
+      party: { supplierId: supplier.id },
+      defaults,
+      pdf: () => this.supplierStatementPdf(user, companyId, supplierId, dto.from, dto.to),
+    });
+  }
+
+  private async sendStatement(
+    user: RequestUser,
+    args: {
+      options?: DocumentSendOptions;
+      companyId: string;
+      companyName: string;
+      shopId: string;
+      entityType: string;
+      entityId: string;
+      documentNumber: string;
+      templateId: 'customer_statement' | 'supplier_statement';
+      recipient: string | null;
+      partyLabel: string;
+      party: { customerId?: string; supplierId?: string };
+      defaults: ReturnType<typeof partyStatementDefaults>;
+      pdf: () => Promise<{ buffer: Buffer; filename: string }>;
+    },
+  ) {
+    const recipient = args.recipient ?? args.options?.compose?.to;
+    if (!recipient) throw new BadRequestException(`${args.partyLabel} has no email address. Add one on their record, or choose one when sending.`);
+    const prepared = await this.emailNotifications.prepareTemplateForShop(
+      args.shopId,
+      args.templateId,
+      { subject: args.defaults.subject, text: args.defaults.text, html: args.defaults.html },
+      args.defaults.context,
+    );
+    if (!prepared.enabled) throw new BadRequestException('Statement email notifications are disabled in settings.');
+    return this.documentEmail.sendRenderedDocument(user, {
+      ...sendExtras(args.options, args.party),
+      entityType: args.entityType,
+      entityId: args.entityId,
+      documentNumber: args.documentNumber,
+      templateId: args.templateId,
+      companyId: args.companyId,
+      shopId: args.shopId,
+      recipient,
+      prepared,
+      fromName: args.companyName,
+      trigger: args.options?.resend ? DocumentEmailTrigger.RESEND : DocumentEmailTrigger.MANUAL,
+      pdf: args.pdf,
+    });
   }
 
   /**

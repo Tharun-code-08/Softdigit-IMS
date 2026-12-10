@@ -9,12 +9,20 @@ import { BusinessMailService } from './business-mail.service';
 type Row = Record<string, any>;
 
 function test(value: any, cond: any): boolean {
+  if (cond instanceof Date) return value instanceof Date && value.getTime() === cond.getTime();
   if (cond !== null && typeof cond === 'object' && !(cond instanceof Date) && !Array.isArray(cond)) {
     if ('in' in cond) return cond.in.includes(value);
     if ('not' in cond) return cond.not === null ? value !== null && value !== undefined : value !== cond.not;
     if ('lt' in cond) return value != null && value < cond.lt;
     if ('gte' in cond) return value != null && value >= cond.gte;
+    if ('lte' in cond) return value != null && value <= cond.lte;
+    if ('contains' in cond) {
+      if (typeof value !== 'string') return false;
+      return cond.mode === 'insensitive' ? value.toLowerCase().includes(String(cond.contains).toLowerCase()) : value.includes(cond.contains);
+    }
     if ('startsWith' in cond) return typeof value === 'string' && value.startsWith(cond.startsWith);
+    // A JSON path filter: { path: ['fp'], equals: 'x' }.
+    if ('path' in cond) return (cond.path as string[]).reduce((v: any, k) => v?.[k], value) === cond.equals;
     return false;
   }
   return (value ?? null) === (cond ?? null);
@@ -87,7 +95,28 @@ export class FakeOutbox {
     if (orderBy?.createdAt === 'desc') found = [...found].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     return found[0] ? { ...found[0] } : null;
   });
-  findMany = jest.fn(async ({ where, take }: { where?: Row; take?: number; orderBy?: unknown; select?: unknown }) => this.rows.filter((r) => matches(r, where)).slice(0, take ?? 1000).map((r) => ({ ...r })));
+  findMany = jest.fn(async ({ where, take, orderBy }: { where?: Row; take?: number; orderBy?: Row | Row[]; select?: unknown }) => {
+    let found = this.rows.filter((r) => matches(r, where));
+    const order = Array.isArray(orderBy) ? orderBy : orderBy ? [orderBy] : [];
+    if (order.length) {
+      found = [...found].sort((a, b) => {
+        for (const o of order) {
+          const [key, dir] = Object.entries(o)[0] as [string, 'asc' | 'desc'];
+          const x = a[key] instanceof Date ? a[key].getTime() : a[key];
+          const y = b[key] instanceof Date ? b[key].getTime() : b[key];
+          if (x === y) continue;
+          return (x < y ? -1 : 1) * (dir === 'desc' ? -1 : 1);
+        }
+        return 0;
+      });
+    }
+    return found.slice(0, take ?? 1000).map((r) => ({ ...r }));
+  });
+  groupBy = jest.fn(async ({ by, where }: { by: string[]; where?: Row }) => {
+    const seen = new Map<string, Row>();
+    for (const r of this.rows.filter((row) => matches(row, where))) seen.set(by.map((k) => r[k]).join('|'), Object.fromEntries(by.map((k) => [k, r[k]])));
+    return [...seen.values()].map((g) => ({ ...g, _count: { _all: this.rows.filter((row) => by.every((k) => row[k] === g[k])).length } }));
+  });
   update = jest.fn(async ({ where, data }: { where: Row; data: Row }) => {
     const row = this.rows.find((r) => matches(r, where));
     if (!row) throw new Error('Record not found');

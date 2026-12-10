@@ -1,7 +1,8 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { SendDocumentEmailDto } from '../../document-email/dto/send-document-email.dto';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsBoolean, IsEmail, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
@@ -21,6 +22,14 @@ export class StatementPeriodDto {
   @IsOptional()
   @IsISO8601({ strict: true })
   to?: string;
+}
+
+/** The period of one party's statement, and whether to only draft the email (nothing is sent). */
+export class StatementSendQueryDto extends StatementPeriodDto {
+  @ApiPropertyOptional({ description: 'true returns the email without sending it' })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  draft?: string;
 }
 
 export class StatementRunDto extends StatementPeriodDto {
@@ -94,6 +103,32 @@ export class CollectionsController {
     const pdf = await this.collections.supplierStatementPdf(user, requireCompanyId(user), supplierId, query.from, query.to);
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${pdf.filename}"`, 'Content-Length': pdf.buffer.length });
     res.send(pdf.buffer);
+  }
+
+  @RequirePermission('accounting:post')
+  @Throttle({ global: { ttl: 60_000, limit: 20 } })
+  @Post('statements/:customerId/send')
+  @ApiOperation({ summary: "Email a customer their statement of account, with its PDF (?draft=true returns the email without sending it)" })
+  sendStatement(
+    @CurrentUser() user: RequestUser,
+    @Param('customerId', new ParseUUIDPipe()) customerId: string,
+    @Query() query: StatementSendQueryDto,
+    @Body() body?: SendDocumentEmailDto,
+  ) {
+    return this.collections.sendCustomerStatement(user, requireCompanyId(user), customerId, query, { draft: query.draft === 'true', compose: body });
+  }
+
+  @RequirePermission('accounting:post')
+  @Throttle({ global: { ttl: 60_000, limit: 20 } })
+  @Post('statements/suppliers/:supplierId/send')
+  @ApiOperation({ summary: "Email a supplier the statement of what is owed to them, with its PDF (?draft=true returns the email without sending it)" })
+  sendSupplierStatement(
+    @CurrentUser() user: RequestUser,
+    @Param('supplierId', new ParseUUIDPipe()) supplierId: string,
+    @Query() query: StatementSendQueryDto,
+    @Body() body?: SendDocumentEmailDto,
+  ) {
+    return this.collections.sendSupplierStatement(user, requireCompanyId(user), supplierId, query, { draft: query.draft === 'true', compose: body });
   }
 
   @RequirePermission('accounting:read')

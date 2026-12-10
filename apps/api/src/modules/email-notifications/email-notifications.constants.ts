@@ -14,6 +14,10 @@ export const EMAIL_TEMPLATE_IDS = [
   'goods_receipt_supplier',
   'user_invite',
   'goods_receipt_posted',
+  'credit_note_customer',
+  'customer_statement',
+  'supplier_statement',
+  'payment_overdue_reminder',
 ] as const;
 
 export type EmailTemplateId = (typeof EMAIL_TEMPLATE_IDS)[number];
@@ -32,12 +36,29 @@ export type EmailInternalAlertConfig = {
   recipients: string[];
 };
 
+/** How the workspace's business email presents itself. Empty means the default. */
+export type EmailSenderPrefs = {
+  /** Where replies go when the workspace sends from the platform address (default: the shop's email). */
+  replyTo: string;
+  /** The name before "via SoftdigitIMS" (default: the business name). */
+  displayName: string;
+  /** Added at the end of every business email. */
+  signature: string;
+};
+
+export const EMPTY_SENDER_PREFS: EmailSenderPrefs = { replyTo: '', displayName: '', signature: '' };
+export const MAX_SIGNATURE_LENGTH = 1000;
+export const MAX_DISPLAY_NAME_LENGTH = 80;
+
 export type EmailNotificationsConfig = {
   version: '1.0';
   templates: Record<EmailTemplateId, EmailTemplateConfig>;
+  sender: EmailSenderPrefs;
   reminders: {
     paymentReminderEnabled: boolean;
     paymentReminderDaysBefore: number[];
+    /** Days after the due date on which an overdue invoice is reminded. Empty means none: off unless the workspace asks. */
+    paymentReminderDaysAfter: number[];
   };
   internalAlerts: {
     lowStock: EmailInternalAlertConfig;
@@ -215,6 +236,54 @@ export const EMAIL_TEMPLATE_DEFINITIONS: EmailTemplateDefinition[] = [
     defaultBodyHtml:
       '<p>Hello {{supplier_name}},</p><p>Goods receipt <strong>{{gr_number}}</strong> dated {{gr_date}} has been posted for {{shop_name}}.</p><p>Purchase order: {{po_number}}<br/>Total: {{total_value}}</p><p>{{company_name}}</p>',
   },
+  {
+    id: 'credit_note_customer',
+    label: 'Credit Note',
+    group: 'sales',
+    description: 'Sent to the customer when a credit note is emailed.',
+    placeholders: ['customer_name', 'credit_note_number', 'credit_date', 'amount', 'invoice_number', 'company_name'],
+    defaultSubject: 'Credit note {{credit_note_number}} from {{company_name}}',
+    defaultBodyText:
+      'Dear {{customer_name}},\n\nCredit note {{credit_note_number}} dated {{credit_date}} has been issued.\nAmount: {{amount}}\nAgainst invoice: {{invoice_number}}\n\nThank you,\n{{company_name}}',
+    defaultBodyHtml:
+      '<p>Dear {{customer_name}},</p><p>Credit note <strong>{{credit_note_number}}</strong> dated {{credit_date}} has been issued.</p><p>Amount: {{amount}}<br/>Against invoice: {{invoice_number}}</p><p>Thank you,<br/>{{company_name}}</p>',
+  },
+  {
+    id: 'customer_statement',
+    label: 'Customer Statement',
+    group: 'sales',
+    description: "Sent to the customer when their statement of account is emailed.",
+    placeholders: ['customer_name', 'period', 'opening_balance', 'closing_balance', 'company_name'],
+    defaultSubject: 'Statement of account {{period}} from {{company_name}}',
+    defaultBodyText:
+      'Dear {{customer_name}},\n\nYour statement of account for {{period}} is attached.\nOpening balance: {{opening_balance}}\nClosing balance: {{closing_balance}}\n\nThank you,\n{{company_name}}',
+    defaultBodyHtml:
+      '<p>Dear {{customer_name}},</p><p>Your statement of account for {{period}} is attached.</p><p>Opening balance: {{opening_balance}}<br/>Closing balance: {{closing_balance}}</p><p>Thank you,<br/>{{company_name}}</p>',
+  },
+  {
+    id: 'payment_overdue_reminder',
+    label: 'Overdue Payment Reminder',
+    group: 'sales',
+    description: 'Sent to the customer on the days after the due date that you choose, while an invoice is still unpaid.',
+    placeholders: ['customer_name', 'invoice_number', 'due_date', 'days_overdue', 'balance_due', 'company_name'],
+    defaultSubject: 'Overdue: invoice {{invoice_number}} was due on {{due_date}}',
+    defaultBodyText:
+      'Dear {{customer_name}},\n\nInvoice {{invoice_number}} was due on {{due_date}} and is {{days_overdue}} day(s) overdue.\nBalance due: {{balance_due}}\n\nIf you have already paid, thank you, and please ignore this reminder.\n\nThank you,\n{{company_name}}',
+    defaultBodyHtml:
+      '<p>Dear {{customer_name}},</p><p>Invoice <strong>{{invoice_number}}</strong> was due on {{due_date}} and is {{days_overdue}} day(s) overdue.</p><p>Balance due: {{balance_due}}</p><p>If you have already paid, thank you, and please ignore this reminder.</p><p>Thank you,<br/>{{company_name}}</p>',
+  },
+  {
+    id: 'supplier_statement',
+    label: 'Supplier Statement',
+    group: 'procurement',
+    description: "Sent to the supplier when their statement of account is emailed.",
+    placeholders: ['supplier_name', 'period', 'opening_balance', 'closing_balance', 'company_name'],
+    defaultSubject: 'Statement of account {{period}} from {{company_name}}',
+    defaultBodyText:
+      'Hello {{supplier_name}},\n\nOur statement of account with you for {{period}} is attached.\nOpening balance: {{opening_balance}}\nClosing balance: {{closing_balance}}\n\nPlease tell us if anything does not match your records.\n{{company_name}}',
+    defaultBodyHtml:
+      '<p>Hello {{supplier_name}},</p><p>Our statement of account with you for {{period}} is attached.</p><p>Opening balance: {{opening_balance}}<br/>Closing balance: {{closing_balance}}</p><p>Please tell us if anything does not match your records.</p><p>{{company_name}}</p>',
+  },
 ];
 
 export function buildDefaultEmailNotificationsConfig(): EmailNotificationsConfig {
@@ -232,9 +301,11 @@ export function buildDefaultEmailNotificationsConfig(): EmailNotificationsConfig
   return {
     version: '1.0',
     templates,
+    sender: { ...EMPTY_SENDER_PREFS },
     reminders: {
       paymentReminderEnabled: true,
       paymentReminderDaysBefore: [7, 3, 1],
+      paymentReminderDaysAfter: [],
     },
     internalAlerts: {
       lowStock: { emailEnabled: true, recipients: ['role:inventory'] },

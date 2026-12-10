@@ -9,6 +9,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { CreditNotesService } from './credit-notes.service';
 import { CreateCreditNoteDto, ListCreditNotesDto, VoidCreditNoteDto } from './dto/credit-note.dto';
+import { SendDocumentEmailDto } from '../document-email/dto/send-document-email.dto';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
 import { parsePaperSize } from '../../common/pdf/paper-size';
@@ -48,6 +49,19 @@ export class CreditNotesController {
   @ApiOperation({ summary: 'Make a credit note without a return (price adjustment, discount), with lines and GST (idempotent with a key)' })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateCreditNoteDto, @Headers('x-idempotency-key') idempotencyKey?: string) {
     return this.creditNotes.create(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? idempotencyKey });
+  }
+
+  @RequireAnyPermission('shop:write', 'billing:write')
+  @Post(':id/send')
+  @ApiOperation({ summary: 'Email the credit note to the customer, with its PDF (?draft=true returns the email without sending it)' })
+  send(
+    @CurrentUser() user: RequestUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query('resend') resend?: string,
+    @Query('draft') draft?: string,
+    @Body() body?: SendDocumentEmailDto,
+  ) {
+    return this.creditNotes.sendToCustomer(user, id, { resend: resend === 'true', draft: draft === 'true', compose: body });
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')

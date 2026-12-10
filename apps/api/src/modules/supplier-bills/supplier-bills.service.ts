@@ -37,6 +37,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { supplierBillIssuedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { SupplierBillIssuedEmailContent } from '../../common/mail/transactional-email.templates';
 import { formatEmailDate, formatEmailMoney } from '../../common/mail/email-formatters';
+import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { assertGrAction, assertSupplierBillAction } from '../../common/state-machines/assert-action';
 import { GrAction, SupplierBillAction } from '../../common/state-machines/document-actions';
@@ -783,7 +784,7 @@ export class SupplierBillsService {
     return bill;
   }
 
-  async sendToSupplier(user: RequestUser, id: string, options?: { resend?: boolean }) {
+  async sendToSupplier(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const bill = await this.get(user, id);
     assertSupplierBillAction(bill.status, SupplierBillAction.SEND);
     const recipient = bill.supplier.email?.trim();
@@ -815,6 +816,7 @@ export class SupplierBillsService {
 
     const trigger = options?.resend ? DocumentEmailTrigger.RESEND : DocumentEmailTrigger.MANUAL;
     const result = await this.documentEmail.sendSupplierBillEmail(user, {
+      ...sendExtras(options, { supplierId: bill.supplierId }),
       billId: id,
       companyId: shop.companyId,
       shopId: bill.shopId,
@@ -824,6 +826,8 @@ export class SupplierBillsService {
       documentNumber: bill.billNumber,
       trigger,
     });
+
+    if (options?.draft) return result;
 
     await this.audit.log(
       buildDocumentActionAudit({

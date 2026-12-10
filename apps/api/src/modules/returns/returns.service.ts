@@ -54,6 +54,7 @@ import { UpdateSupplierReturnDto } from './dto/update-supplier-return.dto';
 import { UploadSupplierReturnImageDto } from './dto/upload-supplier-return-image.dto';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { returnNoticeDefaults } from '../email-notifications/email-notifications.outbound';
+import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { emitInvoicePaid, type SettledInvoice } from '../invoices/invoice-paid.event';
@@ -1180,7 +1181,7 @@ export class ReturnsService {
     });
   }
 
-  async sendSupplierReturnNotice(user: RequestUser, id: string, options?: { resend?: boolean }) {
+  async sendSupplierReturnNotice(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const ret = await this.getSupplierReturnRecord(user, id);
     if (ret.status === ReturnStatus.DRAFT) {
       throw new BadRequestException('Submit the return before resending the notice email');
@@ -1211,6 +1212,7 @@ export class ReturnsService {
 
     const trigger = options?.resend ? DocumentEmailTrigger.RESEND : DocumentEmailTrigger.MANUAL;
     const delivery = await this.documentEmail.sendGoodsReturnEmail(user, {
+      ...sendExtras(options, { supplierId: ret.supplierId }),
       returnId: id,
       companyId: ret.shop.companyId,
       shopId: ret.shopId,

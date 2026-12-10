@@ -37,6 +37,13 @@ import type { PreparedMailPayload } from '../business-mail/business-mail.service
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import type { SentVia } from '../email-senders/email-sender.constants';
 import {
+  applyCompose,
+  emailFingerprint,
+  type DocumentEmailDraft,
+  type SendExtras,
+} from './document-email.compose';
+import { partyEmailSuggestions, type PartyRef } from './document-email.suggestions';
+import {
   DOCUMENT_EMAIL_QUEUE,
   DOCUMENT_KIND_TO_AUDIT_ENTITY,
   DUPLICATE_WINDOW_MS,
@@ -53,6 +60,10 @@ import type {
 } from './document-email.types';
 
 type OutboxJobData = { outboxId: string };
+
+function extrasOf(args: SendExtras): SendExtras {
+  return { compose: args.compose, draft: args.draft, party: args.party };
+}
 
 @Injectable()
 export class DocumentEmailService {
@@ -100,7 +111,7 @@ export class DocumentEmailService {
    */
   async sendPurchaseOrderEmail(
     user: RequestUser,
-    args: {
+    args: SendExtras & {
       poId: string;
       companyId: string;
       shopId: string;
@@ -120,6 +131,7 @@ export class DocumentEmailService {
     return this.enqueueDocumentEmail(
       user,
       {
+        ...extrasOf(args),
         entityType: 'purchase-order',
         entityId: args.poId,
         documentNumber: args.documentNumber,
@@ -136,7 +148,7 @@ export class DocumentEmailService {
 
   async sendInvoiceEmail(
     user: RequestUser,
-    args: {
+    args: SendExtras & {
       invoiceId: string;
       companyId: string;
       shopId: string;
@@ -148,7 +160,8 @@ export class DocumentEmailService {
     },
   ): Promise<DocumentEmailSendResult> {
     return this.enqueueDocumentEmail(user, {
-      entityType: 'invoice',
+      ...extrasOf(args),
+        entityType: 'invoice',
       entityId: args.invoiceId,
       documentNumber: args.documentNumber,
       templateId: 'invoice_created',
@@ -162,7 +175,7 @@ export class DocumentEmailService {
 
   async sendPaymentEmail(
     user: RequestUser,
-    args: {
+    args: SendExtras & {
       paymentId: string;
       companyId: string;
       shopId: string;
@@ -174,7 +187,8 @@ export class DocumentEmailService {
     },
   ): Promise<DocumentEmailSendResult> {
     return this.enqueueDocumentEmail(user, {
-      entityType: 'payment',
+      ...extrasOf(args),
+        entityType: 'payment',
       entityId: args.paymentId,
       documentNumber: args.documentNumber,
       templateId: 'payment_received',
@@ -188,7 +202,7 @@ export class DocumentEmailService {
 
   async sendSalesOrderEmail(
     user: RequestUser,
-    args: {
+    args: SendExtras & {
       salesOrderId: string;
       companyId: string;
       shopId: string;
@@ -200,7 +214,8 @@ export class DocumentEmailService {
     },
   ): Promise<DocumentEmailSendResult> {
     return this.enqueueDocumentEmail(user, {
-      entityType: 'sales-order',
+      ...extrasOf(args),
+        entityType: 'sales-order',
       entityId: args.salesOrderId,
       documentNumber: args.documentNumber,
       templateId: 'sales_order_customer',
@@ -214,7 +229,7 @@ export class DocumentEmailService {
 
   async sendSupplierBillEmail(
     user: RequestUser,
-    args: {
+    args: SendExtras & {
       billId: string;
       companyId: string;
       shopId: string;
@@ -226,7 +241,8 @@ export class DocumentEmailService {
     },
   ): Promise<DocumentEmailSendResult> {
     return this.enqueueDocumentEmail(user, {
-      entityType: 'supplier-bill',
+      ...extrasOf(args),
+        entityType: 'supplier-bill',
       entityId: args.billId,
       documentNumber: args.documentNumber,
       templateId: 'supplier_bill_issued',
@@ -240,7 +256,7 @@ export class DocumentEmailService {
 
   async sendSupplierPaymentEmail(
     user: RequestUser,
-    args: {
+    args: SendExtras & {
       paymentId: string;
       companyId: string;
       shopId: string;
@@ -252,7 +268,8 @@ export class DocumentEmailService {
     },
   ): Promise<DocumentEmailSendResult> {
     return this.enqueueDocumentEmail(user, {
-      entityType: 'supplier-payment',
+      ...extrasOf(args),
+        entityType: 'supplier-payment',
       entityId: args.paymentId,
       documentNumber: args.documentNumber,
       templateId: 'supplier_payment_recorded',
@@ -266,7 +283,7 @@ export class DocumentEmailService {
 
   async sendGoodsReceiptEmail(
     user: RequestUser,
-    args: {
+    args: SendExtras & {
       grId: string;
       companyId: string;
       shopId: string;
@@ -278,7 +295,8 @@ export class DocumentEmailService {
     },
   ): Promise<DocumentEmailSendResult> {
     return this.enqueueDocumentEmail(user, {
-      entityType: 'goods-receipt',
+      ...extrasOf(args),
+        entityType: 'goods-receipt',
       entityId: args.grId,
       documentNumber: args.documentNumber,
       templateId: 'goods_receipt_supplier',
@@ -292,7 +310,7 @@ export class DocumentEmailService {
 
   async sendSalesQuotationEmail(
     user: RequestUser,
-    args: {
+    args: SendExtras & {
       quoteId: string;
       companyId: string;
       shopId: string;
@@ -304,7 +322,8 @@ export class DocumentEmailService {
     },
   ): Promise<DocumentEmailSendResult> {
     return this.enqueueDocumentEmail(user, {
-      entityType: 'sales-quotation',
+      ...extrasOf(args),
+        entityType: 'sales-quotation',
       entityId: args.quoteId,
       documentNumber: args.documentNumber,
       templateId: 'sales_quotation_customer',
@@ -318,7 +337,7 @@ export class DocumentEmailService {
 
   async sendGoodsReturnEmail(
     user: RequestUser,
-    args: {
+    args: SendExtras & {
       returnId: string;
       companyId: string;
       shopId: string;
@@ -331,7 +350,8 @@ export class DocumentEmailService {
     },
   ): Promise<DocumentEmailSendResult> {
     return this.enqueueDocumentEmail(user, {
-      entityType: 'goods-return',
+      ...extrasOf(args),
+        entityType: 'goods-return',
       entityId: args.returnId,
       documentNumber: args.documentNumber,
       templateId: 'supplier_return_notice',
@@ -348,6 +368,101 @@ export class DocumentEmailService {
     });
   }
 
+  /**
+   * Emails a document whose PDF is made while the request runs (a credit note, a statement of account).
+   * Nothing stored could make the file again, so it goes with this one attempt and a refusal or failure is
+   * told to the person who asked, not retried in the background. The composer works as for any document.
+   */
+  async sendRenderedDocument(
+    user: RequestUser,
+    args: SendExtras & {
+      entityType: string;
+      entityId: string;
+      documentNumber: string;
+      templateId: string;
+      companyId: string;
+      shopId: string;
+      recipient: string;
+      prepared: EmailOverrides;
+      /** The business name shown as the sender when the email goes from the SoftdigitIMS address. */
+      fromName?: string;
+      trigger: DocumentEmailTrigger;
+      pdf: () => Promise<{ buffer: Buffer; filename: string }>;
+    },
+  ): Promise<DocumentEmailSendResult> {
+    const composed = applyCompose({ recipient: args.recipient, overrides: args.prepared, compose: args.compose });
+    const recipient = composed.recipient;
+    const overrides = composed.overrides;
+    if (args.draft) return this.draftResult(args, recipient, overrides);
+
+    // The same manual send again within a minute (a double click) is the same send; a changed note is not.
+    if (args.trigger === DocumentEmailTrigger.MANUAL) {
+      const recent = await this.prisma.documentEmailOutbox.findFirst({
+        where: {
+          companyId: args.companyId,
+          entityType: args.entityType,
+          entityId: args.entityId,
+          recipient,
+          subject: overrides.subject,
+          bodyText: overrides.text,
+          status: { not: DocumentEmailStatus.FAILED },
+          createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (recent) return this.replayResult(recent);
+    }
+
+    const screened = await this.businessMail.screenRecipients(args.companyId, recipient, overrides.cc, overrides.bcc);
+    const file = await args.pdf();
+    const requestKey = RequestContextStore.get()?.idempotencyKey ?? null;
+    const outcome = await this.businessMail.deliver({
+      companyId: args.companyId,
+      shopId: args.shopId,
+      sentById: user.id,
+      entityType: args.entityType,
+      entityId: args.entityId,
+      documentNumber: args.documentNumber,
+      templateId: args.templateId,
+      trigger: args.trigger,
+      idempotencyKey: requestKey ? `${args.entityType}:${args.entityId}:${requestKey}` : null,
+      message: {
+        to: recipient,
+        cc: screened.cc,
+        bcc: screened.bcc,
+        subject: overrides.subject,
+        text: overrides.text,
+        html: overrides.html,
+        fromName: args.fromName,
+        attachments: [{ filename: file.filename, content: file.buffer }],
+      },
+    });
+    const row = {
+      companyId: args.companyId,
+      entityType: args.entityType,
+      entityId: args.entityId,
+      documentNumber: args.documentNumber,
+      recipient,
+      trigger: args.trigger,
+      templateId: args.templateId,
+    };
+    if (!outcome.sent && !outcome.queued) {
+      await this.writeAudit(user.id, row, 'failed', outcome.error, undefined, file.filename);
+      throw new BadRequestException(outcome.error ?? 'The email could not be sent');
+    }
+    await this.writeAudit(user.id, row, 'sent', undefined, undefined, file.filename);
+    return {
+      sent: outcome.sent,
+      queued: outcome.queued,
+      to: recipient,
+      attachment: file.filename,
+      pdfAttached: true,
+      emailStatus: outcome.status,
+      outboxId: outcome.outboxId,
+      sentVia: outcome.sentVia,
+    };
+  }
+
   private async enqueueDocumentEmail(
     user: RequestUser,
     args: {
@@ -362,10 +477,14 @@ export class DocumentEmailService {
       trigger: DocumentEmailTrigger;
       /** The caller's own key for this send; the request's Idempotency-Key header is used when absent. */
       idempotencyKey?: string | null;
-    },
+    } & SendExtras,
     options?: { asyncOnly?: boolean },
   ): Promise<DocumentEmailSendResult> {
-    const recipient = args.recipient.toLowerCase();
+    const composed = applyCompose({ recipient: args.recipient, overrides: args.payload.overrides, compose: args.compose });
+    const recipient = composed.recipient;
+    const payload = { ...args.payload, overrides: composed.overrides } as DocumentEmailPayload;
+    if (args.draft) return this.draftResult(args, recipient, composed.overrides);
+    const fingerprint = emailFingerprint(recipient, composed.overrides);
     const requestKey = RequestContextStore.get()?.idempotencyKey ?? null;
     const key = args.idempotencyKey ?? (requestKey ? `${args.entityType}:${args.entityId}:${requestKey}` : null);
 
@@ -378,6 +497,8 @@ export class DocumentEmailService {
           entityType: args.entityType,
           entityId: args.entityId,
           recipient,
+          // The same email only: a changed note, subject or copy is a different send.
+          payloadJson: { path: ['fp'], equals: fingerprint },
           status: { not: DocumentEmailStatus.FAILED },
           createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
         },
@@ -399,7 +520,10 @@ export class DocumentEmailService {
           recipient,
           status: DocumentEmailStatus.PENDING_PDF,
           trigger: args.trigger,
-          payloadJson: args.payload as unknown as Prisma.InputJsonValue,
+          payloadJson: { ...payload, fp: fingerprint } as unknown as Prisma.InputJsonValue,
+          subject: composed.overrides.subject,
+          cc: composed.overrides.cc ?? [],
+          bcc: composed.overrides.bcc ?? [],
           sentById: user.id,
           idempotencyKey: key,
         },
@@ -456,6 +580,65 @@ export class DocumentEmailService {
           'PDF generation failed and will be retried automatically. Email has not been sent.',
       };
     }
+  }
+
+  /**
+   * The email as it would go out, for the composer: the standard content with the person's changes,
+   * who the recipient will see as the sender, the addresses on the customer's or supplier's record,
+   * and any address that is known not to work. Nothing is recorded or sent.
+   */
+  private async draftResult(
+    args: { entityType: string; documentNumber: string; companyId: string; party?: PartyRef; recipient: string },
+    recipient: string,
+    overrides: EmailOverrides,
+  ): Promise<DocumentEmailSendResult> {
+    const [suggestions, sender] = await Promise.all([
+      partyEmailSuggestions(this.prisma, args.companyId, args.party),
+      this.mail.describeBusinessSender(args.companyId),
+    ]);
+    const warnings: string[] = [];
+    if (!sender) {
+      warnings.push('No sender is set up for this workspace, so this email cannot be sent yet.');
+    }
+    const suppressed = await this.businessMail
+      .screenRecipients(args.companyId, recipient, overrides.cc, overrides.bcc)
+      .then((kept) => [...(overrides.cc ?? []), ...(overrides.bcc ?? [])].filter((a) => ![...kept.cc, ...kept.bcc].includes(a)))
+      .catch((err) => {
+        warnings.push(err instanceof Error ? err.message : 'This address cannot receive email from your workspace.');
+        return [] as string[];
+      });
+    for (const address of suppressed) {
+      warnings.push(`${address} no longer receives email from your workspace and will be left out.`);
+    }
+    const draft: DocumentEmailDraft = {
+      to: recipient,
+      cc: overrides.cc ?? [],
+      bcc: overrides.bcc ?? [],
+      subject: overrides.subject,
+      text: overrides.text,
+      html: overrides.html,
+      documentNumber: args.documentNumber,
+      suggestions,
+      sender: {
+        mode: sender?.mode ?? 'relay',
+        label: sender
+          ? sender.mode === 'relay'
+            ? `${sender.fromName} via SoftdigitIMS`
+            : `${sender.fromName} <${sender.fromEmail}>`
+          : 'No sender set up',
+        replyTo: sender?.replyTo ?? null,
+      },
+      warnings,
+    };
+    return {
+      sent: false,
+      queued: false,
+      to: recipient,
+      attachment: null,
+      pdfAttached: false,
+      emailStatus: 'draft',
+      draft,
+    };
   }
 
   /** The answer for a send that was already made (same idempotency key, or the same manual send a moment ago). */
@@ -594,9 +777,9 @@ export class DocumentEmailService {
           ? await this.loadReturnImageAttachments(entityId)
           : [];
       // An address this workspace's mail already bounced to (or was reported by) is not tried again.
-      await this.businessMail.screenRecipients(row.companyId, row.recipient);
+      const screened = await this.businessMail.screenRecipients(row.companyId, row.recipient, payload.overrides.cc, payload.overrides.bcc);
       const delivery = await this.sendMailForPayload(
-        payload,
+        { ...payload, overrides: { ...payload.overrides, cc: screened.cc.length ? screened.cc : undefined, bcc: screened.bcc.length ? screened.bcc : undefined } } as DocumentEmailPayload,
         row.companyId,
         row.recipient,
         pdfBuffer,
@@ -855,6 +1038,8 @@ export class DocumentEmailService {
     const auditEntity =
       DOCUMENT_KIND_TO_AUDIT_ENTITY[row.entityType] ?? row.entityType.toUpperCase();
     const triggerLabel = row.trigger.toLowerCase();
+    // The outbox row carries any copies the sender added; the audit names them, as a copy goes to someone the party's record may not list.
+    const { cc, bcc } = row as { cc?: string[]; bcc?: string[] };
     const verb = outcome === 'sent' ? 'emailed' : 'email failed';
     const message =
       outcome === 'sent'
@@ -872,6 +1057,8 @@ export class DocumentEmailService {
         documentNumber: row.documentNumber,
         recipient: row.recipient,
         trigger: triggerLabel,
+        cc: cc?.length ? cc : undefined,
+        bcc: bcc?.length ? bcc : undefined,
         templateId: row.templateId,
         attachmentFilename: attachmentFilename ?? null,
         status: outcome,

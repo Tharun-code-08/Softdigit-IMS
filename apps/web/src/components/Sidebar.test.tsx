@@ -146,7 +146,7 @@ describe('simple sidebar', () => {
 
     it('shows the Admin sidebar on Settings, with the footer Settings marked', () => {
       renderAt('/settings');
-      expect(appLabels('Admin')).toEqual(['Company', 'Customize', 'Automation', 'Security', 'Billing']);
+      expect(appLabels('Admin')).toEqual(['Company', 'Customize', 'Automation', 'Communication', 'Security', 'Billing']);
       expect(appActive('Admin')).toBe('Company');
       expect(screen.getByRole('link', { name: 'Settings' })).toHaveClass('active');
     });

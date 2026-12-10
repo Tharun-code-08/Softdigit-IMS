@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Download, Mail } from '@/components/ui/icons';
+import { Download, Mail, Pencil } from '@/components/ui/icons';
+import { ComposeEmailDialog } from '@/components/shared/ComposeEmailDialog';
 import { toastDocumentSent } from '@/lib/document-send-result';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -22,6 +24,7 @@ export function DocumentRowActions({
 }: DocumentRowActionsProps) {
   const sendMut = useSendDocumentEmail(kind);
   const navigate = useNavigate();
+  const [composeOpen, setComposeOpen] = useState(false);
 
   const onDownload = async () => {
     try {
@@ -58,6 +61,14 @@ export function DocumentRowActions({
         >
           <Mail className="h-4 w-4" aria-hidden="true" />
         </Button>
+      )}
+      {canSend && (
+        <>
+          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setComposeOpen(true)} title="Edit and send email" aria-label="Edit and send email">
+            <Pencil className="h-4 w-4" aria-hidden="true" />
+          </Button>
+          {composeOpen ? <ComposeEmailDialog kind={kind} id={id} open={composeOpen} onOpenChange={setComposeOpen} resend={resend} /> : null}
+        </>
       )}
     </div>
   );

@@ -75,3 +75,12 @@ export class VerifyPaymentDto {
   @IsString()
   razorpay_signature!: string;
 }
+
+/** The billing contact on its own: where invoices and billing notices are copied. Empty clears it. */
+export class BillingContactDto {
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(254)
+  email?: string | null;
+}
