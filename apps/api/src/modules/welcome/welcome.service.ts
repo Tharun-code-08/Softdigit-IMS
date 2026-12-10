@@ -311,12 +311,17 @@ export class WelcomeService {
     return company;
   }
 
-  private recordConsent(tx: Tx, userId: string, marketingOptIn: boolean, ctx: LoginContext) {
-    return tx.userConsent.create({ data: {
-      userId, acceptedAt: new Date(), marketingOptIn,
+  private async recordConsent(tx: Tx, userId: string, marketingOptIn: boolean, ctx: LoginContext) {
+    const acceptedAt = new Date();
+    const consent = await tx.userConsent.create({ data: {
+      userId, acceptedAt, marketingOptIn,
       termsVersion: this.config.get<string>('TERMS_VERSION', '1.0'), privacyPolicyVersion: this.config.get<string>('PRIVACY_POLICY_VERSION', '1.0'),
       ipAddress: ctx.ip?.slice(0, 45) ?? null, userAgent: ctx.userAgent?.slice(0, 512) ?? null,
     } });
+    // The box that says "tips and offers" is the person's ask for the Control Center's news and offers too.
+    // A ticked box turns it on; an unticked one never turns off a choice made elsewhere.
+    if (marketingOptIn) await tx.user.update({ where: { id: userId }, data: { marketingOptIn: true, marketingOptInAt: acceptedAt, marketingOptInSource: 'signup' } });
+    return consent;
   }
 
   /**

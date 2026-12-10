@@ -126,6 +126,8 @@ describe('Welcome: free trial', () => {
     expect(prisma.user.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ shopId: expect.anything() }) }));
     expect(prisma.trialClaim.create).toHaveBeenCalledWith({ data: { phoneE164: '+919876543210', userId: 'u1', companyId: 'c1' } });
     expect(prisma.userConsent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'u1', termsVersion: '2.0', privacyPolicyVersion: '2.1', marketingOptIn: false, ipAddress: '10.0.0.1', acceptedAt: expect.any(Date) }) });
+    // The box was not ticked, so the person is not signed up for the Control Center's news and offers.
+    expect(prisma.user.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ marketingOptIn: true }) }));
     expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { onboardingStage: 'DONE', onboardingRequired: false } });
     expect(lifecycle.onTrialStarted).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1' }));
     // The trial's verified number becomes the account's number, unless it already has one.
@@ -180,6 +182,8 @@ describe('Welcome: free trial proven by the Google account (no SMS provider)', (
     expect(prisma.company.create.mock.calls[0][0].data).toMatchObject({ subscriptionPlan: 'TRIAL', subscriptionStatus: 'ACTIVE' });
     expect(prisma.shop.updateMany).not.toHaveBeenCalled();
     expect(prisma.userConsent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'u1', marketingOptIn: true }) });
+    // A ticked "tips and offers" box is also the person's ask for the Control Center's news and offers.
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { marketingOptIn: true, marketingOptInAt: expect.any(Date), marketingOptInSource: 'signup' } });
     expect(prisma.user.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ phoneE164: expect.anything() }) }));
     expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { onboardingStage: 'DONE', onboardingRequired: false } });
     expect(otp.verifyVerification).not.toHaveBeenCalled();
@@ -246,6 +250,7 @@ describe('Welcome: Pro or Plus checkout and recovery', () => {
     await expect(service.checkout(actor, dto, ctx)).resolves.toEqual({ order_id: 'order_1' });
     expect(prisma.company.create).toHaveBeenCalledWith({ data: expect.objectContaining({ subscriptionStatus: 'SUSPENDED', trialEndsAt: new Date(0) }) });
     expect(prisma.userConsent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ marketingOptIn: true, termsVersion: '2.0' }) });
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: expect.objectContaining({ marketingOptIn: true, marketingOptInSource: 'signup' }) });
     expect(prisma.signupIntent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'u1', companyId: 'c1', plan: 'PRO', billingCycle: 'YEARLY', amountPaise: expect.any(Number), status: 'CHECKOUT_PENDING' }) });
     expect(prisma.signupIntent.create.mock.calls[0][0].data.amountPaise).toBeGreaterThan(0);
     expect(billing.checkout).toHaveBeenCalledWith('checkout-1');

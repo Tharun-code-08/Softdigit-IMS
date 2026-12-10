@@ -7,10 +7,12 @@ import { EMAIL_BRAND, EMAIL_COLORS, EMAIL_FONT, emailLogoUrl } from './brand';
  * - account: welcome, invitations, role changes, workspace notices. Always sent.
  * - billing: trial, subscription, receipts, failed payments. Always sent.
  * - tips: product tips and onboarding. Carries an unsubscribe link.
+ * - marketing: news and offers written in the Control Center, sent only to people who asked for them. Carries an
+ *   unsubscribe link and the sender's postal address.
  * - workspace: documents a business sends to its customers and suppliers, as that business.
  * - internal: alerts for the platform's own team.
  */
-export type EmailKind = 'security' | 'account' | 'billing' | 'tips' | 'workspace' | 'internal';
+export type EmailKind = 'security' | 'account' | 'billing' | 'tips' | 'marketing' | 'workspace' | 'internal';
 
 export type EmailLayoutOptions = {
   kind: EmailKind;
@@ -24,7 +26,7 @@ export type EmailLayoutOptions = {
   bodyHtml: string;
   /** For workspace mail: the business sending it. Shown in the header and footer instead of the SoftdigitIMS logo. */
   workspaceName?: string;
-  /** For tips: the one-click unsubscribe address. */
+  /** For tips and marketing: the unsubscribe address. */
   unsubscribeUrl?: string;
   /** An extra line at the top of the footer (an address, a registration number). */
   footerNote?: string;
@@ -50,6 +52,15 @@ function footerLines(o: EmailLayoutOptions): string[] {
         ? ` <a href="${escapeHtml(o.unsubscribeUrl)}" style="color:${C.muted};text-decoration:underline;">Unsubscribe from tips</a>.`
         : '';
       return [`You get these tips because you use ${product}.${unsubscribe}`, `Questions? Reply to this email or write to ${support}.`];
+    }
+    case 'marketing': {
+      const unsubscribe = o.unsubscribeUrl
+        ? ` <a href="${escapeHtml(o.unsubscribeUrl)}" style="color:${C.muted};text-decoration:underline;">Unsubscribe</a>.`
+        : '';
+      return [
+        `You get news and offers from ${product} because you asked for them.${unsubscribe}`,
+        `Security, account and billing emails still reach you. Questions? Write to ${support}.`,
+      ];
     }
     case 'workspace': {
       const name = escapeHtml(o.workspaceName?.trim() || 'this business');
@@ -162,6 +173,10 @@ export function emailTextFooter(o: Pick<EmailLayoutOptions, 'kind' | 'workspaceN
     case 'tips':
       lines.push(`You get these tips because you use ${product}.${o.unsubscribeUrl ? ` Unsubscribe: ${o.unsubscribeUrl}` : ''}`);
       lines.push(`Questions? Reply to this email or write to ${support}.`);
+      break;
+    case 'marketing':
+      lines.push(`You get news and offers from ${product} because you asked for them.${o.unsubscribeUrl ? ` Unsubscribe: ${o.unsubscribeUrl}` : ''}`);
+      lines.push(`Security, account and billing emails still reach you. Questions? Write to ${support}.`);
       break;
     case 'workspace': {
       const name = o.workspaceName?.trim() || 'this business';

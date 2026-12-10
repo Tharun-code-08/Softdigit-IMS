@@ -87,7 +87,14 @@ export type PlatformAuditAction =
   | 'platform_plan_override_clear'
   | 'platform_offline_payment_record'
   | 'platform_sales_lead_update'
-  | 'platform_sales_lead_note';
+  | 'platform_sales_lead_note'
+  | 'platform_marketing_campaign_create'
+  | 'platform_marketing_campaign_update'
+  | 'platform_marketing_campaign_test'
+  | 'platform_marketing_campaign_start'
+  | 'platform_marketing_campaign_pause'
+  | 'platform_marketing_campaign_resume'
+  | 'platform_marketing_campaign_cancel';
 
 export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
 

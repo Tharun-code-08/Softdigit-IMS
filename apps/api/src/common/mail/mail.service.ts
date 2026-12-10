@@ -13,6 +13,7 @@ import { signSupplierPortalToken, supplierPortalTokenExpiry } from '../crypto/po
 import { sentViaOf } from '../../modules/email-senders/email-sender.constants';
 import type { ResolvedBusinessSender, SenderSmtpConfig, SentVia } from '../../modules/email-senders/email-sender.constants';
 import { DEFAULT_PLATFORM_FROM, isMailboxAddress } from './platform-sender';
+import { EMAIL_BRAND } from './design/brand';
 import { isSuppressed } from './email-suppression';
 import { MailRefusedError, SuppressedRecipientError } from './mail-failure';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -90,6 +91,18 @@ export type PlatformMailArgs = {
   kind?: 'platform' | 'internal';
   /** The workspace the mail is about, for the log (not sent anywhere). */
   companyId?: string | null;
+};
+
+/** One campaign email to one person (mail plan 3.1). Only the Control Center's campaign sender builds these. */
+export type MarketingMailArgs = {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  /** List-Unsubscribe and List-Unsubscribe-Post (RFC 8058), built from the person's signed news link. */
+  headers: Record<string, string>;
+  campaignId: string;
+  recipientId: string;
 };
 
 export type RfqInviteRecipient = {
@@ -422,6 +435,15 @@ export class MailService implements OnModuleInit {
    * Nothing when delivery tracking is not set up.
    */
   private providerHeaders(tags?: Record<string, string>): Record<string, string> | undefined {
+    // A campaign has its own configuration set (open and click tracking, a suppression list that only
+    // BOUNCE fills) and never shares the others: with no set configured it is refused, not sent through
+    // the transactional one, whose reputation the sign-in codes depend on.
+    if (tags?.kind === 'marketing') {
+      const marketingSet = this.env('MARKETING_SES_CONFIGURATION_SET');
+      if (!marketingSet) throw new MailRefusedError('NO_SENDER', 'Campaign email is not set up: MARKETING_SES_CONFIGURATION_SET is missing.');
+      const clean = Object.entries(tags).filter(([name, value]) => TAG_PART.test(name) && TAG_PART.test(value));
+      return { 'X-SES-CONFIGURATION-SET': marketingSet, 'X-SES-MESSAGE-TAGS': clean.map(([name, value]) => `${name}=${value}`).join(', ') };
+    }
     // A workspace's mail (documents, its Softdigit address, its own domain) has its own set, where
     // the provider's account-wide suppression list is overridden: one workspace's bounced customer
     // must not block that address for every other workspace. Platform mail keeps the account list.
@@ -490,6 +512,40 @@ export class MailService implements OnModuleInit {
       fromEmail: this.getFromAddress(),
       replyTo: args.replyTo ?? this.getReplyToAddress(),
       tags: { kind: kind ?? 'platform' },
+    });
+  }
+
+  /**
+   * The sender and the configuration set campaigns go out with, or null when either is missing. Both are
+   * required: a campaign is never sent from the transactional address or through its configuration set.
+   */
+  marketingSettings(): { from: string; configurationSet: string } | null {
+    const from = this.env('MARKETING_FROM');
+    const configurationSet = this.env('MARKETING_SES_CONFIGURATION_SET');
+    return from && isMailboxAddress(from) && configurationSet ? { from, configurationSet } : null;
+  }
+
+  /**
+   * Sends one campaign email. It is not logged here: the campaign's own recipient row records how it went.
+   * Refuses when campaigns are not set up (MARKETING_FROM, MARKETING_SES_CONFIGURATION_SET) or the address
+   * is on the suppression list (a bounce or complaint on any platform mail stops campaigns too).
+   */
+  async deliverMarketingMail(args: MarketingMailArgs): Promise<EmailDeliveryResult> {
+    const settings = this.marketingSettings();
+    if (!settings) throw new MailRefusedError('NO_SENDER', 'Campaign email is not set up: MARKETING_FROM and MARKETING_SES_CONFIGURATION_SET are required.');
+    if (this.prisma && (await isSuppressed(this.prisma, args.to).catch(() => false))) throw new SuppressedRecipientError(args.to);
+    return this.sendMail({
+      to: args.to,
+      subject: args.subject,
+      text: args.text,
+      html: args.html,
+      headers: args.headers,
+      fromName: 'SoftdigitIMS',
+      fromEmail: settings.from,
+      replyTo: EMAIL_BRAND.supportEmail,
+      // Campaigns never carry the platform's own copy (MAIL_BCC).
+      platformBcc: false,
+      tags: { kind: 'marketing', campaign: args.campaignId, recipient: args.recipientId },
     });
   }
 

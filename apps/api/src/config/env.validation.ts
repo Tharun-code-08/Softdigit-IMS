@@ -84,6 +84,16 @@ export const envValidationSchema = Joi.object({
    * SES_CONFIGURATION_SET keeps serving platform mail, and workspace mail too while this is unset.
    */
   SES_BUSINESS_CONFIGURATION_SET: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{1,64}$/).empty('').optional(),
+  /**
+   * Campaign email from the Control Center (mail plan 3.1). It goes out on its own subdomain, from MARKETING_FROM,
+   * through its own configuration set (open and click tracking, suppression for bounces only). Campaigns are refused
+   * unless both are set, and sent only while MARKETING_SEND_ENABLED is "true" (off until the AWS setup is done).
+   * Commercial email must show a postal address: MARKETING_POSTAL_ADDRESS.
+   */
+  MARKETING_FROM: Joi.string().trim().email().empty('').optional(),
+  MARKETING_SES_CONFIGURATION_SET: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{1,64}$/).empty('').optional(),
+  MARKETING_SEND_ENABLED: Joi.string().trim().valid('true', 'false').empty('').optional(),
+  MARKETING_POSTAL_ADDRESS: Joi.string().trim().max(300).empty('').optional(),
   /** Recipients a day the platform relays for all workspaces together ("<Shop> via SoftdigitIMS"); 20000 when unset. */
   BUSINESS_RELAY_GLOBAL_DAILY_CAP: Joi.number().integer().min(1).optional(),
   SES_EVENTS_TOPIC_ARN: Joi.string().trim().pattern(/^arn:aws[a-z-]*:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]{1,256}$/).empty('').optional(),
