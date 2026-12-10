@@ -41,6 +41,7 @@ import { FeatureRegistryPage } from '@/pages/config/FeatureRegistryPage';
 import { TenantLimitsPage } from '@/pages/config/TenantLimitsPage';
 import { TenantWorkflowsPage } from '@/pages/config/TenantWorkflowsPage';
 import { DeliveriesPage, SuppressionsPage, WorkspaceMailPage } from '@/pages/communications/CommunicationsPages';
+import { AutomatedEmailsPage, CampaignPage, CampaignsPage, NewCampaignPage } from '@/pages/communications/MarketingPages';
 import { SupportAccessPage } from '@/pages/support-access/SupportAccessPage';
 import { SupportSessionPage } from '@/pages/support-access/SupportSessionPage';
 import { UserDetailPage } from '@/pages/users/UserDetailPage';
@@ -75,6 +76,10 @@ export function App() {
           <Route path="/communications/deliveries" element={<DeliveriesPage />} />
           <Route path="/communications/suppressions" element={<SuppressionsPage />} />
           <Route path="/communications/workspace-mail" element={<WorkspaceMailPage />} />
+          <Route path="/communications/campaigns" element={<CampaignsPage />} />
+          <Route path="/communications/campaigns/new" element={<NewCampaignPage />} />
+          <Route path="/communications/campaigns/:id" element={<CampaignPage />} />
+          <Route path="/communications/automated" element={<AutomatedEmailsPage />} />
           <Route path="/ai" element={<AiCommandCenterPage />} />
           <Route path="/assistant-feedback" element={<AssistantFeedbackPage />} />
           <Route path="/support" element={<SupportInboxPage />} />

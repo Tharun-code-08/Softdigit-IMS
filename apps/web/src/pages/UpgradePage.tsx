@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, CheckCircle2, CreditCard, Download, BadgeCheck } from '@/components/ui/icons';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import { AppLayout } from '@/components/AppLayout';
@@ -62,18 +62,23 @@ type PendingPayment = { orderId: string; paymentId: string; signature: string };
 export function UpgradePage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { data, isLoading } = useQuery({
     queryKey: ['billing', 'subscription'],
     queryFn: fetchSubscription,
   });
   const { data: invoices = [], isLoading: invoicesLoading } = useSubscriptionInvoices();
 
+  // The link in lifecycle emails sent before email preferences existed. It still opts the workspace out in
+  // one click (campaigns honour that), then takes the person to their own email choices in Settings.
   useEffect(() => {
     if (searchParams.get('unsubscribe') !== '1') return;
     void (async () => {
+      let done = false;
       try {
         await api.post('/billing/marketing-opt-out');
-        toast.success('Unsubscribed from marketing emails');
+        toast.success('Unsubscribed from marketing emails. You can choose which other emails you get here.');
+        done = true;
       } catch {
         toast.error('Could not update email preferences');
       } finally {
@@ -81,8 +86,9 @@ export function UpgradePage() {
         searchParams.delete('company');
         setSearchParams(searchParams, { replace: true });
       }
+      if (done) navigate('/settings', { replace: true });
     })();
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, navigate]);
 
   async function handlePaidUpgrade(payload: PendingPayment) {
     // The money is already taken at this point, so a transient failure

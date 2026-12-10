@@ -123,6 +123,9 @@ describe('Phone app: create an account (e2e)', () => {
     expect(user).toMatchObject({ name: 'Asha Rao', phoneE164: `+91${phone}`, onboardingStage: 'PROFILE' });
     expect(user.phoneVerifiedAt).toBeInstanceOf(Date);
     expect(await prisma.userConsent.findFirst({ where: { userId: user.id } })).toMatchObject({ marketingOptIn: true });
+    // The ticked box is also the person's ask for the Control Center's news and offers, with where it was given.
+    expect(user).toMatchObject({ marketingOptIn: true, marketingOptInSource: 'signup' });
+    expect(user.marketingOptInAt).toBeInstanceOf(Date);
     const sid = JSON.parse(Buffer.from(auth.refreshToken.split('.')[1], 'base64url').toString()).sid;
     expect(await prisma.session.findUniqueOrThrow({ where: { id: sid } })).toMatchObject({ client: 'mobile-app', authMethod: 'phone' });
 

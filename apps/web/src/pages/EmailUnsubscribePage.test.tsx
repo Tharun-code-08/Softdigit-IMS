@@ -41,6 +41,31 @@ describe('EmailUnsubscribePage', () => {
     expect(await screen.findByText(/Product tips are back on/)).toBeTruthy();
   });
 
+  it('words a news-and-offers link as news, and undoes only that', async () => {
+    vi.mocked(portalGet).mockResolvedValue({ email: 'pr•••@example.com', scope: 'news', enabled: true });
+    vi.mocked(portalPost)
+      .mockResolvedValueOnce({ email: 'pr•••@example.com', scope: 'news', enabled: false })
+      .mockResolvedValueOnce({ email: 'pr•••@example.com', scope: 'news', enabled: true });
+    const user = show('?token=abc.def.news');
+
+    expect(await screen.findByText('Stop news and offers?')).toBeTruthy();
+    expect(screen.queryByText(/product tips/i)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Unsubscribe from news and offers' }));
+    expect(portalPost).toHaveBeenCalledWith('/email-preferences/unsubscribe?token=abc.def.news');
+    expect(await screen.findByText('You are unsubscribed')).toBeTruthy();
+    expect(screen.getByText(/gets no news and offers/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Turn news and offers back on' }));
+    expect(portalPost).toHaveBeenLastCalledWith('/email-preferences/resubscribe?token=abc.def.news');
+    expect(await screen.findByText(/News and offers are back on/)).toBeTruthy();
+  });
+
+  it('shows a link that is already off as off, whichever kind it is', async () => {
+    vi.mocked(portalGet).mockResolvedValue({ email: 'pr•••@example.com', scope: 'news', enabled: false });
+    show('?token=abc.def.news');
+    expect(await screen.findByText('News and offers are off')).toBeTruthy();
+  });
+
   it('explains a link without a token', () => {
     show('');
     expect(screen.getByRole('alert').textContent).toMatch(/link is incomplete/);

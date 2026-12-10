@@ -10,6 +10,7 @@ describe('document send result', () => {
   it('says nothing extra for mail from the workspace\'s own sender or address', () => {
     expect(relayNote({ sent: true, sentVia: 'own_smtp' })).toBeNull();
     expect(relayNote({ sent: true, sentVia: 'workspace' })).toBeNull();
+    expect(relayNote({ sent: true, sentVia: 'own_domain' })).toBeNull();
     expect(relayNote({ sent: true })).toBeNull();
     const navigate = vi.fn();
     toastDocumentSent({ sent: true, sentVia: 'workspace' }, navigate);

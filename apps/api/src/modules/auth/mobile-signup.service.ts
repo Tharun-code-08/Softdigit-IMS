@@ -197,6 +197,10 @@ export class MobileSignupService {
           termsVersion: this.config.get<string>('TERMS_VERSION', '1.0'), privacyPolicyVersion: this.config.get<string>('PRIVACY_POLICY_VERSION', '1.0'),
           ipAddress: ctx.ip?.slice(0, 45) ?? null, userAgent: ctx.userAgent?.slice(0, 512) ?? null,
         } });
+        // The same box as on the web sign-up: ticked means news and offers from the Control Center too.
+        if (payload.marketingOptIn === true) {
+          await tx.user.update({ where: { id: user.id }, data: { marketingOptIn: true, marketingOptInAt: now, marketingOptInSource: 'signup' } });
+        }
         return user.id;
       }));
     } catch (error) {

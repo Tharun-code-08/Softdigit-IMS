@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { signEmailPreferencesToken, verifyEmailPreferencesToken } from '../../common/mail/email-preferences-token';
+import { signEmailPreferencesToken, verifyEmailPreferencesToken, verifyScopedEmailPreferencesToken } from '../../common/mail/email-preferences-token';
 import { MailService, SuppressedRecipientError, providerMessageIdOf } from '../../common/mail/mail.service';
 import { mailFromProblem } from '../../common/mail/platform-sender';
 import { PlatformLifecycleMailService } from '../subscription-lifecycle/platform-lifecycle-mail.service';
@@ -19,6 +19,20 @@ describe('email preferences', () => {
       expect(verifyEmailPreferencesToken(token, () => 'another-secret-that-is-long-enough-to-use')).toBeNull();
       expect(verifyEmailPreferencesToken('garbage', env)).toBeNull();
       expect(verifyEmailPreferencesToken(`${token}.x`, env)).toBeNull();
+    });
+
+    it('keeps a news token apart from a tips token: neither can be turned into the other', () => {
+      const tips = signEmailPreferencesToken(USER, env);
+      const news = signEmailPreferencesToken(USER, env, 'news');
+      expect(tips.split('.')).toHaveLength(2); // exactly the format of every tip already sent
+      expect(news.split('.')).toHaveLength(3);
+      expect(verifyScopedEmailPreferencesToken(tips, env)).toEqual({ userId: USER, scope: 'tips' });
+      expect(verifyScopedEmailPreferencesToken(news, env)).toEqual({ userId: USER, scope: 'news' });
+      // A news link is no tips link, so the tips-only reader refuses it.
+      expect(verifyEmailPreferencesToken(news, env)).toBeNull();
+      // Adding ".news" to a tips token, or dropping it from a news token, breaks the signature.
+      expect(verifyScopedEmailPreferencesToken(`${tips}.news`, env)).toBeNull();
+      expect(verifyScopedEmailPreferencesToken(news.split('.').slice(0, 2).join('.'), env)).toBeNull();
     });
   });
 
@@ -47,19 +61,21 @@ describe('email preferences', () => {
   });
 
   describe('EmailPreferencesService', () => {
-    function setup(user: { productTipsOptIn: boolean | null; consent?: boolean }) {
+    function setup(user: { productTipsOptIn: boolean | null; consent?: boolean; news?: boolean }) {
       const row = {
         id: USER,
         email: 'priya@example.com',
         productTipsOptIn: user.productTipsOptIn,
+        marketingOptIn: user.news ?? false,
         deletedAt: null,
         consents: user.consent === undefined ? [] : [{ marketingOptIn: user.consent }],
       };
       const prisma = {
         user: {
           findUnique: jest.fn(async () => row),
-          update: jest.fn(async ({ data }: { data: { productTipsOptIn: boolean } }) => {
-            row.productTipsOptIn = data.productTipsOptIn;
+          update: jest.fn(async ({ data }: { data: { productTipsOptIn?: boolean; marketingOptIn?: boolean } }) => {
+            if (data.productTipsOptIn !== undefined) row.productTipsOptIn = data.productTipsOptIn;
+            if (data.marketingOptIn !== undefined) row.marketingOptIn = data.marketingOptIn;
             return row;
           }),
         },
@@ -78,21 +94,53 @@ describe('email preferences', () => {
       expect(on.oneClickUrl).toMatch(/^https:\/\/app\.example\.com\/api\/v1\/email-preferences\/unsubscribe\?token=/);
     });
 
-    it('shows always-on groups, and switches only product tips', async () => {
+    it('shows always-on groups, and switches only the one asked for', async () => {
       const { service } = setup({ productTipsOptIn: true });
-      const mine = await service.setMine(USER, false);
+      const mine = await service.setMine(USER, { productTips: false });
       expect(mine.groups.map((g) => [g.key, g.enabled, g.canTurnOff])).toEqual([
         ['security', true, false],
         ['account', true, false],
         ['billing', true, false],
         ['tips', false, true],
+        ['news', false, true],
       ]);
+      const withNews = await service.setMine(USER, { news: true });
+      expect(withNews.groups.find((g) => g.key === 'news')?.enabled).toBe(true);
+      expect(withNews.groups.find((g) => g.key === 'tips')?.enabled).toBe(false); // left as it was
+    });
+
+    it('records where a change to news and offers came from', async () => {
+      const { service, prisma } = setup({ productTipsOptIn: true });
+      await service.setMine(USER, { news: true });
+      expect(prisma.user.update).toHaveBeenLastCalledWith({ where: { id: USER }, data: expect.objectContaining({ marketingOptIn: true, marketingOptInSource: 'settings' }) });
+    });
+
+    it('a news link switches off news and offers only, and a tips link tips only', async () => {
+      const { service, row } = setup({ productTipsOptIn: true, news: true });
+      const news = signEmailPreferencesToken(USER, env, 'news');
+      await expect(service.preview(news)).resolves.toEqual({ email: 'pr•••@example.com', scope: 'news', enabled: true });
+      await expect(service.unsubscribe(news)).resolves.toMatchObject({ scope: 'news', enabled: false });
+      expect(row.marketingOptIn).toBe(false);
+      expect(row.productTipsOptIn).toBe(true); // tips untouched
+      await expect(service.resubscribe(news)).resolves.toMatchObject({ scope: 'news', enabled: true });
+      expect(row.marketingOptIn).toBe(true);
+      await service.unsubscribe(signEmailPreferencesToken(USER, env));
+      expect(row.productTipsOptIn).toBe(false);
+      expect(row.marketingOptIn).toBe(true); // news untouched
+    });
+
+    it('builds campaign links that carry the news scope', () => {
+      const { service } = setup({ productTipsOptIn: null, news: true });
+      const links = service.newsLinksFor(USER);
+      const token = new URL(links.oneClickUrl).searchParams.get('token') as string;
+      expect(links.oneClickUrl).toMatch(/^https:\/\/app\.example\.com\/api\/v1\/email-preferences\/unsubscribe\?token=/);
+      expect(verifyScopedEmailPreferencesToken(token, env)).toEqual({ userId: USER, scope: 'news' });
     });
 
     it('unsubscribes and resubscribes with the signed link; opening it changes nothing', async () => {
       const { service, prisma } = setup({ productTipsOptIn: true });
       const token = signEmailPreferencesToken(USER, env);
-      await expect(service.preview(token)).resolves.toEqual({ email: 'pr•••@example.com', productTips: true });
+      await expect(service.preview(token)).resolves.toEqual({ email: 'pr•••@example.com', scope: 'tips', enabled: true, productTips: true });
       expect(prisma.user.update).not.toHaveBeenCalled();
       await expect(service.unsubscribe(token)).resolves.toMatchObject({ productTips: false });
       await expect(service.resubscribe(token)).resolves.toMatchObject({ productTips: true });

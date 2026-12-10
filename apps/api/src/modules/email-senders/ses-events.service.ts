@@ -5,6 +5,15 @@ import { DocumentEmailStatus, PlatformNotificationCategory, PlatformNotification
 import { recordSuppression, recordWorkspaceSuppression } from '../../common/mail/email-suppression';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  recipientLocator,
+  recordRecipientBounced,
+  recordRecipientClicked,
+  recordRecipientComplained,
+  recordRecipientDelivered,
+  recordRecipientOpened,
+  recordRecipientRejected,
+} from '../platform-marketing/marketing-recipient-events';
 import { PlatformNotificationService } from '../platform-notifications/platform-notification.service';
 import { SnsGateService } from './sns-gate.service';
 import { WorkspaceMailService, workspaceMailDay } from './workspace-mail.service';
@@ -18,6 +27,8 @@ type SesEvent = {
   bounce?: { bounceType?: string; bounceSubType?: string; bouncedRecipients?: Array<{ emailAddress?: string; diagnosticCode?: string }> };
   complaint?: { complainedRecipients?: Array<{ emailAddress?: string }>; complaintFeedbackType?: string };
   reject?: { reason?: string };
+  open?: { timestamp?: string };
+  click?: { timestamp?: string; link?: string };
 };
 
 /** Mail tags (the `kind` the sender put on the message) that belong to one workspace's own health. */
@@ -84,6 +95,9 @@ export class SesEventsService {
     if (!providerMessageId) return 'ignored';
     const tagged = event.mail?.tags?.company?.[0];
     const kind = event.mail?.tags?.kind?.[0];
+    // A campaign email belongs to the Control Center's campaigns alone: it never touches a workspace's health,
+    // the platform's suppression of other mail beyond a real bounce, or anyone's other email choices.
+    if (kind === 'marketing') return this.applyMarketing(type, event, providerMessageId);
     // A workspace's health is only touched by its own mail, whatever else the message carries.
     const workspaceMail = kind ? WORKSPACE_KINDS.has(kind) : Boolean(tagged);
     const companyId = workspaceMail && tagged && UUID.test(tagged) ? tagged : null;
@@ -181,6 +195,65 @@ export class SesEventsService {
         });
         return 'reject';
       }
+      default:
+        return 'ignored';
+    }
+  }
+
+  /**
+   * What happened to a campaign email. The recipient row is found by the `recipient` tag the sender put on it (the
+   * provider's message id can arrive after the first event), then by the message id.
+   *
+   * - Delivery, bounce, complaint and reject update the recipient's status.
+   * - A permanent bounce puts the address on the platform's suppression list, as for any platform mail.
+   * - A spam complaint ends news and offers for that person and nothing else: their security, account and billing mail
+   *   must keep reaching them, so it does NOT go on the suppression list.
+   * - Opens and clicks are counted here only. (Mail apps that preload images make opens approximate.)
+   */
+  private async applyMarketing(type: string, event: SesEvent, providerMessageId: string): Promise<string> {
+    const where = recipientLocator(event.mail?.tags?.recipient?.[0], providerMessageId);
+    const now = new Date();
+
+    switch (type) {
+      case 'Send':
+        return 'send';
+      case 'Delivery':
+        await recordRecipientDelivered(this.prisma, where, now);
+        return 'delivery';
+      case 'Bounce': {
+        const bounce = event.bounce ?? {};
+        const first = bounce.bouncedRecipients?.[0];
+        const detail = (first?.diagnosticCode || bounce.bounceSubType || bounce.bounceType || 'not delivered').slice(0, 280);
+        // A full mailbox is not a reason to stop: only an address that does not exist is.
+        if (bounce.bounceType === 'Permanent' && !SUPPRESSED.has(String(bounce.bounceSubType))) {
+          await recordRecipientBounced(this.prisma, where, detail);
+          for (const r of bounce.bouncedRecipients ?? []) {
+            if (r.emailAddress) await recordSuppression(this.prisma, r.emailAddress, 'BOUNCE', r.diagnosticCode || detail, providerMessageId);
+          }
+        }
+        return 'bounce';
+      }
+      case 'Complaint':
+        await recordRecipientComplained(this.prisma, where);
+        for (const r of event.complaint?.complainedRecipients ?? []) {
+          if (!r.emailAddress) continue;
+          await this.prisma.user
+            .updateMany({
+              where: { email: r.emailAddress.trim().toLowerCase(), marketingOptIn: true },
+              data: { marketingOptIn: false, marketingOptInAt: now, marketingOptInSource: 'complaint' },
+            })
+            .catch(() => undefined);
+        }
+        return 'complaint';
+      case 'Reject':
+        await recordRecipientRejected(this.prisma, where, (event.reject?.reason ?? 'unknown').slice(0, 200));
+        return 'reject';
+      case 'Open':
+        await recordRecipientOpened(this.prisma, where, now);
+        return 'open';
+      case 'Click':
+        await recordRecipientClicked(this.prisma, where, now);
+        return 'click';
       default:
         return 'ignored';
     }

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsBoolean } from 'class-validator';
+import { IsBoolean, IsOptional } from 'class-validator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
@@ -9,14 +9,21 @@ import type { RequestUser } from '../../common/types/request-user';
 import { EmailPreferencesService } from './email-preferences.service';
 
 export class UpdateEmailPreferencesDto {
-  @ApiProperty({ description: 'Product-tip emails on or off' })
+  @ApiProperty({ required: false, description: 'Product-tip emails on or off' })
+  @IsOptional()
   @IsBoolean()
-  productTips!: boolean;
+  productTips?: boolean;
+
+  @ApiProperty({ required: false, description: 'News and offers from SoftdigitIMS on or off' })
+  @IsOptional()
+  @IsBoolean()
+  news?: boolean;
 }
 
 /**
  * Which emails a person gets (email plan slice 7). Security, account and billing emails always
- * go; product tips can be switched off here, or from the link in any tip without signing in.
+ * go; product tips, and news and offers, can be switched off here, or from the link in the email
+ * itself without signing in (each link switches off only its own kind).
  */
 @ApiTags('email-preferences')
 @Controller('email-preferences')
@@ -32,9 +39,9 @@ export class EmailPreferencesController {
 
   @ApiBearerAuth()
   @Put('me')
-  @ApiOperation({ summary: 'Switch product-tip emails on or off' })
+  @ApiOperation({ summary: 'Switch product-tip emails, or news and offers, on or off' })
   update(@CurrentUser() user: RequestUser, @Body() dto: UpdateEmailPreferencesDto) {
-    return this.preferences.setMine(user.id, dto.productTips);
+    return this.preferences.setMine(user.id, { productTips: dto.productTips, news: dto.news });
   }
 
   @Public()

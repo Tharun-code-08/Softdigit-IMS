@@ -38,6 +38,7 @@ function setup(opts: { topic?: string; paused?: string | null; redis?: boolean; 
     company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Ramraj Cotton' }) },
     emailSuppression: { upsert: jest.fn().mockResolvedValue({}) },
     user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    marketingCampaignRecipient: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
   };
   const workspaceMail = { addStats: jest.fn().mockResolvedValue(undefined), pauseIfUnhealthy: jest.fn().mockResolvedValue(opts.paused ?? null) };
   const notifications = { dispatch: jest.fn().mockResolvedValue({ notificationId: 'n1' }) };
@@ -227,14 +228,92 @@ describe('what an event does', () => {
       expect(prisma.emailSuppression.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'gone@acme.test' } }));
     });
 
-    it('puts a bounce of internal alerts on the platform list, and leaves unknown kinds (campaigns) alone', async () => {
+    it('puts a bounce of internal alerts on the platform list, and leaves unknown kinds alone', async () => {
       const internal = setup();
       await internal.svc.handle(JSON.stringify(tagged({ kind: ['internal'] }, { eventType: 'Bounce', bounce })));
       expect(internal.prisma.emailSuppression.upsert).toHaveBeenCalled();
-      const campaign = setup();
-      await campaign.svc.handle(JSON.stringify(tagged({ kind: ['marketing'] }, { eventType: 'Bounce', bounce })));
-      expect(campaign.prisma.emailSuppression.upsert).not.toHaveBeenCalled();
-      expect(campaign.workspaceMail.addStats).not.toHaveBeenCalled();
+      const unknown = setup();
+      await unknown.svc.handle(JSON.stringify(tagged({ kind: ['newsletter'] }, { eventType: 'Bounce', bounce })));
+      expect(unknown.prisma.emailSuppression.upsert).not.toHaveBeenCalled();
+      expect(unknown.workspaceMail.addStats).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('campaign mail (kind=marketing, mail plan 3.1)', () => {
+    const RECIPIENT = '99999999-aaaa-4bbb-8ccc-dddddddddddd';
+    const bounce = { bounceType: 'Permanent', bounceSubType: 'General', bouncedRecipients: [{ emailAddress: 'gone@acme.test', diagnosticCode: 'no such user' }] };
+    const complaint = { complainedRecipients: [{ emailAddress: 'Annoyed@Acme.test' }], complaintFeedbackType: 'abuse' };
+    const campaign = (body: object, tags: Record<string, string[]> = { kind: ['marketing'], recipient: [RECIPIENT], company: [COMPANY] }) =>
+      JSON.stringify(sns({ Message: JSON.stringify({ mail: { messageId: 'ses-msg-0009', timestamp: '2027-02-06T10:00:00.000Z', destination: ['gone@acme.test'], tags }, ...body }) }));
+    const rows = (prisma: ReturnType<typeof setup>['prisma']) => prisma.marketingCampaignRecipient.updateMany.mock.calls.map((c) => c[0] as { where: unknown; data: Record<string, unknown> });
+
+    it("finds the recipient by the tag on the mail (or its message id) and marks it delivered, touching no workspace's logs or health", async () => {
+      const { svc, prisma, workspaceMail } = setup();
+      await expect(svc.handle(campaign({ eventType: 'Delivery' }))).resolves.toEqual({ ok: true, handled: 'delivery' });
+      expect(rows(prisma)[0].where).toMatchObject({ OR: [{ id: RECIPIENT }, { providerMessageId: 'ses-msg-0009' }] });
+      expect(rows(prisma)[0].data).toMatchObject({ status: 'DELIVERED' });
+      expect(prisma.documentEmailOutbox.updateMany).not.toHaveBeenCalled();
+      expect(prisma.systemEmailMessage.updateMany).not.toHaveBeenCalled();
+      expect(workspaceMail.addStats).not.toHaveBeenCalled(); // a stray company tag does not make it a workspace's mail
+    });
+
+    it('puts a permanent bounce on the platform suppression list and marks the recipient bounced', async () => {
+      const { svc, prisma, workspaceMail } = setup();
+      await svc.handle(campaign({ eventType: 'Bounce', bounce }));
+      expect(rows(prisma)[0].data).toMatchObject({ status: 'BOUNCED', lastError: 'Not delivered: no such user' });
+      expect(prisma.emailSuppression.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'gone@acme.test' } }));
+      expect(workspaceMail.pauseIfUnhealthy).not.toHaveBeenCalled();
+    });
+
+    it('does not hold a full mailbox, or an address the provider already refuses, against the person', async () => {
+      const { svc, prisma } = setup();
+      await svc.handle(campaign({ eventType: 'Bounce', bounce: { bounceType: 'Transient', bounceSubType: 'MailboxFull', bouncedRecipients: [{ emailAddress: 'full@acme.test' }] } }));
+      await svc.handle(campaign({ eventType: 'Bounce', bounce: { ...bounce, bounceSubType: 'OnAccountSuppressionList' } }));
+      expect(prisma.marketingCampaignRecipient.updateMany).not.toHaveBeenCalled();
+      expect(prisma.emailSuppression.upsert).not.toHaveBeenCalled();
+    });
+
+    it("turns a spam complaint into 'no more news and offers' and nothing else: not the suppression list, not product tips", async () => {
+      const { svc, prisma } = setup();
+      await svc.handle(campaign({ eventType: 'Complaint', complaint }));
+      expect(rows(prisma)[0].data).toMatchObject({ status: 'COMPLAINED' });
+      expect(prisma.user.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: { email: 'annoyed@acme.test', marketingOptIn: true },
+        data: expect.objectContaining({ marketingOptIn: false, marketingOptInSource: 'complaint' }),
+      });
+      expect(JSON.stringify(prisma.user.updateMany.mock.calls)).not.toContain('productTipsOptIn');
+      expect(prisma.emailSuppression.upsert).not.toHaveBeenCalled(); // their sign-in codes and billing mail must still arrive
+    });
+
+    it('counts opens and clicks, once for the first and every time for the count', async () => {
+      const { svc, prisma } = setup();
+      await expect(svc.handle(campaign({ eventType: 'Open', open: { timestamp: '2027-02-06T10:05:00.000Z' } }))).resolves.toEqual({ ok: true, handled: 'open' });
+      await expect(svc.handle(campaign({ eventType: 'Click', click: { link: 'https://example.com' } }))).resolves.toEqual({ ok: true, handled: 'click' });
+      const calls = rows(prisma);
+      expect(calls[0]).toMatchObject({ where: { firstOpenedAt: null }, data: { firstOpenedAt: expect.any(Date) } });
+      expect(calls[1].data).toEqual({ openCount: { increment: 1 } });
+      expect(calls[2]).toMatchObject({ where: { firstClickedAt: null } });
+      expect(calls[3].data).toEqual({ clickCount: { increment: 1 } });
+    });
+
+    it('counts an open only for campaign mail: an open on any other mail is ignored', async () => {
+      const { svc, prisma } = setup();
+      await expect(svc.handle(campaign({ eventType: 'Open' }, { kind: ['business'], company: [COMPANY] }))).resolves.toEqual({ ok: true, handled: 'ignored' });
+      await expect(svc.handle(campaign({ eventType: 'Open' }, { kind: ['platform'] }))).resolves.toEqual({ ok: true, handled: 'ignored' });
+      expect(prisma.marketingCampaignRecipient.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('marks a rejected campaign email failed', async () => {
+      const { svc, prisma } = setup();
+      await svc.handle(campaign({ eventType: 'Reject', reject: { reason: 'Bad content' } }));
+      expect(rows(prisma)[0].data).toMatchObject({ status: 'FAILED', lastError: 'Rejected by the mail provider: Bad content' });
+    });
+
+    it('falls back to the message id when the tag is missing or not an id', async () => {
+      const { svc, prisma } = setup();
+      await svc.handle(campaign({ eventType: 'Delivery' }, { kind: ['marketing'], recipient: ['not-an-id'] }));
+      expect(rows(prisma)[0].where).toMatchObject({ providerMessageId: 'ses-msg-0009' });
     });
   });
 

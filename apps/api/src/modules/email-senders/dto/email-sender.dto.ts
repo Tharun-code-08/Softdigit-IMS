@@ -10,6 +10,12 @@ export class CreateEmailSenderDto {
   email!: string;
 }
 
+export class ConnectOwnDomainDto {
+  @IsString()
+  @Length(3, 253)
+  domain!: string;
+}
+
 export class UpdateEmailSenderDto {
   @IsOptional()
   @IsString()

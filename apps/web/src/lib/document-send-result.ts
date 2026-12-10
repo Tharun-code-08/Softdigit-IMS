@@ -1,7 +1,7 @@
 import { toast } from 'sonner';
 
 /** How a document email went out, as the API reports it. */
-export type SentVia = 'own_smtp' | 'workspace' | 'relay';
+export type SentVia = 'own_smtp' | 'workspace' | 'own_domain' | 'relay';
 
 export type DocumentSendResult = {
   sent?: boolean;

@@ -141,7 +141,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'PlatformIncident', 'PlatformIncidentEvent', 'PlatformIncidentUpdate', 'PlatformIncidentReview', 'PlatformIncidentAction',
     'PlatformMaintenanceWindow',
     'SupportSession', 'SupportSessionAction', 'SupportConversation', 'SupportMessage', 'SupportNote', 'SupportEvent',
-    'CompanyNote', 'SalesLead', 'SalesLeadNote',
+    'CompanyNote', 'SalesLead', 'SalesLeadNote', 'MarketingCampaign', 'MarketingCampaignRecipient',
   ],
   shared: [
     'AuditLog', 'OutboxEvent', 'IdempotencyKey', 'JobFailure', 'DocumentSequence', 'DocumentRegistry', 'PdfJob',
@@ -189,7 +189,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
   ],
   platform: [
     'modules/platform', 'modules/platform-ai', 'modules/platform-incidents', 'modules/platform-lifecycle',
-    'modules/platform-leads', 'modules/platform-notifications', 'modules/platform-ops', 'modules/platform-overview', 'modules/platform-security',
+    'modules/platform-leads', 'modules/platform-marketing', 'modules/platform-notifications', 'modules/platform-ops', 'modules/platform-overview', 'modules/platform-security',
     'modules/platform-users', 'modules/support-access', 'modules/support-chat',
     'common/observability', 'common/security',
   ],

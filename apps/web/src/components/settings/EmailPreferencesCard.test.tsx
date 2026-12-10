@@ -12,11 +12,12 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const groups = (tips: boolean) => [
+const groups = (tips: boolean, news = false) => [
   { key: 'security', label: 'Security', description: 'Codes', canTurnOff: false, enabled: true },
   { key: 'account', label: 'Account', description: 'Account', canTurnOff: false, enabled: true },
   { key: 'billing', label: 'Billing', description: 'Billing', canTurnOff: false, enabled: true },
   { key: 'tips', label: 'Product tips', description: 'Tips', canTurnOff: true, enabled: tips },
+  { key: 'news', label: 'News and offers', description: 'News', canTurnOff: true, enabled: news },
 ];
 
 function show() {
@@ -44,5 +45,18 @@ describe('EmailPreferencesCard', () => {
     await user.click(tips);
     expect(api.put).toHaveBeenCalledWith('/email-preferences/me', { productTips: false });
     expect((await screen.findByRole('switch', { name: 'Product tips emails' })).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('switches news and offers on its own, leaving product tips as they were', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { data: { email: 'priya@example.com', groups: groups(true, false) } } });
+    vi.mocked(api.put).mockResolvedValue({ data: { data: { email: 'priya@example.com', groups: groups(true, true) } } });
+    const user = show();
+
+    const news = await screen.findByRole('switch', { name: 'News and offers emails' });
+    expect(news.getAttribute('aria-checked')).toBe('false'); // off until the person asks for it
+    await user.click(news);
+    expect(api.put).toHaveBeenCalledWith('/email-preferences/me', { news: true });
+    expect((await screen.findByRole('switch', { name: 'News and offers emails' })).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('switch', { name: 'Product tips emails' }).getAttribute('aria-checked')).toBe('true');
   });
 });

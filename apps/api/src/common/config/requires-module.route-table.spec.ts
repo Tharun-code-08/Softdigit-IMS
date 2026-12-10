@@ -38,6 +38,7 @@ const EXEMPT: Record<string, string> = {
   PlatformSubscriptionsController: 'platform admin',
   PlatformCouponsController: 'platform admin (subscription coupons)',
   PlatformLeadsController: 'platform admin (sales leads)',
+  PlatformMarketingController: 'platform admin (marketing campaigns)',
   PublicLeadsController: 'public Talk-to-us form, no workspace',
   PlatformPlanOverrideController: 'platform admin (Enterprise limits and bank-transfer payments)',
   PlatformNotificationController: 'platform admin',

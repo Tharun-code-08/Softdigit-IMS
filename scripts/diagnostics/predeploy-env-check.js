@@ -140,6 +140,19 @@ if (mailTransport === 'ses') {
 }
 if ((env.MAIL_BCC || '').trim()) warn(`MAIL_BCC is set: a copy of ordinary platform mail goes to ${env.MAIL_BCC.trim()} (never codes or reset links, never a workspace's mail)`);
 if (!(env.EMAIL_PREFERENCES_SECRET || '').trim()) warn('EMAIL_PREFERENCES_SECRET is not set: unsubscribe links are signed with JWT_SECRET (it works; rotating JWT_SECRET would break links already sent)');
+// Campaigns from the Control Center (mail plan 3.1): off unless MARKETING_SEND_ENABLED is exactly "true", and then they need their own sender, configuration set and postal address.
+if ((env.MARKETING_SEND_ENABLED || '').trim().toLowerCase() === 'true') {
+  const missing = ['MARKETING_FROM', 'MARKETING_SES_CONFIGURATION_SET', 'MARKETING_POSTAL_ADDRESS'].filter((key) => !(env[key] || '').trim());
+  if (missing.length) bad(`MARKETING_SEND_ENABLED is true but ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not set: campaigns would be refused (they never fall back to the transactional sender)`);
+  else ok('campaign email is configured (MARKETING_FROM, MARKETING_SES_CONFIGURATION_SET, MARKETING_POSTAL_ADDRESS) and switched on');
+} else if ((env.MARKETING_FROM || '').trim() || (env.MARKETING_SES_CONFIGURATION_SET || '').trim()) {
+  info('campaign email is set up but switched off (MARKETING_SEND_ENABLED is not "true"): test sends work, real sends are refused');
+}
+// Own-domain sending (mail plan 3.2): per-domain identities in the platform's SES account, so the server's role must be allowed to manage them.
+if ((env.OWN_DOMAIN_SENDING_ENABLED || '').trim().toLowerCase() === 'true') {
+  if (!(env.SES_BUSINESS_CONFIGURATION_SET || '').trim()) bad("OWN_DOMAIN_SENDING_ENABLED is true but SES_BUSINESS_CONFIGURATION_SET is not set: a workspace's bounces would land on the account-wide suppression list");
+  else info('own-domain sending is on: the server role needs, on identity/*, ses:CreateEmailIdentity, ses:TagResource, ses:GetEmailIdentity, ses:DeleteEmailIdentity and ses:PutEmailIdentityMailFromAttributes, and on the configuration set ses:GetConfigurationSet and ses:PutEmailIdentityConfigurationSetAttributes (the AWS docs do not say which of the last two creating with a configuration set needs, so grant both; the first connect proves it)');
+}
 if (env.SECRET_VAULT_KEYS && env.SECRET_VAULT_ACTIVE_KEY) ok('SECRET_VAULT_KEYS and SECRET_VAULT_ACTIVE_KEY are set (GST portal credentials, webhooks)');
 else info('SECRET_VAULT_KEYS / SECRET_VAULT_ACTIVE_KEY not both set: GST portal credentials and webhooks will be unavailable');
 info(`REDIS_DB is ${env.REDIS_DB === undefined ? 'unset (0)' : JSON.stringify(env.REDIS_DB)}; staging and production on one Redis need different values`);

@@ -12,11 +12,13 @@ function portalBaseUrl(): string {
   return `${configured.replace(/\/$/, '')}/api/v1`;
 }
 
-function extractErrorMessage(payload: unknown, fallback: string): string {
+/** The API's error envelope is `{ error: { message } }`; older responses put `message` at the top. */
+export function extractErrorMessage(payload: unknown, fallback: string): string {
   if (payload && typeof payload === 'object') {
-    const p = payload as { message?: string | string[] };
-    if (Array.isArray(p.message)) return p.message.join(', ');
-    if (typeof p.message === 'string' && p.message.trim()) return p.message;
+    const p = payload as { message?: string | string[]; error?: { message?: string | string[] } };
+    const message = p.error?.message ?? p.message;
+    if (Array.isArray(message)) return message.join(', ');
+    if (typeof message === 'string' && message.trim()) return message;
   }
   return fallback;
 }

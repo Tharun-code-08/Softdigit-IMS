@@ -66,7 +66,13 @@ export type ResolvedSmtpSender = ResolvedSenderBase & { mode: 'tenant_smtp'; smt
  */
 export type ResolvedWorkspaceAddressSender = ResolvedSenderBase & { mode: 'workspace_address'; companyId: string; dailyCap: number };
 
-export type ResolvedTenantSender = ResolvedSmtpSender | ResolvedWorkspaceAddressSender;
+/**
+ * An address on the workspace's own domain, sent through the platform's mail provider once the provider has
+ * verified the domain's DKIM records (mail plan 3.2). Counted against the same daily cap as a workspace address.
+ */
+export type ResolvedDomainSender = ResolvedSenderBase & { mode: 'own_domain'; companyId: string; dailyCap: number };
+
+export type ResolvedTenantSender = ResolvedSmtpSender | ResolvedWorkspaceAddressSender | ResolvedDomainSender;
 
 /**
  * The workspace has no sender of its own: its mail goes from the platform address as
@@ -87,10 +93,13 @@ export type ResolvedRelaySender = {
 export type ResolvedBusinessSender = ResolvedTenantSender | ResolvedRelaySender;
 
 /** How a business send went out, as reported to the web app (`sentVia`). */
-export type SentVia = 'own_smtp' | 'workspace' | 'relay';
+export type SentVia = 'own_smtp' | 'workspace' | 'own_domain' | 'relay';
 
 export function sentViaOf(mode: ResolvedBusinessSender['mode']): SentVia {
-  return mode === 'tenant_smtp' ? 'own_smtp' : mode === 'workspace_address' ? 'workspace' : 'relay';
+  if (mode === 'tenant_smtp') return 'own_smtp';
+  if (mode === 'workspace_address') return 'workspace';
+  if (mode === 'own_domain') return 'own_domain';
+  return 'relay';
 }
 
 export function parseEmailDomain(email: string): string {

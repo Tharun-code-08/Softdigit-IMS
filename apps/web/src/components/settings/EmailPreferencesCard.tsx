@@ -12,9 +12,13 @@ type EmailPreferences = { email: string; groups: EmailGroup[] };
 
 const QUERY_KEY = ['email-preferences', 'me'];
 
+type Change = { key: 'tips' | 'news'; on: boolean };
+const TOAST: Record<Change['key'], string> = { tips: 'Product tips', news: 'News and offers' };
+
 /**
- * Which emails you get (email plan slice 7). Security, account and billing emails always go, so
- * they are shown without a switch; product tips can be turned off and back on.
+ * Which emails you get (email plan slice 7, mail plan 3.1). Security, account and billing emails
+ * always go, so they are shown without a switch; product tips, and news and offers, can each be
+ * turned off and on on their own.
  */
 export function EmailPreferencesCard() {
   const queryClient = useQueryClient();
@@ -24,11 +28,10 @@ export function EmailPreferencesCard() {
   });
 
   const save = useMutation({
-    mutationFn: async (productTips: boolean) => apiData<EmailPreferences>(await api.put('/email-preferences/me', { productTips })),
-    onSuccess: (next) => {
+    mutationFn: async ({ key, on }: Change) => apiData<EmailPreferences>(await api.put('/email-preferences/me', key === 'news' ? { news: on } : { productTips: on })),
+    onSuccess: (next, { key, on }) => {
       queryClient.setQueryData(QUERY_KEY, next);
-      const tips = next.groups.find((g) => g.key === 'tips');
-      toast.success(tips?.enabled ? 'Product tips turned on' : 'Product tips turned off');
+      toast.success(`${TOAST[key]} turned ${on ? 'on' : 'off'}`);
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'Could not save your email choice. Try again.')),
   });
@@ -61,7 +64,7 @@ export function EmailPreferencesCard() {
                       id={id}
                       checked={group.enabled}
                       disabled={save.isPending}
-                      onCheckedChange={(checked) => save.mutate(checked)}
+                      onCheckedChange={(checked) => save.mutate({ key: group.key === 'news' ? 'news' : 'tips', on: checked })}
                       aria-label={`${group.label} emails`}
                     />
                   ) : (
