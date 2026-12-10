@@ -1038,6 +1038,8 @@ export class DocumentEmailService {
     const auditEntity =
       DOCUMENT_KIND_TO_AUDIT_ENTITY[row.entityType] ?? row.entityType.toUpperCase();
     const triggerLabel = row.trigger.toLowerCase();
+    // The outbox row carries any copies the sender added; the audit names them, as a copy goes to someone the party's record may not list.
+    const { cc, bcc } = row as { cc?: string[]; bcc?: string[] };
     const verb = outcome === 'sent' ? 'emailed' : 'email failed';
     const message =
       outcome === 'sent'
@@ -1055,6 +1057,8 @@ export class DocumentEmailService {
         documentNumber: row.documentNumber,
         recipient: row.recipient,
         trigger: triggerLabel,
+        cc: cc?.length ? cc : undefined,
+        bcc: bcc?.length ? bcc : undefined,
         templateId: row.templateId,
         attachmentFilename: attachmentFilename ?? null,
         status: outcome,

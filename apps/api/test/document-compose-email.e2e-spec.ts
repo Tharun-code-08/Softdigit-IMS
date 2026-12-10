@@ -67,6 +67,9 @@ describe('Composing a document email (e2e)', () => {
     expect(first).toMatchObject({ sent: true, to: 'other-buyer@e2e.local', sentVia: 'relay' });
     const [row] = await outboxFor(invoice.id);
     expect(row).toMatchObject({ recipient: 'other-buyer@e2e.local', cc: ['accounts@e2e.local'], subject: body.subject, status: DocumentEmailStatus.SENT, senderMode: 'relay' });
+    // The audit trail names the copy too: it went to an address the customer's record may not list.
+    const audit = await prisma.auditLog.findMany({ where: { entityId: invoice.id }, select: { newValues: true } });
+    expect(audit.some((entry) => (entry.newValues as { cc?: string[] } | null)?.cc?.includes('accounts@e2e.local'))).toBe(true);
 
     // The same email again a moment later is the same send: no second row, no second email.
     const again = ok<SendResult>(await api.post(`/api/v1/invoices/${invoice.id}/send`).send(body));
