@@ -30,6 +30,7 @@ import {
 } from '@/hooks/use-email-notifications';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { BillingContactCard, EmailLookCard } from '@/components/settings/EmailLookCard';
 import { SenderEmailPreferencesPanel } from '@/components/settings/SenderEmailPreferencesPanel';
 import { WorkspaceMailCard } from '@/components/settings/WorkspaceMailCard';
 
@@ -379,6 +380,10 @@ export function EmailNotificationsSection() {
 
         <div className="space-y-4">
           {view.kind === 'sender' ? <WorkspaceMailCard /> : null}
+          {view.kind === 'sender' ? (
+            <EmailLookCard value={draft.sender ?? { replyTo: '', displayName: '', signature: '' }} onChange={(sender) => setDraft({ ...draft, sender })} />
+          ) : null}
+          {view.kind === 'sender' ? <BillingContactCard /> : null}
           {view.kind === 'sender' ? <SenderEmailPreferencesPanel /> : null}
 
           {view.kind === 'reminders' ? (

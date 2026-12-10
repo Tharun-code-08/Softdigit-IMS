@@ -30,6 +30,7 @@ import {
 } from '../../common/plans/plan-config';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
+import { readCompanySenderPrefs } from '../email-notifications/email-sender-prefs';
 import { WorkspaceNoticesService } from './workspace-notices.service';
 import { MailRefusedError } from '../../common/mail/mail-failure';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -384,7 +385,8 @@ export class WorkspaceMailService {
       orderBy: { createdAt: 'asc' },
       select: { email: true },
     });
-    let replyTo = shop?.email?.trim() ?? '';
+    const prefs = await readCompanySenderPrefs(this.prisma, companyId).catch(() => null);
+    let replyTo = prefs?.replyTo || shop?.email?.trim() || '';
     if (!replyTo) {
       const owner = await this.prisma.user.findFirst({
         where: { ...memberOf(companyId, { roles: [RoleName.OWNER] }), isActive: true, deletedAt: null },
@@ -397,7 +399,7 @@ export class WorkspaceMailService {
       sender: {
         mode: 'platform_relay',
         companyId,
-        fromName: company.companyName,
+        fromName: prefs?.displayName || company.companyName,
         replyTo,
         dailyCap: BUSINESS_RELAY_DAILY_CAP[company.subscriptionPlan],
       },

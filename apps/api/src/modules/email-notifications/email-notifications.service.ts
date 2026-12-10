@@ -17,6 +17,7 @@ import {
   type EmailNotificationsConfig,
   type EmailTemplateId,
 } from './email-notifications.constants';
+import { isPlainEmailAddress, mergeSenderPrefs, normalizeSenderPrefs } from './email-sender-prefs';
 import type { PreviewEmailTemplateDto, UpdateEmailNotificationsDto } from './dto/update-email-notifications.dto';
 import type { EmailTemplateConfig } from './email-notifications.constants';
 
@@ -29,19 +30,7 @@ type PreparedEmail = {
   bcc?: string[];
 };
 
-const EMAIL_FORBIDDEN = /[\s,;<>]/;
-
-/** One plain address: local@domain.tld, no separators or angle brackets. */
-function isEmailAddress(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
-  const email = value.trim();
-  if (email.length > 254 || EMAIL_FORBIDDEN.test(email)) return false;
-  const at = email.indexOf('@');
-  if (at < 1 || at !== email.lastIndexOf('@')) return false;
-  const domain = email.slice(at + 1);
-  const dot = domain.lastIndexOf('.');
-  return dot > 0 && dot < domain.length - 1;
-}
+const isEmailAddress = isPlainEmailAddress;
 
 @Injectable()
 export class EmailNotificationsService {
@@ -98,6 +87,7 @@ export class EmailNotificationsService {
     return {
       version: '1.0',
       templates,
+      sender: normalizeSenderPrefs((raw as { sender?: unknown }).sender),
       reminders: {
         paymentReminderEnabled:
           source.reminders?.paymentReminderEnabled ?? defaults.reminders.paymentReminderEnabled,
@@ -155,6 +145,7 @@ export class EmailNotificationsService {
           ...companyConfig,
           ...shopConfig,
           templates: { ...companyConfig.templates, ...shopConfig.templates },
+          sender: mergeSenderPrefs(companyConfig.sender, shopConfig.sender),
           reminders: { ...companyConfig.reminders, ...shopConfig.reminders },
           internalAlerts: { ...companyConfig.internalAlerts, ...shopConfig.internalAlerts },
           isOverride: true,
@@ -283,6 +274,7 @@ export class EmailNotificationsService {
     return {
       ...companyConfig,
       templates: { ...companyConfig.templates, ...shopConfig.templates },
+      sender: mergeSenderPrefs(companyConfig.sender, shopConfig.sender),
       reminders: { ...companyConfig.reminders, ...shopConfig.reminders },
       internalAlerts: { ...companyConfig.internalAlerts, ...shopConfig.internalAlerts },
     };
@@ -318,7 +310,8 @@ export class EmailNotificationsService {
       text: defaults.text,
       html: defaults.html,
       overrides: customizedTemplateParts(templateId, template),
-      context,
+      context: { ...context, signature: config.sender?.signature ?? '' },
+      signature: config.sender?.signature,
       templateId,
     });
     return {

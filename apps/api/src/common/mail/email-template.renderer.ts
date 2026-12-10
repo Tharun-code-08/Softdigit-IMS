@@ -1,4 +1,5 @@
-import { emailTextFooter } from './design/layout';
+import { EMAIL_BODY_END, emailTextFooter } from './design/layout';
+import { EMAIL_COLORS } from './design/brand';
 import { wrapBusinessEmailHtml } from './email-layout.template';
 import { escapeHtml } from './escape-html';
 
@@ -14,6 +15,10 @@ const TEMPLATE_TITLES: Record<string, string> = {
   payment_reminder: 'Payment Reminder',
   user_invite: 'User Invitation',
   goods_receipt_posted: 'Goods Receipt Posted',
+  sales_order_customer: 'Sales Order',
+  supplier_bill_issued: 'Supplier Bill',
+  supplier_payment_recorded: 'Payment Made',
+  goods_receipt_supplier: 'Goods Receipt',
 };
 
 export function renderTemplateString(
@@ -43,6 +48,27 @@ export function finalizeEmailHtml(bodyHtml: string, title: string, companyName: 
   });
 }
 
+function signatureBlock(signature: string): string {
+  const lines = escapeHtml(signature).replace(/\r?\n/g, '<br>');
+  return (
+    `<p style="margin:24px 0 0;padding-top:12px;border-top:1px solid ${EMAIL_COLORS.border};font-size:14px;line-height:1.5;color:${EMAIL_COLORS.muted};">${lines}</p>`
+  );
+}
+
+function putSignatureInHtml(html: string, signature: string): string {
+  const block = signatureBlock(signature);
+  if (html.includes(EMAIL_BODY_END)) return html.replace(EMAIL_BODY_END, `${block}${EMAIL_BODY_END}`);
+  if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, `${block}</body>`);
+  return `${html}${block}`;
+}
+
+/** The plain-text copy: the signature after the message and before the footer rule. */
+function putSignatureInText(text: string, signature: string): string {
+  const rule = text.indexOf('\n--\n');
+  if (rule < 0) return `${text.replace(/\s*$/, '')}\n\n${signature}`;
+  return `${text.slice(0, rule).replace(/\s*$/, '')}\n\n${signature}${text.slice(rule)}`;
+}
+
 function stripHtmlToText(html: string): string {
   return html
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
@@ -63,6 +89,8 @@ export function mergeTemplateContent(args: {
   context: TemplateContext;
   layoutTitle?: string;
   templateId?: string;
+  /** Added at the end of the email (not when the template places it with {{signature}}). */
+  signature?: string;
 }) {
   const subjectSource = args.overrides?.subject?.trim() || args.subject;
   const textSource = args.overrides?.bodyText?.trim() || args.text;
@@ -74,8 +102,13 @@ export function mergeTemplateContent(args: {
   const companyName = String(args.context.company_name ?? '');
   const renderedHtml = renderTemplateString(htmlSource, args.context, { html: true });
   const renderedText = renderTemplateString(textSource, args.context);
-  const html = finalizeEmailHtml(renderedHtml, layoutTitle, companyName);
-  const text = renderedText || stripHtmlToText(html);
+  const signature = args.signature?.trim();
+  const placed = /\{\{\s*signature\s*\}\}/i.test(`${htmlSource}${textSource}`);
+  const addSignature = Boolean(signature) && !placed;
+  const finalHtml = finalizeEmailHtml(renderedHtml, layoutTitle, companyName);
+  const html = addSignature ? putSignatureInHtml(finalHtml, signature as string) : finalHtml;
+  const baseText = renderedText || stripHtmlToText(finalHtml);
+  const text = addSignature ? putSignatureInText(baseText, signature as string) : baseText;
   // The designed defaults carry their footer already (after a "--" line); a business's own wording gets
   // the workspace footer here.
   const footer = emailTextFooter({ kind: 'workspace', workspaceName: companyName || undefined });

@@ -22,9 +22,17 @@ export type EmailTemplateDefinition = {
   defaultBodyHtml: string;
 };
 
+/** How the workspace's business email presents itself. Empty means the default. */
+export type EmailSenderPrefs = {
+  replyTo: string;
+  displayName: string;
+  signature: string;
+};
+
 export type EmailNotificationsConfig = {
   version: '1.0';
   templates: Record<string, EmailTemplateConfig>;
+  sender: EmailSenderPrefs;
   reminders: {
     paymentReminderEnabled: boolean;
     paymentReminderDaysBefore: number[];
@@ -69,7 +77,7 @@ export function useEmailNotifications(shopId?: string) {
 
 export type EmailNotificationsSavePayload = Pick<
   EmailNotificationsConfig,
-  'version' | 'templates' | 'reminders' | 'internalAlerts'
+  'version' | 'templates' | 'sender' | 'reminders' | 'internalAlerts'
 >;
 
 export function toEmailNotificationsSavePayload(
@@ -78,6 +86,7 @@ export function toEmailNotificationsSavePayload(
   return {
     version: config.version,
     templates: config.templates,
+    sender: config.sender,
     reminders: config.reminders,
     internalAlerts: config.internalAlerts,
   };

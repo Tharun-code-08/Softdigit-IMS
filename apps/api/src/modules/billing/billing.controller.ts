@@ -6,6 +6,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Put,
   Res,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -27,7 +28,7 @@ import { CouponService } from '../coupons/coupon.service';
 import { CouponQuoteDto } from '../coupons/dto/coupon.dto';
 import { BillingQuoteService } from './billing-quote.service';
 import { billingContactEmail, normalizeBillingDetails } from './billing-details';
-import { CreateOrderDto, VerifyPaymentDto } from './dto/billing.dto';
+import { BillingContactDto, CreateOrderDto, VerifyPaymentDto } from './dto/billing.dto';
 import { appendPaymentStatus, historyEntry } from './payment-history';
 import { notifySubscriptionActivated } from './notify-activation';
 import { RazorpayService } from './razorpay.service';
@@ -261,6 +262,32 @@ export class BillingController {
     await notifySubscriptionActivated(this.lifecycle, companyId, payment);
 
     return this.subscriptions.getSnapshotForUser(user);
+  }
+
+  @Get('contact')
+  @RequirePermission('billing:manage')
+  @ApiOperation({ summary: 'The billing contact: where invoices and billing notices are copied besides the owner' })
+  async contact(@CurrentUser() user: RequestUser) {
+    const companyId = await this.subscriptions.resolveCompanyIdForUser(user);
+    if (!companyId) throw new BadRequestException('No organisation linked to this account');
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { billingDetails: true } });
+    return { email: billingContactEmail(company?.billingDetails) };
+  }
+
+  @Put('contact')
+  @RequirePermission('billing:manage')
+  @ApiOperation({ summary: 'Set or clear the billing contact email (the rest of the billing details stay)' })
+  async setContact(@CurrentUser() user: RequestUser, @Body() dto: BillingContactDto) {
+    const companyId = await this.subscriptions.resolveCompanyIdForUser(user);
+    if (!companyId) throw new BadRequestException('No organisation linked to this account');
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { billingDetails: true } });
+    const current = company?.billingDetails && typeof company.billingDetails === 'object' ? (company.billingDetails as Record<string, string | null>) : {};
+    const details = normalizeBillingDetails({ ...current, email: dto.email ?? null });
+    await this.prisma.company.update({
+      where: { id: companyId },
+      data: { billingDetails: details ? (details as Prisma.InputJsonValue) : Prisma.DbNull },
+    });
+    return { email: details?.email ?? null };
   }
 
   @Post('marketing-opt-out')

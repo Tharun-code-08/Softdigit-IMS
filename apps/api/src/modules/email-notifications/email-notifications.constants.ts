@@ -32,9 +32,24 @@ export type EmailInternalAlertConfig = {
   recipients: string[];
 };
 
+/** How the workspace's business email presents itself. Empty means the default. */
+export type EmailSenderPrefs = {
+  /** Where replies go when the workspace sends from the platform address (default: the shop's email). */
+  replyTo: string;
+  /** The name before "via SoftdigitIMS" (default: the business name). */
+  displayName: string;
+  /** Added at the end of every business email. */
+  signature: string;
+};
+
+export const EMPTY_SENDER_PREFS: EmailSenderPrefs = { replyTo: '', displayName: '', signature: '' };
+export const MAX_SIGNATURE_LENGTH = 1000;
+export const MAX_DISPLAY_NAME_LENGTH = 80;
+
 export type EmailNotificationsConfig = {
   version: '1.0';
   templates: Record<EmailTemplateId, EmailTemplateConfig>;
+  sender: EmailSenderPrefs;
   reminders: {
     paymentReminderEnabled: boolean;
     paymentReminderDaysBefore: number[];
@@ -232,6 +247,7 @@ export function buildDefaultEmailNotificationsConfig(): EmailNotificationsConfig
   return {
     version: '1.0',
     templates,
+    sender: { ...EMPTY_SENDER_PREFS },
     reminders: {
       paymentReminderEnabled: true,
       paymentReminderDaysBefore: [7, 3, 1],
