@@ -163,14 +163,14 @@ describe('stock voucher parity with the inline postings it replaces', () => {
       const fact = { kind: 'DAMAGED_STOCK' as const, shopId: SHOP, userId: USER, damageId: 'dm-1', damageNumber: 'DMG-00001', damageDate: DAY, reason, value: D('31.25') };
       const posted = await plain(stockWrittenOffVoucher(fact));
       expect(posted).toStrictEqual(await plain(oldDamaged(reason, D('31.25'))));
-      expect(posted.description.length).toBeLessThanOrEqual(500);
+      expect((posted.description ?? '').length).toBeLessThanOrEqual(500);
     });
     it.each([['expired'], [undefined], ['y'.repeat(900)]])('a scrapped lot is the same with reason %j', async (reason) => {
       const fact = { kind: 'LOT_SCRAP' as const, shopId: SHOP, userId: USER, lotId: 'lot-1', lotNumber: 'L-77', reason, value: D('31.25') };
       const input = stockWrittenOffVoucher(fact);
       const posted = await plain(input);
       expect(posted).toStrictEqual(await plain(oldScrap(reason, D('31.25'))));
-      expect(posted.description.length).toBeLessThanOrEqual(500);
+      expect((posted.description ?? '').length).toBeLessThanOrEqual(500);
       // Scrapped today in the company's calendar: no posting date.
       expect('postingDate' in input).toBe(false);
     });
