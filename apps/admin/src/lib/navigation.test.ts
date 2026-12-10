@@ -9,6 +9,13 @@ describe('navigation: leads and Enterprise', () => {
     expect(to.indexOf('/leads')).toBe(to.indexOf('/support') + 1);
   });
 
+  it('lists the Pricing switch-over with the billing screens, after Coupons', () => {
+    const billing = NAV_GROUPS.find((g) => g.label === 'Billing')?.items;
+    expect(billing).toContainEqual({ to: '/pricing-switchover', label: 'Pricing switch-over' });
+    const to = billing?.map((i) => i.to) ?? [];
+    expect(to.indexOf('/pricing-switchover')).toBe(to.indexOf('/coupons') + 1);
+  });
+
   it('lists a tenant Enterprise page with billing and lifecycle', () => {
     const group = TENANT_GROUPS.find((g) => g.label === 'Billing & lifecycle');
     expect(group?.items.map((i) => i.path)).toEqual(['billing', 'enterprise', 'lifecycle']);

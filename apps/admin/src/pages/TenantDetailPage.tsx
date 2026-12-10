@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { InlineError } from '@/components/ui/InlineError';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
+import { planLabel } from '@/lib/enterprise-api';
 import { ago, inr, overviewApi, usd, type Signal, type TenantOverview } from '@/lib/overview-api';
 import { platformApi } from '@/lib/platform-api';
 
@@ -78,7 +79,7 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
 
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Plan">
-          {company.subscriptionPlan}
+          {planLabel(company.subscriptionPlan)}
           {company.billingCycle && <span className="text-sm font-normal text-slate-500"> · {company.billingCycle.toLowerCase()}</span>}
         </Stat>
         <Stat label="Subscription">
@@ -180,7 +181,7 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
               {data.payments.recent.slice(0, 5).map((p) => (
                 <li key={p.id} className="flex justify-between py-1">
                   <span>
-                    {p.plan} · INR {(p.amountPaise / 100).toLocaleString('en-IN')}
+                    {planLabel(p.plan)} · INR {(p.amountPaise / 100).toLocaleString('en-IN')}
                   </span>
                   <span className={clsx(p.status === 'failed' ? 'text-red-700' : 'text-slate-500')}>
                     {p.status} · {date(p.createdAt)}

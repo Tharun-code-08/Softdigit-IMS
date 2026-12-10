@@ -6,6 +6,7 @@ import { CopyField } from '@/components/ui/CopyField';
 import { InlineError } from '@/components/ui/InlineError';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { planLabel } from '@/lib/enterprise-api';
 import { day } from '@/lib/lifecycle-api';
 import { TENANT_GROUPS } from '@/lib/navigation';
 import { platformApi } from '@/lib/platform-api';
@@ -35,7 +36,7 @@ export function TenantLayout() {
             {!tenant.data.isActive && <StatusBadge status="INACTIVE" tone="danger" label="inactive" />}
             {tenant.data.suspendedAt && <StatusBadge status="SUSPENDED" tone="danger" label="suspended by SoftDigit" />}
             <span className="text-sm text-slate-500">
-              {tenant.data.subscriptionPlan}
+              {planLabel(tenant.data.subscriptionPlan)}
               {tenant.data.complimentary && ' · complimentary'}
             </span>
             <span className="ml-auto">

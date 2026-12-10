@@ -175,7 +175,7 @@ describe('billing and lifecycle pages', () => {
     });
     const add = vi.spyOn(lifecycleApi, 'addNote').mockResolvedValue({ id: 'n1', companyId: CO, authorId: 'a', authorName: 'Admin One', body: 'Call on Monday', createdAt: '2026-12-05T00:00:00Z' });
     wrap(<Routes><Route path="/tenants/:companyId/lifecycle" element={<TenantLifecyclePage />} /></Routes>, `/tenants/${CO}/lifecycle`);
-    expect(await screen.findByText(/plan plus → pro, cycle yearly → monthly · Reason: Asked by email/)).toBeInTheDocument();
+    expect(await screen.findByText(/plan Growth \(Plus\) → Starter \(Pro\), cycle yearly → monthly · Reason: Asked by email/)).toBeInTheDocument();
     expect(screen.getByText('Workspace created')).toBeInTheDocument();
     expect(screen.getByText('Admins only, never shown to the tenant')).toBeInTheDocument();
     const button = screen.getByRole('button', { name: 'Add note' });

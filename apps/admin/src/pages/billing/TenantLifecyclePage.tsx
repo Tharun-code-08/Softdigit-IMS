@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
+import { planLabel } from '@/lib/enterprise-api';
 import { lifecycleApi, type LifecycleHistory } from '@/lib/lifecycle-api';
 
 const ACTION_LABEL: Record<string, string> = {
@@ -18,7 +19,7 @@ const ACTION_LABEL: Record<string, string> = {
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-/** What an admin action changed, in one line: "plan PLUS → PRO, cycle yearly → monthly". */
+/** What an admin action changed, in one line: "plan Growth (Plus) → Starter (Pro), cycle yearly → monthly". */
 function summary(a: LifecycleHistory['actions'][number]): string {
   const before = a.oldValues ?? {};
   const after = a.newValues ?? {};
@@ -30,10 +31,10 @@ function summary(a: LifecycleHistory['actions'][number]): string {
     ['subscriptionEndsAt', 'paid until'],
     ['complimentary', 'complimentary'],
   ];
-  const fmt = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? new Date(v).toLocaleDateString() : String(v).toLowerCase());
+  const fmt = (v: unknown, k?: string) => (k === 'subscriptionPlan' && typeof v === 'string' ? planLabel(v) : v === null || v === undefined ? '—' : typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? new Date(v).toLocaleDateString() : String(v).toLowerCase());
   return fields
-    .filter(([k]) => k in after && fmt(before[k]) !== fmt(after[k]))
-    .map(([k, label]) => `${label} ${fmt(before[k])} → ${fmt(after[k])}`)
+    .filter(([k]) => k in after && fmt(before[k], k) !== fmt(after[k], k))
+    .map(([k, label]) => `${label} ${fmt(before[k], k)} → ${fmt(after[k], k)}`)
     .join(', ');
 }
 

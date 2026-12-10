@@ -6,6 +6,7 @@ import { buttonClass } from '@/components/ui/button';
 import { InlineError } from '@/components/ui/InlineError';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { planLabel } from '@/lib/enterprise-api';
 import { bytes, configCenterApi, type LimitRow, type QuotaPolicy } from '@/lib/ops-api';
 
 const LABEL: Record<string, string> = {
@@ -62,7 +63,7 @@ export function TenantLimitsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader level={2} title="Limits" description={data ? `${data.plan} plan. ${data.planSource}` : 'Limits, use and where each limit comes from.'} />
+      <PageHeader level={2} title="Limits" description={data ? `${planLabel(data.plan)} plan. ${data.planSource}` : 'Limits, use and where each limit comes from.'} />
       {limits.isError && <InlineError error={limits.error} onRetry={() => void limits.refetch()} />}
 
       <Section title="Limits and use" description="Use is counted for the current period. Over a hard limit, new work is refused; soft and warning limits only alert.">

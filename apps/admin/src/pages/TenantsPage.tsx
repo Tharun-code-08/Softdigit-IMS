@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { SearchInput, useDebouncedValue } from '@/components/ui/SearchInput';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useCursorPages } from '@/components/ui/useCursorPages';
+import { planLabel } from '@/lib/enterprise-api';
 import { day } from '@/lib/lifecycle-api';
 import { platformApi, type SubscriptionPlan, type TenantFilters, type TenantPage, type TenantSort, type TenantState } from '@/lib/platform-api';
 
@@ -37,7 +38,7 @@ const columns: Column<Tenant>[] = [
     header: 'Plan',
     cell: (tenant) => (
       <>
-        {tenant.subscriptionPlan}
+        {planLabel(tenant.subscriptionPlan)}
         {tenant.billingCycle && tenant.subscriptionPlan !== 'TRIAL' && <span className="text-slate-500"> · {tenant.billingCycle.toLowerCase()}</span>}
         {tenant.complimentary && <div className="text-xs text-slate-500">complimentary</div>}
       </>
@@ -150,7 +151,7 @@ export function TenantsPage() {
         actions={<SearchInput label="Search tenants" placeholder="Search by name or code" value={search} onChange={setSearch} />}
       />
       <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Filters">
-        <Select label="Plan" value={filters.plan ?? ''} onChange={(v) => setFilter('plan', v)} options={[{ value: '', label: 'Any plan' }, ...PLANS.map((p) => ({ value: p, label: p }))]} />
+        <Select label="Plan" value={filters.plan ?? ''} onChange={(v) => setFilter('plan', v)} options={[{ value: '', label: 'Any plan' }, ...PLANS.map((p) => ({ value: p, label: planLabel(p) }))]} />
         <Select label="Subscription" value={filters.status ?? ''} onChange={(v) => setFilter('status', v)} options={[{ value: '', label: 'Any status' }, ...STATUSES.map((s) => ({ value: s, label: s.toLowerCase() }))]} />
         <Select label="State" value={filters.state ?? ''} onChange={(v) => setFilter('state', v)} options={[{ value: '', label: 'Any state' }, ...STATES]} />
         <Select label="Sort" value={filters.sort ?? 'created'} onChange={(v) => setFilter('sort', v === 'created' ? '' : v)} options={SORTS} />

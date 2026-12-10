@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { buttonClass } from '@/components/ui/button';
 import { useToast } from '@/components/ui/Toast';
+import { planLabel } from '@/lib/enterprise-api';
 import { useSession } from '@/lib/session';
 import { SUPPORT_CATEGORIES, SUPPORT_MESSAGE_MAX, supportApi, type SupportDetail, type SupportPriority, type SupportStatus } from '@/lib/support-api';
 import { PriorityBadge, SlaTimer, STATUS_LABEL, statusTone, timeAgo } from './support-ui';
@@ -308,7 +309,7 @@ function ContextPanel({ data }: { data: SupportDetail }) {
           {company.companyCode ? ` (${company.companyCode})` : ''}
         </dd>
         <dt className="text-slate-500">Plan</dt>
-        <dd>{company.subscriptionPlan ?? '–'}</dd>
+        <dd>{planLabel(company.subscriptionPlan)}</dd>
         <dt className="text-slate-500">Subscription</dt>
         <dd>{company.subscriptionStatus?.toLowerCase() ?? '–'}</dd>
         {company.trialEndsAt && (
