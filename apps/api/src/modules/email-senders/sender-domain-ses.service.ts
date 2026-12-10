@@ -149,7 +149,8 @@ export class SenderDomainSesService {
       purpose: 'dkim' as const,
       type: 'CNAME' as const,
       host: `${token}._domainkey.${domain}`,
-      value: `${token}.${DKIM_TARGET_SUFFIX}`,
+      // The provider names the zone; the fallback is what its records in Mumbai point at today.
+      value: `${token}.${row.dkimHostedZone || DKIM_TARGET_SUFFIX}`,
       required: true,
     }));
     const region = this.ses.region();
@@ -273,6 +274,7 @@ export class SenderDomainSesService {
       where: { id: row.id },
       data: {
         dkimTokens: state.dkimTokens,
+        dkimHostedZone: state.dkimHostedZone,
         dkimStatus: state.dkimStatus ?? 'PENDING',
         mailFromDomain: mailFromStatus ? mailFromDomain : null,
         mailFromStatus,
@@ -314,13 +316,14 @@ export class SenderDomainSesService {
     return this.settle(row, {
       dkimStatus: failed ? 'FAILED' : (state.dkimStatus ?? row.dkimStatus),
       dkimTokens: state.dkimTokens.length > 0 ? state.dkimTokens : row.dkimTokens,
+      dkimHostedZone: state.dkimHostedZone ?? row.dkimHostedZone,
       mailFromStatus: state.mailFromStatus ?? row.mailFromStatus,
       verifiedForSending: verified,
       sesCheckedAt: now,
       sesError: verified
         ? null
         : failed
-          ? 'The provider could not find the DKIM records. Check that all three CNAME records are published exactly as shown, then check again.'
+          ? 'The provider could not find the DKIM records. Check that all three CNAME records are published exactly as shown, then check again. If they are and it still fails, start again for fresh records.'
           : null,
     });
   }
@@ -328,10 +331,9 @@ export class SenderDomainSesService {
   private async settle(row: DomainRow, data: Prisma.EmailSenderDomainUpdateInput): Promise<DomainRow> {
     const verified = data.verifiedForSending === true;
     const lostIt = data.verifiedForSending === false && row.verifiedForSending;
-    const updated = await this.prisma.emailSenderDomain.update({
-      where: { id: row.id },
-      data: { ...data, ...(verified && !row.verifiedForSending ? { status: EmailSenderStatus.VERIFIED, verifiedAt: new Date() } : {}) },
-    });
+    // The older `status` and `verifiedAt` belong to the TXT-record check and are never written here: this kind of
+    // domain is described by `verifiedForSending`, and a stale "verified" would outlive a lapse or a disconnect.
+    const updated = await this.prisma.emailSenderDomain.update({ where: { id: row.id }, data });
     // An address on this domain with no mail server of its own has nothing else to prove: the domain is the proof.
     if (verified && !row.verifiedForSending) {
       await this.prisma.emailSenderIdentity.updateMany({
@@ -398,7 +400,7 @@ export class SenderDomainSesService {
     }
     await this.prisma.emailSenderDomain.update({
       where: { id: row.id },
-      data: { sesIdentity: null, dkimTokens: [], dkimStatus: null, mailFromDomain: null, mailFromStatus: null, verifiedForSending: false, sesRequestedAt: null, sesCheckedAt: null, sesError: null },
+      data: { sesIdentity: null, dkimTokens: [], dkimHostedZone: null, dkimStatus: null, mailFromDomain: null, mailFromStatus: null, verifiedForSending: false, sesRequestedAt: null, sesCheckedAt: null, sesError: null },
     });
     await this.prisma.emailSenderIdentity.updateMany({
       where: { companyId, domainId: row.id, senderType: EmailSenderType.CUSTOM_DOMAIN, smtpHost: null },
@@ -406,6 +408,30 @@ export class SenderDomainSesService {
     });
     await this.audit.logTenant(user, { action: AuditAction.DELETE, entityType: 'SENDER_DOMAIN', entityId: row.id, oldValues: { domain: row.domain, method: 'ses_dkim' } });
     return { disconnected: true };
+  }
+
+  /**
+   * Starts a domain over: the provider's identity is removed and asked for again, which gives fresh records and a
+   * fresh 72 hours. The provider documents no way to restart the check of an identity that has failed, so this is
+   * the way back. The workspace keeps its claim on the domain throughout, so nobody else can take it in between.
+   */
+  async restart(user: RequestUser, rawDomain: string): Promise<OwnDomainSetup> {
+    this.assertEnabled();
+    if (user.role !== RoleName.OWNER) throw new ForbiddenException('Only the workspace owner can connect a domain.');
+    const domain = rawDomain.trim().toLowerCase();
+    const row = await this.rowFor(this.companyId(user), domain);
+    try {
+      await this.ses.delete(domain);
+    } catch (error) {
+      this.logger.warn(`Removing the provider identity for ${domain} to start again failed: ${(error as Error).message}`);
+      throw new ServiceUnavailableException('Could not restart this domain with the mail provider. Try again in a few minutes.');
+    }
+    await this.prisma.emailSenderDomain.update({
+      where: { id: row.id },
+      data: { dkimTokens: [], dkimHostedZone: null, dkimStatus: null, mailFromStatus: null, verifiedForSending: false, sesCheckedAt: null, sesError: null },
+    });
+    // An own claim with no records yet is exactly what connect() carries on from.
+    return this.connect(user, domain);
   }
 
   // ---- sending -------------------------------------------------------------------------------------

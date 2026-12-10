@@ -3203,6 +3203,8 @@ model EmailSenderDomain {
   sesIdentity        String?   @map("ses_identity")
   dkimTokens         String[]  @default([]) @map("dkim_tokens")
   dkimStatus         String?   @map("dkim_status")
+  // Where the provider's DKIM CNAMEs point (their SigningHostedZone): the target is `<token>.<zone>`. It varies by region.
+  dkimHostedZone     String?   @map("dkim_hosted_zone")
   mailFromDomain     String?   @map("mail_from_domain")
   mailFromStatus     String?   @map("mail_from_status")
   verifiedForSending Boolean   @default(false) @map("verified_for_sending")

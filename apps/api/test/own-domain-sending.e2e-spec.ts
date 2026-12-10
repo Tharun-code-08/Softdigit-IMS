@@ -94,7 +94,7 @@ describe('Own-domain sending (e2e)', () => {
     jest.spyOn(client, 'region').mockReturnValue('ap-south-1');
     jest.spyOn(client, 'create').mockImplementation(async (domain: string) => {
       if (provider.has(domain)) throw new SesIdentityAlreadyExistsError(domain);
-      const state: SesIdentityState = { verifiedForSending: false, dkimStatus: 'PENDING', dkimTokens: [1, 2, 3].map((n) => `${domain.replace(/\W/g, '').slice(0, 12)}tok${n}`), mailFromDomain: null, mailFromStatus: null };
+      const state: SesIdentityState = { verifiedForSending: false, dkimStatus: 'PENDING', dkimTokens: [1, 2, 3].map((n) => `${domain.replace(/\W/g, '').slice(0, 12)}tok${n}${provider.size}`), dkimHostedZone: 'dkim.amazonses.com', mailFromDomain: null, mailFromStatus: null };
       provider.set(domain, state);
       return state;
     });
@@ -204,6 +204,10 @@ describe('Own-domain sending (e2e)', () => {
     expect(unwrap(check.body)).toMatchObject({ status: 'verified', verifiedForSending: true, error: null });
     const row = await prisma.emailSenderIdentity.findFirstOrThrow({ where: { companyId: a.companyId, email: `sales@${domainA}` } });
     expect(row).toMatchObject({ status: EmailSenderStatus.VERIFIED });
+    // The older TXT-check columns stay as they were: verified-ness lives in verifiedForSending alone.
+    expect(await prisma.emailSenderDomain.findFirstOrThrow({ where: { domain: domainA } })).toMatchObject({ status: EmailSenderStatus.PENDING, verifiedAt: null, verifiedForSending: true });
+    const listed = unwrap<{ customDomains: { domain: string; status: string }[] }>((await as(owner, 'get', BASE).expect(200)).body);
+    expect(listed.customDomains.find((d) => d.domain === domainA)?.status).toBe('VERIFIED');
 
     const sent = await asWorkspace(a.companyId, () => app.get(MailService).sendTenantMail(a.companyId, message));
     expect(sent).toMatchObject({ sentVia: 'own_domain', from: `sales@${domainA}`, replyTo: `sales@${domainA}` });
@@ -274,8 +278,28 @@ describe('Own-domain sending (e2e)', () => {
     provider.set(domainA, { ...provider.get(domainA)!, verifiedForSending: false, dkimStatus: 'FAILED' });
     await app.get(SenderDomainSesService).checkPending();
     expect(await prisma.emailSenderDomain.findFirstOrThrow({ where: { domain: domainA } })).toMatchObject({ verifiedForSending: false, dkimStatus: 'FAILED' });
+    const lapsed = unwrap<{ customDomains: { domain: string; status: string }[] }>((await as(await signIn(a.ownerEmail), 'get', BASE).expect(200)).body);
+    expect(lapsed.customDomains.find((d) => d.domain === domainA)?.status).toBe('FAILED');
     expect((await asWorkspace(a.companyId, () => app.get(MailService).sendTenantMail(a.companyId, message))).sentVia).toBe('relay');
     expect(await prisma.emailSenderIdentity.count({ where: { companyId: a.companyId, status: EmailSenderStatus.VERIFIED } })).toBe(0);
+  });
+
+  it('starts a failed domain over with fresh records, keeping the claim', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const owner = await signIn(a.ownerEmail);
+    const before = await prisma.emailSenderDomain.findFirstOrThrow({ where: { domain: domainA } });
+    const res = await as(owner, 'post', `${BASE}/domains/${domainA}/ses/restart`);
+    expect(res.status).toBe(201);
+    expect(unwrap(res.body)).toMatchObject({ status: 'pending', verifiedForSending: false });
+    const after = await prisma.emailSenderDomain.findFirstOrThrow({ where: { domain: domainA } });
+    expect(after.dkimTokens).not.toEqual(before.dkimTokens);
+    expect(after.sesIdentity).toBe(domainA);
+    // Nobody else could take it in between: another workspace is still refused.
+    expect((await as(await signIn(b.ownerEmail), 'post', `${BASE}/own-domain`).send({ domain: domainA })).status).toBe(409);
+    // It verifies again from the provider's word.
+    provider.set(domainA, verified(domainA));
+    await as(owner, 'post', `${BASE}/domains/${domainA}/ses/check`).expect(201);
+    expect((await asWorkspace(a.companyId, () => app.get(MailService).sendTenantMail(a.companyId, message))).sentVia).toBe('own_domain');
   });
 
   it('disconnects, removing the provider identity and the right to send', async () => {
@@ -286,7 +310,10 @@ describe('Own-domain sending (e2e)', () => {
     expect(unwrap(res.body)).toEqual({ disconnected: true });
     expect(client.delete).toHaveBeenCalledWith(domainB);
     expect(provider.has(domainB)).toBe(false);
-    expect(await prisma.emailSenderDomain.findFirstOrThrow({ where: { domain: domainB } })).toMatchObject({ sesIdentity: null, verifiedForSending: false, dkimTokens: [] });
+    // Left as a plain row with nothing verified about it: no stale "verified" survives the disconnect.
+    expect(await prisma.emailSenderDomain.findFirstOrThrow({ where: { domain: domainB } })).toMatchObject({
+      sesIdentity: null, verifiedForSending: false, dkimTokens: [], status: EmailSenderStatus.PENDING, verifiedAt: null,
+    });
     // The domain is free again for any workspace to connect.
     await as(await signIn(a.ownerEmail), 'post', `${BASE}/own-domain`).send({ domain: domainB }).expect(201);
   });

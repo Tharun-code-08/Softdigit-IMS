@@ -151,7 +151,7 @@ if ((env.MARKETING_SEND_ENABLED || '').trim().toLowerCase() === 'true') {
 // Own-domain sending (mail plan 3.2): per-domain identities in the platform's SES account, so the server's role must be allowed to manage them.
 if ((env.OWN_DOMAIN_SENDING_ENABLED || '').trim().toLowerCase() === 'true') {
   if (!(env.SES_BUSINESS_CONFIGURATION_SET || '').trim()) bad("OWN_DOMAIN_SENDING_ENABLED is true but SES_BUSINESS_CONFIGURATION_SET is not set: a workspace's bounces would land on the account-wide suppression list");
-  else info('own-domain sending is on: the server role needs ses:CreateEmailIdentity, GetEmailIdentity, DeleteEmailIdentity, PutEmailIdentityMailFromAttributes (checked by the first domain a workspace connects)');
+  else info('own-domain sending is on: the server role needs, on identity/*, ses:CreateEmailIdentity, ses:TagResource, ses:GetEmailIdentity, ses:DeleteEmailIdentity and ses:PutEmailIdentityMailFromAttributes, and on the configuration set ses:GetConfigurationSet and ses:PutEmailIdentityConfigurationSetAttributes (the AWS docs do not say which of the last two creating with a configuration set needs, so grant both; the first connect proves it)');
 }
 if (env.SECRET_VAULT_KEYS && env.SECRET_VAULT_ACTIVE_KEY) ok('SECRET_VAULT_KEYS and SECRET_VAULT_ACTIVE_KEY are set (GST portal credentials, webhooks)');
 else info('SECRET_VAULT_KEYS / SECRET_VAULT_ACTIVE_KEY not both set: GST portal credentials and webhooks will be unavailable');

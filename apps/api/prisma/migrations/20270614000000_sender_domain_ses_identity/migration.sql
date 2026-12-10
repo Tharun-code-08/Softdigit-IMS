@@ -6,6 +6,7 @@ ALTER TABLE "email_sender_domains"
   ADD COLUMN "ses_identity" TEXT,
   ADD COLUMN "dkim_tokens" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   ADD COLUMN "dkim_status" TEXT,
+  ADD COLUMN "dkim_hosted_zone" TEXT,
   ADD COLUMN "mail_from_domain" TEXT,
   ADD COLUMN "mail_from_status" TEXT,
   ADD COLUMN "verified_for_sending" BOOLEAN NOT NULL DEFAULT false,

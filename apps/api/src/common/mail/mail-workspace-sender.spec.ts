@@ -133,6 +133,11 @@ describe('business mail from the workspace\'s own verified domain', () => {
     expect(result).toMatchObject({ from: 'sales@acme.in', sentVia: 'own_domain' });
   });
 
+  it('is described to the composer as the workspace\'s own address, not the platform\'s', async () => {
+    const { service } = withDomain(SES);
+    await expect(service.describeBusinessSender('co-1')).resolves.toEqual({ mode: 'own_domain', fromName: 'Acme Sales', fromEmail: 'sales@acme.in', replyTo: 'sales@acme.in' });
+  });
+
   it("is never copied to the platform's BCC address, and counts its recipients against the daily cap", async () => {
     const { service, fake } = withDomain(SES);
     await service.sendTenantMail('co-1', { ...message, cc: 'b@acme.test' });

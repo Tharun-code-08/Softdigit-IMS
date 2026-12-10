@@ -19,6 +19,8 @@ export type SesIdentityState = {
   verifiedForSending: boolean;
   dkimStatus: string | null;
   dkimTokens: string[];
+  /** Where the DKIM CNAMEs point, as the provider names it (`<token>.<zone>`); it varies by region. Null when it did not say. */
+  dkimHostedZone: string | null;
   mailFromDomain: string | null;
   mailFromStatus: string | null;
 };
@@ -46,7 +48,7 @@ const named = (error: unknown, ...names: string[]) => names.includes((error as A
 
 type Described = {
   VerifiedForSendingStatus?: boolean;
-  DkimAttributes?: { Status?: string; Tokens?: string[] };
+  DkimAttributes?: { Status?: string; Tokens?: string[]; SigningHostedZone?: string };
   MailFromAttributes?: { MailFromDomain?: string; MailFromDomainStatus?: string };
 };
 
@@ -55,6 +57,7 @@ function stateOf(output: Described): SesIdentityState {
     verifiedForSending: output.VerifiedForSendingStatus === true,
     dkimStatus: output.DkimAttributes?.Status ?? null,
     dkimTokens: output.DkimAttributes?.Tokens ?? [],
+    dkimHostedZone: output.DkimAttributes?.SigningHostedZone?.trim().replace(/\.$/, '') || null,
     mailFromDomain: output.MailFromAttributes?.MailFromDomain ?? null,
     mailFromStatus: output.MailFromAttributes?.MailFromDomainStatus ?? null,
   };

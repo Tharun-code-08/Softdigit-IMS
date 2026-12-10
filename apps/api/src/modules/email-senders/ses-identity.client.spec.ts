@@ -35,13 +35,14 @@ describe('AwsSesIdentityClient', () => {
   });
 
   it('creates a domain identity with its own 2048-bit DKIM key and the workspace configuration set', async () => {
-    send.mockResolvedValue({ VerifiedForSendingStatus: false, DkimAttributes: { Status: 'PENDING', Tokens: ['a', 'b', 'c'] } });
+    send.mockResolvedValue({ VerifiedForSendingStatus: false, DkimAttributes: { Status: 'PENDING', Tokens: ['a', 'b', 'c'], SigningHostedZone: 'dkim.ap-south-1.amazonses.com.' } });
     const state = await client().create('acme.in', 'softdigit-business');
     expect(sentCommand()).toMatchObject({
       name: 'Create',
       input: { EmailIdentity: 'acme.in', DkimSigningAttributes: { NextSigningKeyLength: 'RSA_2048_BIT' }, ConfigurationSetName: 'softdigit-business' },
     });
-    expect(state).toEqual({ verifiedForSending: false, dkimStatus: 'PENDING', dkimTokens: ['a', 'b', 'c'], mailFromDomain: null, mailFromStatus: null });
+    // The zone the provider names, as a host name, is what the DKIM records point at.
+    expect(state).toEqual({ verifiedForSending: false, dkimStatus: 'PENDING', dkimTokens: ['a', 'b', 'c'], dkimHostedZone: 'dkim.ap-south-1.amazonses.com', mailFromDomain: null, mailFromStatus: null });
   });
 
   it('leaves the configuration set out when there is none', async () => {
@@ -63,7 +64,7 @@ describe('AwsSesIdentityClient', () => {
       DkimAttributes: { Status: 'SUCCESS', Tokens: ['a'] },
       MailFromAttributes: { MailFromDomain: 'bounce.acme.in', MailFromDomainStatus: 'SUCCESS' },
     });
-    await expect(client().get('acme.in')).resolves.toEqual({ verifiedForSending: true, dkimStatus: 'SUCCESS', dkimTokens: ['a'], mailFromDomain: 'bounce.acme.in', mailFromStatus: 'SUCCESS' });
+    await expect(client().get('acme.in')).resolves.toEqual({ verifiedForSending: true, dkimStatus: 'SUCCESS', dkimTokens: ['a'], dkimHostedZone: null, mailFromDomain: 'bounce.acme.in', mailFromStatus: 'SUCCESS' });
     send.mockRejectedValue(aws('NotFoundException'));
     await expect(client().get('acme.in')).resolves.toBeNull();
     send.mockRejectedValue(aws('TooManyRequestsException'));

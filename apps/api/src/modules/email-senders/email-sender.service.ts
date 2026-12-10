@@ -255,8 +255,15 @@ export class EmailSenderService implements OnApplicationBootstrap {
           id: domain.id,
           domain: domain.domain,
           method: providerManaged ? ('ses_dkim' as const) : ('txt_token' as const),
-          status: domain.status,
-          verifiedAt: domain.verifiedAt,
+          // A provider-managed domain is as verified as the provider says; the TXT-check column describes the older flow only.
+          status: providerManaged
+            ? domain.verifiedForSending
+              ? EmailSenderStatus.VERIFIED
+              : domain.dkimStatus === 'FAILED'
+                ? EmailSenderStatus.FAILED
+                : EmailSenderStatus.PENDING
+            : domain.status,
+          verifiedAt: providerManaged ? (domain.verifiedForSending ? domain.sesCheckedAt : null) : domain.verifiedAt,
           dkimHost: domain.dkimHost,
           dkimValue: domain.dkimValue,
           ownDomain: providerManaged && this.ownDomain ? this.ownDomain.describe(domain) : null,

@@ -164,6 +164,17 @@ export function useCheckOwnDomain() {
   });
 }
 
+export function useRestartOwnDomain() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (domain: string) => {
+      const res = await api.post(`/settings/email-notifications/senders/domains/${encodeURIComponent(domain)}/ses/restart`);
+      return apiData(res) as OwnDomainSetup;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
 export function useDisconnectOwnDomain() {
   const qc = useQueryClient();
   return useMutation({

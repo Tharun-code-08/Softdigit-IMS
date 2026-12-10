@@ -9,7 +9,7 @@ type Row = Record<string, any>;
 
 const TOKENS = ['tok1aaaa', 'tok2bbbb', 'tok3cccc'];
 const pending = (over: Partial<SesIdentityState> = {}): SesIdentityState => ({
-  verifiedForSending: false, dkimStatus: 'PENDING', dkimTokens: TOKENS, mailFromDomain: null, mailFromStatus: null, ...over,
+  verifiedForSending: false, dkimStatus: 'PENDING', dkimTokens: TOKENS, dkimHostedZone: null, mailFromDomain: null, mailFromStatus: null, ...over,
 });
 const owner = (companyId = 'co-1'): RequestUser => ({ id: 'u-1', companyId, role: RoleName.OWNER, email: 'o@acme.test' }) as unknown as RequestUser;
 const paidCompany = { subscriptionPlan: SubscriptionPlan.PRO, subscriptionStatus: SubscriptionStatus.ACTIVE, trialEndsAt: null, subscriptionEndsAt: new Date(Date.now() + 30 * 86400000) };
@@ -116,6 +116,15 @@ describe('SenderDomainSesService.connect', () => {
     expect(audit.logTenant).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ entityType: 'SENDER_DOMAIN', newValues: { domain: 'acme.in', method: 'ses_dkim' } }));
   });
 
+  it('points the records at the zone the provider names, and falls back to its usual one', async () => {
+    const named = build();
+    named.ses.create.mockResolvedValue(pending({ dkimHostedZone: 'dkim.ap-south-1.amazonses.com' }));
+    const setup = await named.service.connect(owner(), 'acme.in');
+    expect(setup.records.filter((r) => r.required).map((r) => r.value)).toEqual(TOKENS.map((t) => `${t}.dkim.ap-south-1.amazonses.com`));
+    const unnamed = await build().service.connect(owner(), 'acme.in');
+    expect(unnamed.records.filter((r) => r.required).map((r) => r.value)).toEqual(TOKENS.map((t) => `${t}.dkim.amazonses.com`));
+  });
+
   it('does not ask the provider again for a domain it already holds for this workspace', async () => {
     const { service, ses } = build();
     await service.connect(owner(), 'acme.in');
@@ -207,7 +216,10 @@ describe('SenderDomainSesService.check / refresh', () => {
     ses.get.mockResolvedValue(pending({ verifiedForSending: true, dkimStatus: 'SUCCESS' }));
     const setup = await service.check(owner(), 'acme.in');
     expect(setup).toMatchObject({ status: 'verified', verifiedForSending: true, error: null });
-    expect(rows[0]).toMatchObject({ verifiedForSending: true, status: EmailSenderStatus.VERIFIED });
+    // The older TXT-check columns are not this kind of domain's to write: they would outlive a lapse or a disconnect.
+    expect(rows[0]).toMatchObject({ verifiedForSending: true });
+    expect(rows[0].status).toBeUndefined();
+    expect(rows[0].verifiedAt).toBeUndefined();
     expect(identities).toContainEqual(expect.objectContaining({ where: expect.objectContaining({ smtpHost: null, domainId: 'd-1' }), data: expect.objectContaining({ status: EmailSenderStatus.VERIFIED }) }));
   });
 
@@ -259,6 +271,37 @@ describe('SenderDomainSesService.check / refresh', () => {
   it('refuses a domain that is not connected this way', async () => {
     const { service } = build({ rows: [connected({ sesIdentity: null })] });
     await expect(service.check(owner(), 'acme.in')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('SenderDomainSesService.restart', () => {
+  const failed = { id: 'd-1', companyId: 'co-1', domain: 'acme.in', sesIdentity: 'acme.in', dkimTokens: ['old1', 'old2', 'old3'], dkimStatus: 'FAILED', verifiedForSending: false, sesRequestedAt: new Date(0) };
+
+  it('removes the identity and asks for a new one, keeping the claim on the domain throughout', async () => {
+    const { service, ses, rows } = build({ rows: [{ ...failed }] });
+    ses.create.mockResolvedValue(pending({ dkimTokens: ['new1', 'new2', 'new3'] }));
+    const setup = await service.restart(owner(), 'acme.in');
+    expect(ses.delete).toHaveBeenCalledWith('acme.in');
+    expect(ses.delete.mock.invocationCallOrder[0]).toBeLessThan(ses.create.mock.invocationCallOrder[0]);
+    expect(setup).toMatchObject({ status: 'pending' });
+    expect(setup.records.filter((r) => r.required).map((r) => r.host)).toEqual(['new1', 'new2', 'new3'].map((t) => `${t}._domainkey.acme.in`));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].sesRequestedAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  it('is for the owner, and for a domain that is theirs', async () => {
+    const { service, ses } = build({ rows: [{ ...failed }] });
+    await expect(service.restart({ ...owner(), role: RoleName.ADMIN } as RequestUser, 'acme.in')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.restart(owner('co-2'), 'acme.in')).rejects.toBeInstanceOf(NotFoundException);
+    expect(ses.delete).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing when the provider cannot remove the old identity', async () => {
+    const { service, ses, rows } = build({ rows: [{ ...failed }] });
+    ses.delete.mockRejectedValue(new Error('timeout'));
+    await expect(service.restart(owner(), 'acme.in')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(ses.create).not.toHaveBeenCalled();
+    expect(rows[0].dkimTokens).toEqual(['old1', 'old2', 'old3']);
   });
 });
 

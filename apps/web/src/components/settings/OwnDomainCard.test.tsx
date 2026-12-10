@@ -96,6 +96,17 @@ describe('Send from your own domain card', () => {
     expect(screen.getByText('Not found')).toBeInTheDocument();
   });
 
+  it('offers to start again for a domain whose records were never found, and only then', async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: setup() });
+    const user = show(response({ customDomains: [row(setup({ status: 'failed', error: 'not found' }))] }));
+    await user.click(await screen.findByRole('button', { name: 'Start again' }));
+    expect(api.post).toHaveBeenCalledWith(`${BASE}/domains/acme.in/ses/restart`);
+    cleanup();
+    show(response({ customDomains: [row(setup())] }));
+    await screen.findByTestId('own-domain-acme.in');
+    expect(screen.queryByRole('button', { name: 'Start again' })).toBeNull();
+  });
+
   it('shows a verified domain as ready, with nothing left to publish', async () => {
     show(response({ customDomains: [row(setup({ status: 'verified', verifiedForSending: true }))] }));
     const card = await screen.findByTestId('own-domain-acme.in');

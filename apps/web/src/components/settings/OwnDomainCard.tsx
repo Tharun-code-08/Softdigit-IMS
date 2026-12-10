@@ -13,6 +13,7 @@ import {
   useConnectOwnDomain,
   useDisconnectOwnDomain,
   useEmailSenders,
+  useRestartOwnDomain,
   type OwnDomainRecord,
   type OwnDomainSetup,
 } from '@/hooks/use-email-senders';
@@ -91,6 +92,7 @@ function RecordsTable({ records, caption }: { records: OwnDomainRecord[]; captio
 function DomainSetup({ setup, canManage }: { setup: OwnDomainSetup; canManage: boolean }) {
   const check = useCheckOwnDomain();
   const disconnect = useDisconnectOwnDomain();
+  const restart = useRestartOwnDomain();
   const { confirm, confirmDialog } = useConfirm();
   const required = setup.records.filter((r) => r.required);
   const optional = setup.records.filter((r) => !r.required);
@@ -102,6 +104,15 @@ function DomainSetup({ setup, canManage }: { setup: OwnDomainSetup; canManage: b
       else toast.message('Not verified yet. DNS changes can take a few hours.');
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'Could not check this domain'));
+    }
+  };
+
+  const startAgain = async () => {
+    try {
+      await restart.mutateAsync(setup.domain);
+      toast.success('Fresh records are ready. Publish them, then check again.');
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Could not start this domain again'));
     }
   };
 
@@ -134,6 +145,11 @@ function DomainSetup({ setup, canManage }: { setup: OwnDomainSetup; canManage: b
             {setup.status !== 'verified' ? (
               <Button size="sm" onClick={checkNow} disabled={check.isPending}>
                 {check.isPending ? 'Checking…' : 'Check now'}
+              </Button>
+            ) : null}
+            {setup.status === 'failed' ? (
+              <Button size="sm" variant="outline" onClick={startAgain} disabled={restart.isPending}>
+                {restart.isPending ? 'Starting…' : 'Start again'}
               </Button>
             ) : null}
             <Button size="sm" variant="outline" onClick={remove} disabled={disconnect.isPending}>

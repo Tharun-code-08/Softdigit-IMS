@@ -72,6 +72,13 @@ export class EmailSenderController {
     return this.ownDomain.check(user, decodeURIComponent(domain));
   }
 
+  /** Starts a domain over with the provider, for one whose records were never found. */
+  @RequirePermission('settings:write')
+  @Post('domains/:domain/ses/restart')
+  restartOwnDomain(@CurrentUser() user: RequestUser, @Param('domain') domain: string) {
+    return this.ownDomain.restart(user, decodeURIComponent(domain));
+  }
+
   @RequirePermission('settings:write')
   @Delete('domains/:domain/ses')
   disconnectOwnDomain(@CurrentUser() user: RequestUser, @Param('domain') domain: string) {
