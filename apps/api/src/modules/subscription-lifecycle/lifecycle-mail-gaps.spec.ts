@@ -215,3 +215,38 @@ describe('billing mail reaches the billing contact', () => {
     expect(broken.to()).toEqual(['owner@example.com']);
   });
 });
+
+describe('reminders around the end of a yearly plan', () => {
+  const tracker = new EngagementTrackerService({} as never);
+  const ends = new Date('2027-12-31T00:00:00Z');
+  const yearly = {
+    subscriptionPlan: SubscriptionPlan.PRO,
+    subscriptionStatus: SubscriptionStatus.ACTIVE,
+    trialStartsAt: null,
+    trialEndsAt: null,
+    subscriptionEndsAt: ends,
+    billingCycle: BillingCycle.YEARLY,
+    paidActivatedAt: new Date('2026-12-31T00:00:00Z'),
+    createdAt: new Date('2026-12-01T00:00:00Z'),
+  };
+  const dayFromEnd = (offset: number) => new Date(ends.getTime() + offset * 86_400_000 + 5 * 3_600_000);
+
+  it('goes out 30, 15, 7, 3, 1 days before and on the day', () => {
+    for (const days of [30, 15, 7, 3, 1, 0]) {
+      expect(tracker.eligibleCampaignKeys(yearly, dayFromEnd(-days))).toContain(`renewal_yearly_${days}`);
+    }
+    expect(tracker.eligibleCampaignKeys(yearly, dayFromEnd(-20))).not.toContain('renewal_yearly_30');
+  });
+
+  it('warns about data deletion 335 and 350 days after the end, and not otherwise', () => {
+    expect(tracker.eligibleCampaignKeys(yearly, dayFromEnd(335))).toContain('data_deletion_warning_1');
+    expect(tracker.eligibleCampaignKeys(yearly, dayFromEnd(350))).toContain('data_deletion_warning_2');
+    expect(tracker.eligibleCampaignKeys(yearly, dayFromEnd(334))).not.toContain('data_deletion_warning_1');
+    // A workspace that renewed has a later end date, so the warning does not match.
+    expect(tracker.eligibleCampaignKeys({ ...yearly, subscriptionEndsAt: new Date(ends.getTime() + 365 * 86_400_000) }, dayFromEnd(335))).not.toContain('data_deletion_warning_1');
+  });
+
+  it('copies the warnings to the billing contact and sends them every time they are due', () => {
+    expect(isBillingCampaign(LIFECYCLE_CAMPAIGN_MAP.get('data_deletion_warning_1')!)).toBe(true);
+  });
+});

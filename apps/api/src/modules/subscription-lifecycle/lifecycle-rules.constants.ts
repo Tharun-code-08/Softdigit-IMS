@@ -211,6 +211,26 @@ export const LIFECYCLE_CAMPAIGNS: LifecycleCampaignDefinition[] = [
     ctaPath: '/upgrade?renew=1',
     ctaLabel: 'Renew plan',
   },
+  // Data-deletion warnings: a plan that stays unrenewed for 12 months has its data deleted (by a platform admin,
+  // after these two notices). 335 and 350 days after the end are 11 and 11½ months.
+  ...([
+    { n: 1, days: 335, when: 'about a month', lead: 'Your SoftdigitIMS plan ended on {{endsOn}} and has not been renewed. Twelve months after that date, about a month from now, we will delete your workspace and its data.' },
+    { n: 2, days: 350, when: 'about two weeks', lead: 'This is the last reminder: your SoftdigitIMS plan ended on {{endsOn}} and has not been renewed. We will delete your workspace and its data in about two weeks.' },
+  ] as const).map(({ n, days, lead }) => ({
+    key: `data_deletion_warning_${n}`,
+    kind: 'paid_ended' as const,
+    daysAfterExpiry: days,
+    paidOnly: true,
+    transactional: true,
+    title: n === 1 ? 'Your data will be deleted in about a month' : 'Your data will be deleted in about two weeks',
+    paragraphs: [
+      lead,
+      'To keep it, renew your plan and everything is back exactly as you left it. To keep a copy, sign in and export your data from Settings; sign-in and export keep working while the workspace is read-only.',
+      'If you want your data deleted sooner, reply to this email and we will do it.',
+    ],
+    ctaPath: '/upgrade?renew=1',
+    ctaLabel: 'Renew plan',
+  })),
   // Dunning
   {
     key: 'dunning_immediate',
