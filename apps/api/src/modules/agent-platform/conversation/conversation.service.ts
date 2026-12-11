@@ -26,6 +26,7 @@ import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapt
 import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
 import { parseDecision } from '../tasks/approval';
 import { parseChoice } from '../reading/photo-intent';
+import { ListDraftChatService } from '../reading/list-draft-chat.service';
 import { WhatsAppOutboxService, type WhatsAppSendJob } from './whatsapp-outbox.service';
 import { WhatsAppPhotoService } from './whatsapp-photos.service';
 
@@ -156,6 +157,7 @@ export class ConversationService {
     private readonly usageCommand: UsageCommandService,
     private readonly outbox: WhatsAppOutboxService,
     private readonly photos: WhatsAppPhotoService,
+    private readonly listDrafts: ListDraftChatService,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -315,6 +317,11 @@ export class ConversationService {
     if (pending) {
       const decision = await this.taskFlow.handleDecision(link, pending, rawText);
       if (decision) return { body: decision };
+    }
+    // Choosing products or a PO for a reading, Edit, a correction in plain words, or "retry": answered here, no AI call.
+    const listReply = await this.listDrafts.handle(link, conversation, rawText, pending);
+    if (listReply) return listReply;
+    if (pending) {
       // Only route to AI when the message looks like a modification ("change qty to 5",
       // "use supplier X instead"). Greetings, thanks, and unrelated messages get the
       // task reminder so approve/cancel buttons always appear on meaningful context —

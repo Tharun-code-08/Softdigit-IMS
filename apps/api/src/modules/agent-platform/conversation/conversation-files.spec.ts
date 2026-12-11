@@ -21,7 +21,7 @@ function harness() {
     conversation: { findFirst: jest.fn().mockResolvedValue(conversation) },
   };
   const service = new ConversationService(
-    prisma as never, links as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, adapter as never, files as never, {} as never, {} as never, photos as never,
+    prisma as never, links as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, adapter as never, files as never, {} as never, {} as never, photos as never, {} as never,
   );
   const reply = (inbound: Partial<InboundFile>) =>
     (service as unknown as { fileReply: (...a: unknown[]) => Promise<{ body: string; buttons?: { id: string }[] }> }).fileReply(

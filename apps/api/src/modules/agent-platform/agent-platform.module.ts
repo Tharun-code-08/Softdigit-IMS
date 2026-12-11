@@ -55,6 +55,7 @@ import { ReadingMatchService } from './reading/reading-match.service';
 import { ReadingStoreService } from './reading/reading-store.service';
 import { ReadingTurnService } from './reading/reading-turn.service';
 import { ReadingDraftService } from './reading/reading-draft.service';
+import { ListDraftChatService } from './reading/list-draft-chat.service';
 import { UserAllowanceService } from './ai/usage/user-allowance.service';
 import { PlatformAiAllowanceController } from './ai/usage/platform-ai-allowance.controller';
 import { PlatformAiAllowanceService } from './ai/usage/platform-ai-allowance.service';
@@ -207,6 +208,7 @@ import { SummarizationService } from './ai/summarization.service';
     ReadingStoreService,
     ReadingTurnService,
     ReadingDraftService,
+    ListDraftChatService,
     PlatformAiAllowanceService,
     PlatformAuditService,
     AiOrchestratorService,

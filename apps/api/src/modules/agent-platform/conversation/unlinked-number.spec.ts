@@ -14,7 +14,7 @@ function build(redeemed: unknown = null) {
   const adapter = { isConfigured: jest.fn(() => true), sendText: jest.fn().mockResolvedValue({ providerMessageId: 'w1' }) };
   const none = {} as never;
   const outbox = new WhatsAppOutboxService(prisma as never, queue as never);
-  const service = new ConversationService(prisma as never, links as never, none, none, none, none, none, none, adapter as never, none, none, outbox, none);
+  const service = new ConversationService(prisma as never, links as never, none, none, none, none, none, none, adapter as never, none, none, outbox, none, none);
   return { service, links, adapter, queue };
 }
 
