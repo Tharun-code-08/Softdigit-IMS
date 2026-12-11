@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { EMAIL_BODY_START } from '../../common/mail/design/layout';
-import { applyCompose, emailFingerprint, MAX_COMPOSE_RECIPIENTS } from './document-email.compose';
+import { applyCompose, documentRecipient, EMAIL_RECIPIENT_MISSING, emailFingerprint, MAX_COMPOSE_RECIPIENTS } from './document-email.compose';
 
 const base = {
   subject: 'Invoice INV-1 from Acme',
@@ -78,6 +78,61 @@ describe('applyCompose', () => {
 
   it('refuses a note that is too long', () => {
     expect(() => applyCompose({ recipient: 'a@b.test', overrides: base, compose: { message: 'x'.repeat(5001) } })).toThrow(/at most 5000/);
+  });
+
+  describe('a record with no email address', () => {
+    it('keeps an empty recipient in a draft, for the composer to fill in', () => {
+      const out = applyCompose({ recipient: '', overrides: base, draft: true });
+      expect(out).toEqual({ recipient: '', overrides: base, edited: false });
+    });
+
+    it('still counts the copies against the limit when nobody is addressed yet', () => {
+      const many = Array.from({ length: MAX_COMPOSE_RECIPIENTS }, (_, i) => `p${i}@x.test`);
+      expect(() => applyCompose({ recipient: '', overrides: base, draft: true, compose: { cc: many } })).not.toThrow();
+      expect(() => applyCompose({ recipient: '', overrides: base, draft: true, compose: { cc: [...many, 'extra@x.test'] } })).toThrow(/at most 10/);
+    });
+
+    it('uses the address the person typed, in a draft and in a send', () => {
+      expect(applyCompose({ recipient: '', overrides: base, draft: true, compose: { to: ' Typed@Acme.test ' } })).toMatchObject({ recipient: 'typed@acme.test', edited: true });
+      expect(applyCompose({ recipient: '', overrides: base, compose: { to: 'typed@acme.test' } })).toMatchObject({ recipient: 'typed@acme.test', edited: true });
+    });
+
+    it('never sends to nobody: only a draft may be empty', () => {
+      expect(() => applyCompose({ recipient: '', overrides: base })).toThrow(/Enter who this email should go to/);
+      expect(() => applyCompose({ recipient: '', overrides: base, compose: { subject: 'Hello' } })).toThrow(BadRequestException);
+    });
+
+    it('still checks a typed address in a draft', () => {
+      expect(() => applyCompose({ recipient: '', overrides: base, draft: true, compose: { to: 'not an address' } })).toThrow(/not a valid email/);
+    });
+  });
+});
+
+describe('documentRecipient', () => {
+  const missing = 'Customer email is missing for "Walk-in".';
+
+  it('is the address on the record, trimmed, however the send is made', () => {
+    expect(documentRecipient(' buyer@acme.test ', undefined, missing)).toBe('buyer@acme.test');
+    expect(documentRecipient('buyer@acme.test', { draft: true, compose: { to: 'other@acme.test' } }, missing)).toBe('buyer@acme.test');
+  });
+
+  it('is empty, not an error, for a draft and for a send that carries a typed address', () => {
+    expect(documentRecipient(null, { draft: true }, missing)).toBe('');
+    expect(documentRecipient('  ', { compose: { to: 'typed@acme.test' } }, missing)).toBe('');
+    expect(documentRecipient(undefined, { draft: true, compose: { cc: ['a@b.test'] } }, missing)).toBe('');
+  });
+
+  it('refuses the one-click send, saying how to type an address and with a code the app opens the composer on', () => {
+    for (const options of [undefined, {}, { resend: true }, { compose: { subject: 'Hi' } }, { compose: { to: '   ' } }]) {
+      let caught: BadRequestException | undefined;
+      try {
+        documentRecipient(null, options, missing);
+      } catch (err) {
+        caught = err as BadRequestException;
+      }
+      expect(caught).toBeInstanceOf(BadRequestException);
+      expect(caught?.getResponse()).toEqual({ message: expect.stringMatching(/Walk-in.*Edit and send/), code: EMAIL_RECIPIENT_MISSING });
+    }
   });
 });
 

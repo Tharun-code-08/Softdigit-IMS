@@ -33,7 +33,7 @@ function setup(customer: { email: string | null }, status: SalesQuotationStatus 
   jest.spyOn(service, 'get').mockResolvedValue(row as never);
   const email = jest
     .spyOn(service as never as { emailQuotation: () => Promise<unknown> }, 'emailQuotation')
-    .mockResolvedValue({ sent: true, to: 'ravi@example.com', attachment: null, pdfAttached: true, emailStatus: 'SENT' });
+    .mockResolvedValue({ sent: true, to: 'ravi@example.com', attachment: null, pdfAttached: true, emailStatus: 'SENT', sentVia: 'relay' });
   return { service, prisma, whatsapp, email };
 }
 
@@ -60,6 +60,13 @@ describe('sending a quotation to a customer without an email', () => {
     expect(email).toHaveBeenCalled();
     expect(whatsapp.deliverableTo).not.toHaveBeenCalled();
     expect(result).toMatchObject({ emailDelivery: { to: 'ravi@example.com' } });
+  });
+
+  it('reports who it went to and how, and never repeats the recipient as the sender or the reply address', async () => {
+    const { service } = setup({ email: 'ravi@example.com' });
+    const result = (await service.send(user, 'q-1')) as unknown as { emailDelivery: Record<string, unknown> };
+    // The page tells the person it went out from the SoftdigitIMS address when `sentVia` says so.
+    expect(result.emailDelivery).toEqual({ to: 'ravi@example.com', sentVia: 'relay' });
   });
 
   it('sends a revised quotation on WhatsApp too', async () => {

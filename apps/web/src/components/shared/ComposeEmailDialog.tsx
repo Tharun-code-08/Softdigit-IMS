@@ -21,6 +21,9 @@ import { toastDocumentSent } from '@/lib/document-send-result';
 
 const MAX_MESSAGE = 5000;
 
+/** Looks like an address (the server checks it properly): something@something.tld, no spaces. */
+const looksLikeAddress = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
 /** "a@x.com, b@y.com" or one per line, as a list. */
 export function parseAddressList(value: string): string[] {
   return value
@@ -95,7 +98,13 @@ export function ComposeEmailDialog({ kind, id, open, onOpenChange, resend = fals
 
   const suggestions = (draft?.suggestions ?? []).filter((a) => a !== to.trim().toLowerCase());
   const tooLong = message.length > MAX_MESSAGE;
-  const problem = !to.trim() ? 'Enter who to send it to.' : tooLong ? `The message can be at most ${MAX_MESSAGE} characters.` : null;
+  const problem = !to.trim()
+    ? 'Enter who to send it to.'
+    : !looksLikeAddress(to.trim())
+      ? 'Enter a valid email address to send it to.'
+      : tooLong
+        ? `The message can be at most ${MAX_MESSAGE} characters.`
+        : null;
 
   const showPreview = async () => {
     setTab('preview');
@@ -164,7 +173,16 @@ export function ComposeEmailDialog({ kind, id, open, onOpenChange, resend = fals
               <div className="space-y-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="compose-to">To</Label>
-                  <Input id="compose-to" type="email" value={to} onChange={(e) => setTo(e.target.value)} autoComplete="off" />
+                  {/* No address on the record: the person types one, and the API says so in a warning above. */}
+                  <Input
+                    id="compose-to"
+                    type="email"
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                    autoComplete="off"
+                    placeholder={draft.to ? undefined : 'name@example.com'}
+                    autoFocus={!draft.to}
+                  />
                   {suggestions.length ? (
                     <div className="flex flex-wrap gap-1.5" aria-label="Addresses on the record">
                       {suggestions.map((address) => (

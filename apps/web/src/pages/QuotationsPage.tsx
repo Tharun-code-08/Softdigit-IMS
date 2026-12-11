@@ -65,7 +65,6 @@ import {
   useUpdateSalesQuotation,
   useResendSalesQuotation,
   useCancelSalesQuotation,
-  type QuotationEmailDelivery,
   type SalesQuotation,
 } from '@/hooks/use-sales-quotations';
 import { useAuthStore } from '@/store/authStore';
@@ -74,6 +73,7 @@ import { cn } from '@/lib/cn';
 import { resolvePreferredOrgId, syncPreferredOrgId } from '@/lib/cookie-consent';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { toastQuotationSent } from '@/lib/quotation-sent-toast';
 import { CreatePageLayout, FormRows } from '@/components/shared';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
@@ -136,17 +136,6 @@ function formatQuoteDate(value?: string | null): string {
     month: 'short',
     year: 'numeric',
   });
-}
-
-function quotationSentToast(delivery?: QuotationEmailDelivery, whatsapp?: { to: string }): string {
-  if (!delivery) return whatsapp ? `Sent on WhatsApp to ${whatsapp.to}.` : 'Quotation sent.';
-  const parts = [
-    `Sent to ${delivery.to}`,
-    `from ${delivery.from}`,
-    delivery.bcc ? `(copy to ${delivery.bcc})` : '',
-    '— ask the customer to check spam/junk if not received.',
-  ];
-  return parts.filter(Boolean).join(' ');
 }
 
 function formatAmount(value?: string | number | null): string {
@@ -476,7 +465,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
         finishCreateFlow();
         return;
       }
-      toast.success(quotationSentToast(sent.emailDelivery, sent.whatsappDelivery), { duration: 8000 });
+      toastQuotationSent(sent, navigate);
       finishCreateFlow();
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to create and send quotation'));
@@ -489,9 +478,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
   async function onSend(q: SalesQuotation) {
     try {
       const sent = await sendQuote.mutateAsync(q.id);
-      toast.success(`${q.quoteNumber}: ${quotationSentToast(sent.emailDelivery, sent.whatsappDelivery)}`, {
-        duration: 8000,
-      });
+      toastQuotationSent(sent, navigate, `${q.quoteNumber}: `);
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to send quotation'));
     }
@@ -609,10 +596,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
         },
       });
       const sent = await resendQuote.mutateAsync(reviseTarget.id);
-      toast.success(
-        `Revised ${reviseTarget.quoteNumber}: ${quotationSentToast(sent.emailDelivery, sent.whatsappDelivery)}`,
-        { duration: 8000 },
-      );
+      toastQuotationSent(sent, navigate, `Revised ${reviseTarget.quoteNumber}: `);
       setReviseOpen(false);
       setReviseTarget(null);
     } catch (err: unknown) {

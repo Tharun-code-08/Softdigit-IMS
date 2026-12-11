@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { toastDocumentSent } from '@/lib/document-send-result';
+import { isRecipientMissing, toastDocumentSent } from '@/lib/document-send-result';
 import { Download, Pencil, Send } from '@/components/ui/icons';
 import { PaperSizeToggle } from '@/components/shared/PaperSizeToggle';
 import { useInvoicePaperSize, type PaperSize } from '@/hooks/use-invoice-paper';
@@ -52,7 +52,9 @@ export function DocumentDetailActions({
       const result = await sendMut.mutateAsync({ id, resend });
       toastDocumentSent(result, navigate);
     } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, 'Failed to send email'));
+      // No address on the record: the composer can still send it, to one the person types.
+      if (isRecipientMissing(err)) setComposeOpen(true);
+      else toast.error(getApiErrorMessage(err, 'Failed to send email'));
     }
   };
 

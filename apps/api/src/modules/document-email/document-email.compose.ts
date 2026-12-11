@@ -36,6 +36,30 @@ export function sendExtras(options: DocumentSendOptions | undefined, party?: Par
   return { compose: options?.compose, draft: options?.draft, party };
 }
 
+/** The error code of the refusal to one-click send to a record with no email: the app opens the composer on it. */
+export const EMAIL_RECIPIENT_MISSING = 'EMAIL_RECIPIENT_MISSING';
+
+/**
+ * Who a document's email goes to: the address on the customer's or supplier's record. A record with no
+ * address does not end the matter: the composer's draft opens with an empty To, and a send that carries an
+ * address the person typed goes there (applyCompose checks it). Only the one-click send, with nobody to
+ * send to, is refused, in words that say how to type one, and with a code the app opens the composer on.
+ * `missing` says what is missing and how to add it to the record.
+ */
+export function documentRecipient(
+  recordEmail: string | null | undefined,
+  options: DocumentSendOptions | undefined,
+  missing: string,
+): string {
+  const onRecord = recordEmail?.trim();
+  if (onRecord) return onRecord;
+  if (options?.draft || options?.compose?.to?.trim()) return '';
+  throw new BadRequestException({
+    message: `${missing} You can also use "Edit and send" to type an address for this one email.`,
+    code: EMAIL_RECIPIENT_MISSING,
+  });
+}
+
 /** The email as it would go out, for the composer to show and edit. */
 export type DocumentEmailDraft = {
   to: string;
@@ -103,25 +127,30 @@ export type ComposedEmail = {
 /**
  * The standard email with the person's changes on top: another recipient, copies, a subject, a note.
  * The template's own copies stay; the same address is never listed twice, and an address in `to`
- * is not copied again. Refuses more than MAX_COMPOSE_RECIPIENTS addresses.
+ * is not copied again. Refuses more than MAX_COMPOSE_RECIPIENTS addresses. A draft of a document whose
+ * record has no email and that nobody has typed one for yet keeps an empty recipient for the composer to
+ * fill in; sending never does.
  */
 export function applyCompose(args: {
   recipient: string;
   overrides: EmailOverrides;
   compose?: ComposeInput;
+  draft?: boolean;
 }): ComposedEmail {
   const compose = args.compose;
   const to = normalizeAddress(compose?.to?.trim() ? compose.to : args.recipient);
-  if (!isAddress(to)) throw new BadRequestException(`"${to}" is not a valid email address.`);
+  const toBeTyped = !to && args.draft === true;
+  if (!to && !toBeTyped) throw new BadRequestException('Enter who this email should go to.');
+  if (to && !isAddress(to)) throw new BadRequestException(`"${to}" is not a valid email address.`);
 
-  const taken = new Set([to]);
+  const taken = new Set(to ? [to] : []);
   const cc = uniqueAddresses([...(args.overrides.cc ?? []), ...(compose?.cc ?? [])], taken);
   cc.forEach((a) => taken.add(a));
   const bcc = uniqueAddresses([...(args.overrides.bcc ?? []), ...(compose?.bcc ?? [])], taken);
   for (const address of [...cc, ...bcc]) {
     if (!isAddress(address)) throw new BadRequestException(`"${address}" is not a valid email address.`);
   }
-  if (1 + cc.length + bcc.length > MAX_COMPOSE_RECIPIENTS) {
+  if ((to ? 1 : 0) + cc.length + bcc.length > MAX_COMPOSE_RECIPIENTS) {
     throw new BadRequestException(`An email can go to at most ${MAX_COMPOSE_RECIPIENTS} addresses in total.`);
   }
 

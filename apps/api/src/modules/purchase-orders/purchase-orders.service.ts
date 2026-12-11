@@ -3,7 +3,7 @@ import { convertLine, loadProductUnits } from '../units/unit-conversion';
 import { AuditAction, Prisma, PurchaseOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
-import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
+import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { DocumentEmailTrigger } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
@@ -1224,13 +1224,6 @@ export class PurchaseOrdersService {
     await this.subscriptions.assertFeature(shopRow.companyId, 'purchase_orders');
 
     // A one-time supplier is emailed at the address on the order (the One Time Supplier record has none).
-    if (po.oneTimeSupplierName) {
-      if (!po.oneTimeSupplierEmail) {
-        throw new BadRequestException(
-          `No email for the one-time supplier "${po.oneTimeSupplierName}". Edit the purchase order, add their email, and try again.`,
-        );
-      }
-    }
     const supplierName = po.supplier.trim();
     // B3.4b: the linked supplier record, else the one of that name.
     const linkedId = (po as { supplierId?: string | null }).supplierId;
@@ -1243,12 +1236,13 @@ export class PurchaseOrdersService {
           },
       select: { email: true, supplierName: true },
     });
-    const email = supplier?.email?.trim();
-    if (!email) {
-      throw new BadRequestException(
-        `Supplier email is missing for "${supplierName}". Open Suppliers, add an email to that supplier, and try again.`,
-      );
-    }
+    const email = documentRecipient(
+      supplier?.email,
+      options,
+      po.oneTimeSupplierName
+        ? `No email for the one-time supplier "${po.oneTimeSupplierName}". Edit the purchase order, add their email, and try again.`
+        : `Supplier email is missing for "${supplierName}". Open Suppliers, add an email to that supplier, and try again.`,
+    );
 
     const content = this.buildPoEmailContent(po, shopRow.company?.companyName ?? 'Company');
     const defaults = purchaseOrderDefaults(content);

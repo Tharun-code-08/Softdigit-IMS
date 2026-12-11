@@ -20,7 +20,7 @@ import { UpdateSalesQuotationDto } from './dto/update-sales-quotation.dto';
 import { SubscriptionService } from '../billing/subscription.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { salesQuotationDefaults } from '../email-notifications/email-notifications.outbound';
-import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
+import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import type { DocumentEmailSendResult } from '../document-email/document-email.types';
 import { baseCurrencyForShop } from '../../common/utils/base-currency';
@@ -84,12 +84,11 @@ export class SalesQuotationsService {
     trigger: DocumentEmailTrigger,
     sendOptions?: DocumentSendOptions,
   ): Promise<DocumentEmailSendResult> {
-    const customerEmail = row.customer.email?.trim();
-    if (!customerEmail) {
-      throw new BadRequestException(
-        'Customer has no email address. Add an email on the customer profile before sending.',
-      );
-    }
+    const customerEmail = documentRecipient(
+      row.customer.email,
+      sendOptions,
+      'Customer has no email address. Add an email on the customer profile before sending.',
+    );
 
     const portalUrl = buildQuotationPortalReviewUrl(this.config, options.portalToken);
     const emailContent = this.mail.buildSalesQuotationEmailContent({
@@ -157,14 +156,9 @@ export class SalesQuotationsService {
     return {
       ...row,
       ...(whatsAppTo ? { whatsappDelivery: { to: whatsAppTo } } : {}),
-      emailDelivery: delivery?.sent
-        ? {
-            messageId: '',
-            to: delivery.to,
-            from: delivery.to,
-            replyTo: delivery.to,
-          }
-        : undefined,
+      // Who it went to and how (the workspace's own sender, or the SoftdigitIMS address). The sender's own
+      // address is not reported: this used to repeat the recipient as the sender and the reply address.
+      emailDelivery: delivery?.sent ? { to: delivery.to, sentVia: delivery.sentVia } : undefined,
     };
   }
 

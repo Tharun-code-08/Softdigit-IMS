@@ -27,7 +27,7 @@ import type { GoodsReceiptLineDto } from './dto/create-goods-receipt.dto';
 import { convertLine, loadProductUnits, stockUnitCost, type ConvertedLine } from '../units/unit-conversion';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { goodsReceiptSupplierDefaults } from '../email-notifications/email-notifications.outbound';
-import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
+import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { assertGrAction } from '../../common/state-machines/assert-action';
 import { assertGrTransition } from '../../common/state-machines/assert-transition';
@@ -835,16 +835,16 @@ export class GoodsReceiptsService {
             companyId: shopRow.companyId,
             supplierName: { equals: gr.supplierName.trim(), mode: 'insensitive' },
           },
-          select: { email: true, supplierName: true },
+          // The id lets the composer suggest the addresses of the supplier's contacts.
+          select: { id: true, email: true, supplierName: true },
         });
-    const email = supplier?.email?.trim();
-    if (!email) {
-      throw new BadRequestException(
-        oneTimeName
-          ? `No email for the one-time supplier "${oneTimeName}". Add it on purchase order ${purchaseOrder?.poNumber ?? ''} and try again.`
-          : `Supplier email is missing for "${gr.supplierName}". Open Suppliers, add an email, and try again.`,
-      );
-    }
+    const email = documentRecipient(
+      supplier?.email,
+      options,
+      oneTimeName
+        ? `No email for the one-time supplier "${oneTimeName}". Add it on purchase order ${purchaseOrder?.poNumber ?? ''} and try again.`
+        : `Supplier email is missing for "${gr.supplierName}". Open Suppliers, add an email, and try again.`,
+    );
 
     const content = this.buildGoodsReceiptEmailContent(
       { ...gr, purchaseOrder, shop: gr.shop },

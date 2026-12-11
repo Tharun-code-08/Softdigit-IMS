@@ -128,4 +128,90 @@ describe('Composing a document email (e2e)', () => {
     expect(none.status).toBe(400);
     expect(JSON.stringify(none.body)).toMatch(/email/i);
   });
+
+  describe('a customer with no email address on record', () => {
+    const tag = Date.now().toString(36);
+    const newCustomer = async (name: string, email?: string) =>
+      ok<{ id: string }>(await api.post('/api/v1/customers').send({ customerName: `${name} ${tag}`, shopId: ctx.shopId, ...(email ? { email } : {}) }));
+    const errorOf = (res: Response) => (res.body as { error?: { code?: string; message?: string } }).error ?? {};
+
+    it('refuses the one-click send, with a code the app opens the composer on, and sends nothing', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const customer = await newCustomer('Walk-in without email');
+      const invoice = ok<Invoice>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: customer.id, invoiceDate: todayDateString(), items: [line('Counter sale', 250)] }));
+
+      for (const body of [{}, { subject: 'No address typed yet' }, { cc: ['accounts@e2e.local'] }]) {
+        const res = await api.post(`/api/v1/invoices/${invoice.id}/send`).send(body);
+        expect(res.status).toBe(400);
+        expect(errorOf(res).code).toBe('EMAIL_RECIPIENT_MISSING');
+        expect(errorOf(res).message).toMatch(/Walk-in without email.*Edit and send/);
+      }
+      expect(await outboxFor(invoice.id)).toHaveLength(0);
+    });
+
+    it('opens the composer with an empty To and a warning, recording and sending nothing', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const customer = await newCustomer('Drafted without email');
+      const invoice = ok<Invoice>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: customer.id, invoiceDate: todayDateString(), items: [line('Counter sale', 100)] }));
+
+      const result = ok<SendResult>(await api.post(`/api/v1/invoices/${invoice.id}/send?draft=true`).send({}));
+      expect(result).toMatchObject({ sent: false, emailStatus: 'draft', to: '' });
+      expect(result.draft).toMatchObject({ to: '', suggestions: [] });
+      expect(result.draft?.subject).toContain(invoice.invoiceNumber);
+      expect(result.draft?.warnings.join(' ')).toMatch(/No email address is saved on the record/);
+      expect(await outboxFor(invoice.id)).toHaveLength(0);
+
+      // An address typed in the composer is checked in the preview as well.
+      expect((await api.post(`/api/v1/invoices/${invoice.id}/send?draft=true`).send({ to: 'not-an-address' })).status).toBe(400);
+      const typed = ok<SendResult>(await api.post(`/api/v1/invoices/${invoice.id}/send?draft=true`).send({ to: 'Typed@E2E.local' }));
+      expect(typed.draft?.to).toBe('typed@e2e.local');
+    });
+
+    it('sends to the address typed in the composer, audits it, and leaves the customer record alone', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const customer = await newCustomer('Typed recipient');
+      const invoice = ok<Invoice>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: customer.id, invoiceDate: todayDateString(), items: [line('Counter sale', 400)] }));
+
+      const sent = ok<SendResult>(await api.post(`/api/v1/invoices/${invoice.id}/send`).send({ to: 'Typed-Buyer@e2e.local', message: 'Thank you for visiting.' }));
+      expect(sent).toMatchObject({ sent: true, to: 'typed-buyer@e2e.local', sentVia: 'relay' });
+      const [row] = await outboxFor(invoice.id);
+      expect(row).toMatchObject({ recipient: 'typed-buyer@e2e.local', status: DocumentEmailStatus.SENT, senderMode: 'relay' });
+      const audit = await prisma.auditLog.findMany({ where: { entityId: invoice.id }, select: { newValues: true } });
+      expect(audit.some((entry) => (entry.newValues as { recipient?: string } | null)?.recipient === 'typed-buyer@e2e.local')).toBe(true);
+      expect((await prisma.customer.findUniqueOrThrow({ where: { id: customer.id }, select: { email: true } })).email).toBeNull();
+    });
+
+    it('works the same for a statement of account', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const customer = await newCustomer('Statement without email');
+      ok<Invoice>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: customer.id, invoiceDate: todayDateString(), items: [line('Consulting', 900)] }));
+
+      const refused = await api.post(`/api/v1/accounting/statements/${customer.id}/send`).send({});
+      expect(refused.status).toBe(400);
+      expect(errorOf(refused).code).toBe('EMAIL_RECIPIENT_MISSING');
+      const draft = ok<SendResult>(await api.post(`/api/v1/accounting/statements/${customer.id}/send?draft=true`).send({}));
+      expect(draft.draft).toMatchObject({ to: '' });
+      const sent = ok<SendResult>(await api.post(`/api/v1/accounting/statements/${customer.id}/send`).send({ to: 'accounts-payable@e2e.local' }));
+      expect(sent).toMatchObject({ sent: true, to: 'accounts-payable@e2e.local', sentVia: 'relay' });
+    });
+
+    it('works for a quotation once it has been sent, and reports how the first send went out', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const customer = await newCustomer('Quote buyer', 'quote-buyer@e2e.local');
+      const quote = ok<{ id: string; quoteNumber: string }>(await api.post('/api/v1/sales-quotations').send({ customerId: customer.id, items: [{ productId: ctx.productId, quantity: 1, unitPrice: 100 }] }));
+
+      // The first send goes to the customer's address; the page learns who got it and how, not a made-up sender.
+      const first = ok<{ emailDelivery?: Record<string, unknown> }>(await api.post(`/api/v1/sales-quotations/${quote.id}/send`).send({}));
+      expect(first.emailDelivery).toEqual({ to: 'quote-buyer@e2e.local', sentVia: 'relay' });
+
+      await prisma.customer.update({ where: { id: customer.id }, data: { email: null } });
+      const refused = await api.post(`/api/v1/sales-quotations/${quote.id}/send`).send({});
+      expect(refused.status).toBe(400);
+      expect(errorOf(refused).code).toBe('EMAIL_RECIPIENT_MISSING');
+      const draft = ok<SendResult>(await api.post(`/api/v1/sales-quotations/${quote.id}/send?draft=true`).send({}));
+      expect(draft.draft).toMatchObject({ to: '' });
+      const typed = ok<SendResult>(await api.post(`/api/v1/sales-quotations/${quote.id}/send?resend=true`).send({ to: 'purchasing@e2e.local' }));
+      expect(typed).toMatchObject({ sent: true, to: 'purchasing@e2e.local', sentVia: 'relay' });
+    });
+  });
 });
