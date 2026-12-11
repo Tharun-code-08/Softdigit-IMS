@@ -48,6 +48,9 @@ export class WhatsAppAdapter implements ChannelAdapter {
 
   private readonly logger = new Logger(WhatsAppAdapter.name);
 
+  /** Set once Meta refuses the typing sign, so it is not tried on every message. */
+  private typingUnsupported = false;
+
   constructor(private readonly config: ConfigService) {}
 
   isConfigured(): boolean {
@@ -85,6 +88,30 @@ export class WhatsAppAdapter implements ChannelAdapter {
         action: { buttons },
       },
     });
+  }
+
+  /**
+   * The double blue tick on a message the person sent, and (when Meta offers it) the "typing…" sign that stays until
+   * we reply or about 25 seconds pass. Best effort, never throws: a failed tick must not fail a turn. If Meta rejects
+   * the typing sign (an older Graph version), later calls send the tick alone.
+   */
+  async markRead(waMessageId: string, options: { typing?: boolean } = {}): Promise<void> {
+    if (!this.isConfigured() || !waMessageId) return;
+    const base = { messaging_product: 'whatsapp', status: 'read', message_id: waMessageId };
+    try {
+      if (options.typing && !this.typingUnsupported) {
+        try {
+          await this.postRaw({ ...base, typing_indicator: { type: 'text' } });
+          return;
+        } catch (err) {
+          this.typingUnsupported = true;
+          this.logger.warn(`WhatsApp typing indicator is not accepted, sending read receipts only: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      await this.postRaw(base);
+    } catch (err) {
+      this.logger.debug(`Could not mark a WhatsApp message as read: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /**
@@ -149,6 +176,26 @@ export class WhatsAppAdapter implements ChannelAdapter {
       const payload = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
       if (!res.ok) throw new Error(`Meta media lookup failed (${res.status}): ${payload.error?.message ?? 'unknown error'}`);
       return payload;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  /** A call to the messages endpoint whose answer is only success or failure (read receipts, typing). */
+  private async postRaw(body: Record<string, unknown>): Promise<void> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs());
+    try {
+      const res = await fetch(`${this.apiUrl()}/${this.phoneNumberId()}/messages`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${this.accessToken()}` },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => ({}))) as MetaSendResponse;
+        throw new Error(`Meta call failed (${res.status}): ${payload.error?.message ?? 'unknown error'}`);
+      }
     } finally {
       clearTimeout(timeout);
     }

@@ -112,6 +112,12 @@ export class ReadingStoreService implements OnModuleInit, OnModuleDestroy {
     return row ? this.toStored(row) : null;
   }
 
+  /** The reading a turn already made (a retried turn finds it and does not read, or charge, twice). */
+  async findByTurn(companyId: string, turnId: string): Promise<StoredReading | null> {
+    const row = await this.prisma.documentReading.findFirst({ where: { companyId, turnId }, orderBy: { createdAt: 'asc' } });
+    return row ? this.toStored(row) : null;
+  }
+
   /** The newest reading of a chat, for "make a PO from that". */
   async latestInConversation(companyId: string, conversationId: string): Promise<StoredReading | null> {
     const row = await this.prisma.documentReading.findFirst({ where: { companyId, conversationId }, orderBy: { createdAt: 'desc' } });

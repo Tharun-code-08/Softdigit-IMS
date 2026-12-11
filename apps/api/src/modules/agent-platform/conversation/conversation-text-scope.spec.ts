@@ -17,7 +17,7 @@ describe('ConversationService: text turns on WhatsApp keep to the linked company
     };
     const links = { touchLastSeen: jest.fn().mockResolvedValue(undefined) };
     const service = new ConversationService(
-      prisma as never, links as never, {} as never, {} as never, {} as never, {} as never, {} as never, { maybeSummarize: jest.fn().mockResolvedValue(undefined) } as never, {} as never, {} as never, {} as never, {} as never,
+      prisma as never, links as never, {} as never, {} as never, {} as never, {} as never, { detect: () => null } as never, { maybeSummarize: jest.fn().mockResolvedValue(undefined) } as never, {} as never, {} as never, { detect: () => false } as never, {} as never, { hasWaitingPhotos: jest.fn().mockResolvedValue(false) } as never,
     );
     const reply = jest.fn(async () => {
       seen.push(TenantContext.get());
