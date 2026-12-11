@@ -23,7 +23,7 @@ export type ReadOptions = {
   signal?: AbortSignal;
 };
 
-const DEFAULTS = { maxTokens: 16_000, timeoutMs: 120_000, maxImages: 4, maxImageBytes: 12 * 1024 * 1024 };
+const DEFAULTS = { maxTokens: 16_000, timeoutMs: 120_000, maxImages: 4, maxImageBytes: 12 * 1024 * 1024, retryMs: 1_500 };
 
 /**
  * Reads photos of notes, bills and lists: one call to the vision model with no tools, its answer forced into the
@@ -68,9 +68,8 @@ export class ReadingService {
     if (!this.vision || !model || !this.available()) {
       return { ok: false, reason: 'unavailable', message: 'Reading photos is not available right now. Please type the details, or try again later.' };
     }
-    let result;
-    try {
-      result = await this.vision.provider.runConversation({
+    const provider = this.vision.provider;
+    const request = (): Parameters<typeof provider.runConversation>[0] => ({
         model,
         system: READING_SYSTEM_PROMPT,
         maxTokens: this.number('AI_READING_MAX_TOKENS', DEFAULTS.maxTokens),
@@ -86,12 +85,20 @@ export class ReadingService {
         timeoutMs: this.number('AI_READING_TIMEOUT_MS', DEFAULTS.timeoutMs),
         ...(options.onUsage ? { onUsage: options.onUsage } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
-      });
-    } catch (err) {
-      // A budget stop or an abort belongs to the caller.
-      if (err instanceof Error && (err.name === 'TurnBudgetExceeded' || err.name === 'AbortError')) throw err;
-      this.logger.error(`Reading failed: ${err instanceof Error ? err.message : String(err)}`);
-      return { ok: false, reason: 'unavailable', message: 'I could not read the photo just now. Please try again in a minute.' };
+    });
+    let result;
+    // One more try when the provider fails (a timeout, a busy moment): the person would otherwise have to send the photo again.
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        result = await provider.runConversation(request());
+        break;
+      } catch (err) {
+        // A budget stop or an abort belongs to the caller.
+        if (err instanceof Error && (err.name === 'TurnBudgetExceeded' || err.name === 'AbortError')) throw err;
+        this.logger.error(`Reading failed (try ${attempt}): ${err instanceof Error ? err.message : String(err)}`);
+        if (attempt >= 2) return { ok: false, reason: 'unavailable', message: 'I could not read the photo just now. Please try again in a minute.' };
+        await new Promise((resolve) => setTimeout(resolve, this.number('AI_READING_RETRY_MS', DEFAULTS.retryMs)));
+      }
     }
     if (result.stopReason === 'refusal') {
       return { ok: false, reason: 'blocked', message: 'I cannot read that picture. Please send a photo of a note, bill or list.' };

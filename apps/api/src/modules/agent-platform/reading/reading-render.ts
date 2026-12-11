@@ -76,8 +76,24 @@ export function renderReading(reading: MatchedReading, number: number): string {
     out.push(`${line.index}. ${lineText(line)}${written} — ${state}${doubts.length ? `; CHECK: ${doubts.join('; ')}` : ''}${line.note ? `; note: ${line.note}` : ''}`);
   }
   if (reading.notes) out.push(`Notes on the paper: ${reading.notes}`);
+  const can = CHAT_CAN[reading.kind];
+  out.push(
+    can
+      ? `What you can do with this paper now: ${can}.`
+      : `Chat cannot turn a ${KIND_LABEL[reading.kind]} into a record yet. Say so plainly and kindly, tell the person the reading is kept as photo reading #${number}, and offer what is possible: go through it with them, answer questions about it, or add its items as new products or a purchase order if that fits. Never claim it was done.`,
+  );
   return out.join('\n');
 }
+
+/**
+ * What chat can make of each kind of paper today. Kinds with no action are still read and kept, and the person is told
+ * plainly that chat cannot make that record yet (never a silent dead end).
+ */
+const CHAT_CAN: Partial<Record<ReadingKind, string>> = {
+  PURCHASE_ORDER: 'make a purchase order from it (items not yet in your products can be added as new products in the same approval), or add its items as new products',
+  PRODUCT_LIST: 'add its items as new products',
+  PRICE_LIST: 'add the items that are not yet your products as new products',
+};
 
 /** What the assistant is told after a reading, to say it plainly and ask only what is needed. */
 export const READING_FOLLOW_UP = [
