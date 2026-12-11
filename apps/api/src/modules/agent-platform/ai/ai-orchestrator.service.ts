@@ -13,7 +13,7 @@ import {
 import { PrismaService } from '@/prisma/prisma.service';
 import { LinkService } from '../link/link.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
-import type { AgentTaskWithSteps } from '../tasks/agent-task.service';
+import { notExpired, type AgentTaskWithSteps } from '../tasks/agent-task.service';
 import type { RequestUser } from '@/common/types/request-user';
 import { TurnBudgetExceeded, isAbort, turnAborted, type AiAttachment, type AiCallUsage, type AiHistoryTurn, type AiProvider, type AiToolCall, type AiToolResult } from './provider/ai-provider.interface';
 import type { VisionAi } from './provider/ai-provider.factory';
@@ -517,7 +517,7 @@ export class AiOrchestratorService {
   }
 
   private async pendingTaskNumber(conversationId: string): Promise<number | null> {
-    const task = await this.prisma.agentTask.findFirst({ where: { conversationId, status: AgentTaskStatus.WAITING_APPROVAL }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true } });
+    const task = await this.prisma.agentTask.findFirst({ where: { conversationId, status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired() }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true } });
     return task?.taskNumber ?? null;
   }
 

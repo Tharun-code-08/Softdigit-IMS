@@ -213,6 +213,8 @@ export const envValidationSchema = Joi.object({
   // webhook rejects unsigned posts and the send adapter reports "not configured".
   WHATSAPP_API_URL: Joi.string().uri().optional(),
   // How long to wait for more photos of the same note before reading them together (milliseconds; default 4000).
+  // Hours a list draft made from a photo waits for approval before it is cancelled (default 48).
+  AI_LIST_DRAFT_TTL_HOURS: Joi.number().min(1).max(720).optional(),
   WHATSAPP_ALBUM_WINDOW_MS: Joi.number().integer().min(0).max(30_000).optional(),
   WHATSAPP_PHONE_NUMBER_ID: Joi.string().trim().empty('').optional(),
   WHATSAPP_ACCESS_TOKEN: Joi.string().trim().empty('').optional(),

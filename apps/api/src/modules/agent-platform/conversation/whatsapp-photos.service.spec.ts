@@ -59,12 +59,13 @@ function harness(env: Record<string, string> = {}) {
   const outbox = { queueReply: jest.fn().mockResolvedValue(undefined), queueText: jest.fn().mockResolvedValue(undefined) };
   const links = { touchLastSeen: jest.fn().mockResolvedValue(undefined) };
   const config = { get: (k: string) => env[k] };
-  const service = new WhatsAppPhotoService(prisma as never, config as never, adapter as never, orchestrator as never, reading as never, outbox as never, links as never, queue as never);
+  const storage = { readBuffer: jest.fn().mockResolvedValue(jpeg) };
+  const service = new WhatsAppPhotoService(prisma as never, config as never, adapter as never, orchestrator as never, reading as never, outbox as never, links as never, queue as never, storage as never);
   const arrive = async (n: number, extra: Record<string, unknown> = {}) => {
     await service.receive(link as never, conversation as never, { waMessageId: `wamid.${n}`, from: '919800000001', kind: 'image', mediaId: `M${n}`, mimeType: 'image/jpeg', ...extra });
     return rows[rows.length - 1]!;
   };
-  return { service, rows, prisma, queue, adapter, orchestrator, outbox, okReply, arrive };
+  return { service, rows, prisma, queue, adapter, orchestrator, outbox, okReply, arrive, storage };
 }
 
 describe('WhatsAppPhotoService.receive', () => {
@@ -139,6 +140,16 @@ describe('WhatsAppPhotoService.collect', () => {
     expect(h.orchestrator.respondToPhotos.mock.calls[1]![2].turnId).toBe(turnIdFor(a.id));
     expect(h.outbox.queueReply).toHaveBeenCalledTimes(1);
     expect(h.rows[0]!.status).toBe('READ');
+  });
+
+  it('reads a photo the document menu already stored from storage, with no download from Meta and no read tick', async () => {
+    const h = harness();
+    await h.service.receive(link as never, conversation as never, { waMessageId: '', from: '919800000001', kind: 'image', storageKey: 'tenant-c1/whatsapp-intake/d1/source.jpg', mimeType: 'image/jpeg', caption: 'make a purchase order' });
+    expect(h.adapter.markRead).not.toHaveBeenCalled();
+    await h.service.collect(h.rows[0]!.id);
+    expect(h.storage.readBuffer).toHaveBeenCalledWith('tenant-c1/whatsapp-intake/d1/source.jpg');
+    expect(h.adapter.downloadMedia).not.toHaveBeenCalled();
+    expect(h.orchestrator.respondToPhotos.mock.calls[0]![2]).toMatchObject({ caption: 'make a purchase order' });
   });
 
   it('reads only as many photos as one paper may have, and says what was left out', async () => {

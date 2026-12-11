@@ -241,6 +241,21 @@ export class ConversationService {
       .catch((err: Error) => this.logger.error(`File turn failed for link ${link.id}: ${err.message}`));
   }
 
+  /**
+   * A photo the WhatsApp document menu already stored, sent here to be read as a list (a purchase order, or new
+   * products). Returns false when this number has no active assistant link in that company.
+   */
+  async handOffPhoto(input: { companyId: string; from: string; waMessageId: string; storageKey: string; mimeType: string; filename?: string; caption?: string }): Promise<boolean> {
+    return TenantContext.runWithSystemAccess(async () => {
+      const link = await this.prisma.userChannelLink.findUnique({ where: { channel_phoneNumber: { channel: ChatChannel.WHATSAPP, phoneNumber: input.from } } });
+      if (!link || link.status !== ChannelLinkStatus.ACTIVE || link.companyId !== input.companyId) return false;
+      const conversation = await this.getOrCreateActiveConversation(link);
+      const kind = input.mimeType === 'application/pdf' ? 'document' : 'image';
+      await this.photos.receive(link, conversation, { waMessageId: input.waMessageId, from: input.from, kind, storageKey: input.storageKey, mimeType: input.mimeType, filename: input.filename, caption: input.caption });
+      return true;
+    });
+  }
+
   /** Spreadsheets go through Data import and become a draft (drafts land in this conversation: Approve / Cancel decide them). */
   private async fileReply(link: UserChannelLink, conversation: Conversation, inbound: InboundFile, inboundMessageId: string): Promise<OutboundReply> {
     const user = await this.links.buildRequestUser(link);

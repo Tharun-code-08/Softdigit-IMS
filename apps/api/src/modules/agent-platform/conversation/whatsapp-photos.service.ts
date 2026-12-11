@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { ChannelLinkStatus, ChatMessageStatus, MessageDirection, type Conversation, type Message, type Prisma, type UserChannelLink } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { PrismaService } from '@/prisma/prisma.service';
+import { StorageService } from '@/common/storage/storage.service';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { AiOrchestratorService, type PhotoReply } from '../ai/ai-orchestrator.service';
 import type { AiAttachment } from '../ai/provider/ai-provider.interface';
@@ -29,14 +30,16 @@ export type InboundPhoto = {
   waMessageId: string;
   from: string;
   kind: 'image' | 'document';
-  mediaId: string;
+  /** Meta's id for the file, to download it; or `storageKey` when it is already stored (handed over by the document menu). */
+  mediaId?: string;
+  storageKey?: string;
   mimeType: string;
   filename?: string;
   caption?: string;
   timestamp?: Date;
 };
 
-type StoredPhoto = { mediaId?: string; mimeType?: string; filename?: string; caption?: string };
+type StoredPhoto = { mediaId?: string; storageKey?: string; mimeType?: string; filename?: string; caption?: string };
 
 /** The same job always gets the same turn id, so a retry finds the reading its first attempt made. */
 export function turnIdFor(messageId: string): string {
@@ -92,6 +95,7 @@ export class WhatsAppPhotoService {
     private readonly outbox: WhatsAppOutboxService,
     private readonly links: LinkService,
     @InjectQueue(READING_QUEUE) private readonly queue: Queue<PhotoJob>,
+    private readonly storage: StorageService,
   ) {}
 
   /** How long to wait for more photos of the same note (WHATSAPP_ALBUM_WINDOW_MS, default 4 s). */
@@ -104,7 +108,7 @@ export class WhatsAppPhotoService {
   async receive(link: UserChannelLink, conversation: Conversation, inbound: InboundPhoto): Promise<void> {
     const label = inbound.kind === 'image' ? '[photo]' : `[file: ${(inbound.filename ?? 'file').slice(0, 80)}]`;
     const caption = inbound.caption?.trim().slice(0, 500) || undefined;
-    const stored: StoredPhoto = { mediaId: inbound.mediaId, mimeType: inbound.mimeType, filename: inbound.filename, caption };
+    const stored: StoredPhoto = { mediaId: inbound.mediaId, storageKey: inbound.storageKey, mimeType: inbound.mimeType, filename: inbound.filename, caption };
     const [message] = await this.prisma.$transaction([
       this.prisma.message.create({
         data: {
@@ -121,7 +125,7 @@ export class WhatsAppPhotoService {
     ]);
     void this.links.touchLastSeen(link).catch(() => undefined);
     // The double tick and "typing…" tell the person it arrived and is being worked on, long before the reply.
-    void this.adapter.markRead(inbound.waMessageId, { typing: true });
+    if (inbound.waMessageId) void this.adapter.markRead(inbound.waMessageId, { typing: true });
     await this.queue.add('collect', { messageId: message.id }, { delay: this.windowMs(), jobId: `photo-${message.id}`, attempts: 3, backoff: { type: 'exponential', delay: 5_000 }, removeOnComplete: 200, removeOnFail: 500 });
   }
 
@@ -222,11 +226,11 @@ export class WhatsAppPhotoService {
     const files: Array<{ originalname: string; buffer: Buffer; size: number }> = [];
     for (const [index, message] of batch.entries()) {
       const stored = (message.payload ?? {}) as StoredPhoto;
-      if (!stored.mediaId) continue;
+      if (!stored.mediaId && !stored.storageKey) continue;
       const mime = (stored.mimeType ?? '').split(';')[0]!.trim().toLowerCase();
       const limit = mime === 'application/pdf' ? MAX_PDF_BYTES : MAX_IMAGE_BYTES;
       try {
-        const { buffer } = await this.adapter.downloadMedia(stored.mediaId, limit);
+        const buffer = stored.storageKey ? await this.storage.readBuffer(stored.storageKey) : (await this.adapter.downloadMedia(stored.mediaId!, limit)).buffer;
         const ext = mime === 'application/pdf' ? 'pdf' : mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
         files.push({ originalname: stored.filename?.trim() || `${message.type === 'document' ? 'document' : 'photo'}-${index + 1}.${ext}`, buffer, size: buffer.length });
       } catch (err) {
