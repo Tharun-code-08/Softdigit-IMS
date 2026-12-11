@@ -250,6 +250,11 @@ export function AiCommandCenterPage() {
                 hint={r.totals.estimatedCalls ? `${r.totals.estimatedCalls} calls priced at the dearest rate (no price or no usage figures): ${usd(r.totals.estimatedCostMicros)}` : 'From the pricing table'}
               />
               <StatTile label="Questions answered" value={r.quality.turns.toLocaleString()} hint={`${r.totals.calls.toLocaleString()} provider calls`} />
+              <StatTile
+                label="Photos read"
+                value={r.totals.photosRead.toLocaleString()}
+                hint={r.totals.photosRead ? `${usd(r.totals.photoCostMicros)} in all, about ${usd(Math.round(r.totals.photoCostMicros / r.totals.photosRead))} a photo` : 'No photos read yet'}
+              />
               <StatTile label="Tokens" value={`${compact(r.totals.inputTokens + r.totals.cacheReadTokens + r.totals.cacheWriteTokens)} in`} hint={`${compact(r.totals.outputTokens)} out`} />
               <StatTile label="Cache hit rate" value={pct(r.totals.cacheHitRate)} hint="Prompt tokens read from the provider's cache" />
               <StatTile label="Error rate" value={pct(r.quality.errorRate)} hint={`${r.quality.failed} failed of ${r.quality.turns}`} />

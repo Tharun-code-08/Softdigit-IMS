@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AgentTaskStatus, ChannelLinkStatus, ChatChannel, ConversationStatus } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -63,7 +63,7 @@ export class InAppDraftsService {
     private readonly flow: TaskFlowService,
     private readonly registry: ToolRegistry,
     private readonly config: ConfigService,
-    @Optional() private readonly readingDrafts: ReadingDraftService | null = null,
+    @Optional() @Inject(ReadingDraftService) private readonly readingDrafts: ReadingDraftService | null = null,
   ) {}
 
   /** This user's in-app channel link in their current company, made on first use. Every chat of theirs hangs off it. */

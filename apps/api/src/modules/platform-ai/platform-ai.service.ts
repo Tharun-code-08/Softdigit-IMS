@@ -81,9 +81,11 @@ export class PlatformAiService {
     return this.sys(async () => {
       const where: Prisma.AiUsageLogWhereInput = { createdAt: { gte: from, lt: to } };
       const sum = { costMicros: true, inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWrite5mTokens: true, cacheWrite1hTokens: true } as const;
-      const [totals, estimated, byPurpose, byModel, byProvider, byCompany, turnRows, failovers, dayRows, versionRows, pricingVersions, feedback] = await Promise.all([
+      const [totals, estimated, photos, byPurpose, byModel, byProvider, byCompany, turnRows, failovers, dayRows, versionRows, pricingVersions, feedback] = await Promise.all([
         this.prisma.aiUsageLog.aggregate({ where, _sum: sum, _count: { _all: true } }),
         this.prisma.aiUsageLog.aggregate({ where: { ...where, estimated: true }, _sum: { costMicros: true }, _count: { _all: true } }),
+        // Photos read: the calls that carried documents, with what they cost (a reading is the dear call).
+        this.prisma.aiUsageLog.aggregate({ where: { ...where, documentCount: { gt: 0 } }, _sum: { documentCount: true, costMicros: true } }),
         this.prisma.aiUsageLog.groupBy({ by: ['purpose'], where, _sum: sum, _count: { _all: true } }),
         this.prisma.aiUsageLog.groupBy({ by: ['model'], where, _sum: sum, _count: { _all: true }, orderBy: { _sum: { costMicros: 'desc' } }, take: 10 }),
         this.prisma.aiUsageLog.groupBy({ by: ['provider'], where, _sum: { costMicros: true }, _count: { _all: true }, orderBy: { _sum: { costMicros: 'desc' } } }),
@@ -206,6 +208,8 @@ export class PlatformAiService {
           ...t,
           estimatedCalls: estimated._count._all,
           estimatedCostMicros: num(estimated._sum.costMicros),
+          photosRead: num(photos._sum.documentCount),
+          photoCostMicros: num(photos._sum.costMicros),
           cacheHitRate: rate(t.cacheReadTokens, promptTokens),
         },
         quality: {

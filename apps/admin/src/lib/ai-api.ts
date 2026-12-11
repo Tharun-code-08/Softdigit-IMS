@@ -18,7 +18,7 @@ export type AiReport = {
   generatedAt: string;
   range: { from: string; to: string; days: number };
   costBasis: 'estimated';
-  totals: { costMicros: number; calls: number; estimatedCalls: number; estimatedCostMicros: number; cacheHitRate: number | null } & Tokens;
+  totals: { costMicros: number; calls: number; estimatedCalls: number; estimatedCostMicros: number; photosRead: number; photoCostMicros: number; cacheHitRate: number | null } & Tokens;
   quality: Quality & { failoverTurns: number; byPurpose: (Quality & { purpose: AiPurpose })[] };
   byPurpose: ({ purpose: AiPurpose; costMicros: number; calls: number } & Tokens)[];
   byModel: ({ model: string; costMicros: number; calls: number } & Tokens)[];

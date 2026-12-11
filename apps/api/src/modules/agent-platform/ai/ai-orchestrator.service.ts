@@ -307,7 +307,7 @@ export class AiOrchestratorService {
     private readonly guardrails: AiGuardrailsService,
     @Optional() @Inject(AI_VISION) private readonly vision: VisionAi | null = null,
     /** Reads photos for the in-app assistant (the WhatsApp path still sends the photo to the vision model). */
-    @Optional() private readonly readingTurn: ReadingTurnService | null = null,
+    @Optional() @Inject(ReadingTurnService) private readonly readingTurn: ReadingTurnService | null = null,
   ) {}
 
   async respond(

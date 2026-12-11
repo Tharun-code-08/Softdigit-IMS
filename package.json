@@ -48,6 +48,7 @@
     "build": "turbo run build --filter=api --filter=web --filter=admin --filter=@retail-ims/shared-types",
     "test": "npm run test --workspace=api && npm run test --workspace=web && npm run test --workspace=admin && npm run test --workspace=mobile",
     "db:purge-test-data": "npm run db:purge-test-data --workspace=api",
+    "ai:eval:reading": "npm run ai:eval:reading --workspace=api --",
     "test:workflows": "npm run test:e2e:workflows --workspace=api",
     "test:playwright": "npm run test:e2e --workspace=web",
     "lint": "npm run lint --workspace=api --if-present && npm run lint --workspace=web --if-present && npm run lint --workspace=admin --if-present && npm run lint --workspace=mobile --if-present",

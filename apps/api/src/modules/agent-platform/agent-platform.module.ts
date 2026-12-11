@@ -21,6 +21,7 @@ import { selectAiProvider, selectVisionProvider, type VisionAi } from './ai/prov
 import { AI_PROVIDER, AI_VISION } from './ai/provider/ai-provider.token';
 import { BedrockProvider } from './ai/provider/bedrock.provider';
 import { DeepSeekProvider } from './ai/provider/deepseek.provider';
+import { StorageModule } from '@/common/storage/storage.module';
 import { AnthropicProvider } from './ai/provider/anthropic.provider';
 import { ReadToolsService } from './ai/tools/read/read-tools.service';
 import { CatalogWriteToolsService } from './ai/tools/write/catalog-write-tools.service';
@@ -111,6 +112,7 @@ import { SummarizationService } from './ai/summarization.service';
     BullModule.registerQueue({ name: 'whatsapp' }),
     BullModule.registerQueue({ name: 'agent-notifications' }),
     CacheModule,
+    StorageModule,
     NotificationsModule,
     ReportsModule,
     ProductsModule,
