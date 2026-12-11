@@ -1,6 +1,6 @@
 import type { ConfigService } from '@nestjs/config';
 import sharp from 'sharp';
-import type { AiConversationRequest, AiConversationResult, AiProvider } from '../ai/provider/ai-provider.interface';
+import type { AiAttachment, AiConversationRequest, AiConversationResult, AiProvider } from '../ai/provider/ai-provider.interface';
 import { TurnBudgetExceeded } from '../ai/provider/ai-provider.interface';
 import type { VisionAi } from '../ai/provider/ai-provider.factory';
 import { MODEL_MAX_EDGE, ReadingInputError, prepareImages } from './image-prep';
@@ -44,7 +44,7 @@ function build(steps: Array<AiConversationResult | Error>, env: Record<string, s
   return { service: new ReadingService(config({ AI_READING_RETRY_MS: '1', ...env }), vision), run };
 }
 
-const image = { kind: 'image' as const, mediaType: 'image/jpeg', data: 'AAAA', name: 'note.jpg' };
+const image: AiAttachment = { kind: 'image', mediaType: 'image/jpeg', data: 'AAAA', name: 'note.jpg' };
 
 describe('ReadingService.read', () => {
   it('asks once, with the schema, the effort and no tools, and returns the parsed reading', async () => {
@@ -69,7 +69,7 @@ describe('ReadingService.read', () => {
   });
 
   it('never retries a budget stop or an abort: they belong to the caller', async () => {
-    const budget = build([new TurnBudgetExceeded('over')]);
+    const budget = build([new TurnBudgetExceeded()]);
     await expect(budget.service.read([image], '')).rejects.toBeInstanceOf(TurnBudgetExceeded);
     expect(budget.run).toHaveBeenCalledTimes(1);
     const abort = Object.assign(new Error('stopped'), { name: 'AbortError' });

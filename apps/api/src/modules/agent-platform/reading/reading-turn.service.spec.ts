@@ -50,7 +50,7 @@ describe('ReadingTurnService', () => {
 
   it('keeps a photo the person already paid for when the allowance runs out during the reading', async () => {
     const onUsage = jest.fn(() => {
-      throw new TurnBudgetExceeded('over');
+      throw new TurnBudgetExceeded();
     });
     const read = jest.fn(async (_i, _n, options: { onUsage: (u: AiCallUsage) => void }) => {
       options.onUsage(usage());
