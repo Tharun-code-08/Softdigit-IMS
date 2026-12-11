@@ -253,6 +253,8 @@ export const envValidationSchema = Joi.object({
   AI_READING_EFFORT: Joi.string().trim().lowercase().valid('low', 'medium', 'high', 'xhigh', 'max').empty('').optional(),
   AI_READING_MAX_TOKENS: Joi.number().integer().min(1_000).max(64_000).optional(),
   AI_READING_TIMEOUT_MS: Joi.number().integer().min(10_000).max(600_000).optional(),
+  // Wait before the one retry after a failed reading call (milliseconds).
+  AI_READING_RETRY_MS: Joi.number().integer().min(0).max(30_000).optional(),
   AI_READING_MAX_IMAGES: Joi.number().integer().min(1).max(10).optional(),
   AI_READING_MAX_IMAGE_BYTES: Joi.number().integer().min(1_000_000).max(30_000_000).optional(),
   AI_READING_RETENTION_DAYS: Joi.number().integer().min(1).max(365).optional(),

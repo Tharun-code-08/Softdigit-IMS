@@ -7,6 +7,7 @@ import type { AiConversationRequest, AiProvider } from '../src/modules/agent-pla
 import { AI_PROVIDER, AI_VISION } from '../src/modules/agent-platform/ai/provider/ai-provider.token';
 import type { VisionAi } from '../src/modules/agent-platform/ai/provider/ai-provider.factory';
 import { PlatformHealthService } from '../src/modules/agent-platform/ai/platform-health.service';
+import { ProductsService } from '../src/modules/products/products.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, unwrap } from './helpers/e2e-http';
@@ -168,5 +169,28 @@ describe('Photo reading in the assistant (e2e)', () => {
     expect(again.status).toBeLessThan(500);
     const count = await asSystem(() => prisma.product.count({ where: { companyId: ctx.companyId, description: 'Zebra Pencil Box' } }));
     expect(count).toBe(1);
+  });
+  it('adds a list of new products all or nothing: one bad row adds none', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const products = app.get(ProductsService);
+    const user = await asSystem(() => app.get(PrismaService).user.findUniqueOrThrow({ where: { id: ctx.user.id } }));
+    expect(user.id).toBe(ctx.user.id);
+    const shop = await asSystem(() => prisma.shop.findUniqueOrThrow({ where: { id: ctx.shopId }, select: { shopNumber: true } }));
+    const row = (description: string) => ({ description, category: 'General', uom: 'pcs', purchasePrice: 5, sellingPrice: 8, openingStock: 0, minStockLevel: 0, shopNumber: shop.shopNumber });
+    const requestUser = { ...ctx.user, companyId: ctx.companyId, shopId: ctx.shopId, tenantShopIds: [ctx.shopId], permissions: ['product:write', 'product:read'] } as never;
+
+    await expect(
+      TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, () =>
+        products.bulkUpsert(requestUser, { rows: [row('Atomic Good One'), { ...row('Atomic Bad'), shopNumber: 'NO-SUCH-PLANT' }] } as never, { atomic: true }),
+      ),
+    ).rejects.toMatchObject({ response: { code: 'BULK_PRODUCTS_FAILED' } });
+    expect(await asSystem(() => prisma.product.count({ where: { companyId: ctx.companyId, description: { startsWith: 'Atomic ' } } }))).toBe(0);
+
+    const made = await TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, () =>
+      products.bulkUpsert(requestUser, { rows: [row('Atomic Good One'), row('Atomic Good Two')] } as never, { atomic: true }),
+    );
+    expect(made.created).toBe(2);
+    expect(await asSystem(() => prisma.product.count({ where: { companyId: ctx.companyId, description: { startsWith: 'Atomic ' } } }))).toBe(2);
   });
 });
