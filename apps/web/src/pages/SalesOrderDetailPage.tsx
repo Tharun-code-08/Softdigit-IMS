@@ -45,7 +45,8 @@ import { SerialPicker } from '@/components/serials/SerialPicker';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
 import { cn } from '@/lib/cn';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { toastDocumentSent } from '@/lib/document-send-result';
+import { isRecipientMissing, toastDocumentSent } from '@/lib/document-send-result';
+import { ComposeEmailDialog } from '@/components/shared/ComposeEmailDialog';
 import {
   formatOrderAmount,
   formatOrderDate,
@@ -114,6 +115,8 @@ export function SalesOrderDetailPage() {
   const createNote = useCreateDeliveryNote();
   const queryClient = useQueryClient();
   const sendEmail = useSendDocumentEmail('sales-order');
+  // Opens when the customer has no email on record: the composer sends to an address typed there.
+  const [composeOpen, setComposeOpen] = useState(false);
   const emailHistoryQuery = useDocumentEmailHistory('sales-order', orderId || null);
 
   const remarks = parseOrderRemarks(order?.remarks);
@@ -138,7 +141,8 @@ export function SalesOrderDetailPage() {
       const result = await sendEmail.mutateAsync({ id: order.id, resend: order.status !== 'DRAFT' });
       toastDocumentSent(result, navigate, 'Sales order emailed with PDF', 'Email queued for delivery');
     } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, 'Failed to send email'));
+      if (isRecipientMissing(err)) setComposeOpen(true);
+      else toast.error(getApiErrorMessage(err, 'Failed to send email'));
     }
   };
 
@@ -289,6 +293,9 @@ export function SalesOrderDetailPage() {
               {sendEmail.isPending ? 'Sending…' : 'Email customer'}
             </Button>
           )}
+          {order.status !== 'DRAFT' && composeOpen ? (
+            <ComposeEmailDialog kind="sales-order" id={order.id} open={composeOpen} onOpenChange={setComposeOpen} resend />
+          ) : null}
           {/* B3.5c: an order delivered on delivery notes is invoiced note by note. */}
           {(order.deliveryNotes ?? []).some((n) => n.status === 'POSTED') ? null : (
             <Button variant="outline" onClick={onCreateInvoice} disabled={createInvoice.isPending}>

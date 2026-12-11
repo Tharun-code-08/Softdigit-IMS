@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Download, Mail, Pencil } from '@/components/ui/icons';
 import { ComposeEmailDialog } from '@/components/shared/ComposeEmailDialog';
-import { toastDocumentSent } from '@/lib/document-send-result';
+import { isRecipientMissing, toastDocumentSent } from '@/lib/document-send-result';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { downloadDocumentPdf, type DocumentPdfKind } from '@/lib/document-pdf';
@@ -40,7 +40,9 @@ export function DocumentRowActions({
       const result = await sendMut.mutateAsync({ id, resend });
       toastDocumentSent(result, navigate);
     } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, 'Failed to send email'));
+      // No address on the record: the composer can still send it, to one the person types.
+      if (isRecipientMissing(err)) setComposeOpen(true);
+      else toast.error(getApiErrorMessage(err, 'Failed to send email'));
     }
   };
 

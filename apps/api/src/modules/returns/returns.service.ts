@@ -55,7 +55,7 @@ import { UpdateSupplierReturnDto } from './dto/update-supplier-return.dto';
 import { UploadSupplierReturnImageDto } from './dto/upload-supplier-return-image.dto';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { returnNoticeDefaults } from '../email-notifications/email-notifications.outbound';
-import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
+import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { emitInvoicePaid, type SettledInvoice } from '../invoices/invoice-paid.event';
@@ -1180,12 +1180,11 @@ export class ReturnsService {
     if (ret.status === ReturnStatus.DRAFT) {
       throw new BadRequestException('Submit the return before resending the notice email');
     }
-    const supplierEmail = ret.supplier?.email?.trim();
-    if (!supplierEmail) {
-      throw new BadRequestException(
-        `Supplier "${ret.supplierName}" must have an email address before sending a return notice.`,
-      );
-    }
+    const supplierEmail = documentRecipient(
+      ret.supplier?.email,
+      options,
+      `Supplier "${ret.supplierName}" must have an email address before sending a return notice.`,
+    );
     if (!ret.shop.companyId) {
       throw new BadRequestException('Shop is not linked to a company');
     }

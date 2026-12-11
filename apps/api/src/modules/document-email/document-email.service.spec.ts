@@ -226,6 +226,41 @@ describe('DocumentEmailService: the composer', () => {
     expect(documentPdf.renderInvoicePdfByIdWithRetry).not.toHaveBeenCalled();
   });
 
+  it('shows a draft with an empty To when the record has no address, and offers its contacts', async () => {
+    const { send, mail, outbox } = setup();
+    const result = await send({ recipient: '', draft: true, party: { customerId: '55555555-5555-4555-8555-555555555555' } });
+    expect(result).toMatchObject({ sent: false, emailStatus: 'draft', to: '' });
+    expect(result.draft?.to).toBe('');
+    expect(result.draft?.suggestions).toEqual(['buyer@acme.test', 'accounts@acme.test']);
+    expect(result.draft?.warnings.join(' ')).toMatch(/No email address is saved on the record.*Choose one of its contacts/);
+    expect(outbox.rows).toHaveLength(0);
+    expect(mail.sendInvoiceCreated).not.toHaveBeenCalled();
+  });
+
+  it('asks for an address to be typed when the record and its contacts have none', async () => {
+    const { send, prisma } = setup();
+    prisma.customer.findFirst.mockResolvedValue({ email: null });
+    prisma.partyContact.findMany.mockResolvedValue([]);
+    const result = await send({ recipient: '', draft: true, party: { customerId: '55555555-5555-4555-8555-555555555555' } });
+    expect(result.draft).toMatchObject({ to: '', suggestions: [] });
+    expect(result.draft?.warnings.join(' ')).toMatch(/Type the address to send this to.*not saved/);
+  });
+
+  it('sends to the address typed for a record that has none, and reports that address', async () => {
+    const { send, outbox, mail } = setup();
+    const result = await send({ recipient: '', compose: { to: 'Typed@Acme.test' } });
+    expect(result).toMatchObject({ sent: true, to: 'typed@acme.test' });
+    expect(outbox.rows[0]).toMatchObject({ recipient: 'typed@acme.test', status: DocumentEmailStatus.SENT });
+    expect(mail.sendInvoiceCreated.mock.calls[0][0].to).toBe('typed@acme.test');
+  });
+
+  it('refuses to send to nobody when no address was typed', async () => {
+    const { send, outbox, mail } = setup();
+    await expect(send({ recipient: '', compose: { subject: 'Hello' } })).rejects.toThrow(/Enter who this email should go to/);
+    expect(outbox.rows).toHaveLength(0);
+    expect(mail.sendInvoiceCreated).not.toHaveBeenCalled();
+  });
+
   it('warns in the draft when the workspace has no sender at all', async () => {
     const { send, mail } = setup();
     mail.describeBusinessSender.mockResolvedValue(null);

@@ -13,7 +13,7 @@ import { AuditService } from '../../audit/audit.service';
 import { BusinessMailService } from '../../business-mail/business-mail.service';
 import { StatementsService } from '../../statements/statements.service';
 import { DocumentEmailService } from '../../document-email/document-email.service';
-import { sendExtras, type DocumentSendOptions } from '../../document-email/document-email.compose';
+import { documentRecipient, sendExtras, type DocumentSendOptions } from '../../document-email/document-email.compose';
 import { EmailNotificationsService } from '../../email-notifications/email-notifications.service';
 import { partyStatementDefaults } from '../../email-notifications/email-notifications.outbound';
 
@@ -160,8 +160,7 @@ export class CollectionsService {
       pdf: () => Promise<{ buffer: Buffer; filename: string }>;
     },
   ) {
-    const recipient = args.recipient ?? args.options?.compose?.to;
-    if (!recipient) throw new BadRequestException(`${args.partyLabel} has no email address. Add one on their record, or choose one when sending.`);
+    const recipient = documentRecipient(args.recipient, args.options, `${args.partyLabel} has no email address. Add one on their record.`);
     const prepared = await this.emailNotifications.prepareTemplateForShop(
       args.shopId,
       args.templateId,
