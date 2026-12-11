@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { toast } from 'sonner';
-import type { AssistantDraft, AssistantUsage, DraftListEdit, ChatMessage, ChatSummary, FeedbackReason, ReplyFeedback } from '@/api/assistant';
+import { assistantApi, type AssistantDraft, type AssistantUsage, DraftListEdit, ChatMessage, ChatSummary, FeedbackReason, ReplyFeedback } from '@/api/assistant';
 import { Button } from '@/components/ui/button';
 import { ArrowUp, Check, Copy, Loader2, Paperclip, Pencil, Search, StopSquare, ThumbsDown, ThumbsUp, Trash2, X } from '@/components/ui/icons';
 import { cn } from '@/lib/cn';
@@ -178,7 +178,48 @@ function FeedbackButtons({ feedback, onFeedback }: { feedback: ReplyFeedback | n
 }
 
 /** What a message on screen needs: a saved message, or the question still on its way. */
-export type MessageLike = Pick<ChatMessage, 'role' | 'text'> & Partial<Pick<ChatMessage, 'kind' | 'outcome'>>;
+export type MessageLike = Pick<ChatMessage, 'role' | 'text'> & Partial<Pick<ChatMessage, 'kind' | 'outcome' | 'photos' | 'attachment'>>;
+
+/** The photos a reply read, as small pictures (fetched with your sign-in, shown only while they are still kept). */
+export function MessagePhotos({ photos }: { photos: NonNullable<ChatMessage['photos']> }) {
+  const [urls, setUrls] = useState<Array<{ key: string; url: string }>>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const made: string[] = [];
+    void (async () => {
+      const found: Array<{ key: string; url: string }> = [];
+      for (const p of photos) {
+        for (let i = 0; i < Math.min(p.count, 4); i += 1) {
+          try {
+            const blob = await assistantApi.photo(p.reading, i);
+            if (blob.type.startsWith('image/')) {
+              const url = URL.createObjectURL(blob);
+              made.push(url);
+              found.push({ key: `${p.reading}-${i}`, url });
+            }
+          } catch {
+            // Gone (older than 30 days) or not yours: nothing to show.
+          }
+        }
+      }
+      if (!cancelled) setUrls(found);
+    })();
+    return () => {
+      cancelled = true;
+      made.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [photos]);
+  if (!urls.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-2" data-testid="message-photos">
+      {urls.map((u, i) => (
+        <a key={u.key} href={u.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-border">
+          <img src={u.url} alt={`Photo ${i + 1} the assistant read`} className="h-20 w-20 object-cover" />
+        </a>
+      ))}
+    </div>
+  );
+}
 
 /** How a turn that did not end with an answer is labelled. Labelled turns are never sent back to the model. */
 const OUTCOME_LABEL: Partial<Record<ChatMessage['outcome'], string>> = {
@@ -215,11 +256,11 @@ export function MessageRow({
         <div
           className={cn(
             'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 leading-relaxed',
-            turn.kind === 'attachment' ? 'border border-primary/25 bg-primary/10 text-foreground' : 'bg-primary text-primary-foreground',
+            turn.kind === 'attachment' || turn.attachment ? 'border border-primary/25 bg-primary/10 text-foreground' : 'bg-primary text-primary-foreground',
           )}
           data-role="user"
         >
-          {turn.kind === 'attachment' && <Paperclip className="mr-1.5 inline h-3.5 w-3.5 align-[-2px] text-primary" aria-label="File" />}
+          {(turn.kind === 'attachment' || turn.attachment) && <Paperclip className="mr-1.5 inline h-3.5 w-3.5 align-[-2px] text-primary" aria-label="File" />}
           {turn.text}
         </div>
       </div>
@@ -241,6 +282,7 @@ export function MessageRow({
         <div className={cn('leading-relaxed', label ? 'text-muted-foreground' : 'text-foreground')} data-role="assistant">
           <FormattedReply text={turn.text} />
         </div>
+        {turn.photos && turn.photos.length > 0 && <MessagePhotos photos={turn.photos} />}
         {!label && (
           <div
             className={cn(
@@ -744,15 +786,16 @@ export function ChatHistory({
                     <button
                       type="button"
                       onClick={() => onSelect(chat.id)}
-                      onDoubleClick={() => onRename && startRename(chat)}
+                      onDoubleClick={() => onRename && chat.source !== 'whatsapp' && startRename(chat)}
                       aria-current={active ? 'true' : undefined}
                       className={cn(
                         'w-full truncate rounded-lg py-2 pl-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                        onRename ? 'pr-16' : 'pr-9',
+                        onRename && chat.source !== 'whatsapp' ? 'pr-16' : chat.source === 'whatsapp' ? 'pr-3' : 'pr-9',
                         active ? 'bg-accent font-medium text-foreground' : 'text-foreground/80 hover:bg-accent/60 hover:text-foreground',
                       )}
                     >
                       {chat.title}
+                      {chat.source === 'whatsapp' && <span className="ml-2 rounded-full border border-border bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">WhatsApp</span>}
                     </button>
                     <span
                       className={cn(
@@ -760,7 +803,7 @@ export function ChatHistory({
                         active ? 'opacity-100' : 'opacity-0 group-hover/c:opacity-100 pointer-coarse:opacity-100',
                       )}
                     >
-                      {onRename && (
+                      {onRename && chat.source !== 'whatsapp' && (
                         <button
                           type="button"
                           onClick={() => startRename(chat)}
@@ -771,7 +814,7 @@ export function ChatHistory({
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      <button
+                      {chat.source !== 'whatsapp' && <button
                         type="button"
                         onClick={() => onDelete(chat)}
                         aria-label={`Delete chat: ${chat.title}`}
@@ -779,7 +822,7 @@ export function ChatHistory({
                         className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      </button>}
                     </span>
                   </li>
                 );

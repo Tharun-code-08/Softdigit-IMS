@@ -1,9 +1,11 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
   AgentTaskStatus,
   AssistantMessageKind,
   AssistantOutcome,
   ChatMessageStatus,
+  ChannelLinkStatus,
+  ChatChannel,
   ConversationStatus,
   MessageDirection,
   Prisma,
@@ -17,6 +19,7 @@ import { AssistantFilesService } from './assistant-files.service';
 import { InAppDraftsService } from './in-app-drafts.service';
 import { toFeedbackView, type FeedbackView } from './assistant-feedback.service';
 import { readingsIn } from '../reading/reading-render';
+import { ReadingStoreService } from '../reading/reading-store.service';
 
 export const CHAT_TITLE_LENGTH = 60;
 export const CHAT_PAGE_SIZE = 30;
@@ -27,7 +30,9 @@ export const STALE_TURN_MS = 10 * 60_000;
 /** What a scrubbed draft of a deleted chat says instead of its content. */
 export const REMOVED_WITH_CHAT = 'Removed with the chat';
 
-export type ChatSummary = { id: string; title: string; updatedAt: string };
+/** `whatsapp`: a chat held on WhatsApp, listed here to read (and continue in a new chat), never written to. */
+export type ChatSource = 'app' | 'whatsapp';
+export type ChatSummary = { id: string; title: string; updatedAt: string; source?: ChatSource };
 export type ChatPage = { chats: ChatSummary[]; nextCursor: string | null };
 export type ChatMessageView = {
   id: string;
@@ -40,6 +45,10 @@ export type ChatMessageView = {
   createdAt: string;
   /** The person's thumbs up or down on an assistant reply. */
   feedback?: FeedbackView | null;
+  /** Photos the reply read: the reading number and how many photos are still kept (30 days). */
+  photos?: Array<{ reading: number; count: number }>;
+  /** A photo or file the person sent on WhatsApp (only its place in the chat is kept in the message). */
+  attachment?: 'image' | 'document';
 };
 
 /** A chat this user owns, as the checks found it. */
@@ -95,6 +104,22 @@ export function toMessageView(row: MessageRow): ChatMessageView {
 
 export { readingsIn };
 
+/** Most messages of a WhatsApp chat copied into a new app chat. */
+const CONTINUE_MESSAGES = 12;
+
+/** The reading numbers a message payload carries (`payload.readings[].number`). */
+export function readingNumbers(payload: unknown): number[] {
+  return readingList(payload)
+    .map((r) => (r as { number?: unknown }).number)
+    .filter((n): n is number => typeof n === 'number' && Number.isInteger(n));
+}
+
+function readingList(payload: unknown): unknown[] {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
+  const list = (payload as { readings?: unknown }).readings;
+  return Array.isArray(list) ? list.filter((r) => r && typeof r === 'object') : [];
+}
+
 function encodeCursor(at: Date, id: string): string {
   return Buffer.from(`${at.toISOString()}|${id}`, 'utf8').toString('base64url');
 }
@@ -121,58 +146,178 @@ export class AssistantChatsService {
     private readonly prisma: PrismaService,
     private readonly drafts: InAppDraftsService,
     private readonly files: AssistantFilesService,
+    @Optional() private readonly readings?: ReadingStoreService,
   ) {}
 
-  /** The user's chats, most recent first, a page at a time; `q` searches titles. */
+  /** The chats of this person's own WhatsApp link(s) in their current company (read-only here). */
+  private whatsAppChats(user: RequestUser): Prisma.ConversationWhereInput {
+    return { userChannelLink: { userId: user.id, companyId: user.companyId ?? undefined, channel: ChatChannel.WHATSAPP, status: ChannelLinkStatus.ACTIVE } };
+  }
+
+  /**
+   * The user's chats, most recent first, a page at a time; `q` searches titles (and, for WhatsApp chats, what was
+   * said). Chats held on WhatsApp are listed too, marked `source: 'whatsapp'`, named after their first message.
+   */
   async list(user: RequestUser, options: { cursor?: string; q?: string } = {}): Promise<ChatPage> {
     const linkId = await this.drafts.linkFor(user);
     const after = options.cursor ? decodeCursor(options.cursor) : null;
     const q = options.q?.replace(UNSAFE_TITLE_CHARS, ' ').trim().slice(0, 100);
     const rows = await this.prisma.conversation.findMany({
       where: {
-        userChannelLinkId: linkId,
         deletedAt: null,
-        title: { not: null },
         lastMessageAt: { not: null },
-        ...(q ? { id: { in: await this.searchIds(linkId, q) } } : {}),
-        ...(after ? { OR: [{ lastMessageAt: { lt: after.at } }, { lastMessageAt: after.at, id: { lt: after.id } }] } : {}),
+        AND: [
+          { OR: [{ userChannelLinkId: linkId, title: { not: null } }, this.whatsAppChats(user)] },
+          ...(q ? [{ id: { in: await this.searchIds(user, linkId, q) } }] : []),
+          ...(after ? [{ OR: [{ lastMessageAt: { lt: after.at } }, { lastMessageAt: after.at, id: { lt: after.id } }] }] : []),
+        ],
       },
       orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }],
       take: CHAT_PAGE_SIZE + 1,
-      select: { id: true, title: true, lastMessageAt: true },
+      select: { id: true, title: true, lastMessageAt: true, userChannelLinkId: true },
     });
     const page = rows.slice(0, CHAT_PAGE_SIZE);
     const last = page[page.length - 1];
+    const untitled = page.filter((row) => row.userChannelLinkId !== linkId).map((row) => row.id);
+    const names = await this.whatsAppTitles(untitled);
     return {
-      chats: page.map((row) => ({ id: row.id, title: row.title ?? 'New chat', updatedAt: row.lastMessageAt!.toISOString() })),
+      chats: page.map((row) =>
+        row.userChannelLinkId === linkId
+          ? { id: row.id, title: row.title ?? 'New chat', updatedAt: row.lastMessageAt!.toISOString(), source: 'app' as const }
+          : { id: row.id, title: names.get(row.id) ?? 'WhatsApp chat', updatedAt: row.lastMessageAt!.toISOString(), source: 'whatsapp' as const },
+      ),
       nextCursor: rows.length > CHAT_PAGE_SIZE && last ? encodeCursor(last.lastMessageAt!, last.id) : null,
     };
   }
 
-  /** Ids of the user's chats whose title contains `q` (case-insensitive, wildcards taken literally). */
-  private async searchIds(linkId: string, q: string): Promise<string[]> {
+  /** A WhatsApp chat's name: its first message, as one clean line. */
+  private async whatsAppTitles(ids: string[]): Promise<Map<string, string>> {
+    if (!ids.length) return new Map();
+    const firsts = await this.prisma.message.findMany({
+      where: { conversationId: { in: ids }, direction: MessageDirection.IN, body: { not: null } },
+      orderBy: [{ conversationId: 'asc' }, { createdAt: 'asc' }],
+      distinct: ['conversationId'],
+      select: { conversationId: true, body: true },
+    });
+    return new Map(firsts.map((m) => [m.conversationId, chatTitle((m.body ?? '').replace(/^\[(photo|file[^\]]*)\]\s*/i, '📷 '))]));
+  }
+
+  /** Ids of the user's chats whose title contains `q` (case-insensitive, wildcards taken literally), or that say it on WhatsApp. */
+  private async searchIds(user: RequestUser, linkId: string, q: string): Promise<string[]> {
     const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM conversations
       WHERE user_channel_link_id = ${linkId}::uuid AND deleted_at IS NULL AND title ILIKE ${likePattern(q)} ESCAPE '\\'
       ORDER BY last_message_at DESC NULLS LAST, id DESC
       LIMIT 500`;
-    return rows.map((r) => r.id);
+    const spoken = await this.prisma.message.findMany({
+      where: { body: { contains: q, mode: 'insensitive' }, conversation: { deletedAt: null, ...this.whatsAppChats(user) } },
+      distinct: ['conversationId'],
+      select: { conversationId: true },
+      take: 500,
+    });
+    return [...rows.map((r) => r.id), ...spoken.map((m) => m.conversationId)];
   }
 
-  /** A chat with its newest messages and the draft waiting in it, if any. */
+  /** A chat with its newest messages and the draft waiting in it, if any. A WhatsApp chat comes back read-only. */
   async get(user: RequestUser, chatId: string) {
-    const chat = await this.ownChat(user, chatId);
+    const chat = await this.readableChat(user, chatId);
     const rows = await this.prisma.message.findMany({
       where: { conversationId: chat.id },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: CHAT_MESSAGES_LIMIT,
-      select: MESSAGE_SELECT,
+      select: { ...MESSAGE_SELECT, type: true, payload: true },
+    });
+    const kept = await this.keptPhotos(user, rows.map((r) => r.payload));
+    const messages = rows.reverse().map((row) => {
+      const view = toMessageView(row);
+      const numbers = readingNumbers(row.payload).filter((n) => kept.has(n));
+      const attachment = row.direction === MessageDirection.IN && (row.type === 'image' || row.type === 'document') ? (row.type as 'image' | 'document') : undefined;
+      return { ...view, ...(numbers.length ? { photos: numbers.map((n) => ({ reading: n, count: kept.get(n)! })) } : {}), ...(attachment ? { attachment } : {}) };
     });
     return {
-      chat: { id: chat.id, title: chat.title },
-      messages: rows.reverse().map(toMessageView),
+      chat: { id: chat.id, title: chat.title, source: chat.source, readOnly: chat.source === 'whatsapp' },
+      messages,
       draft: await this.drafts.pending(user, chat.id),
     };
+  }
+
+  /** Photos still kept for the readings these messages carry (the person's own, in their current company). */
+  private async keptPhotos(user: RequestUser, payloads: unknown[]): Promise<Map<number, number>> {
+    const numbers = [...new Set(payloads.flatMap(readingNumbers))];
+    if (!numbers.length || !user.companyId) return new Map();
+    const rows = await this.prisma.documentReading.findMany({
+      where: { companyId: user.companyId, userId: user.id, number: { in: numbers }, imagesDeletedAt: null },
+      select: { number: true, imageKeys: true },
+    });
+    return new Map(rows.filter((r) => r.imageKeys.length > 0).map((r) => [r.number, r.imageKeys.length]));
+  }
+
+  /** One kept photo of a reading of this person's: bytes and type, or 404 when it is gone or not theirs. */
+  async photo(user: RequestUser, reading: number, index: number): Promise<{ buffer: Buffer; contentType: string }> {
+    const found = user.companyId && this.readings ? await this.readings.photo(user.companyId, user.id, reading, index) : null;
+    if (!found) throw new NotFoundException({ code: 'PHOTO_NOT_FOUND', message: 'That photo is no longer kept.' });
+    return found;
+  }
+
+  /**
+   * A chat this person can read: one of their app chats, or one of their own WhatsApp chats in the company they are in
+   * now. Only `ownChat` (app chats) is used to rename, delete or send, so a WhatsApp chat can never be written to here.
+   */
+  async readableChat(user: RequestUser, chatId: string): Promise<{ id: string; title: string; source: ChatSource }> {
+    try {
+      const own = await this.ownChat(user, chatId);
+      return { id: own.id, title: own.title, source: 'app' };
+    } catch (err) {
+      if (!(err instanceof NotFoundException)) throw err;
+    }
+    const wa = await this.prisma.conversation.findFirst({ where: { id: chatId, deletedAt: null, companyId: user.companyId ?? undefined, ...this.whatsAppChats(user) }, select: { id: true } });
+    if (!wa) throw new NotFoundException({ code: 'CHAT_NOT_FOUND', message: 'That chat was not found.' });
+    const names = await this.whatsAppTitles([wa.id]);
+    return { id: wa.id, title: names.get(wa.id) ?? 'WhatsApp chat', source: 'whatsapp' };
+  }
+
+  /**
+   * "Continue in a new chat": a new app chat that starts with the latest messages of a WhatsApp chat (and what was
+   * read from its photos), so the person can carry on with the assistant on the web. The WhatsApp chat is not changed.
+   */
+  async continueInNewChat(user: RequestUser, chatId: string): Promise<{ id: string; title: string }> {
+    const source = await this.readableChat(user, chatId);
+    if (source.source !== 'whatsapp') throw new BadRequestException({ code: 'NOT_A_WHATSAPP_CHAT', message: 'Only a WhatsApp chat is continued this way.' });
+    const linkId = await this.drafts.linkFor(user);
+    const recent = await this.prisma.message.findMany({
+      where: { conversationId: source.id, body: { not: null }, type: { in: ['text', 'image', 'document', 'note', 'interactive'] } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: CONTINUE_MESSAGES,
+      select: { direction: true, body: true, payload: true, createdAt: true },
+    });
+    const copy = recent.reverse();
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const chat = await tx.conversation.create({
+        data: { companyId: user.companyId!, userChannelLinkId: linkId, title: chatTitle(`From WhatsApp: ${source.title}`), lastMessageAt: now },
+        select: { id: true, title: true },
+      });
+      // One turn per message: the model reads them as an earlier conversation, with the photo readings alongside.
+      let at = now.getTime() - copy.length * 1000;
+      for (const m of copy) {
+        at += 1000;
+        await tx.message.create({
+          data: {
+            conversationId: chat.id,
+            direction: m.direction,
+            type: 'text',
+            body: m.body,
+            status: m.direction === MessageDirection.IN ? ChatMessageStatus.RECEIVED : ChatMessageStatus.SENT,
+            kind: AssistantMessageKind.TEXT,
+            outcome: AssistantOutcome.COMPLETE,
+            turnId: randomUUID(),
+            createdAt: new Date(at),
+            ...(m.direction === MessageDirection.OUT && m.payload ? { payload: { readings: readingList(m.payload) } as Prisma.InputJsonValue } : {}),
+          },
+        });
+      }
+      return { id: chat.id, title: chat.title ?? 'New chat' };
+    });
   }
 
   async rename(user: RequestUser, chatId: string, title: string): Promise<ChatSummary> {

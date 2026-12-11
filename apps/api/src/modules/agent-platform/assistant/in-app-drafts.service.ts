@@ -159,11 +159,17 @@ export class InAppDraftsService {
     return { status: 'CANCELLED', reply: TASK_REPLIES.cancelled(task.taskNumber) };
   }
 
-  /** A task this user asked for in one of their own in-app conversations in their current company; anything else is "not found". */
+  /** A task this user asked for in one of their own in-app or WhatsApp conversations in their current company; anything else is "not found". */
   async ownTask(user: RequestUser, taskId: string): Promise<AgentTaskWithSteps> {
     const linkId = await this.linkFor(user);
     const task = await this.prisma.agentTask.findFirst({
-      where: { id: taskId, requestedById: user.id, companyId: user.companyId ?? undefined, conversation: { userChannelLinkId: linkId } },
+      where: {
+        id: taskId,
+        requestedById: user.id,
+        companyId: user.companyId ?? undefined,
+        // Their own app chats, or a draft their own WhatsApp number made in this company (opened here to edit and approve).
+        conversation: { OR: [{ userChannelLinkId: linkId }, { userChannelLink: { userId: user.id, companyId: user.companyId ?? undefined, channel: ChatChannel.WHATSAPP, status: ChannelLinkStatus.ACTIVE } }] },
+      },
       include: { steps: { orderBy: { order: 'asc' } } },
     });
     if (!task) throw new NotFoundException('That draft was not found.');

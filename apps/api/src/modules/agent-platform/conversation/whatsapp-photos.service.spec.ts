@@ -128,6 +128,24 @@ describe('WhatsAppPhotoService.collect', () => {
     expect(h.outbox.queueReply).toHaveBeenCalledTimes(1);
   });
 
+  it('adds a link to open the draft on the web, only when the web address is set and a draft was made', async () => {
+    const h = harness({ PUBLIC_WEB_URL: 'https://app.example.com/' });
+    const a = await h.arrive(1);
+    await h.service.collect(a.id);
+    expect(h.outbox.queueReply.mock.calls[0]![1].body).toContain('Edit it on the web: https://app.example.com/?assistant=conv-1');
+
+    const plain = harness();
+    const b = await plain.arrive(1);
+    await plain.service.collect(b.id);
+    expect(plain.outbox.queueReply.mock.calls[0]![1].body).toBe('Draft');
+
+    const noDraft = harness({ PUBLIC_WEB_URL: 'https://app.example.com' });
+    noDraft.orchestrator.respondToPhotos.mockResolvedValue({ ...noDraft.okReply, action: { kind: 'none' } });
+    const c = await noDraft.arrive(1);
+    await noDraft.service.collect(c.id);
+    expect(noDraft.outbox.queueReply.mock.calls[0]![1].body).toBe('Draft');
+  });
+
   it('is retried with the same photos and the same turn, so the reading already made is reused', async () => {
     const h = harness();
     const a = await h.arrive(1);

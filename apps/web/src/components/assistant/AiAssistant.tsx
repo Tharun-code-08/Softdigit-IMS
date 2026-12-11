@@ -17,7 +17,7 @@ import {
 } from '@/api/assistant';
 import { streamChatTurn, type StreamedChat } from '@/api/assistant-stream';
 import { Button } from '@/components/ui/button';
-import { ArrowDown, ChevronLeft, History as HistoryIcon, Maximize2, Minimize2, PanelLeft, SquarePen, X } from '@/components/ui/icons';
+import { ArrowDown, ChevronLeft, History as HistoryIcon, Loader2, Maximize2, Minimize2, PanelLeft, SquarePen, X } from '@/components/ui/icons';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAssistantStore } from '@/lib/assistant-store';
@@ -113,6 +113,18 @@ export function AiAssistant() {
   const [search, setSearch] = useState('');
   const q = useDebouncedValue(search.trim(), 250);
 
+  // A link from a WhatsApp reply (`/?assistant=<chat id>`) opens that chat here, once, and is then cleaned from the address.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get('assistant');
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+    url.searchParams.delete('assistant');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    selectChat(id);
+    setMode('fullscreen');
+    setOpen(true);
+  }, [selectChat, setMode, setOpen]);
+
   const sectionRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -159,6 +171,8 @@ export function AiAssistant() {
   const draft = activeId ? chat.data?.draft : null;
   // A list that stopped partway stays on screen, so it can be carried on.
   const draftCard = draft && (draft.status === 'WAITING_APPROVAL' || (draft.status === 'FAILED' && draft.list)) ? draft : null;
+  // A chat held on WhatsApp is read here; to carry on with it, the person starts a new chat from it.
+  const readOnly = !!activeId && !!chat.data?.chat.readOnly;
   const title = activeId ? (chat.data?.chat.title ?? chats.find((c) => c.id === activeId)?.title ?? '') : 'New chat';
 
   const busy = !!inflight;
@@ -319,6 +333,15 @@ export function AiAssistant() {
     setView('chat');
     setMobileSidebar(false);
   }
+
+  const continueChat = useMutation({
+    mutationFn: (id: string) => assistantApi.continueChat(id),
+    onSuccess: (created) => {
+      void queryClient.invalidateQueries({ queryKey: chatsKey(companyId) });
+      selectChat(created.id);
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'That chat could not be continued. Try again.')),
+  });
 
   function openChat(id: string) {
     selectChat(id);
@@ -637,7 +660,16 @@ export function AiAssistant() {
     </div>
   );
 
-  const composer = (
+  const composer = readOnly ? (
+    <div className={cn(fullscreen ? 'px-4 pb-4 sm:px-6' : 'border-t border-border p-3')}>
+      <div className={cn('flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/40 px-3 py-2.5', fullscreen && 'mx-auto max-w-3xl')}>
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">This chat is on WhatsApp. You can read it here and approve or edit its draft; to ask more, continue in a new chat.</p>
+        <Button type="button" size="sm" disabled={continueChat.isPending} onClick={() => activeId && continueChat.mutate(activeId)}>
+          {continueChat.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Continue in a new chat
+        </Button>
+      </div>
+    </div>
+  ) : (
     <div className={cn(fullscreen ? 'px-4 pb-4 sm:px-6' : 'border-t border-border p-3')}>
       <div className={cn(fullscreen && 'mx-auto max-w-3xl')}>
         {allowance && <UsageNotice usage={allowance} />}

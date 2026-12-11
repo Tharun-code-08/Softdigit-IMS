@@ -106,6 +106,20 @@ export class ReadingStoreService implements OnModuleInit, OnModuleDestroy {
     return row;
   }
 
+  /** One kept photo of a reading, for the person who sent it only; null when it is gone (older than the retention) or not theirs. */
+  async photo(companyId: string, userId: string, number: number, index: number): Promise<{ buffer: Buffer; contentType: string } | null> {
+    const reading = await this.findByNumber(companyId, number);
+    const key = reading && reading.userId === userId ? reading.imageKeys[index] : undefined;
+    if (!key) return null;
+    const ext = key.split('.').pop()?.toLowerCase();
+    const contentType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'pdf' ? 'application/pdf' : 'image/jpeg';
+    try {
+      return { buffer: await this.storage.readBuffer(key), contentType };
+    } catch {
+      return null;
+    }
+  }
+
   /** One reading of this company by its number ("photo reading #421"). */
   async findByNumber(companyId: string, number: number): Promise<StoredReading | null> {
     const row = await this.prisma.documentReading.findFirst({ where: { companyId, number } });

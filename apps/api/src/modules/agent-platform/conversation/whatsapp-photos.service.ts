@@ -104,6 +104,12 @@ export class WhatsAppPhotoService {
     return Number.isFinite(raw) && raw >= 0 ? Math.min(raw, 30_000) : DEFAULT_WINDOW_MS;
   }
 
+  /** Where this chat opens on the web, to edit and approve its draft there; empty when the web address is not set. */
+  webLink(conversationId: string): string {
+    const base = String(this.config.get<string>('PUBLIC_WEB_URL') ?? '').trim().replace(/\/+$/, '');
+    return base ? `Edit it on the web: ${base}/?assistant=${conversationId}` : '';
+  }
+
   /** Saves a photo the person sent and queues its reading. */
   async receive(link: UserChannelLink, conversation: Conversation, inbound: InboundPhoto): Promise<void> {
     const label = inbound.kind === 'image' ? '[photo]' : `[file: ${(inbound.filename ?? 'file').slice(0, 80)}]`;
@@ -204,7 +210,8 @@ export class WhatsAppPhotoService {
     }
     const reply = await this.orchestrator.respondToPhotos(link, conversation, { attachments: prepared, caption, turnId, excludeMessageId: last.id });
     const extra = leftOut ? `I read the first ${batch.length} photos. ${leftOut} more ${leftOut === 1 ? 'was' : 'were'} left out: send ${leftOut === 1 ? 'it' : 'them'} again in a new message.` : '';
-    await this.outbox.queueReply(conversation, photoReplyToOutbound(reply, extra));
+    const webLink = reply.action.kind === 'draft' ? this.webLink(conversation.id) : '';
+    await this.outbox.queueReply(conversation, photoReplyToOutbound(reply, [extra, webLink].filter(Boolean).join('\n\n')));
     await this.finish(conversation.id, turnId, ChatMessageStatus.READ);
   }
 

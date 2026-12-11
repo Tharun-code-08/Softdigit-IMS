@@ -65,7 +65,9 @@ export type AssistantDraft = {
 export type AssistantDecision = { status: AssistantDraft['status']; reply: string; message?: ChatMessage | null };
 
 /** A saved chat in the history. */
-export type ChatSummary = { id: string; title: string; updatedAt: string };
+/** `whatsapp`: a chat held on WhatsApp, shown here to read and to continue in a new chat. */
+export type ChatSource = 'app' | 'whatsapp';
+export type ChatSummary = { id: string; title: string; updatedAt: string; source?: ChatSource };
 export type ChatPage = { chats: ChatSummary[]; nextCursor: string | null };
 /** How a turn ended: only complete turns are history the model sees again. */
 export type ChatOutcome = 'pending' | 'complete' | 'blocked' | 'failed' | 'stopped';
@@ -79,10 +81,14 @@ export type ChatMessage = {
   createdAt: string;
   /** Your thumbs up or down, on assistant replies. */
   feedback?: ReplyFeedback | null;
+  /** Photos this reply read (kept 30 days): the reading number and how many photos. */
+  photos?: Array<{ reading: number; count: number }>;
+  /** A photo or file you sent on WhatsApp. */
+  attachment?: 'image' | 'document';
 };
 export type FeedbackReason = 'wrong_numbers' | 'didnt_answer' | 'too_long' | 'other';
 export type ReplyFeedback = { value: 'up' | 'down'; reason: FeedbackReason | null };
-export type ChatDetail = { chat: { id: string; title: string }; messages: ChatMessage[]; draft: AssistantDraft | null };
+export type ChatDetail = { chat: { id: string; title: string; source?: ChatSource; readOnly?: boolean }; messages: ChatMessage[]; draft: AssistantDraft | null };
 /** The person's own monthly AI allowance: a share and the day it starts again (the 1st, India time). Never money. */
 export type AssistantUsage = { percentUsed: number; state: 'ok' | 'near' | 'reached'; resetsAt: string };
 
@@ -160,6 +166,11 @@ export const assistantApi = {
     apiData<{ feedback: ReplyFeedback | null }>(
       await api.put(`/assistant/messages/${messageId}/feedback`, { value, ...(reason ? { reason } : {}) }),
     ).feedback,
+  /** Starts a new chat from the latest messages of a WhatsApp chat (the WhatsApp chat is not changed). */
+  continueChat: async (id: string): Promise<{ id: string; title: string }> => apiData<{ id: string; title: string }>(await api.post(`/assistant/chats/${id}/continue`)),
+  /** One photo the assistant read for you (kept 30 days). */
+  photo: async (reading: number, index: number): Promise<Blob> =>
+    (await api.get<Blob>(`/assistant/chats/readings/${reading}/photos/${index}`, { responseType: 'blob' })).data,
   renameChat: async (id: string, title: string): Promise<ChatSummary> => apiData<ChatSummary>(await api.patch(`/assistant/chats/${id}`, { title })),
   deleteChat: async (id: string): Promise<void> => {
     await api.delete(`/assistant/chats/${id}`);
