@@ -20,7 +20,7 @@ import { BillingQuoteService } from '../billing/billing-quote.service';
 import { OnboardingBillingService } from '../billing/onboarding-billing.service';
 import { CouponService } from '../coupons/coupon.service';
 import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
-import { TrialGoogleDto, TrialStartDto, TrialVerifiedPhoneDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
+import { TrialGoogleDto, TrialStartDto, TrialVerifiedPhoneDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto, WelcomeQuoteDto } from './dto/welcome.dto';
 
 const CHECKOUT_WINDOW_MS = 24 * 3600_000;
 const OPEN_CHECKOUT = ['CHECKOUT_PENDING', 'PAYMENT_PENDING'] as const;
@@ -343,7 +343,11 @@ export class WelcomeService {
       const open = await this.openCheckout(user.id, tx);
       // Resumed only when nothing that sets the price has changed (plan, coupon, rules, amount).
       if (open && open.plan === plan && open.billingCycle === billingCycle && (open.couponId ?? null) === (quote.coupon?.couponId ?? null)
-        && open.pricingVersion === quote.pricingVersion && open.amountPaise === quote.totalPaise) return open.id;
+        && open.pricingVersion === quote.pricingVersion && open.amountPaise === quote.totalPaise) {
+        // Same order, but the buyer may have corrected their invoice details before paying again.
+        if (details) await this.billing.setBillingDetails(open.id, details, tx);
+        return open.id;
+      }
       if (open) await tx.signupIntent.updateMany({ where: { id: open.id, status: { in: [...OPEN_CHECKOUT] } }, data: { status: 'CANCELLED' } });
       const company = user.workspace?.company ?? await this.ensureWorkspace(tx, user, {
         // Suspended until payment is verified server-side (the trial-eligibility backfill
@@ -365,6 +369,16 @@ export class WelcomeService {
       return intent.id;
     }));
     return this.system(() => this.billing.checkout(intentId));
+  }
+
+  /** What the checkout would charge, worked out the same way as checkout() does it, without opening one. */
+  async quote(actor: RequestUser, dto: WelcomeQuoteDto) {
+    return this.system(async () => {
+      const user = await this.loadUser(actor.id);
+      this.assertCreator(user);
+      const { coupon, ...rest } = await this.quotes.quote({ companyId: user.workspace?.company.id ?? null, plan: dto.plan, billing: dto.billing, couponCode: dto.couponCode });
+      return { ...rest, couponCode: coupon?.code ?? null };
+    });
   }
 
   /** Checks a coupon code on the plan step and returns the discounted price. */

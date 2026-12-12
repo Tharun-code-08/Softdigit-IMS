@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { Prisma } from '@prisma/client';
 import { isDowngrade } from '../../common/plans/plan-config';
 import { LEGACY_PRICING_VERSION } from '../../common/plans/billing-quote';
+import type { BillingDetails } from './billing-details';
 import { appendPaymentStatus, historyEntry } from './payment-history';
 import { RazorpayService } from './razorpay.service';
 import { SubscriptionService } from './subscription.service';
@@ -37,6 +38,16 @@ export class OnboardingBillingService {
       await tx.signupIntent.update({ where: { id: intent.id }, data: { orderId: order.orderId, status: 'PAYMENT_PENDING' } });
       return { order_id: order.orderId, amount: order.amount, currency: order.currency, key_id: this.razorpay.keyId() };
     }, { timeout: 20000 });
+  }
+
+  /**
+   * New invoice details for an open checkout that is resumed with the same order: the intent and its unpaid payment row
+   * both carry them. Nothing about the price changes, and a paid or cancelled checkout is left alone.
+   */
+  async setBillingDetails(intentId: string, details: BillingDetails, tx: Prisma.TransactionClient): Promise<void> {
+    const billingDetails = details as Prisma.InputJsonValue;
+    const intent = await tx.signupIntent.update({ where: { id: intentId }, data: { billingDetails }, select: { orderId: true } });
+    if (intent.orderId) await tx.subscriptionPayment.updateMany({ where: { razorpayOrderId: intent.orderId, status: 'created' }, data: { billingDetails } });
   }
 
   async verify(intentId: string, orderId: string, paymentId: string, signature: string) {

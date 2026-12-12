@@ -46,22 +46,23 @@ export const quoteBody = (request: QuoteRequest) => ({
 });
 
 /**
- * The server's quote for an order, signed in. The page never works prices out itself: a refusal (a coupon that cannot be
+ * The server's quote for an order (`endpoint` is '/welcome/quote' at sign-up). The page never works prices out itself: a refusal (a coupon that cannot be
  * combined with the renewal discount, a lower plan the workspace has outgrown, a change already scheduled) comes back as
  * a readable message, which `error` holds.
  */
-export function useOrderQuote(request: QuoteRequest | null) {
+export function useOrderQuote(request: QuoteRequest | null, endpoint = '/billing/quote') {
   const query = useQuery({
-    queryKey: ['billing', 'quote', request?.plan, request?.billing, request?.couponCode ?? '', request?.changeMode ?? ''],
+    queryKey: ['billing', 'quote', endpoint, request?.plan, request?.billing, request?.couponCode ?? '', request?.changeMode ?? ''],
     enabled: request !== null,
     retry: false,
     staleTime: 0,
     gcTime: 60_000,
-    queryFn: async () => apiData<OrderQuote>(await api.post('/billing/quote', quoteBody(request as QuoteRequest))),
+    queryFn: async () => apiData<OrderQuote>(await api.post(endpoint, quoteBody(request as QuoteRequest))),
   });
   return {
     quote: query.data ?? null,
     loading: query.isFetching,
     error: query.error ? getApiErrorMessage(query.error, 'Could not price this order. Try again.') : '',
+    refetch: query.refetch,
   };
 }

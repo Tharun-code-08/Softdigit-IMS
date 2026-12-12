@@ -211,6 +211,8 @@ const GoogleOnboardingPage = lazyPage(() => import('@/pages/GoogleOnboardingPage
 const SecuritySetupPage = lazyPage(() => import('@/pages/SecuritySetupPage'), 'SecuritySetupPage');
 const AboutYouPage = lazyPage(() => import('@/pages/onboarding/AboutYouPage'), 'AboutYouPage');
 const ChoosePlanPage = lazyPage(() => import('@/pages/onboarding/ChoosePlanPage'), 'ChoosePlanPage');
+const SignupCheckoutPage = lazyPage(() => import('@/pages/checkout/SignupCheckoutPage'), 'SignupCheckoutPage');
+const BillingCheckoutPage = lazyPage(() => import('@/pages/checkout/BillingCheckoutPage'), 'BillingCheckoutPage');
 // Lazy like the pages: the shell's chunk is shared with every page that renders it.
 const AppLayout = lazyPage(() => import('@/components/AppLayout'), 'AppLayout');
 
@@ -402,6 +404,7 @@ export function AppRoutes() {
           <Route path="/signup"         element={<AuthRoute><LoginPage mode="signup" /></AuthRoute>} />
           <Route path="/welcome/about" element={<AuthRoute><OnboardingStep stage="PROFILE"><AboutYouPage /></OnboardingStep></AuthRoute>} />
           <Route path="/welcome/plan" element={<AuthRoute><OnboardingStep stage="PLAN"><ChoosePlanPage /></OnboardingStep></AuthRoute>} />
+          <Route path="/welcome/checkout" element={<AuthRoute><OnboardingStep stage="PLAN"><SignupCheckoutPage /></OnboardingStep></AuthRoute>} />
           <Route path="/signup/google" element={<GoogleOnboardingPage />} />
           <Route path="/signup/google/continue" element={<GoogleOnboardingPage />} />
           <Route path="/forgot-password" element={<AuthRoute><ForgotPasswordPage /></AuthRoute>} />
@@ -840,6 +843,7 @@ export function AppRoutes() {
           <Route path="/imports/:id" element={<Protected><ImportDetailPage /></Protected>} />
           <Route path="/tools" element={<Protected><ToolsPage /></Protected>} />
           <Route path="/upgrade" element={<Protected><UpgradePage /></Protected>} />
+          <Route path="/upgrade/checkout" element={<Protected><BillingCheckoutPage /></Protected>} />
           <Route
             path="/platform/subscriptions"
             element={

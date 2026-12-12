@@ -4,7 +4,6 @@ import { AuthLayout } from '@/components/auth/AuthLayout';
 import { OtpCodeInput } from '@/components/auth/OtpCodeInput';
 import { TurnstileField } from '@/components/TurnstileField';
 import { TalkToUsButton } from '@/components/talk-to-us/TalkToUsButton';
-import { BillingDetailsFields } from '@/components/billing/BillingDetailsFields';
 import { CouponBox, formatPaise } from '@/components/billing/CouponBox';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,7 +15,6 @@ import { usePlanCatalogue } from '@/hooks/use-plan-catalogue';
 import { useRazorpayCheckout } from '@/hooks/use-razorpay-checkout';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
-import { EMPTY_BILLING_DETAILS, billingDetailsPayload, validateBillingDetails, type BillingDetailsErrors, type BillingDetailsForm } from '@/lib/billing-details';
 import { cataloguePlan, formatRupees, supportLines, yearlyLine, type CataloguePlan } from '@/lib/plan-catalogue';
 import { ENTERPRISE_PLAN, PLAN_CATALOG, planDisplayName, planPrice, yearlySavingsLabel, type BillingInterval } from '@/lib/plans';
 import { refreshCurrentUser } from '@/lib/session';
@@ -59,11 +57,6 @@ export function ChoosePlanPage() {
   const [error, setError] = useState('');
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
   const coupon = useCouponQuotes('/welcome/coupon-quote', billing);
-  // The 2027 plans: yearly only, details for the GST invoice, and a coupon typed without a price preview (the
-  // coupon check on this step prices from today's list, so under 2027 the server applies the code when the order is made).
-  const [typedCoupon, setTypedCoupon] = useState('');
-  const [details, setDetails] = useState<BillingDetailsForm>(EMPTY_BILLING_DETAILS);
-  const [detailErrors, setDetailErrors] = useState<BillingDetailsErrors>({});
 
   const load = useCallback(async () => {
     const state = unwrap<PlanSnapshot>(await api.get('/welcome/plan'));
@@ -130,21 +123,19 @@ export function ChoosePlanPage() {
     });
   };
 
-  const buy = (plan: Paid, couponCode = is2027 ? typedCoupon.trim().toUpperCase() || undefined : coupon.codeFor(plan)) => {
+  // The 2027 plans are paid on our own payment page, which shows the price, coupon and GST details before anything is charged.
+  const openPaymentPage = (plan: Paid, couponCode?: string) =>
+    navigate(`/welcome/checkout?plan=${plan}${couponCode ? `&coupon=${encodeURIComponent(couponCode)}` : ''}`, { state: { agreedToTerms: true, marketingOptIn: marketing } });
+
+  const buy = (plan: Paid, couponCode = is2027 ? undefined : coupon.codeFor(plan)) => {
     if (needConsent()) return;
-    let billingDetails: ReturnType<typeof billingDetailsPayload>;
-    if (is2027) {
-      const found = validateBillingDetails(details);
-      setDetailErrors(found);
-      if (Object.keys(found).length > 0) { setError('Check the details for your GST invoice.'); return; }
-      billingDetails = billingDetailsPayload(details, false);
-    }
+    if (is2027) { openPaymentPage(plan, couponCode); return; }
     void run('Preparing secure checkout…', async () => {
       try {
         await checkout({
           plan, billing: period,
           orderEndpoint: '/welcome/checkout',
-          orderBody: { plan, billing: period, agreedToTerms: true, marketingOptIn: marketing, ...(couponCode ? { couponCode } : {}), ...(billingDetails ? { billingDetails } : {}) },
+          orderBody: { plan, billing: period, agreedToTerms: true, marketingOptIn: marketing, ...(couponCode ? { couponCode } : {}) },
           verifyEndpoint: '/welcome/payment/verify',
           prefill: { name: user?.name, email: user?.email },
           onSuccess: enterWorkspace,
@@ -187,7 +178,7 @@ export function ChoosePlanPage() {
     {pending && <div role="status" className="mb-5 rounded-xl border border-amber-300/60 bg-amber-50 p-4 text-sm dark:border-amber-500/30 dark:bg-amber-500/10">
       <p className="font-medium">You have an unfinished {names[pending.plan]} ({pending.billing}) checkout of {inr(pending.amountPaise / 100)}.</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" disabled={disabled} onClick={() => { setAgreed(true); buy(pending.plan, pending.couponCode ?? undefined); }}>Resume payment</Button>
+        <Button size="sm" disabled={disabled} onClick={() => { setAgreed(true); if (is2027) openPaymentPage(pending.plan, pending.couponCode ?? undefined); else buy(pending.plan, pending.couponCode ?? undefined); }}>Resume payment</Button>
         <Button size="sm" variant="outline" disabled={disabled} onClick={checkStatus}>Check payment status</Button>
         <Button size="sm" variant="ghost" disabled={disabled} onClick={switchPlan}>Choose a different plan</Button>
       </div>
@@ -210,11 +201,7 @@ export function ChoosePlanPage() {
         <span>Send me product tips and offers by email (optional).</span></label>
     </div>
 
-    {is2027 ? <div className="mb-5 max-w-sm">
-      <Label htmlFor="typed-coupon">Coupon code (optional)</Label>
-      <Input id="typed-coupon" className="uppercase" maxLength={32} value={typedCoupon} disabled={disabled} onChange={(event) => setTypedCoupon(event.target.value)} />
-      <p className="mt-1 text-xs text-muted-foreground">The discount is applied when you pay; the payment window shows the total.</p>
-    </div> : <CouponBox coupon={coupon} disabled={disabled} className="mb-5" />}
+    {!is2027 && <CouponBox coupon={coupon} disabled={disabled} className="mb-5" />}
 
     <div className="grid gap-4 md:grid-cols-3">
       <PlanCard
@@ -290,13 +277,6 @@ export function ChoosePlanPage() {
 
     {(busy || paying) && <p role="status" className="auth-notice mt-4">{paying && !busy ? 'Complete the secure Razorpay checkout…' : busy}</p>}
     {error && <p role="alert" className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</p>}
-    {is2027 && <section aria-label="Details for your GST invoice" className="mt-5 space-y-3 rounded-xl border border-border p-4">
-      <div>
-        <h2 className="font-semibold">Details for your GST invoice (optional)</h2>
-        <p className="mt-1 text-xs text-muted-foreground">Add your GSTIN to claim input tax credit. Without one you still get an invoice.</p>
-      </div>
-      <BillingDetailsFields value={details} errors={detailErrors} disabled={disabled} idPrefix="signup-billing" showEmail={false} onChange={(next) => { setDetails(next); setDetailErrors({}); }} />
-    </section>}
     <p className="mt-5 text-xs text-muted-foreground">{is2027 ? 'Prices are before GST, which is added when you pay.' : 'Prices include tax under current pricing.'} Paid access starts only after the payment is verified. <Link className="underline" to="/welcome/about">Back</Link></p>
   </AuthLayout>;
 }

@@ -5,9 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { PricingSection } from './PricingSection';
+import { BillingCheckoutPage } from '@/pages/checkout/BillingCheckoutPage';
 import { api } from '@/api/client';
+import { PaymentFailedError, PaymentNotFinishedError, PaymentUnconfirmedError } from '@/hooks/use-razorpay-checkout';
 import { resetPublicPlans } from '@/hooks/use-plan-catalogue';
 import { GENERATED_CATALOGUE_2027 } from '@/lib/plan-catalogue';
+import { formatRegionalDate } from '@/lib/format-money';
 import { apiError, quoteFor, routeBillingApi, subscription } from '@/test/plans-2027';
 import { warmTalkToUsDialog } from '@/test/talk-to-us';
 
@@ -15,33 +18,38 @@ const { checkout } = vi.hoisted(() => ({ checkout: vi.fn() }));
 vi.mock('@/api/client', () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('@/lib/analytics', () => ({ trackCtaClick: vi.fn(), trackEvent: vi.fn() }));
 vi.mock('@/components/motion', () => ({ Reveal: ({ children, className }: { children: ReactNode; className?: string }) => <div className={className}>{children}</div> }));
-vi.mock('@/hooks/use-razorpay-checkout', () => ({ useRazorpayCheckout: () => ({ checkout, loading: false }) }));
+vi.mock('@/hooks/use-razorpay-checkout', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/hooks/use-razorpay-checkout')>()), useRazorpayCheckout: () => ({ checkout, loading: false }) }));
 vi.mock('@/lib/marketing-links', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/marketing-links')>()), resolveAuthHref: (path: string) => path }));
 vi.mock('@/components/TurnstileField', () => ({ TurnstileField: () => null }));
 
 const get = vi.mocked(api.get);
 const post = vi.mocked(api.post);
+// The workspace the payment page reads; upgradeOf sets it to the one the billing page was drawn with.
+let latest = subscription();
+const billingApi = (options: Parameters<typeof routeBillingApi>[1] = {}) => routeBillingApi({ get, post }, { current: () => latest, ...options });
 
 beforeAll(warmTalkToUsDialog);
 beforeEach(() => {
   vi.clearAllMocks();
   resetPublicPlans();
-  routeBillingApi({ get, post });
+  latest = subscription();
+  billingApi();
 });
 afterEach(cleanup);
 
 function renderSection(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><MemoryRouter><Routes><Route path="*" element={ui} /><Route path="/upgrade/checkout" element={<BillingCheckoutPage />} /></Routes></MemoryRouter></QueryClientProvider>);
   return userEvent.setup();
 }
 
 const card = (name: string) => screen.getByRole('article', { name });
 const quoteCalls = () => post.mock.calls.filter(([url]) => url === '/billing/quote').map(([, body]) => body);
 const lastQuote = () => quoteCalls().at(-1);
-const upgradeOf = (current: Parameters<typeof subscription>[0], onPaid = vi.fn()) => (
-  <PricingSection variant="upgrade" version="2027" subscription={subscription(current)} currentPlan={subscription(current).plan} onPaidUpgrade={onPaid} />
-);
+const upgradeOf = (current: Parameters<typeof subscription>[0]) => {
+  latest = subscription(current);
+  return <PricingSection variant="upgrade" version="2027" subscription={latest} currentPlan={latest.plan} onPaidUpgrade={vi.fn()} />;
+};
 
 describe('2027 plans on the pricing section', () => {
   it('shows Trial, Starter and Growth from the catalogue, with the monthly equivalent beside the yearly price', () => {
@@ -123,7 +131,7 @@ describe('2027: the billing page', () => {
   });
 
   it('leaves out a row whose figure cannot be read, and flags one that is over the limit', async () => {
-    routeBillingApi({ get, post }, { users: 4 });
+    billingApi({ users: 4 });
     get.mockImplementation(async (url: string) => {
       if (url === '/integrations/connections') throw apiError('Not in your plan', 403);
       if (url === '/users') return { data: { data: Array.from({ length: 4 }, (_, i) => ({ id: `u${i}` })) } };
@@ -145,7 +153,7 @@ describe('2027: the billing page', () => {
     expect(within(panel).getByText('GST (18%)')).toBeInTheDocument();
     expect(within(panel).getByText('₹35,400')).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Pay ₹35,400' })).toBeEnabled();
-    expect(within(panel).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('radio', { name: /Start now/ })).not.toBeInTheDocument();
   });
 
   it('an upgrade shows the credit for unused time, the GST line and the total, and starts now unless asked otherwise', async () => {
@@ -185,13 +193,13 @@ describe('2027: the billing page', () => {
     const panel = await screen.findByRole('region', { name: 'Move to Starter from your next renewal' });
     await within(panel).findByText('Total to pay');
     expect(lastQuote()).toEqual({ plan: 'pro', billing: 'yearly' });
-    expect(within(panel).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('radio', { name: /Start now/ })).not.toBeInTheDocument();
     expect(within(panel).getByText(/A lower plan starts when your current period ends/)).toBeInTheDocument();
   });
 
   it('a lower plan the workspace has outgrown shows the server’s message and cannot be paid for', async () => {
     const message = 'This workspace is over the limits of the plan you chose: 5 users (allows 3). Reduce them first, or stay on your current plan.';
-    routeBillingApi({ get, post }, { quote: () => { throw apiError(message); } });
+    billingApi({ quote: () => { throw apiError(message); } });
     const user = renderSection(upgradeOf({ plan: 'PLUS' }));
     await user.click(within(card('Starter')).getByRole('button', { name: 'Move to Starter at renewal' }));
     const panel = await screen.findByRole('region', { name: 'Move to Starter from your next renewal' });
@@ -200,8 +208,8 @@ describe('2027: the billing page', () => {
   });
 
   it('shows the renewal discount banner with the figure from the quote, and the discount line in the order', async () => {
-    routeBillingApi({ get, post }, { quote: (body) => quoteFor(body, { renewalDiscount: true }) });
-    const user = renderSection(<PricingSection variant="upgrade" version="2027" subscription={subscription({ plan: 'PRO', pricing: { renewalDiscountPercent: 50 } })} currentPlan="PRO" onPaidUpgrade={vi.fn()} />);
+    billingApi({ quote: (body) => quoteFor(body, { renewalDiscount: true }) });
+    const user = renderSection(upgradeOf({ plan: 'PRO', pricing: { renewalDiscountPercent: 50 } }));
     expect(await screen.findByText('Half price on your first yearly payment: ₹15,000 + GST')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Renew' }));
     const panel = await screen.findByRole('region', { name: 'Renew Starter' });
@@ -217,8 +225,8 @@ describe('2027: the billing page', () => {
 
   it('a coupon is sent with the quote; the server’s refusal to combine it with the renewal discount is shown as it is', async () => {
     const refusal = 'Your renewal discount cannot be combined with a coupon. Remove the coupon to keep the discount.';
-    routeBillingApi({ get, post }, { quote: (body) => { if (body.couponCode) throw apiError(refusal); return quoteFor(body, { renewalDiscount: true }); } });
-    const user = renderSection(<PricingSection variant="upgrade" version="2027" subscription={subscription({ plan: 'PRO', pricing: { renewalDiscountPercent: 50 } })} currentPlan="PRO" onPaidUpgrade={vi.fn()} />);
+    billingApi({ quote: (body) => { if (body.couponCode) throw apiError(refusal); return quoteFor(body, { renewalDiscount: true }); } });
+    const user = renderSection(upgradeOf({ plan: 'PRO', pricing: { renewalDiscountPercent: 50 } }));
     await user.click(await screen.findByRole('button', { name: 'Renew' }));
     const panel = await screen.findByRole('region', { name: 'Renew Starter' });
     await within(panel).findByText('Total to pay');
@@ -234,7 +242,7 @@ describe('2027: the billing page', () => {
 
 describe('2027: details for the GST invoice', () => {
   async function openRenew(options: Parameters<typeof routeBillingApi>[1] = {}) {
-    routeBillingApi({ get, post }, options);
+    billingApi(options);
     checkout.mockResolvedValue(undefined);
     const user = renderSection(upgradeOf({ plan: 'PRO' }));
     await user.click(await screen.findByRole('button', { name: 'Renew' }));
@@ -297,16 +305,53 @@ describe('2027: details for the GST invoice', () => {
     expect(await within(panel).findByText('That GSTIN is not valid. Check it and try again.')).toBeInTheDocument();
   });
 
-  it('applies the payment on the server once it succeeds, then closes the panel', async () => {
-    const onPaid = vi.fn();
-    routeBillingApi({ get, post });
+  it('applies the payment on the server once it succeeds, then says the plan is active', async () => {
     checkout.mockImplementation(async (args: { onSuccess: (r: unknown) => Promise<void> }) => args.onSuccess({ razorpay_order_id: 'o1', razorpay_payment_id: 'p1', razorpay_signature: 's1' }));
-    const user = renderSection(upgradeOf({ plan: 'PRO' }, onPaid));
+    const user = renderSection(upgradeOf({ plan: 'PRO' }));
+    const later = new Date(Date.now() + 545 * 86_400_000).toISOString();
+    const answered = post.getMockImplementation()!;
+    post.mockImplementation(async (url: string, ...rest: unknown[]) => {
+      if (url === '/billing/upgrade') latest = { ...latest, subscriptionEndsAt: later };
+      return answered(url, ...(rest as []));
+    });
     await user.click(await screen.findByRole('button', { name: 'Renew' }));
     const panel = await screen.findByRole('region', { name: 'Renew Starter' });
     await user.click(await within(panel).findByRole('button', { name: /^Pay ₹/ }));
-    await waitFor(() => expect(onPaid).toHaveBeenCalledWith({ orderId: 'o1', paymentId: 'p1', signature: 's1', plan: 'pro', billing: 'yearly' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Renew Starter' })).not.toBeInTheDocument());
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/billing/upgrade', { razorpay_order_id: 'o1', razorpay_payment_id: 'p1', razorpay_signature: 's1' }));
+    const done = await screen.findByRole('region', { name: 'Payment received' });
+    expect(done).toHaveTextContent(`Starter is active until ${formatRegionalDate(later)}`);
+    expect(done).toHaveTextContent('p1');
+    expect(screen.queryByRole('region', { name: 'Renew Starter' })).not.toBeInTheDocument();
+  });
+
+  it('pays with the chosen method, for the total on screen', async () => {
+    const { user, panel } = await openRenew();
+    await user.click(within(panel).getByRole('radio', { name: /UPI/ }));
+    await user.click(within(panel).getByRole('button', { name: /^Pay ₹/ }));
+    await waitFor(() => expect(checkout).toHaveBeenCalled());
+    expect(checkout.mock.calls[0][0]).toMatchObject({ method: 'upi', expectedAmountPaise: 3_540_000, description: 'Starter, 1 year' });
+  });
+
+  it('says the payment is not finished when the window is closed, and can check whether it arrived', async () => {
+    const { user, panel } = await openRenew();
+    checkout.mockRejectedValue(new PaymentNotFinishedError());
+    await user.click(within(panel).getByRole('button', { name: /^Pay ₹/ }));
+    expect(await within(panel).findByText('Payment not finished')).toBeInTheDocument();
+    latest = { ...latest, subscriptionEndsAt: new Date(Date.now() + 545 * 86_400_000).toISOString() };
+    await user.click(within(panel).getByRole('button', { name: 'Check payment status' }));
+    expect(await screen.findByRole('region', { name: 'Payment received' })).toBeInTheDocument();
+  });
+
+  it('shows Razorpay’s reason when a payment fails, and warns against paying twice when it cannot be confirmed', async () => {
+    const { user, panel } = await openRenew();
+    checkout.mockRejectedValueOnce(new PaymentFailedError('Your bank declined this payment.'));
+    await user.click(within(panel).getByRole('button', { name: /^Pay ₹/ }));
+    expect(await within(panel).findByText('Your bank declined this payment.')).toBeInTheDocument();
+    checkout.mockRejectedValueOnce(new PaymentUnconfirmedError('pay_123', 'Network Error'));
+    await user.click(within(panel).getByRole('button', { name: /^Try again/ }));
+    expect(await within(panel).findByText('We could not confirm your payment yet')).toBeInTheDocument();
+    expect(within(panel).getByText('pay_123')).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: /^Pay ₹/ })).toBeDisabled();
   });
 });
 
