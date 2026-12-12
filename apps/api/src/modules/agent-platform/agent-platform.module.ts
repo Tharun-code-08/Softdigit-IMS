@@ -55,6 +55,7 @@ import { ReadingMatchService } from './reading/reading-match.service';
 import { ReadingStoreService } from './reading/reading-store.service';
 import { ReadingTurnService } from './reading/reading-turn.service';
 import { ReadingDraftService } from './reading/reading-draft.service';
+import { ListDraftChatService } from './reading/list-draft-chat.service';
 import { UserAllowanceService } from './ai/usage/user-allowance.service';
 import { PlatformAiAllowanceController } from './ai/usage/platform-ai-allowance.controller';
 import { PlatformAiAllowanceService } from './ai/usage/platform-ai-allowance.service';
@@ -76,6 +77,9 @@ import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConversationProcessor } from './conversation/conversation.processor';
 import { ConversationService } from './conversation/conversation.service';
+import { WhatsAppOutboxService } from './conversation/whatsapp-outbox.service';
+import { READING_QUEUE, WhatsAppPhotoService } from './conversation/whatsapp-photos.service';
+import { WhatsAppPhotoProcessor } from './conversation/whatsapp-photos.processor';
 import { WhatsAppBusinessModule } from '../whatsapp-business/whatsapp-business.module';
 import { IntentService } from './intent/intent.service';
 import { LinkController } from './link/link.controller';
@@ -110,6 +114,7 @@ import { SummarizationService } from './ai/summarization.service';
     WorkflowEngineModule,
     PlatformNotificationsModule,
     BullModule.registerQueue({ name: 'whatsapp' }),
+    BullModule.registerQueue({ name: READING_QUEUE }),
     BullModule.registerQueue({ name: 'agent-notifications' }),
     CacheModule,
     StorageModule,
@@ -150,6 +155,9 @@ import { SummarizationService } from './ai/summarization.service';
     WhatsAppAdapter,
     ConversationService,
     ConversationProcessor,
+    WhatsAppOutboxService,
+    WhatsAppPhotoService,
+    WhatsAppPhotoProcessor,
     LinkService,
     LinkTokenCleanupService,
     IntentService,
@@ -200,6 +208,7 @@ import { SummarizationService } from './ai/summarization.service';
     ReadingStoreService,
     ReadingTurnService,
     ReadingDraftService,
+    ListDraftChatService,
     PlatformAiAllowanceService,
     PlatformAuditService,
     AiOrchestratorService,

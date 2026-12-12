@@ -18,9 +18,18 @@ export type OutboundInteractive = {
 };
 
 /** Caller-facing reply shape: plain text or text + quick-reply buttons. */
-export type OutboundReply =
+export type OutboundReply = (
   | { body: string; buttons?: undefined }
-  | { body: string; buttons: [QuickReply, ...QuickReply[]] };
+  | {
+      body: string;
+      buttons: [QuickReply, ...QuickReply[]];
+      /** The short question shown with the buttons when `body` is too long for one (the body is then sent as text first). */
+      prompt?: string;
+    }
+) & {
+  /** Saved with the message (what the assistant read from a photo, kept for later turns). */
+  payload?: Record<string, unknown>;
+};
 
 export type SendResult = {
   /** Provider-assigned message id (Meta: `wamid...`), if returned. */

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
 import type { BulkProductUpsertDto } from '@/modules/products/dto/bulk-product-upsert.dto';
 import type { AgentTask } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
@@ -7,6 +7,7 @@ import { ProductsService } from '@/modules/products/products.service';
 import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
 import { PrismaService } from '@/prisma/prisma.service';
+import { ConfigService } from '@nestjs/config';
 import { AgentTaskService, type AgentTaskWithSteps } from '../tasks/agent-task.service';
 import { TaskExecutorService } from '../tasks/task-executor.service';
 import { businessToday } from '../ai/tools/business-date';
@@ -57,7 +58,14 @@ export class ReadingDraftService implements OnModuleInit {
     private readonly products: ProductsService,
     private readonly purchaseOrders: PurchaseOrdersService,
     private readonly subscriptions: SubscriptionService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
+
+  /** Hours a list draft waits for approval before it is cancelled. */
+  draftTtlHours(): number {
+    const hours = Number(this.config?.get('AI_LIST_DRAFT_TTL_HOURS'));
+    return Number.isFinite(hours) && hours > 0 ? hours : 48;
+  }
 
   onModuleInit(): void {
     this.registry.register({
@@ -242,6 +250,7 @@ export class ReadingDraftService implements OnModuleInit {
       payload: draft as unknown as Record<string, unknown>,
       summary: draftSummary(draft),
       steps: action === 'purchase_order' ? [STEP_PRODUCTS, STEP_PO] : [STEP_PRODUCTS],
+      expiresAt: new Date(Date.now() + this.draftTtlHours() * 3_600_000),
     });
   }
 

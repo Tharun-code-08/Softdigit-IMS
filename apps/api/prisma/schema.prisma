@@ -5950,6 +5950,8 @@ model WhatsAppIntakeSession {
   phoneNumber       String                 @map("phone_number") @db.VarChar(20)
   pendingDocType    WhatsAppIntakeDocType? @map("pending_doc_type")
   pendingDocumentId String?                @map("pending_document_id") @db.Uuid
+  /// "po" or "products": the person chose to have the next photo read as a list by the assistant.
+  pendingReadAction String?                @map("pending_read_action") @db.VarChar(16)
   lastInboundAt     DateTime               @map("last_inbound_at") @db.Timestamptz(6)
   createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -6472,6 +6474,8 @@ model AgentTask {
   approvedAt     DateTime?       @map("approved_at") @db.Timestamptz(6)
   completedAt    DateTime?       @map("completed_at") @db.Timestamptz(6)
   failureReason  String?         @map("failure_reason")
+  /// A draft nobody approved by then is cancelled (list drafts from photos: 48 hours). Null: it does not expire.
+  expiresAt      DateTime?       @map("expires_at") @db.Timestamptz(6)
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -6483,6 +6487,7 @@ model AgentTask {
 
   @@index([conversationId, status])
   @@index([companyId, createdAt])
+  @@index([status, expiresAt])
   @@map("agent_tasks")
 }
 

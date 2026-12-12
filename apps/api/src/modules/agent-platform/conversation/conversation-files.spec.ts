@@ -9,21 +9,27 @@ const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(16)]);
 
 function harness() {
   const links = { buildRequestUser: jest.fn().mockResolvedValue(user), touchLastSeen: jest.fn().mockResolvedValue(undefined) };
-  const orchestrator = { respond: jest.fn().mockResolvedValue('A bill from Acme. I drafted the goods receipt — approve it below.') };
-  const tasks = { findPending: jest.fn().mockResolvedValue({ taskNumber: 44 }) };
   const adapter = { downloadMedia: jest.fn().mockResolvedValue({ buffer: jpeg, mimeType: 'image/jpeg' }) };
   const files = {
     receive: jest.fn().mockResolvedValue({ status: 'checking', reply: 'Checking', importId: 'imp-1' }),
     progress: jest.fn().mockResolvedValue({ status: 'draft', reply: 'Add 2 suppliers from vendors.xlsx.', importId: 'imp-1', draft: { taskNumber: 45 }, link: '/imports/imp-1' }),
   };
+  const photos = { receive: jest.fn().mockResolvedValue(undefined) };
+  const prisma = {
+    message: { findUnique: jest.fn().mockResolvedValue(null) },
+    userChannelLink: { findUnique: jest.fn().mockResolvedValue({ ...link, status: 'ACTIVE' }) },
+    conversation: { findFirst: jest.fn().mockResolvedValue(conversation) },
+  };
   const service = new ConversationService(
-    {} as never, links as never, {} as never, orchestrator as never, tasks as never, {} as never, {} as never, {} as never, {} as never, adapter as never, files as never, {} as never,
+    prisma as never, links as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, adapter as never, files as never, {} as never, {} as never, photos as never, {} as never,
   );
   const reply = (inbound: Partial<InboundFile>) =>
     (service as unknown as { fileReply: (...a: unknown[]) => Promise<{ body: string; buttons?: { id: string }[] }> }).fileReply(
       link, conversation, { waMessageId: 'wamid.1', from: '919800000001', kind: 'document', mediaId: 'M1', mimeType: '', ...inbound }, 'msg-1',
     );
-  return { service, links, orchestrator, tasks, adapter, files, reply };
+  const arrive = (inbound: Partial<InboundFile>) =>
+    service.handleInboundFile({ waMessageId: 'wamid.2', from: '919800000001', kind: 'image', mediaId: 'M2', mimeType: 'image/jpeg', ...inbound });
+  return { service, links, adapter, files, photos, prisma, reply, arrive };
 }
 
 describe('ConversationService: files on WhatsApp (AI-5)', () => {
@@ -37,35 +43,38 @@ describe('ConversationService: files on WhatsApp (AI-5)', () => {
     expect(out.buttons?.map((b) => b.id)).toEqual(['approve #45', 'cancel #45']);
   });
 
-  it('reads a photo with the document reader and offers the draft it made', async () => {
+  it('saves a photo or a PDF for the queued reader instead of reading it in the webhook', async () => {
     const h = harness();
-    const out = await h.reply({ kind: 'image', mimeType: 'image/jpeg', caption: 'receive this' });
-    expect(h.orchestrator.respond).toHaveBeenCalledWith(link, conversation, 'receive this', 'msg-1', undefined, [expect.objectContaining({ kind: 'image', mediaType: 'image/jpeg', name: 'photo.jpg' })]);
-    expect(out.buttons?.map((b) => b.id)).toEqual(['approve #44', 'cancel #44']);
-    // No words: the reader is asked to read it.
-    await h.reply({ kind: 'image', mimeType: 'image/jpeg' });
-    expect(h.orchestrator.respond.mock.calls[1][2]).toMatch(/^Read this document/);
+    await h.arrive({ kind: 'image', mimeType: 'image/jpeg; charset=binary', caption: 'make a PO' });
+    await h.arrive({ kind: 'document', mimeType: 'application/pdf', filename: 'order.pdf', waMessageId: 'wamid.3' });
+    expect(h.photos.receive).toHaveBeenCalledTimes(2);
+    expect(h.photos.receive).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: 'link-1' }), conversation, expect.objectContaining({ kind: 'image', mimeType: 'image/jpeg', mediaId: 'M2', caption: 'make a PO' }));
+    expect(h.photos.receive).toHaveBeenNthCalledWith(2, expect.anything(), conversation, expect.objectContaining({ kind: 'document', mimeType: 'application/pdf', filename: 'order.pdf' }));
+    expect(h.adapter.downloadMedia).not.toHaveBeenCalled();
   });
 
-  it('answers plainly for unsupported, oversized or undownloadable files, and when reading is off', async () => {
+  it('ignores a photo it has already seen, and one from a number that is not linked', async () => {
+    const h = harness();
+    h.prisma.message.findUnique.mockResolvedValueOnce({ id: 'seen' });
+    await h.arrive({});
+    h.prisma.userChannelLink.findUnique.mockResolvedValueOnce(null);
+    await h.arrive({ waMessageId: 'wamid.9' });
+    expect(h.photos.receive).not.toHaveBeenCalled();
+  });
+
+  it('answers plainly for unsupported or oversized spreadsheets and ones it cannot download', async () => {
     const h = harness();
     expect((await h.reply({ mimeType: 'application/zip', filename: 'x.zip' })).body).toContain('I can read Excel or CSV files');
     expect(h.adapter.downloadMedia).not.toHaveBeenCalled();
     h.adapter.downloadMedia.mockRejectedValueOnce(new MediaError('too_large', 'big'));
-    expect((await h.reply({ kind: 'image', mimeType: 'image/png' })).body).toContain('Photos can be up to 5 MB');
+    expect((await h.reply({ mimeType: 'text/csv', filename: 'big.csv' })).body).toContain('Split the sheet');
     h.adapter.downloadMedia.mockRejectedValueOnce(new Error('network'));
-    expect((await h.reply({ kind: 'image', mimeType: 'image/png' })).body).toContain('send it again');
-    // A PNG label on JPEG-less bytes is refused before the AI sees it.
-    h.adapter.downloadMedia.mockResolvedValueOnce({ buffer: Buffer.from('not an image'), mimeType: 'image/png' });
-    expect((await h.reply({ kind: 'image', mimeType: 'image/png' })).body).toContain('not the photo or PDF');
-    h.orchestrator.respond.mockResolvedValueOnce(REPLIES.visionNotConfigured);
-    h.tasks.findPending.mockResolvedValueOnce(null);
-    expect(await h.reply({ kind: 'image', mimeType: 'image/jpeg' })).toEqual({ body: REPLIES.visionNotConfigured });
+    expect((await h.reply({ mimeType: 'text/csv', filename: 'big.csv' })).body).toContain('send it again');
   });
 
   it('asks an inactive account to contact the administrator', async () => {
     const h = harness();
     h.links.buildRequestUser.mockResolvedValue(null);
-    expect(await h.reply({ kind: 'image', mimeType: 'image/jpeg' })).toEqual({ body: REPLIES.accountInactive });
+    expect(await h.reply({ mimeType: 'text/csv', filename: 'a.csv' })).toEqual({ body: REPLIES.accountInactive });
   });
 });

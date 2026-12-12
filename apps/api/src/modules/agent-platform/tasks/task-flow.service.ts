@@ -15,6 +15,7 @@ export const TASK_REPLIES = {
   alreadyDecided: (n: number) =>
     `Task #${n} was already processed — nothing left to approve. Ask me for the latest status if unsure.`,
   cancelled: (n: number) => `🗑️ Task #${n} cancelled. Nothing was created.`,
+  expired: (n: number) => `⌛ Task #${n} was not approved in time, so it was cancelled and nothing was created. Send the photo again, or ask me to draft it again.`,
   permissionLost: (n: number, permission: string) =>
     `⛔ Task #${n} cannot be executed: your account no longer has the required permission (${permission}). The draft was cancelled.`,
   approveInApp: (n: number) =>
@@ -96,6 +97,11 @@ export class TaskFlowService {
     if (permission) {
       await this.tasks.cancel(task.id, `Permission ${permission} missing at approval`);
       return { ok: false, reply: TASK_REPLIES.permissionLost(task.taskNumber, permission) };
+    }
+    // A list left waiting too long is cancelled rather than approved on old prices and quantities.
+    if (task.expiresAt && task.expiresAt.getTime() <= Date.now()) {
+      await this.tasks.cancel(task.id, 'Expired: not approved in time');
+      return { ok: false, reply: TASK_REPLIES.expired(task.taskNumber) };
     }
     // A figure still in doubt, a line to pick: the draft stays as it is, waiting, until it is fixed.
     const blockers = this.executor.blockersFor(task);

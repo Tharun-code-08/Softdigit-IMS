@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Logger, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Logger, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
@@ -82,6 +82,33 @@ export class AssistantChatsController {
   get(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
     requireCompany(user);
     return this.chats.get(user, id);
+  }
+
+  @Get('readings/:number/photos/:index')
+  @SkipEnvelope()
+  @ApiOperation({ summary: 'A photo the assistant read for you (kept 30 days), shown in the chat history' })
+  async photo(
+    @CurrentUser() user: RequestUser,
+    @Param('number', ParseIntPipe) number: number,
+    @Param('index', ParseIntPipe) index: number,
+    @Res() res: Response,
+  ): Promise<void> {
+    requireCompany(user);
+    const { buffer, contentType } = await this.chats.photo(user, number, index);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+    res.send(buffer);
+  }
+
+  @Post(':id/continue')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({ summary: 'Continue a WhatsApp chat in a new chat here: its latest messages are copied, the WhatsApp chat is unchanged' })
+  continueInNewChat(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string): Promise<{ id: string; title: string }> {
+    requireCompany(user);
+    return this.chats.continueInNewChat(user, id);
   }
 
   @Post('messages')

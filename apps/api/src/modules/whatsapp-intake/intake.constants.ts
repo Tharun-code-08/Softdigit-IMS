@@ -46,6 +46,16 @@ export const DOC_TYPE_OPTIONS: ReadonlyArray<{ type: WhatsAppIntakeDocType; titl
   { type: WhatsAppIntakeDocType.STOCK_COUNT, title: 'Stock count sheet', description: 'A counted stock list' },
 ];
 
+/**
+ * Two more rows in the same list for staff: a handwritten or printed list the assistant reads line by line (matching
+ * your products, in English, Tamil or Hindi) and turns into a purchase order or new products.
+ */
+export type ReadAction = 'po' | 'products';
+export const READ_OPTIONS: ReadonlyArray<{ action: ReadAction; title: string; description: string; label: string; caption: string }> = [
+  { action: 'po', title: 'Order list → make PO', description: 'A handwritten or printed order', label: 'order list', caption: 'make a purchase order' },
+  { action: 'products', title: 'Product / price list', description: 'Add the items as products', label: 'product list', caption: 'add these as new products' },
+];
+
 export const DOC_TYPE_LABEL: Record<WhatsAppIntakeDocType, string> = {
   PURCHASE_BILL: 'Purchase bill',
   SALES_BILL: 'Sales bill',
@@ -62,8 +72,13 @@ export function typeChoiceId(type: WhatsAppIntakeDocType): string {
   return `${CHOICE_PREFIX}type:${type}`;
 }
 
+export function readChoiceId(action: ReadAction): string {
+  return `${CHOICE_PREFIX}read:${action}`;
+}
+
 export type ParsedChoice =
   | { action: 'type'; type: WhatsAppIntakeDocType }
+  | { action: 'read'; read: ReadAction }
   | { action: 'ok' | 'edit' | 'no'; documentId: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -76,6 +91,7 @@ export function parseChoice(id: string | undefined | null): ParsedChoice | null 
     const type = value as WhatsAppIntakeDocType;
     return (Object.values(WhatsAppIntakeDocType) as string[]).includes(type) ? { action: 'type', type } : null;
   }
+  if (action === 'read') return value === 'po' || value === 'products' ? { action: 'read', read: value } : null;
   if ((action === 'ok' || action === 'edit' || action === 'no') && UUID.test(value ?? '')) return { action, documentId: value };
   return null;
 }

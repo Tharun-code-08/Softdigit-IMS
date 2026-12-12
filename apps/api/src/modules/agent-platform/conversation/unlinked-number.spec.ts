@@ -1,4 +1,5 @@
 import { ConversationService, LINK_FAILED_REPLY } from './conversation.service';
+import { WhatsAppOutboxService } from './whatsapp-outbox.service';
 
 /** Messages from a number with no account: a failed link try gets help, anything else stays unanswered. */
 function build(redeemed: unknown = null) {
@@ -12,7 +13,8 @@ function build(redeemed: unknown = null) {
   const queue = { add: jest.fn() };
   const adapter = { isConfigured: jest.fn(() => true), sendText: jest.fn().mockResolvedValue({ providerMessageId: 'w1' }) };
   const none = {} as never;
-  const service = new ConversationService(prisma as never, links as never, none, none, none, none, none, none, queue as never, adapter as never, none, none);
+  const outbox = new WhatsAppOutboxService(prisma as never, queue as never);
+  const service = new ConversationService(prisma as never, links as never, none, none, none, none, none, none, adapter as never, none, none, outbox, none, none);
   return { service, links, adapter, queue };
 }
 

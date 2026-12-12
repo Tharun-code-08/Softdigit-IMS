@@ -20,6 +20,8 @@ export type ReadTurnInput = {
   /** Bills each provider call (usage row, allowance). May throw to stop the turn; see `overBudget`. */
   onUsage: (usage: AiCallUsage) => void;
   signal?: AbortSignal;
+  /** A turn that may run again (a queued job retried): a reading it already made is reused, not read and billed twice. */
+  reuseTurn?: boolean;
 };
 
 export type ReadTurnResult =
@@ -47,7 +49,27 @@ export class ReadingTurnService {
     return this.reader.available();
   }
 
+  /** Most photos read together as one paper (AI_READING_MAX_IMAGES, default 4). */
+  maxPhotos(): number {
+    return this.reader.limits().maxFiles;
+  }
+
   async read(input: ReadTurnInput): Promise<ReadTurnResult> {
+    if (input.reuseTurn) {
+      const made = await this.store.findByTurn(input.companyId, input.turnId);
+      if (made) {
+        return {
+          ok: true,
+          number: made.number,
+          kind: made.matched.kind,
+          lines: made.matched.lines.length,
+          rendering: renderReading(made.matched, made.number),
+          matched: made.matched,
+          costMicros: 0,
+          overBudget: false,
+        };
+      }
+    }
     const files: IncomingFile[] = input.attachments.map((a) => ({ buffer: Buffer.from(a.data, 'base64'), mimeType: a.mediaType, name: a.name }));
     let images;
     try {
