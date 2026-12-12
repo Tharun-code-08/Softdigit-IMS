@@ -27,12 +27,16 @@ const BASELINE: { sections: BaselineSection[] } = JSON.parse(
   readFileSync(join(__dirname, 'fixtures', 'empty-config-baseline-sidebar.json'), 'utf8'),
 );
 
+/** Added since: Accounting is on by default from 2026-12-12, listed before Operations. */
+const ACCOUNTING: BaselineSection = { id: 'accounting', title: 'Accounting', links: [{ label: 'Accounting', path: '/accounting', icon: 'accounting', permission: 'accounting:read' }] };
+const SECTIONS = BASELINE.sections.flatMap((section) => (section.id === 'operations' ? [ACCOUNTING, section] : [section]));
+
 /**
- * What the pre-project web app showed this user. Platform Admin is left out
- * because it is not a tenant module: the web app still adds it itself.
+ * What the pre-project web app showed this user, plus Accounting. Platform Admin is
+ * left out because it is not a tenant module: the web app still adds it itself.
  */
 const baselineSidebarFor = (isOrgAdmin: boolean, permissions: ReadonlySet<string>) =>
-  BASELINE.sections
+  SECTIONS
     .map((section) => ({
       id: section.id,
       title: section.title,
