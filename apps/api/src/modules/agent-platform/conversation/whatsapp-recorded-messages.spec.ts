@@ -45,7 +45,7 @@ function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) =
   const prisma = {
     message: {
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        const row = { id: `m${++seq}`, createdAt: new Date((clock += 500)), turnId: null, type: 'text', ...data } as Row;
+        const row = { id: `m${++seq}`, createdAt: new Date((clock += 500)), turnId: null, type: 'text', ...data } as unknown as Row;
         rows.push(row);
         return row;
       }),

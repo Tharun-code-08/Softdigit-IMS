@@ -10,13 +10,13 @@ function harness(opts: { appChat?: boolean; waChat?: boolean; photo?: { buffer: 
     { id: 'm2', conversationId: 'wa-1', direction: 'OUT', type: 'text', body: 'Draft #8', payload: { readings: [{ number: 41, rendering: 'x' }] }, createdAt: new Date('2026-12-11T10:00:30Z') },
   ];
   const txMessageCreate = jest.fn().mockResolvedValue({});
-  const prisma = {
+  const prisma: any = {
     conversation: {
       findMany: jest.fn().mockResolvedValue([
         { id: 'app-1', title: 'Stock check', lastMessageAt: new Date('2026-12-11T09:00:00Z'), userChannelLinkId: LINK },
         { id: 'wa-1', title: null, lastMessageAt: new Date('2026-12-11T10:00:00Z'), userChannelLinkId: 'wa-link' },
       ]),
-      findFirst: jest.fn(async ({ where }: { where: Record<string, unknown> }) => {
+      findFirst: jest.fn(async ({ where }: { where: Record<string, unknown> }): Promise<unknown> => {
         if (where.userChannelLinkId === LINK) return opts.appChat ? { id: where.id, title: 'Mine', deletedAt: null } : null;
         return opts.waChat ? { id: where.id } : null;
       }),
