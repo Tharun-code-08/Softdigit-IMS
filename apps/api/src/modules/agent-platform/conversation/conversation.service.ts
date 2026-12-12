@@ -14,7 +14,7 @@ import { TenantContext } from '@/common/tenant/tenant-context';
 import { AiOrchestratorService, REPLIES } from '../ai/ai-orchestrator.service';
 import { SummarizationService } from '../ai/summarization.service';
 import type { OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
-import { IntentService } from '../intent/intent.service';
+import { IntentService, MAIN_BUTTONS } from '../intent/intent.service';
 import { LinkService } from '../link/link.service';
 import { NotificationCommandService } from '../notifications/notification-command.service';
 import { UsageCommandService } from '../ai/usage/usage-command.service';
@@ -112,19 +112,23 @@ const SALES_BUTTONS: [QuickReply, QuickReply, QuickReply] = [
   { id: 'snapshot', title: '📊 Snapshot' },
 ];
 
-const TASK_BUTTONS: [QuickReply, QuickReply] = [
-  { id: 'approve', title: '✅ Approve' },
-  { id: 'cancel', title: '❌ Cancel' },
-];
-
-/** Buttons bound to one task, so a stale tap can't decide a newer draft. */
-function taskButtons(taskNumber?: number): [QuickReply, QuickReply] {
-  if (taskNumber == null) return TASK_BUTTONS;
+/**
+ * Buttons bound to one waiting draft, so a stale tap can't decide a newer one. There is no number-less version: an
+ * Approve button with nothing behind it is how "Approve what? I haven't drafted anything yet" happened.
+ */
+function taskButtons(taskNumber: number): [QuickReply, QuickReply] {
   return [
-    { id: `approve #${taskNumber}`, title: '✅ Approve' },
+    { id: `approve #${taskNumber}`, title: `✅ Approve #${taskNumber}`.slice(0, 20) },
     { id: `cancel #${taskNumber}`, title: '❌ Cancel' },
   ];
 }
+
+/** How long a message waits for the person's earlier question to be answered, and how often it looks. */
+const BUSY_WAIT_MS = 90_000;
+const BUSY_POLL_MS = 2_000;
+
+/** "approve", "cancel", "yes", or a stale button's "approve #12": a decision with nothing waiting to decide. */
+const BARE_DECISION_RE = /^\s*(approve|approved|confirm|yes|cancel|discard|reject)(\s*#\s*\d+)?\s*[.!]*\s*$/i;
 
 // ── Reply topic detection ──────────────────────────────────────────────────
 
@@ -136,8 +140,6 @@ const INVOICE_RE =
   /\b(invoice|invoiced|overdue|payment|billing|receivable|outstanding\s+amount)\b/i;
 const SALES_RE =
   /\b(sales?\s+order|revenue|customer|selling|sold|top\s+sell)\b/i;
-const DRAFT_RE =
-  /\b(draft|pending|approval|approve|confirm|cancel)\b/i;
 
 @Injectable()
 export class ConversationService {
@@ -190,6 +192,9 @@ export class ConversationService {
 
     void this.links
       .touchLastSeen(link)
+      // A tap or a message sent while the last question is still being answered waits for it, rather than being told
+      // to try again.
+      .then(() => this.waitForEarlierTurn(link.userId))
       // The webhook runs with system access to find the sender's company. The turn itself runs inside that company
       // with row-level security on, as the file path does, so an answer or an approval can only touch its own data.
       .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, conversation, inbound.text, inboundMessage.id)))
@@ -198,6 +203,14 @@ export class ConversationService {
       .catch((err: Error) =>
         this.logger.error(`Conversation turn failed for link ${link.id}: ${err.message}`),
       );
+  }
+
+  /** Waits (up to BUSY_WAIT_MS) while an earlier question of this person is being answered. */
+  private async waitForEarlierTurn(userId: string): Promise<void> {
+    const until = Date.now() + BUSY_WAIT_MS;
+    while (Date.now() < until && (await this.orchestrator.busy(userId).catch(() => false))) {
+      await new Promise((resolve) => setTimeout(resolve, BUSY_POLL_MS));
+    }
   }
 
   /**
@@ -349,6 +362,15 @@ export class ConversationService {
       return { body: this.taskFlow.pendingReminder(pending), buttons: taskButtons(pending.taskNumber) };
     }
 
+    // 2b. Nothing is waiting: an "approve" or a stale button's tap is answered here, not by the AI.
+    if (BARE_DECISION_RE.test(rawText)) {
+      const cancelling = /cancel|discard|reject/i.test(rawText);
+      return {
+        body: cancelling ? 'There’s nothing waiting to cancel, so nothing was changed.' : 'There’s nothing waiting for your approval right now. Tell me what to create and I’ll draft it.',
+        buttons: MAIN_BUTTONS,
+      };
+    }
+
     // 3. Translate button IDs to natural-language queries before intent/AI routing.
     const text = this.intents.resolveButtonId(rawText);
 
@@ -358,7 +380,8 @@ export class ConversationService {
 
     // 5. AI tier with context-aware button post-processing.
     const aiText = await this.orchestrator.respond(link, conversation, text, inboundMessageId);
-    const drafted = DRAFT_RE.test(aiText) ? await this.tasks.findPending(conversation.id) : null;
+    // Approve / Cancel only for a draft that is really waiting (none was before this turn, so any is from it).
+    const drafted = await this.tasks.findPending(conversation.id);
     return this.postProcessAiReply(aiText, drafted?.taskNumber);
   }
 
@@ -374,8 +397,8 @@ export class ConversationService {
    * topic of the reply, so the user can naturally continue the conversation.
    */
   private postProcessAiReply(text: string, taskNumber?: number): OutboundReply {
+    if (taskNumber != null)     return { body: text, buttons: taskButtons(taskNumber) };
     if (SNAPSHOT_RE.test(text)) return { body: text, buttons: SNAPSHOT_BUTTONS };
-    if (DRAFT_RE.test(text))    return { body: text, buttons: taskButtons(taskNumber) };
     if (INVOICE_RE.test(text))  return { body: text, buttons: INVOICE_BUTTONS };
     if (SALES_RE.test(text))    return { body: text, buttons: SALES_BUTTONS };
     if (STOCK_RE.test(text))    return { body: text, buttons: STOCK_BUTTONS };

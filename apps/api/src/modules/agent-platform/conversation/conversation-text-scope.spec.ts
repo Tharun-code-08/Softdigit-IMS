@@ -17,7 +17,7 @@ describe('ConversationService: text turns on WhatsApp keep to the linked company
     };
     const links = { touchLastSeen: jest.fn().mockResolvedValue(undefined) };
     const service = new ConversationService(
-      prisma as never, links as never, {} as never, {} as never, {} as never, {} as never, { detect: () => null } as never, { maybeSummarize: jest.fn().mockResolvedValue(undefined) } as never, {} as never, {} as never, { detect: () => false } as never, {} as never, { hasWaitingPhotos: jest.fn().mockResolvedValue(false) } as never, {} as never,
+      prisma as never, links as never, {} as never, { busy: jest.fn().mockResolvedValue(false) } as never, {} as never, {} as never, { detect: () => null } as never, { maybeSummarize: jest.fn().mockResolvedValue(undefined) } as never, {} as never, {} as never, { detect: () => false } as never, {} as never, { hasWaitingPhotos: jest.fn().mockResolvedValue(false) } as never, {} as never,
     );
     const reply = jest.fn(async () => {
       seen.push(TenantContext.get());
@@ -29,7 +29,7 @@ describe('ConversationService: text turns on WhatsApp keep to the linked company
     // The webhook calls this with system access, as production does.
     await TenantContext.runWithSystemAccess(async () => {
       await service.handleInboundText({ waMessageId: 'wamid.9', from: link.phoneNumber, text: 'approve #7', timestamp: new Date() });
-      await new Promise((resolve) => setImmediate(resolve));
+      for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
     });
 
     expect(reply).toHaveBeenCalledTimes(1);

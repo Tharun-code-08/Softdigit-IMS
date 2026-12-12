@@ -70,7 +70,7 @@ function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) =
   const queue = { add: jest.fn(async (_name: string, data: { messageId: string }) => void jobs.push(data)) };
   const adapter = { markRead: jest.fn().mockResolvedValue(undefined), downloadMedia: jest.fn().mockResolvedValue({ buffer: jpeg, mimeType: 'image/jpeg' }), isConfigured: () => false };
   const draft: PhotoReply = { body: 'Draft #8: 3 items for Ravi Traders', action: { kind: 'draft', taskNumber: 8, blocked: false }, readings: [{ number: 41, rendering: '[Photo reading #41]' }], failed: false, ...opts.reply } as PhotoReply;
-  const orchestrator = { respondToPhotos: jest.fn().mockResolvedValue(draft), respond: jest.fn().mockResolvedValue('AI answer') };
+  const orchestrator = { respondToPhotos: jest.fn().mockResolvedValue(draft), respond: jest.fn().mockResolvedValue('AI answer'), busy: jest.fn().mockResolvedValue(false) };
   const outbox = { queueReply: jest.fn().mockResolvedValue(undefined), queueText: jest.fn().mockResolvedValue(undefined) };
   const links = { touchLastSeen: jest.fn().mockResolvedValue(undefined) };
   const config = { get: (k: string) => ({ WHATSAPP_APP_SECRET: 'secret', WHATSAPP_PHONE_NUMBER_ID: '111', PUBLIC_WEB_URL: 'https://app.example.com' })[k] };
@@ -170,6 +170,40 @@ describe('recorded WhatsApp messages', () => {
     await h.settle();
     // The tap went through the normal turn (not held as a caption).
     expect(h.rows.find((r) => r.waMessageId === 'wamid.P2')?.type).toBe('text');
+  });
+
+  it('"approve" with nothing waiting is answered here, not by the AI, and offers no Approve button', async () => {
+    const h = harness({});
+    await h.deliver(metaText('wamid.N1', 'approve'));
+    await h.settle();
+    expect(h.orchestrator.respond).not.toHaveBeenCalled();
+    const reply = h.outbox.queueReply.mock.calls[0]![1];
+    expect(reply.body).toMatch(/nothing waiting/i);
+    expect(reply.buttons.map((b: { id: string }) => b.id)).not.toContain('approve');
+  });
+
+  it('an AI answer that talks about drafts gets no Approve / Cancel when no draft is waiting', async () => {
+    const h = harness({});
+    h.orchestrator.respond.mockResolvedValue('To create a product, tell me its name. I will draft it for you to approve or cancel.');
+    await h.deliver(metaText('wamid.N2', 'products need to add'));
+    await h.settle();
+    const reply = h.outbox.queueReply.mock.calls[0]![1];
+    expect((reply.buttons ?? []).some((b: { id: string }) => /approve|cancel/.test(b.id))).toBe(false);
+  });
+
+  it('a message sent while the last question is being answered waits for it instead of being turned away', async () => {
+    const h = harness({});
+    h.orchestrator.busy.mockResolvedValueOnce(true).mockResolvedValue(false);
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      await h.deliver(metaText('wamid.N3', 'stock of rice'));
+      await jest.advanceTimersByTimeAsync(2_500);
+    } finally {
+      jest.useRealTimers();
+    }
+    await h.settle();
+    expect(h.orchestrator.busy).toHaveBeenCalledTimes(2);
+    expect(h.orchestrator.respond).toHaveBeenCalledTimes(1);
   });
 
   it('a message with a bad signature is refused and nothing is saved', async () => {

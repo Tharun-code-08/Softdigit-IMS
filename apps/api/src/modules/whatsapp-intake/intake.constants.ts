@@ -100,6 +100,23 @@ export function parseChoice(id: string | undefined | null): ParsedChoice | null 
 export const START_WORDS = /^\s*(doc|docs|document|documents|bill|bills|upload|scan)\s*$/i;
 export const CANCEL_WORDS = /^\s*(cancel|stop|no)\s*$/i;
 
+/** How long a photo waits for its type before words typed after it no longer count as about it. */
+export const PHOTO_WORDS_WINDOW_MS = 30 * 60_000;
+
+/**
+ * What the words sent with or just after a photo say it is ("products need to add", "make PO", "this is a bill"), so
+ * the person is not asked again. Null when the words say nothing about it.
+ */
+export function photoIntent(text: string | null | undefined): { read: ReadAction } | { type: WhatsAppIntakeDocType } | null {
+  const t = (text ?? '').slice(0, 200);
+  if (!t.trim() || t.length > 120) return null;
+  if (/\b(receipts?|payments?|paid)\b/i.test(t)) return { type: 'PAYMENT_RECEIPT' };
+  if (/\b(po|purchase\s+orders?|order\s+list|indent|order\s+these|to\s+order)\b/i.test(t)) return { read: 'po' };
+  if (/\b(products?|items?|price\s*list|rate\s*list|catalog(ue)?|new\s+stock\s+list)\b/i.test(t)) return { read: 'products' };
+  if (/\b(bills?|invoices?)\b/i.test(t)) return { type: 'PURCHASE_BILL' };
+  return null;
+}
+
 /** Photos up to 5 MB, PDFs up to 10 MB (as the assistant). */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_PDF_BYTES = 10 * 1024 * 1024;

@@ -34,8 +34,10 @@ import {
   READ_OPTIONS,
   RATE_LIMIT,
   RATE_WINDOW_MS,
+  PHOTO_WORDS_WINDOW_MS,
   START_WORDS,
   SUPPORTED_TYPES,
+  photoIntent,
   WHATSAPP_INTAKE_QUEUE,
   parseChoice,
   readChoiceId,
@@ -109,9 +111,11 @@ export class IntakeService {
     const from = message.from?.replace(/\D/g, '');
     const waMessageId = message.id?.trim();
     if (!from || !waMessageId) return false;
-    const job = this.inboundShape(message);
-    if (!job) return false;
-    const ours = job.type === 'choice';
+    let job = this.inboundShape(message);
+    // Other words are the assistant's, unless they say what a photo still waiting for its type is (checked below).
+    const looseText = !job && message.type === 'text' && photoIntent(message.text?.body) ? message.text!.body!.trim().slice(0, 200) : null;
+    if (!job && !looseText) return false;
+    const ours = job?.type === 'choice';
 
     const sender = await this.senders.identify(channelKey, from, companyId);
     // Unknown numbers are never processed. A tap on one of our own buttons from them is simply dropped.
@@ -120,6 +124,16 @@ export class IntakeService {
       this.prisma.whatsAppIntakeSettings.findUnique({ where: { companyId: sender.companyId }, select: { enabled: true } }),
     );
     if (!settings?.enabled) return ours;
+    if (looseText) {
+      // "Products need to add" just after a photo the menu asked about: it answers that question.
+      if (sender.kind !== WhatsAppIntakeSenderKind.STAFF) return false;
+      const session = await TenantContext.runWithSystemAccess(() =>
+        this.prisma.whatsAppIntakeSession.findUnique({ where: { channelKey_phoneNumber: { channelKey, phoneNumber: from } } }),
+      );
+      if (!session?.pendingDocumentId || session.updatedAt.getTime() < Date.now() - PHOTO_WORDS_WINDOW_MS) return false;
+      job = { kind: 'inbound', type: 'text', text: looseText };
+    }
+    if (!job) return false;
     if (job.type === 'text' && CANCEL_WORDS.test(job.text ?? '')) {
       // "cancel" is the engine's only while it is waiting on this person.
       const session = await TenantContext.runWithSystemAccess(() =>
@@ -216,6 +230,7 @@ export class IntakeService {
       await this.reply(job, 'Cancelled. Send a photo of a document any time.');
       return;
     }
+    if (session.pendingDocumentId && (await this.answerWithWords(job, sender, session, job.text))) return;
     await this.askType(job, sender, 'What will you send? Choose the type, then send the photo or PDF.');
   }
 
@@ -326,7 +341,23 @@ export class IntakeService {
     }
     // An earlier photo still waiting for its type is left in the Inbox; the newest one is asked about.
     await this.prisma.whatsAppIntakeSession.update({ where: { id: session.id }, data: { pendingDocumentId: doc.id } });
+    // Words sent with the photo may already say what it is.
+    if (await this.answerWithWords(job, sender, { id: session.id, pendingDocumentId: doc.id }, job.caption)) return;
     await this.askType(job, sender, 'What is this document?');
+  }
+
+  /** Words that say what the waiting photo is: taken as the menu choice they match. False when they say nothing. */
+  private async answerWithWords(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocumentId: string | null }, words: string | null | undefined): Promise<boolean> {
+    const intent = photoIntent(words);
+    if (!intent) return false;
+    if ('read' in intent) {
+      if (sender.kind !== WhatsAppIntakeSenderKind.STAFF || !this.assistant) return false;
+      await this.onReadChoice(job, sender, session, intent.read);
+      return true;
+    }
+    if (!this.allowedTypes(sender).includes(intent.type) || !SUPPORTED_TYPES.includes(intent.type)) return false;
+    await this.onChoice({ ...job, type: 'choice', choiceId: typeChoiceId(intent.type) }, sender, session);
+    return true;
   }
 
   /** "Read this as a list": for the photo already waiting, or (when none) for the next one sent. */

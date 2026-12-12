@@ -339,6 +339,11 @@ export class AiOrchestratorService {
     return this.withAllowanceWarning(reply, link.userId, reserved.hold.startPercent);
   }
 
+  /** True while an earlier question of this person is still being answered. */
+  busy(userId: string): Promise<boolean> {
+    return this.allowance.turnInProgress(userId);
+  }
+
   /**
    * The checks every WhatsApp turn passes before it may spend anything: the model is set up and priced, the platform
    * guardrails and the company's limit allow it, and the person's own monthly allowance is held for it (settled by the

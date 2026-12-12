@@ -2,28 +2,14 @@ import { Injectable } from '@nestjs/common';
 import type { OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
 
 export const CAPABILITIES_TEXT = [
-  'Here is what you can ask me:',
+  'Here’s what I can do:',
   '',
-  '*📊 Reports & Stock*',
-  '- "How much stock of X?"',
-  '- "What is low on stock?"',
-  '- "Top selling items this month"',
-  '- "Sales overview"',
-  '- "What should I reorder?"',
+  '📊 *Ask*: stock of an item, sales, what’s low, who owes you',
+  '📝 *Draft*: purchase orders, sales orders, invoices, new products. Nothing is saved until you approve',
+  '📷 *Send a photo*: a bill or a list, and I’ll turn it into a draft',
+  '🔔 *Alerts*: say "stop daily summary" or "notification settings"',
   '',
-  '*📝 Create (I will draft — you approve)*',
-  '- "Create PO for 10 units of X from Supplier Y"',
-  '- "Create sales order for customer Z"',
-  '- "Create goods receipt for PO-00001"',
-  '- "Create invoice for SO-00001"',
-  '- "Transfer 5 units of X from Shop A to Shop B"',
-  '',
-  '*🔔 Notifications*',
-  '- "Stop daily summary"',
-  '- "Enable low stock alerts"',
-  '- "Notification settings"',
-  '',
-  'Just ask in plain language!',
+  'Just type it the way you’d say it.',
 ].join('\n');
 
 /** @deprecated alias kept for backward compat */
@@ -35,7 +21,7 @@ const GREETINGS = [
   'Hey there 👋 Need a number, or shall I draft an order for you?',
 ];
 
-const MAIN_BUTTONS: [QuickReply, QuickReply, QuickReply] = [
+export const MAIN_BUTTONS: [QuickReply, QuickReply, QuickReply] = [
   { id: 'snapshot', title: '📊 Snapshot' },
   { id: 'low_stock', title: '📦 Low stock' },
   { id: 'help', title: '❓ What can I do?' },

@@ -85,6 +85,26 @@ describe('Assistant goods issue and remove-product drafts (e2e)', () => {
     expect(issues).toEqual([{ status: 'POSTED' }]);
   });
 
+  it('creates a product drafted without a code, giving it the next code of the series on approval', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const name = `Chat product ${uniqueCode('N')}`;
+    const task = await draft(ctx, 'catalog.create_product', {
+      description: name,
+      category: 'General',
+      uom: 'NOS',
+      purchasePrice: 40,
+      sellingPrice: 40,
+      plants: [{ shopId: ctx.shopId, openingStock: 0 }],
+    });
+    const done = await approve(ctx, task.id);
+    expect(done).toMatchObject({ status: 'COMPLETED' });
+    const made = await asSystem(() => prisma.product.findFirstOrThrow({ where: { companyId: ctx.companyId, description: name }, select: { productCode: true } }));
+    expect(made.productCode).toMatch(/^[A-Z0-9_-]{2,40}$/);
+    expect(made.productCode).not.toBe('AUTO');
+    expect(done.reply).toContain(made.productCode);
+  });
+
   it('deletes a product that was never used, and deactivates one with history', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);
