@@ -1,21 +1,5 @@
-import {
-  BadRequestException,
-  Body,
-  ConflictException,
-  Controller,
-  ForbiddenException,
-  Get,
-  Headers,
-  HttpCode,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-  Query,
-  UploadedFile,
-  UploadedFiles,
-  UseInterceptors,
-} from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UploadedFile, UploadedFiles, UseInterceptors, Optional } from '@nestjs/common';
+import { ReadingProgressService, type ReadingStage } from '../reading/reading-progress.service';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { AssistantMessageKind, AssistantOutcome } from '@prisma/client';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
@@ -144,6 +128,7 @@ export class AssistantController {
     private readonly chats: AssistantChatsService,
     private readonly turns: AssistantTurnService,
     private readonly allowance: UserAllowanceService,
+    @Optional() private readonly progress?: ReadingProgressService,
   ) {}
 
   @Get('status')
@@ -273,6 +258,15 @@ export class AssistantController {
     if (dto.clientKey) return this.attachInChat(user, file, note, key, dto.clientKey, dto.chatId);
     if (isSpreadsheet(file.originalname ?? '')) return this.files.receive(user, file, note || undefined, key);
     return this.readDocument(user, file, note);
+  }
+
+  @Get('photos/progress/:clientKey')
+  @Throttle({ global: { ttl: 60_000, limit: 120 } })
+  @ApiOperation({ summary: 'How far the photos sent under this clientKey have got (reading, matching lines…); null when not known' })
+  async photoProgress(@CurrentUser() user: RequestUser, @Param('clientKey', ParseUUIDPipe) clientKey: string): Promise<{ stage: ReadingStage | null }> {
+    if (!user.companyId) return { stage: null };
+    const turnId = await this.chats.turnIdOf(user, clientKey);
+    return { stage: turnId && this.progress ? await this.progress.get(turnId) : null };
   }
 
   @Post('photos')

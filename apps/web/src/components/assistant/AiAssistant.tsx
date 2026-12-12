@@ -14,6 +14,7 @@ import {
   type ChatPage,
   type ChatSummary,
   type DraftListEdit,
+  type PhotoStage,
 } from '@/api/assistant';
 import { streamChatTurn, type StreamedChat } from '@/api/assistant-stream';
 import { Button } from '@/components/ui/button';
@@ -89,6 +90,15 @@ const statusOf = (err: unknown) => (err as { response?: { status?: number } })?.
  * (AI-1), shown as a card: nothing changes until the user presses Approve, and the server re-checks their permission
  * then. A CSV or Excel file can be attached (AI-2), and photos and PDFs when the server reads them (AI-3).
  */
+function stageLabel(stage: PhotoStage, what: string): string {
+  const lines = stage.lines === undefined ? 'the' : String(stage.lines);
+  const noun = stage.lines === 1 ? 'line' : 'lines';
+  if (stage.step === 'matching') return `Matching ${lines} ${noun}…`;
+  if (stage.step === 'checking') return `Checking ${lines} close ${stage.lines === 1 ? 'match' : 'matches'}…`;
+  if (stage.step === 'answering') return `Preparing the answer…`;
+  return `Reading ${what}…`;
+}
+
 export function AiAssistant() {
   const open = useAssistantStore((s) => s.open);
   const mode = useAssistantStore((s) => s.mode);
@@ -466,6 +476,17 @@ export function AiAssistant() {
       kind: 'attachment',
       label: `${sorted.kind === 'spreadsheet' ? 'Checking' : 'Reading'} ${what}…`,
     });
+    // While the photos are read, the line under them says how far it has got.
+    const watching = photos
+      ? window.setInterval(() => {
+          assistantApi
+            .photoProgress(key)
+            .then((stage) => {
+              if (stage) setInflight((current) => (current?.key === key ? { ...current, label: stageLabel(stage, what) } : current));
+            })
+            .catch(() => undefined);
+        }, 1_500)
+      : null;
     try {
       const sent = photos
         ? await assistantApi.attachPhotos(await Promise.all(photos.map(preparePhoto)), note, key, { chatId })
@@ -493,6 +514,7 @@ export function AiAssistant() {
         chatId,
       });
     } finally {
+      if (watching !== null) window.clearInterval(watching);
       // Photos and PDFs are read by the AI, which counts towards the allowance.
       if (photos) void queryClient.invalidateQueries({ queryKey: usageKey });
       setInflight(null);

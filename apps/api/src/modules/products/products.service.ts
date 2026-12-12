@@ -251,11 +251,11 @@ export class ProductsService {
     // Highest numeric suffix in SQL: sorting codes as text puts PRE1000 below
     // PRE999, so a "top N by code" scan would restart the sequence.
     const [{ max }] = await tx.$queryRaw<Array<{ max: bigint | null }>>`
-      SELECT MAX(CAST(substring(product_code FROM ${prefix.length + 1}) AS bigint)) AS max
+      SELECT MAX(CAST(substring(product_code FROM ${prefix.length + 1}::int) AS bigint)) AS max
       FROM products
       WHERE company_id = ${companyId}::uuid
         AND left(product_code, ${prefix.length}) = ${prefix}
-        AND substring(product_code FROM ${prefix.length + 1}) ~ '^[0-9]{1,15}$'
+        AND substring(product_code FROM ${prefix.length + 1}::int) ~ '^[0-9]{1,15}$'
     `;
     const known = new Set(
       [...reservedCodes].map((value) => value.trim().toUpperCase()).filter(Boolean),

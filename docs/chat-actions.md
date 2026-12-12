@@ -22,5 +22,11 @@ Drafts made from a photo are in `apps/api/src/modules/agent-platform/reading/`; 
 approves it against a real database (`apps/api/test/assistant-note-types.e2e-spec.ts`). The AI Command Center counts
 the kinds of note people send that chat cannot act on: that list is what to build next.
 
+- A line close to several products gets a second, cheap look (`ReadingService.pickMatches`). A product it picks is marked
+  for the person to check; a failure there leaves the line for them to pick.
+- A purchase order from a supplier who is not on file adds the supplier on approval, when the approver may add suppliers.
+- A product list records its quantities as opening stock only when the person switches that on.
+- Photos and their readings are deleted with their chat.
+
 Not handled yet: expense slips (there is no expense record), journal entries (accounting stays in Accounting), point of
 sale bills, users and settings.

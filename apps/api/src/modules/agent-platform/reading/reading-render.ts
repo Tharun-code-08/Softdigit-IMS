@@ -86,7 +86,7 @@ export function renderReading(reading: MatchedReading, number: number): string {
     const state = line.crossedOut
       ? 'crossed out on the paper'
       : line.match.productId
-        ? `matches ${line.match.label}${line.match.method === 'name' && line.match.score < 0.97 ? ' (by name)' : ''}`
+        ? `matches ${line.match.label}${line.match.method === 'ai' ? ' (closest match: check it)' : line.match.method === 'name' && line.match.score < 0.97 ? ' (by name)' : ''}`
         : line.match.suggestions.length
           ? `no sure match; maybe ${line.match.suggestions.map((s) => s.label).join(' or ')}`
           : 'not in your products';

@@ -41,6 +41,8 @@ export type DraftDoubt = { fields: string[]; text: string };
 export type DraftChoice = { id: string; label: string };
 
 export type DraftLine = {
+  /** The product was picked from close names by a second look: the person is asked to check it. */
+  guessed?: boolean;
   /** The line's number on the paper (crossed-out lines keep theirs). */
   index: number;
   /** The name shown (English). For a new product, the name it is created with. */
@@ -79,7 +81,10 @@ export type ReadingDraft = {
   readingNumber: number;
   shop: { id: string; number: string; name: string };
   poDate: string;
-  supplier: { id: string | null; name: string | null };
+  /** `create`: not on file, and approving adds them (a purchase order only). */
+  supplier: { id: string | null; name: string | null; create?: boolean; phone?: string | null; gstin?: string | null };
+  /** A product list: also record the paper's quantities as the new products' opening stock. */
+  openingStock?: boolean;
   /** Who a sales order or quotation is for. With no id, they are added as a new customer when it is approved. */
   customer?: DraftParty;
   asks?: DraftAsk[];
@@ -105,6 +110,7 @@ export type DraftEdit =
   | { op: 'confirm'; line?: number }
   | { op: 'add_new_products' }
   | { op: 'selling_price_same_as_purchase' }
+  | { op: 'record_opening_stock'; value: boolean }
   | { op: 'header'; field: 'date' | 'remarks' | 'supplier' | 'customer' | 'approver' | 'document' | 'location' | 'reason'; value: string };
 
 export class DraftEditError extends Error {
@@ -188,6 +194,7 @@ export function buildReadingDraft(input: BuildDraftInput): ReadingDraft {
       written: l.written,
       productId: l.match.productId,
       label: l.match.label,
+      ...(l.match.method === 'ai' ? { guessed: true } : {}),
       suggestions: l.match.suggestions.slice(0, MAX_SUGGESTIONS).map((s) => ({ id: s.id, label: s.label })),
       isNew,
       unit: l.unit ?? l.match.uom ?? known?.uom ?? null,
@@ -219,7 +226,7 @@ export function buildReadingDraft(input: BuildDraftInput): ReadingDraft {
     readingNumber: input.readingNumber,
     shop: input.shop,
     poDate: matched.date && matched.date <= input.today ? matched.date : input.today,
-    supplier: ownProductsOnly(action) && !isSupplierDoc(action) ? { id: null, name: null } : { id: input.supplierName ? null : matched.supplier?.id ?? null, name: supplierName },
+    supplier: ownProductsOnly(action) && !isSupplierDoc(action) ? { id: null, name: null } : { id: input.supplierName ? null : matched.supplier?.id ?? null, name: supplierName, ...(action === 'purchase_order' && !input.supplierName && matched.party?.role !== 'customer' ? supplierContacts(matched) : {}) },
     ...(customer ? { customer } : {}),
     ...(input.asks?.length ? { asks: input.asks } : {}),
     ...(matched.reference ? { reference: matched.reference.slice(0, 60) } : {}),
@@ -227,6 +234,12 @@ export function buildReadingDraft(input: BuildDraftInput): ReadingDraft {
     lines,
     requires: action === 'purchase_order' && lines.some((l) => l.isNew) ? ['product:write'] : [],
   };
+}
+
+/** What the paper says about the supplier beyond the name: kept for adding them. */
+function supplierContacts(matched: MatchedReading): { phone?: string; gstin?: string } {
+  const { phone, gstin } = matched.party ?? {};
+  return { ...(phone ? { phone } : {}), ...(gstin ? { gstin } : {}) };
 }
 
 export const activeLines = (draft: ReadingDraft): DraftLine[] => draft.lines.filter((l) => !l.removed && !(draft.action === 'add_products' && l.productId && !l.isNew));
@@ -318,7 +331,7 @@ export function draftSummary(draft: ReadingDraft): string {
   for (const ask of draft.asks ?? []) out.push(`${ask.label}: ${ask.chosen?.label ?? '(not chosen)'}`);
   if (po) {
     if (sale) out.push(`Customer: ${draft.customer?.name ?? '(not given)'}${draft.customer?.name ? (draft.customer.id ? ' (on file)' : ' (new: added when you approve)') : ''}`);
-    else out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}${draft.supplier.name ? (draft.supplier.id ? ' (on file)' : ' (not on file; the order carries this name)') : ''}`);
+    else out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}${draft.supplier.name ? (draft.supplier.id ? ' (on file)' : draft.supplier.create ? ' (new: added when you approve)' : ' (not on file; the order carries this name)') : ''}`);
     out.push(`Warehouse: ${draft.shop.name}`);
     out.push(`Date: ${draft.poDate}`);
   }
@@ -345,10 +358,16 @@ export function draftSummary(draft: ReadingDraft): string {
       out.push(`${line.index}. ${line.label ?? line.name} — already in your products, left as it is`);
     } else {
       const prices = [line.sellingPrice !== null ? `selling ${rupees(line.sellingPrice)}` : 'selling price needed', line.rate !== null ? `buying ${rupees(line.rate)}` : null].filter(Boolean).join(', ');
-      out.push(`${line.index}. ${line.name}${line.unit ? ` (${line.unit})` : ''} — ${prices}`);
+      const stock = draft.openingStock && line.quantity ? `, opening stock ${line.quantity}` : '';
+      out.push(`${line.index}. ${line.name}${line.unit ? ` (${line.unit})` : ''} — ${prices}${stock}`);
     }
   }
   if (po) out.push(`Total: ${rupees(draftTotal(draft))}`);
+  const guessed = activeLines(draft).filter((l) => l.guessed);
+  if (guessed.length) out.push('', 'Closest matches, please check:', ...guessed.map((l) => `• line ${l.index}: "${l.written}" read as ${l.label}`));
+  if (draft.action === 'add_products' && !draft.openingStock && activeLines(draft).some((l) => l.quantity)) {
+    out.push('', 'The quantities are not recorded as stock. Say "record opening stock" to add them.');
+  }
   if (draft.remarks) out.push(`Remarks: ${draft.remarks}`);
   const blockers = draftBlockers(draft);
   if (blockers.length) {
@@ -430,6 +449,7 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
         const line = lineOf(next, edit.line);
         line.productId = edit.productId;
         line.label = edit.label;
+        delete line.guessed;
         // What is known about the product picked before is filled in again by whoever applies the edit.
         delete line.problem;
         delete line.was;
@@ -458,6 +478,11 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
         for (const line of next.lines) if (!line.removed && line.isNew && line.sellingPrice === null && line.rate !== null) line.sellingPrice = line.rate;
         break;
       }
+      case 'record_opening_stock': {
+        if (next.action !== 'add_products') throw new DraftEditError('Only a product list can record opening stock.');
+        next.openingStock = edit.value;
+        break;
+      }
       case 'header': {
         if (edit.field === 'date') {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(edit.value)) throw new DraftEditError('The date must be written as YYYY-MM-DD.');
@@ -467,7 +492,8 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
           if (isCustomerDoc(next.action)) throw new DraftEditError('This draft is for a customer, not a supplier.');
           const name = edit.value.trim().slice(0, 200);
           if (!name) throw new DraftEditError('The supplier name cannot be empty.');
-          next.supplier = { id: next.supplier.id && next.supplier.name === name ? next.supplier.id : null, name };
+          // Another name is another supplier: what the paper said about the first one does not go with it.
+          if (next.supplier.name !== name) next.supplier = { id: null, name };
         } else if (edit.field === 'approver' || edit.field === 'document' || edit.field === 'location' || edit.field === 'reason') {
           choose(next, edit.field, edit.value);
         } else if (edit.field === 'customer') {
@@ -517,6 +543,8 @@ export function parseDraftEdits(raw: unknown): DraftEdit[] {
         return e.line === undefined || e.line === null ? { op: 'confirm' } : { op: 'confirm', line: line() };
       case 'add_new_products':
         return { op: 'add_new_products' };
+      case 'record_opening_stock':
+        return { op: e.op, value: e.value !== false };
       case 'selling_price_same_as_purchase':
         return { op: 'selling_price_same_as_purchase' };
       case 'header': {
@@ -538,6 +566,8 @@ export function draftView(draft: ReadingDraft) {
     readingNumber: draft.readingNumber,
     supplier: draft.supplier.name,
     supplierOnFile: Boolean(draft.supplier.id),
+    supplierIsNew: Boolean(draft.supplier.create && !draft.supplier.id),
+    ...(draft.action === 'add_products' ? { openingStock: Boolean(draft.openingStock) } : {}),
     customer: draft.customer?.name ?? null,
     customerOnFile: Boolean(draft.customer?.id),
     asks: draft.asks ?? [],

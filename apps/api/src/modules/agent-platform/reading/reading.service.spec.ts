@@ -101,6 +101,24 @@ describe('ReadingService.read', () => {
   });
 });
 
+describe('ReadingService.pickMatches', () => {
+  const items = [
+    { line: 1, written: 'parleg 100', english: 'Parle-G 100g', candidates: ['Parle-G 100g', 'Parle-G 250g'] },
+    { line: 2, written: 'oil', english: 'Oil', candidates: ['Sunflower oil 1L', 'Groundnut oil 1L'] },
+  ];
+
+  it('keeps only picks that name one of that line\'s own candidates', async () => {
+    const h = build([result({ text: JSON.stringify({ picks: [{ line: 1, pick: 1 }, { line: 2, pick: 0 }, { line: 9, pick: 1 }, { line: 2, pick: 3 }] }) })]);
+    expect([...(await h.service.pickMatches(items))]).toEqual([[1, 0]]);
+    expect(h.run.mock.calls[0]![0]).toMatchObject({ tools: [], effort: 'low' });
+  });
+
+  it('leaves the person to pick when the check fails, but still stops at the budget', async () => {
+    expect((await build([new Error('down')]).service.pickMatches(items)).size).toBe(0);
+    await expect(build([new TurnBudgetExceeded()]).service.pickMatches(items)).rejects.toThrow(TurnBudgetExceeded);
+  });
+});
+
 describe('prepareImages', () => {
   const limits = { maxFiles: 4, maxBytes: 12 * 1024 * 1024 };
   const png = (width: number, height: number, background = '#336699') => sharp({ create: { width, height, channels: 3, background } }).png().toBuffer();

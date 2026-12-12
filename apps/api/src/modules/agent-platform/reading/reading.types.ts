@@ -97,7 +97,7 @@ export type MatchedLine = ReadingLine & {
     code: string | null;
     uom: string | null;
     score: number;
-    method: 'code' | 'barcode' | 'alias' | 'name' | 'none' | 'manual';
+    method: 'code' | 'barcode' | 'alias' | 'name' | 'ai' | 'none' | 'manual';
     suggestions: ProductChoice[];
   };
   issues: LineIssue[];

@@ -189,4 +189,45 @@ describe('Note types chat can act on (e2e)', () => {
     expect(billed.items.map((i) => [Number(i.quantity), Number(i.unitCost)])).toEqual([[3, 9]]);
     expect(visionCalls).toBe(11);
   });
+
+  it('adds the supplier and opening stock a note brings, says how far a photo got, and deletes photos with their chat', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const send = async (next: ReturnType<typeof reading>, name: string) => {
+      current = next;
+      tool = name;
+      const clientKey = randomUUID();
+      const reply = ok<PhotoReply & { chat: { id: string } }>(await api.post('/api/v1/assistant/photos').field('clientKey', clientKey).attach('files', await photo(), { filename: `${clientKey}.png`, contentType: 'image/png' }));
+      if (!reply.draft) throw new Error(`No draft: ${reply.reply}`);
+      return { clientKey, chatId: reply.chat.id, draft: reply.draft };
+    };
+    const change = async (draft: Card, edits: unknown[]) => ok<{ draft: Card }>(await api.patch(`/api/v1/assistant/drafts/${draft.id}/list`).send({ version: draft.list!.version, edits })).draft;
+    const approve = async (draft: Card) => {
+      const out = ok<{ status: string; reply: string }>(await api.post(`/api/v1/assistant/drafts/${draft.id}/approve`).send({}));
+      if (out.status !== 'COMPLETED') throw new Error(`Not approved: ${out.reply}`);
+    };
+
+    // A supplier who is not on file is added with their first order, along with what is new on it.
+    const order = await send(reading('PURCHASE_ORDER', [line('Zebra Gadget Deluxe', 2, 50)], { name: 'Note Fresh Traders', role: 'supplier' }), 'draft_po_from_reading');
+    await approve(await change(order.draft, [{ op: 'add_new_products' }, { op: 'set', line: 1, field: 'sellingPrice', value: 70 }]));
+    const supplier = await asSystem(() => prisma.supplier.findFirstOrThrow({ where: { companyId: ctx.companyId, supplierName: 'Note Fresh Traders' } }));
+    expect(await asSystem(() => prisma.purchaseOrderHeader.count({ where: { supplierId: supplier.id } }))).toBe(1);
+
+    // How far the photos got is known by the key they were sent under.
+    expect(ok<{ stage: unknown }>(await api.get(`/api/v1/assistant/photos/progress/${order.clientKey}`)).stage).toEqual({ step: 'answering', lines: 1 });
+
+    // A product list, with its quantities recorded as opening stock because the person asked.
+    const list = await send(reading('PRODUCT_LIST', [line('Yak Butter Tin Large', 6, 30)]), 'draft_products_from_reading');
+    await approve(await change(list.draft, [{ op: 'record_opening_stock', value: true }]));
+    const made = await asSystem(() => prisma.product.findFirstOrThrow({ where: { companyId: ctx.companyId, description: 'Yak Butter Tin Large' } }));
+    expect(Number((await asSystem(() => prisma.stockSummary.findUniqueOrThrow({ where: { shopId_productId: { shopId: ctx.shopId, productId: made.id } } }))).currentStock)).toBe(6);
+
+    // Deleting the chat takes its photos and what was read from them.
+    const readings = () => asSystem(() => prisma.documentReading.count({ where: { conversationId: list.chatId } }));
+    expect(await readings()).toBe(1);
+    ok(await api.delete(`/api/v1/assistant/chats/${list.chatId}`));
+    expect(await readings()).toBe(0);
+  });
 });
+
