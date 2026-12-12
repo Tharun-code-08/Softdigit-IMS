@@ -75,7 +75,7 @@ describe('PlanFeatureGuard (e2e)', () => {
       .send({ supplierCode: `PG-${Date.now()}`.slice(0, 30), supplierName: 'Still allowed' })
       .expect(201);
 
-    // Advanced accounting is for the higher plan only, and says so.
+    // Accounting is not part of the trial, and says so.
     const budgets = await apiA.post('/api/v1/accounting/budgets').send({});
     expect(budgets.status).toBe(403);
     expect(budgets.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', details: { feature: 'accounting_advanced' } });
@@ -87,7 +87,7 @@ describe('PlanFeatureGuard (e2e)', () => {
     expect((await apiB.post('/api/v1/eway-bills').send({})).status).toBe(400);
   });
 
-  it('accounting by plan: the trial has Starter\'s accounting with document caps, Pro no caps, Plus the rest', async () => {
+  it('accounting by plan: a trial can read its books but not change them; Pro and Plus have all of it', async () => {
     if (!E2E_DB_ENABLED) return;
     const t = await seedWorkflowMasterData(app);
     await activateBooks(app, t);
@@ -96,39 +96,31 @@ describe('PlanFeatureGuard (e2e)', () => {
     expect(fiscalYears).toBeGreaterThanOrEqual(1);
 
     await setPlan(t.companyId, SubscriptionPlan.TRIAL);
-    // The core books and everyday accounting are open on the trial.
+    // What it already recorded stays readable, but every change is refused and so is the cash flow statement.
     await api.get('/api/v1/accounting/reports/trial-balance').expect(200);
     await api.get('/api/v1/accounting/reports/profit-and-loss').expect(200);
-    expect((await api.post('/api/v1/accounting/bank-rules').send({})).status).toBe(400);
-    await api.get('/api/v1/accounting/reports/cash-flow').expect(200);
-    // Advanced accounting is Plus only, and says so.
-    const budgets = await api.post('/api/v1/accounting/budgets').send({});
-    expect(budgets.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'This accounting feature requires a higher plan. Upgrade from Settings → Upgrade.', details: { feature: 'accounting_advanced' } });
+    await api.get('/api/v1/accounting/reports/cash-flow').expect(403);
+    for (const [path, feature] of [['bank-rules', 'accounting_standard'], ['budgets', 'accounting_advanced']] as const) {
+      const refused = await api.post(`/api/v1/accounting/${path}`).send({});
+      expect(refused.status).toBe(403);
+      expect(refused.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', details: { feature } });
+    }
+    const bank = { bankName: 'ICICI Bank', accountNumber: '000401234567', ifsc: 'ICIC0000004', kind: 'SAVINGS' };
+    const account = await api.post('/api/v1/accounting/bank-accounts').send(bank);
+    expect(account.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', details: { module: 'accounting' } });
 
-    // Document caps: one fiscal year (set up with the books) and one bank account.
-    const year = await api.post('/api/v1/accounting/fiscal-years').send({});
-    expect(year.status).toBe(403);
-    expect(year.body.error).toMatchObject({ code: 'PLAN_LIMIT_REACHED', details: { limit: 1, plan: 'TRIAL', document: 'fiscal_years' } });
-    await api.post('/api/v1/accounting/bank-accounts').send({ bankName: 'ICICI Bank', accountNumber: '000401234567', ifsc: 'ICIC0000004', kind: 'SAVINGS' }).expect(201);
-    const second = await api.post('/api/v1/accounting/bank-accounts').send({ bankName: 'HDFC Bank', accountNumber: '000401234999', ifsc: 'HDFC0000004', kind: 'SAVINGS' });
-    expect(second.status).toBe(403);
-    expect(second.body.error).toMatchObject({ code: 'PLAN_LIMIT_REACHED', message: 'The trial allows up to 1 bank account. Subscribe to add more.' });
-
-    // Report downloads are open on the trial too.
+    // GST returns belong to Compliance and stay open, as do report downloads.
     await api.get('/api/v1/accounting/gst-reports/sales-register/csv').expect(200);
     await api.get('/api/v1/accounting/gst-reports/sales-register').expect(200);
 
-    // Pro: no document caps, everyday accounting open, advanced accounting still refused.
-    await setPlan(t.companyId, SubscriptionPlan.PRO);
-    await api.post('/api/v1/accounting/bank-accounts').send({ bankName: 'HDFC Bank', accountNumber: '000401234999', ifsc: 'HDFC0000004', kind: 'SAVINGS' }).expect(201);
-    await api.get('/api/v1/accounting/reports/cash-flow').expect(200);
-    await api.get('/api/v1/accounting/gst-reports/sales-register/csv').expect(200);
-    expect((await api.post('/api/v1/accounting/bank-rules').send({})).status).toBe(400);
-    expect((await api.post('/api/v1/accounting/budgets').send({})).status).toBe(403);
-
-    // Plus: advanced accounting gets as far as validation.
-    await setPlan(t.companyId, SubscriptionPlan.PLUS);
-    expect((await api.post('/api/v1/accounting/budgets').send({})).status).toBe(400);
+    // Pro and Plus: everyday and advanced accounting both get as far as validation.
+    for (const plan of [SubscriptionPlan.PRO, SubscriptionPlan.PLUS]) {
+      await setPlan(t.companyId, plan);
+      await api.get('/api/v1/accounting/reports/cash-flow').expect(200);
+      expect((await api.post('/api/v1/accounting/bank-rules').send({})).status).toBe(400);
+      expect((await api.post('/api/v1/accounting/budgets').send({})).status).toBe(400);
+    }
+    await api.post('/api/v1/accounting/bank-accounts').send(bank).expect(201);
   });
 
   it('enterprise reports, form studio and extension management are Plus only', async () => {
