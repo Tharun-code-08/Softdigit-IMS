@@ -70,9 +70,10 @@ function build(lines: MatchedLine[] = [line(1, { english: 'Sugar', match: { prod
     updateItem: jest.fn(),
     submit: jest.fn(),
   };
+  const documents = { annotate: jest.fn() };
   const modules = { assertEnabled: jest.fn().mockResolvedValue(undefined) };
   const subscriptions = { assertTrialDocumentCap: jest.fn().mockResolvedValue(undefined) };
-  const service = new ReadingDraftService(registry, executor as never, tasks as never, store as never, prisma as never, products as never, purchaseOrders as never, subscriptions as never, customers as never, salesOrders as never, quotations as never, stocktakes as never, modules as never);
+  const service = new ReadingDraftService(registry, executor as never, tasks as never, store as never, prisma as never, products as never, purchaseOrders as never, subscriptions as never, customers as never, salesOrders as never, quotations as never, stocktakes as never, documents as never, modules as never);
   service.onModuleInit();
   return { service, registry, runners, tasks, store, prisma, products, purchaseOrders, subscriptions, customers, salesOrders, quotations, stocktakes, modules };
 }
@@ -82,9 +83,9 @@ const ctx = { user, companyId: 'c1', conversationId: 'conv-1' };
 describe('ReadingDraftService: making a draft from a reading', () => {
   it('registers its tools and step runners', () => {
     const h = build();
-    const tools = ['draft_po_from_reading', 'draft_products_from_reading', 'draft_sales_order_from_reading', 'draft_quotation_from_reading', 'draft_stocktake_from_reading', 'draft_opening_stock_from_reading', 'draft_price_change_from_reading', 'edit_draft'];
-    expect(tools.map((n) => h.registry.get(n)?.confirmationRequired)).toEqual([true, true, true, true, true, true, true, true]);
-    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_po', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
+    const tools = ['draft_po_from_reading', 'draft_products_from_reading', 'draft_sales_order_from_reading', 'draft_quotation_from_reading', 'draft_stocktake_from_reading', 'draft_opening_stock_from_reading', 'draft_price_change_from_reading', 'draft_customer_return_from_reading', 'draft_delivery_note_from_reading', 'draft_supplier_return_from_reading', 'draft_supplier_bill_from_reading', 'edit_draft'];
+    expect(tools.map((n) => h.registry.get(n)?.confirmationRequired)).toEqual(tools.map(() => true));
+    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_po', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.receive_goods', 'reading.post_receipt', 'reading.create_customer_return', 'reading.create_delivery_note', 'reading.create_supplier_return', 'reading.create_supplier_bill', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
   });
 
   it('adds a new customer first, then makes the sales order for them', async () => {
@@ -99,7 +100,7 @@ describe('ReadingDraftService: making a draft from a reading', () => {
 
   it('counts only the products on the sheet, then fills them in and sends the count, without posting it', async () => {
     const h = build();
-    const draft = { reading: true, version: 2, action: 'stocktake', readingNumber: 7, shop: { id: 'shop-1' }, remarks: null, approver: { id: 'u2', label: 'Selvi' }, lines: [{ index: 1, name: 'Sugar', productId: 'p-sugar', quantity: 0, removed: false, isNew: false, doubts: [] }] };
+    const draft = { reading: true, version: 2, action: 'stocktake', readingNumber: 7, shop: { id: 'shop-1' }, remarks: null, asks: [{ field: 'approver', chosen: { id: 'u2', label: 'Selvi' } }], lines: [{ index: 1, name: 'Sugar', productId: 'p-sugar', quantity: 0, removed: false, isNew: false, doubts: [] }] };
     const task = { id: 't1' } as never;
     const made = await h.runners.get('reading.create_stocktake')!.run(user, draft, task, { order: 1 } as never, {});
     expect(h.stocktakes.create.mock.calls[0]![1]).toMatchObject({ countType: 'PRODUCT', productIds: ['p-sugar'], approvalAssigneeId: 'u2' });
@@ -111,7 +112,7 @@ describe('ReadingDraftService: making a draft from a reading', () => {
   it('does not send a count twice when the step runs again', async () => {
     const h = build();
     h.stocktakes.get.mockResolvedValue({ status: 'PENDING_APPROVAL', items: [] });
-    await h.runners.get('reading.submit_stocktake')!.run(user, { approver: { label: 'Selvi' }, lines: [] }, { id: 't1' } as never, { order: 2 } as never, { 'reading.create_stocktake': { id: 'st1', sessionNumber: 'STC-1' } });
+    await h.runners.get('reading.submit_stocktake')!.run(user, { asks: [{ field: 'approver', chosen: { id: 'u2', label: 'Selvi' } }], lines: [] }, { id: 't1' } as never, { order: 2 } as never, { 'reading.create_stocktake': { id: 'st1', sessionNumber: 'STC-1' } });
     expect(h.stocktakes.submit).not.toHaveBeenCalled();
   });
 

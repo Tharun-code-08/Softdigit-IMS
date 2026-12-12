@@ -193,10 +193,12 @@ export function ListDraftReview({
   saving: boolean;
   onEdit: (edits: DraftListEdit[]) => void;
 }) {
-  const sale = list.action === 'sales_order' || list.action === 'quotation';
+  // Made for a customer or against a supplier on file: only products already in the shop.
+  const sale = ['sales_order', 'quotation', 'customer_return', 'delivery_note'].includes(list.action);
+  const supplierNote = list.action === 'supplier_return' || list.action === 'supplier_bill';
   // Orders and quotations have quantities, prices, a party and a date; a new-products list has none of those.
   // A stock count or opening stock is quantities only; a price change is prices only.
-  const count = list.action === 'stocktake' || list.action === 'opening_stock';
+  const count = ['stocktake', 'opening_stock', 'delivery_note', 'supplier_return'].includes(list.action);
   const price = list.action === 'price_change';
   const po = list.action !== 'add_products' && !count && !price;
   const party = sale ? (list.customer ?? null) : list.supplier;
@@ -240,25 +242,38 @@ export function ListDraftReview({
           </label>
         </div>
       )}
-      {list.action === 'stocktake' && (
+      {count && (sale || supplierNote) && (
         <label className="block text-[11px] text-muted-foreground">
-          Who should approve this count?
-          <select
-            aria-label="Approver"
-            className={input}
+          {sale ? 'Customer' : 'Supplier'}
+          <Cell
+            key={`party-${list.version}`}
+            label={sale ? 'Customer' : 'Supplier'}
+            kind="text"
+            value={(sale ? list.customer : list.supplier) ?? ''}
             disabled={disabled}
-            value={list.approver?.id ?? ''}
+            onCommit={(value) => onEdit([{ op: 'header', field: sale ? 'customer' : 'supplier', value: String(value) }])}
+          />
+        </label>
+      )}
+      {(list.asks ?? []).map((ask) => (
+        <label key={`${ask.field}-${list.version}`} className="block text-[11px] text-muted-foreground">
+          {ask.question}
+          <select
+            aria-label={ask.label}
+            className={input}
+            disabled={disabled || ask.options.length === 0}
+            value={ask.chosen?.id ?? ''}
             onChange={(event) => {
-              if (event.target.value) onEdit([{ op: 'header', field: 'approver', value: event.target.value }]);
+              if (event.target.value) onEdit([{ op: 'header', field: ask.field, value: event.target.value }]);
             }}
           >
-            {!list.approver && <option value="">Choose a person…</option>}
-            {(list.approvers ?? []).map((a) => (
-              <option key={a.id} value={a.id}>{a.label}</option>
+            {!ask.chosen && <option value="">{ask.options.length ? 'Choose…' : 'Nothing to choose'}</option>}
+            {ask.options.map((o) => (
+              <option key={o.id} value={o.id}>{o.label}</option>
             ))}
           </select>
         </label>
-      )}
+      ))}
       {list.blockers.length > 0 && (
         <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
           <p className="font-medium">Fix these before you can approve:</p>
@@ -270,7 +285,7 @@ export function ListDraftReview({
           {list.blockers.length > 6 && <p className="mt-1">…and {list.blockers.length - 6} more.</p>}
         </div>
       )}
-      {!readOnly && !sale && !count && !price && (unknown || newWithoutPrice) && (
+      {!readOnly && !sale && !supplierNote && !count && !price && (unknown || newWithoutPrice) && (
         <div className="flex flex-wrap gap-2">
           {unknown && (
             <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onEdit([{ op: 'add_new_products' }])}>
@@ -286,7 +301,7 @@ export function ListDraftReview({
       )}
       <ul className="space-y-2">
         {lines.map((line) => (
-          <LineRow key={`${line.index}-${list.version}`} line={line} po={po} sale={sale} count={count} price={price} disabled={disabled} onEdit={onEdit} />
+          <LineRow key={`${line.index}-${list.version}`} line={line} po={po} sale={sale || supplierNote} count={count} price={price} disabled={disabled} onEdit={onEdit} />
         ))}
       </ul>
       {!showAll && list.lines.length > lines.length && (

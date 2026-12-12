@@ -88,6 +88,19 @@ const RULES: Rule[] = [
     const m = /^supplier\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);
     return m ? [{ op: 'header', field: 'supplier', value: m[1]!.trim() }] : null;
   },
+  // "reason damaged", "order SO-12", "receipt GR-5"
+  (t) => {
+    const m = /^reason\s*(?:is|=|:)?\s*(.{2,40})$/i.exec(t);
+    return m ? [{ op: 'header', field: 'reason', value: m[1]!.trim() }] : null;
+  },
+  (t) => {
+    const m = /^(?:order|receipt|against)\s*(?:is|=|:)?\s*((?:SO|GR|GRN)[\w/-]*)$/i.exec(t);
+    return m ? [{ op: 'header', field: 'document', value: m[1]! }] : null;
+  },
+  (t) => {
+    const m = /^(?:location|store(?:\s+it)?\s+(?:in|at))\s*(?:is|=|:)?\s*(.{1,40})$/i.exec(t);
+    return m ? [{ op: 'header', field: 'location', value: m[1]!.trim() }] : null;
+  },
   // "approver Ravi", "approved by Ravi"
   (t) => {
     const m = /^(?:approver|approved?\s*by)\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);

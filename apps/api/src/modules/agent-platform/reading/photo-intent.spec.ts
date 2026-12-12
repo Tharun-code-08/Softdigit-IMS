@@ -31,7 +31,7 @@ describe('photoIntent', () => {
   it('leaves questions and other papers to the chat model', () => {
     expect(photoIntent(reading('PURCHASE_ORDER'), 'what is the total?')).toEqual({ kind: 'chat' });
     expect(photoIntent(reading('PRODUCT_LIST'), 'read this out')).toEqual({ kind: 'chat' });
-    expect(photoIntent(reading('SUPPLIER_BILL'), '')).toEqual({ kind: 'chat' });
+    expect(photoIntent(reading('SUPPLIER_BILL'), 'what is the total?')).toEqual({ kind: 'chat' });
     expect(photoIntent(reading('EXPENSE_SLIP'), 'thanks')).toEqual({ kind: 'chat' });
   });
 

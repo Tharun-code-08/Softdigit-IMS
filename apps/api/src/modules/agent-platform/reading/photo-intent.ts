@@ -53,6 +53,12 @@ export function photoIntent(matched: MatchedReading, caption: string): PhotoInte
   if (matched.kind === 'OPENING_STOCK') return { kind: 'draft', action: 'opening_stock' };
   // A price list of products that are all already in the shop is new prices for them.
   if (matched.kind === 'PRICE_LIST' && matched.lines.every((l) => l.crossedOut || l.match.productId)) return { kind: 'draft', action: 'price_change' };
+  if (matched.kind === 'SUPPLIER_BILL') return { kind: 'draft', action: 'supplier_bill' };
+  // Whose it is decides what a return or delivery note means; when the paper does not say, the assistant asks.
+  if (matched.kind === 'RETURN_NOTE' && matched.party?.role === 'customer') return { kind: 'draft', action: 'customer_return' };
+  if (matched.kind === 'RETURN_NOTE' && matched.party?.role === 'supplier') return { kind: 'draft', action: 'supplier_return' };
+  // A supplier's delivery note means goods arrived, which is not this.
+  if (matched.kind === 'DELIVERY_NOTE' && matched.party?.role === 'customer') return { kind: 'draft', action: 'delivery_note' };
   if (!LIST_KINDS.has(matched.kind)) return { kind: 'chat' };
   if (matched.kind === 'PURCHASE_ORDER') return { kind: 'draft', action: 'purchase_order' };
   if (matched.kind === 'PRODUCT_LIST') return { kind: 'draft', action: 'add_products' };

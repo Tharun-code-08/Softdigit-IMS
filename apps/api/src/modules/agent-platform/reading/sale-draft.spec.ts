@@ -68,15 +68,16 @@ describe('a sales order or quotation draft from a reading', () => {
 
 describe('a stock count draft from a reading', () => {
   const approvers = [{ id: 'u2', label: 'Selvi' }, { id: 'u3', label: 'Kumar' }];
-  const build = (lines: MatchedLine[]) => buildReadingDraft({ ...base, action: 'stocktake', approvers, matched: reading(lines, 'STOCK_COUNT', { party: null }) });
+  const asks = () => [{ field: 'approver' as const, label: 'Approver', question: 'Who should approve this count?', none: 'No one else.', options: approvers, chosen: null }];
+  const build = (lines: MatchedLine[]) => buildReadingDraft({ ...base, action: 'stocktake', asks: asks(), matched: reading(lines, 'STOCK_COUNT', { party: null }) });
 
   it('asks who approves it every time, and shows no prices', () => {
     const draft = build([line(1, 'p1', 60)]);
-    expect(draft.approver).toBeNull();
+    expect(draft.asks![0]!.chosen).toBeNull();
     expect(draftBlockers(draft).map((b) => b.text)).toEqual(['Who should approve this count? Choose one: Selvi, Kumar']);
     expect(draftSummary(draft)).not.toContain('₹');
     const chosen = applyDraftEdits(draft, parseCorrections('approver selvi', 'stocktake') as never, '2026-12-12');
-    expect(chosen.approver).toEqual({ id: 'u2', label: 'Selvi' });
+    expect(chosen.asks![0]!.chosen).toEqual({ id: 'u2', label: 'Selvi' });
     expect(draftBlockers(chosen)).toEqual([]);
     expect(draftSummary(chosen)).toContain('send it for approval');
     expect(() => applyDraftEdits(draft, [{ op: 'header', field: 'approver', value: 'Nobody' }], '2026-12-12')).toThrow(/Selvi, Kumar/);
@@ -122,5 +123,22 @@ describe('opening stock and price change drafts from a reading', () => {
     expect(photoIntent(reading([line(1, 'p1', 60)], 'PRICE_LIST'), '')).toEqual({ kind: 'draft', action: 'price_change' });
     expect(photoIntent(reading([line(1, null, 60)], 'PRICE_LIST'), '')).toEqual({ kind: 'ask' });
     expect(photoIntent(reading([line(1, null, 60)], 'PRODUCT_LIST'), 'update prices')).toEqual({ kind: 'draft', action: 'price_change' });
+  });
+});
+
+describe('notes made against a record', () => {
+  it('knows which note it is, and leaves it to the assistant when the paper does not say whose it is', () => {
+    const note = (kind: ReadingKind, role: 'customer' | 'supplier' | 'unknown') => reading([line(1, 'p1', 60)], kind, { party: { name: 'X', phone: null, gstin: null, role } });
+    expect(photoIntent(note('RETURN_NOTE', 'customer'), '')).toEqual({ kind: 'draft', action: 'customer_return' });
+    expect(photoIntent(note('RETURN_NOTE', 'supplier'), '')).toEqual({ kind: 'draft', action: 'supplier_return' });
+    expect(photoIntent(note('RETURN_NOTE', 'unknown'), '')).toEqual({ kind: 'chat' });
+    expect(photoIntent(note('DELIVERY_NOTE', 'customer'), '')).toEqual({ kind: 'draft', action: 'delivery_note' });
+    expect(photoIntent(note('DELIVERY_NOTE', 'supplier'), '')).toEqual({ kind: 'chat' });
+    expect(photoIntent(note('SUPPLIER_BILL', 'supplier'), '')).toEqual({ kind: 'draft', action: 'supplier_bill' });
+  });
+
+  it('needs the party on file before anything else', () => {
+    const draft = buildReadingDraft({ ...base, action: 'delivery_note', matched: reading([line(1, 'p1', 60)], 'DELIVERY_NOTE') });
+    expect(draftBlockers(draft).map((b) => b.text)).toEqual(['"Kumar Stores" is not one of your customers. Give the name as it is on file.']);
   });
 });

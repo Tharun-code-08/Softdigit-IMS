@@ -9,6 +9,8 @@ import { AI_PROVIDER, AI_VISION } from '../src/modules/agent-platform/ai/provide
 import type { VisionAi } from '../src/modules/agent-platform/ai/provider/ai-provider.factory';
 import { PlatformHealthService } from '../src/modules/agent-platform/ai/platform-health.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { ConfigDraftService } from '../src/common/config/config-draft.service';
+import { ConfigPublishService } from '../src/common/config/config-publish.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
@@ -87,9 +89,12 @@ describe('Note types chat can act on (e2e)', () => {
     return unwrap<T>(res.body);
   };
 
-  it('turns notes into a sales order, a quotation, new prices, opening stock and a stock count', async () => {
+  it('turns each kind of note into its record, approved through the real services', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);
+    // Delivery notes are a module of their own, off until the company turns it on.
+    await app.get(ConfigDraftService).create({ companyId: ctx.companyId, moduleKey: 'dispatch', enabled: true, actorId: ctx.user.id });
+    await app.get(ConfigPublishService).publish({ companyId: ctx.companyId, expectedBaseVersion: 0, actorId: ctx.user.id });
     const api = authed(app, ctx.token);
     const widget = (await asSystem(() => prisma.product.findUniqueOrThrow({ where: { id: ctx.productId } }))).description;
     const onHand = async () => Number((await asSystem(() => prisma.stockSummary.findUnique({ where: { shopId_productId: { shopId: ctx.shopId, productId: ctx.productId } } })))?.currentStock ?? 0);
@@ -104,7 +109,7 @@ describe('Note types chat can act on (e2e)', () => {
     };
     const approve = async (draft: Card) => {
       const out = ok<{ status: string; reply: string }>(await api.post(`/api/v1/assistant/drafts/${draft.id}/approve`).send({}));
-      expect(out).toMatchObject({ status: 'COMPLETED' });
+      if (out.status !== 'COMPLETED') throw new Error(`Not approved: ${out.reply}`);
     };
 
     // A customer not on file is added with their order.
@@ -140,5 +145,35 @@ describe('Note types chat can act on (e2e)', () => {
     expect(sessions.map((s) => [s.status, s.approvalAssigneeId, s.items.map((i) => Number(i.countedQty))])).toEqual([['PENDING_APPROVAL', approver.id, [5]]]);
     expect(await onHand()).toBe(7);
     expect(visionCalls).toBe(6);
+
+    // ── Notes made against something already recorded ──
+    const supplier = await asSystem(() => prisma.supplier.findUniqueOrThrow({ where: { id: ctx.supplierId } }));
+    const fromSupplier = { name: supplier.supplierName, role: 'supplier' };
+    const fromSelvi = { name: 'Note Customer Selvi', role: 'customer' };
+    const patch = async (draft: Card, edits: unknown[]) => ok<{ draft: Card }>(await api.patch(`/api/v1/assistant/drafts/${draft.id}/list`).send({ version: draft.list!.version, edits })).draft;
+
+    // A bill with nothing received yet: one approval receives the goods, puts them in stock and records the bill.
+    const bill = await draftFrom({ ...reading('SUPPLIER_BILL', [line(widget, 5, 11)], fromSupplier), reference: 'SUP-INV-1' } as never, 'draft_supplier_bill_from_reading');
+    expect(bill.list!.blockers).toEqual([]);
+    await approve(bill);
+    expect(await onHand()).toBe(12);
+    const receipts = await asSystem(() => prisma.goodsReceiptHeader.findMany({ where: { shopId: ctx.shopId }, include: { supplierBills: true } }));
+    expect(receipts.map((r) => [r.status, r.supplierBills.map((b) => b.supplierInvoiceNumber)])).toEqual([['POSTED', ['SUP-INV-1']]]);
+
+    // Goods sent back against that receipt: why is asked, never guessed.
+    const back = await draftFrom(reading('RETURN_NOTE', [line(widget, 2, null)], fromSupplier), 'draft_supplier_return_from_reading');
+    expect(back.list!.blockers.map((b) => b.text).join()).toContain('Why are they going back?');
+    await approve(await patch(back, [{ op: 'header', field: 'reason', value: 'Damaged' }]));
+    expect(await asSystem(() => prisma.supplierReturn.count({ where: { supplierId: ctx.supplierId } }))).toBe(1);
+
+    await approve(await draftFrom(reading('RETURN_NOTE', [line(widget, 1, 25)], fromSelvi), 'draft_customer_return_from_reading'));
+    expect(await asSystem(() => prisma.customerReturn.count({ where: { customerId: selvi.id } }))).toBe(1);
+
+    // The order from the first note, confirmed, then delivered in part from a delivery note.
+    ok(await api.post(`/api/v1/sales-orders/${orders[0]!.id}/confirm`).send({}));
+    await approve(await draftFrom(reading('DELIVERY_NOTE', [line(widget, 2, null)], fromSelvi), 'draft_delivery_note_from_reading'));
+    const notes = await asSystem(() => prisma.deliveryNote.findMany({ where: { customerId: selvi.id }, include: { items: true } }));
+    expect(notes.map((n) => [n.salesOrderId, n.items.map((i) => Number(i.quantity))])).toEqual([[orders[0]!.id, [2]]]);
+    expect(visionCalls).toBe(10);
   });
 });
