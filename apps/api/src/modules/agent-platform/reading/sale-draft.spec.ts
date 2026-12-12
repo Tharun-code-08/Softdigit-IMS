@@ -142,3 +142,32 @@ describe('notes made against a record', () => {
     expect(draftBlockers(draft).map((b) => b.text)).toEqual(['"Kumar Stores" is not one of your customers. Give the name as it is on file.']);
   });
 });
+
+describe('choosing in plain words, as on WhatsApp', () => {
+  const bill = () =>
+    buildReadingDraft({
+      ...base,
+      action: 'supplier_bill',
+      asks: [
+        { field: 'document', label: 'Goods receipt', question: 'Which?', none: '', options: [{ id: 'g1', label: 'GR-00012 (2026-12-10)' }, { id: 'g2', label: 'GR-00120 (2026-12-11)' }, { id: 'new', label: 'Receive these goods now (new goods receipt)' }], chosen: null },
+        { field: 'location', label: 'Storage location', question: 'Where?', none: '', options: [{ id: 'l1', label: 'Main Store' }, { id: 'l2', label: 'Back room' }], chosen: null },
+        { field: 'reason', label: 'Reason', question: 'Why?', none: '', options: [{ id: 'DAMAGED', label: 'Damaged' }, { id: 'EXCESS', label: 'Excess' }], chosen: null },
+      ],
+      matched: reading([line(1, 'p1', 60)], 'SUPPLIER_BILL'),
+    });
+  const say = (text: string) => applyDraftEdits(bill(), parseCorrections(text, 'supplier_bill') as DraftEdit[], '2026-12-12').asks!.map((a) => a.chosen?.id);
+
+  it.each([
+    ['receive now', 'new'],
+    ['receive the goods', 'new'],
+    ['receipt GR-12', 'g1'],
+    ['receipt 120', 'g2'],
+    ['against gr-00012', 'g1'],
+  ])('"%s" picks the receipt', (text, id) => expect(say(text)[0]).toBe(id));
+
+  it('picks a location and a reason by name', () => {
+    expect(say('location back room')[1]).toBe('l2');
+    expect(say('reason damaged')[2]).toBe('DAMAGED');
+  });
+});
+

@@ -331,7 +331,6 @@ export class ReadingDraftService implements OnModuleInit {
         required: ['edits'],
       },
       requiredPermission: ['purchase_order:create', 'product:write', 'shop:write', 'billing:write'],
-      featureFlag: 'purchase',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -398,7 +397,7 @@ export class ReadingDraftService implements OnModuleInit {
         run: async (user, payload, task, step, earlier) => {
           const draft = payload as unknown as ReadingDraft;
           const key = `agent-task:${task.id}:${step.order}`;
-          if (kind.action === 'customer_return') return this.documents.customerReturn(user, draft, key);
+          if (kind.action === 'customer_return') return this.documents.customerReturn(user, draft, `From photo reading #${draft.readingNumber} (task #${task.taskNumber})`);
           if (kind.action === 'delivery_note') return this.documents.deliveryNote(user, draft, key);
           if (kind.action === 'supplier_return') return this.documents.supplierReturn(user, draft, key);
           const receipt = earlier['reading.post_receipt'] as { id: string };

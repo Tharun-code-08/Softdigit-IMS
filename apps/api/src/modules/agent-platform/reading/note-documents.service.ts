@@ -288,12 +288,12 @@ export class NoteDocumentsService {
       .map((r) => ({ id: r.id, label: `${r.grNumber} (${day(r.grDate)})` }));
   }
 
-  async customerReturn(user: RequestUser, draft: ReadingDraft, key: string) {
+  async customerReturn(user: RequestUser, draft: ReadingDraft, mark: string) {
     // Customer returns take no idempotency key: a re-run finds the one it made by this note of it.
-    const made = await this.prisma.customerReturn.findFirst({ where: { shopId: draft.shop.id, remarks: key }, select: { id: true, returnNumber: true } });
+    const made = await this.prisma.customerReturn.findFirst({ where: { shopId: draft.shop.id, remarks: mark }, select: { id: true, returnNumber: true } });
     if (made) return made;
     return this.returns.createCustomerReturn(user, {
-      remarks: key,
+      remarks: mark,
       shopId: draft.shop.id,
       customerId: draft.customer!.id!,
       returnDate: draft.poDate,

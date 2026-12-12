@@ -93,8 +93,11 @@ const RULES: Rule[] = [
     const m = /^reason\s*(?:is|=|:)?\s*(.{2,40})$/i.exec(t);
     return m ? [{ op: 'header', field: 'reason', value: m[1]!.trim() }] : null;
   },
-  (t) => {
-    const m = /^(?:order|receipt|against)\s*(?:is|=|:)?\s*((?:SO|GR|GRN)[\w/-]*)$/i.exec(t);
+  (t, action) => {
+    if (action !== 'delivery_note' && action !== 'supplier_bill' && action !== 'supplier_return') return null;
+    // "receive now": a supplier bill whose goods are not received yet.
+    if (action === 'supplier_bill' && /^(?:receive(?:\s+(?:the\s+)?goods)?(?:\s+now)?|new\s+(?:goods\s+)?receipt)$/i.test(t)) return [{ op: 'header', field: 'document', value: 'new' }];
+    const m = /^(?:(?:sales\s+)?order|(?:goods\s+)?receipt|against)\s*(?:is|=|:|no\.?|number|#)?\s*([A-Za-z]{0,8}[-/]?\d[\w/-]*)$/i.exec(t);
     return m ? [{ op: 'header', field: 'document', value: m[1]! }] : null;
   },
   (t) => {

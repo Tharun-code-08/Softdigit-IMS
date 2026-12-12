@@ -375,8 +375,11 @@ function choose(draft: ReadingDraft, field: DraftAsk['field'], said: string): vo
   const ask = draft.asks?.find((a) => a.field === field);
   if (!ask) throw new DraftEditError(field === 'approver' ? 'Only a stock count has an approver.' : 'This draft does not ask for that.');
   const all = ask.options;
+  // "SO-12" is SO-00012: a document number is typed without its zeros.
+  const plain = (text: string) => text.trim().toLowerCase().replace(/\d+/g, (n) => String(Number(n)));
   const want = said.trim().toLowerCase();
-  const exact = all.filter((a) => a.id === said.trim() || a.label.toLowerCase() === want);
+  let exact = all.filter((a) => a.id === said.trim() || a.label.toLowerCase() === want);
+  if (!exact.length && field === 'document' && /\d/.test(want)) exact = all.filter((a) => plain(a.label.split(' (')[0]!) === plain(want) || plain(a.label.split(' (')[0]!).endsWith(`-${plain(want)}`));
   const near = exact.length ? exact : want.length >= 2 ? all.filter((a) => a.label.toLowerCase().includes(want)) : [];
   if (near.length !== 1) throw new DraftEditError(all.length ? `Choose the ${ask.label.toLowerCase()} from: ${all.map((a) => a.label).join(', ')}.` : ask.none);
   ask.chosen = near[0]!;
