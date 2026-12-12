@@ -5,6 +5,8 @@ import { apiData } from '@/lib/api-data';
 export type AssistantTurn = { role: 'user' | 'assistant'; text: string; sig?: string };
 /** One line of a list read from a photo, as the review table shows it. */
 export type DraftListLine = {
+  /** Stock on hand (opening stock) or selling price (price change) now. */
+  was?: number | null;
   /** The line's number on the paper; edits name lines by it. */
   index: number;
   name: string;
@@ -26,7 +28,7 @@ export type DraftListLine = {
 /** A draft made from a photo: its lines and what still blocks approval. */
 export type DraftList = {
   version: number;
-  action: 'purchase_order' | 'add_products' | 'sales_order' | 'quotation' | 'stocktake';
+  action: 'purchase_order' | 'add_products' | 'sales_order' | 'quotation' | 'stocktake' | 'opening_stock' | 'price_change';
   /** Stock counts: who approves, and who can be chosen. */
   approver?: { id: string; label: string } | null;
   approvers?: Array<{ id: string; label: string }>;

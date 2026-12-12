@@ -57,7 +57,7 @@ function Cell({
   );
 }
 
-function LineRow({ line, po, sale, count, disabled, onEdit }: { line: DraftListLine; po: boolean; sale: boolean; disabled: boolean; count?: boolean; onEdit: (edits: DraftListEdit[]) => void }) {
+function LineRow({ line, po, sale, count, price, disabled, onEdit }: { line: DraftListLine; po: boolean; sale: boolean; disabled: boolean; count?: boolean; price?: boolean; onEdit: (edits: DraftListEdit[]) => void }) {
   const n = line.index;
   if (line.removed) {
     return (
@@ -103,15 +103,22 @@ function LineRow({ line, po, sale, count, disabled, onEdit }: { line: DraftListL
             {line.suggestions.filter((s) => s.id !== line.productId).map((s) => (
               <option key={s.id} value={`use:${s.id}`}>{s.label}</option>
             ))}
-            {!sale && !count && <option value="new">{matched ? 'Add as a new product instead' : 'Add as a new product'}</option>}
+            {!sale && !count && !price && <option value="new">{matched ? 'Add as a new product instead' : 'Add as a new product'}</option>}
           </select>
           {count && (
             <label className="block text-[11px] text-muted-foreground">
-              Counted{line.unit ? ` (${line.unit})` : ''}
-              <Cell label={`Counted quantity of line ${n}`} kind="number" value={line.quantity} disabled={disabled} onCommit={(value) => onEdit([{ op: 'set', line: n, field: 'quantity', value }])} />
+              Quantity{line.unit ? ` (${line.unit})` : ''}
+              {line.was != null ? ` · now ${line.was}` : ''}
+              <Cell label={`Quantity of line ${n}`} kind="number" value={line.quantity} disabled={disabled} onCommit={(value) => onEdit([{ op: 'set', line: n, field: 'quantity', value }])} />
             </label>
           )}
-          <div className={cn('grid gap-2', po ? 'grid-cols-3' : 'grid-cols-2', count && 'hidden')}>
+          {price && (
+            <label className="block text-[11px] text-muted-foreground">
+              New selling price{line.was != null ? ` · now ${rupees(line.was)}` : ''}
+              <Cell label={`Selling price of line ${n}`} kind="number" value={line.sellingPrice} disabled={disabled} onCommit={(value) => onEdit([{ op: 'set', line: n, field: 'sellingPrice', value }])} />
+            </label>
+          )}
+          <div className={cn('grid gap-2', po ? 'grid-cols-3' : 'grid-cols-2', (count || price) && 'hidden')}>
             {po && (
               <label className="text-[11px] text-muted-foreground">
                 Qty
@@ -136,7 +143,7 @@ function LineRow({ line, po, sale, count, disabled, onEdit }: { line: DraftListL
                 <Cell label={`Unit of line ${n}`} kind="text" value={line.unit} disabled={disabled} onCommit={(value) => onEdit([{ op: 'set', line: n, field: 'unit', value }])} />
               </label>
             )}
-            {(line.isNew || !po) && !matched && !sale && (
+            {(line.isNew || !po) && !matched && !sale && !count && !price && (
               <label className="text-[11px] text-muted-foreground">
                 Selling price
                 <Cell label={`Selling price of line ${n}`} kind="number" value={line.sellingPrice} disabled={disabled} onCommit={(value) => onEdit([{ op: 'set', line: n, field: 'sellingPrice', value }])} />
@@ -188,8 +195,10 @@ export function ListDraftReview({
 }) {
   const sale = list.action === 'sales_order' || list.action === 'quotation';
   // Orders and quotations have quantities, prices, a party and a date; a new-products list has none of those.
-  const count = list.action === 'stocktake';
-  const po = list.action !== 'add_products' && !count;
+  // A stock count or opening stock is quantities only; a price change is prices only.
+  const count = list.action === 'stocktake' || list.action === 'opening_stock';
+  const price = list.action === 'price_change';
+  const po = list.action !== 'add_products' && !count && !price;
   const party = sale ? (list.customer ?? null) : list.supplier;
   const partyNote = sale ? (party && !list.customerOnFile ? ' (new: added when you approve)' : '') : party && !list.supplierOnFile ? ' (not on file: the order carries this name)' : '';
   const disabled = readOnly || saving;
@@ -231,7 +240,7 @@ export function ListDraftReview({
           </label>
         </div>
       )}
-      {count && (
+      {list.action === 'stocktake' && (
         <label className="block text-[11px] text-muted-foreground">
           Who should approve this count?
           <select
@@ -261,7 +270,7 @@ export function ListDraftReview({
           {list.blockers.length > 6 && <p className="mt-1">…and {list.blockers.length - 6} more.</p>}
         </div>
       )}
-      {!readOnly && !sale && !count && (unknown || newWithoutPrice) && (
+      {!readOnly && !sale && !count && !price && (unknown || newWithoutPrice) && (
         <div className="flex flex-wrap gap-2">
           {unknown && (
             <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onEdit([{ op: 'add_new_products' }])}>
@@ -277,7 +286,7 @@ export function ListDraftReview({
       )}
       <ul className="space-y-2">
         {lines.map((line) => (
-          <LineRow key={`${line.index}-${list.version}`} line={line} po={po} sale={sale} count={count} disabled={disabled} onEdit={onEdit} />
+          <LineRow key={`${line.index}-${list.version}`} line={line} po={po} sale={sale} count={count} price={price} disabled={disabled} onEdit={onEdit} />
         ))}
       </ul>
       {!showAll && list.lines.length > lines.length && (

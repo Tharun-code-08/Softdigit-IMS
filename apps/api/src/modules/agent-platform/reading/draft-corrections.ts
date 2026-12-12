@@ -48,7 +48,7 @@ const RULES: Rule[] = [
     const word = m[2]!.toLowerCase();
     const selling = ['selling', 'sell', 'sp', 'mrp'].includes(word) || (word === 'price' && action === 'add_products');
     // On a sale the line's price is the rate, whatever the person calls it.
-    return [{ op: 'set', line: Number(m[1]), field: selling && !isSale(action) ? 'sellingPrice' : 'rate', value: num(m[3]!) }];
+    return [{ op: 'set', line: Number(m[1]), field: action === 'price_change' || (selling && !isSale(action)) ? 'sellingPrice' : 'rate', value: num(m[3]!) }];
   },
   // "5 unit kg"
   (t) => {

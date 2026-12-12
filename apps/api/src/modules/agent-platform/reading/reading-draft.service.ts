@@ -28,6 +28,7 @@ import {
   draftSummary,
   draftView,
   isSale,
+  isStockFigure,
   parseDraftEdits,
   type DraftAction,
   type DraftEdit,
@@ -52,7 +53,12 @@ const STEP_COUNT = 'reading.create_stocktake';
 const STEP_COUNT_SEND = 'reading.submit_stocktake';
 
 /** The module each draft belongs to: a company that switched it off cannot draft it from chat either. */
-const MODULE_OF: Record<DraftAction, ModuleKey> = { purchase_order: 'purchase-orders', add_products: 'products', sales_order: 'sales', quotation: 'sales-quotations', stocktake: 'warehouse' };
+const STOCK_TYPE = 'reading.opening_stock';
+const PRICE_TYPE = 'reading.price_change';
+const STEP_STOCK = 'reading.set_stock';
+const STEP_PRICES = 'reading.set_prices';
+
+const MODULE_OF: Record<DraftAction, ModuleKey> = { purchase_order: 'purchase-orders', add_products: 'products', sales_order: 'sales', quotation: 'sales-quotations', stocktake: 'warehouse', opening_stock: 'products', price_change: 'products' };
 
 const DRAFT_KINDS: Record<DraftAction, { type: string; steps: string[] }> = {
   purchase_order: { type: PO_TYPE, steps: [STEP_PRODUCTS, STEP_PO] },
@@ -60,6 +66,8 @@ const DRAFT_KINDS: Record<DraftAction, { type: string; steps: string[] }> = {
   sales_order: { type: SO_TYPE, steps: [STEP_CUSTOMER, STEP_SO] },
   quotation: { type: QUOTE_TYPE, steps: [STEP_CUSTOMER, STEP_QUOTE] },
   stocktake: { type: COUNT_TYPE, steps: [STEP_COUNT, STEP_COUNT_SEND] },
+  opening_stock: { type: STOCK_TYPE, steps: [STEP_STOCK] },
+  price_change: { type: PRICE_TYPE, steps: [STEP_PRICES] },
 };
 
 type CreatedCount = { id: string; sessionNumber: string };
@@ -212,6 +220,41 @@ export class ReadingDraftService implements OnModuleInit {
       auditRequired: true,
       handler: (ctx, input) => this.draftFromTool(ctx, input, 'stocktake'),
     });
+    for (const [name, action, description] of [
+      [
+        'draft_opening_stock_from_reading',
+        'opening_stock',
+        'Draft opening stock from a photo reading of a stock list (the "Photo reading #N" in the conversation). Approving REPLACES ' +
+          'the stock on hand of each listed product with the figure on the paper; products not on the paper are not touched.',
+      ],
+      [
+        'draft_price_change_from_reading',
+        'price_change',
+        'Draft new selling prices from a photo reading of a price list (the "Photo reading #N" in the conversation), for products ' +
+          'already in the shop.',
+      ],
+    ] as const) {
+      this.registry.register({
+        name,
+        id: DRAFT_KINDS[action].type,
+        description: `${description} Give the reading number: the figures come from the reading itself, so never retype them. The person approves the draft first. Relay the returned summary verbatim.`,
+        inputSchema: {
+          type: 'object',
+          properties: {
+            reading: { type: 'integer', description: 'The reading number (Photo reading #N)' },
+            shop_id: { type: 'string', description: "Warehouse id (defaults to the person's shop)" },
+          },
+          required: ['reading'],
+        },
+        requiredPermission: 'product:write',
+        featureFlag: 'stock',
+        version: 1,
+        confirmationRequired: true,
+        costLevel: 'low',
+        auditRequired: true,
+        handler: (ctx, input) => this.draftFromTool(ctx, input, action),
+      });
+    }
     this.registry.register({
       name: 'edit_draft',
       id: EDIT_TYPE,
@@ -279,6 +322,38 @@ export class ReadingDraftService implements OnModuleInit {
       },
     });
     this.registerCountRunners();
+    this.executor.registerRunner({
+      name: STEP_STOCK,
+      blockers: (payload) => blockersOf(payload),
+      run: async (user, payload) => {
+        const draft = payload as unknown as ReadingDraft;
+        return this.products.setStockOnHand(user, draft.shop.id, activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.quantity! })), `From photo reading #${draft.readingNumber}`);
+      },
+      verify: (result) => {
+        if (typeof (result as { changed?: unknown })?.changed !== 'number') throw new Error('Setting the stock returned an unexpected result');
+      },
+      describe: (result) => {
+        const r = result as { changed: number; unchanged: number };
+        return `✅ Stock replaced for ${r.changed} product${r.changed === 1 ? '' : 's'}${r.unchanged ? ` (${r.unchanged} already had that figure)` : ''}.`;
+      },
+    });
+    this.executor.registerRunner({
+      name: STEP_PRICES,
+      blockers: (payload) => blockersOf(payload),
+      // Setting a price again changes nothing, so a retry after a failure partway is safe.
+      run: async (user, payload) => {
+        const lines = activeLines(payload as unknown as ReadingDraft);
+        for (const line of lines) await this.products.update(user, line.productId!, { sellingPrice: line.sellingPrice! } as never);
+        return { changed: lines.length };
+      },
+      verify: (result) => {
+        if (typeof (result as { changed?: unknown })?.changed !== 'number') throw new Error('Changing the prices returned an unexpected result');
+      },
+      describe: (result) => {
+        const n = (result as { changed: number }).changed;
+        return `✅ Selling price changed for ${n} product${n === 1 ? '' : 's'}.`;
+      },
+    });
     this.executor.registerRunner({
       name: STEP_CUSTOMER,
       blockers: (payload) => blockersOf(payload),
@@ -399,19 +474,30 @@ export class ReadingDraftService implements OnModuleInit {
     return allowed;
   }
 
-  /** What stops each product being counted in this warehouse from chat. */
-  private async countProblems(shopId: string, productIds: string[]): Promise<Map<string, string>> {
-    const [plants, products] = await Promise.all([
-      this.prisma.productPlant.findMany({ where: { shopId, isActive: true, productId: { in: productIds } }, select: { productId: true } }),
-      this.prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true, isSerialised: true, isActive: true } }),
+  /** Fills in what only the database knows about each line's product: what it is now, and why it cannot be changed here. */
+  private async annotate(draft: ReadingDraft): Promise<void> {
+    if (!isStockFigure(draft.action) && draft.action !== 'price_change') return;
+    const ids = draft.lines.map((l) => l.productId).filter((id): id is string => Boolean(id));
+    if (!ids.length) return;
+    const [products, plants] = await Promise.all([
+      this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, isSerialised: true, isActive: true, expiryTracking: true, sellingPrice: true } }),
+      isStockFigure(draft.action) ? this.prisma.productPlant.findMany({ where: { shopId: draft.shop.id, isActive: true, productId: { in: ids } }, select: { productId: true } }) : Promise.resolve([]),
     ]);
+    const byId = new Map(products.map((p) => [p.id, p]));
     const here = new Set(plants.map((p) => p.productId));
-    const out = new Map<string, string>();
-    for (const p of products) {
-      if (!p.isActive || !here.has(p.id)) out.set(p.id, 'not stocked in this warehouse: leave it out');
-      else if (p.isSerialised) out.set(p.id, 'tracked by serial number: count it on the Stocktake page');
+    const onHand = draft.action === 'opening_stock' ? await this.products.stockOnHand(draft.shop.id, ids.filter((id) => here.has(id))) : new Map<string, number>();
+    for (const line of draft.lines) {
+      const product = line.productId ? byId.get(line.productId) : undefined;
+      let problem: string | null = null;
+      if (product && !product.isActive) problem = 'no longer active: leave it out';
+      else if (product && isStockFigure(draft.action)) {
+        if (!here.has(product.id)) problem = 'not stocked in this warehouse: leave it out';
+        else if (product.isSerialised) problem = `tracked by serial number: ${draft.action === 'stocktake' ? 'count it on the Stocktake page' : 'add its stock by serial'}`;
+        else if (draft.action === 'opening_stock' && product.expiryTracking === 'MANDATORY') problem = 'needs a batch and expiry date: add its stock on the product page';
+      }
+      line.problem = problem;
+      line.was = !product ? null : draft.action === 'price_change' ? Number(product.sellingPrice) : draft.action === 'opening_stock' ? (onHand.get(product.id) ?? null) : null;
     }
-    return out;
   }
 
   private async ensureCustomer(user: RequestUser, draft: ReadingDraft): Promise<CreatedCustomer> {
@@ -473,11 +559,7 @@ export class ReadingDraftService implements OnModuleInit {
     const shop = await this.shopFor(user, options.shopId);
     const ids = reading.matched.lines.map((l) => l.match.productId).filter((id): id is string => Boolean(id));
     const found = ids.length ? await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, purchasePrice: true, sellingPrice: true, uom: true } }) : [];
-    const catalog = new Map<string, { purchasePrice: number | null; sellingPrice: number | null; uom: string | null; cannotCount?: string | null }>(found.map((p) => [p.id, { purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), sellingPrice: p.sellingPrice == null ? null : Number(p.sellingPrice), uom: p.uom ?? null }]));
-    if (action === 'stocktake') {
-      const problems = await this.countProblems(shop.id, ids);
-      for (const id of ids) catalog.set(id, { ...(catalog.get(id) ?? { purchasePrice: null, sellingPrice: null, uom: null }), cannotCount: problems.get(id) ?? null });
-    }
+    const catalog = new Map(found.map((p) => [p.id, { purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), sellingPrice: p.sellingPrice == null ? null : Number(p.sellingPrice), uom: p.uom ?? null }]));
     const approvers = action === 'stocktake' ? await this.countApprovers(companyId, user.id) : undefined;
     const canCreateProducts = user.permissions.includes('product:write');
     const draft = buildReadingDraft({
@@ -497,6 +579,8 @@ export class ReadingDraftService implements OnModuleInit {
     });
     if (action === 'add_products' && !canCreateProducts) throw new Error('This person may not add products');
     if (isSale(action) && !user.permissions.includes('shop:write')) throw new Error('This person may not make sales documents');
+    if ((action === 'opening_stock' || action === 'price_change') && !canCreateProducts) throw new Error('This person may not change products');
+    await this.annotate(draft);
     return this.tasks.createDraft({
       companyId,
       conversationId,
@@ -544,10 +628,7 @@ export class ReadingDraftService implements OnModuleInit {
       throw new ForbiddenException({ code: 'PRODUCT_WRITE_REQUIRED', message: 'You may not add new products.' });
     }
     const next = applyDraftEdits(draft, edits, businessToday());
-    if (next.action === 'stocktake' && edits.some((e) => e.op === 'use_product')) {
-      const problems = await this.countProblems(next.shop.id, next.lines.map((l) => l.productId).filter((id): id is string => Boolean(id)));
-      for (const line of next.lines) line.cannotCount = (line.productId && problems.get(line.productId)) || null;
-    }
+    if (edits.some((e) => e.op === 'use_product')) await this.annotate(next);
     const summary = draftSummary(next);
     const ok = await this.tasks.updateDraft(task.id, draft.version, next as unknown as Record<string, unknown>, summary);
     if (!ok) throw this.changed();

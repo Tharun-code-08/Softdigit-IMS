@@ -1,8 +1,9 @@
 import { randomUUID } from 'crypto';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { ExpiryTracking, Prisma, PurchaseOrderStatus, TaxPreference, TransactionType } from '@prisma/client';
+import { AuditAction, ExpiryTracking, Prisma, PurchaseOrderStatus, TaxPreference, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
+import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { assertShopScope, isShopScopedRole, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
@@ -1851,6 +1852,58 @@ export class ProductsService {
       reference: movement.ref,
       productCode: args.productCode,
       value: delta > 0 ? value : value.neg(),
+    });
+  }
+
+  /** Stock on hand of each product in one warehouse. */
+  async stockOnHand(shopId: string, productIds: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    for (const id of productIds) out.set(id, Number(await this.stock.resolveBalance(this.prisma, shopId, id)));
+    return out;
+  }
+
+  /**
+   * Replaces the stock on hand of products already stocked in a warehouse (opening stock from a list). The difference
+   * is posted through the same valuation and books as a bulk import, all or nothing. Setting the same figures again
+   * changes nothing. Serialised and batch-required products are refused: their units must be named.
+   */
+  async setStockOnHand(user: RequestUser, shopId: string, lines: Array<{ productId: string; quantity: number }>, remarks: string): Promise<{ changed: number; unchanged: number }> {
+    assertShopScope(user, shopId);
+    const companyId = requireCompanyId(user);
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      let changed = 0;
+      for (const line of lines) {
+        const plant = await tx.productPlant.findFirst({
+          where: { shopId, productId: line.productId, isActive: true, product: { companyId, isActive: true } },
+          select: { id: true, product: { select: { productCode: true, purchasePrice: true, isSerialised: true, expiryTracking: true } } },
+        });
+        if (!plant) throw new BadRequestException('A product on the list is not stocked in this warehouse');
+        const { productCode, purchasePrice, isSerialised, expiryTracking } = plant.product;
+        if (isSerialised || expiryTracking === ExpiryTracking.MANDATORY) throw new BadRequestException(`${productCode} needs its serial numbers or batch: add its stock on the product page`);
+        const current = Number(await this.stock.resolveBalance(tx, shopId, line.productId));
+        await tx.productPlant.update({ where: { id: plant.id }, data: { openingStock: new Prisma.Decimal(line.quantity), updatedById: user.id } });
+        const delta = line.quantity - current;
+        if (delta === 0) continue;
+        changed += 1;
+        const movement = {
+          ref: `OPENING-${productCode}`,
+          date: await shopToday(tx, shopId),
+          shopId,
+          productId: line.productId,
+          qty: Math.abs(delta),
+          remarks,
+          idempotencyKey: `opening-set:${line.productId}:${shopId}:${randomUUID()}`,
+          userId: user.id,
+        };
+        const result =
+          delta > 0
+            ? await this.valuation.postInflow(tx, { ...movement, type: TransactionType.OPENING, unitCost: purchasePrice })
+            : await this.valuation.postOutflow(tx, { ...movement, type: TransactionType.ADJUSTMENT });
+        const value = result.movement.value ?? new Prisma.Decimal(0);
+        await this.ledger.onStockAdjusted(tx, { kind: 'BULK_SYNC', shopId, userId: user.id, movementId: result.movement.id, reference: movement.ref, productCode, value: delta > 0 ? value : value.neg() });
+        await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'PRODUCT', entityId: line.productId, oldValues: { stock: current }, newValues: { stock: line.quantity, reason: remarks } }, tx);
+      }
+      return { changed, unchanged: lines.length - changed };
     });
   }
 

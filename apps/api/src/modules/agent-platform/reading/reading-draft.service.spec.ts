@@ -82,9 +82,9 @@ const ctx = { user, companyId: 'c1', conversationId: 'conv-1' };
 describe('ReadingDraftService: making a draft from a reading', () => {
   it('registers its tools and step runners', () => {
     const h = build();
-    const tools = ['draft_po_from_reading', 'draft_products_from_reading', 'draft_sales_order_from_reading', 'draft_quotation_from_reading', 'draft_stocktake_from_reading', 'edit_draft'];
-    expect(tools.map((n) => h.registry.get(n)?.confirmationRequired)).toEqual([true, true, true, true, true, true]);
-    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_po', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
+    const tools = ['draft_po_from_reading', 'draft_products_from_reading', 'draft_sales_order_from_reading', 'draft_quotation_from_reading', 'draft_stocktake_from_reading', 'draft_opening_stock_from_reading', 'draft_price_change_from_reading', 'edit_draft'];
+    expect(tools.map((n) => h.registry.get(n)?.confirmationRequired)).toEqual([true, true, true, true, true, true, true, true]);
+    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_po', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
   });
 
   it('adds a new customer first, then makes the sales order for them', async () => {

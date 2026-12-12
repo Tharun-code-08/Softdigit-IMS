@@ -98,3 +98,29 @@ describe('a stock count draft from a reading', () => {
     expect(photoIntent(reading([line(1, 'p1', null)], 'PRODUCT_LIST'), 'stock count')).toEqual({ kind: 'draft', action: 'stocktake' });
   });
 });
+
+describe('opening stock and price change drafts from a reading', () => {
+  it('replaces stock with the figure on the paper, and shows what is there now', () => {
+    const draft = buildReadingDraft({ ...base, action: 'opening_stock', matched: reading([line(1, 'p1', 60)], 'OPENING_STOCK', { party: null }) });
+    draft.lines[0]!.was = 12;
+    expect(draftBlockers(draft)).toEqual([]);
+    expect(draftSummary(draft)).toContain('now 12, becomes 2 pcs');
+    expect(draftSummary(draft)).toContain('replace the stock');
+    expect(applyDraftEdits(draft, [{ op: 'set', line: 1, field: 'quantity', value: 0 }], '2026-12-12').lines[0]!.quantity).toBe(0);
+  });
+
+  it('takes the paper price as the new selling price, for products already in the shop', () => {
+    const draft = buildReadingDraft({ ...base, action: 'price_change', matched: reading([line(1, 'p1', 60), line(2, null, 70)], 'PRICE_LIST', { party: null }) });
+    draft.lines[0]!.was = 55;
+    expect(draftSummary(draft)).toContain('now ₹55, becomes ₹60');
+    expect(draftBlockers(draft).map((b) => b.text)).toEqual(['Line 2 (Item 2): not in your products: leave it out']);
+    expect(parseCorrections('1 price 65', 'price_change')).toEqual([{ op: 'set', line: 1, field: 'sellingPrice', value: 65 }]);
+  });
+
+  it('knows which is meant', () => {
+    expect(photoIntent(reading([line(1, 'p1', 60)], 'OPENING_STOCK'), '')).toEqual({ kind: 'draft', action: 'opening_stock' });
+    expect(photoIntent(reading([line(1, 'p1', 60)], 'PRICE_LIST'), '')).toEqual({ kind: 'draft', action: 'price_change' });
+    expect(photoIntent(reading([line(1, null, 60)], 'PRICE_LIST'), '')).toEqual({ kind: 'ask' });
+    expect(photoIntent(reading([line(1, null, 60)], 'PRODUCT_LIST'), 'update prices')).toEqual({ kind: 'draft', action: 'price_change' });
+  });
+});
