@@ -1,0 +1,339 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import type { BulkProductUpsertDto } from '@/modules/products/dto/bulk-product-upsert.dto';
+import type { AgentTask } from '@prisma/client';
+import type { RequestUser } from '@/common/types/request-user';
+import { accessibleShopIds } from '@/common/utils/shop-scope';
+import { ProductsService } from '@/modules/products/products.service';
+import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
+import { SubscriptionService } from '@/modules/billing/subscription.service';
+import { PrismaService } from '@/prisma/prisma.service';
+import { AgentTaskService, type AgentTaskWithSteps } from '../tasks/agent-task.service';
+import { TaskExecutorService } from '../tasks/task-executor.service';
+import { businessToday } from '../ai/tools/business-date';
+import { ToolRegistry, type AgentToolContext } from '../ai/tools/tool-registry';
+import {
+  DraftEditError,
+  activeLines,
+  applyDraftEdits,
+  buildReadingDraft,
+  draftBlockers,
+  draftSummary,
+  draftView,
+  parseDraftEdits,
+  type DraftAction,
+  type DraftEdit,
+  type DraftView,
+  type ReadingDraft,
+} from './reading-draft';
+import { ReadingStoreService } from './reading-store.service';
+
+const PO_TYPE = 'reading.po';
+const PRODUCTS_TYPE = 'reading.add_products';
+const STEP_PRODUCTS = 'reading.create_products';
+const STEP_PO = 'reading.create_po';
+const EDIT_TYPE = 'reading.edit_draft';
+
+type CreatedProducts = { created: Array<{ index: number; productId: string; productCode: string }> };
+
+export function isReadingDraft(payload: unknown): payload is ReadingDraft {
+  return Boolean(payload && typeof payload === 'object' && (payload as { reading?: unknown }).reading === true);
+}
+
+/**
+ * Drafts made from a photo reading (a PO from an order note, new products from a list). The numbers are never retyped
+ * by the chat model: the tools take the reading's number and build the draft in code from what was read and matched.
+ * Approval is one or two ordered steps (add the new products, then the order that uses them); a person fixes or
+ * changes lines in the review table or by telling the assistant (`edit_draft`), and approval is refused while
+ * something is in doubt.
+ */
+@Injectable()
+export class ReadingDraftService implements OnModuleInit {
+  constructor(
+    private readonly registry: ToolRegistry,
+    private readonly executor: TaskExecutorService,
+    private readonly tasks: AgentTaskService,
+    private readonly store: ReadingStoreService,
+    private readonly prisma: PrismaService,
+    private readonly products: ProductsService,
+    private readonly purchaseOrders: PurchaseOrdersService,
+    private readonly subscriptions: SubscriptionService,
+  ) {}
+
+  onModuleInit(): void {
+    this.registry.register({
+      name: 'draft_po_from_reading',
+      id: PO_TYPE,
+      description:
+        'Draft a purchase order from a photo reading (the "Photo reading #N" in the conversation). Give the reading number: ' +
+        'the lines, quantities and rates come from the reading itself, so never retype them. This does NOT create the PO; the ' +
+        'person approves the draft first. supplier is only needed when the paper does not name one. Set add_new_products true ' +
+        'only when the person said to add the products that are not in their list. Relay the returned summary verbatim.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          reading: { type: 'integer', description: 'The reading number (Photo reading #N)' },
+          supplier: { type: 'string', description: 'Supplier name, when the paper has none or the person gave another' },
+          add_new_products: { type: 'boolean', description: 'Create the products that are not in the shop with the order' },
+          shop_id: { type: 'string', description: "Warehouse id (defaults to the person's shop)" },
+          remarks: { type: 'string' },
+        },
+        required: ['reading'],
+      },
+      requiredPermission: 'purchase_order:create',
+      featureFlag: 'purchase',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftFromTool(ctx, input, 'purchase_order'),
+    });
+    this.registry.register({
+      name: 'draft_products_from_reading',
+      id: PRODUCTS_TYPE,
+      description:
+        'Draft new products from a photo reading of a product or price list (the "Photo reading #N" in the conversation). Give ' +
+        'the reading number: names and prices come from the reading itself, so never retype them. This does NOT add anything; ' +
+        'the person approves the draft first. price_is says what the price on the paper is: selling (a product or price list) ' +
+        'or purchase (a bill or order). Relay the returned summary verbatim.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          reading: { type: 'integer', description: 'The reading number (Photo reading #N)' },
+          price_is: { type: 'string', enum: ['selling', 'purchase'], description: 'What the prices on the paper are' },
+        },
+        required: ['reading'],
+      },
+      requiredPermission: 'product:write',
+      featureFlag: 'stock',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftFromTool(ctx, input, 'add_products'),
+    });
+    this.registry.register({
+      name: 'edit_draft',
+      id: EDIT_TYPE,
+      description:
+        'Change the draft that is waiting for approval when it came from a photo reading: a quantity, a rate, a selling price, a ' +
+        'name, remove or restore a line, pick another product for a line, add the new products, confirm a line the person ' +
+        'checked, or the date, remarks or supplier. Use the line numbers shown in the draft. Several changes go in one call. ' +
+        'Relay the returned summary verbatim.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          edits: {
+            type: 'array',
+            minItems: 1,
+            items: {
+              type: 'object',
+              properties: {
+                op: { type: 'string', enum: ['set', 'remove', 'restore', 'use_product', 'make_new', 'confirm', 'add_new_products', 'selling_price_same_as_purchase', 'header'] },
+                line: { type: 'integer', description: 'The line number in the draft' },
+                field: { type: 'string', description: 'set: quantity, rate, sellingPrice, unit or name. header: date, remarks or supplier' },
+                value: { description: 'The new value' },
+                productId: { type: 'string', description: 'use_product: the product to use' },
+                label: { type: 'string', description: 'use_product: its name' },
+              },
+              required: ['op'],
+            },
+          },
+        },
+        required: ['edits'],
+      },
+      requiredPermission: ['purchase_order:create', 'product:write'],
+      featureFlag: 'purchase',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.editFromTool(ctx, input),
+    });
+
+    this.executor.registerRunner({
+      name: STEP_PRODUCTS,
+      blockers: (payload) => blockersOf(payload),
+      run: async (user, payload) => this.createProducts(user, payload as unknown as ReadingDraft),
+      verify: (result) => {
+        const r = result as CreatedProducts;
+        if (!Array.isArray(r?.created) || r.created.some((c) => !c.productId)) throw new Error('Adding the products returned an unexpected result');
+      },
+      describe: (result) => {
+        const created = (result as CreatedProducts).created;
+        return created.length ? `✅ Added ${created.length} new product${created.length === 1 ? '' : 's'}: ${created.map((c) => c.productCode).join(', ')}.` : '';
+      },
+    });
+    this.executor.registerRunner({
+      name: STEP_PO,
+      blockers: (payload) => blockersOf(payload),
+      run: async (user, payload, task, step, earlier) => this.createPurchaseOrder(user, payload as unknown as ReadingDraft, task, step.order, earlier[STEP_PRODUCTS] as CreatedProducts | undefined),
+      verify: (result) => {
+        const po = result as { id?: string; poNumber?: string };
+        if (!po?.id || !po?.poNumber) throw new Error('PO creation returned an unexpected result shape');
+      },
+      describe: (result) => {
+        const po = result as { poNumber?: string; totalValue?: unknown };
+        const total = Number(po.totalValue ?? 0);
+        return `✅ Purchase order *${po.poNumber}* created (total ₹${Number.isFinite(total) ? total.toLocaleString('en-IN') : String(po.totalValue)}). You can find it under Purchase Orders.`;
+      },
+    });
+  }
+
+  // ── Drafting ───────────────────────────────────────────────────────────────
+
+  private async draftFromTool(ctx: AgentToolContext, input: Record<string, unknown>, action: DraftAction): Promise<unknown> {
+    if (!ctx.conversationId || !ctx.companyId) throw new Error('Drafting is only available in a chat conversation');
+    const number = Number(input.reading);
+    if (!Number.isInteger(number) || number < 1) throw new Error('reading must be the number of a photo reading');
+    const task = await this.createFromReading(ctx.user, ctx.companyId, ctx.conversationId, number, action, {
+      supplier: typeof input.supplier === 'string' ? input.supplier : undefined,
+      addNewProducts: input.add_new_products === true,
+      shopId: typeof input.shop_id === 'string' ? input.shop_id : undefined,
+      remarks: typeof input.remarks === 'string' ? input.remarks : undefined,
+      priceIs: input.price_is === 'selling' || input.price_is === 'purchase' ? input.price_is : undefined,
+    });
+    const blockers = draftBlockers(task.payload as unknown as ReadingDraft);
+    return {
+      task_number: task.taskNumber,
+      status: task.status,
+      summary: task.summary,
+      note: blockers.length
+        ? 'Draft created but it cannot be approved yet. Ask the person ONE short question that covers everything listed under "Fix these", then use edit_draft with their answers.'
+        : 'Draft created. The person must approve it, cancel it, or tell you what to change (use edit_draft for changes).',
+    };
+  }
+
+  async createFromReading(
+    user: RequestUser,
+    companyId: string,
+    conversationId: string,
+    number: number,
+    action: DraftAction,
+    options: { supplier?: string; addNewProducts?: boolean; shopId?: string; remarks?: string; priceIs?: 'selling' | 'purchase' },
+  ): Promise<AgentTaskWithSteps> {
+    const reading = await this.store.findByNumber(companyId, number);
+    // Only the person who sent the photo drafts from it.
+    if (!reading || reading.userId !== user.id) throw new Error(`There is no photo reading #${number} for this person`);
+    if (!reading.matched.lines.length) throw new Error(`Photo reading #${number} has no lines to draft from`);
+    const shop = await this.shopFor(user, options.shopId);
+    const ids = reading.matched.lines.map((l) => l.match.productId).filter((id): id is string => Boolean(id));
+    const found = ids.length ? await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, purchasePrice: true, uom: true } }) : [];
+    const catalog = new Map(found.map((p) => [p.id, { purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), uom: p.uom ?? null }]));
+    const canCreateProducts = user.permissions.includes('product:write');
+    const draft = buildReadingDraft({
+      action,
+      matched: reading.matched,
+      readingNumber: reading.number,
+      shop,
+      today: businessToday(),
+      catalog,
+      canCreateProducts,
+      addNewProducts: options.addNewProducts,
+      supplierName: options.supplier ?? null,
+      remarks: options.remarks ?? null,
+      priceIs: options.priceIs,
+    });
+    if (action === 'add_products' && !canCreateProducts) throw new Error('This person may not add products');
+    return this.tasks.createDraft({
+      companyId,
+      conversationId,
+      requestedById: user.id,
+      type: action === 'purchase_order' ? PO_TYPE : PRODUCTS_TYPE,
+      payload: draft as unknown as Record<string, unknown>,
+      summary: draftSummary(draft),
+      steps: action === 'purchase_order' ? [STEP_PRODUCTS, STEP_PO] : [STEP_PRODUCTS],
+    });
+  }
+
+  private async shopFor(user: RequestUser, requested?: string): Promise<{ id: string; number: string; name: string }> {
+    const id = requested?.trim() || user.shopId || accessibleShopIds(user)[0];
+    if (!id) throw new Error('No warehouse/shop is accessible for this account');
+    const shop = await this.prisma.shop.findFirst({ where: { id }, select: { id: true, shopNumber: true, shopName: true } });
+    if (!shop) throw new Error('That warehouse was not found');
+    return { id: shop.id, number: shop.shopNumber, name: shop.shopName };
+  }
+
+  // ── Editing ────────────────────────────────────────────────────────────────
+
+  private async editFromTool(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+    if (!ctx.conversationId) throw new Error('Editing is only available in a chat conversation');
+    const task = await this.tasks.findPending(ctx.conversationId);
+    if (!task || !isReadingDraft(task.payload)) throw new Error('There is no draft from a photo reading waiting for approval in this chat');
+    try {
+      const out = await this.edit(ctx.user, task, parseDraftEdits(input.edits));
+      return { task_number: task.taskNumber, summary: out.summary, note: out.blockers.length ? 'Still cannot be approved: ask the person about what is listed under "Fix these".' : 'Updated. The person can approve it now.' };
+    } catch (err) {
+      if (err instanceof DraftEditError) return { error: err.message };
+      throw err;
+    }
+  }
+
+  /**
+   * Applies edits to a waiting draft (the person's own draft only: callers pass the task they already checked).
+   * `expectedVersion` is the version the person was looking at; a draft changed since then is refused, not overwritten.
+   */
+  async edit(user: RequestUser, task: Pick<AgentTask, 'id' | 'payload' | 'status' | 'taskNumber'>, edits: DraftEdit[], expectedVersion?: number): Promise<{ draft: ReadingDraft; summary: string; blockers: ReturnType<typeof draftBlockers>; view: DraftView }> {
+    if (!isReadingDraft(task.payload)) throw new BadRequestException({ code: 'NOT_A_LIST_DRAFT', message: 'This draft has no list to edit.' });
+    const draft = task.payload;
+    if (expectedVersion !== undefined && expectedVersion !== draft.version) throw this.changed();
+    if (edits.some((e) => e.op === 'make_new' || e.op === 'add_new_products') && !user.permissions.includes('product:write')) {
+      throw new ForbiddenException({ code: 'PRODUCT_WRITE_REQUIRED', message: 'You may not add new products.' });
+    }
+    const next = applyDraftEdits(draft, edits, businessToday());
+    const summary = draftSummary(next);
+    const ok = await this.tasks.updateDraft(task.id, draft.version, next as unknown as Record<string, unknown>, summary);
+    if (!ok) throw this.changed();
+    return { draft: next, summary, blockers: draftBlockers(next), view: draftView(next) };
+  }
+
+  private changed(): ConflictException {
+    return new ConflictException({ code: 'DRAFT_CHANGED', message: 'This list was changed or decided in the meantime. Reload it and try again.' });
+  }
+
+  // ── Running ────────────────────────────────────────────────────────────────
+
+  private async createProducts(user: RequestUser, draft: ReadingDraft): Promise<CreatedProducts> {
+    const lines = activeLines(draft).filter((l) => l.isNew);
+    if (!lines.length) return { created: [] };
+    const rows = lines.map((l) => ({
+      description: l.name,
+      category: 'General',
+      uom: (l.unit ?? 'pcs').trim().toLowerCase() || 'pcs',
+      purchasePrice: l.rate ?? 0,
+      sellingPrice: l.sellingPrice ?? 0,
+      openingStock: 0,
+      minStockLevel: 0,
+      shopNumber: draft.shop.number,
+    }));
+    // All or nothing: a list of products is never half added.
+    const result = await this.products.bulkUpsert(user, { rows } as unknown as BulkProductUpsertDto, { atomic: true });
+    const created = result.results.map((r, i) => ({ index: lines[i]!.index, productId: r.productId ?? '', productCode: r.productCode }));
+    return { created };
+  }
+
+  private async createPurchaseOrder(user: RequestUser, draft: ReadingDraft, task: AgentTask, order: number, made: CreatedProducts | undefined) {
+    await this.subscriptions.assertTrialDocumentCap(user.companyId, 'purchase_orders');
+    const newIds = new Map((made?.created ?? []).map((c) => [c.index, c.productId]));
+    const items = activeLines(draft).map((l) => {
+      const productId = l.productId ?? newIds.get(l.index) ?? null;
+      if (!productId) throw new Error(`Line ${l.index} (${l.name}) has no product`);
+      if (l.quantity === null || l.rate === null) throw new Error(`Line ${l.index} (${l.name}) has no ${l.quantity === null ? 'quantity' : 'rate'}`);
+      return { productId, orderQty: l.quantity, rate: l.rate };
+    });
+    if (!items.length) throw new NotFoundException('There are no lines to order');
+    return this.purchaseOrders.create(user, {
+      shopId: draft.shop.id,
+      poDate: draft.poDate,
+      supplier: draft.supplier.name ?? '',
+      ...(draft.supplier.id ? { supplierId: draft.supplier.id } : {}),
+      ...(draft.remarks ? { remarks: draft.remarks } : {}),
+      items,
+      // Deterministic per step: a retry after a failure returns the order already made instead of a second one.
+      idempotencyKey: `agent-task:${task.id}:${order}`,
+    } as never);
+  }
+}
+
+function blockersOf(payload: Record<string, unknown>): string[] {
+  return isReadingDraft(payload) ? draftBlockers(payload).map((b) => b.text) : [];
+}

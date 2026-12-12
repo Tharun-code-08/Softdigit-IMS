@@ -32,7 +32,7 @@ const report: AiReport = {
   generatedAt: '2026-12-05T10:00:00Z',
   range: { from: '2026-11-28T10:00:00Z', to: '2026-12-05T10:00:00Z', days: 7 },
   costBasis: 'estimated',
-  totals: { costMicros: 412_500_000, calls: 300, estimatedCalls: 2, estimatedCostMicros: 1_200_000, cacheHitRate: 42.5, inputTokens: 900_000, outputTokens: 120_000, cacheReadTokens: 700_000, cacheWriteTokens: 50_000 },
+  totals: { costMicros: 412_500_000, calls: 300, estimatedCalls: 2, estimatedCostMicros: 1_200_000, photosRead: 12, photoCostMicros: 1_500_000, cacheHitRate: 42.5, inputTokens: 900_000, outputTokens: 120_000, cacheReadTokens: 700_000, cacheWriteTokens: 50_000 },
   quality: { ...quality, failoverTurns: 3, byPurpose: [{ purpose: 'ASSISTANT', ...quality }, { purpose: 'WHATSAPP', turns: 0, failed: 0, timedOut: 0, errorRate: null, timeoutRate: null, latencyMs: null }, { purpose: 'SUPPORT', turns: 0, failed: 0, timedOut: 0, errorRate: null, timeoutRate: null, latencyMs: null }] },
   byPurpose: [
     { purpose: 'ASSISTANT', costMicros: 300_000_000, calls: 200, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },

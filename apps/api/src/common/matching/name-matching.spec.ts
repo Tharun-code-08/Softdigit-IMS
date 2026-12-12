@@ -1,4 +1,4 @@
-import { aliasKey, dice, matchParty, matchProduct, nameSimilarity, normalizeName, type ProductCandidate } from './intake-matching';
+import { aliasKey, dice, matchParty, matchProduct, nameSimilarity, normalizeName, type ProductCandidate } from './name-matching';
 
 const products: ProductCandidate[] = [
   { id: 'p-brake-250', productCode: 'BO-250', description: 'Brake Oil 250 ml', uom: 'EA', gstRate: 18, barcodes: ['8901234567890'] },
@@ -6,6 +6,29 @@ const products: ProductCandidate[] = [
   { id: 'p-coolant', productCode: 'CL-1L', description: 'Engine Coolant 1 Litre', uom: 'EA', gstRate: 18 },
   { id: 'p-spark', productCode: 'SP-01', description: 'Spark Plug Iridium', uom: 'EA', gstRate: 28 },
 ];
+
+describe('names in other scripts', () => {
+  it('keeps Tamil and Hindi letters, with their vowel signs, instead of dropping them', () => {
+    expect(normalizeName('அரிசி 25kg')).toBe('அரிசி 25kg');
+    expect(normalizeName('  दाल - 1 किलो ')).toBe('दाल 1 किलो');
+    expect(aliasKey('அரிசி 25 kg')).toBe('அரிசி25kg');
+  });
+
+  it('gives each name its own alias key, so a Tamil name can be learned', () => {
+    expect(aliasKey('அரிசி')).not.toBe('');
+    expect(aliasKey('அரிசி')).not.toBe(aliasKey('எண்ணெய்'));
+  });
+
+  it('matches a Tamil name the shop learned', () => {
+    const learned = matchProduct({ name: 'அரிசி 25kg' }, products, [{ supplierKey: '', aliasKey: aliasKey('அரிசி 25kg'), productId: 'p-spark' }]);
+    expect(learned).toMatchObject({ productId: 'p-spark', method: 'alias' });
+  });
+
+  it('scores two Tamil names that are alike as alike', () => {
+    expect(nameSimilarity('அரிசி 25kg', 'அரிசி 25 kg')).toBe(1);
+    expect(nameSimilarity('அரிசி 25kg', 'எண்ணெய் 1l')).toBeLessThan(0.5);
+  });
+});
 
 describe('matching', () => {
   it('normalises names and builds alias keys', () => {

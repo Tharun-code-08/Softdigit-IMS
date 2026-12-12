@@ -340,7 +340,7 @@ export class IntakeService {
         doc_(doc),
         result.reason === 'unreadable'
           ? 'Sorry, the document could not be read clearly. Please send a sharper, straight photo in good light.'
-          : 'Reading documents is not available right now. The photo is saved in the WhatsApp Inbox on the website.',
+          : (result.reply ?? 'Reading documents is not available right now. The photo is saved in the WhatsApp Inbox on the website.'),
       );
       return;
     }

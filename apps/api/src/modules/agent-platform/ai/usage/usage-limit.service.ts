@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AiUsagePurpose, type AiModelRole } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { ResolvedAiSettings } from '../../settings/ai-settings.service';
+import { allowanceDayStart, allowanceMonthStart } from './india-time';
 import { exactCostCents, isPriced, parseModelPrices, PRICING_VERSION, setModelPriceOverrides } from './model-cost';
 
 export type QuotaCheck =
@@ -48,6 +49,8 @@ export type UsageEntry = {
   estimated?: boolean;
   /** Default ASSISTANT; support chats write SUPPORT. */
   purpose?: AiUsagePurpose;
+  /** Photos or PDFs the call read (the AI Command Center shows how many were read). */
+  documentCount?: number;
 };
 
 /** How a whole turn went, kept on its first usage row. */
@@ -77,9 +80,10 @@ export class UsageLimitService implements OnModuleInit {
   }
 
   async check(companyId: string, settings: ResolvedAiSettings): Promise<QuotaCheck> {
+    // India time, like each person's allowance, so the two never disagree about which day or month a call belongs to.
     const now = new Date();
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfDay = allowanceDayStart(now);
+    const startOfMonth = allowanceMonthStart(now);
 
     // Each provider call has a row; a turn's first call is round 0 of attempt 1 (rows from before have those values too).
     const [todayCount, monthAgg, priced, legacyByModel] = await Promise.all([
@@ -164,6 +168,7 @@ export class UsageLimitService implements OnModuleInit {
         cacheWrite1hTokens: entry.cacheWrite1hTokens ?? 0,
         estimated: entry.estimated ?? false,
         purpose: entry.purpose ?? AiUsagePurpose.ASSISTANT,
+        documentCount: entry.documentCount ?? 0,
       },
     });
     return row.id;

@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { toast } from 'sonner';
-import type { AssistantDraft, AssistantUsage, ChatMessage, ChatSummary, FeedbackReason, ReplyFeedback } from '@/api/assistant';
+import type { AssistantDraft, AssistantUsage, DraftListEdit, ChatMessage, ChatSummary, FeedbackReason, ReplyFeedback } from '@/api/assistant';
 import { Button } from '@/components/ui/button';
 import { ArrowUp, Check, Copy, Loader2, Paperclip, Pencil, Search, StopSquare, ThumbsDown, ThumbsUp, Trash2, X } from '@/components/ui/icons';
 import { cn } from '@/lib/cn';
 import { AssistantAvatar, AssistantMark } from './AssistantMark';
+import { ListDraftReview } from './ListDraftReview';
 
 /** **bold** inside a line, as text nodes only (never HTML). */
 function inline(text: string): ReactNode[] {
@@ -453,24 +454,64 @@ export function ThinkingRow({ label }: { label: string }) {
 }
 
 /** A draft the assistant made, with Approve and Cancel: nothing changes until Approve is pressed. */
-export function DraftCard({ draft, busy, onApprove, onCancel }: { draft: AssistantDraft; busy: 'approve' | 'cancel' | null; onApprove: () => void; onCancel: () => void }) {
+export function DraftCard({
+  draft,
+  busy,
+  saving = false,
+  onApprove,
+  onCancel,
+  onRetry,
+  onEdit,
+}: {
+  draft: AssistantDraft;
+  busy: 'approve' | 'cancel' | 'retry' | null;
+  /** A change to the list is being saved. */
+  saving?: boolean;
+  onApprove: () => void;
+  onCancel: () => void;
+  onRetry?: () => void;
+  onEdit?: (edits: DraftListEdit[]) => void;
+}) {
+  // A list that stopped partway: what was done stays done, and Retry carries on with the rest.
+  const stopped = draft.status === 'FAILED';
+  const blocked = !stopped && (draft.list?.blockers.length ?? 0) > 0;
   return (
-    <div className="ml-10 overflow-hidden rounded-xl border border-primary/25 bg-card shadow-sm" data-testid="ai-assistant-draft">
-      <div className="flex items-center gap-2 border-b border-primary/15 bg-primary/5 px-3.5 py-2">
-        <span className="h-1.5 w-1.5 rounded-full bg-primary motion-safe:animate-pulse" aria-hidden="true" />
-        <p className="text-xs font-semibold uppercase tracking-wide text-primary">Draft #{draft.taskNumber} · waiting for you</p>
+    <div className={cn('ml-10 overflow-hidden rounded-xl border bg-card shadow-sm', stopped ? 'border-amber-500/40' : 'border-primary/25')} data-testid="ai-assistant-draft">
+      <div className={cn('flex items-center gap-2 border-b px-3.5 py-2', stopped ? 'border-amber-500/30 bg-amber-500/10' : 'border-primary/15 bg-primary/5')}>
+        <span className={cn('h-1.5 w-1.5 rounded-full motion-safe:animate-pulse', stopped ? 'bg-amber-500' : 'bg-primary')} aria-hidden="true" />
+        <p className={cn('text-xs font-semibold uppercase tracking-wide', stopped ? 'text-amber-700 dark:text-amber-300' : 'text-primary')}>
+          Draft #{draft.taskNumber} · {stopped ? 'stopped partway' : 'waiting for you'}
+        </p>
       </div>
       <div className="px-3.5 py-3 leading-relaxed">
-        <FormattedReply text={fromWhatsApp(draft.summary)} />
+        {draft.list ? (
+          <ListDraftReview list={draft.list} readOnly={stopped || !onEdit} saving={saving} onEdit={(edits) => onEdit?.(edits)} />
+        ) : (
+          <FormattedReply text={fromWhatsApp(draft.summary)} />
+        )}
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button type="button" size="sm" onClick={onApprove} disabled={busy !== null}>
-            {busy === 'approve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}Approve
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={onCancel} disabled={busy !== null}>
-            {busy === 'cancel' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Cancel
-          </Button>
+          {stopped ? (
+            <Button type="button" size="sm" onClick={onRetry} disabled={busy !== null || !onRetry}>
+              {busy === 'retry' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}Retry the rest
+            </Button>
+          ) : (
+            <>
+              <Button type="button" size="sm" onClick={onApprove} disabled={busy !== null || saving || blocked} title={blocked ? 'Fix what is listed above first' : undefined}>
+                {busy === 'approve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}Approve
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={onCancel} disabled={busy !== null}>
+                {busy === 'cancel' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Cancel
+              </Button>
+            </>
+          )}
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">Nothing is created until you approve. Ask in the chat to change it.</p>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {stopped
+            ? 'The steps that finished stay done. Retry runs only what is left.'
+            : draft.list
+              ? 'Nothing is created until you approve. Change any cell above, or ask in the chat.'
+              : 'Nothing is created until you approve. Ask in the chat to change it.'}
+        </p>
       </div>
     </div>
   );
@@ -505,7 +546,7 @@ export function Greeting({
       </p>
       <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
         You can also attach an Excel or CSV file of products, suppliers, customers, opening stock or opening balances, and I’ll get it ready to add.
-        {readsDocuments ? ' Or attach a photo or PDF of a bill, order list or price list, and I’ll read it and draft what it shows.' : ''}
+        {readsDocuments ? ' Or attach up to 4 photos of a paper, even a handwritten note or order list in English, Tamil or Hindi, and I’ll read it and draft what it shows for you to check.' : ''}
       </p>
       <div className={cn('mt-5 grid gap-2', wide && 'sm:grid-cols-2')}>
         {suggestions.map((s) => (
@@ -784,8 +825,8 @@ export function Composer({
   onChange: (value: string) => void;
   onSubmit: () => void;
   onStop: () => void;
-  onPasteFile: (file: File) => void;
-  onPickFile: (file: File | undefined) => void;
+  onPasteFile: (files: File[]) => void;
+  onPickFile: (files: File[]) => void;
   accept: string;
   asking: boolean;
   busy: boolean;
@@ -833,10 +874,10 @@ export function Composer({
             }
           }}
           onPaste={(event) => {
-            const file = event.clipboardData?.files?.[0];
-            if (file) {
+            const files = Array.from(event.clipboardData?.files ?? []);
+            if (files.length) {
               event.preventDefault();
-              onPasteFile(file);
+              onPasteFile(files);
             }
           }}
           placeholder={unavailable ? 'The assistant is not set up yet' : (blocked ?? 'Ask about stock, sales, purchases…')}
@@ -850,9 +891,10 @@ export function Composer({
             ref={fileRef}
             type="file"
             accept={accept}
+            multiple={readsDocuments}
             className="hidden"
             data-testid="ai-assistant-file"
-            onChange={(event) => onPickFile(event.target.files?.[0])}
+            onChange={(event) => onPickFile(Array.from(event.target.files ?? []))}
           />
           <Button
             type="button"
@@ -862,7 +904,7 @@ export function Composer({
             disabled={busy}
             onClick={() => fileRef.current?.click()}
             aria-label={readsDocuments ? 'Attach a file, photo or PDF' : 'Attach an Excel or CSV file'}
-            title={readsDocuments ? 'Attach an Excel or CSV file, a photo or a PDF' : 'Attach an Excel or CSV file'}
+            title={readsDocuments ? 'Attach an Excel or CSV file, up to 4 photos of a paper, or a PDF' : 'Attach an Excel or CSV file'}
           >
             <Paperclip className="h-4 w-4" />
           </Button>

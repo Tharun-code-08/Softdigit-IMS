@@ -3,6 +3,52 @@ import { apiData } from '@/lib/api-data';
 
 /** A chat turn. Replies keep the signature the API gave them: unsigned replies are not trusted as history. */
 export type AssistantTurn = { role: 'user' | 'assistant'; text: string; sig?: string };
+/** One line of a list read from a photo, as the review table shows it. */
+export type DraftListLine = {
+  /** The line's number on the paper; edits name lines by it. */
+  index: number;
+  name: string;
+  /** The line as written, in its own script. */
+  written: string;
+  productId: string | null;
+  label: string | null;
+  suggestions: Array<{ id: string; label: string }>;
+  isNew: boolean;
+  unit: string | null;
+  quantity: number | null;
+  rate: number | null;
+  rateFromCatalog: boolean;
+  sellingPrice: number | null;
+  removed: boolean;
+  removedWhy: 'crossed_out' | 'by_person' | null;
+  doubts: Array<{ fields: string[]; text: string }>;
+};
+/** A draft made from a photo: its lines and what still blocks approval. */
+export type DraftList = {
+  version: number;
+  action: 'purchase_order' | 'add_products';
+  readingNumber: number;
+  supplier: string | null;
+  supplierOnFile: boolean;
+  warehouse: string;
+  date: string;
+  remarks: string | null;
+  total: number | null;
+  lines: DraftListLine[];
+  blockers: Array<{ line: number | null; text: string }>;
+};
+/** A change to a draft's list; the server checks every one and applies them together or not at all. */
+export type DraftListEdit =
+  | { op: 'set'; line: number; field: 'quantity' | 'rate' | 'sellingPrice' | 'unit' | 'name'; value: number | string }
+  | { op: 'remove'; line: number }
+  | { op: 'restore'; line: number }
+  | { op: 'use_product'; line: number; productId: string; label: string }
+  | { op: 'make_new'; line: number; value: boolean }
+  | { op: 'confirm'; line?: number }
+  | { op: 'add_new_products' }
+  | { op: 'selling_price_same_as_purchase' }
+  | { op: 'header'; field: 'date' | 'remarks' | 'supplier'; value: string };
+
 /** A draft the assistant made: nothing happens until the user approves it (AI-1). */
 export type AssistantDraft = {
   id: string;
@@ -13,6 +59,8 @@ export type AssistantDraft = {
   stepUp?: boolean;
   status: 'WAITING_APPROVAL' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
   createdAt: string;
+  /** Present for a draft made from a photo: the lines to review and change before approving. */
+  list?: DraftList;
 };
 export type AssistantDecision = { status: AssistantDraft['status']; reply: string; message?: ChatMessage | null };
 
@@ -117,6 +165,11 @@ export const assistantApi = {
     await api.delete(`/assistant/chats/${id}`);
   },
   draft: async (): Promise<AssistantDraft | null> => apiData<{ draft: AssistantDraft | null }>(await api.get('/assistant/draft')).draft,
+  /** Changes the lines of a draft made from a photo (no AI call). `version` is the list you were looking at. */
+  editList: async (id: string, version: number, edits: DraftListEdit[]): Promise<AssistantDraft> =>
+    apiData<{ draft: AssistantDraft }>(await api.patch(`/assistant/drafts/${id}/list`, { version, edits })).draft,
+  /** Carries on a draft that stopped partway: what was done stays done. */
+  retry: async (id: string): Promise<AssistantDecision> => apiData<AssistantDecision>(await api.post(`/assistant/drafts/${id}/retry`)),
   approve: async (id: string): Promise<AssistantDecision> => apiData<AssistantDecision>(await api.post(`/assistant/drafts/${id}/approve`)),
   cancel: async (id: string): Promise<AssistantDecision> => apiData<AssistantDecision>(await api.post(`/assistant/drafts/${id}/cancel`)),
   /**
@@ -139,6 +192,18 @@ export const assistantApi = {
     return apiData<(AssistantFileReply | AssistantDocumentReply) & ChatFileFields>(
       await api.post('/assistant/files', form, { headers: { 'Idempotency-Key': idempotencyKey } }),
     );
+  },
+  /**
+   * Photos or a PDF of one paper (several photos are its pages), read together by the AI in a saved chat.
+   * The key names the turn: sending it again returns the saved answer instead of reading twice.
+   */
+  attachPhotos: async (files: File[], message: string, idempotencyKey: string, chat: { chatId: string | null }): Promise<AssistantDocumentReply & ChatFileFields> => {
+    const form = new FormData();
+    if (message) form.append('message', message);
+    form.append('clientKey', idempotencyKey);
+    if (chat.chatId) form.append('chatId', chat.chatId);
+    for (const file of files) form.append('files', file);
+    return apiData<AssistantDocumentReply & ChatFileFields>(await api.post('/assistant/photos', form, { headers: { 'Idempotency-Key': idempotencyKey }, timeout: 180_000 }));
   },
   fileProgress: async (importId: string, chatId?: string): Promise<AssistantFileReply> =>
     apiData<AssistantFileReply>(await api.get(`/assistant/files/${importId}`, chatId ? { params: { chatId } } : undefined)),

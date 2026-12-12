@@ -19,6 +19,7 @@ import type { OutboundReply, QuickReply } from '../channels/channel-adapter.inte
 import { IntentService } from '../intent/intent.service';
 import { LinkService } from '../link/link.service';
 import { NotificationCommandService } from '../notifications/notification-command.service';
+import { UsageCommandService } from '../ai/usage/usage-command.service';
 import { AgentTaskService } from '../tasks/agent-task.service';
 import { TaskFlowService } from '../tasks/task-flow.service';
 import { AssistantFilesService, type FileReply } from '../assistant/assistant-files.service';
@@ -151,6 +152,7 @@ export class ConversationService {
     @InjectQueue('whatsapp') private readonly whatsappQueue: Queue<WhatsAppSendJob>,
     private readonly adapter: WhatsAppAdapter,
     private readonly files: AssistantFilesService,
+    private readonly usageCommand: UsageCommandService,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -176,7 +178,9 @@ export class ConversationService {
 
     void this.links
       .touchLastSeen(link)
-      .then(() => this.buildReply(link, conversation, inbound.text, inboundMessage.id))
+      // The webhook runs with system access to find the sender's company. The turn itself runs inside that company
+      // with row-level security on, as the file path does, so an answer or an approval can only touch its own data.
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, conversation, inbound.text, inboundMessage.id)))
       .then((reply) => this.queueReply(conversation, reply))
       .then(() => this.summarization.maybeSummarize(conversation.id, link.companyId))
       .catch((err: Error) =>
@@ -299,6 +303,8 @@ export class ConversationService {
     // 1. Notification preference commands — must execute before intent/AI.
     const notifCommand = this.notifCommands.detect(rawText);
     if (notifCommand) return this.notifCommands.execute(link, notifCommand);
+    // 1b. "usage" / "limit": what is left of the month's AI allowance. No AI call, so it answers even at 100%.
+    if (this.usageCommand.detect(rawText)) return this.usageCommand.reply(link);
 
     // 2. Task pending — approve/cancel takes priority.
     const pending = await this.tasks.findPending(conversation.id);

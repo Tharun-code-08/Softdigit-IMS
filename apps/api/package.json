@@ -20,6 +20,7 @@
     "verify:inventory": "ts-node --transpile-only scripts/verify-inventory.ts",
     "config:preflight": "ts-node --transpile-only -r tsconfig-paths/register scripts/config-preflight.ts",
     "vault:rewrap": "ts-node --transpile-only -r tsconfig-paths/register scripts/vault-rewrap.ts",
+    "ai:eval:reading": "ts-node --transpile-only -r tsconfig-paths/register scripts/eval-reading.ts",
     "otp:test-send": "ts-node --transpile-only -r tsconfig-paths/register scripts/otp-test-send.ts",
     "mail:preview": "ts-node --transpile-only -r tsconfig-paths/register scripts/mail-preview.ts",
     "push:test-send": "ts-node --transpile-only -r tsconfig-paths/register scripts/push-test-send.ts",

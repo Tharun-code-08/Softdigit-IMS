@@ -9,17 +9,19 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { AssistantMessageKind, AssistantOutcome } from '@prisma/client';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
@@ -32,7 +34,7 @@ import {
   normalizeUserText,
 } from './assistant-guard';
 import { AssistantFilesService, type FileReply } from './assistant-files.service';
-import { READ_DOCUMENT, assistantAttachmentMulterOptions, inspectDocument, isSpreadsheet } from './attachment-inspection';
+import { MAX_UPLOAD_PHOTOS, READ_DOCUMENT, assistantAttachmentMulterOptions, assistantPhotosMulterOptions, inspectDocument, inspectPhotos, isSpreadsheet } from './attachment-inspection';
 import { InAppDraftsService, type DraftCard, type DraftDecision } from './in-app-drafts.service';
 import { AssistantChatsService, type ChatMessageView } from './assistant-chats.service';
 import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allowance.service';
@@ -69,6 +71,19 @@ export class AssistantChatDto {
   @ValidateNested({ each: true })
   @Type(() => AssistantTurnDto)
   history?: AssistantTurnDto[];
+}
+
+export class DraftListEditDto {
+  @ApiProperty({ description: 'The version of the list you were looking at (its card says); a list changed since is refused' })
+  @IsInt()
+  @Min(1)
+  version!: number;
+
+  @ApiProperty({ description: 'The changes: set a quantity, rate, selling price, unit or name; remove or restore a line; pick another product; confirm a line; the date, remarks or supplier', type: [Object] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  edits!: unknown[];
 }
 
 export class AssistantFileDto {
@@ -198,6 +213,27 @@ export class AssistantController {
     return message ? { ...decision, message } : decision;
   }
 
+  @Patch('drafts/:id/list')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 120 } })
+  @ApiOperation({ summary: 'Change the lines of a draft made from a photo (no AI call). Send the version you were looking at' })
+  async editList(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DraftListEditDto): Promise<{ draft: DraftCard }> {
+    if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    return { draft: await this.drafts.editList(user, id, dto.version, dto.edits) };
+  }
+
+  @Post('drafts/:id/retry')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 20 } })
+  @ApiOperation({ summary: 'Carry on a draft that stopped partway: what was done stays done, the rest runs again, once' })
+  async retry(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string): Promise<ChatDraftDecision> {
+    if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    const task = await this.drafts.ownTask(user, id);
+    const decision = await this.drafts.retry(user, id);
+    const message = await this.chats.recordDecision(task.conversationId, decision.reply);
+    return message ? { ...decision, message } : decision;
+  }
+
   @Post('drafts/:id/cancel')
   @HttpCode(200)
   @ApiOperation({ summary: 'Cancel a draft the assistant made; nothing is created' })
@@ -239,6 +275,27 @@ export class AssistantController {
     return this.readDocument(user, file, note);
   }
 
+  @Post('photos')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 10 } })
+  @UseInterceptors(FilesInterceptor('files', MAX_UPLOAD_PHOTOS, assistantPhotosMulterOptions))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Attach photos or a PDF of one paper (a note, an order or product list, a bill; several photos are its pages). The AI reads ' +
+      'them together, answers in the chat, and may draft what they show. Send the clientKey that names this turn',
+  })
+  async photos(@CurrentUser() user: RequestUser, @UploadedFiles() files: Express.Multer.File[] | undefined, @Body() dto: AssistantFileDto): Promise<ChatFileReply> {
+    if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    if (!dto.clientKey) throw new BadRequestException({ code: 'CLIENT_KEY_REQUIRED', message: 'Send a clientKey that names this message' });
+    const attachments = inspectPhotos(files ?? []);
+    const note = dto.message ? normalizeUserText(dto.message) : '';
+    const names = attachments.map((a) => displayName(a.name));
+    const fileName = names.length === 1 ? names[0]! : `${names.length} photos`;
+    const turn = await this.turns.askAboutDocument(user, { chatId: dto.chatId, clientKey: dto.clientKey, note, fileName, attachments, prompt: note || READ_DOCUMENT });
+    return { kind: 'document', status: turn.status, reply: turn.message?.text ?? '', draft: turn.draft, chat: turn.chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.message };
+  }
+
   /** A photo or PDF (AI-3): checked, screened like a chat message, then read by the provider that reads documents. */
   private async readDocument(user: RequestUser, file: Express.Multer.File, note: string): Promise<AssistantDocumentReply> {
     const attachment = inspectDocument(file);
@@ -249,7 +306,7 @@ export class AssistantController {
       return { kind: 'document', status: 'blocked', reply: paused ? GUARD_COOLDOWN_REPLY : GUARD_REFUSAL };
     }
     const conversationId = await this.drafts.conversationFor(user);
-    const result = await this.orchestrator.respondInApp(user, [], note || READ_DOCUMENT, conversationId, [attachment]);
+    const result = await this.orchestrator.respondInApp(user, [], note || READ_DOCUMENT, conversationId, [attachment], { caption: note });
     if (result.status === 'blocked') this.guard.strike(user.id, user.companyId!, 'model-declined');
     const draft = await this.drafts.pending(user);
     return result.status === 'ok' ? { kind: 'document', ...result, sig: this.guard.sign(user.id, result.reply), draft } : { kind: 'document', ...result, draft };
@@ -267,7 +324,7 @@ export class AssistantController {
     const fileName = displayName(file.originalname);
     if (!isSpreadsheet(file.originalname ?? '')) {
       const attachment = inspectDocument(file);
-      const turn = await this.turns.askAboutDocument(user, { chatId, clientKey, note, fileName, attachment, prompt: note || READ_DOCUMENT });
+      const turn = await this.turns.askAboutDocument(user, { chatId, clientKey, note, fileName, attachments: [attachment], prompt: note || READ_DOCUMENT });
       return { kind: 'document', status: turn.status, reply: turn.message?.text ?? '', draft: turn.draft, chat: turn.chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.message };
     }
     const turn = await this.chats.beginTurn(user, { chatId, clientKey, text: note || `Attached ${fileName}`, kind: AssistantMessageKind.ATTACHMENT, title: note || fileName });

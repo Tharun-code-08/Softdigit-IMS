@@ -1,0 +1,216 @@
+import { ConflictException, ForbiddenException } from '@nestjs/common';
+import type { RequestUser } from '@/common/types/request-user';
+import { ToolRegistry } from '../ai/tools/tool-registry';
+import type { TaskStepRunner } from '../tasks/task-executor.service';
+import { buildReadingDraft, draftSummary, type ReadingDraft } from './reading-draft';
+import { ReadingDraftService, isReadingDraft } from './reading-draft.service';
+import type { MatchedLine, MatchedReading } from './reading.types';
+
+const user = { id: 'u1', companyId: 'c1', shopId: 'shop-1', permissions: ['purchase_order:create', 'product:write'], tenantShopIds: ['shop-1'] } as unknown as RequestUser;
+const shop = { id: 'shop-1', number: 'S1', name: 'Main shop' };
+
+const line = (index: number, over: Partial<MatchedLine> = {}): MatchedLine => ({
+  index,
+  written: `item ${index}`,
+  english: `Item ${index}`,
+  code: null,
+  quantity: 10,
+  unit: 'bag',
+  rate: 100,
+  amount: null,
+  mrp: null,
+  crossedOut: false,
+  note: null,
+  unclear: [],
+  match: { productId: null, label: null, code: null, uom: null, score: 0, method: 'none', suggestions: [] },
+  issues: [],
+  ...over,
+});
+const matched = (lines: MatchedLine[]): MatchedReading => ({
+  kind: 'PURCHASE_ORDER',
+  language: 'en',
+  legibility: 'clear',
+  party: { name: 'Ravi Traders', phone: null, gstin: null, role: 'supplier' },
+  date: null,
+  reference: null,
+  total: null,
+  lines,
+  transcript: '',
+  notes: null,
+  truncated: false,
+  supplier: { id: 'sup-1', label: 'Ravi Traders', score: 1, suggestions: [] },
+  customer: null,
+});
+
+function build(lines: MatchedLine[] = [line(1, { english: 'Sugar', match: { productId: 'p-sugar', label: 'Sugar 50kg', code: null, uom: 'kg', score: 1, method: 'name', suggestions: [] } }), line(2, { english: 'Tea' })]) {
+  const registry = new ToolRegistry();
+  const runners = new Map<string, TaskStepRunner>();
+  const executor = { registerRunner: jest.fn((r: TaskStepRunner) => runners.set(r.name, r)) };
+  const tasks = {
+    createDraft: jest.fn(async (input: { payload: Record<string, unknown>; summary: string; steps: string[] }) => ({ id: 't1', taskNumber: 12, status: 'WAITING_APPROVAL', ...input })),
+    findPending: jest.fn(),
+    updateDraft: jest.fn().mockResolvedValue(true),
+  };
+  const store = { findByNumber: jest.fn().mockResolvedValue({ id: 'r1', number: 7, userId: 'u1', matched: matched(lines) }) };
+  const prisma = {
+    product: { findMany: jest.fn().mockResolvedValue([{ id: 'p-sugar', purchasePrice: 42, uom: 'kg' }]) },
+    shop: { findFirst: jest.fn().mockResolvedValue({ id: 'shop-1', shopNumber: 'S1', shopName: 'Main shop' }) },
+  };
+  const products = {
+    bulkUpsert: jest.fn(async (_u: unknown, dto: { rows: Array<{ description: string }> }) => ({ results: dto.rows.map((r, i) => ({ productId: `new-${i + 1}`, productCode: `GEN-${i + 1}`, status: 'created', description: r.description })) })),
+  };
+  const purchaseOrders = { create: jest.fn().mockResolvedValue({ id: 'po1', poNumber: 'PO-1', totalValue: 1400 }) };
+  const subscriptions = { assertTrialDocumentCap: jest.fn().mockResolvedValue(undefined) };
+  const service = new ReadingDraftService(registry, executor as never, tasks as never, store as never, prisma as never, products as never, purchaseOrders as never, subscriptions as never);
+  service.onModuleInit();
+  return { service, registry, runners, tasks, store, prisma, products, purchaseOrders, subscriptions };
+}
+
+const ctx = { user, companyId: 'c1', conversationId: 'conv-1' };
+
+describe('ReadingDraftService: making a draft from a reading', () => {
+  it('registers the three tools and the two step runners', () => {
+    const h = build();
+    expect(['draft_po_from_reading', 'draft_products_from_reading', 'edit_draft'].map((n) => h.registry.get(n)?.confirmationRequired)).toEqual([true, true, true]);
+    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_po']);
+  });
+
+  it('builds the PO draft in code from the stored reading: the model gives only the number', async () => {
+    const h = build();
+    const out = (await h.registry.get('draft_po_from_reading')!.handler(ctx, { reading: 7 })) as { task_number: number; summary: string; note: string };
+    const input = h.tasks.createDraft.mock.calls[0]![0];
+    expect(input).toMatchObject({ companyId: 'c1', conversationId: 'conv-1', requestedById: 'u1', type: 'reading.po', steps: ['reading.create_products', 'reading.create_po'] });
+    expect(isReadingDraft(input.payload)).toBe(true);
+    const draft = input.payload as unknown as ReadingDraft;
+    expect(draft.lines.map((l) => [l.productId, l.quantity, l.rate])).toEqual([['p-sugar', 10, 100], [null, 10, 100]]);
+    expect(out.summary).toBe(input.summary);
+    // Tea is not in the shop: it cannot be approved yet, and the assistant is told to ask one question.
+    expect(out.note).toMatch(/cannot be approved yet/);
+  });
+
+  it('is refused for a reading that is not this person\u2019s or does not exist', async () => {
+    const h = build();
+    h.store.findByNumber.mockResolvedValue({ id: 'r1', number: 7, userId: 'someone-else', matched: matched([line(1)]) });
+    await expect(h.registry.get('draft_po_from_reading')!.handler(ctx, { reading: 7 })).rejects.toThrow('There is no photo reading #7');
+    h.store.findByNumber.mockResolvedValue(null);
+    await expect(h.registry.get('draft_po_from_reading')!.handler(ctx, { reading: 7 })).rejects.toThrow('There is no photo reading #7');
+    await expect(h.registry.get('draft_po_from_reading')!.handler(ctx, { reading: 'x' })).rejects.toThrow('number of a photo reading');
+  });
+
+  it('adds the unknown products with the order only when told to and allowed', async () => {
+    const h = build();
+    await h.registry.get('draft_po_from_reading')!.handler(ctx, { reading: 7, add_new_products: true });
+    const draft = h.tasks.createDraft.mock.calls[0]![0].payload as unknown as ReadingDraft;
+    expect(draft.lines[1]!.isNew).toBe(true);
+    expect(draft.requires).toEqual(['product:write']);
+    const h2 = build();
+    await h2.registry.get('draft_po_from_reading')!.handler({ ...ctx, user: { ...user, permissions: ['purchase_order:create'] } as RequestUser }, { reading: 7, add_new_products: true });
+    expect((h2.tasks.createDraft.mock.calls[0]![0].payload as unknown as ReadingDraft).lines[1]!.isNew).toBe(false);
+  });
+});
+
+describe('ReadingDraftService: approval runs the steps', () => {
+  const draft = (): ReadingDraft => {
+    const h = build();
+    void h;
+    return buildReadingDraft({
+      action: 'purchase_order',
+      matched: matched([line(1, { english: 'Sugar', match: { productId: 'p-sugar', label: 'Sugar', code: null, uom: 'kg', score: 1, method: 'name', suggestions: [] } }), line(2, { english: 'Tea', quantity: 20, rate: 70 })]),
+      readingNumber: 7,
+      shop,
+      today: '2026-12-10',
+      catalog: new Map(),
+      canCreateProducts: true,
+      addNewProducts: true,
+    });
+  };
+
+  it('adds the new products in one all-or-nothing call, then orders with the new ids', async () => {
+    const h = build();
+    const d = { ...draft(), lines: draft().lines.map((l) => (l.isNew ? { ...l, sellingPrice: 90 } : l)) };
+    const task = { id: 'task-9' } as never;
+    const made = await h.runners.get('reading.create_products')!.run(user, d as never, task, { order: 1 } as never, {});
+    expect(h.products.bulkUpsert).toHaveBeenCalledTimes(1);
+    const [, dto, options] = h.products.bulkUpsert.mock.calls[0]! as unknown as [unknown, { rows: Array<Record<string, unknown>> }, { atomic: boolean }];
+    expect(options).toEqual({ atomic: true });
+    expect(dto.rows).toEqual([expect.objectContaining({ description: 'Tea', category: 'General', uom: 'bag', purchasePrice: 70, sellingPrice: 90, openingStock: 0, shopNumber: 'S1' })]);
+    expect(made).toEqual({ created: [{ index: 2, productId: 'new-1', productCode: 'GEN-1' }] });
+    expect(h.runners.get('reading.create_products')!.describe(made)).toBe('✅ Added 1 new product: GEN-1.');
+
+    const po = await h.runners.get('reading.create_po')!.run(user, d as never, task, { order: 2 } as never, { 'reading.create_products': made });
+    expect(po).toEqual({ id: 'po1', poNumber: 'PO-1', totalValue: 1400 });
+    expect(h.purchaseOrders.create).toHaveBeenCalledWith(user, {
+      shopId: 'shop-1',
+      poDate: '2026-12-10',
+      supplier: 'Ravi Traders',
+      supplierId: 'sup-1',
+      items: [{ productId: 'p-sugar', orderQty: 10, rate: 100 }, { productId: 'new-1', orderQty: 20, rate: 70 }],
+      idempotencyKey: 'agent-task:task-9:2',
+    });
+    expect(h.subscriptions.assertTrialDocumentCap).toHaveBeenCalledWith('c1', 'purchase_orders');
+  });
+
+  it('does nothing, and says nothing, for the product step when no product is new', async () => {
+    const h = build();
+    const d = { ...draft(), lines: draft().lines.map((l) => ({ ...l, isNew: false })) };
+    const made = await h.runners.get('reading.create_products')!.run(user, d as never, { id: 't' } as never, { order: 1 } as never, {});
+    expect(made).toEqual({ created: [] });
+    expect(h.products.bulkUpsert).not.toHaveBeenCalled();
+    expect(h.runners.get('reading.create_products')!.describe(made)).toBe('');
+  });
+
+  it('refuses a line with no product rather than guessing one', async () => {
+    const h = build();
+    const d = draft();
+    await expect(h.runners.get('reading.create_po')!.run(user, d as never, { id: 't' } as never, { order: 2 } as never, {})).rejects.toThrow('Line 2 (Tea) has no product');
+    expect(h.purchaseOrders.create).not.toHaveBeenCalled();
+  });
+
+  it('reports what blocks approval, once for both steps', () => {
+    const h = build();
+    const d = draft();
+    expect(h.runners.get('reading.create_po')!.blockers!(d as never)).toEqual(h.runners.get('reading.create_products')!.blockers!(d as never));
+    expect(h.runners.get('reading.create_po')!.blockers!(d as never).join(' ')).toMatch(/selling price/);
+    expect(h.runners.get('reading.create_po')!.blockers!({ supplier: 'x' } as never)).toEqual([]);
+  });
+});
+
+describe('ReadingDraftService: editing', () => {
+  const waiting = () => {
+    const d = buildReadingDraft({ action: 'purchase_order', matched: matched([line(1, { match: { productId: 'p-sugar', label: 'Sugar', code: null, uom: 'kg', score: 1, method: 'name', suggestions: [] } })]), readingNumber: 7, shop, today: '2026-12-10', catalog: new Map(), canCreateProducts: true });
+    return { id: 't1', taskNumber: 12, status: 'WAITING_APPROVAL', payload: d as never } as never;
+  };
+
+  it('applies a change in place, with a new summary, once', async () => {
+    const h = build();
+    const task = waiting();
+    const out = await h.service.edit(user, task, [{ op: 'set', line: 1, field: 'quantity', value: 4 }], 1);
+    expect(out.draft.lines[0]!.quantity).toBe(4);
+    expect(out.draft.version).toBe(2);
+    expect(h.tasks.updateDraft).toHaveBeenCalledWith('t1', 1, expect.objectContaining({ version: 2 }), draftSummary(out.draft));
+  });
+
+  it('refuses a list that changed since the person looked, and one decided in the meantime', async () => {
+    const h = build();
+    await expect(h.service.edit(user, waiting(), [{ op: 'remove', line: 1 }], 5)).rejects.toBeInstanceOf(ConflictException);
+    h.tasks.updateDraft.mockResolvedValue(false);
+    await expect(h.service.edit(user, waiting(), [{ op: 'remove', line: 1 }], 1)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('does not let someone without product rights add new products', async () => {
+    const h = build();
+    const limited = { ...user, permissions: ['purchase_order:create'] } as RequestUser;
+    await expect(h.service.edit(limited, waiting(), [{ op: 'add_new_products' }])).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.tasks.updateDraft).not.toHaveBeenCalled();
+  });
+
+  it('edits the waiting draft of the chat for the assistant, and tells it when a change makes no sense', async () => {
+    const h = build();
+    h.tasks.findPending.mockResolvedValue(waiting());
+    const out = (await h.registry.get('edit_draft')!.handler(ctx, { edits: [{ op: 'set', line: 1, field: 'quantity', value: 4 }] })) as { summary: string };
+    expect(out.summary).toContain('4 bag');
+    expect(await h.registry.get('edit_draft')!.handler(ctx, { edits: [{ op: 'set', line: 9, field: 'quantity', value: 4 }] })).toEqual({ error: 'There is no line 9 in this list.' });
+    h.tasks.findPending.mockResolvedValue({ id: 't2', payload: { supplier: 'x' } });
+    await expect(h.registry.get('edit_draft')!.handler(ctx, { edits: [{ op: 'confirm' }] })).rejects.toThrow('no draft from a photo reading');
+  });
+});

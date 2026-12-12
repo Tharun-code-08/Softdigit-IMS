@@ -9,6 +9,8 @@ import { AiAllowancePage } from './AiAllowancePage';
 const COMPANY = '5f0c2a8e-6b1d-4c3e-9a7f-1e2d3c4b5a69';
 const data: TenantAllowance = {
   platformDefaultCents: 500,
+  planDefaultCents: 500,
+  plan: 'PLUS',
   companyDefaultCents: null,
   monthStart: '2026-11-30T18:30:00.000Z',
   resetsAt: '2026-12-31T18:30:00.000Z',
@@ -75,7 +77,7 @@ describe('AI allowance page', () => {
     renderPage();
     expect(await screen.findByText('Asha Rao')).toBeTruthy();
     expect(get).toHaveBeenCalledWith(`/platform/tenants/${COMPANY}/ai-allowance`, { params: { q: undefined, cursor: undefined } });
-    expect(screen.getByText(/Platform default, USD 5/)).toBeTruthy();
+    expect(screen.getByText(/Plan default \(PLUS\), USD 5/)).toBeTruthy();
     expect(within(row('Asha Rao')).getByRole('meter').getAttribute('aria-valuenow')).toBe('100');
     expect(within(row('Asha Rao')).getByText('USD 5 of USD 5')).toBeTruthy();
     expect(within(row('Ravi Kumar')).getByText('84%')).toBeTruthy();
@@ -140,7 +142,7 @@ describe('AI allowance page', () => {
     await waitFor(() => expect(del).toHaveBeenCalledWith(`/platform/tenants/${COMPANY}/ai-allowance/users/u-ravi/top-ups/g1`));
   });
 
-  it('saves a company default and goes back to the platform default', async () => {
+  it('saves a company default and goes back to the plan default', async () => {
     const get = vi.spyOn(api, 'get').mockImplementation(getFor(data));
     const put = vi.spyOn(api, 'put').mockResolvedValue(ok({ companyDefaultCents: 2000 }));
     renderPage();
@@ -155,7 +157,7 @@ describe('AI allowance page', () => {
 
     fireEvent.change(screen.getByLabelText('Own default in US dollars'), { target: { value: '600' } });
     expect(screen.getByText('Enter whole dollars from 0 to 500.')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText(/Use the platform default/));
+    fireEvent.click(screen.getByLabelText(/Use the plan default/));
     fireEvent.click(screen.getByRole('button', { name: 'Save default' }));
     await waitFor(() => expect(put).toHaveBeenLastCalledWith(`/platform/tenants/${COMPANY}/ai-allowance/default`, { limitCents: null }));
   });

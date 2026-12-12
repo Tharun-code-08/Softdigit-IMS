@@ -127,7 +127,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'WhatsAppIntakeDocument', 'WhatsAppIntakeEvent', 'WhatsAppIntakeProductAlias',
     // The assistant
     'Conversation', 'Message', 'AiSettings', 'AiPromptHistory', 'AiUsageLog', 'AiUsageReservation',
-    'AiAllowanceCompanyLimit', 'AiAllowanceGrant', 'AgentTask', 'AgentTaskStep', 'AssistantFeedback',
+    'AiAllowanceCompanyLimit', 'AiAllowanceGrant', 'AgentTask', 'AgentTaskStep', 'DocumentReading', 'AssistantFeedback',
     // Backups, imports, alerts
     'BackupProviderCredential', 'BackupArtifact', 'BackupJob', 'RestoreJob',
     'ImportJob', 'ImportRow', 'ImportIssue', 'ImportRecordLink', 'ImportRollback', 'ImportMappingProfile', 'ImportQuotaUsage',

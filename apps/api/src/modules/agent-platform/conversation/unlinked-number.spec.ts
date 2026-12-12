@@ -12,7 +12,7 @@ function build(redeemed: unknown = null) {
   const queue = { add: jest.fn() };
   const adapter = { isConfigured: jest.fn(() => true), sendText: jest.fn().mockResolvedValue({ providerMessageId: 'w1' }) };
   const none = {} as never;
-  const service = new ConversationService(prisma as never, links as never, none, none, none, none, none, none, queue as never, adapter as never, none);
+  const service = new ConversationService(prisma as never, links as never, none, none, none, none, none, none, queue as never, adapter as never, none, none);
   return { service, links, adapter, queue };
 }
 

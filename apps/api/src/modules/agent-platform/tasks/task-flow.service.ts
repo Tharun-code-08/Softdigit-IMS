@@ -21,6 +21,12 @@ export const TASK_REPLIES = {
     `🔒 Task #${n} moves money, so it can only be approved in the SoftdigitIMS app (Ask AI), where you confirm it's you. Reply *cancel* to discard it.`,
   failed: (n: number, reason: string) =>
     `❌ Task #${n} failed: ${reason}\nNothing was created — you can ask me to draft it again.`,
+  /** Some steps finished before one failed: say what is done, what is not, and that a retry continues from there. */
+  partlyFailed: (n: number, done: string[], reason: string) =>
+    `⚠️ Task #${n} stopped partway.\n${done.join('\n')}\n❌ The next step failed: ${reason}\nWhat is done above stays done. Say *retry* to carry on from there.`,
+  needsFixing: (n: number, blockers: string[]) =>
+    `✋ Task #${n} cannot be approved yet:\n${blockers.map((b) => `• ${b}`).join('\n')}`,
+  notFailed: (n: number) => `Task #${n} did not fail, so there is nothing to retry.`,
 } as const;
 
 /**
@@ -86,21 +92,47 @@ export class TaskFlowService {
   async approveAs(user: RequestUser, task: AgentTaskWithSteps): Promise<{ ok: boolean; reply: string; result?: unknown }> {
     // Permissions may have changed between draft and decision.
     const tool = this.registry.get(task.type);
-    const permission = ToolRegistry.missingPermission(user, tool);
+    const permission = ToolRegistry.missingPermission(user, tool) ?? this.missingExtraPermission(user, task);
     if (permission) {
       await this.tasks.cancel(task.id, `Permission ${permission} missing at approval`);
       return { ok: false, reply: TASK_REPLIES.permissionLost(task.taskNumber, permission) };
     }
+    // A figure still in doubt, a line to pick: the draft stays as it is, waiting, until it is fixed.
+    const blockers = this.executor.blockersFor(task);
+    if (blockers.length) return { ok: false, reply: TASK_REPLIES.needsFixing(task.taskNumber, blockers) };
 
     const transitioned = await this.tasks.approveTransition(task.id, user.id);
     if (!transitioned) return { ok: false, reply: TASK_REPLIES.alreadyDecided(task.taskNumber) };
+    return this.run(user, task);
+  }
 
+  /** Carries on a task that stopped partway: the steps already done are kept, the rest run again (same guards). */
+  async retryAs(user: RequestUser, task: AgentTaskWithSteps): Promise<{ ok: boolean; reply: string; result?: unknown }> {
+    const permission = ToolRegistry.missingPermission(user, this.registry.get(task.type)) ?? this.missingExtraPermission(user, task);
+    if (permission) return { ok: false, reply: TASK_REPLIES.permissionLost(task.taskNumber, permission) };
+    const transitioned = await this.tasks.retryTransition(task.id, user.id);
+    if (!transitioned) return { ok: false, reply: TASK_REPLIES.notFailed(task.taskNumber) };
+    return this.run(user, task);
+  }
+
+  private async run(user: RequestUser, task: AgentTaskWithSteps): Promise<{ ok: boolean; reply: string; result?: unknown }> {
     const outcome = await this.executor.execute(user, task);
     if (!outcome.ok) {
       await this.tasks.fail(task.id, outcome.error);
-      return { ok: false, reply: TASK_REPLIES.failed(task.taskNumber, outcome.error) };
+      return {
+        ok: false,
+        reply: outcome.done.length ? TASK_REPLIES.partlyFailed(task.taskNumber, outcome.done, outcome.error) : TASK_REPLIES.failed(task.taskNumber, outcome.error),
+      };
     }
     await this.tasks.complete(task.id, outcome.result);
     return { ok: true, reply: outcome.reply, result: outcome.result };
+  }
+
+  /** A draft can need more than its tool's permission (a purchase order that also adds products): `payload.requires`. */
+  private missingExtraPermission(user: RequestUser, task: AgentTaskWithSteps): string | null {
+    const requires = (task.payload as { requires?: unknown } | null)?.requires;
+    if (!Array.isArray(requires)) return null;
+    const missing = requires.filter((p): p is string => typeof p === 'string' && !user.permissions.includes(p));
+    return missing.length ? missing.join(' and ') : null;
   }
 }

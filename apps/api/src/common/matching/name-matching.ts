@@ -1,8 +1,12 @@
-import { AUTO_MATCH, SUGGEST_MATCH } from './intake.constants';
+/** Matching: at or above this a line is taken as that product; below it a person picks. */
+export const AUTO_MATCH = 0.9;
+/** Below this no product is even suggested. */
+export const SUGGEST_MATCH = 0.55;
 
 /**
- * Matching what a bill says to our records. Pure functions: the service loads the candidates (one company's
- * products, aliases and parties) and these score them. Scores run 0 to 1; AUTO_MATCH and above is taken as a match,
+ * Matching what a bill, a handwritten note or a list says to our records (shared by the WhatsApp document engine and
+ * the chat assistant's photo reading, so both learn and match the same way). Pure functions: the service loads the
+ * candidates (one company's products, aliases and parties) and these score them. Scores run 0 to 1; AUTO_MATCH and above is taken as a match,
  * anything lower is left for a person to pick.
  */
 
@@ -17,12 +21,16 @@ export type ProductMatch = {
   suggestions: Array<{ productId: string; score: number; label: string }>;
 };
 
-/** Lower case, "&" as "and", letters and digits only, single spaces. */
+/**
+ * Lower case, "&" as "and", letters and digits only, single spaces. Letters of any script count (Tamil and Hindi names
+ * on handwritten notes, with their vowel signs), so a name written in Tamil can be learned and matched like an English one.
+ */
 export function normalizeName(raw: string | null | undefined): string {
   return String(raw ?? '')
+    .normalize('NFC')
     .toLowerCase()
     .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim()
     .replace(/\s+/g, ' ');
 }

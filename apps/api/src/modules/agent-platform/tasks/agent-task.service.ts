@@ -116,6 +116,16 @@ export class AgentTaskService {
     });
   }
 
+  /** The newest task of a conversation (since a time) when it stopped with an error: what a person may carry on with. */
+  async findStopped(conversationId: string, since: Date): Promise<AgentTaskWithSteps | null> {
+    const latest = await this.prisma.agentTask.findFirst({
+      where: { conversationId, createdAt: { gte: since } },
+      orderBy: { createdAt: 'desc' },
+      include: { steps: { orderBy: { order: 'asc' } } },
+    });
+    return latest && latest.status === AgentTaskStatus.FAILED ? latest : null;
+  }
+
   /**
    * WAITING_APPROVAL → RUNNING, exactly once. Returns false when the task was
    * already approved/cancelled (the concurrent-approve guard).
@@ -137,6 +147,30 @@ export class AgentTaskService {
     const { count } = await this.prisma.agentTask.updateMany({
       where: { id: taskId, status: AgentTaskStatus.WAITING_APPROVAL },
       data: { status: AgentTaskStatus.CANCELLED, failureReason: reason },
+    });
+    return count === 1;
+  }
+
+  /**
+   * FAILED → RUNNING, exactly once, to run the steps that did not finish (the finished ones are kept and skipped).
+   * Returns false when the task is not failed any more (someone else retried it).
+   */
+  async retryTransition(taskId: string, requestedById: string): Promise<boolean> {
+    const { count } = await this.prisma.agentTask.updateMany({
+      where: { id: taskId, status: AgentTaskStatus.FAILED },
+      data: { status: AgentTaskStatus.RUNNING, failureReason: null, completedAt: null, approvedById: requestedById, approvedAt: new Date() },
+    });
+    return count === 1;
+  }
+
+  /**
+   * A draft still waiting, changed in place: its payload and summary replaced, if nobody changed it since `version`
+   * (the payload's own `version` counter). Returns false when it moved on (approved, cancelled, or edited elsewhere).
+   */
+  async updateDraft(taskId: string, expectedVersion: number, payload: Record<string, unknown>, summary: string): Promise<boolean> {
+    const { count } = await this.prisma.agentTask.updateMany({
+      where: { id: taskId, status: AgentTaskStatus.WAITING_APPROVAL, payload: { path: ['version'], equals: expectedVersion } },
+      data: { payload: payload as Prisma.InputJsonValue, summary },
     });
     return count === 1;
   }

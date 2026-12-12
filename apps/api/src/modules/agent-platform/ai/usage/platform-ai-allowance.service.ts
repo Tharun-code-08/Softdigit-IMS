@@ -32,6 +32,10 @@ export type MemberAllowanceView = {
 };
 export type TenantAllowanceView = {
   platformDefaultCents: number;
+  /** What each member gets on this workspace's plan when it has no allowance of its own. */
+  planDefaultCents: number;
+  /** The workspace's plan (internal id: TRIAL, PRO, PLUS). */
+  plan: string;
   companyDefaultCents: number | null;
   monthStart: string;
   resetsAt: string;
@@ -105,6 +109,8 @@ export class PlatformAiAllowanceService {
 
       return {
         platformDefaultCents: toCents(this.allowance.platformDefaultMicros()),
+        planDefaultCents: toCents(this.allowance.planDefaultMicros(company.subscriptionPlan)),
+        plan: company.subscriptionPlan,
         companyDefaultCents: company.aiAllowanceLimit ? toCents(company.aiAllowanceLimit.limitMicros) : null,
         monthStart: allowanceMonthStart(now).toISOString(),
         resetsAt: allowanceNextMonthStart(now).toISOString(),
@@ -129,7 +135,7 @@ export class PlatformAiAllowanceService {
     });
   }
 
-  /** Sets the company's monthly allowance for each member, or (null) goes back to the platform default. */
+  /** Sets the company's monthly allowance for each member, or (null) goes back to its plan's allowance. */
   async setDefault(companyId: string, limitCents: number | null, actor: RequestUser): Promise<{ companyDefaultCents: number | null }> {
     return TenantContext.runWithSystemAccess(async () => {
       const company = await this.requireCompany(companyId);
@@ -257,7 +263,7 @@ export class PlatformAiAllowanceService {
   }
 
   private async requireCompany(companyId: string) {
-    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { id: true, aiAllowanceLimit: { select: { limitMicros: true } } } });
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { id: true, subscriptionPlan: true, aiAllowanceLimit: { select: { limitMicros: true } } } });
     if (!company) throw new NotFoundException({ code: 'TENANT_NOT_FOUND', message: 'Organisation not found' });
     return company;
   }

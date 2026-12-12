@@ -14,6 +14,11 @@ const DOCUMENT = /\.(jpe?g|png|webp|pdf)$/i;
 
 export const isSpreadsheet = (name: string) => SPREADSHEET.test(name);
 
+/** The most photos one message may carry (the reading engine's own limit, AI_READING_MAX_IMAGES, is checked after). */
+export const MAX_UPLOAD_PHOTOS = 6;
+/** A photo straight from a phone camera: the reading engine shrinks it, so the limit is only on the upload. */
+export const MAX_UPLOAD_PHOTO_BYTES = 12 * 1024 * 1024;
+
 /** What the AI is asked when a document arrives with no words (the panel and WhatsApp). */
 export const READ_DOCUMENT = 'Read this document. Tell me briefly what it is, and if it is something you can draft, draft it.';
 
@@ -34,6 +39,19 @@ export const assistantAttachmentMulterOptions: MulterOptions = {
   },
 };
 
+/** Photos and PDFs of a note, several at once (the pages of one paper), for the reading engine. In memory only. */
+export const assistantPhotosMulterOptions: MulterOptions = {
+  storage: memoryStorage(),
+  limits: { fileSize: MAX_UPLOAD_PHOTO_BYTES + 1024, files: MAX_UPLOAD_PHOTOS, fields: 5, fieldSize: 2048, parts: MAX_UPLOAD_PHOTOS + 6 },
+  fileFilter: (_req, file, cb) => {
+    if (!DOCUMENT.test(file.originalname ?? '')) {
+      cb(new BadRequestException({ code: 'UNSUPPORTED_FILE_TYPE', message: 'Attach photos (JPG, PNG, WebP) or a PDF of the paper.' }), false);
+      return;
+    }
+    cb(null, true);
+  },
+};
+
 /** The type the file's first bytes show, whatever its name says. */
 function sniff(buffer: Buffer): AiAttachment['mediaType'] | null {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
@@ -47,7 +65,7 @@ function sniff(buffer: Buffer): AiAttachment['mediaType'] | null {
  * A photo or PDF ready for the AI: its real type from its bytes (a renamed file is refused), within the size limit
  * for that type, as base64.
  */
-export function inspectDocument(file: Pick<Express.Multer.File, 'originalname' | 'buffer' | 'size'>): AiAttachment {
+export function inspectDocument(file: Pick<Express.Multer.File, 'originalname' | 'buffer' | 'size'>, limits: { image?: number } = {}): AiAttachment {
   const mediaType = sniff(file.buffer);
   const name = (file.originalname ?? 'document').replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'document';
   const claimsPdf = /\.pdf$/i.test(name);
@@ -55,10 +73,16 @@ export function inspectDocument(file: Pick<Express.Multer.File, 'originalname' |
     throw new BadRequestException({ code: 'FILE_CONTENT_MISMATCH', message: 'That file is not the photo or PDF its name says. Save it again as JPG, PNG or PDF.' });
   }
   const kind = mediaType === 'application/pdf' ? 'pdf' : 'image';
-  const limit = kind === 'pdf' ? MAX_PDF_BYTES : MAX_IMAGE_BYTES;
+  const limit = kind === 'pdf' ? MAX_PDF_BYTES : (limits.image ?? MAX_IMAGE_BYTES);
   if (file.buffer.length > limit) {
-    throw new BadRequestException({ code: 'FILE_TOO_LARGE', message: kind === 'pdf' ? 'PDFs can be up to 10 MB.' : 'Photos can be up to 5 MB. Take it again at a lower size, or crop it.' });
+    throw new BadRequestException({ code: 'FILE_TOO_LARGE', message: kind === 'pdf' ? 'PDFs can be up to 10 MB.' : `Photos can be up to ${Math.round(limit / 1_048_576)} MB. Take it again at a lower size, or crop it.` });
   }
   if (!file.buffer.length) throw new BadRequestException({ code: 'EMPTY_FILE', message: 'That file is empty.' });
   return { kind, mediaType, data: file.buffer.toString('base64'), name };
+}
+
+/** Several photos or PDFs of one paper, each checked against its real type and size, in the order sent. */
+export function inspectPhotos(files: ReadonlyArray<Pick<Express.Multer.File, 'originalname' | 'buffer' | 'size'>>): AiAttachment[] {
+  if (!files.length) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach at least one photo.' });
+  return files.map((file) => inspectDocument(file, { image: MAX_UPLOAD_PHOTO_BYTES }));
 }

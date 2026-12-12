@@ -244,6 +244,20 @@ export const envValidationSchema = Joi.object({
   AI_VISION_PROVIDER: Joi.string().trim().lowercase().valid('bedrock', 'anthropic').empty('').optional(),
   /** Model for photos and PDFs; defaults to anthropic.claude-opus-5-5 on Bedrock, claude-opus-5-5 on Anthropic. */
   AI_VISION_MODEL: Joi.string().trim().empty('').optional(),
+  /**
+   * Reading photos of notes, bills and lists (all optional). AI_READING_MODEL defaults to AI_VISION_MODEL; effort
+   * defaults to high; at most AI_READING_MAX_IMAGES photos of AI_READING_MAX_IMAGE_BYTES each per message; the photos
+   * are kept privately for AI_READING_RETENTION_DAYS and then deleted (the text reading stays).
+   */
+  AI_READING_MODEL: Joi.string().trim().empty('').optional(),
+  AI_READING_EFFORT: Joi.string().trim().lowercase().valid('low', 'medium', 'high', 'xhigh', 'max').empty('').optional(),
+  AI_READING_MAX_TOKENS: Joi.number().integer().min(1_000).max(64_000).optional(),
+  AI_READING_TIMEOUT_MS: Joi.number().integer().min(10_000).max(600_000).optional(),
+  // Wait before the one retry after a failed reading call (milliseconds).
+  AI_READING_RETRY_MS: Joi.number().integer().min(0).max(30_000).optional(),
+  AI_READING_MAX_IMAGES: Joi.number().integer().min(1).max(10).optional(),
+  AI_READING_MAX_IMAGE_BYTES: Joi.number().integer().min(1_000_000).max(30_000_000).optional(),
+  AI_READING_RETENTION_DAYS: Joi.number().integer().min(1).max(365).optional(),
   /** Region of Claude in Amazon Bedrock; AWS_REGION when unset. Credentials come from the AWS chain (IAM role). */
   BEDROCK_REGION: Joi.string().trim().empty('').optional(),
   AI_REQUEST_TIMEOUT_MS: Joi.number().integer().min(5_000).max(300_000).default(60_000),
@@ -254,6 +268,10 @@ export const envValidationSchema = Joi.object({
   AI_MONTHLY_TOKEN_LIMIT: Joi.number().integer().min(1).default(5_000_000),
   /** Each person's monthly AI allowance in US cents, across every channel and company (500 = USD 5). */
   AI_USER_MONTHLY_COST_CENTS: Joi.number().integer().min(1).max(1_000_000).default(500),
+  /** A person's monthly allowance by their workspace's plan, in US cents (defaults: Trial 100, Pro 300, Plus 500); a workspace's own allowance outranks it. */
+  AI_ALLOWANCE_CENTS_TRIAL: Joi.number().integer().min(1).max(1_000_000).optional(),
+  AI_ALLOWANCE_CENTS_PRO: Joi.number().integer().min(1).max(1_000_000).optional(),
+  AI_ALLOWANCE_CENTS_PLUS: Joi.number().integer().min(1).max(1_000_000).optional(),
   /** enforce: refuse at 100%. shadow: count and log, refuse nothing (to check real costs before enforcing). */
   AI_USER_ALLOWANCE_MODE: Joi.string().trim().lowercase().valid('enforce', 'shadow').default('enforce'),
   /** Held for each question while it is answered, in micro-USD (150000 = USD 0.15, a heavy turn); also how far a turn may run past the allowance. */

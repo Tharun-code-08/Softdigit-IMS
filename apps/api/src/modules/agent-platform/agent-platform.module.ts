@@ -21,6 +21,7 @@ import { selectAiProvider, selectVisionProvider, type VisionAi } from './ai/prov
 import { AI_PROVIDER, AI_VISION } from './ai/provider/ai-provider.token';
 import { BedrockProvider } from './ai/provider/bedrock.provider';
 import { DeepSeekProvider } from './ai/provider/deepseek.provider';
+import { StorageModule } from '@/common/storage/storage.module';
 import { AnthropicProvider } from './ai/provider/anthropic.provider';
 import { ReadToolsService } from './ai/tools/read/read-tools.service';
 import { CatalogWriteToolsService } from './ai/tools/write/catalog-write-tools.service';
@@ -48,6 +49,12 @@ import { AgentTaskService } from './tasks/agent-task.service';
 import { TaskExecutorService } from './tasks/task-executor.service';
 import { TaskFlowService } from './tasks/task-flow.service';
 import { UsageLimitService } from './ai/usage/usage-limit.service';
+import { UsageCommandService } from './ai/usage/usage-command.service';
+import { ReadingService } from './reading/reading.service';
+import { ReadingMatchService } from './reading/reading-match.service';
+import { ReadingStoreService } from './reading/reading-store.service';
+import { ReadingTurnService } from './reading/reading-turn.service';
+import { ReadingDraftService } from './reading/reading-draft.service';
 import { UserAllowanceService } from './ai/usage/user-allowance.service';
 import { PlatformAiAllowanceController } from './ai/usage/platform-ai-allowance.controller';
 import { PlatformAiAllowanceService } from './ai/usage/platform-ai-allowance.service';
@@ -105,6 +112,7 @@ import { SummarizationService } from './ai/summarization.service';
     BullModule.registerQueue({ name: 'whatsapp' }),
     BullModule.registerQueue({ name: 'agent-notifications' }),
     CacheModule,
+    StorageModule,
     NotificationsModule,
     ReportsModule,
     ProductsModule,
@@ -186,6 +194,12 @@ import { SummarizationService } from './ai/summarization.service';
     UsageLimitService,
     AiGuardrailsService,
     UserAllowanceService,
+    UsageCommandService,
+    ReadingService,
+    ReadingMatchService,
+    ReadingStoreService,
+    ReadingTurnService,
+    ReadingDraftService,
     PlatformAiAllowanceService,
     PlatformAuditService,
     AiOrchestratorService,
@@ -198,6 +212,6 @@ import { SummarizationService } from './ai/summarization.service';
     NotificationCommandService,
     SummarizationService,
   ],
-  exports: [ConversationService, AI_PROVIDER, AI_VISION, AiSettingsService, UsageLimitService, PlatformHealthService, AiGuardrailsService],
+  exports: [ConversationService, AI_PROVIDER, AI_VISION, AiSettingsService, UsageLimitService, UserAllowanceService, PlatformHealthService, AiGuardrailsService],
 })
 export class AgentPlatformModule {}
