@@ -10,6 +10,7 @@ import {
   type ReplyFeedback,
   type AssistantFileReply,
   type ChatDetail,
+  type ChatFilter,
   type ChatMessage,
   type ChatPage,
   type ChatSummary,
@@ -55,7 +56,8 @@ const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input
 export const chatsKey = (companyId: string | null | undefined) => ['assistant', 'chats', companyId ?? null] as const;
 export const chatKey = (companyId: string | null | undefined, id: string | null) => ['assistant', 'chat', companyId ?? null, id] as const;
 /** A search of the chat list: under the list's key, so refreshing the list refreshes searches too. */
-const searchKey = (companyId: string | null | undefined, q: string) => (q ? ([...chatsKey(companyId), q] as const) : chatsKey(companyId));
+const searchKey = (companyId: string | null | undefined, q: string, filter: ChatFilter = 'all') =>
+  q || filter !== 'all' ? ([...chatsKey(companyId), q, filter] as const) : chatsKey(companyId);
 /** The person's allowance does not depend on the company, but the cache is cleared per session anyway. */
 export const usageKey = ['assistant', 'usage'] as const;
 
@@ -121,6 +123,8 @@ export function AiAssistant() {
   const [dragging, setDragging] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
   const [search, setSearch] = useState('');
+  const [chatFilter, setChatFilter] = useState<ChatFilter>('all');
+  const [waText, setWaText] = useState('');
   const q = useDebouncedValue(search.trim(), 250);
 
   // A link from a WhatsApp reply (`/?assistant=<chat id>`) opens that chat here, once, and is then cleaned from the address.
@@ -152,8 +156,8 @@ export function AiAssistant() {
   const allowanceUsed = allowance?.state === 'reached';
 
   const chatList = useInfiniteQuery({
-    queryKey: searchKey(companyId, q),
-    queryFn: ({ pageParam }) => assistantApi.chats({ cursor: pageParam, q: q || undefined }),
+    queryKey: searchKey(companyId, q, chatFilter),
+    queryFn: ({ pageParam }) => assistantApi.chats({ cursor: pageParam, q: q || undefined, source: chatFilter }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: ChatPage) => last.nextCursor ?? undefined,
     enabled: open,
@@ -166,6 +170,8 @@ export function AiAssistant() {
     queryFn: () => assistantApi.chat(activeId!),
     enabled: open && !!activeId,
     retry: (count, err) => statusOf(err) !== 404 && count < 2,
+    // A WhatsApp chat can change on the phone at any moment: kept fresh while it is open.
+    refetchInterval: (query) => (query.state.data?.chat.source === 'whatsapp' ? 5_000 : false),
   });
   // A chat deleted on another device: back to a new chat.
   useEffect(() => {
@@ -343,6 +349,18 @@ export function AiAssistant() {
     setView('chat');
     setMobileSidebar(false);
   }
+
+  const sendToWhatsApp = useMutation({
+    mutationFn: ({ id, text }: { id: string; text: string }) => assistantApi.sendToWhatsApp(id, text),
+    onSuccess: (_sent, { id }) => {
+      setWaText('');
+      void queryClient.invalidateQueries({ queryKey: chatKey(companyId, id) });
+    },
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, 'That message could not be sent. Try again.'));
+      if (activeId) void queryClient.invalidateQueries({ queryKey: chatKey(companyId, activeId) });
+    },
+  });
 
   const continueChat = useMutation({
     mutationFn: (id: string) => assistantApi.continueChat(id),
@@ -579,6 +597,8 @@ export function AiAssistant() {
     onRename: (target: ChatSummary, newTitle: string) => rename.mutateAsync({ chat: target, title: newTitle }),
     query: search,
     onQueryChange: setSearch,
+    filter: chatFilter,
+    onFilterChange: setChatFilter,
     loading: chatList.isLoading,
     error: chatList.isError,
     onRetry: () => void chatList.refetch(),
@@ -682,13 +702,52 @@ export function AiAssistant() {
     </div>
   );
 
+  const replyUntil = readOnly ? (chat.data?.whatsapp?.replyUntil ?? null) : null;
+  const sendWa = () => {
+    const text = waText.trim();
+    if (activeId && text && !sendToWhatsApp.isPending) sendToWhatsApp.mutate({ id: activeId, text });
+  };
   const composer = readOnly ? (
     <div className={cn(fullscreen ? 'px-4 pb-4 sm:px-6' : 'border-t border-border p-3')}>
-      <div className={cn('flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/40 px-3 py-2.5', fullscreen && 'mx-auto max-w-3xl')}>
-        <p className="min-w-0 flex-1 text-xs text-muted-foreground">This chat is on WhatsApp. You can read it here and approve or edit its draft; to ask more, continue in a new chat.</p>
-        <Button type="button" size="sm" disabled={continueChat.isPending} onClick={() => activeId && continueChat.mutate(activeId)}>
-          {continueChat.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Continue in a new chat
-        </Button>
+      <div className={cn('space-y-2', fullscreen && 'mx-auto max-w-3xl')}>
+        {replyUntil ? (
+          <form
+            className="flex items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              sendWa();
+            }}
+          >
+            <textarea
+              value={waText}
+              onChange={(event) => setWaText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  sendWa();
+                }
+              }}
+              rows={1}
+              maxLength={2000}
+              placeholder="Message on WhatsApp…"
+              aria-label="Message on WhatsApp"
+              className="min-h-[38px] flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary/40 focus:ring-2 focus:ring-primary/15"
+            />
+            <Button type="submit" size="sm" disabled={!waText.trim() || sendToWhatsApp.isPending}>
+              {sendToWhatsApp.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Send
+            </Button>
+          </form>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/40 px-3 py-2.5">
+          <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+            {replyUntil
+              ? 'This chat is on WhatsApp. What you send here is answered on your phone too.'
+              : 'This chat is on WhatsApp. WhatsApp only lets us answer within 24 hours of your last WhatsApp message, so send a message on WhatsApp first, or continue here.'}
+          </p>
+          <Button type="button" size="sm" variant={replyUntil ? 'outline' : 'default'} disabled={continueChat.isPending} onClick={() => activeId && continueChat.mutate(activeId)}>
+            {continueChat.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Continue in a new chat
+          </Button>
+        </div>
       </div>
     </div>
   ) : (

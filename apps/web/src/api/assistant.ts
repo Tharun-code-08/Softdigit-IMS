@@ -99,10 +99,24 @@ export type ChatMessage = {
   photos?: Array<{ reading: number; count: number }>;
   /** A photo or file you sent on WhatsApp. */
   attachment?: 'image' | 'document';
+  /** WhatsApp chats: a reply that did not reach your phone. */
+  delivery?: 'failed';
+  /** WhatsApp chats: a message the assistant sent by itself (daily_summary, low_stock, overdue...). */
+  scheduled?: string;
+  /** WhatsApp chats: you typed this here on the website. */
+  fromWeb?: boolean;
 };
+/** Which chats the history shows. */
+export type ChatFilter = 'all' | 'app' | 'whatsapp';
 export type FeedbackReason = 'wrong_numbers' | 'didnt_answer' | 'too_long' | 'other';
 export type ReplyFeedback = { value: 'up' | 'down'; reason: FeedbackReason | null };
-export type ChatDetail = { chat: { id: string; title: string; source?: ChatSource; readOnly?: boolean }; messages: ChatMessage[]; draft: AssistantDraft | null };
+export type ChatDetail = {
+  chat: { id: string; title: string; source?: ChatSource; readOnly?: boolean };
+  messages: ChatMessage[];
+  draft: AssistantDraft | null;
+  /** WhatsApp chats: until when a message sent from here is answered on your phone (null: WhatsApp's 24 hours are over). */
+  whatsapp?: { replyUntil: string | null };
+};
 /** The person's own monthly AI allowance: a share and the day it starts again (the 1st, India time). Never money. */
 export type AssistantUsage = { percentUsed: number; state: 'ok' | 'near' | 'reached'; resetsAt: string };
 
@@ -162,8 +176,12 @@ export const assistantApi = {
     ),
   /** Saved chats, newest first; `q` searches titles. */
   usage: async (): Promise<AssistantUsage> => apiData<AssistantUsage>(await api.get('/assistant/usage')),
-  chats: async (params: { cursor?: string; q?: string } = {}): Promise<ChatPage> =>
-    apiData<ChatPage>(await api.get('/assistant/chats', { params: { ...(params.cursor ? { cursor: params.cursor } : {}), ...(params.q ? { q: params.q } : {}) } })),
+  chats: async (params: { cursor?: string; q?: string; source?: ChatFilter } = {}): Promise<ChatPage> =>
+    apiData<ChatPage>(
+      await api.get('/assistant/chats', {
+        params: { ...(params.cursor ? { cursor: params.cursor } : {}), ...(params.q ? { q: params.q } : {}), ...(params.source && params.source !== 'all' ? { source: params.source } : {}) },
+      }),
+    ),
   chat: async (id: string): Promise<ChatDetail> => apiData<ChatDetail>(await api.get(`/assistant/chats/${id}`)),
   /**
    * A question in a saved chat (a new one without chatId). `clientKey` names the question: sending it again (Try
@@ -182,6 +200,9 @@ export const assistantApi = {
     apiData<{ feedback: ReplyFeedback | null }>(
       await api.put(`/assistant/messages/${messageId}/feedback`, { value, ...(reason ? { reason } : {}) }),
     ).feedback,
+  /** Sends a message into your own WhatsApp chat: the assistant answers it on your phone (and here). */
+  sendToWhatsApp: async (id: string, text: string): Promise<{ sent: true; replyUntil: string }> =>
+    apiData<{ sent: true; replyUntil: string }>(await api.post(`/assistant/chats/${id}/whatsapp`, { text })),
   /** Starts a new chat from the latest messages of a WhatsApp chat (the WhatsApp chat is not changed). */
   continueChat: async (id: string): Promise<{ id: string; title: string }> => apiData<{ id: string; title: string }>(await api.post(`/assistant/chats/${id}/continue`)),
   /** One photo the assistant read for you (kept 30 days). */

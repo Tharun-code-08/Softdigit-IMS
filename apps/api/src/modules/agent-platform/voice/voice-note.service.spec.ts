@@ -19,7 +19,7 @@ function harness(opts: { available?: boolean; room?: boolean; text?: string; sec
     conversation: { findFirst: jest.fn(async () => ({ id: 'conv1' })) },
   };
   const adapter = { downloadMedia: jest.fn(async () => ({ buffer: Buffer.from('ogg') })), markRead: jest.fn(async () => undefined), sendText: jest.fn() };
-  const conversations = { handleInboundText: jest.fn(async () => undefined), handleInboundMedia: jest.fn(async () => undefined), queueOutbound: jest.fn(async () => undefined) };
+  const conversations = { handleInboundText: jest.fn(async () => undefined), handleInboundMedia: jest.fn(async () => undefined), queueOutbound: jest.fn(async (_c: unknown, _to: string, _body: string) => undefined) };
   const usage = { record: jest.fn(async () => 'row') };
   const allowance = { hasRoom: jest.fn(async () => opts.room ?? true) };
   const service = new VoiceNoteService(prisma as never, speech as never, adapter as never, conversations as never, usage as never, allowance as never);

@@ -4,10 +4,12 @@ import { AssistantChatsService, readingNumbers } from './assistant-chats.service
 const user = { id: 'u1', companyId: 'c1' } as never;
 const LINK = 'app-link';
 
-function harness(opts: { appChat?: boolean; waChat?: boolean; photo?: { buffer: Buffer; contentType: string } | null } = {}) {
+function harness(opts: { appChat?: boolean; waChat?: boolean; photo?: { buffer: Buffer; contentType: string } | null; lastInbound?: Date | null } = {}) {
   const messages = [
     { id: 'm1', conversationId: 'wa-1', direction: 'IN', type: 'image', body: '[photo] make a PO', payload: null, createdAt: new Date('2026-12-11T10:00:00Z') },
     { id: 'm2', conversationId: 'wa-1', direction: 'OUT', type: 'text', body: 'Draft #8', payload: { readings: [{ number: 41, rendering: 'x' }] }, createdAt: new Date('2026-12-11T10:00:30Z') },
+    { id: 'm3', conversationId: 'wa-1', direction: 'OUT', type: 'text', body: '[daily_business_summary]', payload: { scheduled: 'daily_summary' }, status: 'FAILED', createdAt: new Date('2026-12-12T02:30:00Z') },
+    { id: 'm4', conversationId: 'wa-1', direction: 'IN', type: 'text', body: 'stock of rice', payload: null, waMessageId: 'web:abc', createdAt: new Date('2026-12-12T03:00:00Z') },
   ];
   const txMessageCreate = jest.fn().mockResolvedValue({});
   const prisma: any = {
@@ -28,6 +30,7 @@ function harness(opts: { appChat?: boolean; waChat?: boolean; photo?: { buffer: 
         return messages.filter((m) => m.conversationId === args.where.conversationId).reverse();
       }),
       create: txMessageCreate,
+      findFirst: jest.fn(async () => (opts.lastInbound ? { createdAt: opts.lastInbound } : null)),
     },
     documentReading: { findMany: jest.fn().mockResolvedValue([{ number: 41, imageKeys: ['a.jpg', 'b.jpg'] }]) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
@@ -67,7 +70,7 @@ describe('WhatsApp chats in the web history', () => {
     const created = await h.service.continueInNewChat(user, 'wa-1');
     expect(created.id).toBe('new-1');
     expect(h.prisma.conversation.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ userChannelLinkId: LINK, companyId: 'c1' }) }));
-    expect(h.txMessageCreate).toHaveBeenCalledTimes(2);
+    expect(h.txMessageCreate).toHaveBeenCalledTimes(4);
     const outgoing = h.txMessageCreate.mock.calls.map((c) => c[0].data).find((d) => d.direction === 'OUT');
     expect(outgoing.payload).toEqual({ readings: [{ number: 41, rendering: 'x' }] });
   });
@@ -89,5 +92,32 @@ describe('WhatsApp chats in the web history', () => {
     expect(readingNumbers({ readings: [{ number: 3 }, { number: 'x' }, null, { number: 4.5 }] })).toEqual([3]);
     expect(readingNumbers(null)).toEqual([]);
     expect(readingNumbers([1])).toEqual([]);
+  });
+
+  it('lists only the chats asked for: made here, or held on WhatsApp', async () => {
+    const h = harness();
+    await h.service.list(user, { source: 'whatsapp' });
+    expect(h.prisma.conversation.findMany.mock.calls[0][0].where.AND[0]).toEqual({ userChannelLink: expect.objectContaining({ userId: 'u1', channel: 'WHATSAPP' }) });
+    await h.service.list(user, { source: 'app' });
+    expect(h.prisma.conversation.findMany.mock.calls[1][0].where.AND[0]).toEqual({ userChannelLinkId: LINK, title: { not: null } });
+  });
+
+  it('marks scheduled messages, ones that did not reach the phone, and ones typed on the website', async () => {
+    const h = harness({ waChat: true });
+    const detail = await h.service.get(user, 'wa-1');
+    expect(detail.messages[2]).toMatchObject({ scheduled: 'daily_summary', delivery: 'failed' });
+    expect(detail.messages[3]).toMatchObject({ role: 'user', fromWeb: true });
+    expect(detail.messages[0]).not.toHaveProperty('fromWeb');
+  });
+
+  it('says until when a message from here is answered on WhatsApp: 23 hours after the last real WhatsApp message', async () => {
+    const recent = new Date(Date.now() - 2 * 3_600_000);
+    const open = await harness({ waChat: true, lastInbound: recent }).service.get(user, 'wa-1');
+    expect(open.whatsapp).toEqual({ replyUntil: new Date(recent.getTime() + 23 * 3_600_000).toISOString() });
+    const closed = await harness({ waChat: true, lastInbound: new Date(Date.now() - 30 * 3_600_000) }).service.get(user, 'wa-1');
+    expect(closed.whatsapp).toEqual({ replyUntil: null });
+    const h = harness({ waChat: true });
+    await h.service.whatsAppReplyUntil('wa-1');
+    expect(h.prisma.message.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ NOT: { waMessageId: { startsWith: 'web:' } } }) }));
   });
 });

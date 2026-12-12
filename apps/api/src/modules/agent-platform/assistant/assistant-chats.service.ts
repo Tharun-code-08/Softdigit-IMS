@@ -34,6 +34,13 @@ export const REMOVED_WITH_CHAT = 'Removed with the chat';
 export type ChatSource = 'app' | 'whatsapp';
 export type ChatSummary = { id: string; title: string; updatedAt: string; source?: ChatSource };
 export type ChatPage = { chats: ChatSummary[]; nextCursor: string | null };
+/** Which chats a list shows: all of them, the ones made here, or the ones held on WhatsApp. */
+export type ChatFilter = 'all' | 'app' | 'whatsapp';
+
+/** Meta lets a business answer in free text only within 24 hours of the person's last WhatsApp message; we stop an hour early. */
+export const WHATSAPP_REPLY_WINDOW_MS = 23 * 3_600_000;
+/** Messages typed on the website into a WhatsApp chat: kept as the person's, but they never open Meta's window. */
+export const WEB_MESSAGE_PREFIX = 'web:';
 export type ChatMessageView = {
   id: string;
   role: 'user' | 'assistant';
@@ -49,6 +56,12 @@ export type ChatMessageView = {
   photos?: Array<{ reading: number; count: number }>;
   /** A photo or file the person sent on WhatsApp (only its place in the chat is kept in the message). */
   attachment?: 'image' | 'document';
+  /** WhatsApp chats only: a reply that did not reach the phone. */
+  delivery?: 'failed';
+  /** WhatsApp chats only: a message the assistant sent by itself (the daily summary, a low stock alert...). */
+  scheduled?: string;
+  /** WhatsApp chats only: the person typed this on the website. */
+  fromWeb?: boolean;
 };
 
 /** A chat this user owns, as the checks found it. */
@@ -114,6 +127,13 @@ export function readingNumbers(payload: unknown): number[] {
     .filter((n): n is number => typeof n === 'number' && Number.isInteger(n));
 }
 
+/** What a message the assistant sent by itself was ("daily_summary"), from its payload or its template name. */
+export function scheduledKind(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const kind = (payload as { scheduled?: unknown }).scheduled;
+  return typeof kind === 'string' && /^[a-z_]{1,40}$/.test(kind) ? kind : null;
+}
+
 function readingList(payload: unknown): unknown[] {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
   const list = (payload as { readings?: unknown }).readings;
@@ -158,7 +178,7 @@ export class AssistantChatsService {
    * The user's chats, most recent first, a page at a time; `q` searches titles (and, for WhatsApp chats, what was
    * said). Chats held on WhatsApp are listed too, marked `source: 'whatsapp'`, named after their first message.
    */
-  async list(user: RequestUser, options: { cursor?: string; q?: string } = {}): Promise<ChatPage> {
+  async list(user: RequestUser, options: { cursor?: string; q?: string; source?: ChatFilter } = {}): Promise<ChatPage> {
     const linkId = await this.drafts.linkFor(user);
     const after = options.cursor ? decodeCursor(options.cursor) : null;
     const q = options.q?.replace(UNSAFE_TITLE_CHARS, ' ').trim().slice(0, 100);
@@ -167,7 +187,11 @@ export class AssistantChatsService {
         deletedAt: null,
         lastMessageAt: { not: null },
         AND: [
-          { OR: [{ userChannelLinkId: linkId, title: { not: null } }, this.whatsAppChats(user)] },
+          options.source === 'app'
+            ? { userChannelLinkId: linkId, title: { not: null } }
+            : options.source === 'whatsapp'
+              ? this.whatsAppChats(user)
+              : { OR: [{ userChannelLinkId: linkId, title: { not: null } }, this.whatsAppChats(user)] },
           ...(q ? [{ id: { in: await this.searchIds(user, linkId, q) } }] : []),
           ...(after ? [{ OR: [{ lastMessageAt: { lt: after.at } }, { lastMessageAt: after.at, id: { lt: after.id } }] }] : []),
         ],
@@ -225,20 +249,44 @@ export class AssistantChatsService {
       where: { conversationId: chat.id },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: CHAT_MESSAGES_LIMIT,
-      select: { ...MESSAGE_SELECT, type: true, payload: true },
+      select: { ...MESSAGE_SELECT, type: true, payload: true, status: true, waMessageId: true },
     });
     const kept = await this.keptPhotos(user, rows.map((r) => r.payload));
+    const wa = chat.source === 'whatsapp';
     const messages = rows.reverse().map((row) => {
       const view = toMessageView(row);
       const numbers = readingNumbers(row.payload).filter((n) => kept.has(n));
       const attachment = row.direction === MessageDirection.IN && (row.type === 'image' || row.type === 'document') ? (row.type as 'image' | 'document') : undefined;
-      return { ...view, ...(numbers.length ? { photos: numbers.map((n) => ({ reading: n, count: kept.get(n)! })) } : {}), ...(attachment ? { attachment } : {}) };
+      const scheduled = wa ? scheduledKind(row.payload) : null;
+      return {
+        ...view,
+        ...(numbers.length ? { photos: numbers.map((n) => ({ reading: n, count: kept.get(n)! })) } : {}),
+        ...(attachment ? { attachment } : {}),
+        ...(wa && row.direction === MessageDirection.OUT && row.status === ChatMessageStatus.FAILED ? { delivery: 'failed' as const } : {}),
+        ...(scheduled ? { scheduled } : {}),
+        ...(wa && row.waMessageId?.startsWith(WEB_MESSAGE_PREFIX) ? { fromWeb: true } : {}),
+      };
     });
     return {
       chat: { id: chat.id, title: chat.title, source: chat.source, readOnly: chat.source === 'whatsapp' },
       messages,
+      ...(wa ? { whatsapp: { replyUntil: (await this.whatsAppReplyUntil(chat.id))?.toISOString() ?? null } } : {}),
       draft: await this.drafts.pending(user, chat.id),
     };
+  }
+
+  /**
+   * Until when a message typed here can be answered on the person's WhatsApp: 23 hours after their last real WhatsApp
+   * message (one typed on the website does not count). Null when that time has passed.
+   */
+  async whatsAppReplyUntil(chatId: string, now = new Date()): Promise<Date | null> {
+    const last = await this.prisma.message.findFirst({
+      where: { conversationId: chatId, direction: MessageDirection.IN, NOT: { waMessageId: { startsWith: WEB_MESSAGE_PREFIX } } },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    const until = last ? new Date(last.createdAt.getTime() + WHATSAPP_REPLY_WINDOW_MS) : null;
+    return until && until > now ? until : null;
   }
 
   /** Photos still kept for the readings these messages carry (the person's own, in their current company). */
