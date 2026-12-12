@@ -29,13 +29,11 @@ export const CAPABILITIES_TEXT = [
 /** @deprecated alias kept for backward compat */
 export const CAPABILITIES_REPLY = CAPABILITIES_TEXT;
 
-const GREETING_TEXT = [
-  "👋 Hello! I'm your SoftDigit ERP assistant.",
-  '',
-  'I can answer questions about your inventory and *draft ERP transactions* for you to approve.',
-  '',
-  CAPABILITIES_TEXT,
-].join('\n');
+const GREETINGS = [
+  "👋 Hi! What shall we check today: stock, sales, or money due?",
+  'Hello 😊 Ask me about your stock or sales, or tell me what to draft.',
+  'Hey there 👋 Need a number, or shall I draft an order for you?',
+];
 
 const MAIN_BUTTONS: [QuickReply, QuickReply, QuickReply] = [
   { id: 'snapshot', title: '📊 Snapshot' },
@@ -57,7 +55,7 @@ const RULES: IntentRule[] = [
   {
     name: 'greeting',
     pattern: /^(hi+|hey+|hello+|namaste|hola|good\s+(morning|afternoon|evening))[\s!.,:;)]*$/i,
-    reply: { body: GREETING_TEXT, buttons: MAIN_BUTTONS },
+    reply: { body: GREETINGS[0]!, buttons: MAIN_BUTTONS },
   },
   {
     name: 'help',
@@ -94,7 +92,10 @@ export class IntentService {
     const normalized = text.trim();
     if (!normalized) return { body: CAPABILITIES_TEXT, buttons: MAIN_BUTTONS };
     for (const rule of RULES) {
-      if (rule.pattern.test(normalized)) return rule.reply;
+      if (!rule.pattern.test(normalized)) continue;
+      // A greeting is not answered the same way every time.
+      if (rule.name === 'greeting') return { ...rule.reply, body: GREETINGS[Math.floor(Math.random() * GREETINGS.length)]! };
+      return rule.reply;
     }
     return null;
   }

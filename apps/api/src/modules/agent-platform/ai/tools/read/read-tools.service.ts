@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleInit, HttpException } from '@nestjs/common';
 import { InvoiceStatus, PurchaseOrderStatus, SalesOrderStatus } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -174,7 +174,7 @@ export class ReadToolsService implements OnModuleInit {
     this.registry.register({
       name: 'sales_overview',
       description:
-        'Sales & operations overview for a date range (defaults to the last 30 days): sales value/count, PO value/count, stock value, low-stock count, goods receipts.',
+        'Sales & operations overview for a date range (defaults to the last 30 days): sales value/count, PO value/count, stock value, low-stock count, goods receipts, and how many customer invoices are overdue now.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -185,12 +185,23 @@ export class ReadToolsService implements OnModuleInit {
       },
       requiredPermission: 'report:view',
       featureFlag: 'sales',
-      handler: ({ user }, input) =>
-        this.reports.analyticsOverview(user, {
-          shop_id: typeof input.shop_id === 'string' ? input.shop_id : undefined,
+      handler: async ({ user }, input) => {
+        const shopId = typeof input.shop_id === 'string' ? input.shop_id : undefined;
+        const overview = await this.reports.analyticsOverview(user, {
+          shop_id: shopId,
           date_from: typeof input.date_from === 'string' ? input.date_from : undefined,
           date_to: typeof input.date_to === 'string' ? input.date_to : undefined,
-        }),
+        });
+        // A plan or shop that does not allow the aging report still gets the rest.
+        const overdueInvoiceCount = await this.reports.customerAging(user, { shop_id: shopId, show_overdue_only: true, limit: 1 }).then(
+          (aging) => aging.summary.overdueInvoiceCount,
+          (err: unknown) => {
+            if (err instanceof HttpException) return undefined;
+            throw err;
+          },
+        );
+        return overdueInvoiceCount === undefined ? overview : { ...overview, overdueInvoiceCount };
+      },
     });
 
     this.registry.register({

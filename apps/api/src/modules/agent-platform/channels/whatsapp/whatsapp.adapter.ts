@@ -41,6 +41,7 @@ export class MediaError extends Error {
 /** Hosts Meta serves WhatsApp media from. */
 const META_MEDIA_HOST = /(^|\.)(fbsbx\.com|facebook\.com|fbcdn\.net|whatsapp\.net)$/i;
 const MEDIA_TIMEOUT_MS = 30_000;
+import { toWhatsAppText } from './whatsapp-format';
 
 @Injectable()
 export class WhatsAppAdapter implements ChannelAdapter {
@@ -63,7 +64,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
       recipient_type: 'individual',
       to: message.to,
       type: 'text',
-      text: { preview_url: false, body: message.body },
+      text: { preview_url: false, body: toWhatsAppText(message.body) },
     });
   }
 
@@ -84,7 +85,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
       type: 'interactive',
       interactive: {
         type: 'button',
-        body: { text: message.body },
+        body: { text: toWhatsAppText(message.body) },
         action: { buttons },
       },
     });

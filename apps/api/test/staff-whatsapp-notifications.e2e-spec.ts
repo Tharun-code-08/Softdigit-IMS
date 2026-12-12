@@ -70,6 +70,8 @@ describe('Staff WhatsApp messages (e2e)', () => {
     return result;
   };
 
+  const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+
   const paramsOf = (call: OutboundTemplate, kind: 'header' | 'body') =>
     (call.components as { type: string; parameters: { text: string }[] }[]).find((c) => c.type === kind)?.parameters.map((x) => x.text);
 
@@ -158,7 +160,7 @@ describe('Staff WhatsApp messages (e2e)', () => {
     expect(call).toMatchObject({ to: mainPhone, name: 'daily_business_summary', languageCode: 'en' });
     expect(paramsOf(call, 'header')).toEqual([companyName]);
     // Date, orders (3, the cancelled one included), revenue (120.5 + 80), items low on stock (Slow B), overdue invoices (3).
-    expect(paramsOf(call, 'body')).toEqual([yesterday, '3', '200.5', '1', '3']);
+    expect(paramsOf(call, 'body')).toEqual([dayLabel(yesterday), '3', '200.5', '1', '3']);
   });
 
   it('sends no reminder to a company that owes nothing, and a summary of real zeros', async () => {
@@ -169,6 +171,21 @@ describe('Staff WhatsApp messages (e2e)', () => {
     expect(await run(quiet, 'daily_summary')).toEqual({ sent: 1 });
     const call = sendTemplate.mock.calls[0][0];
     expect(call.to).toBe(quietPhone);
-    expect(paramsOf(call, 'body')).toEqual([yesterday, '0', '0', '0', '0']);
+    expect(paramsOf(call, 'body')).toEqual([dayLabel(yesterday), '0', '0', '0', '0']);
+  });
+
+  it('writes its own words, not the template, to someone who messaged in the last day', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const conversation = await asSystem(() => prisma.conversation.findFirstOrThrow({ where: { userChannelLinkId: mainLink.id } }));
+    await asSystem(() => prisma.message.create({ data: { conversationId: conversation.id, direction: 'IN', body: 'hi' } }));
+    const sendText = jest.spyOn(WhatsAppAdapter.prototype, 'sendText').mockResolvedValue({ providerMessageId: `wamid.e2e.text.${Date.now()}` });
+
+    expect(await run(main, 'daily_summary')).toEqual({ sent: 1 });
+    expect(sendTemplate).not.toHaveBeenCalled();
+    const { body } = sendText.mock.calls[0]![0];
+    expect(body).toContain('3 new sales orders worth *₹200.5*');
+    expect(body).toContain('3 invoices are overdue');
+    const kept = await asSystem(() => prisma.message.findFirstOrThrow({ where: { conversationId: conversation.id, direction: 'OUT' }, orderBy: { createdAt: 'desc' } }));
+    expect(kept).toMatchObject({ body, status: 'SENT' });
   });
 });
