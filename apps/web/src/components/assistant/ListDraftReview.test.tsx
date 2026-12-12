@@ -171,4 +171,19 @@ describe('DraftCard with a list', () => {
     render(<DraftCard draft={draft(list(), { list: undefined, summary: 'Receive 10 pens from Acme' })} busy={null} onApprove={noop} onCancel={noop} />);
     expect(screen.getByText('Receive 10 pens from Acme')).toBeInTheDocument();
   });
+
+  it('offers opening stock on a product list only, and sends the choice as an edit', () => {
+    const onEdit = vi.fn();
+    const { rerender } = render(<ListDraftReview list={list()} readOnly={false} saving={false} onEdit={onEdit} />);
+    expect(screen.queryByLabelText('Record the quantities as opening stock')).not.toBeInTheDocument();
+    rerender(<ListDraftReview list={list({ action: 'add_products', openingStock: false })} readOnly={false} saving={false} onEdit={onEdit} />);
+    fireEvent.click(screen.getByLabelText('Record the quantities as opening stock'));
+    expect(onEdit).toHaveBeenCalledWith([{ op: 'record_opening_stock', value: true }]);
+  });
+
+  it('points out products picked from close names, and a supplier who will be added', () => {
+    render(<ListDraftReview list={list({ supplierOnFile: false, supplierIsNew: true, lines: [line(1, { guessed: true, written: 'parleg' })] })} readOnly={false} saving={false} onEdit={vi.fn()} />);
+    expect(screen.getByText(/Closest matches, please check: line 1 “parleg”/)).toBeInTheDocument();
+    expect(screen.getByText(/new: added when you approve/)).toBeInTheDocument();
+  });
 });

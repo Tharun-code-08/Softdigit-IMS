@@ -16,6 +16,7 @@ import { StocktakeModule } from '../stocktake/stocktake.module';
 import { DispatchModule } from '../dispatch/dispatch.module';
 import { ReturnsModule } from '../returns/returns.module';
 import { NoteDocumentsService } from './reading/note-documents.service';
+import { ReadingProgressService } from './reading/reading-progress.service';
 import { TenantConfigModule } from '@/common/config/config.module';
 import { ShopsModule } from '../shops/shops.module';
 import { StorageLocationsModule } from '../storage-locations/storage-locations.module';
@@ -219,6 +220,7 @@ import { SummarizationService } from './ai/summarization.service';
     ReadingStoreService,
     ReadingTurnService,
     ReadingDraftService,
+    ReadingProgressService,
     NoteDocumentsService,
     ListDraftChatService,
     PlatformAiAllowanceService,

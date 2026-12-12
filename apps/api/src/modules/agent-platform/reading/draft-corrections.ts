@@ -104,6 +104,12 @@ const RULES: Rule[] = [
     const m = /^(?:location|store(?:\s+it)?\s+(?:in|at))\s*(?:is|=|:)?\s*(.{1,40})$/i.exec(t);
     return m ? [{ op: 'header', field: 'location', value: m[1]!.trim() }] : null;
   },
+  // "record opening stock" on a product list
+  (t, action) => {
+    if (action !== 'add_products') return null;
+    if (/^(?:record|add|include)\s+(?:the\s+)?(?:quantities\s+as\s+)?(?:opening\s+)?stock$/i.test(t)) return [{ op: 'record_opening_stock', value: true }];
+    return /^(?:no|without|skip|remove)\s+(?:the\s+)?(?:opening\s+)?stock$/i.test(t) ? [{ op: 'record_opening_stock', value: false }] : null;
+  },
   // "approver Ravi", "approved by Ravi"
   (t) => {
     const m = /^(?:approver|approved?\s*by)\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);

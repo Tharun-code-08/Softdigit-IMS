@@ -71,11 +71,13 @@ function build(lines: MatchedLine[] = [line(1, { english: 'Sugar', match: { prod
     submit: jest.fn(),
   };
   const documents = { annotate: jest.fn() };
+  const suppliers = { create: jest.fn().mockResolvedValue({ id: 'sup-new' }) };
+  (prisma as Record<string, unknown>).supplier = { findFirst: jest.fn().mockResolvedValue(null) };
   const modules = { assertEnabled: jest.fn().mockResolvedValue(undefined) };
   const subscriptions = { assertTrialDocumentCap: jest.fn().mockResolvedValue(undefined) };
-  const service = new ReadingDraftService(registry, executor as never, tasks as never, store as never, prisma as never, products as never, purchaseOrders as never, subscriptions as never, customers as never, salesOrders as never, quotations as never, stocktakes as never, documents as never, modules as never);
+  const service = new ReadingDraftService(registry, executor as never, tasks as never, store as never, prisma as never, products as never, purchaseOrders as never, subscriptions as never, customers as never, salesOrders as never, quotations as never, stocktakes as never, documents as never, modules as never, suppliers as never);
   service.onModuleInit();
-  return { service, registry, runners, tasks, store, prisma, products, purchaseOrders, subscriptions, customers, salesOrders, quotations, stocktakes, modules };
+  return { service, registry, runners, tasks, store, prisma, products, purchaseOrders, subscriptions, customers, salesOrders, quotations, stocktakes, modules, suppliers };
 }
 
 const ctx = { user, companyId: 'c1', conversationId: 'conv-1' };
@@ -85,7 +87,7 @@ describe('ReadingDraftService: making a draft from a reading', () => {
     const h = build();
     const tools = ['draft_po_from_reading', 'draft_products_from_reading', 'draft_sales_order_from_reading', 'draft_quotation_from_reading', 'draft_stocktake_from_reading', 'draft_opening_stock_from_reading', 'draft_price_change_from_reading', 'draft_customer_return_from_reading', 'draft_delivery_note_from_reading', 'draft_supplier_return_from_reading', 'draft_supplier_bill_from_reading', 'edit_draft'];
     expect(tools.map((n) => h.registry.get(n)?.confirmationRequired)).toEqual(tools.map(() => true));
-    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_po', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.receive_goods', 'reading.post_receipt', 'reading.create_customer_return', 'reading.create_delivery_note', 'reading.create_supplier_return', 'reading.create_supplier_bill', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
+    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_supplier', 'reading.create_po', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.receive_goods', 'reading.post_receipt', 'reading.create_customer_return', 'reading.create_delivery_note', 'reading.create_supplier_return', 'reading.create_supplier_bill', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
   });
 
   it('adds a new customer first, then makes the sales order for them', async () => {
@@ -132,7 +134,7 @@ describe('ReadingDraftService: making a draft from a reading', () => {
     const h = build();
     const out = (await h.registry.get('draft_po_from_reading')!.handler(ctx, { reading: 7 })) as { task_number: number; summary: string; note: string };
     const input = h.tasks.createDraft.mock.calls[0]![0];
-    expect(input).toMatchObject({ companyId: 'c1', conversationId: 'conv-1', requestedById: 'u1', type: 'reading.po', steps: ['reading.create_products', 'reading.create_po'] });
+    expect(input).toMatchObject({ companyId: 'c1', conversationId: 'conv-1', requestedById: 'u1', type: 'reading.po', steps: ['reading.create_products', 'reading.create_supplier', 'reading.create_po'] });
     expect(isReadingDraft(input.payload)).toBe(true);
     const draft = input.payload as unknown as ReadingDraft;
     expect(draft.lines.map((l) => [l.productId, l.quantity, l.rate])).toEqual([['p-sugar', 10, 100], [null, 10, 100]]);

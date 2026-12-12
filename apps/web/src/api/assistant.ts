@@ -5,6 +5,8 @@ import { apiData } from '@/lib/api-data';
 export type AssistantTurn = { role: 'user' | 'assistant'; text: string; sig?: string };
 /** One line of a list read from a photo, as the review table shows it. */
 export type DraftListLine = {
+  /** The product was picked from close names: worth a check. */
+  guessed?: boolean;
   /** Stock on hand (opening stock) or selling price (price change) now. */
   was?: number | null;
   /** The line's number on the paper; edits name lines by it. */
@@ -37,6 +39,10 @@ export type DraftList = {
   readingNumber: number;
   supplier: string | null;
   supplierOnFile: boolean;
+  /** Not on file, and approving adds them. */
+  supplierIsNew?: boolean;
+  /** A product list: whether its quantities are recorded as opening stock. */
+  openingStock?: boolean;
   warehouse: string;
   date: string;
   remarks: string | null;
@@ -53,6 +59,7 @@ export type DraftListEdit =
   | { op: 'make_new'; line: number; value: boolean }
   | { op: 'confirm'; line?: number }
   | { op: 'add_new_products' }
+  | { op: 'record_opening_stock'; value: boolean }
   | { op: 'selling_price_same_as_purchase' }
   | { op: 'header'; field: 'date' | 'remarks' | 'supplier' | 'customer' | 'approver' | 'document' | 'location' | 'reason'; value: string };
 
@@ -135,6 +142,8 @@ export type AssistantDocumentReply = AssistantReply & { kind: 'document' };
 /** Most earlier turns sent with a question (the API's IN_APP_HISTORY_LIMIT). */
 export const ASSISTANT_HISTORY_LIMIT = 12;
 
+export type PhotoStage = { step: 'reading' | 'matching' | 'checking' | 'answering'; lines?: number };
+
 export const assistantApi = {
   status: async (): Promise<{ available: boolean; readsDocuments?: boolean }> =>
     apiData<{ available: boolean; readsDocuments?: boolean }>(await api.get('/assistant/status')),
@@ -215,6 +224,8 @@ export const assistantApi = {
    * Photos or a PDF of one paper (several photos are its pages), read together by the AI in a saved chat.
    * The key names the turn: sending it again returns the saved answer instead of reading twice.
    */
+  /** How far the photos sent under this key have got. */
+  photoProgress: async (idempotencyKey: string): Promise<PhotoStage | null> => apiData<{ stage: PhotoStage | null }>(await api.get(`/assistant/photos/progress/${idempotencyKey}`)).stage,
   attachPhotos: async (files: File[], message: string, idempotencyKey: string, chat: { chatId: string | null }): Promise<AssistantDocumentReply & ChatFileFields> => {
     const form = new FormData();
     if (message) form.append('message', message);

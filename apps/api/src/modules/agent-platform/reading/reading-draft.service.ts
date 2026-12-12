@@ -39,6 +39,7 @@ import {
   type DraftView,
   type ReadingDraft,
 } from './reading-draft';
+import { SuppliersService } from '@/modules/suppliers/suppliers.service';
 import { NoteDocumentsService } from './note-documents.service';
 import { ReadingStoreService } from './reading-store.service';
 
@@ -46,6 +47,7 @@ const PO_TYPE = 'reading.po';
 const PRODUCTS_TYPE = 'reading.add_products';
 const STEP_PRODUCTS = 'reading.create_products';
 const STEP_PO = 'reading.create_po';
+const STEP_SUPPLIER = 'reading.create_supplier';
 const EDIT_TYPE = 'reading.edit_draft';
 const SO_TYPE = 'reading.so';
 const QUOTE_TYPE = 'reading.quotation';
@@ -74,7 +76,7 @@ const NOTE_KINDS = [
 const MODULE_OF: Record<DraftAction, ModuleKey> = { purchase_order: 'purchase-orders', add_products: 'products', sales_order: 'sales', quotation: 'sales-quotations', stocktake: 'warehouse', opening_stock: 'products', price_change: 'products', customer_return: 'returns', delivery_note: 'dispatch', supplier_return: 'returns', supplier_bill: 'supplier-bills' };
 
 const DRAFT_KINDS: Record<DraftAction, { type: string; steps: string[] }> = {
-  purchase_order: { type: PO_TYPE, steps: [STEP_PRODUCTS, STEP_PO] },
+  purchase_order: { type: PO_TYPE, steps: [STEP_PRODUCTS, STEP_SUPPLIER, STEP_PO] },
   add_products: { type: PRODUCTS_TYPE, steps: [STEP_PRODUCTS] },
   sales_order: { type: SO_TYPE, steps: [STEP_CUSTOMER, STEP_SO] },
   quotation: { type: QUOTE_TYPE, steps: [STEP_CUSTOMER, STEP_QUOTE] },
@@ -91,6 +93,7 @@ type CreatedCount = { id: string; sessionNumber: string };
 
 type CreatedCustomer = { customerId: string; name: string; created: boolean };
 
+type CreatedSupplier = { supplierId: string | null; name: string; created: boolean };
 type CreatedProducts = { created: Array<{ index: number; productId: string; productCode: string }> };
 
 export function isReadingDraft(payload: unknown): payload is ReadingDraft {
@@ -121,6 +124,7 @@ export class ReadingDraftService implements OnModuleInit {
     private readonly stocktakes: StocktakeService,
     private readonly documents: NoteDocumentsService,
     private readonly modules: ModuleAccessService,
+    private readonly suppliers: SuppliersService,
     @Optional() private readonly config?: ConfigService,
   ) {}
 
@@ -305,7 +309,7 @@ export class ReadingDraftService implements OnModuleInit {
       id: EDIT_TYPE,
       description:
         'Change the draft that is waiting for approval when it came from a photo reading: a quantity, a rate, a selling price, a ' +
-        'name, remove or restore a line, pick another product for a line, add the new products, confirm a line the person ' +
+        'name, remove or restore a line, pick another product for a line, add the new products, record a product list\'s quantities as opening stock (record_opening_stock), confirm a line the person ' +
         'checked, or the date, remarks, supplier, customer, or what the draft asks to be chosen (approver, document, reason). Use the line numbers shown in the draft. Several changes go in one call. ' +
         'Relay the returned summary verbatim.',
       inputSchema: {
@@ -317,7 +321,7 @@ export class ReadingDraftService implements OnModuleInit {
             items: {
               type: 'object',
               properties: {
-                op: { type: 'string', enum: ['set', 'remove', 'restore', 'use_product', 'make_new', 'confirm', 'add_new_products', 'selling_price_same_as_purchase', 'header'] },
+                op: { type: 'string', enum: ['set', 'remove', 'restore', 'use_product', 'make_new', 'confirm', 'add_new_products', 'selling_price_same_as_purchase', 'record_opening_stock', 'header'] },
                 line: { type: 'integer', description: 'The line number in the draft' },
                 field: { type: 'string', description: 'set: quantity, rate, sellingPrice, unit or name. header: date, remarks, supplier, customer, approver, document or reason' },
                 value: { description: 'The new value' },
@@ -352,9 +356,19 @@ export class ReadingDraftService implements OnModuleInit {
       },
     });
     this.executor.registerRunner({
+      name: STEP_SUPPLIER,
+      blockers: (payload) => blockersOf(payload),
+      run: async (user, payload, task, step) => this.ensureSupplier(user, payload as unknown as ReadingDraft, `agent-task:${task.id}:${step.order}`),
+      verify: (result) => {
+        const r = result as CreatedSupplier;
+        if (r?.created && !r.supplierId) throw new Error('Adding the supplier returned an unexpected result');
+      },
+      describe: (result) => ((result as CreatedSupplier).created ? `✅ Added supplier *${(result as CreatedSupplier).name}*.` : ''),
+    });
+    this.executor.registerRunner({
       name: STEP_PO,
       blockers: (payload) => blockersOf(payload),
-      run: async (user, payload, task, step, earlier) => this.createPurchaseOrder(user, payload as unknown as ReadingDraft, task, step.order, earlier[STEP_PRODUCTS] as CreatedProducts | undefined),
+      run: async (user, payload, task, step, earlier) => this.createPurchaseOrder(user, payload as unknown as ReadingDraft, task, step.order, earlier[STEP_PRODUCTS] as CreatedProducts | undefined, earlier[STEP_SUPPLIER] as CreatedSupplier | undefined),
       verify: (result) => {
         const po = result as { id?: string; poNumber?: string };
         if (!po?.id || !po?.poNumber) throw new Error('PO creation returned an unexpected result shape');
@@ -588,6 +602,46 @@ export class ReadingDraftService implements OnModuleInit {
     }
   }
 
+  /** A purchase order's supplier: found by name, or marked to be added with the order when the person may add one. */
+  private async annotateSupplier(user: RequestUser, draft: ReadingDraft): Promise<void> {
+    if (draft.action !== 'purchase_order') return;
+    const name = draft.supplier.name?.trim();
+    if (!name) {
+      draft.supplier.create = false;
+      return;
+    }
+    if (!draft.supplier.id) {
+      const found = await this.prisma.supplier.findFirst({ where: { companyId: user.companyId!, isActive: true, supplierName: { equals: name, mode: 'insensitive' } }, select: { id: true, supplierName: true } });
+      if (found) draft.supplier = { ...draft.supplier, id: found.id, name: found.supplierName };
+    }
+    draft.supplier.create = !draft.supplier.id && (await this.mayAddSuppliers(user, draft.shop.id));
+  }
+
+  private async mayAddSuppliers(user: RequestUser, shopId: string): Promise<boolean> {
+    if (!user.permissions.includes('supplier:write')) return false;
+    return this.modules.assertEnabled(user.companyId!, shopId, 'suppliers').then(
+      () => true,
+      () => false,
+    );
+  }
+
+  private async ensureSupplier(user: RequestUser, draft: ReadingDraft, key: string): Promise<CreatedSupplier> {
+    const name = draft.supplier.name?.trim() ?? '';
+    if (!draft.supplier.create || draft.supplier.id || !name) return { supplierId: draft.supplier.id, name, created: false };
+    // Checked before anything is added, so a plan that cannot take the order gets no supplier either.
+    await this.subscriptions.assertTrialDocumentCap(user.companyId, 'purchase_orders');
+    if (!(await this.mayAddSuppliers(user, draft.shop.id))) throw new ForbiddenException('You may not add suppliers.');
+    const existing = await this.prisma.supplier.findFirst({ where: { companyId: user.companyId!, isActive: true, supplierName: { equals: name, mode: 'insensitive' } }, select: { id: true } });
+    if (existing) return { supplierId: existing.id, name, created: false };
+    const made = (await this.suppliers.create(user, {
+      supplierName: name.slice(0, 150),
+      ...(draft.supplier.gstin ? { taxId: draft.supplier.gstin } : {}),
+      ...(draft.supplier.phone ? { phone: draft.supplier.phone } : {}),
+      idempotencyKey: key,
+    } as never)) as { id: string };
+    return { supplierId: made.id, name, created: true };
+  }
+
   private async ensureCustomer(user: RequestUser, draft: ReadingDraft): Promise<CreatedCustomer> {
     const party = draft.customer;
     const name = party?.name?.trim();
@@ -673,6 +727,7 @@ export class ReadingDraftService implements OnModuleInit {
     if ((isCustomerDoc(action) || isSupplierDoc(action)) && !writes) throw new Error('This person may not make sales documents');
     if ((action === 'opening_stock' || action === 'price_change') && !canCreateProducts) throw new Error('This person may not change products');
     await this.annotate(draft);
+    await this.annotateSupplier(user, draft);
     await this.documents.annotate(user, draft);
     return this.tasks.createDraft({
       companyId,
@@ -722,6 +777,7 @@ export class ReadingDraftService implements OnModuleInit {
     }
     const next = applyDraftEdits(draft, edits, businessToday());
     if (edits.some((e) => e.op === 'use_product')) await this.annotate(next);
+    await this.annotateSupplier(user, next);
     // What can be chosen depends on the party and the lines, which may just have changed.
     await this.documents.annotate(user, next);
     const summary = draftSummary(next);
@@ -745,7 +801,7 @@ export class ReadingDraftService implements OnModuleInit {
       uom: (l.unit ?? 'pcs').trim().toLowerCase() || 'pcs',
       purchasePrice: l.rate ?? 0,
       sellingPrice: l.sellingPrice ?? 0,
-      openingStock: 0,
+      openingStock: draft.action === 'add_products' && draft.openingStock ? (l.quantity ?? 0) : 0,
       minStockLevel: 0,
       shopNumber: draft.shop.number,
     }));
@@ -755,7 +811,7 @@ export class ReadingDraftService implements OnModuleInit {
     return { created };
   }
 
-  private async createPurchaseOrder(user: RequestUser, draft: ReadingDraft, task: AgentTask, order: number, made: CreatedProducts | undefined) {
+  private async createPurchaseOrder(user: RequestUser, draft: ReadingDraft, task: AgentTask, order: number, made: CreatedProducts | undefined, supplier: CreatedSupplier | undefined) {
     await this.subscriptions.assertTrialDocumentCap(user.companyId, 'purchase_orders');
     const newIds = new Map((made?.created ?? []).map((c) => [c.index, c.productId]));
     const items = activeLines(draft).map((l) => {
@@ -769,7 +825,7 @@ export class ReadingDraftService implements OnModuleInit {
       shopId: draft.shop.id,
       poDate: draft.poDate,
       supplier: draft.supplier.name ?? '',
-      ...(draft.supplier.id ? { supplierId: draft.supplier.id } : {}),
+      ...((supplier?.supplierId ?? draft.supplier.id) ? { supplierId: supplier?.supplierId ?? draft.supplier.id } : {}),
       ...(draft.remarks ? { remarks: draft.remarks } : {}),
       items,
       // Deterministic per step: a retry after a failure returns the order already made instead of a second one.

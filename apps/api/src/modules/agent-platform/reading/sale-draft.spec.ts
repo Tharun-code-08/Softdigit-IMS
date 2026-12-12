@@ -171,3 +171,25 @@ describe('choosing in plain words, as on WhatsApp', () => {
   });
 });
 
+describe('a product list and a purchase order', () => {
+  const list = () => buildReadingDraft({ ...base, action: 'add_products', matched: reading([line(1, null, 60)], 'PRODUCT_LIST') });
+
+  it('records quantities as opening stock only when asked', () => {
+    expect(draftSummary(list())).toContain('not recorded as stock');
+    const on = applyDraftEdits(list(), parseCorrections('record opening stock', 'add_products') as DraftEdit[], '2026-12-12');
+    expect(on.openingStock).toBe(true);
+    expect(draftSummary(on)).toContain('opening stock 2');
+    expect(draftView(on).openingStock).toBe(true);
+    expect(() => applyDraftEdits(buildReadingDraft({ ...base, action: 'purchase_order', matched: reading([line(1, 'p1', 60)], 'PURCHASE_ORDER') }), [{ op: 'record_opening_stock', value: true }], '2026-12-12')).toThrow('product list');
+  });
+
+  it('asks the person to check a product picked from close names, until they pick one themselves', () => {
+    const guessed = line(1, 'p1', 60);
+    guessed.match.method = 'ai';
+    const draft = buildReadingDraft({ ...base, action: 'purchase_order', matched: reading([guessed], 'PURCHASE_ORDER') });
+    expect(draftSummary(draft)).toContain('Closest matches, please check');
+    const picked = applyDraftEdits(draft, [{ op: 'use_product', line: 1, productId: 'p2', label: 'Other' }], '2026-12-12');
+    expect(draftSummary(picked)).not.toContain('Closest matches');
+  });
+});
+

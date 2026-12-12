@@ -338,7 +338,7 @@ export class AssistantChatsService {
    * 3. Cancelled and failed drafts lose their content. Completed drafts stay as they are: they are the audit record of
    *    a real change, which exists in the app anyway.
    * 4. Every message goes (feedback with them).
-   * Data import jobs are business records with their own page and stay. Photos and PDFs were never stored.
+   * Data import jobs are business records with their own page and stay. Photos read in the chat, and their readings, are deleted.
    * Deleting a chat that is already deleted finishes steps 3 and 4, so a failed delete can be repeated.
    */
   async softDelete(user: RequestUser, chatId: string): Promise<void> {
@@ -361,6 +361,8 @@ export class AssistantChatsService {
     // Before the drafts lose their content: the import ids are in it.
     await this.files.releaseAbandoned(user);
     await this.scrub(chat.id);
+    // The photos of papers sent in it, and what was read from them, go with the chat.
+    if (user.companyId) await this.readings?.deleteForConversation(user.companyId, chat.id);
   }
 
   private async scrub(conversationId: string): Promise<void> {
@@ -413,6 +415,13 @@ export class AssistantChatsService {
    * Saves a question before it is answered, exactly once per key: a retry of the same key finds the turn it started.
    * A new chat is made when `chatId` is absent, named after the question.
    */
+  /** The turn a message key started, for the person who sent it; null before the message is saved. */
+  async turnIdOf(user: RequestUser, clientKey: string): Promise<string | null> {
+    const linkId = await this.drafts.linkFor(user);
+    const message = await this.prisma.message.findFirst({ where: { clientKey, direction: MessageDirection.IN, conversation: { userChannelLinkId: linkId } }, select: { turnId: true } });
+    return message?.turnId ?? null;
+  }
+
   async beginTurn(
     user: RequestUser,
     input: { chatId?: string; clientKey: string; text: string; kind?: AssistantMessageKind; title?: string },

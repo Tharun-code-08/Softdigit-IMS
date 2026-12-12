@@ -202,7 +202,7 @@ export function ListDraftReview({
   const price = list.action === 'price_change';
   const po = list.action !== 'add_products' && !count && !price;
   const party = sale ? (list.customer ?? null) : list.supplier;
-  const partyNote = sale ? (party && !list.customerOnFile ? ' (new: added when you approve)' : '') : party && !list.supplierOnFile ? ' (not on file: the order carries this name)' : '';
+  const partyNote = sale ? (party && !list.customerOnFile ? ' (new: added when you approve)' : '') : party && !list.supplierOnFile ? (list.supplierIsNew ? ' (new: added when you approve)' : ' (not on file: the order carries this name)') : '';
   const disabled = readOnly || saving;
   const [showAll, setShowAll] = useState(false);
   const active = list.lines.filter((l) => !l.removed);
@@ -274,6 +274,17 @@ export function ListDraftReview({
           </select>
         </label>
       ))}
+      {list.openingStock !== undefined && !readOnly && (
+        <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+          <input type="checkbox" checked={list.openingStock} disabled={disabled} onChange={(event) => onEdit([{ op: 'record_opening_stock', value: event.target.checked }])} />
+          Record the quantities as opening stock
+        </label>
+      )}
+      {list.lines.some((l) => l.guessed && !l.removed) && (
+        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+          Closest matches, please check: {list.lines.filter((l) => l.guessed && !l.removed).map((l) => `line ${l.index} “${l.written}”`).join(', ')}
+        </p>
+      )}
       {list.blockers.length > 0 && (
         <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
           <p className="font-medium">Fix these before you can approve:</p>

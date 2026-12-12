@@ -1,9 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { TurnBudgetExceeded, type AiAttachment, type AiCallUsage } from '../ai/provider/ai-provider.interface';
 import { callCostMicros } from '../ai/usage/model-cost';
 import { ReadingMatchService } from './reading-match.service';
 import { renderReading } from './reading-render';
 import { ReadingStoreService } from './reading-store.service';
+import { ReadingProgressService, type ReadingStage } from './reading-progress.service';
 import { ReadingService } from './reading.service';
 import { ReadingInputError, type IncomingFile } from './image-prep';
 import type { MatchedReading, ReadingKind } from './reading.types';
@@ -43,6 +44,7 @@ export class ReadingTurnService {
     private readonly reader: ReadingService,
     private readonly matcher: ReadingMatchService,
     private readonly store: ReadingStoreService,
+    @Optional() private readonly progress?: ReadingProgressService,
   ) {}
 
   available(): boolean {
@@ -79,6 +81,12 @@ export class ReadingTurnService {
       throw err;
     }
 
+    // What the person waiting on the web is shown.
+    const stage = async (step: ReadingStage['step'], lines?: number) => {
+      if (input.source === 'WEB') await this.progress?.set(input.turnId, { step, ...(lines === undefined ? {} : { lines }) });
+    };
+    await stage('reading');
+
     let costMicros = 0;
     let overBudget = false;
     const outcome = await this.reader.read(images, input.note, {
@@ -96,7 +104,35 @@ export class ReadingTurnService {
     });
     if (!outcome.ok) return outcome;
 
+    await stage('matching', outcome.parsed.reading.lines.length);
     const matched = await this.matcher.match(input.companyId, outcome.parsed);
+    // Lines that are close to something but not surely it get a second, small look (never one that stops the turn).
+    const unsure = matched.lines.filter((l) => !l.crossedOut && !l.match.productId && l.match.suggestions.length);
+    if (unsure.length && !overBudget) {
+      await stage('checking', unsure.length);
+      try {
+        const picks = await this.reader.pickMatches(
+          unsure.map((l) => ({ line: l.index, written: l.written, english: l.english, candidates: l.match.suggestions.map((s) => s.label) })),
+          {
+            ...(input.signal ? { signal: input.signal } : {}),
+            onUsage: (usage) => {
+              costMicros += callCostMicros(usage.model, usage).micros;
+              input.onUsage(usage);
+            },
+          },
+        );
+        for (const line of unsure) {
+          const choice = picks.get(line.index);
+          const product = choice === undefined ? undefined : line.match.suggestions[choice];
+          if (!product) continue;
+          line.match = { ...line.match, productId: product.id, label: product.label, score: product.score, method: 'ai' };
+          line.issues = line.issues.filter((i) => i.code !== 'no_product_match');
+        }
+      } catch (err) {
+        if (!(err instanceof TurnBudgetExceeded)) throw err;
+        overBudget = true;
+      }
+    }
     const saved = await this.store.save({
       companyId: input.companyId,
       userId: input.userId,
@@ -109,6 +145,7 @@ export class ReadingTurnService {
       model: outcome.model,
       costMicros,
     });
+    await stage('answering', matched.lines.length);
     this.logger.log(`Read ${images.length} photo(s) as ${matched.kind} with ${matched.lines.length} line(s) (reading #${saved.number})`);
     return {
       ok: true,
