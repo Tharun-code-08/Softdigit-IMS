@@ -17,7 +17,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   {
     id: 'welcome',
     title: 'Welcome to SoftdigitIMS',
-    body: 'Your products, stock, buying, selling and people are all in this menu.',
+    body: 'Everything you work with here is in this menu.',
     target: 'aside.simple-sidebar',
   },
   {
