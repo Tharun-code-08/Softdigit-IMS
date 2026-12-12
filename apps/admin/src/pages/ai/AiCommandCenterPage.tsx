@@ -365,6 +365,28 @@ export function AiCommandCenterPage() {
                 ))}
               </Table>
             </Section>
+            <Section title="Notes chat could not handle" description="Photos of papers the assistant read but can make nothing from, in this range.">
+              <Table
+                caption="Notes chat could not handle"
+                head={
+                  <>
+                    <th scope="col" className={th}>Kind of note</th>
+                    <th scope="col" className={thNum}>Photos</th>
+                    <th scope="col" className={thNum}>Companies</th>
+                  </>
+                }
+              >
+                {(r.unhandledNotes ?? []).map((n) => (
+                  <tr key={n.kind} className="border-t border-slate-100">
+                    <td className={`${td} capitalize`}>{n.label}</td>
+                    <td className={tdNum}>{n.photos.toLocaleString()}</td>
+                    <td className={tdNum}>{n.companies.toLocaleString()}</td>
+                  </tr>
+                ))}
+                {!r.unhandledNotes?.length && <Empty cols={3}>Nothing so far: every note sent could be acted on.</Empty>}
+              </Table>
+            </Section>
+
             <Section title="By model and provider">
               <Table
                 caption="Cost by model"

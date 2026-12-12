@@ -36,4 +36,5 @@ Details:
 - [ ] Tenant/shop isolation preserved
 - [ ] Authorization and audit behavior reviewed
 - [ ] Documentation updated where needed
+- [ ] A new kind of record can also be made from chat ([chat actions](../docs/chat-actions.md))
 - [ ] Unrelated changes excluded
