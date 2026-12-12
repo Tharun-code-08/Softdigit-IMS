@@ -553,6 +553,7 @@ model Company {
   aiSettings               AiSettings?
   aiPromptHistory          AiPromptHistory[]
   aiUsageLogs              AiUsageLog[]
+  documentReadings         DocumentReading[]
   assistantFeedback        AssistantFeedback[]
   aiAllowanceLimit         AiAllowanceCompanyLimit?
   aiAllowanceGrants        AiAllowanceGrant[]
@@ -1641,6 +1642,7 @@ model User {
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
   webhookEndpointsCreated  WebhookEndpoint[]
   aiUsageLogs              AiUsageLog[]
+  documentReadings         DocumentReading[]
   aiUsageReservations      AiUsageReservation[]
   assistantFeedback        AssistantFeedback[]
   aiAllowanceGrants        AiAllowanceGrant[]     @relation("AiAllowanceGrantee")
@@ -5948,6 +5950,8 @@ model WhatsAppIntakeSession {
   phoneNumber       String                 @map("phone_number") @db.VarChar(20)
   pendingDocType    WhatsAppIntakeDocType? @map("pending_doc_type")
   pendingDocumentId String?                @map("pending_document_id") @db.Uuid
+  /// "po" or "products": the person chose to have the next photo read as a list by the assistant.
+  pendingReadAction String?                @map("pending_read_action") @db.VarChar(16)
   lastInboundAt     DateTime               @map("last_inbound_at") @db.Timestamptz(6)
   createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -6314,6 +6318,8 @@ model AiUsageLog {
   purpose            AiUsagePurpose @default(ASSISTANT)
   /// The turn failed (provider error or timeout) and the person got the fallback reply. Set on the turn's first row.
   failed             Boolean        @default(false)
+  /// Photos or PDFs read by this call (the AI Command Center shows how many were read and what they cost).
+  documentCount      Int            @default(0) @map("document_count") @db.SmallInt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -6409,6 +6415,44 @@ enum AgentTaskStepStatus {
 /// record. Business state lives here, NOT in the conversation — enables
 /// "approve task #421", task lists, and audit. One task owns ordered steps;
 /// a failed later step never invalidates an earlier completed one.
+/// A photo, or a few, of a note, bill or list that the assistant read (web or WhatsApp chat). The reading is what the
+/// paper says, matched to the workspace's records at that time; drafts are made from it and approved by a person.
+/// Photos are kept privately for AI_READING_RETENTION_DAYS (30), then deleted; the text reading stays.
+model DocumentReading {
+  id              String    @id @default(uuid()) @db.Uuid
+  /// Human-friendly reference used in chat ("photo reading #421"). Global sequence.
+  number          Int       @unique @default(autoincrement())
+  companyId       String    @map("company_id") @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  /// The chat it was read in (web saved chat or WhatsApp conversation).
+  conversationId  String?   @map("conversation_id") @db.Uuid
+  turnId          String?   @map("turn_id") @db.Uuid
+  /// WEB or WHATSAPP.
+  source          String    @db.VarChar(12)
+  kind            String    @db.VarChar(24)
+  imageCount      Int       @default(1) @map("image_count") @db.SmallInt
+  /// Private storage keys of the photos (tenant-<company>/ai-readings/...); emptied when the photos are deleted.
+  imageKeys       String[]  @map("image_keys")
+  imagesDeletedAt DateTime? @map("images_deleted_at") @db.Timestamptz(6)
+  /// What the model read (Reading), and that matched to the workspace's records when it was read (MatchedReading).
+  reading         Json
+  matched         Json
+  model           String
+  promptVersion   String    @map("prompt_version") @db.VarChar(16)
+  costMicros      BigInt    @default(0) @map("cost_micros")
+  /// When the photos are deleted.
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@index([conversationId])
+  @@index([expiresAt])
+  @@map("document_readings")
+}
+
 model AgentTask {
   id             String          @id @default(uuid()) @db.Uuid
   /// Human-friendly reference used in chat ("task #421"). Global sequence.
@@ -6430,6 +6474,8 @@ model AgentTask {
   approvedAt     DateTime?       @map("approved_at") @db.Timestamptz(6)
   completedAt    DateTime?       @map("completed_at") @db.Timestamptz(6)
   failureReason  String?         @map("failure_reason")
+  /// A draft nobody approved by then is cancelled (list drafts from photos: 48 hours). Null: it does not expire.
+  expiresAt      DateTime?       @map("expires_at") @db.Timestamptz(6)
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -6441,6 +6487,7 @@ model AgentTask {
 
   @@index([conversationId, status])
   @@index([companyId, createdAt])
+  @@index([status, expiresAt])
   @@map("agent_tasks")
 }
 

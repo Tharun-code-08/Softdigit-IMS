@@ -17,7 +17,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { paymentReceivedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { PaymentReceivedEmailContent } from '../../common/mail/transactional-email.templates';
 import { formatEmailMoney } from '../../common/mail/email-formatters';
-import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
+import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { emitInvoicePaid } from '../invoices/invoice-paid.event';
@@ -246,12 +246,11 @@ export class PaymentsService {
 
   async sendToCustomer(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const payment = await this.get(user, id);
-    const recipient = payment.invoice.customer?.email?.trim();
-    if (!recipient) {
-      throw new BadRequestException(
-        `Customer email is missing for "${payment.invoice.customer?.customerName ?? 'Customer'}". Add an email on the customer record and try again.`,
-      );
-    }
+    const recipient = documentRecipient(
+      payment.invoice.customer?.email,
+      options,
+      `Customer email is missing for "${payment.invoice.customer?.customerName ?? 'Customer'}". Add an email on the customer record and try again.`,
+    );
 
     const shop = await this.prisma.shop.findUnique({
       where: { id: payment.shopId },

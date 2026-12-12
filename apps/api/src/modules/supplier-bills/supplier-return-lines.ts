@@ -1,4 +1,11 @@
 import { GlPartyType, GstSupplyType, Prisma } from '@prisma/client';
+import type {
+  SupplierReturnBill,
+  SupplierReturnLineAmounts,
+  SupplierReturnLineInput,
+  SupplierReturnPricingInput,
+  SupplierReturnTotals,
+} from '../../common/ledger-port/billing-port';
 import { GST_COMPONENTS, type GstComponent } from '../../common/utils/gst-engine';
 import { roundMoney } from '../../common/utils/money';
 import { partyGstStateCode, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
@@ -10,57 +17,11 @@ import { billLineTax, blockedInputTax, INPUT_KEYS, RCM_INPUT_KEYS, RCM_OUTPUT_KE
 
 const ZERO = new Prisma.Decimal(0);
 
-/** A line going back to the supplier. */
-export type ReturnLineInput = {
-  goodsReceiptItemId: string | null;
-  productId: string;
-  quantity: Prisma.Decimal;
-  /** The receipt's price for it. */
-  unitCost: Prisma.Decimal;
-  product?: { hsnCode: string | null; gstRate: Prisma.Decimal } | null;
-};
-
-/** What the line is worth to the supplier: their price, and the GST charged on it. lineValue is before GST. */
-export type ReturnLineAmounts = {
-  unitCost: Prisma.Decimal;
-  lineValue: Prisma.Decimal;
-  gstRate: Prisma.Decimal;
-  cgstAmount: Prisma.Decimal;
-  sgstAmount: Prisma.Decimal;
-  igstAmount: Prisma.Decimal;
-  cessRate: Prisma.Decimal;
-  cessPerUnit: Prisma.Decimal;
-  cessAmount: Prisma.Decimal;
-  itcEligible: boolean;
-};
-
-/** totalValue is what the supplier owes back: before GST under reverse charge, else with it. */
-export type ReturnTotals = {
-  taxableValue: Prisma.Decimal;
-  totalCgst: Prisma.Decimal;
-  totalSgst: Prisma.Decimal;
-  totalIgst: Prisma.Decimal;
-  totalCess: Prisma.Decimal;
-  totalValue: Prisma.Decimal;
-  reverseCharge: boolean;
-};
-
-/** The receipt's bill, as a return reads it. */
-export type ReturnBill = {
-  reverseCharge: boolean;
-  /** The bill was entered at MRP: its unit costs include GST (and cess). */
-  pricesIncludeTax?: boolean;
-  totalIgst: Prisma.Decimal;
-  items: {
-    grItemId: string | null;
-    productId: string | null;
-    unitCost: Prisma.Decimal;
-    gstRate: Prisma.Decimal;
-    cessRate: Prisma.Decimal;
-    cessPerUnit: Prisma.Decimal;
-    itcEligible: boolean;
-  }[];
-};
+// The shapes are the billing port's (Inventory prices a return through `BILLING_PORT`); these names stay for this folder.
+export type ReturnLineInput = SupplierReturnLineInput;
+export type ReturnLineAmounts = SupplierReturnLineAmounts;
+export type ReturnTotals = SupplierReturnTotals;
+export type ReturnBill = SupplierReturnBill;
 
 /**
  * What a return to the supplier is worth. Each line is priced as the receipt's bill priced it: the bill line for
@@ -71,13 +32,7 @@ export type ReturnBill = {
  */
 export async function supplierReturnAmounts(
   db: Pick<Prisma.TransactionClient, 'hsnCode'>,
-  args: {
-    companyId: string | null;
-    shop: { taxId?: string | null; gstRegistration?: { stateCode: string } | null } | null;
-    supplier: { taxId?: string | null; state?: string | null } | null;
-    bill: ReturnBill | null;
-    items: ReturnLineInput[];
-  },
+  args: SupplierReturnPricingInput,
 ): Promise<{ rows: ReturnLineAmounts[]; totals: ReturnTotals }> {
   const reverseCharge = Boolean(args.bill?.reverseCharge);
   // The bill's GST split, else the shop's state against the supplier's.

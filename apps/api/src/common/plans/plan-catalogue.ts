@@ -124,10 +124,10 @@ function plans2027(): CataloguePlan[] {
         `${PLAN_LIMITS.PLUS.maxIntegrations} integrations`,
         'Everything in Starter',
         'Dispatch: pick lists and delivery notes',
-        'Budgets, fixed assets, multi-currency and e-invoicing',
+        'Budgets, fixed assets and multi-currency',
         'Enterprise reports, form studio and extensions',
         'Scheduled and Google Drive backups',
-        'API keys and webhooks, audit logs and role-based access',
+        'API keys and webhooks, and audit logs',
       ],
       notIncluded: [],
       support: {

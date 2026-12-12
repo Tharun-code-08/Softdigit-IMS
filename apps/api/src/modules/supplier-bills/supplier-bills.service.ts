@@ -37,7 +37,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { supplierBillIssuedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { SupplierBillIssuedEmailContent } from '../../common/mail/transactional-email.templates';
 import { formatEmailDate, formatEmailMoney } from '../../common/mail/email-formatters';
-import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
+import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { assertGrAction, assertSupplierBillAction } from '../../common/state-machines/assert-action';
 import { GrAction, SupplierBillAction } from '../../common/state-machines/document-actions';
@@ -787,12 +787,11 @@ export class SupplierBillsService {
   async sendToSupplier(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const bill = await this.get(user, id);
     assertSupplierBillAction(bill.status, SupplierBillAction.SEND);
-    const recipient = bill.supplier.email?.trim();
-    if (!recipient) {
-      throw new BadRequestException(
-        `Supplier email is missing for "${bill.supplier.supplierName}". Add an email on the supplier record and try again.`,
-      );
-    }
+    const recipient = documentRecipient(
+      bill.supplier.email,
+      options,
+      `Supplier email is missing for "${bill.supplier.supplierName}". Add an email on the supplier record and try again.`,
+    );
 
     const shop = await this.prisma.shop.findUnique({
       where: { id: bill.shopId },

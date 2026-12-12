@@ -21,6 +21,7 @@ const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'P
 const TermsOfServicePage = lazyPage(() => import('@/pages/TermsOfServicePage'), 'TermsOfServicePage');
 const CancellationPolicyPage = lazyPage(() => import('@/pages/CancellationPolicyPage'), 'CancellationPolicyPage');
 const ContactPage = lazyPage(() => import('@/pages/ContactPage'), 'ContactPage');
+const PublicPricingPage = lazyPage(() => import('@/pages/PublicPricingPage'), 'PublicPricingPage');
 const LoginPage = lazyPage(() => import('@/pages/LoginPage'), 'LoginPage');
 const ForgotPasswordPage = lazyPage(
   () => import('@/pages/ForgotPasswordPage'),
@@ -379,6 +380,8 @@ export function AppRoutes() {
             <Route path="/terms" element={<TermsOfServicePage />} />
             <Route path="/cancellation" element={<CancellationPolicyPage />} />
             <Route path="/contact" element={<ContactPage />} />
+            {/* The public plans page. Inside the app (below), /pricing is the price lists page instead. */}
+            <Route path="/pricing" element={<PublicPricingPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>

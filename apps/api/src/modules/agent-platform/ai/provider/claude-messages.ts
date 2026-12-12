@@ -73,6 +73,7 @@ export async function runClaudeConversation(messagesApi: ClaudeMessages, request
   if (operatorChannel) messages.push({ role: 'system', content: request.operatorNote! });
 
   const fallback = options.serverFallback && FALLBACK_MODELS.test(model);
+  const effort = request.effort ?? options.effort;
 
   const report = (call: ReturnType<typeof callUsage>, estimated: boolean) => {
     usage.inputTokens += call.inputTokens + call.cacheReadTokens + call.cacheWrite5mTokens + call.cacheWrite1hTokens;
@@ -88,10 +89,12 @@ export async function runClaudeConversation(messagesApi: ClaudeMessages, request
       system: [{ type: 'text' as const, text: system, cache_control: { type: 'ephemeral' as const } }],
       messages,
       ...(tools.length ? { tools } : {}),
-      ...(options.effort ? { output_config: { effort: options.effort } } : {}),
+      ...(effort || request.responseSchema
+        ? { output_config: { ...(effort ? { effort } : {}), ...(request.responseSchema ? { format: { type: 'json_schema' as const, schema: request.responseSchema } } : {}) } }
+        : {}),
       ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: 'default' as const } : {}),
     };
-    const requestOptions = request.signal ? { signal: request.signal } : undefined;
+    const requestOptions = request.signal || request.timeoutMs ? { ...(request.signal ? { signal: request.signal } : {}), ...(request.timeoutMs ? { timeout: request.timeoutMs } : {}) } : undefined;
     let response: Anthropic.Beta.BetaMessage;
     if (request.onText) {
       const stream = messagesApi.stream(params, requestOptions);

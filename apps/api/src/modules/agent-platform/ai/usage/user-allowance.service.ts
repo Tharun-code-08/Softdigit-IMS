@@ -1,33 +1,20 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { MembershipStatus } from '@prisma/client';
+import { MembershipStatus, type SubscriptionPlan } from '@prisma/client';
+import { planAllowanceCents } from '@/common/plans/plan-config';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
 import { TurnBudgetExceeded } from '../provider/ai-provider.interface';
+import { allowanceMonthStart, allowanceNextMonthStart } from './india-time';
 import { COUNTED } from './usage-limit.service';
 
-/**
- * The allowance month follows India time. Asia/Kolkata is UTC+05:30 all year (no daylight saving), so a fixed offset
- * is exact; it is hard-coded on purpose, not taken from the server's or the user's time zone.
- */
-export const ALLOWANCE_TZ = 'Asia/Kolkata';
-const IST_OFFSET_MS = 330 * 60_000;
+// The India-time helpers live in ./india-time (the company quota needs them too); they stay importable from here.
+export { ALLOWANCE_TZ, allowanceDayStart, allowanceMonthStart, allowanceNextMonthStart } from './india-time';
+
 /** A reservation outlives the longest turn (AI_MAX_TOOL_ROUNDS rounds of AI_REQUEST_TIMEOUT_MS) by a margin. */
 const RESERVATION_TTL_MS = 10 * 60_000;
 /** From this share of the allowance the app warns. */
 export const NEAR_PERCENT = 80;
-
-/** Midnight on the 1st of the month containing `now`, India time, as an instant. */
-export function allowanceMonthStart(now: Date = new Date()): Date {
-  const ist = new Date(now.getTime() + IST_OFFSET_MS);
-  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), 1) - IST_OFFSET_MS);
-}
-
-/** Midnight on the 1st of the next month, India time: when the allowance starts again. */
-export function allowanceNextMonthStart(now: Date = new Date()): Date {
-  const ist = new Date(now.getTime() + IST_OFFSET_MS);
-  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, 1) - IST_OFFSET_MS);
-}
 
 export type AllowanceState = 'ok' | 'near' | 'reached';
 /** What the app is told: a share and a date, never money. */
@@ -38,6 +25,8 @@ export type AllowanceMode = 'enforce' | 'shadow';
 /** A turn's hold on the allowance, and the most it may still spend before it is stopped. */
 export type TurnHold = {
   reservationId: string;
+  /** How much of the allowance was used when the turn started (0 to 100), to tell whether this turn took them past 80%. */
+  startPercent: number;
   /** Adds one call's cost; throws TurnBudgetExceeded once the turn has spent more than it was allowed. */
   spend: (micros: number) => void;
 };
@@ -50,7 +39,8 @@ export type AllowanceLimit = { limitMicros: number; baseMicros: number; topUpMic
 
 /**
  * A person's monthly limit. The base is the highest allowance among their active companies, a company without its own
- * default counting as the platform default; with no company it is the platform default. This month's top-ups go on top.
+ * default counting as its plan's allowance (the caller passes that in; null falls back to the platform default); with no
+ * company it is the platform default. This month's top-ups go on top.
  */
 export function allowanceLimit(platformDefaultMicros: number, companyDefaultsMicros: Array<number | null>, topUpsMicros: number[]): AllowanceLimit {
   const baseMicros = companyDefaultsMicros.length ? Math.max(...companyDefaultsMicros.map((d) => d ?? platformDefaultMicros)) : platformDefaultMicros;
@@ -64,8 +54,9 @@ export type ReserveResult =
 
 /**
  * Each person's monthly AI allowance, across every channel (app, mobile, WhatsApp) and every company they belong to.
- * The platform default is AI_USER_MONTHLY_COST_CENTS (US cents; USD 5 by default); a platform admin can give a company
- * its own default and give a person one-off top-ups for the month (see `allowanceLimit`). Spending is the sum of `cost_micros` on their usage rows
+ * A company's allowance is its own default when a platform admin set one, otherwise its plan's (`planAllowanceCents`:
+ * Trial 1, Pro 3, Plus 5 US dollars); a person with no company gets AI_USER_MONTHLY_COST_CENTS (USD 5 by default). A
+ * platform admin can also give a person one-off top-ups for the month (see `allowanceLimit`). Spending is the sum of `cost_micros` on their usage rows
  * this month, India time, plus the turns being answered now. At 100% they are refused until the 1st.
  *
  * One question at a time per person: `reserve` takes a per-person lock, refuses while another of their turns is
@@ -91,6 +82,11 @@ export class UserAllowanceService {
     return Number(this.config.get('AI_USER_MONTHLY_COST_CENTS') ?? 500) * 10_000;
   }
 
+  /** What a workspace on `plan` gives each member when it has no allowance of its own. */
+  planDefaultMicros(plan: SubscriptionPlan): number {
+    return planAllowanceCents(plan, { AI_ALLOWANCE_CENTS_TRIAL: this.config.get('AI_ALLOWANCE_CENTS_TRIAL'), AI_ALLOWANCE_CENTS_PRO: this.config.get('AI_ALLOWANCE_CENTS_PRO'), AI_ALLOWANCE_CENTS_PLUS: this.config.get('AI_ALLOWANCE_CENTS_PLUS') }) * 10_000;
+  }
+
   /** The person's limit this month. Call with system access (memberships and top-ups span companies). */
   async limitMicros(userId: string, now: Date = new Date(), client: AllowanceDb = this.prisma): Promise<number> {
     return (await this.limitsFor([userId], now, client)).get(userId)!.limitMicros;
@@ -101,7 +97,7 @@ export class UserAllowanceService {
     const [memberships, grants] = await Promise.all([
       client.companyMembership.findMany({
         where: { userId: { in: userIds }, status: MembershipStatus.ACTIVE },
-        select: { userId: true, company: { select: { aiAllowanceLimit: { select: { limitMicros: true } } } } },
+        select: { userId: true, company: { select: { subscriptionPlan: true, aiAllowanceLimit: { select: { limitMicros: true } } } } },
       }),
       client.aiAllowanceGrant.findMany({
         where: { userId: { in: userIds }, monthStart: allowanceMonthStart(now), revokedAt: null },
@@ -114,7 +110,7 @@ export class UserAllowanceService {
         id,
         allowanceLimit(
           platform,
-          memberships.filter((m) => m.userId === id).map((m) => (m.company.aiAllowanceLimit ? Number(m.company.aiAllowanceLimit.limitMicros) : null)),
+          memberships.filter((m) => m.userId === id).map((m) => (m.company.aiAllowanceLimit ? Number(m.company.aiAllowanceLimit.limitMicros) : this.planDefaultMicros(m.company.subscriptionPlan))),
           grants.filter((g) => g.userId === id).map((g) => Number(g.extraMicros)),
         ),
       ]),
@@ -185,6 +181,7 @@ export class UserAllowanceService {
       allowed: true,
       hold: {
         reservationId: outcome.reservationId,
+        startPercent: toAllowanceView(outcome.spent, 0, outcome.limit, now).percentUsed,
         spend: (micros) => {
           used += micros;
           if (used <= budget) return;

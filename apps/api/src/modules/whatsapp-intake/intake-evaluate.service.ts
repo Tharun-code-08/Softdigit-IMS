@@ -5,7 +5,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { supplierInvoiceKey } from '../supplier-bills/supplier-bill-lines';
 import { AUTO_MATCH, SUGGEST_MATCH } from './intake.constants';
 import { billTotals, checkPaymentReceipt, checkPurchaseBill, checkVisitingCard, close, hasErrors, lineBase, rupees, type IntakeIssue } from './intake-checks';
-import { matchParty, matchProduct, type PartyMatch, type ProductMatch } from './intake-matching';
+import { matchParty, matchProduct, type PartyMatch, type ProductMatch } from '../../common/matching/name-matching';
 import type { ExtractedData, PaymentReceiptData, PurchaseBillData, VisitingCardData } from './intake.schemas';
 
 /** Choices a person made in the Inbox; they win over what matching found. */

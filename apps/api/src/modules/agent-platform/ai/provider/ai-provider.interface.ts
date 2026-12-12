@@ -75,6 +75,15 @@ export type AiConversationRequest = {
   onReset?: () => void;
   /** Stops the turn: in-flight provider calls are aborted, and no new tool or call starts. */
   signal?: AbortSignal;
+  /**
+   * Forces the reply into this JSON Schema (Claude structured outputs: the text is one JSON document that matches it).
+   * For one-shot reading and extraction calls with no tools; only on providers that support it (the Claude ones).
+   */
+  responseSchema?: Record<string, unknown>;
+  /** Thinking effort for this call, over the provider's own setting (AI_EFFORT). */
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  /** Time allowed for each call to the provider, over the provider's own setting (a photo read takes longer than a question). */
+  timeoutMs?: number;
 };
 
 /** The error a stopped turn ends with. */
@@ -104,6 +113,8 @@ export type AiCallUsage = {
   cacheWrite1hTokens: number;
   /** Token counts are guesses (the provider sent none). */
   estimated: boolean;
+  /** Photos or PDFs this call read; set by the caller of a reading call, for the usage row. */
+  documents?: number;
 };
 
 /** Thrown from `onUsage` when a turn has spent what the user's allowance leaves: the turn stops, and is not retried. */

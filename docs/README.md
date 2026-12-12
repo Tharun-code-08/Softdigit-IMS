@@ -29,6 +29,10 @@ and everyday commands. Everything else lives here.
 | --- | --- |
 | [Business workflow testing](business-workflow-testing.md) | Running the API end-to-end workflow suites locally and in CI |
 
+## Chat actions
+
+[Every new record type ships with its chat action](chat-actions.md).
+
 ## Workflow engine
 
 Design, rollout and schema-reconciliation records for the workflow and notification

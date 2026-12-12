@@ -1,6 +1,14 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { AgentTaskStatus, Prisma, type AgentTask, type AgentTaskStep } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
+import { TenantContext } from '@/common/tenant/tenant-context';
+
+/** A draft still waiting, and not past its time (a draft with no time never expires). */
+export function notExpired(now = new Date()): Prisma.AgentTaskWhereInput {
+  return { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
+}
+
+const EXPIRY_SWEEP_MS = 10 * 60_000;
 
 export type AgentTaskWithSteps = AgentTask & { steps: AgentTaskStep[] };
 
@@ -16,6 +24,8 @@ export type CreateDraftInput = {
   summary: string;
   /** Ordered step-runner names (usually just the action itself). */
   steps: string[];
+  /** When an unapproved draft stops being approvable (and is cancelled). Leave out for no limit. */
+  expiresAt?: Date;
 };
 
 /**
@@ -26,10 +36,30 @@ export type CreateDraftInput = {
  * concurrent webhook deliveries — can transition exactly one of them.
  */
 @Injectable()
-export class AgentTaskService {
+export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AgentTaskService.name);
+  private sweepTimer?: NodeJS.Timeout;
 
   constructor(private readonly prisma: PrismaService) {}
+
+  onModuleInit(): void {
+    // Across every company, outside any request: system access is explicit.
+    this.sweepTimer = setInterval(() => void TenantContext.runWithSystemAccess(() => this.sweepExpired()).catch((err: Error) => this.logger.warn(`Expiry sweep failed: ${err.message}`)), EXPIRY_SWEEP_MS);
+    this.sweepTimer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+  }
+
+  /** Cancels drafts nobody approved in time; returns how many. */
+  async sweepExpired(now = new Date()): Promise<number> {
+    const { count } = await this.prisma.agentTask.updateMany({
+      where: { status: AgentTaskStatus.WAITING_APPROVAL, expiresAt: { lte: now } },
+      data: { status: AgentTaskStatus.CANCELLED, failureReason: 'Expired: not approved in time' },
+    });
+    return count;
+  }
 
   /**
    * Create a draft and present it for approval. Any previous pending task of
@@ -47,6 +77,7 @@ export class AgentTaskService {
           status: AgentTaskStatus.WAITING_APPROVAL,
           payload: input.payload as Prisma.InputJsonValue,
           summary: input.summary,
+          expiresAt: input.expiresAt ?? null,
           steps: {
             create: input.steps.map((name, index) => ({ name, order: index + 1 })),
           },
@@ -81,6 +112,7 @@ export class AgentTaskService {
           status: AgentTaskStatus.WAITING_APPROVAL,
           payload: { ...input.payload, draftKey: key } as Prisma.InputJsonValue,
           summary: input.summary,
+          expiresAt: input.expiresAt ?? null,
           steps: { create: input.steps.map((name, index) => ({ name, order: index + 1 })) },
         },
         include: { steps: { orderBy: { order: 'asc' } } },
@@ -110,10 +142,20 @@ export class AgentTaskService {
   /** Latest task in this conversation still waiting for a decision. */
   async findPending(conversationId: string): Promise<AgentTaskWithSteps | null> {
     return this.prisma.agentTask.findFirst({
-      where: { conversationId, status: AgentTaskStatus.WAITING_APPROVAL },
+      where: { conversationId, status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired() },
       orderBy: { createdAt: 'desc' },
       include: { steps: { orderBy: { order: 'asc' } } },
     });
+  }
+
+  /** The newest task of a conversation (since a time) when it stopped with an error: what a person may carry on with. */
+  async findStopped(conversationId: string, since: Date): Promise<AgentTaskWithSteps | null> {
+    const latest = await this.prisma.agentTask.findFirst({
+      where: { conversationId, createdAt: { gte: since } },
+      orderBy: { createdAt: 'desc' },
+      include: { steps: { orderBy: { order: 'asc' } } },
+    });
+    return latest && latest.status === AgentTaskStatus.FAILED ? latest : null;
   }
 
   /**
@@ -122,7 +164,7 @@ export class AgentTaskService {
    */
   async approveTransition(taskId: string, approvedById: string): Promise<boolean> {
     const { count } = await this.prisma.agentTask.updateMany({
-      where: { id: taskId, status: AgentTaskStatus.WAITING_APPROVAL },
+      where: { id: taskId, status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired() },
       data: {
         status: AgentTaskStatus.RUNNING,
         approvedById,
@@ -137,6 +179,30 @@ export class AgentTaskService {
     const { count } = await this.prisma.agentTask.updateMany({
       where: { id: taskId, status: AgentTaskStatus.WAITING_APPROVAL },
       data: { status: AgentTaskStatus.CANCELLED, failureReason: reason },
+    });
+    return count === 1;
+  }
+
+  /**
+   * FAILED → RUNNING, exactly once, to run the steps that did not finish (the finished ones are kept and skipped).
+   * Returns false when the task is not failed any more (someone else retried it).
+   */
+  async retryTransition(taskId: string, requestedById: string): Promise<boolean> {
+    const { count } = await this.prisma.agentTask.updateMany({
+      where: { id: taskId, status: AgentTaskStatus.FAILED },
+      data: { status: AgentTaskStatus.RUNNING, failureReason: null, completedAt: null, approvedById: requestedById, approvedAt: new Date() },
+    });
+    return count === 1;
+  }
+
+  /**
+   * A draft still waiting, changed in place: its payload and summary replaced, if nobody changed it since `version`
+   * (the payload's own `version` counter). Returns false when it moved on (approved, cancelled, or edited elsewhere).
+   */
+  async updateDraft(taskId: string, expectedVersion: number, payload: Record<string, unknown>, summary: string): Promise<boolean> {
+    const { count } = await this.prisma.agentTask.updateMany({
+      where: { id: taskId, status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired(), payload: { path: ['version'], equals: expectedVersion } },
+      data: { payload: payload as Prisma.InputJsonValue, summary },
     });
     return count === 1;
   }

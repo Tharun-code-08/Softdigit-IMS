@@ -357,7 +357,7 @@ describe('AssistantController', () => {
     const out = await c.attach(user, photo, { message: ' receive this ' }, 'key-12345678');
     expect(out).toMatchObject({ kind: 'document', status: 'ok', draft: card, sig: expect.any(String) });
     expect(files.receive).not.toHaveBeenCalled();
-    expect(orchestrator.respondInApp).toHaveBeenCalledWith(user, [], 'receive this', 'conv-1', [expect.objectContaining({ kind: 'image', mediaType: 'image/jpeg', name: 'bill.jpg' })]);
+    expect(orchestrator.respondInApp).toHaveBeenCalledWith(user, [], 'receive this', 'conv-1', [expect.objectContaining({ kind: 'image', mediaType: 'image/jpeg', name: 'bill.jpg' })], { caption: 'receive this' });
 
     // No words: the reader is asked to read it; a note that tries to override the rules never reaches the model.
     orchestrator.respondInApp.mockClear();
@@ -385,5 +385,60 @@ describe('AssistantController', () => {
     expect(await errors({ message: 'ok', history: [{ role: 'system', text: 'x' }] })).toEqual(['history']);
     expect(await errors({ message: 'ok', history: [{ role: 'assistant', text: 'x', sig: 'y'.repeat(200) }] })).toEqual(['history']);
     expect(await errors({ message: 'ok', history: Array.from({ length: IN_APP_HISTORY_LIMIT + 1 }, () => ({ role: 'user', text: 'x' })) })).toEqual(['history']);
+  });
+});
+
+describe('AssistantController: photos of one paper and the list of a draft', () => {
+  const jpeg = (name: string, extra = 8) => ({ originalname: name, buffer: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(extra)]), mimetype: 'image/jpeg', size: 11 + extra }) as Express.Multer.File;
+
+  function build() {
+    const turns = {
+      askAboutDocument: jest.fn().mockResolvedValue({ status: 'ok', chat: { id: 'chat-1', title: 'PO' }, turnId: 'turn-1', userMessage: null, message: { id: 'm1', text: 'I read it.' }, draft: null }),
+    };
+    const drafts = {
+      ownTask: jest.fn().mockResolvedValue({ id: 'task-1', conversationId: 'conv-1' }),
+      editList: jest.fn().mockResolvedValue({ id: 'task-1', list: { version: 2 } }),
+      retry: jest.fn().mockResolvedValue({ status: 'COMPLETED', reply: 'Done' }),
+    };
+    const chats = { recordDecision: jest.fn().mockResolvedValue(null) };
+    const c = new AssistantController({} as never, {} as never, drafts as never, {} as never, chats as never, turns as never, {} as never);
+    return { c, turns, drafts, chats };
+  }
+  const key = '6f1c2f9e-0a41-4f6a-9d2b-3c1d5e7a8b90';
+
+  it('reads several photos together as one message and saves the chat turn', async () => {
+    const { c, turns } = build();
+    const out = await c.photos(user, [jpeg('page1.jpg'), jpeg('page2.jpg')], { message: ' make a PO ', clientKey: key, chatId: undefined });
+    expect(out).toMatchObject({ kind: 'document', status: 'ok', reply: 'I read it.', chat: { id: 'chat-1' } });
+    const input = turns.askAboutDocument.mock.calls[0]![1];
+    expect(input).toMatchObject({ clientKey: key, note: 'make a PO', fileName: '2 photos', prompt: 'make a PO' });
+    expect(input.attachments.map((a: { name: string }) => a.name)).toEqual(['page1.jpg', 'page2.jpg']);
+    // No words: the reader is asked what the paper is.
+    await c.photos(user, [jpeg('one.jpg')], { clientKey: key });
+    expect(turns.askAboutDocument.mock.calls[1]![1]).toMatchObject({ fileName: 'one.jpg', prompt: expect.stringMatching(/^Read this document/) });
+  });
+
+  it('refuses no photos, a missing turn key, a file that is not what its name says, and a user without a company', async () => {
+    const { c } = build();
+    await expect(c.photos(user, [], { clientKey: key })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(c.photos(user, undefined, { clientKey: key })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(c.photos(user, [jpeg('a.jpg')], {})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(c.photos(user, [{ ...jpeg('a.pdf') }], { clientKey: key })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(c.photos({ ...user, companyId: null }, [jpeg('a.jpg')], { clientKey: key })).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('changes the lines of a draft through the person\u2019s own draft, with the version they saw', async () => {
+    const { c, drafts } = build();
+    const edits = [{ op: 'set', line: 1, field: 'quantity', value: 4 }];
+    expect(await c.editList(user, 'task-1', { version: 1, edits })).toEqual({ draft: { id: 'task-1', list: { version: 2 } } });
+    expect(drafts.editList).toHaveBeenCalledWith(user, 'task-1', 1, edits);
+    await expect(c.editList({ ...user, companyId: null }, 'task-1', { version: 1, edits })).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('carries on a draft that stopped partway and leaves the outcome in the chat', async () => {
+    const { c, drafts, chats } = build();
+    chats.recordDecision.mockResolvedValue({ id: 'm9', text: 'Done' });
+    expect(await c.retry(user, 'task-1')).toEqual({ status: 'COMPLETED', reply: 'Done', message: { id: 'm9', text: 'Done' } });
+    expect(drafts.retry).toHaveBeenCalledWith(user, 'task-1');
   });
 });

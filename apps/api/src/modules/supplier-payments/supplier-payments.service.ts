@@ -20,7 +20,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { supplierPaymentRecordedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { SupplierPaymentRecordedEmailContent } from '../../common/mail/transactional-email.templates';
 import { formatEmailMoney } from '../../common/mail/email-formatters';
-import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
+import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { assertSupplierBillAction } from '../../common/state-machines/assert-action';
 import { assertSupplierBillReversalTransition, assertSupplierBillTransition } from '../../common/state-machines/assert-transition';
@@ -426,12 +426,11 @@ export class SupplierPaymentsService {
     const payment = await this.get(user, id);
     if (payment.reversedAt) throw new BadRequestException('A reversed payment cannot be sent to the supplier');
     const supplier = payment.supplierBill.supplier;
-    const recipient = supplier.email?.trim();
-    if (!recipient) {
-      throw new BadRequestException(
-        `Supplier email is missing for "${supplier.supplierName}". Add an email on the supplier record and try again.`,
-      );
-    }
+    const recipient = documentRecipient(
+      supplier.email,
+      options,
+      `Supplier email is missing for "${supplier.supplierName}". Add an email on the supplier record and try again.`,
+    );
 
     const shop = await this.prisma.shop.findUnique({
       where: { id: payment.shopId },

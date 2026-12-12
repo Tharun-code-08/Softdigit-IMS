@@ -18,7 +18,7 @@ export type AiReport = {
   generatedAt: string;
   range: { from: string; to: string; days: number };
   costBasis: 'estimated';
-  totals: { costMicros: number; calls: number; estimatedCalls: number; estimatedCostMicros: number; cacheHitRate: number | null } & Tokens;
+  totals: { costMicros: number; calls: number; estimatedCalls: number; estimatedCostMicros: number; photosRead: number; photoCostMicros: number; cacheHitRate: number | null } & Tokens;
   quality: Quality & { failoverTurns: number; byPurpose: (Quality & { purpose: AiPurpose })[] };
   byPurpose: ({ purpose: AiPurpose; costMicros: number; calls: number } & Tokens)[];
   byModel: ({ model: string; costMicros: number; calls: number } & Tokens)[];
@@ -27,6 +27,7 @@ export type AiReport = {
   daily: { date: string; assistantMicros: number; supportMicros: number; byPurpose: Record<AiPurpose, number>; turns: number; failed: number; timedOut: number; avgLatencyMs: number | null }[];
   versions: { purpose: AiPurpose; promptVersion: string | null; model: string; costMicros: number; calls: number; turns: number; failed: number; errorRate: number | null }[];
   feedback: { promptVersion: string | null; model: string | null; up: number; down: number; total: number; positiveRate: number | null }[];
+  unhandledNotes?: { kind: string; label: string; photos: number; companies: number }[];
   budgets: { month: string; timeZone: string; thresholds: number[]; scopes: Budget[]; tenants: TenantCap[] };
   controls: { assistantStopped: boolean; supportStopped: boolean; preferBackup: boolean };
   pricing: { version: string; checkedOn: string; rowsByPricingVersion: { pricingVersion: string | null; calls: number; costMicros: number }[] };

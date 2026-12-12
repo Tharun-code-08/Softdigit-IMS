@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
+import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, posix, relative, sep } from 'path';
 import { FOLDERS, TABLE_OWNERS, type TableOwner } from './table-ownership';
 
@@ -6,53 +6,22 @@ import { FOLDERS, TABLE_OWNERS, type TableOwner } from './table-ownership';
  * Which way imports may go between the apps (see table-ownership.ts and docs/architecture/table-ownership.md).
  *
  * Inventory code does not import Accounting or Compliance code. When a stock or sales document needs the books, it
- * says what happened through a port in `common/` (`common/ledger-port`), and Accounting provides the other side.
- * The rule follows the ownership list, not the path: a folder owned by Inventory may not import any folder that
- * `FOLDERS` gives to Accounting or Compliance, however it is reached (`returns -> supplier-bills` counts).
+ * says what happened through a port in `common/ledger-port` (`LEDGER_PORT` for stock facts, `BILLING_PORT` for the
+ * counter sale's and the return's documents and the till's reads), and Accounting provides the other side. The rule
+ * follows the ownership list, not the path: a folder owned by Inventory may not import any folder that `FOLDERS`
+ * gives to Accounting or Compliance, however it is reached (`returns -> supplier-bills` counts).
  *
  * Only Inventory is checked as the importing side, and only non-spec source: `data-import` (admin) and
  * `integrations/razorpay` also import accounting code, and are out of scope for this rule on purpose.
  *
- * This spec fails in the pull request that adds such an import, and in the one that removes one without
- * deleting its line from `ALLOWED`.
+ * Nothing is allowed any more: this spec fails in the pull request that adds such an import. If you need the books
+ * from an Inventory module, add a method to a port and implement it in `modules/accounting/posting`.
  */
 
 const SRC = join(__dirname, '..', '..');
 
 /** Apps whose code Inventory may not import. */
 const FORBIDDEN_TARGETS: readonly TableOwner[] = ['accounting', 'compliance'];
-
-/**
- * The imports that exist today: the importing file, then what it imports (resolved, without extension). This list
- * may only shrink. Remove an entry in the change that removes the import; a new entry needs the same review as a
- * new dependency between apps.
- *
- * What is left is the counter sale and the returns, which still *create* accounting documents (invoice, receipt,
- * credit note, e-invoice request) inside their own transaction, and the two modules that wire it up.
- */
-const ALLOWED: Readonly<Record<string, readonly string[]>> = {
-  'modules/landed-cost/landed-cost.module.ts': ['modules/accounting/posting/accounting-posting.module'],
-  'modules/pos/pos-day-summary.service.ts': ['modules/compliance/gst/gst-registers.service', 'modules/store-closing/day-takings'],
-  'modules/pos/pos-shifts.service.ts': ['modules/store-closing/day-takings'],
-  'modules/pos/pos.module.ts': ['modules/accounting/accounting.module'],
-  'modules/pos/pos.service.ts': [
-    'modules/accounting/posting/document-voucher.service',
-    'modules/accounting/posting/einvoice-request.service',
-    'modules/accounting/posting/sales-lines',
-    'modules/invoices/invoice-created-event',
-  ],
-  'modules/returns/returns.service.ts': [
-    'modules/accounting/deferred/deferred.service',
-    'modules/accounting/dimensions/dimension-rules',
-    'modules/accounting/posting/document-fx',
-    'modules/accounting/posting/document-voucher.service',
-    'modules/accounting/posting/einvoice-request.service',
-    'modules/accounting/posting/sales-lines',
-    'modules/invoices/invoice-paid.event',
-    'modules/supplier-bills/supplier-return-lines',
-  ],
-  'modules/stock/stock.module.ts': ['modules/accounting/posting/accounting-posting.module'],
-};
 
 /** `import x from '..'`, `export * from '..'`, `import('..')`, `require('..')` and `import '..'`. */
 const SPECIFIER = /(?:\bfrom|\bimport\s*\(|\brequire\s*\()\s*['"]([^'"]+)['"]|^\s*import\s+['"]([^'"]+)['"]/gm;
@@ -109,13 +78,7 @@ describe('import direction between apps', () => {
     expect(folderOfTarget('prisma/prisma.service')).toBe('prisma');
   });
 
-  it('knows its allowed imports exist', () => {
-    // A listed file or import that is gone was moved or removed: delete its line from ALLOWED.
-    const listed = Object.entries(ALLOWED).flatMap(([file, targets]) => [file, ...targets.map((t) => `${t}.ts`)]);
-    expect(listed.filter((path) => !existsSync(join(SRC, path)) && !existsSync(join(SRC, path.replace(/\.ts$/, ''), 'index.ts')))).toEqual([]);
-  });
-
-  it('keeps Inventory from importing Accounting or Compliance, beyond the pinned list', () => {
+  it('keeps Inventory from importing Accounting or Compliance', () => {
     const inventory = files.filter(({ file }) => ownerOfFolder.get(folderOfTarget(file)) === 'inventory');
     expect(inventory.length).toBeGreaterThan(150);
 
@@ -126,18 +89,16 @@ describe('import direction between apps', () => {
         if (owner && FORBIDDEN_TARGETS.includes(owner)) actual.push(`${file} -> ${target}`);
       }
     }
-    const known = Object.entries(ALLOWED).flatMap(([file, targets]) => targets.map((target) => `${file} -> ${target}`));
-    // More on the left: an Inventory file now imports accounting or compliance code. Announce it through a port
-    // in `common/` (see `common/ledger-port`) and let Accounting implement it.
-    // More on the right: the import is gone, so delete its entry from ALLOWED.
-    expect([...new Set(actual)].sort()).toEqual([...known].sort());
+    // A line here: an Inventory file imports accounting or compliance code. Announce it through a port in `common/`
+    // (see `common/ledger-port`) and let Accounting implement it.
+    expect([...new Set(actual)].sort()).toEqual([]);
   });
 
-  it('keeps the ledger port neutral: it imports only packages and common code', () => {
+  it('keeps the ports neutral: they import only packages and common code', () => {
     const port = files.filter(({ file }) => file.startsWith('common/ledger-port/'));
-    expect(port.length).toBeGreaterThanOrEqual(2);
+    expect(port.length).toBeGreaterThanOrEqual(4);
     const outside = port.flatMap(({ file, text }) => importsOf(file, text).filter((target) => !target.startsWith('common/')).map((target) => `${file} -> ${target}`));
-    // The port is the one place both sides may meet, so it may not name either of them.
+    // The ports are the one place both sides may meet, so they may not name either of them.
     expect(outside).toEqual([]);
   });
 });

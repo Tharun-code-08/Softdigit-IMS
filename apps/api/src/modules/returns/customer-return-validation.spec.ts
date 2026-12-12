@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma, RoleName, SalesOrderStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { ReturnsService } from './returns.service';
+import { billingPortStub } from '../../common/ledger-port/billing-port.testing';
 import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 
 const user: RequestUser = {
@@ -55,7 +56,7 @@ function build(
   } as any;
   const numbers = { nextConfiguredNumber: jest.fn().mockResolvedValue('CRT-1') } as any;
   const audit = { logTenant: jest.fn() } as any;
-  const service = new ReturnsService(prisma, {} as any, {} as any, numbers, audit, { get: jest.fn() } as any, {} as any, {} as any, {} as any, {} as any, { emit: jest.fn() } as any, { post: jest.fn().mockResolvedValue(null) } as never, { requestInTx: jest.fn().mockResolvedValue(null), beforeVoid: jest.fn().mockResolvedValue(undefined) } as never, ledgerPortStub() as never);
+  const service = new ReturnsService(prisma, {} as any, {} as any, numbers, audit, { get: jest.fn() } as any, {} as any, {} as any, {} as any, {} as any, ledgerPortStub() as never, billingPortStub() as never);
   return { service, prisma, tx };
 }
 

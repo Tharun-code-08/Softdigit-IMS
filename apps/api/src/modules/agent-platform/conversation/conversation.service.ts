@@ -1,4 +1,3 @@
-import { InjectQueue } from '@nestjs/bullmq';
 import { createHash } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import {
@@ -10,7 +9,6 @@ import {
   type Conversation,
   type UserChannelLink,
 } from '@prisma/client';
-import { Queue } from 'bullmq';
 import { PrismaService } from '@/prisma/prisma.service';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { AiOrchestratorService, REPLIES } from '../ai/ai-orchestrator.service';
@@ -19,12 +17,20 @@ import type { OutboundReply, QuickReply } from '../channels/channel-adapter.inte
 import { IntentService } from '../intent/intent.service';
 import { LinkService } from '../link/link.service';
 import { NotificationCommandService } from '../notifications/notification-command.service';
+import { UsageCommandService } from '../ai/usage/usage-command.service';
 import { AgentTaskService } from '../tasks/agent-task.service';
 import { TaskFlowService } from '../tasks/task-flow.service';
 import { AssistantFilesService, type FileReply } from '../assistant/assistant-files.service';
-import { MAX_IMAGE_BYTES, MAX_PDF_BYTES, READ_DOCUMENT, inspectDocument, isSpreadsheet } from '../assistant/attachment-inspection';
+import { isSpreadsheet } from '../assistant/attachment-inspection';
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
+import { parseDecision } from '../tasks/approval';
+import { parseChoice } from '../reading/photo-intent';
+import { ListDraftChatService } from '../reading/list-draft-chat.service';
+import { WhatsAppOutboxService, type WhatsAppSendJob } from './whatsapp-outbox.service';
+import { WhatsAppPhotoService } from './whatsapp-photos.service';
+
+export type { WhatsAppSendJob };
 
 export type InboundText = {
   waMessageId: string;
@@ -51,8 +57,6 @@ export type InboundFile = {
   caption?: string;
   timestamp?: Date;
 };
-
-export type WhatsAppSendJob = { messageId: string };
 
 const SPREADSHEET_TYPES = new Set(['text/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
 const DOCUMENT_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
@@ -148,9 +152,12 @@ export class ConversationService {
     private readonly taskFlow: TaskFlowService,
     private readonly notifCommands: NotificationCommandService,
     private readonly summarization: SummarizationService,
-    @InjectQueue('whatsapp') private readonly whatsappQueue: Queue<WhatsAppSendJob>,
     private readonly adapter: WhatsAppAdapter,
     private readonly files: AssistantFilesService,
+    private readonly usageCommand: UsageCommandService,
+    private readonly outbox: WhatsAppOutboxService,
+    private readonly photos: WhatsAppPhotoService,
+    private readonly listDrafts: ListDraftChatService,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -174,9 +181,18 @@ export class ConversationService {
     const conversation = await this.getOrCreateActiveConversation(link);
     const inboundMessage = await this.persistInbound(conversation, inbound);
 
+    // Words typed just after photos ("make a PO") belong to those photos: they are read together, with one reply.
+    if (this.isNoteText(inbound.text) && (await this.photos.hasWaitingPhotos(conversation.id))) {
+      await this.photos.markAsNote(inboundMessage.id);
+      void this.links.touchLastSeen(link).catch(() => undefined);
+      return;
+    }
+
     void this.links
       .touchLastSeen(link)
-      .then(() => this.buildReply(link, conversation, inbound.text, inboundMessage.id))
+      // The webhook runs with system access to find the sender's company. The turn itself runs inside that company
+      // with row-level security on, as the file path does, so an answer or an approval can only touch its own data.
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, conversation, inbound.text, inboundMessage.id)))
       .then((reply) => this.queueReply(conversation, reply))
       .then(() => this.summarization.maybeSummarize(conversation.id, link.companyId))
       .catch((err: Error) =>
@@ -200,6 +216,14 @@ export class ConversationService {
     if (!link || link.status !== ChannelLinkStatus.ACTIVE) return;
 
     const conversation = await this.getOrCreateActiveConversation(link);
+    const mime = inbound.mimeType.split(';')[0].trim().toLowerCase();
+    const named = inbound.filename?.trim();
+    const spreadsheet = (named && isSpreadsheet(named)) || SPREADSHEET_TYPES.has(mime);
+    // Photos and PDFs are saved now and read by a queued job (an album is read as one note; a restart loses nothing).
+    if (!spreadsheet && DOCUMENT_TYPES[mime]) {
+      await this.photos.receive(link, conversation, { ...inbound, kind: inbound.kind, mimeType: mime });
+      return;
+    }
     const label = inbound.kind === 'image' ? '[photo]' : `[file: ${(inbound.filename ?? 'file').slice(0, 80)}]`;
     const inboundMessage = await this.persistInbound(conversation, {
       waMessageId: inbound.waMessageId,
@@ -217,6 +241,22 @@ export class ConversationService {
       .catch((err: Error) => this.logger.error(`File turn failed for link ${link.id}: ${err.message}`));
   }
 
+  /**
+   * A photo the WhatsApp document menu already stored, sent here to be read as a list (a purchase order, or new
+   * products). Returns false when this number has no active assistant link in that company.
+   */
+  async handOffPhoto(input: { companyId: string; from: string; waMessageId: string; storageKey: string; mimeType: string; filename?: string; caption?: string }): Promise<boolean> {
+    return TenantContext.runWithSystemAccess(async () => {
+      const link = await this.prisma.userChannelLink.findUnique({ where: { channel_phoneNumber: { channel: ChatChannel.WHATSAPP, phoneNumber: input.from } } });
+      if (!link || link.status !== ChannelLinkStatus.ACTIVE || link.companyId !== input.companyId) return false;
+      const conversation = await this.getOrCreateActiveConversation(link);
+      const kind = input.mimeType === 'application/pdf' ? 'document' : 'image';
+      await this.photos.receive(link, conversation, { waMessageId: input.waMessageId, from: input.from, kind, storageKey: input.storageKey, mimeType: input.mimeType, filename: input.filename, caption: input.caption });
+      return true;
+    });
+  }
+
+  /** Spreadsheets go through Data import and become a draft (drafts land in this conversation: Approve / Cancel decide them). */
   private async fileReply(link: UserChannelLink, conversation: Conversation, inbound: InboundFile, inboundMessageId: string): Promise<OutboundReply> {
     const user = await this.links.buildRequestUser(link);
     if (!user) return { body: REPLIES.accountInactive };
@@ -224,44 +264,29 @@ export class ConversationService {
     const mime = inbound.mimeType.split(';')[0].trim().toLowerCase();
     const named = inbound.filename?.trim();
     const spreadsheet = (named && isSpreadsheet(named)) || SPREADSHEET_TYPES.has(mime);
-    const documentExt = DOCUMENT_TYPES[mime];
-    if (!spreadsheet && !documentExt) return { body: FILE_TYPES_REPLY };
+    if (!spreadsheet) return { body: FILE_TYPES_REPLY };
 
-    const limit = spreadsheet ? IMPORT_UPLOAD_HARD_LIMIT : mime === 'application/pdf' ? MAX_PDF_BYTES : MAX_IMAGE_BYTES;
     let buffer: Buffer;
     try {
-      buffer = (await this.adapter.downloadMedia(inbound.mediaId, limit)).buffer;
+      buffer = (await this.adapter.downloadMedia(inbound.mediaId, IMPORT_UPLOAD_HARD_LIMIT)).buffer;
     } catch (err) {
       if (err instanceof MediaError && err.reason === 'too_large') {
-        return { body: `That file is too large. ${spreadsheet ? 'Split the sheet into smaller files.' : 'Photos can be up to 5 MB and PDFs up to 10 MB.'}` };
+        return { body: 'That file is too large. Split the sheet into smaller files.' };
       }
       this.logger.warn(`Could not download WhatsApp media for link ${link.id}: ${(err as Error).message}`);
       return { body: 'I couldn’t download that file from WhatsApp. Please send it again.' };
     }
-    const fallbackName = spreadsheet ? `sheet.${SPREADSHEET_EXT[mime] ?? 'xlsx'}` : `${inbound.kind === 'image' ? 'photo' : 'document'}.${documentExt}`;
-    const originalname = named && (spreadsheet ? isSpreadsheet(named) : true) ? named : fallbackName;
+    const originalname = named && isSpreadsheet(named) ? named : `sheet.${SPREADSHEET_EXT[mime] ?? 'xlsx'}`;
     const file = { originalname, buffer, mimetype: mime, size: buffer.length } as Express.Multer.File;
     const caption = inbound.caption?.trim().slice(0, 500) || undefined;
 
-    if (spreadsheet) {
-      // Meta's ids ("wamid.HBgM…=") have characters an idempotency key may not: use a stable hash of the id instead.
-      const key = `wa-${createHash('sha256').update(inbound.waMessageId || inboundMessageId).digest('hex').slice(0, 48)}`;
-      let result = await this.files.receive(user, file, caption, key, conversation.id);
-      for (let i = 0; result.status === 'checking' && result.importId && i < CHECK_ROUNDS; i += 1) {
-        result = await this.files.progress(user, result.importId, conversation.id);
-      }
-      return this.importReply(result);
+    // Meta's ids ("wamid.HBgM…=") have characters an idempotency key may not: use a stable hash of the id instead.
+    const key = `wa-${createHash('sha256').update(inbound.waMessageId || inboundMessageId).digest('hex').slice(0, 48)}`;
+    let result = await this.files.receive(user, file, caption, key, conversation.id);
+    for (let i = 0; result.status === 'checking' && result.importId && i < CHECK_ROUNDS; i += 1) {
+      result = await this.files.progress(user, result.importId, conversation.id);
     }
-
-    let attachment;
-    try {
-      attachment = inspectDocument(file);
-    } catch (err) {
-      return { body: err instanceof Error ? err.message : 'That file could not be read.' };
-    }
-    const aiText = await this.orchestrator.respond(link, conversation, caption ?? READ_DOCUMENT, inboundMessageId, undefined, [attachment]);
-    const drafted = await this.tasks.findPending(conversation.id);
-    return drafted && DRAFT_RE.test(aiText) ? { body: aiText, buttons: taskButtons(drafted.taskNumber) } : { body: aiText };
+    return this.importReply(result);
   }
 
   /** A spreadsheet's outcome in WhatsApp words: the draft with its buttons, or why there is none. */
@@ -299,12 +324,19 @@ export class ConversationService {
     // 1. Notification preference commands — must execute before intent/AI.
     const notifCommand = this.notifCommands.detect(rawText);
     if (notifCommand) return this.notifCommands.execute(link, notifCommand);
+    // 1b. "usage" / "limit": what is left of the month's AI allowance. No AI call, so it answers even at 100%.
+    if (this.usageCommand.detect(rawText)) return this.usageCommand.reply(link);
 
     // 2. Task pending — approve/cancel takes priority.
     const pending = await this.tasks.findPending(conversation.id);
     if (pending) {
       const decision = await this.taskFlow.handleDecision(link, pending, rawText);
       if (decision) return { body: decision };
+    }
+    // Choosing products or a PO for a reading, Edit, a correction in plain words, or "retry": answered here, no AI call.
+    const listReply = await this.listDrafts.handle(link, conversation, rawText, pending);
+    if (listReply) return listReply;
+    if (pending) {
       // Only route to AI when the message looks like a modification ("change qty to 5",
       // "use supplier X instead"). Greetings, thanks, and unrelated messages get the
       // task reminder so approve/cancel buttons always appear on meaningful context —
@@ -351,47 +383,24 @@ export class ConversationService {
   }
 
   async queueReply(conversation: Conversation, reply: OutboundReply): Promise<void> {
-    if (reply.buttons?.length) {
-      await this.queueOutboundInteractive(conversation, reply.body, reply.buttons);
-    } else {
-      await this.queueOutboundText(conversation, reply.body);
-    }
+    await this.outbox.queueReply(conversation, reply);
   }
 
   /** @deprecated Use queueReply */
   async queueOutbound(conversation: Conversation, _to: string, body: string): Promise<void> {
-    await this.queueOutboundText(conversation, body);
+    await this.outbox.queueText(conversation, body);
   }
 
   private async queueOutboundText(conversation: Conversation, body: string): Promise<void> {
-    const message = await this.prisma.message.create({
-      data: {
-        conversationId: conversation.id,
-        direction: MessageDirection.OUT,
-        type: 'text',
-        body,
-        status: ChatMessageStatus.QUEUED,
-      },
-    });
-    await this.whatsappQueue.add('send-text', { messageId: message.id });
+    await this.outbox.queueText(conversation, body);
   }
 
-  private async queueOutboundInteractive(
-    conversation: Conversation,
-    body: string,
-    buttons: [QuickReply, ...QuickReply[]],
-  ): Promise<void> {
-    const message = await this.prisma.message.create({
-      data: {
-        conversationId: conversation.id,
-        direction: MessageDirection.OUT,
-        type: 'interactive',
-        body,
-        payload: { buttons } as object,
-        status: ChatMessageStatus.QUEUED,
-      },
-    });
-    await this.whatsappQueue.add('send-interactive', { messageId: message.id });
+  /** Words that may be the caption of photos just sent: not an approval, a button, or a command with its own answer. */
+  private isNoteText(text: string): boolean {
+    const t = text.trim();
+    if (!t || parseDecision(t) !== null || parseChoice(t)) return false;
+    if (/^(edit|retry)\b/i.test(t)) return false;
+    return !this.usageCommand.detect(t) && !this.notifCommands.detect(t);
   }
 
   private async handleUnlinkedNumber(inbound: InboundText): Promise<void> {

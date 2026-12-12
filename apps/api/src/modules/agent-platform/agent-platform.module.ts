@@ -11,6 +11,13 @@ import { ProductsModule } from '../products/products.module';
 import { PurchaseOrdersModule } from '../purchase-orders/purchase-orders.module';
 import { ReportsModule } from '../reports/reports.module';
 import { SalesOrdersModule } from '../sales-orders/sales-orders.module';
+import { SalesQuotationsModule } from '../sales-quotations/sales-quotations.module';
+import { StocktakeModule } from '../stocktake/stocktake.module';
+import { DispatchModule } from '../dispatch/dispatch.module';
+import { ReturnsModule } from '../returns/returns.module';
+import { NoteDocumentsService } from './reading/note-documents.service';
+import { ReadingProgressService } from './reading/reading-progress.service';
+import { TenantConfigModule } from '@/common/config/config.module';
 import { ShopsModule } from '../shops/shops.module';
 import { StorageLocationsModule } from '../storage-locations/storage-locations.module';
 import { StockTransfersModule } from '../stock-transfers/stock-transfers.module';
@@ -21,6 +28,7 @@ import { selectAiProvider, selectVisionProvider, type VisionAi } from './ai/prov
 import { AI_PROVIDER, AI_VISION } from './ai/provider/ai-provider.token';
 import { BedrockProvider } from './ai/provider/bedrock.provider';
 import { DeepSeekProvider } from './ai/provider/deepseek.provider';
+import { StorageModule } from '@/common/storage/storage.module';
 import { AnthropicProvider } from './ai/provider/anthropic.provider';
 import { ReadToolsService } from './ai/tools/read/read-tools.service';
 import { CatalogWriteToolsService } from './ai/tools/write/catalog-write-tools.service';
@@ -48,6 +56,13 @@ import { AgentTaskService } from './tasks/agent-task.service';
 import { TaskExecutorService } from './tasks/task-executor.service';
 import { TaskFlowService } from './tasks/task-flow.service';
 import { UsageLimitService } from './ai/usage/usage-limit.service';
+import { UsageCommandService } from './ai/usage/usage-command.service';
+import { ReadingService } from './reading/reading.service';
+import { ReadingMatchService } from './reading/reading-match.service';
+import { ReadingStoreService } from './reading/reading-store.service';
+import { ReadingTurnService } from './reading/reading-turn.service';
+import { ReadingDraftService } from './reading/reading-draft.service';
+import { ListDraftChatService } from './reading/list-draft-chat.service';
 import { UserAllowanceService } from './ai/usage/user-allowance.service';
 import { PlatformAiAllowanceController } from './ai/usage/platform-ai-allowance.controller';
 import { PlatformAiAllowanceService } from './ai/usage/platform-ai-allowance.service';
@@ -69,6 +84,9 @@ import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConversationProcessor } from './conversation/conversation.processor';
 import { ConversationService } from './conversation/conversation.service';
+import { WhatsAppOutboxService } from './conversation/whatsapp-outbox.service';
+import { READING_QUEUE, WhatsAppPhotoService } from './conversation/whatsapp-photos.service';
+import { WhatsAppPhotoProcessor } from './conversation/whatsapp-photos.processor';
 import { WhatsAppBusinessModule } from '../whatsapp-business/whatsapp-business.module';
 import { IntentService } from './intent/intent.service';
 import { LinkController } from './link/link.controller';
@@ -103,8 +121,10 @@ import { SummarizationService } from './ai/summarization.service';
     WorkflowEngineModule,
     PlatformNotificationsModule,
     BullModule.registerQueue({ name: 'whatsapp' }),
+    BullModule.registerQueue({ name: READING_QUEUE }),
     BullModule.registerQueue({ name: 'agent-notifications' }),
     CacheModule,
+    StorageModule,
     NotificationsModule,
     ReportsModule,
     ProductsModule,
@@ -112,6 +132,11 @@ import { SummarizationService } from './ai/summarization.service';
     ShopsModule,
     PurchaseOrdersModule,
     SalesOrdersModule,
+    SalesQuotationsModule,
+    StocktakeModule,
+    DispatchModule,
+    ReturnsModule,
+    TenantConfigModule,
     WhatsAppBusinessModule,
     CustomersModule,
     GoodsReceiptsModule,
@@ -142,6 +167,9 @@ import { SummarizationService } from './ai/summarization.service';
     WhatsAppAdapter,
     ConversationService,
     ConversationProcessor,
+    WhatsAppOutboxService,
+    WhatsAppPhotoService,
+    WhatsAppPhotoProcessor,
     LinkService,
     LinkTokenCleanupService,
     IntentService,
@@ -186,6 +214,15 @@ import { SummarizationService } from './ai/summarization.service';
     UsageLimitService,
     AiGuardrailsService,
     UserAllowanceService,
+    UsageCommandService,
+    ReadingService,
+    ReadingMatchService,
+    ReadingStoreService,
+    ReadingTurnService,
+    ReadingDraftService,
+    ReadingProgressService,
+    NoteDocumentsService,
+    ListDraftChatService,
     PlatformAiAllowanceService,
     PlatformAuditService,
     AiOrchestratorService,
@@ -198,6 +235,6 @@ import { SummarizationService } from './ai/summarization.service';
     NotificationCommandService,
     SummarizationService,
   ],
-  exports: [ConversationService, AI_PROVIDER, AI_VISION, AiSettingsService, UsageLimitService, PlatformHealthService, AiGuardrailsService],
+  exports: [ConversationService, AI_PROVIDER, AI_VISION, AiSettingsService, UsageLimitService, UserAllowanceService, PlatformHealthService, AiGuardrailsService],
 })
 export class AgentPlatformModule {}

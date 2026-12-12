@@ -1,13 +1,12 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { CreditNoteStatus, InvoiceKind, InvoiceStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { shopToday } from '../../common/utils/tenant-today';
+import { BILLING_PORT, type BillingPort } from '../../common/ledger-port/billing-port';
 import { PrismaService } from '../../prisma/prisma.service';
-import { GstRegistersService } from '../compliance/gst/gst-registers.service';
-import { shopTakings } from '../store-closing/day-takings';
 import { PosShiftsService } from './pos-shifts.service';
 
 function day(value: string) {
@@ -26,7 +25,7 @@ function day(value: string) {
 export class PosDaySummaryService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly gst: GstRegistersService,
+    @Inject(BILLING_PORT) private readonly billing: BillingPort,
     private readonly shifts: PosShiftsService,
   ) {}
 
@@ -51,8 +50,8 @@ export class PosDaySummaryService {
       _count: { _all: true },
       _sum: { amount: true },
     });
-    const takings = await shopTakings(this.prisma, companyId, shopId, date, next);
-    const gstr1 = await this.gst.gstr1(companyId, { from: iso, to: iso, shopId });
+    const takings = await this.billing.shopTakings(this.prisma, companyId, shopId, date, next);
+    const gstr1 = await this.billing.gstr1ForDay(companyId, { shopId, date: iso });
     const shifts = await this.shifts.list(user, { shopId, date: iso });
     const closing = await this.prisma.storeClosingSession.findUnique({
       where: { shopId_closingDate: { shopId, closingDate: date } },

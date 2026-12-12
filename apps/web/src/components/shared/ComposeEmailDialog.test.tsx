@@ -94,6 +94,44 @@ describe('ComposeEmailDialog', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 
+  describe('a customer or supplier with no email address on record', () => {
+    const noAddress = {
+      to: '',
+      suggestions: [] as string[],
+      warnings: ['No email address is saved on the record. Type the address to send this to; it is used for this email only and is not saved.'],
+    };
+
+    it('opens with an empty To and the server\'s warning, and will not send until an address is typed', async () => {
+      const { user } = setup(noAddress);
+      const to = await screen.findByLabelText('To');
+      expect(to).toHaveValue('');
+      expect(to).toHaveAttribute('placeholder', 'name@example.com');
+      expect(screen.getByRole('alert')).toHaveTextContent('No email address is saved on the record');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+      // Something that is not an address does not enable Send; the server would refuse it anyway.
+      await user.type(to, 'not-an-address');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Send' })).toHaveAttribute('title', 'Enter a valid email address to send it to.');
+    });
+
+    it('sends to the address typed, as the only change from the standard email', async () => {
+      const { user, onOpenChange } = setup(noAddress);
+      await user.type(await screen.findByLabelText('To'), 'Walk.In@Shop.test');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+      expect(api.post).toHaveBeenLastCalledWith('/invoices/inv-1/send', { to: 'Walk.In@Shop.test' });
+    });
+
+    it('offers the addresses of the record\'s contacts to pick from', async () => {
+      const { user } = setup({ ...noAddress, suggestions: ['accounts@acme.test'] });
+      await user.click(await screen.findByRole('button', { name: 'accounts@acme.test' }));
+      expect(screen.getByLabelText('To')).toHaveValue('accounts@acme.test');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
+  });
+
   it('shows a preview of the email with the changes, and warnings from the server', async () => {
     const { user } = setup({ warnings: ['bad@acme.test no longer receives email from your workspace and will be left out.'] });
     await screen.findByDisplayValue('buyer@acme.test');

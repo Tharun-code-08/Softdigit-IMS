@@ -390,7 +390,7 @@ export class DocumentEmailService {
       pdf: () => Promise<{ buffer: Buffer; filename: string }>;
     },
   ): Promise<DocumentEmailSendResult> {
-    const composed = applyCompose({ recipient: args.recipient, overrides: args.prepared, compose: args.compose });
+    const composed = applyCompose({ recipient: args.recipient, overrides: args.prepared, compose: args.compose, draft: args.draft });
     const recipient = composed.recipient;
     const overrides = composed.overrides;
     if (args.draft) return this.draftResult(args, recipient, overrides);
@@ -480,7 +480,7 @@ export class DocumentEmailService {
     } & SendExtras,
     options?: { asyncOnly?: boolean },
   ): Promise<DocumentEmailSendResult> {
-    const composed = applyCompose({ recipient: args.recipient, overrides: args.payload.overrides, compose: args.compose });
+    const composed = applyCompose({ recipient: args.recipient, overrides: args.payload.overrides, compose: args.compose, draft: args.draft });
     const recipient = composed.recipient;
     const payload = { ...args.payload, overrides: composed.overrides } as DocumentEmailPayload;
     if (args.draft) return this.draftResult(args, recipient, composed.overrides);
@@ -549,7 +549,7 @@ export class DocumentEmailService {
       return {
         sent: false,
         queued: true,
-        to: args.recipient,
+        to: recipient,
         attachment: null,
         pdfAttached: false,
         emailStatus: 'pending_pdf',
@@ -571,7 +571,7 @@ export class DocumentEmailService {
       return {
         sent: false,
         queued: true,
-        to: args.recipient,
+        to: recipient,
         attachment: null,
         pdfAttached: false,
         emailStatus: 'pending_pdf',
@@ -597,6 +597,13 @@ export class DocumentEmailService {
       this.mail.describeBusinessSender(args.companyId),
     ]);
     const warnings: string[] = [];
+    if (!recipient) {
+      warnings.push(
+        suggestions.length
+          ? 'No email address is saved on the record. Choose one of its contacts below, or type an address; it is used for this email only.'
+          : 'No email address is saved on the record. Type the address to send this to; it is used for this email only and is not saved.',
+      );
+    }
     if (!sender) {
       warnings.push('No sender is set up for this workspace, so this email cannot be sent yet.');
     }

@@ -305,6 +305,8 @@ export type AllowanceMember = {
 };
 export type TenantAllowance = {
   platformDefaultCents: number;
+  planDefaultCents: number;
+  plan: string;
   companyDefaultCents: number | null;
   monthStart: string;
   resetsAt: string;

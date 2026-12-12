@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { trackEvent } from '@/lib/analytics';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { fieldSize, fieldSurface } from '@/lib/field-styles';
@@ -26,6 +27,8 @@ import {
 
 type TalkToUsFormProps = {
   source: LeadSource;
+  /** Where on the site the form is, for the talk_to_us_submit event; `source` when left out. */
+  analyticsSource?: string;
   /** Shown on the thank-you screen as a Close button; leave out where there is nothing to close. */
   onClose?: () => void;
   /** Keeps field ids unique when two forms are on one page. */
@@ -50,7 +53,7 @@ function Field({ id, label, required, error, hint, children }: { id: string; lab
  * The "Talk to us" form: a dialog (TalkToUsDialog) and the contact page both show it. A request goes to the
  * public leads endpoint, and the sales team calls back.
  */
-export function TalkToUsForm({ source, onClose, idPrefix = 'lead' }: TalkToUsFormProps) {
+export function TalkToUsForm({ source, analyticsSource, onClose, idPrefix = 'lead' }: TalkToUsFormProps) {
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
@@ -75,6 +78,8 @@ export function TalkToUsForm({ source, onClose, idPrefix = 'lead' }: TalkToUsFor
     try {
       await api.post('/public/leads', buildLeadPayload(values, source, turnstileToken));
       setSent(true);
+      // Only a request the API took counts; the event carries where the form was, never what was typed.
+      trackEvent('talk_to_us_submit', { source: analyticsSource ?? source });
     } catch (err) {
       // The captcha token was spent by this attempt; get a fresh one.
       setTurnstileResetKey((n) => n + 1);

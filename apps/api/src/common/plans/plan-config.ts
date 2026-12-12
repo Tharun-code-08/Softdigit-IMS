@@ -47,6 +47,21 @@ export const PLAN_LIMITS: Readonly<Record<SubscriptionPlan, PlanLimits>> = {
 };
 
 /**
+ * A person's monthly AI allowance by plan, in US cents, used when their workspace has no allowance of its own (a platform
+ * admin can still set one per workspace, and Enterprise does). One allowance covers the web assistant, the phone app and
+ * WhatsApp together, and the person sees a share and a reset date, never money. A photo or PDF read costs far more than a
+ * typed question (roughly 10 to 15 US cents against under one), so the numbers are sized in photo reads.
+ * AI_ALLOWANCE_CENTS_TRIAL / _PRO / _PLUS override a plan's figure without a deploy.
+ */
+export const AI_ALLOWANCE_CENTS: Readonly<Record<SubscriptionPlan, number>> = { TRIAL: 100, PRO: 300, PLUS: 500 };
+
+export function planAllowanceCents(plan: SubscriptionPlan, env: Record<string, string | number | undefined> = process.env): number {
+  // Validated config hands numbers, the raw environment strings.
+  const raw = env[`AI_ALLOWANCE_CENTS_${plan}`];
+  return parsePositiveInt(raw === undefined ? undefined : String(raw), AI_ALLOWANCE_CENTS[plan]);
+}
+
+/**
  * Data import quotas per plan (E21). Enforced by ImportQuotaService on the
  * server; a company can be given different limits by a platform admin through
  * the `import_limits_v1:company:<id>` system setting (see import-quota.service).

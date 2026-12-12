@@ -100,3 +100,13 @@ describe('allowance month (India time)', () => {
     expect(allowanceMonthStart(new Date('2026-12-31T19:00:00Z')).toISOString()).toBe('2026-12-31T18:30:00.000Z');
   });
 });
+
+describe('India-time windows', () => {
+  // Server clocks in UTC (and anywhere else) must agree with the allowance about which day it is.
+  it('starts the company day at midnight India time', () => {
+    const { allowanceDayStart } = jest.requireActual('./india-time') as typeof import('./india-time');
+    expect(allowanceDayStart(new Date('2026-12-10T18:29:00Z')).toISOString()).toBe('2026-12-09T18:30:00.000Z');
+    expect(allowanceDayStart(new Date('2026-12-10T18:30:00Z')).toISOString()).toBe('2026-12-10T18:30:00.000Z');
+    expect(allowanceDayStart(new Date('2026-12-31T20:00:00Z')).toISOString()).toBe('2026-12-31T18:30:00.000Z');
+  });
+});

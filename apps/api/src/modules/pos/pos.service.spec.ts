@@ -1,4 +1,6 @@
 import { PosService } from './pos.service';
+import type { PosSaleFact } from '../../common/ledger-port/billing-port';
+import { billingPortStub } from '../../common/ledger-port/billing-port.testing';
 import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 import { pricingOff } from '../pricing/line-pricing.testing';
 import { Prisma } from '@prisma/client';
@@ -27,14 +29,11 @@ describe('PosService', () => {
         create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'svc', productCode: data.productCode, description: data.description, uom: data.uom, sellingPrice: 0, gstRate: null, hsnCode: null, companyId: data.companyId, isSerialised: false })),
       },
       productPlant: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
-      invoiceItem: { createMany: jest.fn() },
       // Prices exclusive of GST here (the MRP basis is covered by its own tests).
       companySetting: { findUnique: jest.fn().mockResolvedValue({ value: 'false' }) },
       hsnCode: { findMany: jest.fn().mockResolvedValue([]) },
       salesOrderHeader: { create: jest.fn().mockResolvedValue({ id: 'so1', soNumber: 'SO-1' }) },
       salesOrderItem: { create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: `line${tx.salesOrderItem.create.mock.calls.length}`, ...data })) },
-      invoiceHeader: { create: jest.fn().mockResolvedValue({ id: 'inv1', invoiceNumber: 'INV-1', totalValue: 118, paidValue: 118 }) },
-      paymentReceipt: { create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'pay1', ...data })) },
     };
     const prisma: any = { $transaction: jest.fn((work: any) => work(tx)), product: { findMany: jest.fn().mockResolvedValue([]) } };
     const stock: any = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)), postMovementOnce: jest.fn() };
@@ -42,11 +41,20 @@ describe('PosService', () => {
     const numbers: any = { nextConfiguredShopScopedNumber: jest.fn().mockResolvedValue('SO-1'), nextConfiguredNumber: jest.fn().mockResolvedValue('RCPT-N').mockResolvedValueOnce('INV-1').mockResolvedValueOnce('RCPT-1') };
     const audit: any = { logTenant: jest.fn() };
     const subscriptions: any = { assertFeatureForShop: jest.fn() };
-    return { service: new PosService(prisma, stock, valuation, numbers, audit, subscriptions, { post: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never, { requestInTx: jest.fn().mockResolvedValue(null), beforeVoid: jest.fn().mockResolvedValue(undefined) } as never, pricingOff, { forSale: jest.fn().mockResolvedValue(null) } as never, { openShiftFor: jest.fn().mockResolvedValue(null) } as never, ledgerPortStub() as never), tx, prisma, stock, valuation, audit };
+    // The books create the bill and the receipts: the stub hands back the rows the till passes on to its response.
+    const billing = billingPortStub();
+    billing.issuePosSale.mockImplementation(async (_tx, fact) => ({
+      invoice: { id: 'inv1', invoiceNumber: fact.invoiceNumber, totalValue: fact.totalValue, paidValue: fact.totalValue } as never,
+      payments: fact.payments.map((payment, i) => ({ id: `pay${i + 1}`, ...payment }) as never),
+    }));
+    return { service: new PosService(prisma, stock, valuation, numbers, audit, subscriptions, pricingOff, { forSale: jest.fn().mockResolvedValue(null) } as never, { openShiftFor: jest.fn().mockResolvedValue(null) } as never, ledgerPortStub() as never, billing as never), tx, prisma, stock, valuation, audit, billing };
   }
 
+  /** The facts the sale handed the books. */
+  const saleFact = (billing: ReturnType<typeof billingPortStub>): PosSaleFact => billing.issuePosSale.mock.calls[0][1];
+
   it('creates a GST sale, one stock issue, invoice and payment atomically', async () => {
-    const { service, prisma, valuation, tx } = setup();
+    const { service, prisma, valuation, tx, billing } = setup();
     const result = await service.completeSale(user, { shopId: 'shop1', lines: [{ productId: 'p1', quantity: 1 }], payments: [{ method: 'cash', amount: 118 }], idempotencyKey: 'sale-1' } as any);
     expect(prisma.$transaction).toHaveBeenCalled();
     expect(tx.salesOrderHeader.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ totalValue: expect.anything(), status: 'FULFILLED' }) }));
@@ -54,8 +62,12 @@ describe('PosService', () => {
     // Order, invoice and receipt carry the tenant's base currency.
     expect(tx.tenantRegionalSettings.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId: 'company1' } }));
     expect(tx.salesOrderHeader.create.mock.calls[0][0].data.currency).toBe('INR');
-    expect(tx.invoiceHeader.create.mock.calls[0][0].data.currency).toBe('INR');
-    expect(tx.paymentReceipt.create.mock.calls[0][0].data.currency).toBe('INR');
+    // The bill and the receipt are created in the sale's own transaction, in the same currency.
+    expect(billing.issuePosSale).toHaveBeenCalledTimes(1);
+    expect(billing.issuePosSale.mock.calls[0][0]).toBe(tx);
+    expect(saleFact(billing)).toEqual(expect.objectContaining({ currency: 'INR', companyId: 'company1', shopId: 'shop1', userId: 'u1', salesOrderId: 'so1', invoiceNumber: 'INV-1', saleDate: expect.any(Date) }));
+    expect(saleFact(billing).payments).toEqual([expect.objectContaining({ receiptNumber: 'RCPT-1', method: 'CASH', reference: null })]);
+    expect(saleFact(billing).payments[0].amount.toString()).toBe('118');
     expect(valuation.postOutflow).toHaveBeenCalledWith(tx, expect.objectContaining({ type: 'GOODS_ISSUE', qty: expect.anything(), sourceType: 'POS_SALE', sourceLineId: 'line1', idempotencyKey: 'pos:so1:line1' }));
     expect(valuation.postOutflow.mock.calls[0][1]).not.toHaveProperty('unitRate');
     expect(result.invoice.invoiceNumber).toBe('INV-1');
@@ -87,18 +99,18 @@ describe('PosService', () => {
     const sale = (extra: Record<string, unknown>) => ({ shopId: 'shop1', lines: [{ productId: 'p1', quantity: 1 }], payments: [{ method: 'cash', amount: 118 }], ...extra }) as any;
 
     it("keeps a walk-in buyer's name and mobile number on the invoice", async () => {
-      const { service, tx } = setup();
+      const { service, tx, billing } = setup();
       await service.completeSale(user, sale({ walkIn: true, walkInName: '  Ravi   Kumar ', walkInPhone: '+91 98765-43210' }));
       expect(tx.customer.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { shopId_customerCode: { shopId: 'shop1', customerCode: 'WALK-IN' } } }));
-      expect(tx.invoiceHeader.create.mock.calls[0][0].data).toEqual(expect.objectContaining({ customerId: 'walkin', walkInName: 'Ravi Kumar', walkInPhone: '+919876543210' }));
+      expect(saleFact(billing)).toEqual(expect.objectContaining({ customer: expect.objectContaining({ id: 'walkin' }), walkInName: 'Ravi Kumar', walkInPhone: '+919876543210' }));
     });
 
     it('sells to the walk-in customer even when the till has another default customer', async () => {
-      const { service, tx } = setup();
+      const { service, tx, billing } = setup();
       (service as any).profiles = { forSale: jest.fn().mockResolvedValue({ id: 'till1', paymentMethods: [], defaultCustomerId: 'c2', priceListId: null, requiresShift: false }) };
       await service.completeSale(user, sale({ walkIn: true, walkInName: 'Ravi' }));
       expect(tx.customer.findUnique).not.toHaveBeenCalled();
-      expect(tx.invoiceHeader.create.mock.calls[0][0].data).toEqual(expect.objectContaining({ customerId: 'walkin', walkInName: 'Ravi', walkInPhone: null }));
+      expect(saleFact(billing)).toEqual(expect.objectContaining({ customer: expect.objectContaining({ id: 'walkin' }), walkInName: 'Ravi', walkInPhone: null }));
     });
 
     it("asks for the walk-in buyer's name before anything is saved", async () => {
@@ -108,16 +120,16 @@ describe('PosService', () => {
     });
 
     it("refuses a buyer's name on a sale to a named customer, and walkIn with a customer", async () => {
-      const { service, tx } = setup();
+      const { service, billing } = setup();
       await expect(service.completeSale(user, sale({ customerId: 'c2', walkInName: 'Ravi' }))).rejects.toThrow('only kept for the walk-in customer');
-      expect(tx.invoiceHeader.create).not.toHaveBeenCalled();
+      expect(billing.issuePosSale).not.toHaveBeenCalled();
       await expect(service.completeSale(user, sale({ walkIn: true, customerId: 'c2', walkInName: 'Ravi' }))).rejects.toThrow('leave customerId out');
     });
 
     it('still takes a sale from an older till that names no one (no walkIn flag)', async () => {
-      const { service, tx } = setup();
+      const { service, billing } = setup();
       await service.completeSale(user, sale({}));
-      expect(tx.invoiceHeader.create.mock.calls[0][0].data).toEqual(expect.objectContaining({ customerId: 'walkin', walkInName: null, walkInPhone: null }));
+      expect(saleFact(billing)).toEqual(expect.objectContaining({ customer: expect.objectContaining({ id: 'walkin' }), walkInName: null, walkInPhone: null }));
     });
   });
 
@@ -129,7 +141,7 @@ describe('PosService', () => {
   });
 
   it('sells a service line as typed: no stock, its own text, SAC and GST on the invoice lines', async () => {
-    const { service, stock, valuation, tx } = setup();
+    const { service, stock, valuation, tx, billing } = setup();
     // 1 × 100 + 18% = 118 for the product; 2 × 250 + 18% = 590 for the fitting.
     await service.completeSale(user, { shopId: 'shop1', lines: [{ productId: 'p1', quantity: 1 }, { service: { description: ' Fitting charges ', unitPrice: 250, gstRate: 18, hsnCode: '998714', uom: 'hrs' }, quantity: 2 }], payments: [{ method: 'cash', amount: 708 }] } as any);
     expect(stock.resolveBalance).toHaveBeenCalledTimes(1);
@@ -138,24 +150,24 @@ describe('PosService', () => {
     // The order line sells against the shop's service placeholder.
     expect(tx.product.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ productCode: 'SVC-POS-S01', category: 'Service' }) }));
     expect(tx.salesOrderItem.create.mock.calls[1][0].data).toEqual(expect.objectContaining({ productId: 'svc', uom: 'HRS' }));
-    const rows = tx.invoiceItem.createMany.mock.calls[0][0].data;
+    const rows = saleFact(billing).serviceLines!;
     expect(rows).toHaveLength(2);
     expect(rows[0]).toEqual(expect.objectContaining({ lineNo: 1, productId: 'p1', description: 'Product' }));
     expect(rows[1]).toEqual(expect.objectContaining({ lineNo: 2, productId: null, description: 'Fitting charges', hsnCode: '998714', uom: 'HRS' }));
-    expect(rows[1].gstRate.toString()).toBe('18');
-    expect(rows[1].lineValue.toString()).toBe('590');
+    expect(String(rows[1].gstRate)).toBe('18');
+    expect(String(rows[1].lineValue)).toBe('590');
   });
 
   it('sells a service on its own with nothing in stock, and writes no invoice lines for a product-only sale', async () => {
-    const { service, stock, tx } = setup();
+    const { service, stock, billing } = setup();
     stock.resolveBalance.mockResolvedValue(new Prisma.Decimal(0));
     await service.completeSale(user, { shopId: 'shop1', lines: [{ service: { description: 'Repair', unitPrice: 100 }, quantity: 1 }], payments: [{ method: 'cash', amount: 100 }] } as any);
     expect(stock.resolveBalance).not.toHaveBeenCalled();
-    expect(tx.invoiceItem.createMany).toHaveBeenCalledTimes(1);
+    expect(saleFact(billing).serviceLines).toHaveLength(1);
 
     const second = setup();
     await second.service.completeSale(user, { shopId: 'shop1', lines: [{ productId: 'p1', quantity: 1 }], payments: [{ method: 'cash', amount: 118 }] } as any);
-    expect(second.tx.invoiceItem.createMany).not.toHaveBeenCalled();
+    expect(saleFact(second.billing).serviceLines).toBeNull();
   });
 
   it('refuses a line that is neither a product nor a service, or a free service', async () => {

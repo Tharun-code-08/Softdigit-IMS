@@ -1,5 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConversationService } from '../agent-platform/conversation/conversation.service';
 import {
   AuditAction,
   Prisma,
@@ -30,13 +31,16 @@ import {
   MAX_PDF_BYTES,
   MEDIA_EXT,
   PLATFORM_CHANNEL,
+  READ_OPTIONS,
   RATE_LIMIT,
   RATE_WINDOW_MS,
   START_WORDS,
   SUPPORTED_TYPES,
   WHATSAPP_INTAKE_QUEUE,
   parseChoice,
+  readChoiceId,
   typeChoiceId,
+  type ReadAction,
   type IntakeApplyJob,
   type IntakeExtractJob,
   type IntakeInboundJob,
@@ -90,6 +94,7 @@ export class IntakeService {
     private readonly applier: IntakeApplyService,
     private readonly audit: AuditService,
     @InjectQueue(WHATSAPP_INTAKE_QUEUE) private readonly queue: Queue<IntakeJob>,
+    @Optional() private readonly assistant?: ConversationService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -120,7 +125,7 @@ export class IntakeService {
       const session = await TenantContext.runWithSystemAccess(() =>
         this.prisma.whatsAppIntakeSession.findUnique({ where: { channelKey_phoneNumber: { channelKey, phoneNumber: from } } }),
       );
-      if (!session?.pendingDocType && !session?.pendingDocumentId) return false;
+      if (!session?.pendingDocType && !session?.pendingDocumentId && !session?.pendingReadAction) return false;
     }
 
     return TenantContext.run({ companyId: sender.companyId, inRLSTx: false, systemAccess: false }, async () => {
@@ -195,6 +200,10 @@ export class IntakeService {
       title: o.title,
       description: SUPPORTED_TYPES.includes(o.type) ? o.description : `${o.description} (coming soon)`,
     }));
+    // Staff can also have a list read by the assistant (a purchase order, or new products) instead of the document engine.
+    if (sender.kind === WhatsAppIntakeSenderKind.STAFF && this.assistant) {
+      for (const o of READ_OPTIONS) rows.push({ id: readChoiceId(o.action), title: o.title, description: o.description });
+    }
     return this.channels.send(job.companyId, job.channelKey, job.from, { text: body, list: { button: 'Choose type', rows } });
   }
 
@@ -203,7 +212,7 @@ export class IntakeService {
       if (session.pendingDocumentId) {
         await this.transition(session.pendingDocumentId, WhatsAppIntakeStatus.REJECTED, { note: 'Cancelled on WhatsApp', from: [WhatsAppIntakeStatus.RECEIVED], patch: { rejectedReason: 'Cancelled by the sender' } });
       }
-      await this.prisma.whatsAppIntakeSession.update({ where: { id: session.id }, data: { pendingDocType: null, pendingDocumentId: null } });
+      await this.prisma.whatsAppIntakeSession.update({ where: { id: session.id }, data: { pendingDocType: null, pendingDocumentId: null, pendingReadAction: null } });
       await this.reply(job, 'Cancelled. Send a photo of a document any time.');
       return;
     }
@@ -213,6 +222,7 @@ export class IntakeService {
   private async onChoice(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocumentId: string | null }): Promise<void> {
     const choice = parseChoice(job.choiceId);
     if (!choice) return;
+    if (choice.action === 'read') return this.onReadChoice(job, sender, session, choice.read);
     if (choice.action === 'type') {
       if (!this.allowedTypes(sender).includes(choice.type)) {
         await this.reply(job, 'You can send only payment receipts on this number.');
@@ -259,7 +269,7 @@ export class IntakeService {
     await this.enqueueApply({ kind: 'apply', companyId: job.companyId, documentId: doc.id, actorUserId: sender.userId, via: 'WHATSAPP' });
   }
 
-  private async onMedia(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocType: WhatsAppIntakeDocType | null; pendingDocumentId: string | null }): Promise<void> {
+  private async onMedia(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocType: WhatsAppIntakeDocType | null; pendingDocumentId: string | null; pendingReadAction?: string | null }): Promise<void> {
     let doc: WhatsAppIntakeDocument;
     try {
       doc = await this.prisma.whatsAppIntakeDocument.create({
@@ -301,6 +311,12 @@ export class IntakeService {
     }
 
     const allowed = this.allowedTypes(sender);
+    // The person already said "read this as a list": hand the stored photo to the assistant.
+    if (session.pendingReadAction === 'po' || session.pendingReadAction === 'products') {
+      await this.prisma.whatsAppIntakeSession.update({ where: { id: session.id }, data: { pendingReadAction: null, pendingDocType: null, pendingDocumentId: null } });
+      await this.handOver(job, sender, doc.id, session.pendingReadAction);
+      return;
+    }
     const known = session.pendingDocType ?? (allowed.length === 1 ? allowed[0] : null);
     if (known) {
       await this.prisma.whatsAppIntakeSession.update({ where: { id: session.id }, data: { pendingDocType: null, pendingDocumentId: null } });
@@ -311,6 +327,44 @@ export class IntakeService {
     // An earlier photo still waiting for its type is left in the Inbox; the newest one is asked about.
     await this.prisma.whatsAppIntakeSession.update({ where: { id: session.id }, data: { pendingDocumentId: doc.id } });
     await this.askType(job, sender, 'What is this document?');
+  }
+
+  /** "Read this as a list": for the photo already waiting, or (when none) for the next one sent. */
+  private async onReadChoice(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocumentId: string | null }, read: ReadAction): Promise<void> {
+    if (sender.kind !== WhatsAppIntakeSenderKind.STAFF || !sender.userId || !this.assistant) {
+      await this.reply(job, 'Only staff can have a list read this way.');
+      return;
+    }
+    const label = READ_OPTIONS.find((o) => o.action === read)!.label;
+    if (session.pendingDocumentId) {
+      const doc = await this.prisma.whatsAppIntakeDocument.findFirst({
+        where: { id: session.pendingDocumentId, companyId: job.companyId, phoneNumber: job.from, status: WhatsAppIntakeStatus.RECEIVED },
+      });
+      await this.prisma.whatsAppIntakeSession.update({ where: { id: session.id }, data: { pendingDocumentId: null, pendingDocType: null, pendingReadAction: null } });
+      if (doc) {
+        await this.handOver(job, sender, doc.id, read);
+        return;
+      }
+    }
+    await this.prisma.whatsAppIntakeSession.update({ where: { id: session.id }, data: { pendingReadAction: read, pendingDocType: null } });
+    await this.reply(job, `OK. Now send the photo of the ${label}.`);
+  }
+
+  /** Gives a stored photo to the assistant's list reading; the document leaves the engine's queue. */
+  private async handOver(job: IntakeInboundJob, sender: IntakeSender, documentId: string, read: ReadAction): Promise<void> {
+    const doc = await this.prisma.whatsAppIntakeDocument.findFirst({ where: { id: documentId, companyId: job.companyId } });
+    const option = READ_OPTIONS.find((o) => o.action === read)!;
+    if (!doc || !doc.mediaKey || !sender.userId || !this.assistant) {
+      await this.reply(job, 'I could not take that photo. Please send it again.');
+      return;
+    }
+    const caption = [option.caption, doc.caption].filter(Boolean).join('. ');
+    const taken = await this.assistant.handOffPhoto({ companyId: job.companyId, from: job.from, waMessageId: doc.waMessageId, storageKey: doc.mediaKey, mimeType: doc.mediaMime, caption });
+    if (!taken) {
+      await this.reply(job, 'Link this number to the SoftdigitIMS assistant first, then send the photo again. It reads lists in your chat.');
+      return;
+    }
+    await this.transition(doc.id, WhatsAppIntakeStatus.REJECTED, { note: 'Read as a list by the assistant', actorUserId: sender.userId, from: [WhatsAppIntakeStatus.RECEIVED], patch: { rejectedReason: 'Read as a list by the assistant' } });
   }
 
   private async classify(documentId: string, type: WhatsAppIntakeDocType, _from: string): Promise<void> {
@@ -340,7 +394,7 @@ export class IntakeService {
         doc_(doc),
         result.reason === 'unreadable'
           ? 'Sorry, the document could not be read clearly. Please send a sharper, straight photo in good light.'
-          : 'Reading documents is not available right now. The photo is saved in the WhatsApp Inbox on the website.',
+          : (result.reply ?? 'Reading documents is not available right now. The photo is saved in the WhatsApp Inbox on the website.'),
       );
       return;
     }

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import type { SentVia } from '@/lib/document-send-result';
 
 export type SalesQuotationItem = {
   id: string;
@@ -15,12 +16,10 @@ export type SalesQuotationItem = {
   product?: { id: string; productCode?: string; description?: string };
 };
 
+/** Who a sent quotation's email went to, and how it went out (see SentVia). */
 export type QuotationEmailDelivery = {
-  messageId: string;
   to: string;
-  from: string;
-  replyTo: string;
-  bcc?: string;
+  sentVia?: SentVia;
 };
 
 export type SalesQuotation = {

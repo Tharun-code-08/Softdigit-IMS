@@ -18,7 +18,7 @@ import { CreateSupplierDto } from '../suppliers/dto/create-supplier.dto';
 import { SuppliersService } from '../suppliers/suppliers.service';
 import { lineBase } from './intake-checks';
 import type { CardMatches, IntakeMatches, PaymentMatches, PurchaseBillMatches } from './intake-evaluate.service';
-import { aliasKey, phoneKey } from './intake-matching';
+import { aliasKey, phoneKey } from '../../common/matching/name-matching';
 import type { PaymentReceiptData, PurchaseBillData, VisitingCardData } from './intake.schemas';
 
 /** What applying made, step by step; saved after every step so a retry carries on instead of repeating it. */

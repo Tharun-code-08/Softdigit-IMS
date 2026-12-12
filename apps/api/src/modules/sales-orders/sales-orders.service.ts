@@ -43,7 +43,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { salesOrderCustomerDefaults } from '../email-notifications/email-notifications.outbound';
 import type { SalesOrderCustomerEmailContent } from '../../common/mail/transactional-email.templates';
 import { formatEmailDate, formatEmailMoney } from '../../common/mail/email-formatters';
-import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
+import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
@@ -759,12 +759,11 @@ export class SalesOrdersService {
       throw new BadRequestException('Confirm the sales order before emailing it to the customer.');
     }
 
-    const recipient = order.customer.email?.trim();
-    if (!recipient) {
-      throw new BadRequestException(
-        `Customer email is missing for "${order.customer.customerName}". Add an email on the customer record and try again.`,
-      );
-    }
+    const recipient = documentRecipient(
+      order.customer.email,
+      options,
+      `Customer email is missing for "${order.customer.customerName}". Add an email on the customer record and try again.`,
+    );
 
     const shop = await this.prisma.shop.findUnique({
       where: { id: order.shopId },

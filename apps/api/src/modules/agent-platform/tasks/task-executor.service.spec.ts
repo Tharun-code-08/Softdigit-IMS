@@ -83,7 +83,7 @@ describe('TaskExecutorService', () => {
     );
 
     expect(calls).toEqual(['a', 'b']);
-    expect(outcome).toEqual({ ok: true, reply: 'reply-b', result: { ok: 2 } });
+    expect(outcome).toEqual({ ok: true, reply: 'reply-a\nreply-b', result: { ok: 2 } });
   });
 
   it('skips steps already COMPLETED (safe re-execution)', async () => {
@@ -109,7 +109,7 @@ describe('TaskExecutorService', () => {
 
     const t = task([step({})]);
     await service.execute(user, t);
-    expect(run).toHaveBeenCalledWith(user, { supplier: 'Acme' }, t, t.steps[0]);
+    expect(run).toHaveBeenCalledWith(user, { supplier: 'Acme' }, t, t.steps[0], {});
   });
 
   it('fails the outcome when the verifier rejects the result', async () => {
@@ -123,7 +123,7 @@ describe('TaskExecutorService', () => {
     );
 
     const outcome = await service.execute(user, task([step({})]));
-    expect(outcome).toEqual({ ok: false, error: 'bad shape' });
+    expect(outcome).toEqual({ ok: false, error: 'bad shape', done: [] });
     expect(prisma.agentTaskStep.update).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: AgentTaskStepStatus.FAILED, error: 'bad shape' }),
@@ -141,13 +141,46 @@ describe('TaskExecutorService', () => {
       user,
       task([step({ id: 's1', order: 1, name: 'a' }), step({ id: 's2', order: 2, name: 'b' })]),
     );
-    expect(outcome).toEqual({ ok: false, error: 'db down' });
+    expect(outcome).toEqual({ ok: false, error: 'db down', done: [] });
     expect(runB).not.toHaveBeenCalled();
   });
 
   it('fails cleanly when no runner is registered for a step', async () => {
     const { service } = buildHarness();
     const outcome = await service.execute(user, task([step({ name: 'ghost.step' })]));
-    expect(outcome).toEqual({ ok: false, error: 'No runner registered for step "ghost.step"' });
+    expect(outcome).toEqual({ ok: false, error: 'No runner registered for step "ghost.step"', done: [] });
+  });
+
+  it('hands each step the results of the steps before it, also those finished on an earlier attempt', async () => {
+    const { service } = buildHarness();
+    const seen: Array<Record<string, unknown>> = [];
+    service.registerRunner(runner({ name: 'a', run: jest.fn().mockResolvedValue({ ids: [1] }) }));
+    service.registerRunner(runner({ name: 'b', run: jest.fn(async (_u, _p, _t, _s, earlier) => { seen.push({ ...earlier }); return { po: 'PO-1' }; }) }));
+    service.registerRunner(runner({ name: 'c', run: jest.fn(async (_u, _p, _t, _s, earlier) => { seen.push({ ...earlier }); return {}; }) }));
+    await service.execute(user, task([step({ id: 's1', order: 1, name: 'a' }), step({ id: 's2', order: 2, name: 'b' }), step({ id: 's3', order: 3, name: 'c' })]));
+    expect(seen).toEqual([{ a: { ids: [1] } }, { a: { ids: [1] }, b: { po: 'PO-1' } }]);
+
+    // A retry: step a finished before and its stored result is what b gets.
+    seen.length = 0;
+    await service.execute(user, task([step({ id: 's1', order: 1, name: 'a', status: AgentTaskStepStatus.COMPLETED, result: { ids: [9] } as never }), step({ id: 's2', order: 2, name: 'b' })]));
+    expect(seen[0]).toEqual({ a: { ids: [9] } });
+  });
+
+  it('reports what the finished steps did when a later step fails, and keeps them done', async () => {
+    const { service, prisma } = buildHarness();
+    service.registerRunner(runner({ name: 'a', run: jest.fn().mockResolvedValue({}), describe: () => '✅ Added 3 products.' }));
+    service.registerRunner(runner({ name: 'b', run: jest.fn().mockRejectedValue(new Error('supplier closed')) }));
+    const outcome = await service.execute(user, task([step({ id: 's1', order: 1, name: 'a' }), step({ id: 's2', order: 2, name: 'b' })]));
+    expect(outcome).toEqual({ ok: false, error: 'supplier closed', done: ['✅ Added 3 products.'] });
+    expect(prisma.agentTaskStep.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 's1' }, data: expect.objectContaining({ status: AgentTaskStepStatus.COMPLETED }) }));
+  });
+
+  it('collects what stops a draft from being approved, from the runners of the steps still to run', () => {
+    const { service } = buildHarness();
+    service.registerRunner(runner({ name: 'a', blockers: () => ['Line 1: price missing'] }));
+    service.registerRunner(runner({ name: 'b', blockers: () => ['Line 1: price missing', 'Line 2: quantity missing'] }));
+    service.registerRunner(runner({ name: 'c', blockers: () => ['already done, not counted'] }));
+    const steps = [{ name: 'a', status: AgentTaskStepStatus.PENDING }, { name: 'b', status: AgentTaskStepStatus.PENDING }, { name: 'c', status: AgentTaskStepStatus.COMPLETED }];
+    expect(service.blockersFor({ payload: {}, steps })).toEqual(['Line 1: price missing', 'Line 2: quantity missing']);
   });
 });

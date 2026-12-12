@@ -462,8 +462,9 @@ export class LinkService {
     });
     if (!user || !user.isActive || user.deletedAt) return null;
 
-    // Same resolution as a signed-in request, in the person's last-used company.
-    const requestUser = await resolveRequestUser(this.prisma, user);
+    // Same resolution as a signed-in request, in the company this number is linked to. Never the person's last-used
+    // company: a person in several workspaces would otherwise get tools (and approvals) in the wrong one.
+    const requestUser = await resolveRequestUser(this.prisma, user, link.companyId);
     if (!requestUser) return null;
 
     try {

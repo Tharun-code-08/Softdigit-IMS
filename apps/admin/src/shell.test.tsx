@@ -144,6 +144,8 @@ describe('admin shell', () => {
     // The picker ends on the AI allowance page, which loads the allowance and the tenant's AI mode.
     vi.spyOn(aiAllowanceApi, 'get').mockResolvedValue({
       platformDefaultCents: 500,
+      planDefaultCents: 300,
+      plan: 'PRO',
       companyDefaultCents: null,
       monthStart: '2026-11-30T18:30:00.000Z',
       resetsAt: '2026-12-31T18:30:00.000Z',

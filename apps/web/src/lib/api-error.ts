@@ -75,6 +75,13 @@ export function getApiErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+/** The machine-readable code of an API error (`error.code`), when it has one. */
+export function getApiErrorCode(err: unknown): string | undefined {
+  const data = (err as { response?: { data?: unknown } })?.response?.data;
+  const code = (data as { error?: { code?: unknown } } | null | undefined)?.error?.code;
+  return typeof code === 'string' ? code : undefined;
+}
+
 /** Parse JSON (or plain text) error bodies returned as blobs from axios. */
 export async function readApiErrorFromBlob(
   blob: Blob,

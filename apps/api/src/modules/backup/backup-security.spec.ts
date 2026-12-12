@@ -73,7 +73,7 @@ describe('unsafe recovery target protections', () => {
 describe('backup authorization and input boundaries', () => {
   const actor = { id: 'u', companyId: 'a', role: RoleName.OWNER, permissions: ['security:manage'] } as never;
   function service(db: unknown, tenantBackup: unknown = {}) {
-    return new BackupService(db as never, { resolveCompanyIdForUser: async () => 'a', assertFeature: async () => {} } as never, tenantBackup as never, {} as never, {} as never, {} as never, { get: (_key: string, fallback: unknown) => fallback } as never, {} as never, {} as never);
+    return new BackupService(db as never, { resolveCompanyIdForUser: async () => 'a', assertFeature: async () => {}, assertFeatureWhileEnded: async () => {} } as never, tenantBackup as never, {} as never, {} as never, {} as never, { get: (_key: string, fallback: unknown) => fallback } as never, {} as never, {} as never);
   }
   it('does not expose another tenant\'s artifact', async () => {
     const findFirst = jest.fn().mockResolvedValue(null);
@@ -99,7 +99,7 @@ describe('artifact filesystem verification', () => {
     const tampered = Buffer.from(original); tampered[tampered.length - 1] ^= 1;
     await writeFile(filename, tampered);
     const service = new BackupService({ backupArtifact: { findFirst: async () => ({ id: 'artifact', companyId: 'a', storagePath: filename, sha256: sha256Hex(original) }) } } as never,
-      { resolveCompanyIdForUser: async () => 'a', assertFeature: async () => {} } as never,
+      { resolveCompanyIdForUser: async () => 'a', assertFeature: async () => {}, assertFeatureWhileEnded: async () => {} } as never,
       {} as never, {} as never, {} as never, {} as never,
       { get: (key: string, fallback: unknown) => key === 'BACKUP_STORAGE_DIR' ? directory : fallback } as never,
       {} as never, {} as never);

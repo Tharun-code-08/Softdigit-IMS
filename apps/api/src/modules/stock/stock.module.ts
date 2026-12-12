@@ -21,7 +21,6 @@ import { LowStockRule } from './exception-engine/rules/low-stock.rule';
 import { TransferRule } from './exception-engine/rules/transfer.rule';
 import { BlockedLotRule } from './exception-engine/rules/blocked-lot.rule';
 import { IntegrityRule } from './exception-engine/rules/integrity.rule';
-import { AccountingPostingModule } from '../accounting/posting/accounting-posting.module';
 import { StockRepostService } from './stock-repost.service';
 import { STOCK_REPOST_QUEUE, StockRepostProcessor, StockRepostScheduler } from './stock-repost.jobs';
 import { StockRepostsController } from './stock-reposts.controller';
@@ -33,8 +32,6 @@ import { StockRepostsController } from './stock-reposts.controller';
     EventPlatformModule,
     BullModule.registerQueue({ name: EXPIRY_SCAN_QUEUE }),
     BullModule.registerQueue({ name: STOCK_REPOST_QUEUE }),
-    // Stock documents post their ledger vouchers through it (re-exported for the document modules).
-    AccountingPostingModule,
   ],
   controllers: [InventoryLotsController, InventoryHealthController, StockRepostsController],
   providers: [
@@ -66,7 +63,6 @@ import { StockRepostsController } from './stock-reposts.controller';
     InventoryLotService,
     ExceptionEngineService,
     HealthScoreService,
-    AccountingPostingModule,
   ],
 })
 export class StockModule implements OnModuleInit {

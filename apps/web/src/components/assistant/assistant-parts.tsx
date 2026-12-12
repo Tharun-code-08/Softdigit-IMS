@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { toast } from 'sonner';
-import type { AssistantDraft, AssistantUsage, ChatMessage, ChatSummary, FeedbackReason, ReplyFeedback } from '@/api/assistant';
+import { assistantApi, type AssistantDraft, type AssistantUsage, DraftListEdit, ChatMessage, ChatSummary, FeedbackReason, ReplyFeedback } from '@/api/assistant';
 import { Button } from '@/components/ui/button';
 import { ArrowUp, Check, Copy, Loader2, Paperclip, Pencil, Search, StopSquare, ThumbsDown, ThumbsUp, Trash2, X } from '@/components/ui/icons';
 import { cn } from '@/lib/cn';
 import { AssistantAvatar, AssistantMark } from './AssistantMark';
+import { ListDraftReview } from './ListDraftReview';
 
 /** **bold** inside a line, as text nodes only (never HTML). */
 function inline(text: string): ReactNode[] {
@@ -177,7 +178,48 @@ function FeedbackButtons({ feedback, onFeedback }: { feedback: ReplyFeedback | n
 }
 
 /** What a message on screen needs: a saved message, or the question still on its way. */
-export type MessageLike = Pick<ChatMessage, 'role' | 'text'> & Partial<Pick<ChatMessage, 'kind' | 'outcome'>>;
+export type MessageLike = Pick<ChatMessage, 'role' | 'text'> & Partial<Pick<ChatMessage, 'kind' | 'outcome' | 'photos' | 'attachment'>>;
+
+/** The photos a reply read, as small pictures (fetched with your sign-in, shown only while they are still kept). */
+export function MessagePhotos({ photos }: { photos: NonNullable<ChatMessage['photos']> }) {
+  const [urls, setUrls] = useState<Array<{ key: string; url: string }>>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const made: string[] = [];
+    void (async () => {
+      const found: Array<{ key: string; url: string }> = [];
+      for (const p of photos) {
+        for (let i = 0; i < Math.min(p.count, 4); i += 1) {
+          try {
+            const blob = await assistantApi.photo(p.reading, i);
+            if (blob.type.startsWith('image/')) {
+              const url = URL.createObjectURL(blob);
+              made.push(url);
+              found.push({ key: `${p.reading}-${i}`, url });
+            }
+          } catch {
+            // Gone (older than 30 days) or not yours: nothing to show.
+          }
+        }
+      }
+      if (!cancelled) setUrls(found);
+    })();
+    return () => {
+      cancelled = true;
+      made.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [photos]);
+  if (!urls.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-2" data-testid="message-photos">
+      {urls.map((u, i) => (
+        <a key={u.key} href={u.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-border">
+          <img src={u.url} alt={`Photo ${i + 1} the assistant read`} className="h-20 w-20 object-cover" />
+        </a>
+      ))}
+    </div>
+  );
+}
 
 /** How a turn that did not end with an answer is labelled. Labelled turns are never sent back to the model. */
 const OUTCOME_LABEL: Partial<Record<ChatMessage['outcome'], string>> = {
@@ -214,11 +256,11 @@ export function MessageRow({
         <div
           className={cn(
             'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 leading-relaxed',
-            turn.kind === 'attachment' ? 'border border-primary/25 bg-primary/10 text-foreground' : 'bg-primary text-primary-foreground',
+            turn.kind === 'attachment' || turn.attachment ? 'border border-primary/25 bg-primary/10 text-foreground' : 'bg-primary text-primary-foreground',
           )}
           data-role="user"
         >
-          {turn.kind === 'attachment' && <Paperclip className="mr-1.5 inline h-3.5 w-3.5 align-[-2px] text-primary" aria-label="File" />}
+          {(turn.kind === 'attachment' || turn.attachment) && <Paperclip className="mr-1.5 inline h-3.5 w-3.5 align-[-2px] text-primary" aria-label="File" />}
           {turn.text}
         </div>
       </div>
@@ -240,6 +282,7 @@ export function MessageRow({
         <div className={cn('leading-relaxed', label ? 'text-muted-foreground' : 'text-foreground')} data-role="assistant">
           <FormattedReply text={turn.text} />
         </div>
+        {turn.photos && turn.photos.length > 0 && <MessagePhotos photos={turn.photos} />}
         {!label && (
           <div
             className={cn(
@@ -453,24 +496,64 @@ export function ThinkingRow({ label }: { label: string }) {
 }
 
 /** A draft the assistant made, with Approve and Cancel: nothing changes until Approve is pressed. */
-export function DraftCard({ draft, busy, onApprove, onCancel }: { draft: AssistantDraft; busy: 'approve' | 'cancel' | null; onApprove: () => void; onCancel: () => void }) {
+export function DraftCard({
+  draft,
+  busy,
+  saving = false,
+  onApprove,
+  onCancel,
+  onRetry,
+  onEdit,
+}: {
+  draft: AssistantDraft;
+  busy: 'approve' | 'cancel' | 'retry' | null;
+  /** A change to the list is being saved. */
+  saving?: boolean;
+  onApprove: () => void;
+  onCancel: () => void;
+  onRetry?: () => void;
+  onEdit?: (edits: DraftListEdit[]) => void;
+}) {
+  // A list that stopped partway: what was done stays done, and Retry carries on with the rest.
+  const stopped = draft.status === 'FAILED';
+  const blocked = !stopped && (draft.list?.blockers.length ?? 0) > 0;
   return (
-    <div className="ml-10 overflow-hidden rounded-xl border border-primary/25 bg-card shadow-sm" data-testid="ai-assistant-draft">
-      <div className="flex items-center gap-2 border-b border-primary/15 bg-primary/5 px-3.5 py-2">
-        <span className="h-1.5 w-1.5 rounded-full bg-primary motion-safe:animate-pulse" aria-hidden="true" />
-        <p className="text-xs font-semibold uppercase tracking-wide text-primary">Draft #{draft.taskNumber} · waiting for you</p>
+    <div className={cn('ml-10 overflow-hidden rounded-xl border bg-card shadow-sm', stopped ? 'border-amber-500/40' : 'border-primary/25')} data-testid="ai-assistant-draft">
+      <div className={cn('flex items-center gap-2 border-b px-3.5 py-2', stopped ? 'border-amber-500/30 bg-amber-500/10' : 'border-primary/15 bg-primary/5')}>
+        <span className={cn('h-1.5 w-1.5 rounded-full motion-safe:animate-pulse', stopped ? 'bg-amber-500' : 'bg-primary')} aria-hidden="true" />
+        <p className={cn('text-xs font-semibold uppercase tracking-wide', stopped ? 'text-amber-700 dark:text-amber-300' : 'text-primary')}>
+          Draft #{draft.taskNumber} · {stopped ? 'stopped partway' : 'waiting for you'}
+        </p>
       </div>
       <div className="px-3.5 py-3 leading-relaxed">
-        <FormattedReply text={fromWhatsApp(draft.summary)} />
+        {draft.list ? (
+          <ListDraftReview list={draft.list} readOnly={stopped || !onEdit} saving={saving} onEdit={(edits) => onEdit?.(edits)} />
+        ) : (
+          <FormattedReply text={fromWhatsApp(draft.summary)} />
+        )}
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button type="button" size="sm" onClick={onApprove} disabled={busy !== null}>
-            {busy === 'approve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}Approve
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={onCancel} disabled={busy !== null}>
-            {busy === 'cancel' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Cancel
-          </Button>
+          {stopped ? (
+            <Button type="button" size="sm" onClick={onRetry} disabled={busy !== null || !onRetry}>
+              {busy === 'retry' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}Retry the rest
+            </Button>
+          ) : (
+            <>
+              <Button type="button" size="sm" onClick={onApprove} disabled={busy !== null || saving || blocked} title={blocked ? 'Fix what is listed above first' : undefined}>
+                {busy === 'approve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}Approve
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={onCancel} disabled={busy !== null}>
+                {busy === 'cancel' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Cancel
+              </Button>
+            </>
+          )}
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">Nothing is created until you approve. Ask in the chat to change it.</p>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {stopped
+            ? 'The steps that finished stay done. Retry runs only what is left.'
+            : draft.list
+              ? 'Nothing is created until you approve. Change any cell above, or ask in the chat.'
+              : 'Nothing is created until you approve. Ask in the chat to change it.'}
+        </p>
       </div>
     </div>
   );
@@ -505,7 +588,7 @@ export function Greeting({
       </p>
       <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
         You can also attach an Excel or CSV file of products, suppliers, customers, opening stock or opening balances, and I’ll get it ready to add.
-        {readsDocuments ? ' Or attach a photo or PDF of a bill, order list or price list, and I’ll read it and draft what it shows.' : ''}
+        {readsDocuments ? ' Or attach up to 4 photos of a paper, even a handwritten note or order list in English, Tamil or Hindi, and I’ll read it and draft what it shows for you to check.' : ''}
       </p>
       <div className={cn('mt-5 grid gap-2', wide && 'sm:grid-cols-2')}>
         {suggestions.map((s) => (
@@ -703,15 +786,16 @@ export function ChatHistory({
                     <button
                       type="button"
                       onClick={() => onSelect(chat.id)}
-                      onDoubleClick={() => onRename && startRename(chat)}
+                      onDoubleClick={() => onRename && chat.source !== 'whatsapp' && startRename(chat)}
                       aria-current={active ? 'true' : undefined}
                       className={cn(
                         'w-full truncate rounded-lg py-2 pl-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                        onRename ? 'pr-16' : 'pr-9',
+                        onRename && chat.source !== 'whatsapp' ? 'pr-16' : chat.source === 'whatsapp' ? 'pr-3' : 'pr-9',
                         active ? 'bg-accent font-medium text-foreground' : 'text-foreground/80 hover:bg-accent/60 hover:text-foreground',
                       )}
                     >
                       {chat.title}
+                      {chat.source === 'whatsapp' && <span className="ml-2 rounded-full border border-border bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">WhatsApp</span>}
                     </button>
                     <span
                       className={cn(
@@ -719,7 +803,7 @@ export function ChatHistory({
                         active ? 'opacity-100' : 'opacity-0 group-hover/c:opacity-100 pointer-coarse:opacity-100',
                       )}
                     >
-                      {onRename && (
+                      {onRename && chat.source !== 'whatsapp' && (
                         <button
                           type="button"
                           onClick={() => startRename(chat)}
@@ -730,7 +814,7 @@ export function ChatHistory({
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      <button
+                      {chat.source !== 'whatsapp' && <button
                         type="button"
                         onClick={() => onDelete(chat)}
                         aria-label={`Delete chat: ${chat.title}`}
@@ -738,7 +822,7 @@ export function ChatHistory({
                         className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      </button>}
                     </span>
                   </li>
                 );
@@ -784,8 +868,8 @@ export function Composer({
   onChange: (value: string) => void;
   onSubmit: () => void;
   onStop: () => void;
-  onPasteFile: (file: File) => void;
-  onPickFile: (file: File | undefined) => void;
+  onPasteFile: (files: File[]) => void;
+  onPickFile: (files: File[]) => void;
   accept: string;
   asking: boolean;
   busy: boolean;
@@ -833,10 +917,10 @@ export function Composer({
             }
           }}
           onPaste={(event) => {
-            const file = event.clipboardData?.files?.[0];
-            if (file) {
+            const files = Array.from(event.clipboardData?.files ?? []);
+            if (files.length) {
               event.preventDefault();
-              onPasteFile(file);
+              onPasteFile(files);
             }
           }}
           placeholder={unavailable ? 'The assistant is not set up yet' : (blocked ?? 'Ask about stock, sales, purchases…')}
@@ -850,9 +934,10 @@ export function Composer({
             ref={fileRef}
             type="file"
             accept={accept}
+            multiple={readsDocuments}
             className="hidden"
             data-testid="ai-assistant-file"
-            onChange={(event) => onPickFile(event.target.files?.[0])}
+            onChange={(event) => onPickFile(Array.from(event.target.files ?? []))}
           />
           <Button
             type="button"
@@ -862,7 +947,7 @@ export function Composer({
             disabled={busy}
             onClick={() => fileRef.current?.click()}
             aria-label={readsDocuments ? 'Attach a file, photo or PDF' : 'Attach an Excel or CSV file'}
-            title={readsDocuments ? 'Attach an Excel or CSV file, a photo or a PDF' : 'Attach an Excel or CSV file'}
+            title={readsDocuments ? 'Attach an Excel or CSV file, up to 4 photos of a paper, or a PDF' : 'Attach an Excel or CSV file'}
           >
             <Paperclip className="h-4 w-4" />
           </Button>

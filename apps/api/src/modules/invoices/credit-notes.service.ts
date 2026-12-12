@@ -19,7 +19,7 @@ import { creditNoteLines } from '../accounting/posting/sales-lines';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } from '../accounting/posting/einvoice-request.service';
 import { AuditService } from '../audit/audit.service';
-import { applyCreditToInvoice } from '../returns/returns.service';
+import { applyCreditToInvoice } from './apply-credit';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { buildCreditNotePdfViewModel, creditNotePdfFilename, renderCreditNoteHtml } from '../../common/pdf/builders/credit-note.builder';
 import type { CreateCreditNoteDto, ListCreditNotesDto } from './dto/credit-note.dto';
@@ -28,7 +28,7 @@ import { buildInvoiceLines, totalsOf } from './invoice-lines';
 import { documentTaxTemplate, templateAccounts } from '../../common/tax/document-tax';
 import { companyInvoicePaperSize, type PaperSize } from '../../common/pdf/paper-size';
 import { DocumentEmailService } from '../document-email/document-email.service';
-import { sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
+import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { creditNoteDefaults } from '../email-notifications/email-notifications.outbound';
 import { formatDocumentCurrency, formatDocumentDate } from '../../common/pdf/document-pdf.formatters';
@@ -297,10 +297,11 @@ export class CreditNotesService {
     const note = await this.get(user, id);
     if (note.status === CreditNoteStatus.VOID) throw new BadRequestException('A voided credit note cannot be emailed.');
     const customer = await this.prisma.customer.findUnique({ where: { id: note.customerId }, select: { email: true, customerName: true } });
-    const recipient = customer?.email?.trim();
-    if (!recipient && !options?.compose?.to) {
-      throw new BadRequestException(`Customer email is missing for "${customer?.customerName ?? 'this customer'}". Add an email on the customer record and try again.`);
-    }
+    const recipient = documentRecipient(
+      customer?.email,
+      options,
+      `Customer email is missing for "${customer?.customerName ?? 'this customer'}". Add an email on the customer record and try again.`,
+    );
     const shop = await this.prisma.shop.findUnique({ where: { id: note.shopId }, select: { companyId: true, company: { select: { companyName: true } } } });
     if (!shop?.companyId) throw new BadRequestException('Shop not linked to a company');
     const companyName = shop.company?.companyName ?? 'Company';
@@ -327,7 +328,7 @@ export class CreditNotesService {
       templateId: 'credit_note_customer',
       companyId: shop.companyId,
       shopId: note.shopId,
-      recipient: recipient ?? options!.compose!.to!,
+      recipient,
       prepared,
       fromName: companyName,
       trigger: options?.resend ? DocumentEmailTrigger.RESEND : DocumentEmailTrigger.MANUAL,

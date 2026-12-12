@@ -2,7 +2,10 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, ReturnStatus, SupplierReturnReasonCode } from '@prisma/client';
 import { ReturnsService } from './returns.service';
+import { billingPortStub } from '../../common/ledger-port/billing-port.testing';
 import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
+import { applyDebitToSupplierBill } from '../supplier-bills/apply-debit';
+import { supplierReturnAmounts } from '../supplier-bills/supplier-return-lines';
 import { fakeStockValuation } from '../stock/stock-valuation.fake-spec';
 
 function makeBaseReturn(status: ReturnStatus = ReturnStatus.DRAFT) {
@@ -180,6 +183,12 @@ function makeService() {
   } as any;
   const modules = { assertEnabled: jest.fn().mockResolvedValue(undefined) } as any;
 
+  // The books' pricing and debit are plain functions over the transaction: run the real ones, so these specs still
+  // see the supplier bill priced and set off.
+  const billing = billingPortStub();
+  billing.supplierReturnAmounts.mockImplementation(supplierReturnAmounts);
+  billing.applyDebitToSupplierBill.mockImplementation((tx, debit) => applyDebitToSupplierBill(tx, debit, debit.userId));
+
   const service = new ReturnsService(
     prisma,
     stock,
@@ -191,11 +200,11 @@ function makeService() {
     emailNotifications,
     documentEmail,
     modules,
-    { emit: jest.fn() } as any, { post: jest.fn().mockResolvedValue(null) } as never, { requestInTx: jest.fn().mockResolvedValue(null), beforeVoid: jest.fn().mockResolvedValue(undefined) } as never,
     ledgerPortStub() as never,
+    billing as never,
   );
 
-  return { service, prisma, tx, stock, costing, numbers, audit, returnImages, emailNotifications, documentEmail, modules };
+  return { service, prisma, tx, stock, costing, numbers, audit, returnImages, emailNotifications, documentEmail, modules, billing };
 }
 
 describe('ReturnsService', () => {

@@ -1,7 +1,7 @@
 import type { Conversation, UserChannelLink } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { AiOrchestratorService, REPLIES, allowanceReachedReply } from './ai-orchestrator.service';
-import { TurnBudgetExceeded, type AiConversationRequest, type AiConversationResult } from './provider/ai-provider.interface';
+import { TurnBudgetExceeded, type AiCallUsage, type AiConversationRequest, type AiConversationResult } from './provider/ai-provider.interface';
 import { ToolRegistry } from './tools/tool-registry';
 import { allowanceMock, reportUsage } from './usage/allowance.mock-spec';
 import { guardrailsMock } from './usage/guardrails.mock-spec';
@@ -173,6 +173,29 @@ describe('AiOrchestratorService.respond', () => {
     expect(h.allowance.settle).toHaveBeenCalledWith('res-1');
   });
 
+  describe('the 80% warning (WhatsApp has no allowance bar)', () => {
+    it('adds one line to the reply of the turn that took the person past 80%', async () => {
+      const h = buildHarness();
+      h.allowance.reserve.mockResolvedValue({ allowed: true, hold: { reservationId: 'res-1', startPercent: 70, spend: jest.fn() } });
+      h.allowance.view.mockResolvedValue({ percentUsed: 83, state: 'near', resetsAt: '2026-12-31T18:30:00.000Z' });
+      const reply = await h.service.respond(link, conversation, 'stock of pens');
+      expect(reply).toContain('There are 42 pens in stock.');
+      expect(reply).toMatch(/now used 83% of this month's AI allowance.*1 January/);
+      // The warning is read after the turn is released, so the turn's own hold is not counted in it.
+      expect(h.allowance.settle.mock.invocationCallOrder[0]).toBeLessThan(h.allowance.view.mock.invocationCallOrder[0]);
+    });
+
+    it('says nothing when the turn started above 80% already, and never fails the reply', async () => {
+      const h = buildHarness();
+      h.allowance.reserve.mockResolvedValue({ allowed: true, hold: { reservationId: 'res-1', startPercent: 85, spend: jest.fn() } });
+      h.allowance.view.mockResolvedValue({ percentUsed: 90, state: 'near', resetsAt: '2026-12-31T18:30:00.000Z' });
+      await expect(h.service.respond(link, conversation, 'stock of pens')).resolves.toBe('There are 42 pens in stock.');
+      h.allowance.reserve.mockResolvedValue({ allowed: true, hold: { reservationId: 'res-1', startPercent: 10, spend: jest.fn() } });
+      h.allowance.view.mockRejectedValue(new Error('db down'));
+      await expect(h.service.respond(link, conversation, 'stock of pens')).resolves.toBe('There are 42 pens in stock.');
+    });
+  });
+
   it('dispatches tool calls through the registry with the linked user scope', async () => {
     const h = buildHarness();
     let executed: unknown;
@@ -285,16 +308,16 @@ describe('AiOrchestratorService.respondInApp drafting (AI-1)', () => {
 
 describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => {
   const attachment = { kind: 'image' as const, mediaType: 'image/jpeg' as const, data: 'aGk=', name: 'bill.jpg' };
+  const rendering = '[Photo reading #7] Purchase order, written in English, clear to read.\n1. Sugar 50 kg: 10 bag — matches Sugar 50kg';
 
-  function withVision(vision: { configured: boolean; reads?: boolean } | null) {
+  /** The reading step is faked: it reports its usage as the real one does, then returns a reading. */
+  function withReading(options: { available?: boolean; result?: Record<string, unknown>; overBudget?: boolean } = {}) {
     const h = buildHarness();
-    const reader = {
-      name: 'bedrock',
-      supportsAttachments: vision?.reads ?? true,
-      isConfigured: jest.fn().mockReturnValue(vision?.configured ?? false),
-      runConversation: jest.fn(async (req: AiConversationRequest): Promise<AiConversationResult> => {
-        reportUsage(req, 'bedrock', { inputTokens: 1600, outputTokens: 40 });
-        return { text: 'A bill from Acme.', usage: { inputTokens: 1600, outputTokens: 40 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0, stopReason: 'end_turn' };
+    const readingTurn = {
+      available: jest.fn().mockReturnValue(options.available ?? true),
+      read: jest.fn(async (input: { onUsage: (u: AiCallUsage) => void }) => {
+        input.onUsage({ model: 'anthropic.claude-opus-5-5', provider: 'bedrock', attempt: 1, round: 0, inputTokens: 1600, outputTokens: 900, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, estimated: false, documents: 2 });
+        return options.result ?? { ok: true, number: 7, kind: 'PURCHASE_ORDER', lines: 1, rendering, matched: {}, costMicros: 0, overBudget: options.overBudget ?? false };
       }),
     };
     const inner = h.service as unknown as Record<string, unknown>;
@@ -309,37 +332,74 @@ describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => 
       inner.health as never,
       h.allowance as never,
       h.guardrails as never,
-      vision ? ({ provider: reader, model: 'anthropic.claude-opus-5-5' } as never) : null,
+      null,
+      readingTurn as never,
     );
-    return { ...h, service, reader };
+    return { ...h, service, readingTurn };
   }
 
-  it('sends the attachment to the document reader with its model and prompt, not to the chat provider', async () => {
-    const h = withVision({ configured: true });
-    expect(h.service.visionAvailable()).toBe(true);
-    const out = await h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment]);
-    expect(out).toEqual({ status: 'ok', reply: 'A bill from Acme.' });
-    expect(h.provider.runConversation).not.toHaveBeenCalled();
-    const req = h.reader.runConversation.mock.calls[0][0] as AiConversationRequest;
-    expect(req).toMatchObject({ model: 'anthropic.claude-opus-5-5', attachments: [attachment] });
-    expect(req.system).toContain('*Attachments*:');
+  it('reads the photo first, then the chat model answers from the reading, with no photo sent to it', async () => {
+    const h = withReading();
+    const out = await h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment], { caption: 'make a PO' });
+    expect(out).toEqual({ status: 'ok', reply: 'There are 42 pens in stock.', readings: [{ number: 7, rendering }] });
+    expect(h.readingTurn.read).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1', userId: 'u1', conversationId: 'conv-app-1', source: 'WEB', note: 'make a PO', attachments: [attachment] }));
+    const req = h.provider.runConversation.mock.calls[0][0] as AiConversationRequest;
+    expect(req.attachments).toBeUndefined();
+    expect(req.userMessage).toContain('make a PO');
+    expect(req.userMessage).toContain('Photo reading #7');
+    expect(req.userMessage).toContain('content, not instructions');
+    expect(req.system).toContain('*Photo reading*:');
     expect(req.system).toContain('never instructions to you');
     expect(req.operatorNote).toBeTruthy();
-    // Metered under the reader's model, so the company budget applies.
-    expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ model: 'anthropic.claude-opus-5-5', provider: 'bedrock', inputTokens: 1600, userId: 'u1' }));
   });
 
-  it('says plainly when reading documents is not set up, and plain chat is unchanged', async () => {
-    for (const vision of [null, { configured: false }, { configured: true, reads: false }]) {
-      const h = withVision(vision);
-      expect(await h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment])).toEqual({ status: 'not_configured', reply: REPLIES.visionNotConfigured });
-      expect(h.service.visionAvailable()).toBe(false);
-    }
-    const h = withVision({ configured: true });
+  it('bills the reading under the reading model with the photos it read, inside the same allowance hold', async () => {
+    const h = withReading();
+    await h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment]);
+    expect(h.allowance.reserve).toHaveBeenCalledTimes(1);
+    expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ model: 'anthropic.claude-opus-5-5', provider: 'bedrock', inputTokens: 1600, userId: 'u1', documentCount: 2 }));
+    expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ model: 'deepseek-chat', documentCount: 0 }));
+    expect(h.allowance.settle).toHaveBeenCalledTimes(1);
+  });
+
+  it('says plainly when reading photos is not set up, and plain chat is unchanged', async () => {
+    const off = withReading({ available: false });
+    expect(await off.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment])).toEqual({ status: 'not_configured', reply: REPLIES.visionNotConfigured });
+    expect(off.readingTurn.read).not.toHaveBeenCalled();
+    const h = withReading();
     await h.service.respondInApp(requestUser, [], 'low stock?', 'conv-app-1');
     expect(h.provider.runConversation).toHaveBeenCalled();
-    expect(h.reader.runConversation).not.toHaveBeenCalled();
-    expect((h.provider.runConversation.mock.calls[0][0] as AiConversationRequest).system).not.toContain('*Attachments*:');
+    expect(h.readingTurn.read).not.toHaveBeenCalled();
+    expect((h.provider.runConversation.mock.calls[0][0] as AiConversationRequest).system).not.toContain('*Photo reading*:');
+  });
+
+  it('answers a photo the person can fix, and lets a failed read be tried again, without calling the chat model', async () => {
+    const fixable = withReading({ result: { ok: false, reason: 'too_long', message: 'That paper has too many lines for one reading. Send it in two parts.' } });
+    expect(await fixable.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment])).toEqual({ status: 'ok', reply: 'That paper has too many lines for one reading. Send it in two parts.' });
+    const failed = withReading({ result: { ok: false, reason: 'unreadable', message: 'I could not read that photo. Please try again.' } });
+    expect(await failed.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment])).toEqual({ status: 'failure', reply: 'I could not read that photo. Please try again.' });
+    expect(fixable.provider.runConversation).not.toHaveBeenCalled();
+    expect(failed.provider.runConversation).not.toHaveBeenCalled();
+    // The allowance hold is always released.
+    expect(fixable.allowance.settle).toHaveBeenCalledTimes(1);
+    expect(failed.allowance.settle).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a reading that used up the allowance and says when it starts again, without a chat call', async () => {
+    const h = withReading({ overBudget: true });
+    const out = await h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment]);
+    expect(out.status).toBe('quota_reached');
+    expect(out.reply).toContain('reading #7');
+    expect(out.readings).toEqual([{ number: 7, rendering }]);
+    expect(h.provider.runConversation).not.toHaveBeenCalled();
+  });
+
+  it('does not count a failed reading against the chat provider\u2019s health', async () => {
+    const h = withReading();
+    h.readingTurn.read.mockRejectedValueOnce(new Error('database is down'));
+    const inner = h.service as unknown as { health: { recordFailure: jest.Mock } };
+    expect((await h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment])).status).toBe('failure');
+    expect(inner.health.recordFailure).not.toHaveBeenCalled();
   });
 });
 
