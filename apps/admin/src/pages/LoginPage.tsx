@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { errorMessage } from '@/lib/api';
-import { authApi, type LoginResult } from '@/lib/platform-api';
+import { authApi, type LoginResult, type MfaSignIn } from '@/lib/platform-api';
 import { safeRedirectPath } from '@/lib/safe-redirect';
 import { useSession } from '@/lib/session';
 
@@ -15,7 +15,9 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [mfa, setMfa] = useState<MfaSignIn | null>(null);
+  const [useApp, setUseApp] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -26,10 +28,34 @@ export function LoginPage() {
       setSession(result.accessToken, result.user);
       navigate(result.user.isPlatformAdmin ? from : '/access-denied', { replace: true });
     } else if (result.kind === 'mfa') {
-      setChallengeToken(result.challengeToken);
+      setMfa(result);
+      setError(result.sendError ?? null);
     } else {
       setError('This account must finish setting up two-factor authentication in the main app first.');
     }
+  };
+
+  // A code to the mobile, unless the person picked their authenticator app.
+  const mobile = mfa?.method === 'sms' && !useApp;
+
+  const resend = async () => {
+    if (!mfa) return;
+    setError(null);
+    setNote(null);
+    try {
+      await authApi.sendMfaCode(mfa.challengeToken);
+      setMfa({ ...mfa, codeSent: true, sendError: null });
+      setNote('A new code is on its way.');
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+
+  const switchWay = () => {
+    setUseApp(!useApp);
+    setCode('');
+    setError(null);
+    setNote(null);
   };
 
   const submit = async (event: FormEvent) => {
@@ -37,7 +63,7 @@ export function LoginPage() {
     setError(null);
     setBusy(true);
     try {
-      handle(challengeToken ? await authApi.verifyMfa(challengeToken, code.trim()) : await authApi.login(email.trim(), password));
+      handle(mfa ? await authApi.verifyMfa(mfa.challengeToken, code.trim(), useApp ? 'totp' : undefined) : await authApi.login(email.trim(), password));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -51,10 +77,10 @@ export function LoginPage() {
         <div>
           <h1 className="text-xl font-semibold">Platform Admin</h1>
           <p className="text-sm text-slate-500">
-            {challengeToken ? 'Enter the code from your authenticator app.' : 'Sign in with your SoftDigit account.'}
+            {!mfa ? 'Sign in with your SoftDigit account.' : !mobile ? 'Enter the code from your authenticator app.' : mfa.codeSent ? `Enter the code we sent to ${mfa.phone}.` : `Enter the code for ${mfa.phone}.`}
           </p>
         </div>
-        {challengeToken ? (
+        {mfa ? (
           <label className="block space-y-1 text-sm">
             <span>Authentication code</span>
             <input className={input} inputMode="numeric" autoComplete="one-time-code" autoFocus required value={code} onChange={(e) => setCode(e.target.value)} />
@@ -76,14 +102,33 @@ export function LoginPage() {
             Your session has ended. Sign in again to continue.
           </p>
         )}
+        {note && !error && (
+          <p role="status" className="text-sm text-slate-600">
+            {note}
+          </p>
+        )}
         {error && (
           <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
             {error}
           </p>
         )}
         <button type="submit" disabled={busy} className="w-full rounded-md bg-slate-900 px-3 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-60">
-          {busy ? 'Signing in…' : challengeToken ? 'Verify' : 'Sign in'}
+          {busy ? 'Signing in…' : mfa ? 'Verify' : 'Sign in'}
         </button>
+        {mfa && (mobile || mfa.hasApp) && (
+          <div className="flex flex-col items-start gap-2 text-sm text-slate-600">
+            {mobile && (
+              <button type="button" className="underline" onClick={() => void resend()}>
+                Send a new code
+              </button>
+            )}
+            {mfa.hasApp && (
+              <button type="button" className="underline" onClick={switchWay}>
+                {useApp ? 'Use the code from my mobile' : 'Use my authenticator app instead'}
+              </button>
+            )}
+          </div>
+        )}
       </form>
     </div>
   );

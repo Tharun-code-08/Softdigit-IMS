@@ -21,6 +21,9 @@ export const EMAIL_CODE_MAX_ATTEMPTS = 5;
 /** Ed25519 public keys in SPKI DER: this prefix + the 32 raw bytes. */
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
+/** An authenticator app is set up. Two-step on mobile codes alone has none: it confirms by email. */
+const hasAuthenticator = (account: { mfaEnabled: boolean; mfaSecretEncrypted: string | null }) => account.mfaEnabled && Boolean(account.mfaSecretEncrypted);
+
 /** What the phone signs: fixed words, the challenge, the person and the phone. */
 export function stepUpMessage(nonce: string, userId: string, deviceId: string): Buffer {
   return Buffer.from(`softdigit-step-up\n${nonce}\n${userId}\n${deviceId}`, 'utf8');
@@ -62,7 +65,7 @@ export class StepUpService {
   }
 
   private async account(userId: string) {
-    return this.system(() => this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, name: true, email: true, mfaEnabled: true } }));
+    return this.system(() => this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, name: true, email: true, mfaEnabled: true, mfaSecretEncrypted: true } }));
   }
 
   /** What this phone can use to confirm. */
@@ -72,7 +75,7 @@ export class StepUpService {
       this.system(() => this.prisma.stepUpDevice.findUnique({ where: { userId_deviceId: { userId: user.id, deviceId } }, select: { id: true } })),
       this.account(user.id),
     ]);
-    return { deviceKey: Boolean(key), authenticator: account.mfaEnabled, emailMasked: maskEmail(account.email) };
+    return { deviceKey: Boolean(key), authenticator: hasAuthenticator(account), emailMasked: maskEmail(account.email) };
   }
 
   /**
@@ -179,7 +182,7 @@ export class StepUpService {
       await this.verifyEmailCode(user.id, deviceId, ticket, code);
     } else {
       const account = await this.account(user.id);
-      if (!account.mfaEnabled) throw new BadRequestException('Ask for a code by email.');
+      if (!hasAuthenticator(account)) throw new BadRequestException('Ask for a code by email.');
       if (!(await this.mfa.verifyAuthenticatorCode(user.id, code))) throw new BadRequestException('That code is not correct.');
     }
     return signStepUpPass(this.config, user.id, deviceId);
