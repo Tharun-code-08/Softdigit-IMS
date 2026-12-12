@@ -84,7 +84,7 @@ describe('WhatsApp document menu: list choices that go to the assistant', () => 
     // The webhook claims these words only because a photo is waiting; they would otherwise go to the assistant's chat.
     await expect(t.engine.claim('platform', null, { from: FROM, id: 'wamid.words', type: 'text', text: { body: "Product's need to add" } } as never)).resolves.toBe(true);
     await t.engine.handleInbound(t.inbound({ type: 'text', text: "Product's need to add" }));
-    expect(t.assistant.handOffPhoto).toHaveBeenCalledWith(expect.objectContaining({ waMessageId: doc.waMessageId, caption: 'add these as new products' }));
+    expect(t.assistant.handOffPhoto).toHaveBeenCalledWith(expect.objectContaining({ waMessageId: doc.waMessageId, caption: "add these as new products. Product's need to add" }));
   });
 
   it('leaves ordinary words to the assistant, and words with no waiting photo too', async () => {
@@ -92,6 +92,8 @@ describe('WhatsApp document menu: list choices that go to the assistant', () => 
     await expect(t.engine.claim('platform', null, { from: FROM, id: 'wamid.a', type: 'text', text: { body: 'show my products' } } as never)).resolves.toBe(false);
     await t.engine.handleInbound(t.inbound({ type: 'image', mediaId: 'm', mimeType: 'image/jpeg' }));
     await expect(t.engine.claim('platform', null, { from: FROM, id: 'wamid.b', type: 'text', text: { body: 'how much stock of rice?' } } as never)).resolves.toBe(false);
+    await expect(t.engine.claim('platform', null, { from: FROM, id: 'wamid.c', type: 'text', text: { body: 'show overdue invoices' } } as never)).resolves.toBe(false);
+    await expect(t.engine.claim('platform', null, { from: FROM, id: 'wamid.d', type: 'text', text: { body: 'what items are low' } } as never)).resolves.toBe(false);
   });
 
   it('a caption that says what the photo is is not asked about', async () => {

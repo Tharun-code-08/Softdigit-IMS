@@ -182,6 +182,13 @@ describe('recorded WhatsApp messages', () => {
     expect(reply.buttons.map((b: { id: string }) => b.id)).not.toContain('approve');
   });
 
+  it('"yes" with nothing waiting goes to the AI, which may have asked a question', async () => {
+    const h = harness({});
+    await h.deliver(metaText('wamid.N4', 'yes'));
+    await h.settle();
+    expect(h.orchestrator.respond).toHaveBeenCalledTimes(1);
+  });
+
   it('an AI answer that talks about drafts gets no Approve / Cancel when no draft is waiting', async () => {
     const h = harness({});
     h.orchestrator.respond.mockResolvedValue('To create a product, tell me its name. I will draft it for you to approve or cancel.');

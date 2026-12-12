@@ -230,7 +230,7 @@ export class IntakeService {
       await this.reply(job, 'Cancelled. Send a photo of a document any time.');
       return;
     }
-    if (session.pendingDocumentId && (await this.answerWithWords(job, sender, session, job.text))) return;
+    if (session.pendingDocumentId && (await this.answerWithWords(job, sender, session, job.text, true))) return;
     await this.askType(job, sender, 'What will you send? Choose the type, then send the photo or PDF.');
   }
 
@@ -347,12 +347,13 @@ export class IntakeService {
   }
 
   /** Words that say what the waiting photo is: taken as the menu choice they match. False when they say nothing. */
-  private async answerWithWords(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocumentId: string | null }, words: string | null | undefined): Promise<boolean> {
+  private async answerWithWords(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocumentId: string | null }, words: string | null | undefined, typed = false): Promise<boolean> {
     const intent = photoIntent(words);
     if (!intent) return false;
     if ('read' in intent) {
       if (sender.kind !== WhatsAppIntakeSenderKind.STAFF || !this.assistant) return false;
-      await this.onReadChoice(job, sender, session, intent.read);
+      // Typed words go with the photo ("for Ravi"); a caption is already on it.
+      await this.onReadChoice(job, sender, session, intent.read, typed ? words ?? undefined : undefined);
       return true;
     }
     if (!this.allowedTypes(sender).includes(intent.type) || !SUPPORTED_TYPES.includes(intent.type)) return false;
@@ -361,7 +362,7 @@ export class IntakeService {
   }
 
   /** "Read this as a list": for the photo already waiting, or (when none) for the next one sent. */
-  private async onReadChoice(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocumentId: string | null }, read: ReadAction): Promise<void> {
+  private async onReadChoice(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocumentId: string | null }, read: ReadAction, words?: string): Promise<void> {
     if (sender.kind !== WhatsAppIntakeSenderKind.STAFF || !sender.userId || !this.assistant) {
       await this.reply(job, 'Only staff can have a list read this way.');
       return;
@@ -373,7 +374,7 @@ export class IntakeService {
       });
       await this.prisma.whatsAppIntakeSession.update({ where: { id: session.id }, data: { pendingDocumentId: null, pendingDocType: null, pendingReadAction: null } });
       if (doc) {
-        await this.handOver(job, sender, doc.id, read);
+        await this.handOver(job, sender, doc.id, read, words);
         return;
       }
     }
@@ -382,14 +383,14 @@ export class IntakeService {
   }
 
   /** Gives a stored photo to the assistant's list reading; the document leaves the engine's queue. */
-  private async handOver(job: IntakeInboundJob, sender: IntakeSender, documentId: string, read: ReadAction): Promise<void> {
+  private async handOver(job: IntakeInboundJob, sender: IntakeSender, documentId: string, read: ReadAction, words?: string): Promise<void> {
     const doc = await this.prisma.whatsAppIntakeDocument.findFirst({ where: { id: documentId, companyId: job.companyId } });
     const option = READ_OPTIONS.find((o) => o.action === read)!;
     if (!doc || !doc.mediaKey || !sender.userId || !this.assistant) {
       await this.reply(job, 'I could not take that photo. Please send it again.');
       return;
     }
-    const caption = [option.caption, doc.caption].filter(Boolean).join('. ');
+    const caption = [option.caption, doc.caption, words?.trim()].filter(Boolean).join('. ').slice(0, 500);
     const taken = await this.assistant.handOffPhoto({ companyId: job.companyId, from: job.from, waMessageId: doc.waMessageId, storageKey: doc.mediaKey, mimeType: doc.mediaMime, caption });
     if (!taken) {
       await this.reply(job, 'Link this number to the SoftdigitIMS assistant first, then send the photo again. It reads lists in your chat.');

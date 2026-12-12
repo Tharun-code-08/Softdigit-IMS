@@ -127,8 +127,8 @@ function taskButtons(taskNumber: number): [QuickReply, QuickReply] {
 const BUSY_WAIT_MS = 90_000;
 const BUSY_POLL_MS = 2_000;
 
-/** "approve", "cancel", "yes", or a stale button's "approve #12": a decision with nothing waiting to decide. */
-const BARE_DECISION_RE = /^\s*(approve|approved|confirm|yes|cancel|discard|reject)(\s*#\s*\d+)?\s*[.!]*\s*$/i;
+/** "approve", "cancel", or a stale button's "approve #12" with nothing waiting. "yes" is left to the AI: it may answer its own question. */
+const BARE_DECISION_RE = /^\s*(approve|cancel)(\s*#\s*\d+)?\s*[.!]*\s*$/i;
 
 // ── Reply topic detection ──────────────────────────────────────────────────
 
@@ -364,7 +364,7 @@ export class ConversationService {
 
     // 2b. Nothing is waiting: an "approve" or a stale button's tap is answered here, not by the AI.
     if (BARE_DECISION_RE.test(rawText)) {
-      const cancelling = /cancel|discard|reject/i.test(rawText);
+      const cancelling = /cancel/i.test(rawText);
       return {
         body: cancelling ? 'There’s nothing waiting to cancel, so nothing was changed.' : 'There’s nothing waiting for your approval right now. Tell me what to create and I’ll draft it.',
         buttons: MAIN_BUTTONS,

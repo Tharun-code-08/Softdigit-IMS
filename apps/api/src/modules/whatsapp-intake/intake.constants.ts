@@ -101,7 +101,7 @@ export const START_WORDS = /^\s*(doc|docs|document|documents|bill|bills|upload|s
 export const CANCEL_WORDS = /^\s*(cancel|stop|no)\s*$/i;
 
 /** How long a photo waits for its type before words typed after it no longer count as about it. */
-export const PHOTO_WORDS_WINDOW_MS = 30 * 60_000;
+export const PHOTO_WORDS_WINDOW_MS = 5 * 60_000;
 
 /**
  * What the words sent with or just after a photo say it is ("products need to add", "make PO", "this is a bill"), so
@@ -110,6 +110,8 @@ export const PHOTO_WORDS_WINDOW_MS = 30 * 60_000;
 export function photoIntent(text: string | null | undefined): { read: ReadAction } | { type: WhatsAppIntakeDocType } | null {
   const t = (text ?? '').slice(0, 200);
   if (!t.trim() || t.length > 120) return null;
+  // A question ("show overdue invoices", "what items are low?") is for the assistant, not about the photo.
+  if (/\?/.test(t) || /^\s*(show|list|how|what|which|who|when|where|give|tell|check|find|get|send)\b/i.test(t)) return null;
   if (/\b(receipts?|payments?|paid)\b/i.test(t)) return { type: 'PAYMENT_RECEIPT' };
   if (/\b(po|purchase\s+orders?|order\s+list|indent|order\s+these|to\s+order)\b/i.test(t)) return { read: 'po' };
   if (/\b(products?|items?|price\s*list|rate\s*list|catalog(ue)?|new\s+stock\s+list)\b/i.test(t)) return { read: 'products' };
