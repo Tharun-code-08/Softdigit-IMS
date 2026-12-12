@@ -16,4 +16,9 @@ describe('admin sign-in result', () => {
     vi.spyOn(api, 'post').mockResolvedValue({ data: { success: true, data: { accessToken: 'tok', user: { ...admin, onboardingStage: 'DONE' } } } });
     await expect(authApi.login('ops@example.com', 'secret')).resolves.toEqual(expect.objectContaining({ kind: 'session', accessToken: 'tok' }));
   });
+
+  it('reads how the two-step is confirmed: the mobile, with the app as another way', async () => {
+    vi.spyOn(api, 'post').mockResolvedValue({ data: { success: true, data: { mfaRequired: true, challengeToken: 'ch', method: 'sms', phone: '+91••••••1234', codeSent: true, availableMethods: ['sms', 'totp', 'backup_code'] } } });
+    await expect(authApi.login('ops@example.com', 'secret')).resolves.toEqual(expect.objectContaining({ kind: 'mfa', method: 'sms', codeSent: true, hasApp: true }));
+  });
 });

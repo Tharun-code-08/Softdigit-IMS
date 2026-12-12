@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
-import { AuditAction, Prisma } from '@prisma/client';
+import { AuditAction, MfaMethod, Prisma } from '@prisma/client';
 import { OtpService, type OtpRequester } from '../../common/otp/otp.service';
 import { maskPhone, toE164 } from '../../common/otp/phone';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -17,6 +17,24 @@ export function signInPhone(raw: string): string {
   if (!phone) throw new BadRequestException('Enter a valid mobile number.');
   if (!phone.startsWith('+91')) throw new BadRequestException('Only Indian mobile numbers can be used for now.');
   return phone;
+}
+
+/** What says whether an account's sign-in codes go to its number. */
+const FACTOR = { mfaEnabled: true, mfaMethod: true, mfaSecretEncrypted: true } as const;
+
+export const NUMBER_HOLDS_TWO_STEP = 'Your sign-in codes go to this number. Change the number instead, or turn off two-step verification on the website first.';
+export const NUMBER_HOLDS_OTHER_TWO_STEP = 'This number receives another account’s sign-in codes, so it cannot be moved. Turn off two-step verification on that account first.';
+
+/**
+ * Taking the number away from an account on mobile codes: its authenticator app becomes the main
+ * way. Without one the number is its only two-step, so the change is refused rather than leaving
+ * the account asked for a code it cannot receive.
+ */
+function withoutNumber(user: { mfaEnabled: boolean; mfaMethod: MfaMethod | null; mfaSecretEncrypted: string | null }, refusal: string) {
+  const data = { phoneE164: null, phoneVerifiedAt: null };
+  if (!user.mfaEnabled || user.mfaMethod !== MfaMethod.SMS) return data;
+  if (!user.mfaSecretEncrypted) throw new ConflictException(refusal);
+  return { ...data, mfaMethod: MfaMethod.TOTP };
 }
 
 const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -44,7 +62,7 @@ export class PhoneNumberService {
   }
 
   private account(userId: string) {
-    return TenantContext.runWithSystemAccess(() => this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, email: true, name: true, phoneE164: true } }));
+    return TenantContext.runWithSystemAccess(() => this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, email: true, name: true, phoneE164: true, ...FACTOR } }));
   }
 
   /** Change the number (A11): a code to the new one. Another account's number may be proved and moved. */
@@ -67,8 +85,8 @@ export class PhoneNumberService {
         if (!me.phoneE164) throw new ConflictException('Your account has no mobile number yet. Add one instead.');
         if (me.phoneE164 === phone) throw new ConflictException('This is already your number.');
         // The number is on another account: this person just proved they have it, so it moves.
-        const other = await tx.user.findFirst({ where: { phoneE164: phone, id: { not: actor.id } }, select: { id: true, email: true, name: true } });
-        if (other) await tx.user.update({ where: { id: other.id }, data: { phoneE164: null, phoneVerifiedAt: null } });
+        const other = await tx.user.findFirst({ where: { phoneE164: phone, id: { not: actor.id } }, select: { id: true, email: true, name: true, ...FACTOR } });
+        if (other) await tx.user.update({ where: { id: other.id }, data: withoutNumber(other, NUMBER_HOLDS_OTHER_TWO_STEP) });
         await tx.user.update({ where: { id: actor.id }, data: { phoneE164: phone, phoneVerifiedAt: now } });
         return { before: me.phoneE164, movedFrom: other };
       }),
@@ -92,11 +110,12 @@ export class PhoneNumberService {
   async remove(actor: RequestUser, ctx: ChangeCtx) {
     const me = await this.account(actor.id);
     if (!me.phoneE164) throw new ConflictException('Your account has no mobile number.');
-    await TenantContext.runWithSystemAccess(() => this.prisma.user.update({ where: { id: actor.id }, data: { phoneE164: null, phoneVerifiedAt: null } }));
+    const data = withoutNumber(me, NUMBER_HOLDS_TWO_STEP);
+    await TenantContext.runWithSystemAccess(() => this.prisma.user.update({ where: { id: actor.id }, data }));
     await this.audit.log({
       companyId: actor.companyId, userId: actor.id, action: AuditAction.UPDATE_USER,
       ipAddress: ctx.ip ?? null, userAgent: ctx.userAgent ?? null, deviceId: ctx.deviceId ?? null,
-      metadata: { change: 'phone_removed', phone: maskPhone(me.phoneE164) }, requestId: ctx.requestId,
+      metadata: { change: 'phone_removed', phone: maskPhone(me.phoneE164), ...('mfaMethod' in data ? { mfaMainWay: data.mfaMethod } : {}) }, requestId: ctx.requestId,
     });
     await this.notify(me, { kind: 'removed', phoneMasked: maskPhone(me.phoneE164), deviceName: ctx.deviceName || 'a phone' });
     return { phone: null };

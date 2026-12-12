@@ -196,7 +196,7 @@ describe('Phone app: step-up before sensitive actions (e2e)', () => {
     const who = await person('totp');
     const phone = await phoneSignIn(who.email);
     // Turn two-step on after the sign-in (the authenticator check itself is MfaService's, stubbed here).
-    await prisma.user.update({ where: { id: who.id }, data: { mfaEnabled: true } });
+    await prisma.user.update({ where: { id: who.id }, data: { mfaEnabled: true, mfaSecretEncrypted: 'stubbed' } });
     const check = jest.spyOn(app.get(MfaService), 'verifyAuthenticatorCode');
     check.mockResolvedValueOnce(false);
     expect((await http().post('/api/v1/me/step-up/code').set(phone.auth()).send({ code: '123456' })).status).toBe(400);

@@ -1,8 +1,10 @@
 import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
-import { BillingCycle, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
+import { BillingCycle, MfaMethod, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import request = require('supertest');
+import { signStepUpPass } from '../src/common/auth/step-up';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
@@ -116,6 +118,46 @@ describe('Adding a mobile number (e2e)', () => {
     expect(row).toMatchObject({ attempts: 0, consumedAt: null });
     await verify('b', sent.ticket).expect(201);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: users.b.id } })).phoneE164).toBe(`+91${phone}`);
+  });
+
+  it('never takes the number away from two-step that has no other way to send codes', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ids = [users.a.id, users.b.id];
+    await prisma.phoneVerification.deleteMany({ where: { userId: { in: ids } } });
+    const stepUp = (who: 'a' | 'b') => ({ ...asUser(who), 'X-Step-Up': signStepUpPass(app.get(ConfigService), users[who].id, `device-${who}-${tag.toLowerCase()}-01`).token });
+    const set = (who: 'a' | 'b', fields: object) => prisma.user.update({ where: { id: users[who].id }, data: fields });
+    const row = (who: 'a' | 'b') => prisma.user.findUniqueOrThrow({ where: { id: users[who].id } });
+    const remove = () => http().delete('/api/v1/me/phone').set(stepUp('a'));
+    const held = `+91${number()}`;
+    await set('a', { phoneE164: held, phoneVerifiedAt: new Date(), mfaEnabled: true, mfaMethod: MfaMethod.SMS, mfaSecretEncrypted: null });
+    await set('b', { phoneE164: `+91${number()}`, phoneVerifiedAt: new Date() });
+
+    // Mobile codes only: confirming an action goes by email, not an app that does not exist.
+    expect(data<{ authenticator: boolean }>(await http().get('/api/v1/me/step-up').set(asUser('a')).expect(200)).authenticator).toBe(false);
+    expect(message(await http().post('/api/v1/me/step-up/code').set(asUser('a')).send({ code: '123456' }).expect(400))).toContain('by email');
+
+    expect(message(await remove().expect(409))).toContain('sign-in codes go to this number');
+
+    const moveToB = async () => {
+      await prisma.phoneVerification.deleteMany({ where: { userId: { in: ids } } });
+      const sent = data<{ ticket: string }>(await http().post('/api/v1/me/phone/change/start').set(stepUp('b')).send({ phone: held }).expect(201));
+      return http().post('/api/v1/me/phone/change/verify').set(asUser('b')).send({ ticket: sent.ticket, code: '000000' });
+    };
+    expect(message((await moveToB()))).toContain('another account');
+    expect(await row('a')).toMatchObject({ phoneE164: held, mfaMethod: MfaMethod.SMS });
+    expect((await row('b')).phoneE164).not.toBe(held);
+
+    // With an authenticator app too, the app takes over: the number can be moved or removed.
+    await set('a', { mfaSecretEncrypted: 'set' });
+    expect((await moveToB()).status).toBe(201);
+    expect(await row('a')).toMatchObject({ phoneE164: null, mfaEnabled: true, mfaMethod: MfaMethod.TOTP });
+    expect((await row('b')).phoneE164).toBe(held);
+
+    await set('a', { phoneE164: `+91${number()}`, phoneVerifiedAt: new Date(), mfaMethod: MfaMethod.SMS });
+    await remove().expect(200);
+    expect(await row('a')).toMatchObject({ phoneE164: null, mfaEnabled: true, mfaMethod: MfaMethod.TOTP });
+
+    await set('a', { mfaEnabled: false, mfaMethod: null, mfaSecretEncrypted: null });
   });
 
   it('limits codes per phone: the fourth request from one device within ten minutes is refused', async () => {

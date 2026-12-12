@@ -55,6 +55,16 @@ describe('OtpService', () => {
     expect(prisma.phoneVerification.create).not.toHaveBeenCalled();
   });
 
+  it('does not make a used code wait: signing in again straight away sends a new one', async () => {
+    const { service, prisma } = setup();
+    prisma.phoneVerification.findFirst.mockResolvedValue({ sentAt: new Date(Date.now() - 10_000), verifiedAt: new Date() });
+    await service.sendVerification('u1', PHONE, 'MFA');
+    expect(prisma.phoneVerification.create).toHaveBeenCalled();
+    // The hourly limit still counts it.
+    prisma.phoneVerification.count.mockResolvedValueOnce(5).mockResolvedValueOnce(5);
+    await expect(service.sendVerification('u1', PHONE, 'MFA')).rejects.toThrow('Too many codes');
+  });
+
   it.each([[5, 0], [0, 5]])('caps codes per hour (user %i, phone %i)', async (byUser, byPhone) => {
     const { service, prisma } = setup();
     prisma.phoneVerification.count.mockResolvedValueOnce(byUser).mockResolvedValueOnce(byPhone);

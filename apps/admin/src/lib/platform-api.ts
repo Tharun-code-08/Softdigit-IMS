@@ -38,9 +38,24 @@ export type TenantDetail = Omit<TenantSummary, 'createdAt' | 'activeConfig'> & {
   suspendedReason?: string | null;
 };
 
+export type MfaWay = 'sms' | 'totp';
+
+/** The two-step part of a sign-in. */
+export type MfaSignIn = {
+  challengeToken: string;
+  /** The account's main way: a code to the mobile, or the authenticator app. */
+  method: MfaWay;
+  /** Mobile codes only: the masked number, whether the code went out, and why not. */
+  phone?: string;
+  codeSent?: boolean;
+  sendError?: string | null;
+  /** A mobile-code account that has an authenticator app too. */
+  hasApp: boolean;
+};
+
 export type LoginResult =
   | { kind: 'session'; accessToken: string; user: AdminUser }
-  | { kind: 'mfa'; challengeToken: string }
+  | ({ kind: 'mfa' } & MfaSignIn)
   | { kind: 'mfa-setup' };
 
 type LoginBody = {
@@ -49,6 +64,11 @@ type LoginBody = {
   mfaRequired?: boolean;
   mfaSetupRequired?: boolean;
   challengeToken?: string;
+  method?: MfaWay;
+  phone?: string;
+  codeSent?: boolean;
+  sendError?: string | null;
+  availableMethods?: string[];
 };
 
 function toLoginResult(body: LoginBody): LoginResult {
@@ -56,7 +76,11 @@ function toLoginResult(body: LoginBody): LoginResult {
   // SECURITY stage that only allows enrollment, which happens in the main app.
   if (body.user && (body.user as { onboardingStage?: string }).onboardingStage === 'SECURITY') return { kind: 'mfa-setup' };
   if (body.accessToken && body.user) return { kind: 'session', accessToken: body.accessToken, user: body.user };
-  if (body.mfaRequired && body.challengeToken) return { kind: 'mfa', challengeToken: body.challengeToken };
+  if (body.mfaRequired && body.challengeToken) {
+    const { challengeToken, phone, codeSent, sendError } = body;
+    const method: MfaWay = body.method === 'sms' ? 'sms' : 'totp';
+    return { kind: 'mfa', challengeToken, method, phone, codeSent, sendError, hasApp: method === 'sms' && (body.availableMethods ?? []).includes('totp') };
+  }
   if (body.mfaSetupRequired) return { kind: 'mfa-setup' };
   throw new Error('Unexpected sign-in response');
 }
@@ -66,9 +90,13 @@ export const authApi = {
     const res = await api.post('/auth/login', { email, password });
     return toLoginResult(unwrap<LoginBody>(res.data));
   },
-  async verifyMfa(challengeToken: string, code: string): Promise<LoginResult> {
-    const res = await api.post('/auth/mfa/login/verify', { challengeToken, code });
+  /** `method` says where the code came from when it is not the account's main way. */
+  async verifyMfa(challengeToken: string, code: string, method?: MfaWay): Promise<LoginResult> {
+    const res = await api.post('/auth/mfa/login/verify', { challengeToken, code, ...(method ? { method } : {}) });
     return toLoginResult(unwrap<LoginBody>(res.data));
+  },
+  async sendMfaCode(challengeToken: string): Promise<void> {
+    await api.post('/auth/mfa/login/send', { challengeToken, channel: 'sms' });
   },
 };
 

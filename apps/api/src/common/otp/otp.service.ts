@@ -280,9 +280,10 @@ export class OtpService {
     return TenantContext.runWithSystemAccess(async () => {
       const now = Date.now();
       // The wait between codes is per way of sending: "send on WhatsApp instead" works straight after a text.
+      // A used code is finished with, so signing in again straight away gets a new one; the hourly limit still counts it.
       const sameWay = channel === 'sms' ? { provider: { notIn: [WHATSAPP_CODE_PROVIDER, WHATSAPP_TEST_PROVIDER] } } : { provider: { in: [WHATSAPP_CODE_PROVIDER, WHATSAPP_TEST_PROVIDER] } };
       const latest = await this.prisma.phoneVerification.findFirst({ where: { userId, purpose, ...sameWay }, orderBy: { sentAt: 'desc' } });
-      if (latest && now - latest.sentAt.getTime() < OTP_RESEND_COOLDOWN_MS) {
+      if (latest && !latest.verifiedAt && now - latest.sentAt.getTime() < OTP_RESEND_COOLDOWN_MS) {
         const wait = Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - latest.sentAt.getTime())) / 1000);
         throw new HttpException(`Please wait ${wait} seconds before requesting another code.`, HttpStatus.TOO_MANY_REQUESTS);
       }

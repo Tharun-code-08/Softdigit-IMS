@@ -139,7 +139,7 @@ describe('admin app', () => {
   });
 
   it('asks for the MFA code when the account has two-factor auth', async () => {
-    vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'mfa', challengeToken: 'ch1' });
+    vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'mfa', challengeToken: 'ch1', method: 'totp', hasApp: false });
     const verify = vi.spyOn(authApi, 'verifyMfa').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
     vi.spyOn(platformApi, 'listTenants').mockResolvedValue(tenantPage);
     const user = userEvent.setup();
@@ -151,7 +151,7 @@ describe('admin app', () => {
     await user.type(await screen.findByLabelText('Authentication code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Verify' }));
 
-    expect(verify).toHaveBeenCalledWith('ch1', '123456');
+    expect(verify).toHaveBeenCalledWith('ch1', '123456', undefined);
     await waitFor(() => expect(useSession.getState().accessToken).toBe('tok'));
   });
 
