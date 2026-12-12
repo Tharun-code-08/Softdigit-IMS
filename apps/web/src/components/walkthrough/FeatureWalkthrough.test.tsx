@@ -5,7 +5,9 @@ import { WALKTHROUGH_STEPS, markWalkthroughSeen, useWalkthroughStore, walkthroug
 
 const state: { role: string; id: string; companyId?: string; meConfig: unknown } = { role: 'OWNER', id: 'u1', meConfig: null };
 const put = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+const fetchMeConfig = vi.hoisted(() => vi.fn<() => Promise<unknown>>());
 vi.mock('@/api/client', () => ({ api: { put } }));
+vi.mock('@/api/me-config', () => ({ fetchMeConfig }));
 vi.mock('@/hooks/use-me-config', () => ({ useMeConfig: () => state.meConfig }));
 vi.mock('@/store/authStore', () => ({
   useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: state.id, name: 'Owner', role: state.role, companyId: state.companyId, permissions: [] } }),
@@ -15,7 +17,9 @@ vi.mock('@/store/authStore', () => ({
 const config = (walkthroughSeenOnAccount: boolean) => ({
   apps: [], modules: {}, sidebar: [], preferences: walkthroughSeenOnAccount ? { ui: { walkthroughSeen: true } } : {},
 });
-const wait = () => act(() => { vi.advanceTimersByTime(2000); });
+const wait = () => act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+/** What the account answers when the tour asks. */
+const accountAnswers = (seen: boolean) => fetchMeConfig.mockResolvedValue({ data: config(seen) });
 
 /** An element the tour points at, with the box the browser would give it. */
 function target(tag: string, attributes: Record<string, string>, rect: Partial<DOMRect> = {}) {
@@ -44,6 +48,7 @@ describe('FeatureWalkthrough', () => {
     state.companyId = undefined;
     state.meConfig = null;
     put.mockClear();
+    fetchMeConfig.mockReset();
     useWalkthroughStore.setState({ open: false, index: 0 });
     vi.useFakeTimers();
   });
@@ -70,50 +75,58 @@ describe('FeatureWalkthrough', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('does not open again after a reload part way through', () => {
+  it('does not open again after a reload part way through', async () => {
     const first = render(<FeatureWalkthrough />);
-    wait();
+    await wait();
     expect(dialog()).toBeInTheDocument();
     first.unmount();
     useWalkthroughStore.setState({ open: false, index: 0 }); // a reload starts the store again
     render(<FeatureWalkthrough />);
-    wait();
+    await wait();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('waits for the account before opening, and stays closed when it was seen elsewhere', () => {
+  it('asks the account before opening: a tour seen elsewhere stays closed, even with an older copy kept here', async () => {
     state.id = 'u2';
     state.companyId = 'c1';
-    const view = render(<FeatureWalkthrough />);
-    wait();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); // /me/config not loaded yet
-    state.meConfig = config(true);
-    view.rerender(<FeatureWalkthrough />);
-    wait();
+    state.meConfig = config(false); // kept from before the tour was seen on another device
+    accountAnswers(true);
+    render(<FeatureWalkthrough />);
+    await wait();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(walkthroughSeen('u2')).toBe(true);
     expect(put).not.toHaveBeenCalled();
   });
 
-  it('saves to the account as soon as it opens by itself', () => {
+  it('stays closed, and tries again next time, when the account cannot be read', async () => {
+    state.id = 'u5';
+    state.companyId = 'c1';
+    fetchMeConfig.mockRejectedValue(new Error('offline'));
+    render(<FeatureWalkthrough />);
+    await wait();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(walkthroughSeen('u5')).toBe(false);
+  });
+
+  it('saves to the account as soon as it opens by itself', async () => {
     state.id = 'u3';
     state.companyId = 'c1';
-    state.meConfig = config(false);
+    accountAnswers(false);
     render(<FeatureWalkthrough />);
-    wait();
+    await wait();
     expect(dialog()).toHaveTextContent('Welcome to SoftdigitIMS');
     expect(put).toHaveBeenCalledWith('/me/preferences/ui', { walkthroughSeen: true });
     fireEvent.click(screen.getByRole('button', { name: 'Close tour' }));
     expect(put).toHaveBeenCalledTimes(1);
   });
 
-  it('tells the account about a tour already seen on this browser, without opening it', () => {
+  it('tells the account about a tour already seen on this browser, without opening it', async () => {
     state.id = 'u4';
     state.companyId = 'c1';
     state.meConfig = config(false);
     markWalkthroughSeen('u4');
     render(<FeatureWalkthrough />);
-    wait();
+    await wait();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(put).toHaveBeenCalledWith('/me/preferences/ui', { walkthroughSeen: true });
   });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { X } from '@/components/ui/icons';
 import { api } from '@/api/client';
+import { fetchMeConfig } from '@/api/me-config';
 import { Button } from '@/components/ui/button';
 import { useMeConfig } from '@/hooks/use-me-config';
 import { markWalkthroughSeen, stepsOnPage, useWalkthroughStore, walkthroughSeen, type WalkthroughStep } from '@/lib/walkthrough';
@@ -48,6 +49,16 @@ function saveSeenToAccount(userId: string | undefined, companyId: string | null 
   api.put('/me/preferences/ui', { walkthroughSeen: true }).catch(() => savedToAccount.delete(userId));
 }
 
+/** What the account says now; null when it cannot be read, and then the tour stays closed. */
+async function seenAccordingToAccount(userId: string): Promise<boolean | null> {
+  try {
+    const { data } = await fetchMeConfig(userId, null);
+    return data.preferences?.ui?.walkthroughSeen === true;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The guided walkthrough. It opens by itself once, the first time a user reaches the app,
  * and after that only when they choose "Take the tour". Each step is a small card pointing
@@ -68,30 +79,39 @@ export function FeatureWalkthrough() {
   const titleId = useId();
   const bodyId = useId();
 
-  // Company users have the answer on their account, so wait for /me/config before deciding.
-  const accountKnown = !user?.companyId || meConfig !== null;
+  const configLoaded = meConfig !== null;
   const seenOnAccount = meConfig?.preferences?.ui?.walkthroughSeen === true;
 
   // First visit: open once, a moment after the page has drawn its sidebar.
   useEffect(() => {
-    if (!user?.id || !accountKnown) return;
+    if (!user?.id) return;
     if (seenOnAccount) {
       markWalkthroughSeen(user.id);
       return;
     }
     if (walkthroughSeen(user.id)) {
       // Seen on this browser before the account remembered it.
-      saveSeenToAccount(user.id, user.companyId);
+      if (configLoaded) saveSeenToAccount(user.id, user.companyId);
       return;
     }
     if (open) return;
-    const timer = window.setTimeout(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      // The /me/config kept from an earlier visit can be older than a tour seen elsewhere, so ask again.
+      if (user.companyId) {
+        const seen = await seenAccordingToAccount(user.id);
+        if (seen) markWalkthroughSeen(user.id);
+        if (seen !== false || cancelled) return;
+      }
       markWalkthroughSeen(user.id);
       saveSeenToAccount(user.id, user.companyId);
       start();
     }, 600);
-    return () => window.clearTimeout(timer);
-  }, [user?.id, user?.companyId, accountKnown, seenOnAccount, open, start]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [user?.id, user?.companyId, configLoaded, seenOnAccount, open, start]);
 
   const measure = useCallback(() => {
     setBox(targetBox(step));
