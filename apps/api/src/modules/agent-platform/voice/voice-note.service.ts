@@ -78,8 +78,9 @@ export class VoiceNoteService {
       return;
     }
     // Kept as the person's message and answered as typed text; the line said back first lets them catch a misheard figure.
-    await this.conversations.handleInboundText({ waMessageId: inbound.waMessageId, from: inbound.from, text, ...(inbound.timestamp ? { timestamp: inbound.timestamp } : {}) });
+    // Said back first, so the phone shows what was heard before the answer to it.
     await this.sayLater(link.id, inbound.from, `🎤 I heard: “${text}”`);
+    await this.conversations.handleInboundText({ waMessageId: inbound.waMessageId, from: inbound.from, text, ...(inbound.timestamp ? { timestamp: inbound.timestamp } : {}) });
     // Spoken to, so the answer is also spoken (Indian English, female voice), after the written one.
     if (this.voiceReply?.available()) {
       const heard = await this.prisma.message.findUnique({ where: { waMessageId: inbound.waMessageId }, select: { conversationId: true, createdAt: true } });

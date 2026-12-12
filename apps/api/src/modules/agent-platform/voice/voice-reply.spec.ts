@@ -38,7 +38,7 @@ describe('VoiceReplyService', () => {
   it('reads the reply aloud, uploads it and sends it as a WhatsApp audio message, charged to the person', async () => {
     const h = harness({ body: 'Rice: 40 bags.' });
     await expect(h.service.speakReplyTo(input, 50, 5)).resolves.toBe(true);
-    expect(h.prisma.message.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ conversationId: 'conv1', direction: 'OUT', createdAt: { gt: input.after } }) }));
+    expect(h.prisma.message.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ conversationId: 'conv1', direction: 'OUT', status: 'SENT', createdAt: { gt: input.after } }) }));
     expect(h.tts.speak).toHaveBeenCalledWith('Rice: 40 bags.');
     expect(h.calls.map((c) => c.url)).toEqual(['https://graph.facebook.com/v20.0/PN1/media', 'https://graph.facebook.com/v20.0/PN1/messages']);
     expect(JSON.parse(h.calls[1]!.body as string)).toEqual({ messaging_product: 'whatsapp', to: '919800000000', type: 'audio', audio: { id: 'MEDIA9' } });

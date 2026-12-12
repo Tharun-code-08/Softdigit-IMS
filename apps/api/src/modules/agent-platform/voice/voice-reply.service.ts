@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AiModelRole, AiUsagePurpose, MessageDirection } from '@prisma/client';
+import { AiModelRole, AiUsagePurpose, ChatMessageStatus, MessageDirection } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
 import { microsToCents } from '../ai/usage/model-cost';
@@ -12,7 +12,8 @@ const POLL_MS = 1_000;
 
 /**
  * Someone who spoke gets spoken to: the first reply to their voice note is also sent as a voice message (the written
- * reply still goes, so figures can be read). The reply is waited for in the chat, read aloud by TextToSpeechService
+ * reply still goes first, so figures can be read). The voice message is not kept as a chat message, so the website shows
+ * the written reply only. The reply is waited for in the chat, read aloud by TextToSpeechService
  * and sent as a WhatsApp audio message. Reading aloud is charged to the person's AI allowance. A failure only logs:
  * the written reply has already gone.
  */
@@ -37,7 +38,8 @@ export class VoiceReplyService {
     let reply: { body: string | null } | null = null;
     while (!reply && Date.now() < deadline) {
       reply = await this.prisma.message.findFirst({
-        where: { conversationId: input.conversationId, direction: MessageDirection.OUT, createdAt: { gt: input.after }, body: { not: null }, NOT: { body: { startsWith: '🎤 I heard' } } },
+        // Only once the written reply has reached WhatsApp, so the voice comes after it.
+        where: { conversationId: input.conversationId, direction: MessageDirection.OUT, status: ChatMessageStatus.SENT, createdAt: { gt: input.after }, body: { not: null }, NOT: { body: { startsWith: '🎤 I heard' } } },
         orderBy: { createdAt: 'asc' },
         select: { body: true },
       });
