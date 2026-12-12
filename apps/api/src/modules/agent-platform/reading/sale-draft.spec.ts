@@ -1,6 +1,6 @@
 import { parseCorrections } from './draft-corrections';
 import { photoIntent } from './photo-intent';
-import { applyDraftEdits, buildReadingDraft, draftBlockers, draftSummary, draftView } from './reading-draft';
+import { applyDraftEdits, buildReadingDraft, draftBlockers, draftSummary, draftView, type DraftEdit } from './reading-draft';
 import type { MatchedLine, MatchedReading, ReadingKind } from './reading.types';
 
 const shop = { id: 'shop-1', number: 'S1', name: 'Main shop' };
