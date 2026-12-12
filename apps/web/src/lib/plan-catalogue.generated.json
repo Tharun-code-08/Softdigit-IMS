@@ -22,12 +22,13 @@
       "included": [
         "15 days, no card needed",
         "2 users, 1 shop, 500 products, 1 integration",
-        "Everything in Starter, except the workspace email address and documents on WhatsApp",
-        "Up to 100 invoices, bills, payments, sales orders and purchase orders, and 50 journal entries",
+        "Everything in Starter, except accounting, the workspace email address and documents on WhatsApp",
+        "Up to 100 invoices, bills, payments, sales orders and purchase orders",
         "Export your data at any time"
       ],
       "notIncluded": [
-        "Dispatch, advanced accounting, API and audit logs"
+        "Accounting (you can see it, not use it)",
+        "Dispatch, e-invoicing, API and audit logs"
       ],
       "support": null
     },
@@ -47,14 +48,15 @@
       "included": [
         "3 users, 3 shops, 10,000 products",
         "1 integration and manual backups",
-        "Stock, purchasing, sales, invoicing and accounting",
+        "Stock, purchasing, sales, invoicing and full accounting",
+        "Budgets, fixed assets and multi-currency",
         "Counter billing (POS), e-way bills, GSTR-2B, bank reconciliation and TDS",
         "Supplier contracts and portal, price lists, customer groups, serial numbers",
         "Report downloads and data export",
         "Your own email address on our domain and documents on WhatsApp from your own number"
       ],
       "notIncluded": [
-        "Dispatch, advanced accounting, API and audit logs",
+        "Dispatch, e-invoicing, API and audit logs",
         "Scheduled backups"
       ],
       "support": {
@@ -83,7 +85,7 @@
         "3 integrations",
         "Everything in Starter",
         "Dispatch: pick lists and delivery notes",
-        "Budgets, fixed assets and multi-currency",
+        "E-invoicing",
         "Enterprise reports, form studio and extensions",
         "Scheduled and Google Drive backups",
         "API keys and webhooks, and audit logs"

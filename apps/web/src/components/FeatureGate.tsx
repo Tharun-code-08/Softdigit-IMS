@@ -23,6 +23,8 @@ export type TrialFeature =
   | 'pos'
   | 'accountingStandard'
   | 'accountingAdvanced'
+  | 'gstReturns'
+  | 'einvoicing'
   | 'enterpriseReports'
   | 'customization'
   | 'reportExport';
@@ -44,13 +46,15 @@ const FEATURE_MODULE: Record<TrialFeature, string> = {
   // Parts of the accounting module, by plan.
   accountingStandard: 'accounting',
   accountingAdvanced: 'accounting',
+  gstReturns: 'compliance',
+  einvoicing: 'compliance',
   enterpriseReports: 'reports',
   customization: 'settings',
   reportExport: 'reports',
 };
 
 /** Features only Plus includes; the rest of the gated features start at Pro. */
-const PLUS_FEATURES: ReadonlySet<TrialFeature> = new Set(['accountingAdvanced', 'enterpriseReports', 'customization']);
+const PLUS_FEATURES: ReadonlySet<TrialFeature> = new Set(['einvoicing', 'enterpriseReports', 'customization']);
 
 type Props = {
   subscription?: SubscriptionSnapshot | null;

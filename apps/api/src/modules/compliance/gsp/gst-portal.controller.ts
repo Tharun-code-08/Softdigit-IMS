@@ -201,7 +201,7 @@ export class GstPortalController {
   }
 
   @RequirePermission('compliance:write')
-  @RequiresPlanFeature('accounting_advanced')
+  @RequiresPlanFeature('einvoicing')
   @Patch('registrations/:id/einvoicing')
   @ApiOperation({ summary: 'Switch e-invoicing on (once the credentials verify and the seller details are complete) or off' })
   setEinvoicing(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: EinvoicingDto) {
@@ -213,8 +213,8 @@ export class GstPortalController {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('compliance')
-// Plus only: e-invoicing. The portal set-up itself stays open, since e-way bills use its credentials.
-@RequiresPlanFeature('accounting_advanced')
+// Plus only (einvoicing). The portal set-up itself stays open, since e-way bills use its credentials.
+@RequiresPlanFeature('einvoicing')
 @Controller('accounting/einvoices')
 export class EinvoicesController {
   constructor(private readonly einvoices: EinvoiceService) {}

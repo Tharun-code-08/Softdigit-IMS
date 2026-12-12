@@ -181,13 +181,13 @@ describe('deriveSidebar', () => {
     expect(web.length).toBeGreaterThan(0);
     expect(web.flatMap((s) => s.children).length).toBeGreaterThan(20);
     // The web's static sidebar is the fallback for modules every tenant has
-    // unless switched off; off-by-default modules (accounting) only appear when
-    // the server says a tenant has them.
-    expect(deriveSidebar(modules.filter((mod) => mod.defaultEnabled))).toEqual(web);
+    // unless switched off. Accounting is left out: it has been on by default only
+    // since 2026-12-12, after that sidebar was removed.
+    expect(deriveSidebar(modules.filter((mod) => mod.defaultEnabled && mod.key !== 'accounting'))).toEqual(web);
   });
 
-  it('keeps off-by-default modules out of the default sidebar but derives them when given', () => {
-    expect(MODULE_REGISTRY.accounting.defaultEnabled).toBe(false);
+  it('has accounting on by default and derives its own section', () => {
+    expect(MODULE_REGISTRY.accounting.defaultEnabled).toBe(true);
     const sections = deriveSidebar([MODULE_REGISTRY.accounting]);
     expect(sections).toEqual([
       {

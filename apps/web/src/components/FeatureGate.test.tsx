@@ -121,17 +121,19 @@ describe('FeatureGate', () => {
   });
 
   describe('parts of accounting by plan', () => {
-    it('keeps advanced accounting for Plus, naming Plus on Pro and on the trial', () => {
-      const proWithout = { plan: 'PRO', features: { accounting: true, accountingStandard: true, accountingAdvanced: false } } as unknown as SubscriptionSnapshot;
-      const first = renderGate(<FeatureGate subscription={proWithout} feature="accountingAdvanced">{page}</FeatureGate>);
-      expect(screen.getByText(/part of the Plus plan/)).toBeInTheDocument();
-      first.unmount();
-      const second = renderGate(<FeatureGate subscription={trial({ accounting: true })} feature="accountingAdvanced">{page}</FeatureGate>);
-      expect(screen.getByText(/part of the Plus plan/)).toBeInTheDocument();
-      second.unmount();
-      const plus = { plan: 'PLUS', features: { accountingAdvanced: true } } as unknown as SubscriptionSnapshot;
-      renderGate(<FeatureGate subscription={plus} feature="accountingAdvanced">{page}</FeatureGate>);
+    it('opens advanced accounting on Pro, and not on the trial', () => {
+      const pro = { plan: 'PRO', features: { accounting: true, accountingStandard: true, accountingAdvanced: true } } as unknown as SubscriptionSnapshot;
+      const first = renderGate(<FeatureGate subscription={pro} feature="accountingAdvanced">{page}</FeatureGate>);
       expect(screen.getByText('Module page')).toBeInTheDocument();
+      first.unmount();
+      renderGate(<FeatureGate subscription={trial({ accounting: false, accountingAdvanced: false })} feature="accountingAdvanced">{page}</FeatureGate>);
+      expect(screen.getByText(/not part of the trial/)).toBeInTheDocument();
+    });
+
+    it('keeps e-invoicing for Plus, naming Plus on Pro', () => {
+      const proWithout = { plan: 'PRO', features: { einvoicing: false } } as unknown as SubscriptionSnapshot;
+      renderGate(<FeatureGate subscription={proWithout} feature="einvoicing">{page}</FeatureGate>);
+      expect(screen.getByText(/part of the Plus plan/)).toBeInTheDocument();
     });
 
     it('opens everyday accounting on Pro but not on the trial', () => {

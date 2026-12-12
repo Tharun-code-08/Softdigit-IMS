@@ -123,14 +123,21 @@ describe('visibleApps', () => {
     const consultant = config(['compliance']);
     consultant.modules.accounting = { ...consultant.modules.accounting, blockedBy: 'permission' };
     expect(linkState(tds, user('VIEWER', ['compliance:read']), consultant)).toBe('show');
-    // Before the config arrives: GST & TDS is on by default, Accounting is not.
-    expect(linkState(tds, owner, null)).toBe('hide');
+    // Before the config arrives: GST & TDS and Accounting are both on by default.
+    expect(linkState(tds, owner, null)).toBe('show');
     expect(linkState(allLinks.find((l) => l.link.id === 'gst-setup')!.link, owner, null)).toBe('show');
   });
 
   it('hides book-only sections until the books are set up', () => {
     const apps = visibleApps(owner, config(['accounting']), 'NOT_SET_UP');
     expect(apps.find((a) => a.id === 'accounting')!.sections.map((s) => s.id)).toEqual(['overview', 'receivables', 'payables', 'setup']);
+  });
+
+  it('lists the book pages locked when the plan leaves accounting out, though the books cannot be set up', () => {
+    const accounting = visibleApps(owner, config(['products'], ['accounting']), 'NOT_SET_UP').find((a) => a.id === 'accounting')!;
+    const ledger = accounting.sections.find((s) => s.id === 'ledger')!;
+    expect(ledger.links.length).toBeGreaterThan(0);
+    expect(ledger.links.every((l) => l.locked)).toBe(true);
   });
 
   it('shows plan-blocked pages locked and drops pages switched off', () => {

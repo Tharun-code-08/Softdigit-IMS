@@ -60,7 +60,7 @@ export class Gstr3bLedgerQueryDto {
 @ApiBearerAuth()
 @RequiresModule('compliance')
 // As GSTR-2B reconciliation, which the reclaims come from: Pro and Plus. Reads stay open after a downgrade.
-@RequiresPlanFeature('accounting_standard')
+@RequiresPlanFeature('gst_returns')
 @Controller('accounting/gst-reports/gstr3b/filings')
 export class Gstr3bFilingsController {
   constructor(private readonly filings: Gstr3bFilingsService) {}

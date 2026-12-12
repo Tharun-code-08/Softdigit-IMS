@@ -18,7 +18,7 @@ import { GroupReportsService } from './group-reports.service';
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
-// Plus only: advanced accounting. Seeing the group stays open after a downgrade.
+// Advanced accounting: Starter and Growth. Seeing the group stays open after a downgrade.
 @RequiresPlanFeature('accounting_advanced')
 @Controller('accounting/group')
 export class CompanyGroupsController {

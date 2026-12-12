@@ -273,8 +273,9 @@ describe('ReportsPage', () => {
     it('shows a report the plan leaves out with a lock; it still opens its page, which offers the upgrade', () => {
       meConfig = configWith({ accounting: 'plan', compliance: 'on' });
       renderAt('/reports');
-      expect(pageCards()).toEqual([...HERE, ...GST, ...TDS]);
-      for (const id of TDS) {
+      // The books' reports are listed too, locked, though such a plan can never set up the books.
+      expect(pageCards()).toEqual([...HERE, ...ACCOUNTS, ...GST, ...TDS]);
+      for (const id of [...ACCOUNTS, ...TDS]) {
         expect(card(id)).toHaveTextContent('Not in your plan');
         expect(card(id)).toHaveAttribute('title', 'Not in your plan');
       }

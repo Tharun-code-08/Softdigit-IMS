@@ -59,8 +59,8 @@ export class Gstr2bCandidatesQueryDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('compliance')
-// Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
-@RequiresPlanFeature('accounting_standard')
+// GST returns and imports: open on a trial too. Reads stay open after a downgrade.
+@RequiresPlanFeature('gst_returns')
 @Controller('accounting/gstr2b')
 export class Gstr2bController {
   constructor(private readonly gstr2b: Gstr2bService) {}

@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 const page = <p>Module page</p>;
-const gate = (sub: SubscriptionSnapshot, feature: 'accountingAdvanced' | 'pos') => render(<MemoryRouter><FeatureGate subscription={sub} feature={feature}>{page}</FeatureGate></MemoryRouter>);
+const gate = (sub: SubscriptionSnapshot, feature: 'einvoicing' | 'pos') => render(<MemoryRouter><FeatureGate subscription={sub} feature={feature}>{page}</FeatureGate></MemoryRouter>);
 
 describe('the upgrade prompt', () => {
   it('names the plans by version', () => {
@@ -40,12 +40,12 @@ describe('the upgrade prompt', () => {
   });
 
   it('a gated page reads the version from the workspace’s subscription', () => {
-    const starter = subscription({ plan: 'PRO', features: { ...subscription().features, accountingAdvanced: false } as SubscriptionSnapshot['features'] });
-    gate(starter, 'accountingAdvanced');
+    const starter = subscription({ plan: 'PRO', features: { ...subscription().features, einvoicing: false } as SubscriptionSnapshot['features'] });
+    gate(starter, 'einvoicing');
     expect(screen.getByText(/part of the Growth plan/)).toBeInTheDocument();
     cleanup();
     const { pricing: _pricing, ...legacyWorkspace } = starter;
-    gate(legacyWorkspace as SubscriptionSnapshot, 'accountingAdvanced');
+    gate(legacyWorkspace as SubscriptionSnapshot, 'einvoicing');
     expect(screen.getByText(/part of the Plus plan/)).toBeInTheDocument();
   });
 });

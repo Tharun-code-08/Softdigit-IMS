@@ -123,6 +123,6 @@ export class ComplianceService {
       shops: shops.map((s) => ({ name: s.shopName, taxId: s.taxId })),
       ewayBillsOn,
     });
-    return { ...result, einvoicingAvailable: gstOn, booksAvailable: booksOn };
+    return { ...result, einvoicingAvailable: gstOn, booksAvailable: booksOn && settings !== null };
   }
 }

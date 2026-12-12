@@ -85,8 +85,8 @@ describe('PLAN_CATALOG', () => {
 
   it('describes the trial as it now is: the Pro features without the workspace address and WhatsApp documents, and with document caps', () => {
     expect(labels('trial', true)).toEqual(expect.arrayContaining([
-      'Everything in Pro, except your own workspace email address and documents on WhatsApp',
-      'Up to 100 invoices, bills, payments, sales orders and purchase orders, and 50 journal entries',
+      'Everything in Pro, except accounting, your own workspace email address and documents on WhatsApp',
+      'Up to 100 invoices, bills, payments, sales orders and purchase orders',
     ]));
   });
 
@@ -96,11 +96,11 @@ describe('PLAN_CATALOG', () => {
   });
 
   // The trial has the point of sale, the supplier portal, an integration and backups now (the API gives them to everyone).
-  it('shows what each plan leaves out: the trial and Pro have no dispatch, advanced accounting, API access or audit logs', () => {
-    expect(labels('trial', false)).toEqual(['Dispatch, advanced accounting, API and audit logs']);
-    expect(labels('pro', false)).toEqual(['Dispatch, advanced accounting, API and audit logs']);
-    expect(labels('pro', true)).toContain('Banking, TDS and GSTR-2B accounting');
-    expect(labels('plus', true)).toContain('Budgets, fixed assets, multi-currency, e-invoicing');
+  it('shows what each plan leaves out: the trial and Pro have no dispatch, e-invoicing, API access or audit logs; only the trial has no accounting', () => {
+    expect(labels('trial', false)).toEqual(['Accounting (you can see it, not use it)', 'Dispatch, e-invoicing, API and audit logs']);
+    expect(labels('pro', false)).toEqual(['Dispatch, e-invoicing, API and audit logs']);
+    expect(labels('pro', true)).toContain('Full accounting: banking, TDS, budgets, fixed assets, multi-currency');
+    expect(labels('plus', true)).toContain('E-invoicing');
     expect(labels('plus', true)).toEqual(expect.arrayContaining(['Enterprise reports, form studio, extensions', 'Scheduled and Google Drive backups']));
     expect(labels('pro', true)).toEqual(expect.arrayContaining(['POS and e-way bills', 'Contracts and supplier portal', 'Price lists, customer groups, serial numbers', '1 integration and manual backups']));
     expect(labels('plus', true)).toEqual(expect.arrayContaining(['Dispatch: pick lists and delivery notes', 'API keys and webhooks']));

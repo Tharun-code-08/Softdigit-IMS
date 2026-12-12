@@ -200,6 +200,8 @@ export type PlanFeature =
   | 'pos'
   | 'accounting_standard'
   | 'accounting_advanced'
+  | 'gst_returns'
+  | 'einvoicing'
   | 'enterprise_reports'
   | 'customization'
   | 'backup_automation'
@@ -211,29 +213,27 @@ export type PlanFeature =
  * What each plan includes. supplier_portal and vendor_portal are one feature: the
  * portal suppliers quote through. api covers tenant API keys and outbound webhooks.
  *
- * Trial: everything Starter (PRO) has except workspace mail, with small size and document caps, so a company can try
- * the product end to end. Pro adds contracts, the supplier portal, integrations, backups,
- * the point of sale, e-way bills, price lists, customer groups and serial numbers.
- * Pro also adds the everyday accounting a trial lacks (accounting_standard: bank
- * reconciliation and rules, cheques, TDS, GSTR-2B, bills of entry, collections, the cash
- * flow statement).
- * Plus adds dispatch (delivery notes), API access, audit logs and RBAC, and advanced
- * accounting (accounting_advanced: recurring journals, budgets, fixed assets, deferrals,
- * multi-currency, bank guarantees, payment orders, invoice discounting, shares, customer
- * subscriptions, e-invoicing, analysis and custom statements).
+ * Accounting (2026-12-12): Starter (PRO) and Growth (PLUS) have all of it (accounting,
+ * accounting_standard, accounting_advanced). A trial sees the Accounting app but cannot use it.
+ *
+ * Starter adds contracts, the supplier portal, integrations, backups, the point of sale, e-way bills,
+ * price lists, customer groups and serial numbers.
+ * Growth adds dispatch (delivery notes), e-invoicing, API access, audit logs and RBAC.
  */
 /**
- * The trial has everything Starter (PRO) has, except the workspace address on our mail domain (spam risk from free
- * accounts) and sending documents from a WhatsApp Business number (a paid-plan decision, 2026-12-05); scheduled backups are Growth only anyway. report_export: downloading reports and lists (CSV, Excel, PDF
- * reports) is open in the trial; documents such as invoice PDFs are on every plan.
+ * Closed on a trial: the workspace address on our mail domain (spam risk from free accounts), sending
+ * documents from a WhatsApp Business number (a paid-plan decision, 2026-12-05) and accounting
+ * (2026-12-12). GST returns and bills of entry (gst_returns) belong to Compliance and stay open.
+ * report_export: downloading reports and lists (CSV, Excel, PDF reports) is open in the trial;
+ * documents such as invoice PDFs are on every plan.
  */
-const TRIAL_CLOSED: ReadonlySet<PlanFeature> = new Set(['workspace_mail', 'whatsapp_documents']);
+const TRIAL_CLOSED: ReadonlySet<PlanFeature> = new Set(['workspace_mail', 'whatsapp_documents', 'accounting', 'accounting_standard', 'accounting_advanced']);
 
 /**
- * Also Plus only: enterprise reports, customization (form studio and managing extensions)
- * and backup automation (scheduled backups and Google Drive; Pro backs up by hand).
+ * Plus only: dispatch, e-invoicing, API, audit, enterprise reports, customization (form studio and managing
+ * extensions) and backup automation (scheduled backups and Google Drive; Pro backs up by hand).
  */
-const PLUS_ONLY: ReadonlySet<PlanFeature> = new Set(['api', 'audit_rbac', 'dispatch', 'accounting_advanced', 'enterprise_reports', 'customization', 'backup_automation']);
+const PLUS_ONLY: ReadonlySet<PlanFeature> = new Set(['api', 'audit_rbac', 'dispatch', 'einvoicing', 'enterprise_reports', 'customization', 'backup_automation']);
 
 export function planAllowsFeature(plan: SubscriptionPlan, feature: PlanFeature): boolean {
   if (plan === SubscriptionPlan.PLUS) return true;

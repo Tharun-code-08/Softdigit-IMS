@@ -87,8 +87,8 @@ export class BillOfEntryListQueryDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('compliance')
-// Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
-@RequiresPlanFeature('accounting_standard')
+// GST returns and imports: open on a trial too. Reads stay open after a downgrade.
+@RequiresPlanFeature('gst_returns')
 @Controller('accounting/bills-of-entry')
 export class BillsOfEntryController {
   constructor(private readonly billsOfEntry: BillsOfEntryService) {}

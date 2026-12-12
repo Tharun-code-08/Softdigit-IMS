@@ -10,9 +10,6 @@ export type BooksStatus = 'NOT_SET_UP' | 'SETTING_UP' | 'ACTIVE' | undefined;
 
 type LinkState = 'show' | 'locked' | 'hide';
 
-/** Registry modules with `defaultEnabled: false`: hidden until `/me/config` says the tenant has them. */
-const OFF_BY_DEFAULT = new Set(['accounting']);
-
 /**
  * Whether one page shows for this user. With a `/me/config` response the server has
  * already applied business config, plan, role and permission to the link's module:
@@ -36,12 +33,10 @@ export function linkState(link: AppLink, user: AuthUser | null | undefined, conf
     state = 'locked';
   }
   // No config yet: modules that are off unless a tenant switches them on stay hidden.
-  if (!mod && link.module && OFF_BY_DEFAULT.has(link.module)) return 'hide';
   // A further module the page needs: only the company's switch and the plan count, as on its API routes.
   for (const key of link.alsoNeeds ?? []) {
     const also = config?.modules[key];
     if (!also) {
-      if (OFF_BY_DEFAULT.has(key)) return 'hide';
       continue;
     }
     if (also.usable || also.blockedBy === 'role' || also.blockedBy === 'permission') continue;
@@ -68,13 +63,16 @@ export function visibleApps(user: AuthUser | null | undefined, config?: MeConfig
     if (app.requireOrgAdmin && !isOrgAdminUser(user)) continue;
     if (app.anyPermission && !app.anyPermission.some((p) => hasPermission(user, p))) continue;
     if (serverApps && serverApps.get(app.id) === false) continue;
+    // A plan without accounting (a trial) still lists the book pages, locked, though it can never set up the books.
+    const planLocksBooks = config?.modules.accounting?.blockedBy === 'plan';
     const sections = app.sections
-      .filter((section) => section.when !== 'books' || books !== 'NOT_SET_UP')
+      .filter((section) => section.when !== 'books' || books !== 'NOT_SET_UP' || planLocksBooks)
       .map((section) => ({
         ...section,
         links: section.links.flatMap((link): ResolvedLink[] => {
           const state = linkState(link, user, config);
-          return state === 'hide' ? [] : [{ ...link, app: app.id, sectionId: section.id, locked: state === 'locked' }];
+          const beforeBooks = section.when === 'books' && books === 'NOT_SET_UP';
+          return state === 'hide' || (beforeBooks && state !== 'locked') ? [] : [{ ...link, app: app.id, sectionId: section.id, locked: state === 'locked' }];
         }),
       }))
       .filter((section) => section.links.length > 0);
