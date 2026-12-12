@@ -27,7 +27,7 @@ const SCHEMA = join(SRC, '..', 'prisma', 'schema.prisma');
  * How many (folder, table) writes across apps exist. It goes down as they are removed, and never up: the count is
  * pinned, so removing a write lowers this number in the same change, and a higher number stands out in review.
  */
-const CROSS_OWNER_WRITE_LIMIT = 32;
+const CROSS_OWNER_WRITE_LIMIT = 26;
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

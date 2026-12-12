@@ -4,6 +4,7 @@ import { TenantConfigModule } from '../../common/config/config.module';
 import { StorageModule } from '../../common/storage/storage.module';
 import { BillingModule } from '../billing/billing.module';
 import { OpeningBalancesModule } from '../opening-balances/opening-balances.module';
+import { AccountingPostingModule } from '../accounting/posting/accounting-posting.module';
 import { StockModule } from '../stock/stock.module';
 import { DataImportController } from './data-import.controller';
 import { DataImportProcessor, DataImportScheduler } from './data-import.processor';
@@ -15,7 +16,7 @@ import { ImportRollbackService } from './import-rollback.service';
 import { ImportValidationService } from './import-validation.service';
 
 @Module({
-  imports: [BullModule.registerQueue({ name: IMPORT_QUEUE }), StockModule, OpeningBalancesModule, BillingModule, TenantConfigModule, StorageModule],
+  imports: [BullModule.registerQueue({ name: IMPORT_QUEUE }), StockModule, AccountingPostingModule, OpeningBalancesModule, BillingModule, TenantConfigModule, StorageModule],
   controllers: [DataImportController],
   providers: [
     DataImportService,

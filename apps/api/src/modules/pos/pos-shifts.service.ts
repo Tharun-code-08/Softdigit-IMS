@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, PosShiftStatus, Prisma, StoreClosingStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { asMoney, roundMoney } from '../../common/utils/money';
@@ -6,9 +6,10 @@ import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { shopToday } from '../../common/utils/tenant-today';
+import { BILLING_PORT, type BillingPort } from '../../common/ledger-port/billing-port';
+import { tally } from '../../common/finance/takings';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { cashMethods, tally } from '../store-closing/day-takings';
 import type { ClosePosShiftDto, OpenPosShiftDto } from './dto/pos-shift.dto';
 import { PosProfilesService } from './pos-profiles.service';
 
@@ -41,6 +42,7 @@ export class PosShiftsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly profiles: PosProfilesService,
+    @Inject(BILLING_PORT) private readonly billing: BillingPort,
   ) {}
 
   async list(user: RequestUser, query: { shopId?: string; status?: string; date?: string }) {
@@ -131,7 +133,7 @@ export class PosShiftsService {
     const sales = await db.invoiceHeader.aggregate({ where: { posShiftId: shift.id }, _count: { _all: true }, _sum: { totalValue: true } });
     const receipts = await db.paymentReceipt.findMany({ where: { invoice: { posShiftId: shift.id } }, select: { method: true, amount: true } });
     // Cash: CASH, or a mode of payment of the cash type (the method names once the books are active).
-    const takings = tally(receipts, await cashMethods(db, shift.companyId));
+    const takings = tally(receipts, await this.billing.cashPaymentMethods(db, shift.companyId));
     return {
       salesCount: sales._count._all,
       salesTotal: roundMoney(asMoney(sales._sum.totalValue ?? 0)),

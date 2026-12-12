@@ -1,0 +1,89 @@
+import { BadRequestException } from '@nestjs/common';
+import { Prisma, ReturnCondition, ReturnStatus, RoleName } from '@prisma/client';
+import { billingPortStub } from '../../common/ledger-port/billing-port.testing';
+import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
+import type { RequestUser } from '../../common/types/request-user';
+import { ReturnsService } from './returns.service';
+
+const D = (v: string | number) => new Prisma.Decimal(v);
+const user: RequestUser = { id: 'u1', email: 'u@example.com', role: RoleName.ADMIN, shopId: 'shop-1', companyId: 'co-1', tenantShopIds: ['shop-1'], permissions: [] };
+
+const returnRow = (over: object = {}) => ({
+  id: 'ret-1', returnNumber: 'CRT-1', returnDate: new Date('2026-12-10'), shopId: 'shop-1', customerId: 'cust-1',
+  invoiceId: 'inv-1', salesOrderId: 'so-1', status: ReturnStatus.DRAFT, totalValue: D(118),
+  items: [{ id: 'line-1', productId: 'p1', quantity: D(1), condition: ReturnCondition.SELLABLE, serialNumbers: [], taxableValue: D(100), cgstAmount: D(9), sgstAmount: D(9), igstAmount: D(0), cessAmount: D(0) }],
+  ...over,
+});
+
+function setup(ret = returnRow()) {
+  const order: string[] = [];
+  const tx = {
+    customerReturn: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), findUniqueOrThrow: jest.fn().mockResolvedValue({ ...ret, status: ReturnStatus.POSTED }) },
+    stockSummary: { findUnique: jest.fn().mockResolvedValue({ avgCost: D(60) }) },
+    shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
+  };
+  const prisma = {
+    customerReturn: { findUnique: jest.fn().mockResolvedValue(ret) },
+    shop: { findUnique: jest.fn().mockResolvedValue({ costingMethod: 'AVERAGE' }) },
+    $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+  } as any;
+  const valuation = { postInflow: jest.fn(async () => (order.push('stock'), { movement: { value: D(60) } })) } as any;
+  const numbers = { nextConfiguredNumber: jest.fn(async () => (order.push('number'), 'CN-1')) } as any;
+  const audit = { logTenant: jest.fn() } as any;
+  const ledger = ledgerPortStub();
+  ledger.onCustomerReturnReceived.mockImplementation(async () => void order.push('stock-voucher'));
+  const billing = billingPortStub();
+  billing.issueCreditNoteForReturn.mockImplementation(async () => void order.push('credit-note'));
+  const service = new ReturnsService(prisma, {} as any, valuation, numbers, audit, { get: jest.fn() } as any, {} as any, {} as any, {} as any, {} as any, ledger as never, billing as never);
+  return { service, tx, billing, ledger, audit, order };
+}
+
+describe('posting a customer return', () => {
+  it('hands the books what only the return knows, with the credit number it drew, once the stock is back', async () => {
+    const { service, tx, billing, order } = setup();
+    await service.postCustomerReturn(user, 'ret-1');
+    expect(order).toEqual(['stock', 'stock-voucher', 'number', 'credit-note']);
+    expect(billing.issueCreditNoteForReturn).toHaveBeenCalledTimes(1);
+    expect(billing.issueCreditNoteForReturn.mock.calls[0][0]).toBe(tx);
+    expect(billing.issueCreditNoteForReturn.mock.calls[0][1]).toStrictEqual({
+      shopId: 'shop-1',
+      userId: 'u1',
+      customerId: 'cust-1',
+      returnId: 'ret-1',
+      returnNumber: 'CRT-1',
+      returnDate: new Date('2026-12-10'),
+      invoiceId: 'inv-1',
+      salesOrderId: 'so-1',
+      creditNumber: 'CN-1',
+      amount: D(118),
+      items: returnRow().items,
+    });
+  });
+
+  it('does not save the return when the books refuse its credit note', async () => {
+    const { service, billing, audit } = setup();
+    billing.issueCreditNoteForReturn.mockRejectedValue(new BadRequestException('A return cannot be applied to invoice INV-9: ...'));
+    await expect(service.postCustomerReturn(user, 'ret-1')).rejects.toThrow('A return cannot be applied');
+    expect(audit.logTenant).not.toHaveBeenCalled();
+  });
+
+  it('applies a credit note to an invoice through the books, with the amount rounded', async () => {
+    const { service, tx, billing } = setup();
+    (service as any).prisma.creditNote = { findUnique: jest.fn().mockResolvedValue({ id: 'cn-1', shopId: 'shop-1' }) };
+    Object.assign(tx, {
+      creditNote: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'cn-1' }) },
+      invoiceHeader: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'inv-2', invoiceNumber: 'INV-2', status: 'PAID', totalValue: D(118), paidValue: D(0), creditedValue: D(50.005) }) },
+    });
+    billing.applyCreditNoteToInvoice.mockResolvedValue(D(50));
+    const result = await service.applyCreditNote(user, 'cn-1', { invoiceId: 'inv-2', amount: 50.004 } as any);
+    expect(billing.applyCreditNoteToInvoice).toHaveBeenCalledWith(tx, { creditNoteId: 'cn-1', invoiceId: 'inv-2', userId: 'u1', amount: D('50') });
+    expect(result.applied).toBe('50');
+  });
+
+  it('refuses to apply a credit note that has nothing to settle', async () => {
+    const { service, billing } = setup();
+    (service as any).prisma.creditNote = { findUnique: jest.fn().mockResolvedValue({ id: 'cn-1', shopId: 'shop-1' }) };
+    billing.applyCreditNoteToInvoice.mockResolvedValue(D(0));
+    await expect(service.applyCreditNote(user, 'cn-1', { invoiceId: 'inv-2' } as any)).rejects.toThrow('The invoice has no open balance to settle');
+  });
+});
