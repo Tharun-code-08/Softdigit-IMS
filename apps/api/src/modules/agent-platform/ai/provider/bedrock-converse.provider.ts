@@ -4,22 +4,23 @@ import { ConfigService } from '@nestjs/config';
 import { turnAborted, type AiAttachment, type AiConversationRequest, type AiConversationResult, type AiProvider } from './ai-provider.interface';
 
 /** Nova Pro answers with at most this many tokens. */
-const MAX_OUTPUT_TOKENS = 10_000;
-/** The tool Nova is made to call when the reply has to be JSON of a given shape. */
+const NOVA_MAX_OUTPUT_TOKENS = 10_000;
+/** The tool the model is asked to call when the reply has to be JSON of a given shape. */
 const ANSWER_TOOL = 'give_answer';
 const IMAGE_FORMAT = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' } as const;
 
 /**
- * Amazon Nova through Bedrock's Converse API, for reading photos and PDFs. One call in, one answer out: reading is
+ * Amazon Nova or Moonshot Kimi through Bedrock's Converse API, for reading photos and PDFs. One call in, one answer out: reading is
  * the only thing this provider is for, so there is no tool loop and a request that brings tools is refused.
  *
  * - Region: BEDROCK_REGION, else AWS_REGION. Credentials: the default AWS chain (the server's IAM role).
- * - Model IDs are inference profiles, e.g. apac.amazon.nova-pro-v1:0 (AI_VISION_MODEL).
- * - `responseSchema` is met with a tool the model must call: its input is the reply.
+ * - Model IDs are inference profiles, e.g. in.moonshotai.kimi-k3 or apac.amazon.nova-pro-v1:0 (AI_VISION_MODEL).
+ * - `responseSchema` is met with a tool: its input is the reply. Nova is made to call it; Kimi refuses a forced
+ *   tool choice (and a temperature), so it is only offered the tool, and a reply written as text is read as JSON.
  */
 @Injectable()
-export class NovaProvider implements AiProvider {
-  readonly name = 'nova';
+export class BedrockConverseProvider implements AiProvider {
+  readonly name = 'bedrock-converse';
   readonly supportsAttachments = true;
 
   private client: BedrockRuntimeClient | null = null;
@@ -32,7 +33,7 @@ export class NovaProvider implements AiProvider {
   }
 
   async runConversation(request: AiConversationRequest): Promise<AiConversationResult> {
-    if (request.tools.length) throw new Error('The Nova provider reads photos; it does not run tools');
+    if (request.tools.length) throw new Error('The Converse provider reads photos; it does not run tools');
     if (request.signal?.aborted) throw turnAborted();
     const timeout = AbortSignal.timeout(request.timeoutMs ?? Number(this.config.get('AI_REQUEST_TIMEOUT_MS') ?? 60_000));
     const response = await this.getClient().send(new ConverseCommand(this.input(request)), {
@@ -57,8 +58,9 @@ export class NovaProvider implements AiProvider {
 
     const content = response.output?.message?.content ?? [];
     const given = request.responseSchema ? content.find((b) => b.toolUse)?.toolUse?.input : undefined;
-    const answer = given === undefined ? undefined : withNulls(request.responseSchema!, given);
-    const text = answer === undefined ? unfenced(content.map((b) => b.text ?? '').join('')) : JSON.stringify(answer);
+    const written = unfenced(content.map((b) => b.text ?? '').join(''));
+    const answer = request.responseSchema ? (given ?? jsonIn(written)) : undefined;
+    const text = answer === undefined ? written : JSON.stringify(withNulls(request.responseSchema!, answer));
     const stop = response.stopReason ?? null;
     return {
       text,
@@ -74,6 +76,7 @@ export class NovaProvider implements AiProvider {
   private input(request: AiConversationRequest): ConverseCommandInput {
     const content: ContentBlock[] = [...(request.attachments ?? []).map(block), { text: request.userMessage }];
     const system = [request.system, request.operatorNote].filter(Boolean).join('\n\n');
+    const kimi = isKimi(request.model);
     return {
       modelId: request.model,
       system: [{ text: system }],
@@ -82,12 +85,12 @@ export class NovaProvider implements AiProvider {
         { role: 'user' as const, content },
       ],
       // Copying what is on a paper: no creativity wanted.
-      inferenceConfig: { maxTokens: Math.min(request.maxTokens, MAX_OUTPUT_TOKENS), temperature: 0 },
+      inferenceConfig: kimi ? { maxTokens: request.maxTokens } : { maxTokens: Math.min(request.maxTokens, NOVA_MAX_OUTPUT_TOKENS), temperature: 0 },
       ...(request.responseSchema
         ? {
             toolConfig: {
               tools: [{ toolSpec: { name: ANSWER_TOOL, description: 'Give your answer.', inputSchema: { json: request.responseSchema as never } } }],
-              toolChoice: { tool: { name: ANSWER_TOOL } },
+              ...(kimi ? {} : { toolChoice: { tool: { name: ANSWER_TOOL } } }),
             },
           }
         : {}),
@@ -96,7 +99,7 @@ export class NovaProvider implements AiProvider {
 
   private getClient(): BedrockRuntimeClient {
     const region = this.region();
-    if (!region) throw new Error('Nova is not configured (BEDROCK_REGION or AWS_REGION missing)');
+    if (!region) throw new Error('Bedrock Converse is not configured (BEDROCK_REGION or AWS_REGION missing)');
     if (!this.client || this.clientRegion !== region) {
       this.client = new BedrockRuntimeClient({ region, maxAttempts: 3 });
       this.clientRegion = region;
@@ -116,10 +119,21 @@ function block(attachment: AiAttachment, index: number): ContentBlock {
   return { image: { format: IMAGE_FORMAT[attachment.mediaType as keyof typeof IMAGE_FORMAT], source: { bytes } } };
 }
 
+const isKimi = (model: string) => model.includes('moonshotai.kimi');
+
+/** The JSON object in a reply written as text, or nothing when there is none. */
+function jsonIn(text: string): unknown {
+  try {
+    return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+  } catch {
+    return undefined;
+  }
+}
+
 type Shape = { type?: string; anyOf?: Shape[]; properties?: Record<string, Shape>; items?: Shape };
 
 /**
- * Nova leaves out a field that has no value, even when the shape requires it. A field that may be null is put back as
+ * A model may leave out a field that has no value, even when the shape requires it. A field that may be null is put back as
  * null; any other missing field stays missing, so a broken answer is still refused.
  */
 function withNulls(schema: Shape, value: unknown): unknown {
@@ -135,7 +149,7 @@ function withNulls(schema: Shape, value: unknown): unknown {
   return out;
 }
 
-/** Nova may wrap JSON it was asked for as plain text in a code fence. */
+/** A model may wrap JSON it was asked for as plain text in a code fence. */
 function unfenced(text: string): string {
   return text.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n?```$/i, '$1');
 }

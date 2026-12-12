@@ -56,6 +56,8 @@ const BUILT_IN: Record<string, ModelPrice> = {
   // Amazon Nova, AWS price list for Mumbai (checked 2026-12-12). No cache is used, so cache rates are the input rate.
   'apac.amazon.nova-pro-v1:0': flat(0.94, 3.76),
   'global.amazon.nova-2-lite-v1:0': flat(0.35, 2.95),
+  // Moonshot Kimi K3, the in-country (India) profile, AWS price list for Mumbai (checked 2026-12-12).
+  'in.moonshotai.kimi-k3': flat(3.3, 16.5),
 };
 
 let overrides: Record<string, ModelPrice> = {};
