@@ -1,8 +1,9 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react';
 import { fileURLToPath, URL } from 'node:url';
-import { defineConfig, type Plugin, type ProxyOptions } from 'vite';
-import { SEO_PAGES, injectSeoHead, renderSitemap } from './src/lib/seo.ts';
+import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from 'vite';
+import { SEO_PAGES } from './src/lib/seo.ts';
+import { injectSeoHead, landingPricingFromEnv, renderSitemap, type LandingPricing } from './src/lib/seo-render.ts';
 
 const webHost = '127.0.0.1';
 // WEB_PORT / API_DEV_TARGET let a second checkout run beside another on the default ports.
@@ -49,6 +50,8 @@ const DEFAULT_DESKTOP_API_URL = 'https://api.softdigitconsulting.com';
 
 /**
  * Search-engine files, built from src/lib/seo.ts so the tags, the sitemap and the pages cannot disagree.
+ * The prices in the structured data follow the build var VITE_LANDING_PRICING ('legacy' by default, or '2027'); see
+ * docs/pricing-go-live-checklist.md, "Stage 4: landing".
  *  - index.html gets the home page's title, description, canonical and share tags.
  *  - Every other public page (/privacy/, /contact/, ...) is written as its own <name>/index.html with its own tags,
  *    so a crawler that does not run JavaScript (and every link preview) sees that page, not the home page.
@@ -56,12 +59,12 @@ const DEFAULT_DESKTOP_API_URL = 'https://api.softdigitconsulting.com';
  *  - sitemap.xml lists those pages.
  * The desktop bundle is one app with no public pages, so it only gets the home tags.
  */
-function seoPlugin(mode: string): Plugin {
+function seoPlugin(mode: string, pricing: LandingPricing): Plugin {
   const home = SEO_PAGES.find((page) => page.path === '/')!;
   return {
     name: 'softdigit-seo',
     enforce: 'post',
-    transformIndexHtml: { order: 'post', handler: (html) => injectSeoHead(html, home) },
+    transformIndexHtml: { order: 'post', handler: (html) => injectSeoHead(html, home, pricing) },
     generateBundle(_options, bundle) {
       if (mode === 'desktop') return;
       const shell = bundle['index.html'];
@@ -69,7 +72,7 @@ function seoPlugin(mode: string): Plugin {
       const html = String(shell.source);
       for (const page of SEO_PAGES.filter((p) => p.path !== '/')) {
         // '/privacy/' -> 'privacy/index.html'
-        this.emitFile({ type: 'asset', fileName: `${page.path.slice(1)}index.html`, source: injectSeoHead(html, page) });
+        this.emitFile({ type: 'asset', fileName: `${page.path.slice(1)}index.html`, source: injectSeoHead(html, page, pricing) });
       }
       this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: renderSitemap() });
     },
@@ -77,7 +80,7 @@ function seoPlugin(mode: string): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), seoPlugin(mode)],
+  plugins: [react(), seoPlugin(mode, landingPricingFromEnv(process.env.VITE_LANDING_PRICING ?? loadEnv(mode, process.cwd(), 'VITE_').VITE_LANDING_PRICING))],
   define: {
     ...(mode === 'desktop'
       ? {

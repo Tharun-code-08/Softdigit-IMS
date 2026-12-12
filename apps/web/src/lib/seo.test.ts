@@ -2,18 +2,8 @@ import { describe, expect, it } from 'vitest';
 import indexHtml from '../../index.html?raw';
 import robots from '../../public/robots.txt?raw';
 import { PLAN_CATALOG } from './plans';
-import {
-  SEO_HEAD_END,
-  SEO_HEAD_START,
-  SEO_PAGES,
-  SITE_ORIGIN,
-  canonicalUrl,
-  injectSeoHead,
-  renderSeoHead,
-  renderSitemap,
-  resolveSeoPage,
-  structuredData,
-} from './seo';
+import { SEO_PAGES, SITE_ORIGIN, canonicalUrl, resolveSeoPage } from './seo';
+import { SEO_HEAD_END, SEO_HEAD_START, injectSeoHead, landingPricingFromEnv, renderSeoHead, renderSitemap, structuredData } from './seo-render';
 
 const home = SEO_PAGES[0];
 /** How a title reads inside an HTML tag. */
@@ -43,7 +33,7 @@ describe('SEO pages', () => {
     const paths = SEO_PAGES.map((p) => p.path);
     expect(paths).not.toContain('/login/');
     expect(paths).not.toContain('/signup/');
-    expect(paths.sort()).toEqual(['/', '/cancellation/', '/contact/', '/privacy/', '/terms/']);
+    expect(paths.sort()).toEqual(['/', '/cancellation/', '/contact/', '/pricing/', '/privacy/', '/terms/']);
   });
 });
 
@@ -89,7 +79,8 @@ describe('renderSeoHead', () => {
   it('writes valid structured data: the organisation everywhere, the product and its price on the home page', () => {
     const blocks = (page: (typeof SEO_PAGES)[number]) =>
       [...renderSeoHead(page).matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
-    expect(blocks(home).map((b) => b['@type'])).toEqual(['Organization', 'WebSite', 'SoftwareApplication']);
+    expect(blocks(home).map((b) => b['@type'])).toEqual(['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage']);
+    expect(blocks(resolveSeoPage('/pricing')!).map((b) => b['@type'])).toEqual(['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage']);
     expect(blocks(resolveSeoPage('/terms')!).map((b) => b['@type'])).toEqual(['Organization', 'WebSite']);
 
     // The price in the markup is the price on the pricing cards.
@@ -98,6 +89,29 @@ describe('renderSeoHead', () => {
     };
     expect(offers.offers.lowPrice).toBe(String(PLAN_CATALOG.pro.monthlyDisplay));
     expect(offers.offers.highPrice).toBe(String(PLAN_CATALOG.plus.monthlyDisplay));
+  });
+
+  it("states the 2027 prices, before GST, only when the build asks for '2027'", () => {
+    const software = (pricing: 'legacy' | '2027') =>
+      structuredData(home, pricing).find((b) => (b as { '@type': string })['@type'] === 'SoftwareApplication') as {
+        offers: { lowPrice: string; highPrice: string; offerCount: string; offers?: { name: string; price: string; priceCurrency: string; priceSpecification: { valueAddedTaxIncluded: boolean } }[] };
+      };
+    const legacy = software('legacy').offers;
+    expect(legacy.lowPrice).toBe(String(PLAN_CATALOG.pro.monthlyDisplay));
+    expect(legacy.offers).toBeUndefined();
+
+    const next = software('2027').offers;
+    expect([next.lowPrice, next.highPrice, next.offerCount]).toEqual(['30000', '60000', '2']);
+    expect(next.offers?.map((o) => [o.name, o.price, o.priceCurrency, o.priceSpecification.valueAddedTaxIncluded])).toEqual([
+      ['Starter', '30000', 'INR', false],
+      ['Growth', '60000', 'INR', false],
+    ]);
+  });
+
+  it('reads the build var: only the exact value 2027 switches the markup', () => {
+    expect(landingPricingFromEnv('2027')).toBe('2027');
+    expect(landingPricingFromEnv(' 2027 ')).toBe('2027');
+    for (const other of [undefined, '', 'legacy', '2026', 'true']) expect(landingPricingFromEnv(other)).toBe('legacy');
   });
 });
 

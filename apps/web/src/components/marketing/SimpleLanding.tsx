@@ -1,83 +1,43 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check, ChevronDown } from '@/components/ui/icons';
+import { ChevronDown } from '@/components/ui/icons';
 import { Reveal } from '@/components/motion';
 import { BRAND } from '@/lib/brand';
 import { cn } from '@/lib/cn';
 import { trackCtaClick } from '@/lib/analytics';
-import { ENTERPRISE_PLAN, PLAN_CATALOG, planPrice, yearlySavingsLabel, type BillingInterval, type PlanId } from '@/lib/plans';
 import { TalkToUsButton } from '@/components/talk-to-us/TalkToUsButton';
 import { resolveAuthHref } from '@/lib/marketing-links';
-import { useLandingSession, type LandingSession } from '@/hooks/use-landing-session';
+import { useLandingSession } from '@/hooks/use-landing-session';
+import { useLandingPlans, type LandingPlans } from '@/hooks/use-landing-plans';
 import { useCookieConsentStore } from '@/store/cookieConsentStore';
 import { Glyph, type GlyphName } from './LandingIcons';
 import { IntegrationSpread, LANDING_KEYFRAMES } from './LandingMotion';
-import { DashboardScreen, InvoiceScreen, LowStockCard, PhoneScreen, StockScreen, WindowFrame } from './LandingScreens';
-import { FAQ, FEATURES, FINAL_CTA, FLOW, GST_TABS, HERO, INTEGRATIONS, MORE, type FeatureVisual, type FormField } from './landing-copy';
+import { DashboardScreen, InvoiceScreen, LowStockCard, PhoneScreen, ReportBars, StockScreen, WindowFrame } from './LandingScreens';
+import { Cta, Eyebrow, Illustration, Marked, OUTLINE_BUTTON, THEME, Tick } from './landing-parts';
+import { FaqSection, FinalCtaSection } from './LandingTail';
+import { PricingSection } from './PricingSection';
+import {
+  AREAS,
+  FEATURES,
+  FLOW,
+  GST_TABS,
+  HERO,
+  INTEGRATIONS,
+  PROBLEMS,
+  WHO,
+  WHO_MANUFACTURERS,
+  securityPoints,
+  trialName,
+  type FeatureVisual,
+  type FormField,
+} from './landing-copy';
 
 /**
  * The public landing page. Brand colours only: white and slate, the navy for key
  * words, buttons and the bands, and the logo's indigo for the hand-drawn marks.
- * The product mock-ups read the navy through --lp-accent.
+ * The product mock-ups read the navy through --lp-accent. They are drawn in code with made-up figures, and each has a
+ * description for screen readers.
  */
-
-const NAVY = '#173e73';
-const THEME = { '--lp-accent': NAVY, '--lp-on-accent': '#ffffff' } as CSSProperties;
-
-type CtaStyle = 'primary' | 'outline' | 'onDark' | 'onDarkOutline' | 'small';
-
-/** The look of the outline link, for a button that opens the Talk to us form instead of a page. */
-const OUTLINE_BUTTON =
-  'inline-flex items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-[15px] font-semibold text-[#173e73] ring-1 ring-[#173e73]/30 transition hover:ring-[#173e73] focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#173e73]';
-
-/** A sign-in / sign-up / in-page link; auth paths move to the app host on the marketing domain. */
-function Cta({ href, label, style, location, className }: { href: string; label: string; style: CtaStyle; location: string; className?: string }) {
-  const resolved = href.startsWith('#') ? href : resolveAuthHref(href);
-  const classes = cn(
-    'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2',
-    style === 'primary' && 'bg-[#173e73] px-6 py-3 text-[15px] text-white shadow-[0_12px_24px_-12px_rgba(23,62,115,0.7)] hover:bg-[#1f4d8c] focus-visible:outline-[#173e73]',
-    style === 'outline' && 'bg-white px-6 py-3 text-[15px] text-[#173e73] ring-1 ring-[#173e73]/30 hover:ring-[#173e73] focus-visible:outline-[#173e73]',
-    style === 'onDark' && 'bg-white px-6 py-3 text-[15px] text-[#173e73] hover:bg-slate-100 focus-visible:outline-white',
-    style === 'onDarkOutline' && 'px-6 py-3 text-[15px] text-white ring-1 ring-white/40 hover:bg-white/10 focus-visible:outline-white',
-    style === 'small' && 'bg-[#173e73] px-4 py-2 text-[13px] text-white hover:bg-[#1f4d8c] focus-visible:outline-[#173e73]',
-    className,
-  );
-  const onClick = () => trackCtaClick(href, location, label);
-  const content = (
-    <>
-      {label}
-      {style === 'primary' || style === 'onDark' ? <ArrowRight className="h-4 w-4" aria-hidden /> : null}
-    </>
-  );
-  if (resolved.startsWith('/') && !resolved.startsWith('//')) {
-    return <Link to={resolved} className={classes} onClick={onClick}>{content}</Link>;
-  }
-  return <a href={resolved} className={classes} onClick={onClick}>{content}</a>;
-}
-
-function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cn('text-[13px] font-semibold uppercase tracking-[0.16em] text-[#173e73]', className)}>{children}</p>;
-}
-
-function Tick({ className }: { className?: string }) {
-  return (
-    <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#173e73]/10 text-[#173e73]', className)} aria-hidden>
-      <Check className="h-3 w-3" />
-    </span>
-  );
-}
-
-/** A marker stroke under a word, drawn by hand. */
-function Marked({ children }: { children: ReactNode }) {
-  return (
-    <span className="relative inline-block whitespace-nowrap">
-      <span className="relative z-10">{children}</span>
-      <svg viewBox="0 0 200 20" preserveAspectRatio="none" className="absolute -bottom-[0.12em] left-[-2%] z-0 h-[0.32em] w-[104%] text-[#2d2bb8]/35" aria-hidden>
-        <path d="M3 13 C 45 5, 110 4, 197 9" fill="none" stroke="currentColor" strokeWidth="9" strokeLinecap="round" />
-      </svg>
-    </span>
-  );
-}
 
 /** A dashed, hand-drawn arrow between two steps. */
 function FlowArrow({ flip = false }: { flip?: boolean }) {
@@ -125,7 +85,7 @@ function FormMock({ fields }: { fields: FormField[] }) {
   );
 }
 
-function GstTabs() {
+function GstTabs({ ewayPlanPoint }: { ewayPlanPoint: string }) {
   const [active, setActive] = useState(GST_TABS[0].id);
   const tab = GST_TABS.find((t) => t.id === active) ?? GST_TABS[0];
   return (
@@ -141,7 +101,7 @@ function GstTabs() {
             aria-controls="gst-panel"
             onClick={() => setActive(t.id)}
             className={cn(
-              'flex-1 whitespace-nowrap rounded-xl px-4 py-3 text-[13px] font-semibold uppercase tracking-wide transition sm:text-sm',
+              'flex-1 whitespace-nowrap rounded-xl px-4 py-3 text-[13px] font-semibold uppercase tracking-wide transition focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#173e73] sm:text-sm',
               t.id === active ? 'bg-[#173e73] text-white' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
             )}
           >
@@ -157,7 +117,7 @@ function GstTabs() {
           <h3 className="text-3xl font-bold tracking-[-0.025em] text-[#0f2547] sm:text-[2.2rem] sm:leading-tight">{tab.title}</h3>
           <p className="mt-4 max-w-md text-lg leading-relaxed text-slate-600">{tab.body}</p>
           <ul className="mt-6 space-y-3">
-            {tab.points.map((point) => (
+            {(tab.id === 'eway' ? [...tab.points, ewayPlanPoint] : tab.points).map((point) => (
               <li key={point} className="flex items-center gap-3 text-[15px] text-slate-700">
                 <Tick />
                 {point}
@@ -173,111 +133,70 @@ function GstTabs() {
 function FeatureVisualBox({ visual }: { visual: FeatureVisual }) {
   if (visual === 'invoice') {
     return (
-      <div className="mx-auto w-full max-w-md">
+      <Illustration label="Sample tax invoice with three items, their HSN codes, the CGST and SGST split and the total. The figures are made up." className="mx-auto w-full max-w-md">
         <InvoiceScreen />
-      </div>
+      </Illustration>
+    );
+  }
+  if (visual === 'reports') {
+    return (
+      <Illustration label="Sample bar chart of sales by month, July to December, with December the highest. The figures are made up." className="mx-auto w-full max-w-md">
+        <div className="rounded-xl bg-white p-6 text-left shadow-[0_30px_60px_-30px_rgba(15,23,42,0.35)] ring-1 ring-black/5">
+          <p className="text-sm font-semibold text-slate-900">Sales by month</p>
+          <div className="mt-5">
+            <ReportBars />
+          </div>
+        </div>
+      </Illustration>
     );
   }
   return (
-    <WindowFrame className="w-full">
-      <StockScreen />
-    </WindowFrame>
+    <Illustration label="Sample stock list showing four items in a main store and a branch, with the low ones marked. The figures are made up." className="w-full">
+      <WindowFrame className="w-full">
+        <StockScreen />
+      </WindowFrame>
+    </Illustration>
   );
 }
 
 const FLOW_ICONS: GlyphName[] = ['clipboard', 'boxIn', 'cart', 'rupee'];
-const MORE_ICONS: GlyphName[] = ['clipboard', 'warehouse', 'barcode', 'chart'];
 /** Razorpay, Shopify, WooCommerce, Google Sheets, Zoho Books, Google Drive. */
 const INTEGRATION_ICONS: GlyphName[] = ['card', 'bag', 'store', 'sheet', 'book', 'cloud'];
-const PLAN_ORDER: PlanId[] = ['trial', 'pro', 'plus'];
 
-/** Four lines per plan here; the full comparison lives on the pricing page after sign-in. */
-function PlanCard({ id, session, billing }: { id: PlanId; session: LandingSession; billing: BillingInterval }) {
-  const plan = PLAN_CATALOG[id];
-  const featured = id === 'pro';
-  const price = id === 'trial' ? 0 : planPrice(id, billing);
-  const href = session.signedIn ? session.dashboardHref : id === 'trial' ? '/signup?plan=trial' : `/signup?plan=${id}&billing=${billing}`;
-  const label = session.signedIn ? BRAND.dashboardCta : id === 'trial' ? 'Start free' : `Choose ${plan.name}`;
+/** A card with an icon, a title and a sentence. */
+function InfoCard({ title, body, icon }: { title: string; body: string; icon: GlyphName }) {
   return (
-    <div className={cn('relative flex flex-col rounded-2xl bg-white p-7', featured ? 'ring-2 ring-[#173e73] shadow-[0_30px_60px_-40px_rgba(23,62,115,0.6)]' : 'ring-1 ring-slate-200')}>
-      {featured ? <span className="absolute -top-3 left-7 rounded-full bg-[#173e73] px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-white">{plan.badge}</span> : null}
-      <h3 className="text-lg font-semibold text-slate-900">{plan.name}</h3>
-      <p className="mt-4 flex items-baseline gap-2">
-        <span className="text-4xl font-bold tracking-tight text-slate-900">₹{price}</span>
-        {id !== 'trial' && plan.originalMonthly ? <span className="text-sm text-slate-400 line-through">₹{plan.originalMonthly}</span> : null}
-      </p>
-      <p className="mt-1 text-sm text-slate-500">{id === 'trial' ? plan.badge : billing === 'yearly' ? 'a month, billed yearly' : 'a month, billed monthly'}</p>
-      <ul className="mt-6 flex-1 space-y-3 text-[14px] text-slate-700">
-        {plan.features.filter((f) => f.included).slice(0, 4).map((f) => (
-          <li key={f.label} className="flex items-start gap-2.5">
-            <Tick className="mt-0.5" />
-            {f.label}
-          </li>
-        ))}
-      </ul>
-      <Cta href={href} label={label} style={featured ? 'primary' : 'outline'} location={`pricing_${id}`} className="mt-7 w-full" />
+    <div className="h-full rounded-2xl bg-white p-7 ring-1 ring-slate-200 transition hover:shadow-[0_24px_50px_-36px_rgba(15,23,42,0.45)] hover:ring-slate-300">
+      <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#173e73]/[0.08] text-[#173e73]" aria-hidden>
+        <Glyph name={icon} className="h-5 w-5" />
+      </span>
+      <h3 className="mt-5 text-lg font-semibold text-[#0f2547]">{title}</h3>
+      <p className="mt-2 text-[15px] leading-relaxed text-slate-600">{body}</p>
     </div>
   );
 }
 
-/** Not a plan to buy: the team quotes it, so its button opens the Talk to us form. */
-function EnterpriseCard() {
-  return (
-    <div className="mx-auto mt-6 flex max-w-5xl flex-col gap-6 rounded-2xl bg-white p-7 ring-1 ring-slate-200 md:flex-row md:items-center md:justify-between">
-      <div>
-        <h3 className="text-lg font-semibold text-slate-900">{ENTERPRISE_PLAN.name}</h3>
-        <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900">{ENTERPRISE_PLAN.price}</p>
-        <ul className="mt-4 grid gap-x-8 gap-y-2.5 text-[14px] text-slate-700 sm:grid-cols-2">
-          {ENTERPRISE_PLAN.features.map((feature) => (
-            <li key={feature} className="flex items-start gap-2.5">
-              <Tick className="mt-0.5" />
-              {feature}
-            </li>
-          ))}
-        </ul>
-      </div>
-      <TalkToUsButton source="enterprise_card" unstyled className={cn(OUTLINE_BUTTON, 'shrink-0')}>{ENTERPRISE_PLAN.cta}</TalkToUsButton>
-    </div>
-  );
-}
-
-function Pricing({ session }: { session: LandingSession }) {
-  const [billing, setBilling] = useState<BillingInterval>('monthly');
-  return (
-    <>
-      <div className="mt-8 flex justify-center">
-        <div role="radiogroup" aria-label="Billing" className="inline-flex items-center gap-1 rounded-full bg-white p-1 ring-1 ring-slate-200">
-          {(['monthly', 'yearly'] as const).map((b) => (
-            <button
-              key={b}
-              type="button"
-              role="radio"
-              aria-checked={billing === b}
-              onClick={() => setBilling(b)}
-              className={cn('rounded-full px-5 py-2 text-sm font-semibold transition', billing === b ? 'bg-[#173e73] text-white' : 'text-slate-600 hover:text-slate-900')}
-            >
-              {b === 'monthly' ? 'Monthly' : 'Yearly'}
-              {b === 'yearly' ? <span className={cn('ml-2 rounded-full px-2 py-0.5 text-[11px]', billing === b ? 'bg-white/20' : 'bg-emerald-50 text-emerald-700')}>{yearlySavingsLabel()}</span> : null}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="mx-auto mt-12 grid max-w-5xl gap-6 md:grid-cols-3">
-        {PLAN_ORDER.map((id) => <PlanCard key={id} id={id} session={session} billing={billing} />)}
-      </div>
-      <EnterpriseCard />
-      <p className="mt-6 text-center text-xs text-slate-500">Prices are in rupees and exclude GST.</p>
-    </>
-  );
+/** What the integrations are limited by, written from the plans that apply; neutral while they are not known. */
+function integrationsNote(plans: LandingPlans): string {
+  if (plans.status !== 'ready') return 'How many integrations a workspace can connect depends on its plan: see Pricing.';
+  const { starter, growth } = plans.names;
+  if (plans.catalogue) {
+    const lines = (id: 'TRIAL' | 'PRO' | 'PLUS') => plans.catalogue!.plans.find((p) => p.id === id)?.limits.maxIntegrations;
+    return `A workspace can connect ${lines('PRO')} integration on ${starter} and ${lines('PLUS')} on ${growth}. Backups to Google Drive are on ${growth}.`;
+  }
+  return `A workspace can connect 1 integration on ${starter} and 3 on ${growth}. Backups to Google Drive are on ${growth}.`;
 }
 
 export function SimpleLanding() {
   const session = useLandingSession();
+  const plans = useLandingPlans();
   const openCookiePreferences = useCookieConsentStore((state) => state.setPreferencesOpen);
   const year = new Date().getFullYear();
   const start = session.signedIn
     ? { label: BRAND.dashboardCta, href: session.dashboardHref }
-    : { label: 'Start free', href: '/signup?plan=trial' };
+    : { label: `Start ${trialName(plans)}`, href: '/signup?plan=trial' };
+  const ewayPlanPoint = plans.status === 'ready' ? `Included with ${plans.names.starter} and ${plans.names.growth}` : 'Included with the paid plans';
+  const growthName = plans.status === 'ready' ? plans.names.growth : 'top paid';
 
   return (
     <div style={THEME} className="relative bg-white text-slate-900">
@@ -299,7 +218,7 @@ export function SimpleLanding() {
                 <Link to={resolveAuthHref('/login')} className="hover:text-slate-900" onClick={() => trackCtaClick('/login', 'header', 'Sign in')}>
                   Sign in
                 </Link>
-                <Cta href="/signup?plan=trial" label="Start free" style="small" location="header" />
+                <Cta href="/signup?plan=trial" label="Start free trial" style="small" location="header" />
               </>
             )}
           </nav>
@@ -314,7 +233,7 @@ export function SimpleLanding() {
           </div>
           <div className="relative mx-auto max-w-6xl px-4 pb-10 pt-16 text-center sm:px-6 sm:pt-24">
             <Reveal>
-              <h1 id="hero-heading" className="mx-auto max-w-4xl text-[2.6rem] font-bold leading-[1.06] tracking-[-0.035em] text-[#0f2547] sm:text-[4.4rem]">
+              <h1 id="hero-heading" className="mx-auto max-w-4xl text-[2.4rem] font-bold leading-[1.08] tracking-[-0.035em] text-[#0f2547] sm:text-[4rem]">
                 <span className="block text-balance">{HERO.titleLead}</span>
                 <span className="block text-[#173e73]">
                   {HERO.titleAccentBefore}
@@ -325,28 +244,89 @@ export function SimpleLanding() {
               <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-slate-600">{HERO.body}</p>
               <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
                 <Cta href={start.href} label={start.label} style="primary" location="hero" />
-                <Cta href="#pricing" label="See pricing" style="outline" location="hero" />
-                {!session.signedIn ? <TalkToUsButton source="demo_button" unstyled className={OUTLINE_BUTTON}>Book a demo</TalkToUsButton> : null}
+                {!session.signedIn ? (
+                  <TalkToUsButton source="demo_button" analyticsSource="hero_demo" unstyled className={OUTLINE_BUTTON}>Book a live demo</TalkToUsButton>
+                ) : null}
               </div>
               {!session.signedIn ? (
-                <ul className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-[13px] text-slate-500">
-                  {HERO.reassurance.map((r) => (
-                    <li key={r} className="inline-flex items-center gap-1.5">
-                      <Check className="h-4 w-4 text-emerald-600" aria-hidden />
-                      {r}
-                    </li>
-                  ))}
-                </ul>
+                <p className="mt-6 inline-flex items-center gap-1.5 text-[13px] text-slate-500">
+                  <Tick />
+                  {plans.status === 'ready' ? `${plans.trialDays}-day free trial, no card needed` : 'Free trial, no card needed'}
+                </p>
               ) : null}
             </Reveal>
             <Reveal delay={150} className="relative mx-auto mt-14 max-w-5xl text-left sm:mt-16">
-              <WindowFrame>
-                <DashboardScreen />
-              </WindowFrame>
+              <Illustration label="Sample dashboard with today's sales, purchases, stock value and low stock items, and a chart of sales over the last 14 days. The figures are made up.">
+                <WindowFrame>
+                  <DashboardScreen />
+                </WindowFrame>
+              </Illustration>
               <div className="absolute -bottom-10 -right-6 hidden rotate-[3deg] lg:block">
-                <PhoneScreen />
+                <Illustration label="Sample phone screen ringing up a sale of three items with a button to charge the customer. The figures are made up.">
+                  <PhoneScreen />
+                </Illustration>
               </div>
             </Reveal>
+            <p className="mt-6 text-xs text-slate-400">Sample screens with made-up figures.</p>
+          </div>
+        </section>
+
+        {/* What goes wrong without it. */}
+        <section aria-labelledby="problems-heading" className="px-4 py-20 sm:px-6 sm:py-28">
+          <div className="mx-auto max-w-6xl">
+            <Reveal className="mx-auto mb-12 max-w-3xl text-center">
+              <Eyebrow>The problem</Eyebrow>
+              <h2 id="problems-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">Where the day goes wrong</h2>
+              <p className="mt-4 text-lg text-slate-600">Four things we hear from shops and distributors again and again.</p>
+            </Reveal>
+            <Reveal delay={80} className="grid gap-5 sm:grid-cols-2">
+              {PROBLEMS.map((p) => (
+                <InfoCard key={p.title} {...p} />
+              ))}
+            </Reveal>
+            <p className="mx-auto mt-10 max-w-2xl text-center text-lg font-medium text-[#0f2547]">
+              SoftdigitIMS keeps one record that every step and every branch shares.
+            </p>
+          </div>
+        </section>
+
+        {/* What it does: eight areas, then the pictures. */}
+        <section id="features" aria-labelledby="features-heading" className="scroll-mt-16 bg-slate-50 px-4 py-20 sm:px-6 sm:py-28">
+          <div className="mx-auto max-w-6xl">
+            <Reveal className="mx-auto max-w-2xl text-center">
+              <Eyebrow>What it does</Eyebrow>
+              <h2 id="features-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">
+                From the shelf to the books
+              </h2>
+              <p className="mt-4 text-lg text-slate-600">Stock, buying, selling, GST and accounts share one set of records.</p>
+            </Reveal>
+            <Reveal delay={80} className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {AREAS.map((a) => (
+                <InfoCard key={a.title} {...a} />
+              ))}
+            </Reveal>
+            <div className="mt-20 space-y-20 sm:mt-24 sm:space-y-28">
+              {FEATURES.map((f, i) => (
+                <Reveal key={f.title} className={cn('grid items-center gap-10 lg:grid-cols-2 lg:gap-20', i % 2 === 1 && 'lg:[&>*:first-child]:order-2')}>
+                  <div>
+                    <Eyebrow>{f.eyebrow}</Eyebrow>
+                    <h3 className="mt-3 text-3xl font-bold tracking-[-0.025em] text-[#0f2547] sm:text-[2.2rem] sm:leading-tight">{f.title}</h3>
+                    <p className="mt-4 max-w-md text-lg leading-relaxed text-slate-600">{f.body}</p>
+                    <ul className="mt-6 space-y-3">
+                      {f.points.map((point) => (
+                        <li key={point} className="flex items-center gap-3 text-[15px] text-slate-700">
+                          <Tick />
+                          {point}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="flex min-h-[20rem] items-center justify-center rounded-3xl bg-[#eef3fa] p-6 sm:p-10">
+                    <FeatureVisualBox visual={f.visual} />
+                  </div>
+                </Reveal>
+              ))}
+            </div>
           </div>
         </section>
 
@@ -360,7 +340,7 @@ export function SimpleLanding() {
               </h2>
             </Reveal>
             <Reveal delay={80}>
-              <GstTabs />
+              <GstTabs ewayPlanPoint={ewayPlanPoint} />
             </Reveal>
           </div>
         </section>
@@ -371,7 +351,7 @@ export function SimpleLanding() {
             <div className="mx-auto max-w-2xl text-center">
               <Eyebrow>How it works</Eyebrow>
               <h2 id="flow-heading" className="mt-4 text-3xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-4xl">From purchase to payment, one flow</h2>
-              <p className="mt-3 text-[17px] text-slate-600">Every step hands off to the next. Nothing is typed twice.</p>
+              <p className="mt-3 text-[17px] text-slate-600">Each step hands off to the next, so you do not key the same entry twice.</p>
             </div>
             <ol className="mt-12 flex flex-col items-center gap-2 md:flex-row md:items-start md:justify-between md:gap-0">
               {FLOW.map((step, i) => {
@@ -397,67 +377,19 @@ export function SimpleLanding() {
           </Reveal>
         </section>
 
-        {/* The two jobs people do every day, one picture each. */}
-        <section id="features" aria-labelledby="features-heading" className="scroll-mt-16 px-4 py-20 sm:px-6 sm:py-28">
+        {/* Who it is for. */}
+        <section id="who" aria-labelledby="who-heading" className="scroll-mt-16 px-4 py-20 sm:px-6 sm:py-28">
           <div className="mx-auto max-w-6xl">
-            <Reveal className="mx-auto max-w-2xl text-center">
-              <Eyebrow>Features</Eyebrow>
-              <h2 id="features-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">
-                Everything a shop needs. Nothing it doesn’t.
-              </h2>
+            <Reveal className="mx-auto mb-12 max-w-3xl text-center">
+              <Eyebrow>Who it is for</Eyebrow>
+              <h2 id="who-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">Built for businesses that move stock</h2>
             </Reveal>
-            <div className="mt-16 space-y-20 sm:mt-20 sm:space-y-28">
-              {FEATURES.map((f, i) => (
-                <Reveal key={f.title} className={cn('grid items-center gap-10 lg:grid-cols-2 lg:gap-20', i % 2 === 1 && 'lg:[&>*:first-child]:order-2')}>
-                  <div>
-                    <Eyebrow>{f.eyebrow}</Eyebrow>
-                    <h3 className="mt-3 text-3xl font-bold tracking-[-0.025em] text-[#0f2547] sm:text-[2.2rem] sm:leading-tight">{f.title}</h3>
-                    <p className="mt-4 max-w-md text-lg leading-relaxed text-slate-600">{f.body}</p>
-                    <ul className="mt-6 space-y-3">
-                      {f.points.map((point) => (
-                        <li key={point} className="flex items-center gap-3 text-[15px] text-slate-700">
-                          <Tick />
-                          {point}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className="flex min-h-[20rem] items-center justify-center rounded-3xl bg-[#eef3fa] p-6 sm:p-10">
-                    <FeatureVisualBox visual={f.visual} />
-                  </div>
-                </Reveal>
+            <Reveal delay={80} className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {WHO.map((w) => (
+                <InfoCard key={w.title} {...w} />
               ))}
-            </div>
-
-            {/* The rest of the box. */}
-            <Reveal className="mt-24 grid gap-5 sm:grid-cols-2">
-              {MORE.map((m, i) => {
-                const icon = MORE_ICONS[i];
-                return (
-                  <div key={m.title} className="rounded-2xl bg-white p-8 ring-1 ring-slate-200 transition hover:shadow-[0_24px_50px_-36px_rgba(15,23,42,0.45)] hover:ring-slate-300">
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#173e73]/[0.08] text-[#173e73]" aria-hidden>
-                        <Glyph name={icon} className="h-5 w-5" />
-                      </span>
-                      <h3 className="text-xl font-semibold text-[#0f2547]">{m.title}</h3>
-                    </div>
-                    <p className="mt-4 text-[15px] leading-relaxed text-slate-600">{m.body}</p>
-                  </div>
-                );
-              })}
             </Reveal>
-
-            {/* One feature worth calling out. */}
-            <Reveal className="mt-10 flex flex-col items-center gap-6 rounded-3xl bg-[#eef3fa] px-8 py-10 text-center sm:flex-row sm:text-left">
-              <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-white text-[#173e73] shadow-[0_14px_30px_-18px_rgba(23,62,115,0.6)]" aria-hidden>
-                <Glyph name="qr" className="h-10 w-10" />
-              </span>
-              <div className="flex-1">
-                <h3 className="text-2xl font-bold tracking-[-0.02em] text-[#0f2547]">E-invoicing and e-way bills</h3>
-                <p className="mt-2 text-[15px] leading-relaxed text-slate-600">Keep your invoices ready for the GST e-invoicing rules and prepare e-way bills from them. E-way bills come with Pro and Plus, e-invoicing with Plus.</p>
-              </div>
-              <Cta href="#pricing" label="See plans" style="primary" location="einvoice_banner" />
-            </Reveal>
+            <p className="mx-auto mt-8 max-w-3xl text-center text-[15px] leading-relaxed text-slate-600">{WHO_MANUFACTURERS}</p>
           </div>
         </section>
 
@@ -474,9 +406,13 @@ export function SimpleLanding() {
               </div>
             </Reveal>
             <Reveal delay={120} className="flex items-end justify-center gap-6 lg:py-14">
-              <PhoneScreen />
+              <Illustration label="Sample phone screen ringing up a sale of three items. The figures are made up.">
+                <PhoneScreen />
+              </Illustration>
               <div className="hidden w-64 pb-24 sm:block">
-                <LowStockCard />
+                <Illustration label="Sample low stock alerts for two items, each with an Order link. The figures are made up.">
+                  <LowStockCard />
+                </Illustration>
               </div>
             </Reveal>
           </div>
@@ -491,69 +427,43 @@ export function SimpleLanding() {
               <h2 id="integrations-heading" className="mt-4 text-3xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-4xl">Works with the tools you already use</h2>
             </Reveal>
           }
-          note="Integrations come with the Pro and Plus plans. Backups to Google Drive are on Plus."
+          note={integrationsNote(plans)}
         />
 
-        {/* The price, plainly. */}
-        <section id="pricing" aria-labelledby="pricing-heading" className="scroll-mt-16 bg-[#eef3fa] px-4 py-20 sm:px-6 sm:py-28">
+        {/* Facts about keeping the data safe. */}
+        <section id="security" aria-labelledby="security-heading" className="scroll-mt-16 bg-slate-50 px-4 py-20 sm:px-6 sm:py-28">
           <div className="mx-auto max-w-6xl">
-            <Reveal className="mx-auto max-w-2xl text-center">
-              <Eyebrow>Pricing</Eyebrow>
-              <h2 id="pricing-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">
-                Simple pricing. <span className="text-[#173e73]"><Marked>No surprises.</Marked></span>
-              </h2>
-              <p className="mt-4 text-lg text-slate-600">Start free and upgrade when your team grows. No setup fee.</p>
+            <Reveal className="mx-auto mb-12 max-w-3xl text-center">
+              <Eyebrow>Security and reliability</Eyebrow>
+              <h2 id="security-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">Your data, kept in India and kept apart</h2>
             </Reveal>
             <Reveal delay={80}>
-              <Pricing session={session} />
-            </Reveal>
-          </div>
-        </section>
-
-        {/* What still holds people back. */}
-        <section id="faq" aria-labelledby="faq-heading" className="scroll-mt-16 px-4 py-20 sm:px-6 sm:py-28">
-          <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-[1fr_1.7fr]">
-            <Reveal>
-              <Eyebrow>FAQ</Eyebrow>
-              <h2 id="faq-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">Questions, answered</h2>
-            </Reveal>
-            <Reveal delay={80}>
-              <div className="divide-y divide-slate-200 border-y border-slate-200">
-                {FAQ.map((item) => (
-                  <details key={item.q} className="group">
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-[17px] font-semibold [&::-webkit-details-marker]:hidden">
-                      {item.q}
-                      <ChevronDown className="h-5 w-5 shrink-0 text-slate-400 transition group-open:rotate-180" aria-hidden />
-                    </summary>
-                    <p className="-mt-1 pb-5 text-[15px] leading-relaxed text-slate-600">{item.a}</p>
-                  </details>
+              <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {securityPoints(growthName).map((p) => (
+                  <li key={p.title}>
+                    <InfoCard {...p} />
+                  </li>
                 ))}
-              </div>
+              </ul>
             </Reveal>
+            <p className="mt-8 text-center text-[15px] text-slate-600">
+              Read how we handle your data in the <Link to="/privacy" className="font-semibold text-[#173e73] underline underline-offset-4">Privacy Policy</Link>.
+            </p>
           </div>
         </section>
 
-        {/* One last ask. */}
-        <section aria-labelledby="final-heading" className="px-4 pb-20 sm:px-6 sm:pb-28">
-          <Reveal className="relative mx-auto flex max-w-6xl flex-col items-start gap-8 overflow-hidden rounded-[2rem] bg-[#173e73] px-8 py-14 text-white sm:px-14 md:flex-row md:items-center md:justify-between">
-            <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/[0.06]" aria-hidden />
-            <div className="relative">
-              <h2 id="final-heading" className="text-3xl font-bold tracking-[-0.03em] sm:text-4xl">{FINAL_CTA.title}</h2>
-              <p className="mt-3 text-lg text-white/75">{session.signedIn ? 'Your workspace is ready.' : FINAL_CTA.body}</p>
-            </div>
-            <div className="relative flex flex-wrap gap-3">
-              <Cta href={start.href} label={start.label} style="onDark" location="final_cta" />
-              {!session.signedIn ? <Cta href="#pricing" label="See pricing" style="onDarkOutline" location="final_cta" /> : null}
-            </div>
-          </Reveal>
-        </section>
+        <PricingSection session={session} location="landing_pricing" />
+
+        <FaqSection />
+
+        <FinalCtaSection session={session} />
       </main>
 
       <footer className="border-t border-slate-200 bg-white px-4 pb-10 pt-16 text-sm text-slate-500 sm:px-6">
         <div className="mx-auto grid max-w-6xl gap-10 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
           <div>
             <img src="/LandingPageLogo.svg" alt={BRAND.companyName} width={160} height={40} className="h-8 w-auto" />
-            <p className="mt-4 max-w-xs">Inventory, billing and GST for shops, distributors and retail chains.</p>
+            <p className="mt-4 max-w-xs">Inventory, sales, purchasing and accounts with GST, for shops, distributors, wholesalers and warehouses.</p>
           </div>
           {[
             {

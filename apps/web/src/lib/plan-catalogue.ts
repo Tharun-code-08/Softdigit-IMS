@@ -1,4 +1,4 @@
-import generated from './plan-catalogue.generated.json';
+import generated from './plan-catalogue.generated.json' with { type: 'json' };
 import type { PricingVersion } from './plans';
 
 /**
