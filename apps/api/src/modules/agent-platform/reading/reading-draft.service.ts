@@ -661,7 +661,7 @@ export class ReadingDraftService implements OnModuleInit {
 
   // ── Drafting ───────────────────────────────────────────────────────────────
 
-  private async draftFromTool(ctx: AgentToolContext, input: Record<string, unknown>, action: DraftAction): Promise<unknown> {
+  async draftFromTool(ctx: AgentToolContext, input: Record<string, unknown>, action: DraftAction): Promise<unknown> {
     if (!ctx.conversationId || !ctx.companyId) throw new Error('Drafting is only available in a chat conversation');
     const number = Number(input.reading);
     if (!Number.isInteger(number) || number < 1) throw new Error('reading must be the number of a photo reading');
@@ -722,6 +722,7 @@ export class ReadingDraftService implements OnModuleInit {
       remarks: options.remarks ?? null,
       priceIs: options.priceIs,
     });
+    if (reading.imageCount === 0) draft.typed = true;
     if (action === 'add_products' && !canCreateProducts) throw new Error('This person may not add products');
     const writes = user.permissions.includes('shop:write') || (action === 'supplier_bill' && user.permissions.includes('billing:write'));
     if ((isCustomerDoc(action) || isSupplierDoc(action)) && !writes) throw new Error('This person may not make sales documents');

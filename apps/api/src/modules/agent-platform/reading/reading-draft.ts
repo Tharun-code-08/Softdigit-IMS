@@ -79,6 +79,8 @@ export type ReadingDraft = {
   version: number;
   action: DraftAction;
   readingNumber: number;
+  /** Made from a typed or spoken list, not a photo. */
+  typed?: boolean;
   shop: { id: string; number: string; name: string };
   poDate: string;
   /** `create`: not on file, and approving adds them (a purchase order only). */
@@ -324,7 +326,7 @@ export function draftSummary(draft: ReadingDraft): string {
   const out: string[] = [];
   const sale = isSale(draft.action);
   const po = draft.action === 'purchase_order' || sale;
-  out.push(`📝 *${DRAFT_TITLE[draft.action]} draft* (from photo reading #${draft.readingNumber})`);
+  out.push(`📝 *${DRAFT_TITLE[draft.action]} draft*${draft.typed ? '' : ` (from photo reading #${draft.readingNumber})`}`);
   if (isStockFigure(draft.action)) out.push(`Warehouse: ${draft.shop.name}`);
   if (isCustomerDoc(draft.action) && !sale) out.push(`Customer: ${draft.customer?.name ?? '(not given)'}`);
   if (isSupplierDoc(draft.action)) out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}`);

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { toast } from 'sonner';
-import { assistantApi, type AssistantDraft, type AssistantUsage, DraftListEdit, ChatMessage, ChatSummary, FeedbackReason, ReplyFeedback } from '@/api/assistant';
+import { assistantApi, type AssistantDraft, type AssistantUsage, DraftListEdit, ChatFilter, ChatMessage, ChatSummary, FeedbackReason, ReplyFeedback } from '@/api/assistant';
 import { Button } from '@/components/ui/button';
 import { ArrowUp, Check, Copy, Loader2, Paperclip, Pencil, Search, StopSquare, ThumbsDown, ThumbsUp, Trash2, X } from '@/components/ui/icons';
 import { cn } from '@/lib/cn';
@@ -178,7 +178,16 @@ function FeedbackButtons({ feedback, onFeedback }: { feedback: ReplyFeedback | n
 }
 
 /** What a message on screen needs: a saved message, or the question still on its way. */
-export type MessageLike = Pick<ChatMessage, 'role' | 'text'> & Partial<Pick<ChatMessage, 'kind' | 'outcome' | 'photos' | 'attachment'>>;
+export type MessageLike = Pick<ChatMessage, 'role' | 'text'> & Partial<Pick<ChatMessage, 'kind' | 'outcome' | 'photos' | 'attachment' | 'delivery' | 'scheduled' | 'fromWeb'>>;
+
+/** What a message the assistant sent by itself is called in the chat. */
+const SCHEDULED_LABEL: Record<string, string> = { daily_summary: 'Daily summary', low_stock_alert: 'Low stock alert', overdue_payment: 'Payment reminder' };
+
+/** A WhatsApp template is kept as its name ("[daily_business_summary]"): shown as what it was, not as code. */
+function shownText(turn: MessageLike): string {
+  const template = /^\[([a-z0-9_]{1,60})\]$/.exec(turn.text.trim());
+  return template ? `Sent on WhatsApp as the approved message “${template[1]!.replace(/_/g, ' ')}”.` : turn.text;
+}
 
 /** The photos a reply read, as small pictures (fetched with your sign-in, shown only while they are still kept). */
 export function MessagePhotos({ photos }: { photos: NonNullable<ChatMessage['photos']> }) {
@@ -263,6 +272,7 @@ export function MessageRow({
           {(turn.kind === 'attachment' || turn.attachment) && <Paperclip className="mr-1.5 inline h-3.5 w-3.5 align-[-2px] text-primary" aria-label="File" />}
           {turn.text}
         </div>
+        {turn.fromWeb && <span className="text-[10px] text-muted-foreground">Sent from the website</span>}
       </div>
     );
   }
@@ -278,9 +288,19 @@ export function MessageRow({
     <div className="group flex gap-3 motion-safe:animate-in motion-safe:fade-in-0">
       <AssistantAvatar size={28} className="mt-0.5" />
       <div className="min-w-0 flex-1">
-        {label && <div className="mb-1"><OutcomeTag label={label} /></div>}
+        {(label || turn.scheduled || turn.delivery) && (
+          <div className="mb-1 flex flex-wrap gap-1">
+            {label && <OutcomeTag label={label} />}
+            {turn.scheduled && <OutcomeTag label={SCHEDULED_LABEL[turn.scheduled] ?? 'Scheduled message'} />}
+            {turn.delivery === 'failed' && (
+              <span className="inline-flex items-center rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-destructive">
+                Not delivered to WhatsApp
+              </span>
+            )}
+          </div>
+        )}
         <div className={cn('leading-relaxed', label ? 'text-muted-foreground' : 'text-foreground')} data-role="assistant">
-          <FormattedReply text={turn.text} />
+          <FormattedReply text={shownText(turn)} />
         </div>
         {turn.photos && turn.photos.length > 0 && <MessagePhotos photos={turn.photos} />}
         {!label && (
@@ -636,6 +656,8 @@ export function ChatHistory({
   onRename,
   query = '',
   onQueryChange,
+  filter = 'all',
+  onFilterChange,
   loading = false,
   error = false,
   onRetry,
@@ -651,6 +673,9 @@ export function ChatHistory({
   onRename?: (chat: ChatSummary, title: string) => Promise<unknown>;
   query?: string;
   onQueryChange?: (q: string) => void;
+  /** Which chats are listed: all, made here, or held on WhatsApp. */
+  filter?: ChatFilter;
+  onFilterChange?: (filter: ChatFilter) => void;
   loading?: boolean;
   error?: boolean;
   onRetry?: () => void;
@@ -727,6 +752,31 @@ export function ChatHistory({
               </button>
             )}
           </div>
+        </div>
+      )}
+      {onFilterChange && (
+        <div className="flex gap-1 px-2 pt-2" role="radiogroup" aria-label="Show chats">
+          {(
+            [
+              ['all', 'All'],
+              ['app', 'Web'],
+              ['whatsapp', 'WhatsApp'],
+            ] as const
+          ).map(([value, text]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={filter === value}
+              onClick={() => onFilterChange(value)}
+              className={cn(
+                'h-7 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                filter === value ? 'border-primary/40 bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {text}
+            </button>
+          ))}
         </div>
       )}
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-2" aria-busy={loading || undefined}>

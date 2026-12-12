@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   editList: vi.fn(),
   retry: vi.fn(),
   fileProgress: vi.fn(),
+  sendToWhatsApp: vi.fn(),
+  continueChat: vi.fn(),
 }));
 vi.mock('@/api/assistant', () => ({ assistantApi: mocks, ASSISTANT_HISTORY_LIMIT: 12 }));
 // Without a stream, a question goes to the plain endpoint, as the real client does when it cannot stream.
@@ -487,7 +489,7 @@ describe('AiAssistant', () => {
       openPanel();
       await history().findByRole('button', { name: 'Unpaid invoices' });
       fireEvent.change(history().getByRole('searchbox', { name: 'Search chats' }), { target: { value: 'rice' } });
-      await waitFor(() => expect(mocks.chats).toHaveBeenLastCalledWith({ cursor: undefined, q: 'rice' }));
+      await waitFor(() => expect(mocks.chats).toHaveBeenLastCalledWith({ cursor: undefined, q: 'rice', source: 'all' }));
       await waitFor(() => expect(history().queryByRole('button', { name: 'Unpaid invoices' })).not.toBeInTheDocument());
       expect(history().getByRole('button', { name: 'Stock of rice' })).toBeInTheDocument();
 
@@ -495,6 +497,70 @@ describe('AiAssistant', () => {
       expect(await history().findByText('No chats match “tea”.')).toBeInTheDocument();
       fireEvent.click(history().getByRole('button', { name: 'Clear search' }));
       expect(await history().findByRole('button', { name: 'Unpaid invoices' })).toBeInTheDocument();
+    });
+
+    it('shows all chats, only the ones made here, or only the WhatsApp ones', async () => {
+      seedChat('Stock of rice', [['Stock of rice', 'Rice: 40 bags.']]);
+      act(() => useAssistantStore.getState().setMode('fullscreen'));
+      renderAssistant();
+      openPanel();
+      await history().findByRole('button', { name: 'Stock of rice' });
+      expect(history().getByRole('radio', { name: 'All' })).toHaveAttribute('aria-checked', 'true');
+      fireEvent.click(history().getByRole('radio', { name: 'WhatsApp' }));
+      await waitFor(() => expect(mocks.chats).toHaveBeenLastCalledWith({ cursor: undefined, q: undefined, source: 'whatsapp' }));
+      fireEvent.click(history().getByRole('radio', { name: 'Web' }));
+      await waitFor(() => expect(mocks.chats).toHaveBeenLastCalledWith({ cursor: undefined, q: undefined, source: 'app' }));
+    });
+  });
+
+  describe('a WhatsApp chat', () => {
+    function seedWhatsApp(replyUntil: string | null): string {
+      const chatId = id('chat');
+      server.set(chatId, {
+        chat: { id: chatId, title: 'stock of rice', source: 'whatsapp', readOnly: true },
+        messages: [
+          msg('assistant', '[daily_business_summary]', 't0', { scheduled: 'daily_summary', delivery: 'failed' }),
+          msg('user', 'stock of rice', 't1'),
+          msg('assistant', 'Rice: 40 bags.', 't1'),
+          msg('user', 'and sugar?', 't2', { fromWeb: true }),
+        ],
+        draft: null,
+        whatsapp: { replyUntil },
+      });
+      act(() => useAssistantStore.getState().selectChat(chatId));
+      return chatId;
+    }
+
+    it('labels scheduled and undelivered messages, and what was typed on the website', async () => {
+      seedWhatsApp(null);
+      renderAssistant();
+      openPanel();
+      expect(await panel().findByText('Daily summary')).toBeInTheDocument();
+      expect(panel().getByText('Not delivered to WhatsApp')).toBeInTheDocument();
+      expect(panel().getByText(/approved message “daily business summary”/)).toBeInTheDocument();
+      expect(panel().getByText('Sent from the website')).toBeInTheDocument();
+    });
+
+    it('sends a message to WhatsApp from here while WhatsApp’s 24 hours are open', async () => {
+      const chatId = seedWhatsApp(new Date(Date.now() + 3_600_000).toISOString());
+      mocks.sendToWhatsApp.mockResolvedValue({ sent: true, replyUntil: new Date().toISOString() });
+      renderAssistant();
+      openPanel();
+      const field = await panel().findByLabelText('Message on WhatsApp');
+      expect(panel().getByText('This chat is on WhatsApp. What you send here is answered on your phone too.')).toBeInTheDocument();
+      fireEvent.change(field, { target: { value: 'and dal?' } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await waitFor(() => expect(mocks.sendToWhatsApp).toHaveBeenCalledWith(chatId, 'and dal?'));
+      await waitFor(() => expect(field).toHaveValue(''));
+    });
+
+    it('explains why it cannot send after WhatsApp’s 24 hours, and offers to continue here', async () => {
+      seedWhatsApp(null);
+      renderAssistant();
+      openPanel();
+      expect(await panel().findByText(/only lets us answer within 24 hours/)).toBeInTheDocument();
+      expect(panel().queryByLabelText('Message on WhatsApp')).not.toBeInTheDocument();
+      expect(panel().getByRole('button', { name: 'Continue in a new chat' })).toBeInTheDocument();
     });
   });
 

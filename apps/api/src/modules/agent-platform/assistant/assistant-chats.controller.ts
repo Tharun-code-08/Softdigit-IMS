@@ -1,15 +1,16 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Logger, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Logger, NotFoundException, Optional, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
 import { SkipEnvelope } from '@/common/decorators/skip-envelope.decorator';
 import { FeatureFlagsService } from '@/common/workflow-engine/ops/feature-flags.service';
-import { AssistantChatsService, CHAT_TITLE_LENGTH, type ChatPage, type ChatSummary } from './assistant-chats.service';
+import { AssistantChatsService, CHAT_TITLE_LENGTH, type ChatFilter, type ChatPage, type ChatSummary } from './assistant-chats.service';
+import { WhatsAppWebMessageService } from './whatsapp-web-message.service';
 import { AssistantTurnService, type ChatTurnReply } from './assistant-turn.service';
 
 export class ChatListQueryDto {
@@ -24,6 +25,19 @@ export class ChatListQueryDto {
   @IsString()
   @MaxLength(100)
   q?: string;
+
+  @ApiPropertyOptional({ enum: ['all', 'app', 'whatsapp'], description: 'Which chats: all (default), made here, or held on WhatsApp' })
+  @IsOptional()
+  @IsIn(['all', 'app', 'whatsapp'])
+  source?: ChatFilter;
+}
+
+export class WhatsAppWebMessageDto {
+  @ApiProperty({ description: 'What to send into the WhatsApp chat' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  text!: string;
 }
 
 export class ChatMessageDto {
@@ -68,13 +82,14 @@ export class AssistantChatsController {
     private readonly turns: AssistantTurnService,
     private readonly flags: FeatureFlagsService,
     private readonly config: ConfigService,
+    @Optional() private readonly whatsApp?: WhatsAppWebMessageService,
   ) {}
 
   @Get()
   @ApiOperation({ summary: 'Your assistant chats, most recent first, a page at a time; q searches titles' })
   list(@CurrentUser() user: RequestUser, @Query() query: ChatListQueryDto): Promise<ChatPage> {
     requireCompany(user);
-    return this.chats.list(user, { cursor: query.cursor, q: query.q });
+    return this.chats.list(user, { cursor: query.cursor, q: query.q, source: query.source });
   }
 
   @Get(':id')
@@ -109,6 +124,16 @@ export class AssistantChatsController {
   continueInNewChat(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string): Promise<{ id: string; title: string }> {
     requireCompany(user);
     return this.chats.continueInNewChat(user, id);
+  }
+
+  @Post(':id/whatsapp')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 20 } })
+  @ApiOperation({ summary: 'Send a message into your own WhatsApp chat from here: the assistant answers it on your phone (within 24 hours of your last WhatsApp message)' })
+  sendToWhatsApp(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: WhatsAppWebMessageDto): Promise<{ sent: true; replyUntil: string }> {
+    requireCompany(user);
+    if (!this.whatsApp) throw new NotFoundException({ code: 'CHAT_NOT_FOUND', message: 'That WhatsApp chat was not found.' });
+    return this.whatsApp.send(user, id, dto.text);
   }
 
   @Post('messages')
