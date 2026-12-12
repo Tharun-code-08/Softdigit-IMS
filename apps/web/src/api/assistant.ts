@@ -26,7 +26,10 @@ export type DraftListLine = {
 /** A draft made from a photo: its lines and what still blocks approval. */
 export type DraftList = {
   version: number;
-  action: 'purchase_order' | 'add_products' | 'sales_order' | 'quotation';
+  action: 'purchase_order' | 'add_products' | 'sales_order' | 'quotation' | 'stocktake';
+  /** Stock counts: who approves, and who can be chosen. */
+  approver?: { id: string; label: string } | null;
+  approvers?: Array<{ id: string; label: string }>;
   /** Sales orders and quotations. */
   customer?: string | null;
   customerOnFile?: boolean;
@@ -50,7 +53,7 @@ export type DraftListEdit =
   | { op: 'confirm'; line?: number }
   | { op: 'add_new_products' }
   | { op: 'selling_price_same_as_purchase' }
-  | { op: 'header'; field: 'date' | 'remarks' | 'supplier' | 'customer'; value: string };
+  | { op: 'header'; field: 'date' | 'remarks' | 'supplier' | 'customer' | 'approver'; value: string };
 
 /** A draft the assistant made: nothing happens until the user approves it (AI-1). */
 export type AssistantDraft = {

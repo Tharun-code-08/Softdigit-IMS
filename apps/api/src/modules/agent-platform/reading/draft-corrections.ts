@@ -88,6 +88,11 @@ const RULES: Rule[] = [
     const m = /^supplier\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);
     return m ? [{ op: 'header', field: 'supplier', value: m[1]!.trim() }] : null;
   },
+  // "approver Ravi", "approved by Ravi"
+  (t) => {
+    const m = /^(?:approver|approved?\s*by)\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);
+    return m ? [{ op: 'header', field: 'approver', value: m[1]!.trim() }] : null;
+  },
   // "customer Kumar Stores", "customer: Kumar"
   (t) => {
     const m = /^customer\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);

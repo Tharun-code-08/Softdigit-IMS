@@ -57,7 +57,7 @@ function Cell({
   );
 }
 
-function LineRow({ line, po, sale, disabled, onEdit }: { line: DraftListLine; po: boolean; sale: boolean; disabled: boolean; onEdit: (edits: DraftListEdit[]) => void }) {
+function LineRow({ line, po, sale, count, disabled, onEdit }: { line: DraftListLine; po: boolean; sale: boolean; disabled: boolean; count?: boolean; onEdit: (edits: DraftListEdit[]) => void }) {
   const n = line.index;
   if (line.removed) {
     return (
@@ -103,9 +103,15 @@ function LineRow({ line, po, sale, disabled, onEdit }: { line: DraftListLine; po
             {line.suggestions.filter((s) => s.id !== line.productId).map((s) => (
               <option key={s.id} value={`use:${s.id}`}>{s.label}</option>
             ))}
-            {!sale && <option value="new">{matched ? 'Add as a new product instead' : 'Add as a new product'}</option>}
+            {!sale && !count && <option value="new">{matched ? 'Add as a new product instead' : 'Add as a new product'}</option>}
           </select>
-          <div className={cn('grid gap-2', po ? 'grid-cols-3' : 'grid-cols-2')}>
+          {count && (
+            <label className="block text-[11px] text-muted-foreground">
+              Counted{line.unit ? ` (${line.unit})` : ''}
+              <Cell label={`Counted quantity of line ${n}`} kind="number" value={line.quantity} disabled={disabled} onCommit={(value) => onEdit([{ op: 'set', line: n, field: 'quantity', value }])} />
+            </label>
+          )}
+          <div className={cn('grid gap-2', po ? 'grid-cols-3' : 'grid-cols-2', count && 'hidden')}>
             {po && (
               <label className="text-[11px] text-muted-foreground">
                 Qty
@@ -182,7 +188,8 @@ export function ListDraftReview({
 }) {
   const sale = list.action === 'sales_order' || list.action === 'quotation';
   // Orders and quotations have quantities, prices, a party and a date; a new-products list has none of those.
-  const po = list.action !== 'add_products';
+  const count = list.action === 'stocktake';
+  const po = list.action !== 'add_products' && !count;
   const party = sale ? (list.customer ?? null) : list.supplier;
   const partyNote = sale ? (party && !list.customerOnFile ? ' (new: added when you approve)' : '') : party && !list.supplierOnFile ? ' (not on file: the order carries this name)' : '';
   const disabled = readOnly || saving;
@@ -224,6 +231,25 @@ export function ListDraftReview({
           </label>
         </div>
       )}
+      {count && (
+        <label className="block text-[11px] text-muted-foreground">
+          Who should approve this count?
+          <select
+            aria-label="Approver"
+            className={input}
+            disabled={disabled}
+            value={list.approver?.id ?? ''}
+            onChange={(event) => {
+              if (event.target.value) onEdit([{ op: 'header', field: 'approver', value: event.target.value }]);
+            }}
+          >
+            {!list.approver && <option value="">Choose a person…</option>}
+            {(list.approvers ?? []).map((a) => (
+              <option key={a.id} value={a.id}>{a.label}</option>
+            ))}
+          </select>
+        </label>
+      )}
       {list.blockers.length > 0 && (
         <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
           <p className="font-medium">Fix these before you can approve:</p>
@@ -235,7 +261,7 @@ export function ListDraftReview({
           {list.blockers.length > 6 && <p className="mt-1">…and {list.blockers.length - 6} more.</p>}
         </div>
       )}
-      {!readOnly && !sale && (unknown || newWithoutPrice) && (
+      {!readOnly && !sale && !count && (unknown || newWithoutPrice) && (
         <div className="flex flex-wrap gap-2">
           {unknown && (
             <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onEdit([{ op: 'add_new_products' }])}>
@@ -251,7 +277,7 @@ export function ListDraftReview({
       )}
       <ul className="space-y-2">
         {lines.map((line) => (
-          <LineRow key={`${line.index}-${list.version}`} line={line} po={po} sale={sale} disabled={disabled} onEdit={onEdit} />
+          <LineRow key={`${line.index}-${list.version}`} line={line} po={po} sale={sale} count={count} disabled={disabled} onEdit={onEdit} />
         ))}
       </ul>
       {!showAll && list.lines.length > lines.length && (

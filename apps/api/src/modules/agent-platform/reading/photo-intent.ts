@@ -16,6 +16,7 @@ const EXPLICIT_PO = /\b(po|p\.o\.?|purchase\s*orders?)\b/i;
 const QUOTE_WORDS = /\b(quotation|quote|estimate)\b|கோட்டேஷன்|कोटेशन/i;
 const SALE_WORDS = /\b(sales?\s*order|s\.?o\.?\s+for|sell\s+(?:these|this|them))\b/i;
 const PRODUCT_ADD = /\b(add\s+(?:these|them|all)|new\s+(?:products?|items?)|add\s+(?:new\s+)?products?)\b/i;
+const COUNT_WORDS = /\b(stock\s*-?\s*(?:count|take|check)|stocktake|physical\s+(?:count|stock))\b/i;
 const QUESTION = /\?|\b(what|which|how\s+many|how\s+much|read|tell|check|total|explain|translate|who|when|why)\b/i;
 
 /** Papers whose lines can become a draft today (see CHAT_CAN in reading-render.ts). */
@@ -34,6 +35,7 @@ export function photoIntent(matched: MatchedReading, caption: string): PhotoInte
     if (said && QUESTION.test(said)) return { kind: 'chat' };
     return { kind: 'draft', action: matched.kind === 'SALES_ORDER' ? 'sales_order' : 'quotation' };
   }
+  if (COUNT_WORDS.test(said)) return { kind: 'draft', action: 'stocktake' };
   if (QUOTE_WORDS.test(said)) return { kind: 'draft', action: 'quotation' };
   if (SALE_WORDS.test(said)) return { kind: 'draft', action: 'sales_order' };
   const po = PO_WORDS.test(said);
@@ -43,6 +45,7 @@ export function photoIntent(matched: MatchedReading, caption: string): PhotoInte
   if (products) return { kind: 'draft', action: 'add_products' };
   // A question about the paper is for the chat model, whatever the paper is.
   if (said && QUESTION.test(said)) return { kind: 'chat' };
+  if (matched.kind === 'STOCK_COUNT') return { kind: 'draft', action: 'stocktake' };
   if (!LIST_KINDS.has(matched.kind)) return { kind: 'chat' };
   if (matched.kind === 'PURCHASE_ORDER') return { kind: 'draft', action: 'purchase_order' };
   if (matched.kind === 'PRODUCT_LIST') return { kind: 'draft', action: 'add_products' };

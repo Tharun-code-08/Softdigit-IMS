@@ -218,7 +218,7 @@ export class StocktakeService {
     });
   }
 
-  private async get(user: RequestUser, id: string) {
+  async get(user: RequestUser, id: string) {
     const session = await this.prisma.stockCountSession.findUnique({ where: { id }, include: { items: { include: { product: true } } } });
     if (!session) throw new NotFoundException('Stocktake not found');
     assertShopScope(user, session.shopId);

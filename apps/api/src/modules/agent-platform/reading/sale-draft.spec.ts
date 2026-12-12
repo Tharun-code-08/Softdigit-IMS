@@ -65,3 +65,36 @@ describe('a sales order or quotation draft from a reading', () => {
     expect(photoIntent(reading([line(1, 'p1', 60)], 'PRODUCT_LIST'), 'quote for these')).toEqual({ kind: 'draft', action: 'quotation' });
   });
 });
+
+describe('a stock count draft from a reading', () => {
+  const approvers = [{ id: 'u2', label: 'Selvi' }, { id: 'u3', label: 'Kumar' }];
+  const build = (lines: MatchedLine[]) => buildReadingDraft({ ...base, action: 'stocktake', approvers, matched: reading(lines, 'STOCK_COUNT', { party: null }) });
+
+  it('asks who approves it every time, and shows no prices', () => {
+    const draft = build([line(1, 'p1', 60)]);
+    expect(draft.approver).toBeNull();
+    expect(draftBlockers(draft).map((b) => b.text)).toEqual(['Who should approve this count? Choose one: Selvi, Kumar']);
+    expect(draftSummary(draft)).not.toContain('₹');
+    const chosen = applyDraftEdits(draft, parseCorrections('approver selvi', 'stocktake') as never, '2026-12-12');
+    expect(chosen.approver).toEqual({ id: 'u2', label: 'Selvi' });
+    expect(draftBlockers(chosen)).toEqual([]);
+    expect(draftSummary(chosen)).toContain('send it for approval');
+    expect(() => applyDraftEdits(draft, [{ op: 'header', field: 'approver', value: 'Nobody' }], '2026-12-12')).toThrow(/Selvi, Kumar/);
+  });
+
+  it('takes a counted zero, and will not count an unknown or twice-listed product', () => {
+    const draft = build([line(1, 'p1', null), line(2, 'p1', null), line(3, null, null)]);
+    expect(applyDraftEdits(draft, [{ op: 'set', line: 1, field: 'quantity', value: 0 }], '2026-12-12').lines[0]!.quantity).toBe(0);
+    const texts = draftBlockers(draft).map((b) => b.text).join('\n');
+    expect(texts).toContain('the same product as line 1');
+    expect(texts).toContain('Line 3 (Item 3): not in your products: leave it out');
+    expect(() => applyDraftEdits(draft, [{ op: 'add_new_products' }], '2026-12-12')).toThrow(/already in your shop/);
+  });
+
+  it('is what a count sheet becomes, unless the person asks for something else', () => {
+    const sheet = reading([line(1, 'p1', null)], 'STOCK_COUNT');
+    expect(photoIntent(sheet, '')).toEqual({ kind: 'draft', action: 'stocktake' });
+    expect(photoIntent(sheet, 'how many in total?')).toEqual({ kind: 'chat' });
+    expect(photoIntent(reading([line(1, 'p1', null)], 'PRODUCT_LIST'), 'stock count')).toEqual({ kind: 'draft', action: 'stocktake' });
+  });
+});

@@ -6,6 +6,10 @@ import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { CustomersService } from '@/modules/customers/customers.service';
 import { SalesOrdersService } from '@/modules/sales-orders/sales-orders.service';
 import { SalesQuotationsService } from '@/modules/sales-quotations/sales-quotations.service';
+import { resolveRolePermissions } from '@/common/auth/role-permissions';
+import { ModuleAccessService } from '@/common/config/module-access.service';
+import type { ModuleKey } from '@/common/config/module-registry';
+import { StocktakeService } from '@/modules/stocktake/stocktake.service';
 import { ProductsService } from '@/modules/products/products.service';
 import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
@@ -43,12 +47,22 @@ const STEP_CUSTOMER = 'reading.create_customer';
 const STEP_SO = 'reading.create_so';
 const STEP_QUOTE = 'reading.create_quotation';
 
+const COUNT_TYPE = 'reading.stocktake';
+const STEP_COUNT = 'reading.create_stocktake';
+const STEP_COUNT_SEND = 'reading.submit_stocktake';
+
+/** The module each draft belongs to: a company that switched it off cannot draft it from chat either. */
+const MODULE_OF: Record<DraftAction, ModuleKey> = { purchase_order: 'purchase-orders', add_products: 'products', sales_order: 'sales', quotation: 'sales-quotations', stocktake: 'warehouse' };
+
 const DRAFT_KINDS: Record<DraftAction, { type: string; steps: string[] }> = {
   purchase_order: { type: PO_TYPE, steps: [STEP_PRODUCTS, STEP_PO] },
   add_products: { type: PRODUCTS_TYPE, steps: [STEP_PRODUCTS] },
   sales_order: { type: SO_TYPE, steps: [STEP_CUSTOMER, STEP_SO] },
   quotation: { type: QUOTE_TYPE, steps: [STEP_CUSTOMER, STEP_QUOTE] },
+  stocktake: { type: COUNT_TYPE, steps: [STEP_COUNT, STEP_COUNT_SEND] },
 };
+
+type CreatedCount = { id: string; sessionNumber: string };
 
 type CreatedCustomer = { customerId: string; name: string; created: boolean };
 
@@ -79,6 +93,8 @@ export class ReadingDraftService implements OnModuleInit {
     private readonly customers: CustomersService,
     private readonly salesOrders: SalesOrdersService,
     private readonly quotations: SalesQuotationsService,
+    private readonly stocktakes: StocktakeService,
+    private readonly modules: ModuleAccessService,
     @Optional() private readonly config?: ConfigService,
   ) {}
 
@@ -172,12 +188,37 @@ export class ReadingDraftService implements OnModuleInit {
       });
     }
     this.registry.register({
+      name: 'draft_stocktake_from_reading',
+      id: COUNT_TYPE,
+      description:
+        'Draft a stock count from a photo reading of a count sheet (the "Photo reading #N" in the conversation). Give the reading ' +
+        'number: the counted quantities come from the reading itself, so never retype them. Only the products on the sheet are ' +
+        'counted. This does NOT change stock: the person chooses who approves it (never choose for them), approves the draft, ' +
+        'and the count is then sent to that person. Relay the returned summary verbatim.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          reading: { type: 'integer', description: 'The reading number (Photo reading #N)' },
+          shop_id: { type: 'string', description: "Warehouse id (defaults to the person's shop)" },
+          remarks: { type: 'string' },
+        },
+        required: ['reading'],
+      },
+      requiredPermission: 'shop:write',
+      featureFlag: 'stock',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftFromTool(ctx, input, 'stocktake'),
+    });
+    this.registry.register({
       name: 'edit_draft',
       id: EDIT_TYPE,
       description:
         'Change the draft that is waiting for approval when it came from a photo reading: a quantity, a rate, a selling price, a ' +
         'name, remove or restore a line, pick another product for a line, add the new products, confirm a line the person ' +
-        'checked, or the date, remarks, supplier or customer. Use the line numbers shown in the draft. Several changes go in one call. ' +
+        'checked, or the date, remarks, supplier, customer, or a stock count\'s approver. Use the line numbers shown in the draft. Several changes go in one call. ' +
         'Relay the returned summary verbatim.',
       inputSchema: {
         type: 'object',
@@ -190,7 +231,7 @@ export class ReadingDraftService implements OnModuleInit {
               properties: {
                 op: { type: 'string', enum: ['set', 'remove', 'restore', 'use_product', 'make_new', 'confirm', 'add_new_products', 'selling_price_same_as_purchase', 'header'] },
                 line: { type: 'integer', description: 'The line number in the draft' },
-                field: { type: 'string', description: 'set: quantity, rate, sellingPrice, unit or name. header: date, remarks, supplier or customer' },
+                field: { type: 'string', description: 'set: quantity, rate, sellingPrice, unit or name. header: date, remarks, supplier, customer or approver' },
                 value: { description: 'The new value' },
                 productId: { type: 'string', description: 'use_product: the product to use' },
                 label: { type: 'string', description: 'use_product: its name' },
@@ -237,6 +278,7 @@ export class ReadingDraftService implements OnModuleInit {
         return `✅ Purchase order *${po.poNumber}* created (total ₹${Number.isFinite(total) ? total.toLocaleString('en-IN') : String(po.totalValue)}). You can find it under Purchase Orders.`;
       },
     });
+    this.registerCountRunners();
     this.executor.registerRunner({
       name: STEP_CUSTOMER,
       blockers: (payload) => blockersOf(payload),
@@ -293,6 +335,85 @@ export class ReadingDraftService implements OnModuleInit {
     });
   }
 
+  private registerCountRunners(): void {
+    this.executor.registerRunner({
+      name: STEP_COUNT,
+      blockers: (payload) => blockersOf(payload),
+      run: async (user, payload) => {
+        const draft = payload as unknown as ReadingDraft;
+        // Only what is on the sheet: a full count would read every other product as zero.
+        const session = await this.stocktakes.create({ ...user, shopId: draft.shop.id }, {
+          countType: 'PRODUCT',
+          productIds: activeLines(draft).map((l) => l.productId!),
+          approvalAssigneeId: draft.approver!.id,
+          remarks: draft.remarks ?? `From photo reading #${draft.readingNumber}`,
+        } as never);
+        return { id: session.id, sessionNumber: session.sessionNumber };
+      },
+      verify: (result) => {
+        if (!(result as CreatedCount)?.id) throw new Error('Starting the count returned an unexpected result');
+      },
+      describe: () => '',
+    });
+    this.executor.registerRunner({
+      name: STEP_COUNT_SEND,
+      blockers: (payload) => blockersOf(payload),
+      // Its own step so a retry carries on with the count already started instead of starting a second one.
+      run: async (user, payload, _task, _step, earlier) => {
+        const draft = payload as unknown as ReadingDraft;
+        const { id, sessionNumber } = earlier[STEP_COUNT] as CreatedCount;
+        const session = await this.stocktakes.get(user, id);
+        if (session.status !== 'PENDING_APPROVAL') {
+          for (const line of activeLines(draft)) {
+            const item = session.items.find((i) => i.productId === line.productId);
+            if (!item) throw new Error(`Line ${line.index} (${line.name}) is not part of count ${sessionNumber}`);
+            await this.stocktakes.updateItem(user, id, item.id, { countedQty: line.quantity! });
+          }
+          await this.stocktakes.submit(user, id);
+        }
+        return { sessionNumber, approver: draft.approver!.label };
+      },
+      verify: (result) => {
+        if (!(result as { sessionNumber?: string })?.sessionNumber) throw new Error('Sending the count returned an unexpected result');
+      },
+      describe: (result) => {
+        const r = result as { sessionNumber: string; approver: string };
+        return `✅ Stock count *${r.sessionNumber}* sent to ${r.approver} for approval. Stock changes only after it is approved and posted.`;
+      },
+    });
+  }
+
+  /** People who may approve a count: active members, other than the counter, whose role may change stock. */
+  private async countApprovers(companyId: string, userId: string): Promise<Array<{ id: string; label: string }>> {
+    const members = await this.prisma.companyMembership.findMany({
+      where: { companyId, status: 'ACTIVE', userId: { not: userId }, user: { isActive: true, deletedAt: null } },
+      select: { role: true, user: { select: { id: true, name: true } } },
+      orderBy: { user: { name: 'asc' } },
+      take: 50,
+    });
+    const allowed: Array<{ id: string; label: string }> = [];
+    for (const m of members) {
+      const permissions = await resolveRolePermissions(this.prisma, companyId, m.role);
+      if (permissions.includes('shop:write')) allowed.push({ id: m.user.id, label: m.user.name });
+    }
+    return allowed;
+  }
+
+  /** What stops each product being counted in this warehouse from chat. */
+  private async countProblems(shopId: string, productIds: string[]): Promise<Map<string, string>> {
+    const [plants, products] = await Promise.all([
+      this.prisma.productPlant.findMany({ where: { shopId, isActive: true, productId: { in: productIds } }, select: { productId: true } }),
+      this.prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true, isSerialised: true, isActive: true } }),
+    ]);
+    const here = new Set(plants.map((p) => p.productId));
+    const out = new Map<string, string>();
+    for (const p of products) {
+      if (!p.isActive || !here.has(p.id)) out.set(p.id, 'not stocked in this warehouse: leave it out');
+      else if (p.isSerialised) out.set(p.id, 'tracked by serial number: count it on the Stocktake page');
+    }
+    return out;
+  }
+
   private async ensureCustomer(user: RequestUser, draft: ReadingDraft): Promise<CreatedCustomer> {
     const party = draft.customer;
     const name = party?.name?.trim();
@@ -347,10 +468,17 @@ export class ReadingDraftService implements OnModuleInit {
     // Only the person who sent the photo drafts from it.
     if (!reading || reading.userId !== user.id) throw new Error(`There is no photo reading #${number} for this person`);
     if (!reading.matched.lines.length) throw new Error(`Photo reading #${number} has no lines to draft from`);
+    await this.modules.assertEnabled(companyId, user.shopId ?? null, MODULE_OF[action]);
+    if (action === 'stocktake' && !user.permissions.includes('shop:write')) throw new Error('This person may not count stock');
     const shop = await this.shopFor(user, options.shopId);
     const ids = reading.matched.lines.map((l) => l.match.productId).filter((id): id is string => Boolean(id));
     const found = ids.length ? await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, purchasePrice: true, sellingPrice: true, uom: true } }) : [];
-    const catalog = new Map(found.map((p) => [p.id, { purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), sellingPrice: p.sellingPrice == null ? null : Number(p.sellingPrice), uom: p.uom ?? null }]));
+    const catalog = new Map<string, { purchasePrice: number | null; sellingPrice: number | null; uom: string | null; cannotCount?: string | null }>(found.map((p) => [p.id, { purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), sellingPrice: p.sellingPrice == null ? null : Number(p.sellingPrice), uom: p.uom ?? null }]));
+    if (action === 'stocktake') {
+      const problems = await this.countProblems(shop.id, ids);
+      for (const id of ids) catalog.set(id, { ...(catalog.get(id) ?? { purchasePrice: null, sellingPrice: null, uom: null }), cannotCount: problems.get(id) ?? null });
+    }
+    const approvers = action === 'stocktake' ? await this.countApprovers(companyId, user.id) : undefined;
     const canCreateProducts = user.permissions.includes('product:write');
     const draft = buildReadingDraft({
       action,
@@ -363,6 +491,7 @@ export class ReadingDraftService implements OnModuleInit {
       addNewProducts: options.addNewProducts,
       supplierName: options.supplier ?? null,
       customerName: options.customer ?? null,
+      approvers,
       remarks: options.remarks ?? null,
       priceIs: options.priceIs,
     });
@@ -415,6 +544,10 @@ export class ReadingDraftService implements OnModuleInit {
       throw new ForbiddenException({ code: 'PRODUCT_WRITE_REQUIRED', message: 'You may not add new products.' });
     }
     const next = applyDraftEdits(draft, edits, businessToday());
+    if (next.action === 'stocktake' && edits.some((e) => e.op === 'use_product')) {
+      const problems = await this.countProblems(next.shop.id, next.lines.map((l) => l.productId).filter((id): id is string => Boolean(id)));
+      for (const line of next.lines) line.cannotCount = (line.productId && problems.get(line.productId)) || null;
+    }
     const summary = draftSummary(next);
     const ok = await this.tasks.updateDraft(task.id, draft.version, next as unknown as Record<string, unknown>, summary);
     if (!ok) throw this.changed();
