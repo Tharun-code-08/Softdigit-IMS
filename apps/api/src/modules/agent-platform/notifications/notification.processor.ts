@@ -129,7 +129,7 @@ export class NotificationProcessor extends WorkerHost {
         }
 
         if (payload) {
-          await this.sendToLink(link, payload);
+          await this.sendToLink(link, payload, type);
           sent++;
         }
       } catch (err) {
@@ -313,13 +313,19 @@ export class NotificationProcessor extends WorkerHost {
 
   private async wroteRecently(linkId: string): Promise<boolean> {
     const last = await this.prisma.message.findFirst({
-      where: { direction: MessageDirection.IN, conversation: { userChannelLinkId: linkId }, createdAt: { gte: new Date(Date.now() - FREE_TEXT_WINDOW_MS) } },
+      where: {
+        direction: MessageDirection.IN,
+        conversation: { userChannelLinkId: linkId },
+        createdAt: { gte: new Date(Date.now() - FREE_TEXT_WINDOW_MS) },
+        // A message typed on the website (stored with a "web:" id) does not open Meta's window: only a WhatsApp one does.
+        OR: [{ waMessageId: null }, { NOT: { waMessageId: { startsWith: 'web:' } } }],
+      },
       select: { id: true },
     });
     return Boolean(last);
   }
 
-  private async sendToLink(link: UserChannelLink, payload: NotificationPayload): Promise<void> {
+  private async sendToLink(link: UserChannelLink, payload: NotificationPayload, scheduled: NotificationJob['type']): Promise<void> {
     // Our own words while Meta allows them; the approved template otherwise.
     const freeText = payload.kind === 'template' && (await this.wroteRecently(link.id)) ? payload.text : null;
     const body = payload.kind === 'text' ? payload.body : (freeText ?? `[${payload.name}]`);
@@ -329,6 +335,8 @@ export class NotificationProcessor extends WorkerHost {
         conversationId: conversation.id,
         direction: MessageDirection.OUT,
         body,
+        // Lets the web chat label it as a scheduled message.
+        payload: { scheduled },
         status: ChatMessageStatus.QUEUED,
       },
     });
