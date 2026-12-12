@@ -59,6 +59,7 @@ describe('WhatsApp chats on the website, and records from words (e2e)', () => {
       return { providerMessageId: `wamid.out.${randomUUID()}` };
     });
     jest.spyOn(WhatsAppAdapter.prototype, 'markRead').mockResolvedValue(undefined);
+    jest.spyOn(WhatsAppAdapter.prototype, 'isConfigured').mockReturnValue(true);
   });
 
   afterAll(async () => {
