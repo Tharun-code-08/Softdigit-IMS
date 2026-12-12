@@ -1,0 +1,383 @@
+import { ForbiddenException, Injectable } from '@nestjs/common';
+import { DocumentStatus, SalesOrderStatus, SupplierBillStatus, SupplierReturnReasonCode } from '@prisma/client';
+import { ModuleAccessService } from '@/common/config/module-access.service';
+import type { RequestUser } from '@/common/types/request-user';
+import { DeliveryNotesService } from '@/modules/dispatch/delivery-notes.service';
+import { GoodsReceiptsService } from '@/modules/goods-receipts/goods-receipts.service';
+import { ReturnsService } from '@/modules/returns/returns.service';
+import { SupplierBillsService } from '@/modules/supplier-bills/supplier-bills.service';
+import { PrismaService } from '@/prisma/prisma.service';
+import { activeLines, type DraftAsk, type DraftChoice, type DraftLine, type ReadingDraft } from './reading-draft';
+
+const REASONS: DraftChoice[] = [
+  { id: SupplierReturnReasonCode.DAMAGED, label: 'Damaged' },
+  { id: SupplierReturnReasonCode.WRONG_ITEM, label: 'Wrong item' },
+  { id: SupplierReturnReasonCode.EXPIRED, label: 'Expired' },
+  { id: SupplierReturnReasonCode.EXCESS, label: 'Excess' },
+];
+
+/** Fills an ask with `fallback` unless the person's own earlier choice is still possible. */
+type Keep = (ask: Omit<DraftAsk, 'chosen'>, fallback: DraftChoice | null) => void;
+
+const only = (options: DraftChoice[]) => (options.length === 1 ? options[0]! : null);
+
+/** The supplier bill's receipt when there is none yet: approving receives the goods first. */
+export const NEW_RECEIPT = 'new';
+
+const day = (date: Date) => date.toISOString().slice(0, 10);
+
+/** Each product's quantity, added up over the rows that name it. */
+const totals = <T>(items: T[], product: (i: T) => string, quantity: (i: T) => number): Map<string, number> => {
+  const out = new Map<string, number>();
+  for (const item of items) out.set(product(item), (out.get(product(item)) ?? 0) + quantity(item));
+  return out;
+};
+
+/** What the note's lines say, by product. */
+const wanted = (draft: ReadingDraft) =>
+  totals(
+    activeLines(draft).filter((l) => l.productId),
+    (l) => l.productId!,
+    (l) => l.quantity ?? 0,
+  );
+
+const covers = (have: Map<string, number>, want: Map<string, number>) => want.size > 0 && [...want].every(([id, qty]) => (have.get(id) ?? 0) >= qty);
+const same = (have: Map<string, number>, want: Map<string, number>) => have.size === want.size && [...want].every(([id, qty]) => have.get(id) === qty);
+
+/**
+ * The notes that are made against something already recorded: a delivery note against a confirmed order, a supplier
+ * return and a supplier bill against a posted goods receipt. This finds the records a note can be made against (the
+ * person sees and picks; one possibility is filled in for them), and runs the approved draft through the same services
+ * the pages use. A customer return needs no record and is made here too.
+ */
+@Injectable()
+export class NoteDocumentsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly returns: ReturnsService,
+    private readonly deliveryNotes: DeliveryNotesService,
+    private readonly bills: SupplierBillsService,
+    private readonly goodsReceipts: GoodsReceiptsService,
+    private readonly modules: ModuleAccessService,
+  ) {}
+
+  /** Puts the party on file (by name) and lists the records to choose from, keeping a choice that is still possible. */
+  async annotate(user: RequestUser, draft: ReadingDraft): Promise<void> {
+    const companyId = user.companyId!;
+    const customerNote = draft.action === 'customer_return' || draft.action === 'delivery_note';
+    const supplierNote = draft.action === 'supplier_return' || draft.action === 'supplier_bill';
+    if (!customerNote && !supplierNote) return;
+    if (customerNote && draft.customer?.name && !draft.customer.id) {
+      const found = await this.prisma.customer.findFirst({
+        where: { shopId: draft.shop.id, isActive: true, customerName: { equals: draft.customer.name.trim(), mode: 'insensitive' } },
+        select: { id: true, customerName: true },
+      });
+      if (found) draft.customer = { ...draft.customer, id: found.id, name: found.customerName };
+    }
+    if (supplierNote && draft.supplier.name && !draft.supplier.id) {
+      const found = await this.prisma.supplier.findFirst({
+        where: { companyId, isActive: true, supplierName: { equals: draft.supplier.name.trim(), mode: 'insensitive' } },
+        select: { id: true, supplierName: true },
+      });
+      if (found) draft.supplier = { id: found.id, name: found.supplierName };
+    }
+
+    const before = new Map((draft.asks ?? []).map((a) => [a.field, a.chosen]));
+    const asks: DraftAsk[] = [];
+    const keep: Keep = (ask, fallback) => {
+      const chosen = ask.options.find((o) => o.id === before.get(ask.field)?.id) ?? fallback;
+      asks.push({ ...ask, chosen });
+    };
+    if (draft.action === 'delivery_note') {
+      const orders = await this.ordersToDeliver(draft);
+      keep(
+        {
+          field: 'document',
+          label: 'Sales order',
+          question: 'Which order is being delivered?',
+          none: 'No confirmed order of this customer still has all of these to deliver. Confirm the sales order first.',
+          options: orders,
+        },
+        only(orders),
+      );
+    }
+    if (draft.action === 'supplier_return') {
+      const receipts = await this.receipts(draft);
+      keep(
+        {
+          field: 'document',
+          label: 'Goods receipt',
+          question: 'Which goods receipt did these come in on?',
+          none: 'No posted goods receipt from this supplier has these items.',
+          options: receipts,
+        },
+        only(receipts),
+      );
+    }
+    if (draft.action === 'supplier_bill') {
+      await this.billAsks(user, draft, keep);
+      const chosen = asks.find((a) => a.field === 'document')?.chosen?.id;
+      await this.receiptLines(draft, chosen === NEW_RECEIPT, keep);
+      if (chosen && chosen !== NEW_RECEIPT && !draft.problem) draft.problem = await this.billProblem(user, draft, chosen);
+    }
+    // Why goods go back is never guessed.
+    if (draft.action === 'supplier_return') keep({ field: 'reason', label: 'Reason', question: 'Why are they going back?', none: '', options: REASONS }, null);
+    if (asks.length) draft.asks = asks;
+  }
+
+  /**
+   * A bill is for goods on a receipt. An unbilled receipt with exactly these items is billed as it is; otherwise the
+   * goods can be received now. Receiving is only filled in by itself when this supplier has no receipt waiting for a
+   * bill: with one waiting, receiving again could count the same goods twice, so the person says.
+   */
+  private async billAsks(user: RequestUser, draft: ReadingDraft, keep: Keep): Promise<void> {
+    draft.problem = null;
+    const matching = await this.receipts(draft);
+    const mayReceive = Boolean(draft.supplier.id) && user.permissions.includes('goods_receipt:create') && (await this.enabled(user.companyId!, draft.shop.id, 'goods-receipts'));
+    const receive: DraftChoice = { id: NEW_RECEIPT, label: 'Receive these goods now (new goods receipt, expiry dates set to the receipt date)' };
+    const fallback = only(matching) ?? (mayReceive && !matching.length && (await this.waiting(draft)) === 0 ? receive : null);
+    keep(
+      {
+        field: 'document',
+        label: 'Goods receipt',
+        question: 'Which goods receipt is this bill for?',
+        none: 'No unbilled goods receipt from this supplier has exactly these items and quantities. Receive the goods first, or bill it on the Supplier bills page.',
+        options: mayReceive ? [...matching, receive] : matching,
+      },
+      fallback,
+    );
+    if (draft.supplier.id && draft.reference) {
+      const same = await this.prisma.supplierBillHeader.findFirst({
+        where: { supplierId: draft.supplier.id, status: { not: SupplierBillStatus.VOID }, supplierInvoiceNumber: { equals: draft.reference, mode: 'insensitive' } },
+        select: { billNumber: true },
+      });
+      if (same) draft.problem = `The supplier's bill number ${draft.reference} is already recorded as ${same.billNumber}.`;
+    }
+  }
+
+  /** Why the books would refuse this bill against that receipt, said on the draft rather than after approval. */
+  private async billProblem(user: RequestUser, draft: ReadingDraft, goodsReceiptId: string): Promise<string | null> {
+    try {
+      const preview = await this.bills.previewFromGoodsReceipt(user, goodsReceiptId, await this.billFields(draft, goodsReceiptId));
+      return preview.overBilling ? `${preview.overBilling.message}. Correct the prices here, or record it on the Supplier bills page.` : null;
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  private async billFields(draft: ReadingDraft, goodsReceiptId: string) {
+    const receipt = await this.prisma.goodsReceiptHeader.findUniqueOrThrow({ where: { id: goodsReceiptId }, include: { items: true } });
+    // Only where the bill's price differs from what the goods were received at.
+    const price = new Map(activeLines(draft).filter((l) => l.productId && l.rate !== null && !l.rateFromCatalog).map((l) => [l.productId!, l.rate!]));
+    const lineCosts = receipt.items
+      .filter((i) => price.has(i.productId) && price.get(i.productId) !== Number(i.purchaseRate))
+      .map((i) => ({ grItemId: i.id, unitCost: price.get(i.productId)! }));
+    return {
+      billDate: draft.poDate,
+      ...(draft.reference ? { supplierInvoiceNumber: draft.reference } : {}),
+      ...(lineCosts.length ? { lineCosts } : {}),
+      remarks: `From photo reading #${draft.readingNumber}`,
+    };
+  }
+
+  /** The new receipt's needs: a location, and lines that can be received without batch or serial details. */
+  private async receiptLines(draft: ReadingDraft, receiving: boolean, keep: Keep): Promise<void> {
+    const ids = activeLines(draft).flatMap((l) => (l.productId ? [l.productId] : []));
+    const products = new Map((await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, purchasePrice: true, isSerialised: true, expiryTracking: true, isActive: true } })).map((p) => [p.id, p]));
+    for (const line of activeLines(draft)) {
+      const product = line.productId ? products.get(line.productId) : undefined;
+      if (!product) continue;
+      if (line.rateFromCatalog) {
+        line.rate = null;
+        line.rateFromCatalog = false;
+      }
+      line.problem = product.isActive ? null : 'no longer active: leave it out';
+      if (!receiving) continue;
+      if (product.isSerialised || product.expiryTracking === 'MANDATORY') line.problem = 'needs serial numbers or a batch and expiry date: receive it on the Goods receipts page';
+      else if (line.rate === null) {
+        const price = Number(product.purchasePrice);
+        if (price > 0) Object.assign(line, { rate: price, rateFromCatalog: true });
+        else line.problem = 'the price is missing';
+      }
+    }
+    if (!receiving) return;
+    const locations = await this.prisma.storageLocation.findMany({ where: { shopId: draft.shop.id, isActive: true }, select: { id: true, code: true, name: true }, orderBy: { code: 'asc' } });
+    const options = locations.map((l) => ({ id: l.id, label: l.name ?? l.code }));
+    keep(
+      {
+        field: 'location',
+        label: 'Storage location',
+        question: 'Where should the goods be stored?',
+        none: 'This warehouse has no storage location. Add one first.',
+        options,
+      },
+      only(options),
+    );
+  }
+
+  /** Receipts from this supplier still waiting for a bill, draft ones included. */
+  private waiting(draft: ReadingDraft): Promise<number> {
+    return this.prisma.goodsReceiptHeader.count({
+      where: {
+        shopId: draft.shop.id,
+        status: { in: [DocumentStatus.DRAFT, DocumentStatus.POSTED] },
+        supplierName: { equals: draft.supplier.name!, mode: 'insensitive' },
+        supplierBills: { none: { status: { not: SupplierBillStatus.VOID } } },
+      },
+    });
+  }
+
+  private async enabled(companyId: string, shopId: string, key: 'goods-receipts'): Promise<boolean> {
+    return this.modules.assertEnabled(companyId, shopId, key).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  private async ordersToDeliver(draft: ReadingDraft): Promise<DraftChoice[]> {
+    if (!draft.customer?.id) return [];
+    const want = wanted(draft);
+    const orders = await this.prisma.salesOrderHeader.findMany({
+      where: { customerId: draft.customer.id, shopId: draft.shop.id, status: SalesOrderStatus.CONFIRMED },
+      include: { items: { select: { productId: true, quantity: true, shippedQty: true } } },
+      orderBy: { orderDate: 'asc' },
+      take: 30,
+    });
+    return orders
+      .filter((o) =>
+        covers(
+          totals(
+            o.items,
+            (i) => i.productId,
+            (i) => Number(i.quantity) - Number(i.shippedQty),
+          ),
+          want,
+        ),
+      )
+      .map((o) => ({ id: o.id, label: `${o.soNumber} (${day(o.orderDate)})` }));
+  }
+
+  private async receipts(draft: ReadingDraft): Promise<DraftChoice[]> {
+    if (!draft.supplier.id || !draft.supplier.name) return [];
+    const want = wanted(draft);
+    const bill = draft.action === 'supplier_bill';
+    const receipts = await this.prisma.goodsReceiptHeader.findMany({
+      where: {
+        shopId: draft.shop.id,
+        status: DocumentStatus.POSTED,
+        supplierName: { equals: draft.supplier.name, mode: 'insensitive' },
+        ...(bill ? { supplierBills: { none: { status: { not: SupplierBillStatus.VOID } } } } : {}),
+      },
+      include: { items: { select: { productId: true, quantity: true } } },
+      orderBy: { grDate: 'desc' },
+      take: 30,
+    });
+    // A bill covers a whole receipt, so it must match it; a return takes back part of one.
+    const fits = bill ? same : covers;
+    return receipts
+      .filter((r) =>
+        fits(
+          totals(
+            r.items,
+            (i) => i.productId,
+            (i) => Number(i.quantity),
+          ),
+          want,
+        ),
+      )
+      .map((r) => ({ id: r.id, label: `${r.grNumber} (${day(r.grDate)})` }));
+  }
+
+  async customerReturn(user: RequestUser, draft: ReadingDraft, mark: string) {
+    // Customer returns take no idempotency key: a re-run finds the one it made by this note of it.
+    const made = await this.prisma.customerReturn.findFirst({ where: { shopId: draft.shop.id, remarks: mark }, select: { id: true, returnNumber: true } });
+    if (made) return made;
+    return this.returns.createCustomerReturn(user, {
+      remarks: mark,
+      shopId: draft.shop.id,
+      customerId: draft.customer!.id!,
+      returnDate: draft.poDate,
+      reason: `From photo reading #${draft.readingNumber}`,
+      items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.quantity!, unitPrice: l.rate!, ...(l.unit ? { uom: l.unit } : {}) })),
+    } as never);
+  }
+
+  async deliveryNote(user: RequestUser, draft: ReadingDraft, key: string) {
+    const salesOrderId = this.chosen(draft, 'document');
+    const order = await this.prisma.salesOrderHeader.findUniqueOrThrow({ where: { id: salesOrderId }, include: { items: true } });
+    const items = this.spread(
+      activeLines(draft),
+      order.items.map((i) => ({ id: i.id, productId: i.productId, left: Number(i.quantity) - Number(i.shippedQty) })),
+    ).map((x) => ({ salesOrderItemId: x.id, quantity: x.quantity }));
+    return this.deliveryNotes.create(user, { salesOrderId, items, notes: `From photo reading #${draft.readingNumber}`, idempotencyKey: key } as never);
+  }
+
+  async supplierReturn(user: RequestUser, draft: ReadingDraft, key: string) {
+    const goodsReceiptId = this.chosen(draft, 'document');
+    const reasonCode = this.chosen(draft, 'reason') as SupplierReturnReasonCode;
+    const receipt = await this.prisma.goodsReceiptHeader.findUniqueOrThrow({ where: { id: goodsReceiptId }, include: { items: true } });
+    const items = this.spread(
+      activeLines(draft),
+      receipt.items.map((i) => ({ id: i.id, productId: i.productId, left: Number(i.quantity) })),
+    ).map((x) => ({ goodsReceiptItemId: x.id, returnQty: x.quantity, reasonCode }));
+    return this.returns.createSupplierReturn(user, { goodsReceiptId, items, remarks: `From photo reading #${draft.readingNumber}`, idempotencyKey: key } as never);
+  }
+
+  /**
+   * Step 1 of a supplier bill: the receipt it is for, making it (as a draft) when the goods are not received yet.
+   * Posting needs an expiry date on every line; like the Goods receipts page, it starts at the receipt date (products
+   * that must carry a real one are refused before this).
+   */
+  async receiveGoods(user: RequestUser, draft: ReadingDraft, key: string): Promise<{ id: string; grNumber: string | null }> {
+    const document = this.chosen(draft, 'document');
+    if (document !== NEW_RECEIPT) return { id: document, grNumber: null };
+    if (!user.permissions.includes('goods_receipt:create')) throw new ForbiddenException('You do not have permission to receive goods.');
+    await this.modules.assertEnabled(user.companyId!, draft.shop.id, 'goods-receipts');
+    const storageLocationId = this.chosen(draft, 'location');
+    const lines = activeLines(draft);
+    const uoms = new Map((await this.prisma.product.findMany({ where: { id: { in: lines.map((l) => l.productId!) } }, select: { id: true, uom: true } })).map((p) => [p.id, p.uom]));
+    const receipt = (await this.goodsReceipts.create(user, {
+      shopId: draft.shop.id,
+      grDate: draft.poDate,
+      supplierName: draft.supplier.name!,
+      remarks: `From photo reading #${draft.readingNumber}`,
+      items: lines.map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: uoms.get(l.productId!) || 'NOS', purchaseRate: l.rate!, storageLocationId, expiryDate: draft.poDate })),
+      idempotencyKey: key,
+    } as never)) as { id: string; grNumber: string };
+    return { id: receipt.id, grNumber: receipt.grNumber };
+  }
+
+  /** Step 2: a receipt made above is posted, which puts the goods into stock. */
+  async postReceipt(user: RequestUser, receipt: { id: string; grNumber: string | null }, key: string) {
+    if (receipt.grNumber) await this.goodsReceipts.post(user, receipt.id, key);
+    return receipt;
+  }
+
+  async supplierBill(user: RequestUser, draft: ReadingDraft, goodsReceiptId: string, key: string) {
+    return this.bills.createFromGoodsReceipt(user, goodsReceiptId, { ...(await this.billFields(draft, goodsReceiptId)), idempotencyKey: key });
+  }
+
+  private chosen(draft: ReadingDraft, field: DraftAsk['field']): string {
+    const id = draft.asks?.find((a) => a.field === field)?.chosen?.id;
+    if (!id) throw new Error(`The draft has no ${field} chosen`);
+    return id;
+  }
+
+  /** Shares each line's quantity over the record's rows of the same product. */
+  private spread(lines: DraftLine[], rows: Array<{ id: string; productId: string; left: number }>): Array<{ id: string; quantity: number }> {
+    const free = rows.map((r) => ({ ...r }));
+    const out = new Map<string, number>();
+    for (const line of lines) {
+      let need = line.quantity!;
+      for (const row of free) {
+        if (need <= 0 || row.productId !== line.productId || row.left <= 0) continue;
+        const take = Math.min(need, row.left);
+        row.left -= take;
+        need -= take;
+        out.set(row.id, (out.get(row.id) ?? 0) + take);
+      }
+      if (need > 0.0001) throw new Error(`The record no longer has enough of ${line.name}`);
+    }
+    return [...out].map(([id, quantity]) => ({ id, quantity }));
+  }
+}

@@ -23,6 +23,7 @@ import { ALLOWANCE_TZ } from '../agent-platform/ai/usage/user-allowance.service'
 import { PRICING_CHECKED_ON, PRICING_VERSION, pricingTable } from '../agent-platform/ai/usage/model-cost';
 import { PlatformAuditService } from '../platform/platform-audit.service';
 import { AI_USAGE_MAX_DAYS, type AiControlsDto, type AiUsageQueryDto, type TenantAiControlDto } from './platform-ai.dto';
+import { KIND_LABEL, UNHANDLED_KINDS } from '../agent-platform/reading/reading-render';
 
 const DAY = 86_400_000;
 const SCOPE = 'platform-ai';
@@ -123,6 +124,8 @@ export class PlatformAiService {
         this.prisma.aiUsageLog.groupBy({ by: ['pricingVersion'], where, _sum: { costMicros: true }, _count: { _all: true } }),
         this.prisma.assistantFeedback.groupBy({ by: ['promptVersion', 'model', 'value'], where: { createdAt: { gte: from, lt: to } }, _count: { _all: true } }),
       ]);
+
+      const unhandled = await this.prisma.documentReading.groupBy({ by: ['kind', 'companyId'], where: { createdAt: { gte: from, lt: to }, kind: { in: UNHANDLED_KINDS } }, _count: { _all: true } });
 
       const companyIds = byCompany.map((r) => r.companyId).filter((id): id is string => Boolean(id));
       const names = await this.prisma.company.findMany({ where: { id: { in: companyIds } }, select: { id: true, companyName: true, companyCode: true } });
@@ -237,6 +240,13 @@ export class PlatformAiService {
         daily: [...daily.values()].map(({ _latSum, _latTurns, ...d }) => ({ ...d, avgLatencyMs: _latTurns ? Math.round(_latSum / _latTurns) : null })),
         versions: versionRows.map((v) => ({ purpose: v.purpose, promptVersion: v.prompt_version, model: v.model, costMicros: num(v.micros), calls: num(v.calls), turns: num(v.turns), failed: num(v.failed), errorRate: rate(num(v.failed), num(v.turns)) })),
         feedback: feedbackRows,
+        // What people sent photos of that chat could not act on: what to build next. Counts only, never the paper.
+        unhandledNotes: UNHANDLED_KINDS.map((kind) => {
+          const rows = unhandled.filter((r) => r.kind === kind);
+          return { kind, label: KIND_LABEL[kind], photos: rows.reduce((n, r) => n + r._count._all, 0), companies: rows.length };
+        })
+          .filter((r) => r.photos > 0)
+          .sort((a, b) => b.photos - a.photos),
         budgets: { month: budgetMonthKey(now), timeZone: ALLOWANCE_TZ, thresholds: ALERT_THRESHOLDS, scopes: budgets, tenants: tenantCaps },
         controls: { assistantStopped: controls.assistantStopped, supportStopped: controls.supportStopped, preferBackup: controls.preferBackup },
         pricing: {

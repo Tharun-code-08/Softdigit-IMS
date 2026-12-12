@@ -34,7 +34,8 @@ export type AgentTool = {
   inputSchema: Record<string, unknown>;
   /** Existing ERP permission; tool is hidden without it. A list means any one of them (like @RequireAnyPermission). */
   requiredPermission?: string | readonly string[];
-  featureFlag: AgentFeatureFlag;
+  /** Left out only by a tool that serves several areas and whose targets each check their own (editing a draft). */
+  featureFlag?: AgentFeatureFlag;
   /** Phase 3 metadata. */
   version?: number;
   /** Tool drafts a business action that requires explicit user approval. */
@@ -95,7 +96,7 @@ export class ToolRegistry {
   /** Tools visible to this user under the tenant's feature flags. */
   listFor(user: RequestUser, featureFlags: Record<string, boolean>): AgentTool[] {
     return [...this.tools.values()].filter((tool) => {
-      if (featureFlags[tool.featureFlag] === false) return false;
+      if (tool.featureFlag && featureFlags[tool.featureFlag] === false) return false;
       return ToolRegistry.missingPermission(user, tool) === null;
     });
   }

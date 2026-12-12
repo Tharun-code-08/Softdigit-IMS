@@ -127,6 +127,20 @@ describe('ListDraftReview', () => {
   });
 });
 
+describe('ListDraftReview: what the person has to choose', () => {
+  it('shows each choice as a list and sends the picked one', () => {
+    const onEdit = vi.fn();
+    const options = [
+      { id: 'g1', label: 'GR-00012 (2026-12-10)' },
+      { id: 'new', label: 'Receive these goods now' },
+    ];
+    const bill = list({ action: 'supplier_bill', total: null, asks: [{ field: 'document', label: 'Goods receipt', question: 'Which goods receipt is this bill for?', none: '', options, chosen: null }] });
+    render(<ListDraftReview list={bill} readOnly={false} saving={false} onEdit={onEdit} />);
+    fireEvent.change(screen.getByLabelText('Goods receipt'), { target: { value: 'new' } });
+    expect(onEdit).toHaveBeenCalledWith([{ op: 'header', field: 'document', value: 'new' }]);
+  });
+});
+
 describe('DraftCard with a list', () => {
   const noop = () => undefined;
   it('keeps Approve off while something is in the way, and says what', () => {

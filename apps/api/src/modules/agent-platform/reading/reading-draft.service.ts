@@ -3,6 +3,13 @@ import type { BulkProductUpsertDto } from '@/modules/products/dto/bulk-product-u
 import type { AgentTask } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
+import { CustomersService } from '@/modules/customers/customers.service';
+import { SalesOrdersService } from '@/modules/sales-orders/sales-orders.service';
+import { SalesQuotationsService } from '@/modules/sales-quotations/sales-quotations.service';
+import { resolveRolePermissions } from '@/common/auth/role-permissions';
+import { ModuleAccessService } from '@/common/config/module-access.service';
+import type { ModuleKey } from '@/common/config/module-registry';
+import { StocktakeService } from '@/modules/stocktake/stocktake.service';
 import { ProductsService } from '@/modules/products/products.service';
 import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
@@ -20,12 +27,19 @@ import {
   draftBlockers,
   draftSummary,
   draftView,
+  isSale,
+  isStockFigure,
+  isCustomerDoc,
+  isSupplierDoc,
+  ownProductsOnly,
   parseDraftEdits,
   type DraftAction,
+  type DraftAsk,
   type DraftEdit,
   type DraftView,
   type ReadingDraft,
 } from './reading-draft';
+import { NoteDocumentsService } from './note-documents.service';
 import { ReadingStoreService } from './reading-store.service';
 
 const PO_TYPE = 'reading.po';
@@ -33,6 +47,49 @@ const PRODUCTS_TYPE = 'reading.add_products';
 const STEP_PRODUCTS = 'reading.create_products';
 const STEP_PO = 'reading.create_po';
 const EDIT_TYPE = 'reading.edit_draft';
+const SO_TYPE = 'reading.so';
+const QUOTE_TYPE = 'reading.quotation';
+const STEP_CUSTOMER = 'reading.create_customer';
+const STEP_SO = 'reading.create_so';
+const STEP_QUOTE = 'reading.create_quotation';
+
+const COUNT_TYPE = 'reading.stocktake';
+const STEP_COUNT = 'reading.create_stocktake';
+const STEP_COUNT_SEND = 'reading.submit_stocktake';
+
+/** The module each draft belongs to: a company that switched it off cannot draft it from chat either. */
+const STOCK_TYPE = 'reading.opening_stock';
+const PRICE_TYPE = 'reading.price_change';
+const STEP_STOCK = 'reading.set_stock';
+const STEP_PRICES = 'reading.set_prices';
+
+/** The notes made as one record each: how they are drafted, run and reported. */
+const NOTE_KINDS = [
+  { action: 'customer_return', tool: 'draft_customer_return_from_reading', what: 'customer return (goods a customer sent back; saved as a draft return)', flag: 'sales', permission: 'shop:write', step: 'reading.create_customer_return', title: 'Customer return', number: 'returnNumber' },
+  { action: 'delivery_note', tool: 'draft_delivery_note_from_reading', what: 'delivery note against a confirmed sales order of that customer (saved as a draft note)', flag: 'sales', permission: 'shop:write', step: 'reading.create_delivery_note', title: 'Delivery note', number: 'dnNumber' },
+  { action: 'supplier_return', tool: 'draft_supplier_return_from_reading', what: 'supplier return against the goods receipt the items came in on (saved as a draft return)', flag: 'purchase', permission: 'shop:write', step: 'reading.create_supplier_return', title: 'Supplier return', number: 'returnNumber' },
+  { action: 'supplier_bill', tool: 'draft_supplier_bill_from_reading', what: 'supplier bill against the posted goods receipt it matches (approving records the bill in the books, and first receives the goods into stock when they are not received yet)', flag: 'purchase', permission: ['shop:write', 'billing:write'], step: 'reading.create_supplier_bill', title: 'Supplier bill', number: 'billNumber' },
+] as const;
+
+const MODULE_OF: Record<DraftAction, ModuleKey> = { purchase_order: 'purchase-orders', add_products: 'products', sales_order: 'sales', quotation: 'sales-quotations', stocktake: 'warehouse', opening_stock: 'products', price_change: 'products', customer_return: 'returns', delivery_note: 'dispatch', supplier_return: 'returns', supplier_bill: 'supplier-bills' };
+
+const DRAFT_KINDS: Record<DraftAction, { type: string; steps: string[] }> = {
+  purchase_order: { type: PO_TYPE, steps: [STEP_PRODUCTS, STEP_PO] },
+  add_products: { type: PRODUCTS_TYPE, steps: [STEP_PRODUCTS] },
+  sales_order: { type: SO_TYPE, steps: [STEP_CUSTOMER, STEP_SO] },
+  quotation: { type: QUOTE_TYPE, steps: [STEP_CUSTOMER, STEP_QUOTE] },
+  stocktake: { type: COUNT_TYPE, steps: [STEP_COUNT, STEP_COUNT_SEND] },
+  opening_stock: { type: STOCK_TYPE, steps: [STEP_STOCK] },
+  price_change: { type: PRICE_TYPE, steps: [STEP_PRICES] },
+  customer_return: { type: 'reading.customer_return', steps: ['reading.create_customer_return'] },
+  delivery_note: { type: 'reading.delivery_note', steps: ['reading.create_delivery_note'] },
+  supplier_return: { type: 'reading.supplier_return', steps: ['reading.create_supplier_return'] },
+  supplier_bill: { type: 'reading.supplier_bill', steps: ['reading.receive_goods', 'reading.post_receipt', 'reading.create_supplier_bill'] },
+};
+
+type CreatedCount = { id: string; sessionNumber: string };
+
+type CreatedCustomer = { customerId: string; name: string; created: boolean };
 
 type CreatedProducts = { created: Array<{ index: number; productId: string; productCode: string }> };
 
@@ -58,6 +115,12 @@ export class ReadingDraftService implements OnModuleInit {
     private readonly products: ProductsService,
     private readonly purchaseOrders: PurchaseOrdersService,
     private readonly subscriptions: SubscriptionService,
+    private readonly customers: CustomersService,
+    private readonly salesOrders: SalesOrdersService,
+    private readonly quotations: SalesQuotationsService,
+    private readonly stocktakes: StocktakeService,
+    private readonly documents: NoteDocumentsService,
+    private readonly modules: ModuleAccessService,
     @Optional() private readonly config?: ConfigService,
   ) {}
 
@@ -119,13 +182,131 @@ export class ReadingDraftService implements OnModuleInit {
       auditRequired: true,
       handler: (ctx, input) => this.draftFromTool(ctx, input, 'add_products'),
     });
+    for (const [name, action, what] of [
+      ['draft_sales_order_from_reading', 'sales_order', 'sales order'],
+      ['draft_quotation_from_reading', 'quotation', 'quotation'],
+    ] as const) {
+      this.registry.register({
+        name,
+        id: DRAFT_KINDS[action].type,
+        description:
+          `Draft a ${what} for a customer from a photo reading (the "Photo reading #N" in the conversation). Give the reading ` +
+          'number: the lines, quantities and prices come from the reading itself, so never retype them. This does NOT create ' +
+          'anything; the person approves the draft first. A customer not on file is added when they approve. customer is only ' +
+          'needed when the paper does not name one. Relay the returned summary verbatim.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            reading: { type: 'integer', description: 'The reading number (Photo reading #N)' },
+            customer: { type: 'string', description: 'Customer name, when the paper has none or the person gave another' },
+            shop_id: { type: 'string', description: "Warehouse id (defaults to the person's shop)" },
+            remarks: { type: 'string' },
+          },
+          required: ['reading'],
+        },
+        requiredPermission: 'shop:write',
+        featureFlag: 'sales',
+        version: 1,
+        confirmationRequired: true,
+        costLevel: 'low',
+        auditRequired: true,
+        handler: (ctx, input) => this.draftFromTool(ctx, input, action),
+      });
+    }
+    this.registry.register({
+      name: 'draft_stocktake_from_reading',
+      id: COUNT_TYPE,
+      description:
+        'Draft a stock count from a photo reading of a count sheet (the "Photo reading #N" in the conversation). Give the reading ' +
+        'number: the counted quantities come from the reading itself, so never retype them. Only the products on the sheet are ' +
+        'counted. This does NOT change stock: the person chooses who approves it (never choose for them), approves the draft, ' +
+        'and the count is then sent to that person. Relay the returned summary verbatim.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          reading: { type: 'integer', description: 'The reading number (Photo reading #N)' },
+          shop_id: { type: 'string', description: "Warehouse id (defaults to the person's shop)" },
+          remarks: { type: 'string' },
+        },
+        required: ['reading'],
+      },
+      requiredPermission: 'shop:write',
+      featureFlag: 'stock',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftFromTool(ctx, input, 'stocktake'),
+    });
+    for (const [name, action, description] of [
+      [
+        'draft_opening_stock_from_reading',
+        'opening_stock',
+        'Draft opening stock from a photo reading of a stock list (the "Photo reading #N" in the conversation). Approving REPLACES ' +
+          'the stock on hand of each listed product with the figure on the paper; products not on the paper are not touched.',
+      ],
+      [
+        'draft_price_change_from_reading',
+        'price_change',
+        'Draft new selling prices from a photo reading of a price list (the "Photo reading #N" in the conversation), for products ' +
+          'already in the shop.',
+      ],
+    ] as const) {
+      this.registry.register({
+        name,
+        id: DRAFT_KINDS[action].type,
+        description: `${description} Give the reading number: the figures come from the reading itself, so never retype them. The person approves the draft first. Relay the returned summary verbatim.`,
+        inputSchema: {
+          type: 'object',
+          properties: {
+            reading: { type: 'integer', description: 'The reading number (Photo reading #N)' },
+            shop_id: { type: 'string', description: "Warehouse id (defaults to the person's shop)" },
+          },
+          required: ['reading'],
+        },
+        requiredPermission: 'product:write',
+        featureFlag: 'stock',
+        version: 1,
+        confirmationRequired: true,
+        costLevel: 'low',
+        auditRequired: true,
+        handler: (ctx, input) => this.draftFromTool(ctx, input, action),
+      });
+    }
+    for (const kind of NOTE_KINDS) {
+      this.registry.register({
+        name: kind.tool,
+        id: DRAFT_KINDS[kind.action].type,
+        description:
+          `Draft a ${kind.what} from a photo reading (the "Photo reading #N" in the conversation). Give the reading number: the ` +
+          'lines and figures come from the reading itself, so never retype them. The person approves the draft first; never ' +
+          'pick a record or a reason for them. The customer or supplier is only needed when the paper does not name one. ' +
+          'Relay the returned summary verbatim.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            reading: { type: 'integer', description: 'The reading number (Photo reading #N)' },
+            [isCustomerDoc(kind.action) ? 'customer' : 'supplier']: { type: 'string', description: 'The name, when the paper has none or the person gave another' },
+            shop_id: { type: 'string', description: "Warehouse id (defaults to the person's shop)" },
+          },
+          required: ['reading'],
+        },
+        requiredPermission: typeof kind.permission === 'string' ? kind.permission : [...kind.permission],
+        featureFlag: kind.flag,
+        version: 1,
+        confirmationRequired: true,
+        costLevel: 'low',
+        auditRequired: true,
+        handler: (ctx, input) => this.draftFromTool(ctx, input, kind.action),
+      });
+    }
     this.registry.register({
       name: 'edit_draft',
       id: EDIT_TYPE,
       description:
         'Change the draft that is waiting for approval when it came from a photo reading: a quantity, a rate, a selling price, a ' +
         'name, remove or restore a line, pick another product for a line, add the new products, confirm a line the person ' +
-        'checked, or the date, remarks or supplier. Use the line numbers shown in the draft. Several changes go in one call. ' +
+        'checked, or the date, remarks, supplier, customer, or what the draft asks to be chosen (approver, document, reason). Use the line numbers shown in the draft. Several changes go in one call. ' +
         'Relay the returned summary verbatim.',
       inputSchema: {
         type: 'object',
@@ -138,7 +319,7 @@ export class ReadingDraftService implements OnModuleInit {
               properties: {
                 op: { type: 'string', enum: ['set', 'remove', 'restore', 'use_product', 'make_new', 'confirm', 'add_new_products', 'selling_price_same_as_purchase', 'header'] },
                 line: { type: 'integer', description: 'The line number in the draft' },
-                field: { type: 'string', description: 'set: quantity, rate, sellingPrice, unit or name. header: date, remarks or supplier' },
+                field: { type: 'string', description: 'set: quantity, rate, sellingPrice, unit or name. header: date, remarks, supplier, customer, approver, document or reason' },
                 value: { description: 'The new value' },
                 productId: { type: 'string', description: 'use_product: the product to use' },
                 label: { type: 'string', description: 'use_product: its name' },
@@ -149,8 +330,7 @@ export class ReadingDraftService implements OnModuleInit {
         },
         required: ['edits'],
       },
-      requiredPermission: ['purchase_order:create', 'product:write'],
-      featureFlag: 'purchase',
+      requiredPermission: ['purchase_order:create', 'product:write', 'shop:write', 'billing:write'],
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -185,6 +365,244 @@ export class ReadingDraftService implements OnModuleInit {
         return `✅ Purchase order *${po.poNumber}* created (total ₹${Number.isFinite(total) ? total.toLocaleString('en-IN') : String(po.totalValue)}). You can find it under Purchase Orders.`;
       },
     });
+    this.registerCountRunners();
+    this.executor.registerRunner({
+      name: 'reading.receive_goods',
+      blockers: (payload) => blockersOf(payload),
+      run: async (user, payload, task, step) => {
+        // Checked before anything is received, so a plan that cannot take the bill takes no goods either.
+        await this.subscriptions.assertTrialDocumentCap(user.companyId, 'supplier_bills');
+        return this.documents.receiveGoods(user, payload as unknown as ReadingDraft, `agent-task:${task.id}:${step.order}`);
+      },
+      verify: (result) => {
+        if (!(result as { id?: string })?.id) throw new Error('Receiving the goods returned an unexpected result');
+      },
+      describe: () => '',
+    });
+    this.executor.registerRunner({
+      name: 'reading.post_receipt',
+      run: (user, _payload, task, step, earlier) => this.documents.postReceipt(user, earlier['reading.receive_goods'] as { id: string; grNumber: string | null }, `agent-task:${task.id}:${step.order}`),
+      verify: (result) => {
+        if (!(result as { id?: string })?.id) throw new Error('Posting the goods receipt returned an unexpected result');
+      },
+      describe: (result) => {
+        const number = (result as { grNumber: string | null }).grNumber;
+        return number ? `✅ Goods receipt *${number}* posted: the goods are in stock.` : '';
+      },
+    });
+    for (const kind of NOTE_KINDS) {
+      this.executor.registerRunner({
+        name: kind.step,
+        blockers: (payload) => blockersOf(payload),
+        run: async (user, payload, task, step, earlier) => {
+          const draft = payload as unknown as ReadingDraft;
+          const key = `agent-task:${task.id}:${step.order}`;
+          if (kind.action === 'customer_return') return this.documents.customerReturn(user, draft, `From photo reading #${draft.readingNumber} (task #${task.taskNumber})`);
+          if (kind.action === 'delivery_note') return this.documents.deliveryNote(user, draft, key);
+          if (kind.action === 'supplier_return') return this.documents.supplierReturn(user, draft, key);
+          const receipt = earlier['reading.post_receipt'] as { id: string };
+          return this.documents.supplierBill(user, draft, receipt.id, key);
+        },
+        verify: (result) => {
+          if (!(result as { id?: string })?.id) throw new Error(`${kind.title} creation returned an unexpected result`);
+        },
+        describe: (result) => `✅ ${kind.title} *${(result as unknown as Record<string, string>)[kind.number]}* ${kind.action === 'supplier_bill' ? 'recorded' : 'created as a draft'}.`,
+      });
+    }
+    this.executor.registerRunner({
+      name: STEP_STOCK,
+      blockers: (payload) => blockersOf(payload),
+      run: async (user, payload) => {
+        const draft = payload as unknown as ReadingDraft;
+        return this.products.setStockOnHand(user, draft.shop.id, activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.quantity! })), `From photo reading #${draft.readingNumber}`);
+      },
+      verify: (result) => {
+        if (typeof (result as { changed?: unknown })?.changed !== 'number') throw new Error('Setting the stock returned an unexpected result');
+      },
+      describe: (result) => {
+        const r = result as { changed: number; unchanged: number };
+        return `✅ Stock replaced for ${r.changed} product${r.changed === 1 ? '' : 's'}${r.unchanged ? ` (${r.unchanged} already had that figure)` : ''}.`;
+      },
+    });
+    this.executor.registerRunner({
+      name: STEP_PRICES,
+      blockers: (payload) => blockersOf(payload),
+      // Setting a price again changes nothing, so a retry after a failure partway is safe.
+      run: async (user, payload) => {
+        const lines = activeLines(payload as unknown as ReadingDraft);
+        for (const line of lines) await this.products.update(user, line.productId!, { sellingPrice: line.sellingPrice! } as never);
+        return { changed: lines.length };
+      },
+      verify: (result) => {
+        if (typeof (result as { changed?: unknown })?.changed !== 'number') throw new Error('Changing the prices returned an unexpected result');
+      },
+      describe: (result) => {
+        const n = (result as { changed: number }).changed;
+        return `✅ Selling price changed for ${n} product${n === 1 ? '' : 's'}.`;
+      },
+    });
+    this.executor.registerRunner({
+      name: STEP_CUSTOMER,
+      blockers: (payload) => blockersOf(payload),
+      run: async (user, payload) => this.ensureCustomer(user, payload as unknown as ReadingDraft),
+      verify: (result) => {
+        if (!(result as CreatedCustomer)?.customerId) throw new Error('Adding the customer returned an unexpected result');
+      },
+      describe: (result) => {
+        const r = result as CreatedCustomer;
+        return r.created ? `✅ Added the customer *${r.name}*.` : '';
+      },
+    });
+    this.executor.registerRunner({
+      name: STEP_SO,
+      blockers: (payload) => blockersOf(payload),
+      run: async (user, payload, task, step, earlier) => {
+        const draft = payload as unknown as ReadingDraft;
+        await this.subscriptions.assertTrialDocumentCap(user.companyId, 'sales_orders');
+        return this.salesOrders.create(user, {
+          shopId: draft.shop.id,
+          orderDate: draft.poDate,
+          customerId: (earlier[STEP_CUSTOMER] as CreatedCustomer).customerId,
+          currency: 'INR',
+          ...(draft.remarks ? { remarks: draft.remarks } : {}),
+          items: saleItems(draft),
+          idempotencyKey: `agent-task:${task.id}:${step.order}`,
+        } as never);
+      },
+      verify: (result) => {
+        const so = result as { id?: string; soNumber?: string };
+        if (!so?.id || !so?.soNumber) throw new Error('SO creation returned an unexpected result shape');
+      },
+      describe: (result) => `✅ Sales order *${(result as { soNumber?: string }).soNumber}* created as a draft. You can confirm and fulfil it under Sales.`,
+    });
+    this.executor.registerRunner({
+      name: STEP_QUOTE,
+      blockers: (payload) => blockersOf(payload),
+      run: async (user, payload, task, step, earlier) => {
+        const draft = payload as unknown as ReadingDraft;
+        return this.quotations.create(user, {
+          shopId: draft.shop.id,
+          quoteDate: draft.poDate,
+          customerId: (earlier[STEP_CUSTOMER] as CreatedCustomer).customerId,
+          ...(draft.remarks ? { remarks: draft.remarks } : {}),
+          items: saleItems(draft),
+          idempotencyKey: `agent-task:${task.id}:${step.order}`,
+        } as never);
+      },
+      verify: (result) => {
+        const q = result as { id?: string; quoteNumber?: string };
+        if (!q?.id || !q?.quoteNumber) throw new Error('Quotation creation returned an unexpected result shape');
+      },
+      describe: (result) => `✅ Quotation *${(result as { quoteNumber?: string }).quoteNumber}* created as a draft. You can check and send it under Sales.`,
+    });
+  }
+
+  private registerCountRunners(): void {
+    this.executor.registerRunner({
+      name: STEP_COUNT,
+      blockers: (payload) => blockersOf(payload),
+      run: async (user, payload) => {
+        const draft = payload as unknown as ReadingDraft;
+        // Only what is on the sheet: a full count would read every other product as zero.
+        const session = await this.stocktakes.create({ ...user, shopId: draft.shop.id }, {
+          countType: 'PRODUCT',
+          productIds: activeLines(draft).map((l) => l.productId!),
+          approvalAssigneeId: approverOf(draft).id,
+          remarks: draft.remarks ?? `From photo reading #${draft.readingNumber}`,
+        } as never);
+        return { id: session.id, sessionNumber: session.sessionNumber };
+      },
+      verify: (result) => {
+        if (!(result as CreatedCount)?.id) throw new Error('Starting the count returned an unexpected result');
+      },
+      describe: () => '',
+    });
+    this.executor.registerRunner({
+      name: STEP_COUNT_SEND,
+      blockers: (payload) => blockersOf(payload),
+      // Its own step so a retry carries on with the count already started instead of starting a second one.
+      run: async (user, payload, _task, _step, earlier) => {
+        const draft = payload as unknown as ReadingDraft;
+        const { id, sessionNumber } = earlier[STEP_COUNT] as CreatedCount;
+        const session = await this.stocktakes.get(user, id);
+        if (session.status !== 'PENDING_APPROVAL') {
+          for (const line of activeLines(draft)) {
+            const item = session.items.find((i) => i.productId === line.productId);
+            if (!item) throw new Error(`Line ${line.index} (${line.name}) is not part of count ${sessionNumber}`);
+            await this.stocktakes.updateItem(user, id, item.id, { countedQty: line.quantity! });
+          }
+          await this.stocktakes.submit(user, id);
+        }
+        return { sessionNumber, approver: approverOf(draft).label };
+      },
+      verify: (result) => {
+        if (!(result as { sessionNumber?: string })?.sessionNumber) throw new Error('Sending the count returned an unexpected result');
+      },
+      describe: (result) => {
+        const r = result as { sessionNumber: string; approver: string };
+        return `✅ Stock count *${r.sessionNumber}* sent to ${r.approver} for approval. Stock changes only after it is approved and posted.`;
+      },
+    });
+  }
+
+  /** People who may approve a count: active members, other than the counter, whose role may change stock. */
+  private async countApprovers(companyId: string, userId: string): Promise<Array<{ id: string; label: string }>> {
+    const members = await this.prisma.companyMembership.findMany({
+      where: { companyId, status: 'ACTIVE', userId: { not: userId }, user: { isActive: true, deletedAt: null } },
+      select: { role: true, user: { select: { id: true, name: true } } },
+      orderBy: { user: { name: 'asc' } },
+      take: 50,
+    });
+    const allowed: Array<{ id: string; label: string }> = [];
+    for (const m of members) {
+      const permissions = await resolveRolePermissions(this.prisma, companyId, m.role);
+      if (permissions.includes('shop:write')) allowed.push({ id: m.user.id, label: m.user.name });
+    }
+    return allowed;
+  }
+
+  /** Fills in what only the database knows about each line's product: what it is now, and why it cannot be changed here. */
+  private async annotate(draft: ReadingDraft): Promise<void> {
+    // Everything that changes or sends only products already in the shop (orders and quotations check nothing more).
+    if (!ownProductsOnly(draft.action) || isSale(draft.action)) return;
+    const ids = draft.lines.map((l) => l.productId).filter((id): id is string => Boolean(id));
+    if (!ids.length) return;
+    const [products, plants] = await Promise.all([
+      this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, isSerialised: true, isActive: true, expiryTracking: true, sellingPrice: true } }),
+      isStockFigure(draft.action) ? this.prisma.productPlant.findMany({ where: { shopId: draft.shop.id, isActive: true, productId: { in: ids } }, select: { productId: true } }) : Promise.resolve([]),
+    ]);
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const here = new Set(plants.map((p) => p.productId));
+    const onHand = draft.action === 'opening_stock' ? await this.products.stockOnHand(draft.shop.id, ids.filter((id) => here.has(id))) : new Map<string, number>();
+    for (const line of draft.lines) {
+      const product = line.productId ? byId.get(line.productId) : undefined;
+      let problem: string | null = null;
+      if (product && !product.isActive) problem = 'no longer active: leave it out';
+      else if (product && isStockFigure(draft.action)) {
+        if (!here.has(product.id)) problem = 'not stocked in this warehouse: leave it out';
+        else if (product.isSerialised) problem = `tracked by serial number: ${draft.action === 'stocktake' ? 'count it on the Stocktake page' : 'add its stock by serial'}`;
+        else if (draft.action === 'opening_stock' && product.expiryTracking === 'MANDATORY') problem = 'needs a batch and expiry date: add its stock on the product page';
+      }
+      line.problem = problem;
+      line.was = !product ? null : draft.action === 'price_change' ? Number(product.sellingPrice) : draft.action === 'opening_stock' ? (onHand.get(product.id) ?? null) : null;
+    }
+  }
+
+  private async ensureCustomer(user: RequestUser, draft: ReadingDraft): Promise<CreatedCustomer> {
+    const party = draft.customer;
+    const name = party?.name?.trim();
+    if (!name) throw new Error('The draft has no customer');
+    if (party!.id) return { customerId: party!.id, name, created: false };
+    // Someone may have added them since the draft was made (or an earlier attempt did).
+    const existing = await this.prisma.customer.findFirst({ where: { shopId: draft.shop.id, isActive: true, customerName: { equals: name, mode: 'insensitive' } }, select: { id: true } });
+    if (existing) return { customerId: existing.id, name, created: false };
+    const made = (await this.customers.create(user, {
+      shopId: draft.shop.id,
+      customerName: name,
+      ...(party!.phone ? { phone: party!.phone } : {}),
+      ...(party!.gstin ? { taxId: party!.gstin } : {}),
+    } as never)) as { id: string };
+    return { customerId: made.id, name, created: true };
   }
 
   // ── Drafting ───────────────────────────────────────────────────────────────
@@ -195,6 +613,7 @@ export class ReadingDraftService implements OnModuleInit {
     if (!Number.isInteger(number) || number < 1) throw new Error('reading must be the number of a photo reading');
     const task = await this.createFromReading(ctx.user, ctx.companyId, ctx.conversationId, number, action, {
       supplier: typeof input.supplier === 'string' ? input.supplier : undefined,
+      customer: typeof input.customer === 'string' ? input.customer : undefined,
       addNewProducts: input.add_new_products === true,
       shopId: typeof input.shop_id === 'string' ? input.shop_id : undefined,
       remarks: typeof input.remarks === 'string' ? input.remarks : undefined,
@@ -217,16 +636,22 @@ export class ReadingDraftService implements OnModuleInit {
     conversationId: string,
     number: number,
     action: DraftAction,
-    options: { supplier?: string; addNewProducts?: boolean; shopId?: string; remarks?: string; priceIs?: 'selling' | 'purchase' },
+    options: { supplier?: string; customer?: string; addNewProducts?: boolean; shopId?: string; remarks?: string; priceIs?: 'selling' | 'purchase' },
   ): Promise<AgentTaskWithSteps> {
     const reading = await this.store.findByNumber(companyId, number);
     // Only the person who sent the photo drafts from it.
     if (!reading || reading.userId !== user.id) throw new Error(`There is no photo reading #${number} for this person`);
     if (!reading.matched.lines.length) throw new Error(`Photo reading #${number} has no lines to draft from`);
+    await this.modules.assertEnabled(companyId, user.shopId ?? null, MODULE_OF[action]);
+    if (action === 'stocktake' && !user.permissions.includes('shop:write')) throw new Error('This person may not count stock');
     const shop = await this.shopFor(user, options.shopId);
     const ids = reading.matched.lines.map((l) => l.match.productId).filter((id): id is string => Boolean(id));
-    const found = ids.length ? await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, purchasePrice: true, uom: true } }) : [];
-    const catalog = new Map(found.map((p) => [p.id, { purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), uom: p.uom ?? null }]));
+    const found = ids.length ? await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, purchasePrice: true, sellingPrice: true, uom: true } }) : [];
+    const catalog = new Map(found.map((p) => [p.id, { purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), sellingPrice: p.sellingPrice == null ? null : Number(p.sellingPrice), uom: p.uom ?? null }]));
+    const asks: DraftAsk[] | undefined =
+      action === 'stocktake'
+        ? [{ field: 'approver', label: 'Approver', question: 'Who should approve this count?', none: 'No one else here can approve stock counts, so this cannot be sent for approval.', options: await this.countApprovers(companyId, user.id), chosen: null }]
+        : undefined;
     const canCreateProducts = user.permissions.includes('product:write');
     const draft = buildReadingDraft({
       action,
@@ -238,18 +663,25 @@ export class ReadingDraftService implements OnModuleInit {
       canCreateProducts,
       addNewProducts: options.addNewProducts,
       supplierName: options.supplier ?? null,
+      customerName: options.customer ?? null,
+      asks,
       remarks: options.remarks ?? null,
       priceIs: options.priceIs,
     });
     if (action === 'add_products' && !canCreateProducts) throw new Error('This person may not add products');
+    const writes = user.permissions.includes('shop:write') || (action === 'supplier_bill' && user.permissions.includes('billing:write'));
+    if ((isCustomerDoc(action) || isSupplierDoc(action)) && !writes) throw new Error('This person may not make sales documents');
+    if ((action === 'opening_stock' || action === 'price_change') && !canCreateProducts) throw new Error('This person may not change products');
+    await this.annotate(draft);
+    await this.documents.annotate(user, draft);
     return this.tasks.createDraft({
       companyId,
       conversationId,
       requestedById: user.id,
-      type: action === 'purchase_order' ? PO_TYPE : PRODUCTS_TYPE,
+      type: DRAFT_KINDS[action].type,
       payload: draft as unknown as Record<string, unknown>,
       summary: draftSummary(draft),
-      steps: action === 'purchase_order' ? [STEP_PRODUCTS, STEP_PO] : [STEP_PRODUCTS],
+      steps: DRAFT_KINDS[action].steps,
       expiresAt: new Date(Date.now() + this.draftTtlHours() * 3_600_000),
     });
   }
@@ -289,6 +721,9 @@ export class ReadingDraftService implements OnModuleInit {
       throw new ForbiddenException({ code: 'PRODUCT_WRITE_REQUIRED', message: 'You may not add new products.' });
     }
     const next = applyDraftEdits(draft, edits, businessToday());
+    if (edits.some((e) => e.op === 'use_product')) await this.annotate(next);
+    // What can be chosen depends on the party and the lines, which may just have changed.
+    await this.documents.annotate(user, next);
     const summary = draftSummary(next);
     const ok = await this.tasks.updateDraft(task.id, draft.version, next as unknown as Record<string, unknown>, summary);
     if (!ok) throw this.changed();
@@ -341,6 +776,21 @@ export class ReadingDraftService implements OnModuleInit {
       idempotencyKey: `agent-task:${task.id}:${order}`,
     } as never);
   }
+}
+
+function approverOf(draft: ReadingDraft): { id: string; label: string } {
+  const chosen = draft.asks?.find((a) => a.field === 'approver')?.chosen;
+  if (!chosen) throw new Error('The count has no approver chosen');
+  return chosen;
+}
+
+function saleItems(draft: ReadingDraft) {
+  const items = activeLines(draft).map((l) => {
+    if (!l.productId || l.quantity === null || l.rate === null) throw new Error(`Line ${l.index} (${l.name}) is not complete`);
+    return { productId: l.productId, quantity: l.quantity, unitPrice: l.rate };
+  });
+  if (!items.length) throw new NotFoundException('There are no lines to sell');
+  return items;
 }
 
 function blockersOf(payload: Record<string, unknown>): string[] {

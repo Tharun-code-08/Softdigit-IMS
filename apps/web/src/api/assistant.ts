@@ -5,6 +5,8 @@ import { apiData } from '@/lib/api-data';
 export type AssistantTurn = { role: 'user' | 'assistant'; text: string; sig?: string };
 /** One line of a list read from a photo, as the review table shows it. */
 export type DraftListLine = {
+  /** Stock on hand (opening stock) or selling price (price change) now. */
+  was?: number | null;
   /** The line's number on the paper; edits name lines by it. */
   index: number;
   name: string;
@@ -26,7 +28,12 @@ export type DraftListLine = {
 /** A draft made from a photo: its lines and what still blocks approval. */
 export type DraftList = {
   version: number;
-  action: 'purchase_order' | 'add_products';
+  action: 'purchase_order' | 'add_products' | 'sales_order' | 'quotation' | 'stocktake' | 'opening_stock' | 'price_change' | 'customer_return' | 'delivery_note' | 'supplier_return' | 'supplier_bill';
+  /** What has to be picked for the whole draft: an approver, the record it is against, a reason. */
+  asks?: Array<{ field: 'approver' | 'document' | 'location' | 'reason'; label: string; question: string; none: string; options: Array<{ id: string; label: string }>; chosen: { id: string; label: string } | null }>;
+  /** Sales orders and quotations. */
+  customer?: string | null;
+  customerOnFile?: boolean;
   readingNumber: number;
   supplier: string | null;
   supplierOnFile: boolean;
@@ -47,7 +54,7 @@ export type DraftListEdit =
   | { op: 'confirm'; line?: number }
   | { op: 'add_new_products' }
   | { op: 'selling_price_same_as_purchase' }
-  | { op: 'header'; field: 'date' | 'remarks' | 'supplier'; value: string };
+  | { op: 'header'; field: 'date' | 'remarks' | 'supplier' | 'customer' | 'approver' | 'document' | 'location' | 'reason'; value: string };
 
 /** A draft the assistant made: nothing happens until the user approves it (AI-1). */
 export type AssistantDraft = {

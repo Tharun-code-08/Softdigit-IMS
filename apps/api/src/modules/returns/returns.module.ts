@@ -12,5 +12,6 @@ import { ReturnsService } from './returns.service';
   imports: [PrismaModule, StockModule, EmailNotificationsModule, DocumentEmailModule, TenantConfigModule, SerialsModule],
   controllers: [ReturnsController],
   providers: [ReturnsService],
+  exports: [ReturnsService],
 })
 export class ReturnsModule {}

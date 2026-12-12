@@ -1,4 +1,4 @@
-import type { DraftAction, DraftEdit } from './reading-draft';
+import { isSale, type DraftAction, type DraftEdit } from './reading-draft';
 
 /**
  * Corrections to a waiting list draft, said the way people say them on WhatsApp: "3 qty 20", "remove 5", "line 2 is
@@ -47,7 +47,8 @@ const RULES: Rule[] = [
     if (!m) return null;
     const word = m[2]!.toLowerCase();
     const selling = ['selling', 'sell', 'sp', 'mrp'].includes(word) || (word === 'price' && action === 'add_products');
-    return [{ op: 'set', line: Number(m[1]), field: selling ? 'sellingPrice' : 'rate', value: num(m[3]!) }];
+    // On a sale the line's price is the rate, whatever the person calls it.
+    return [{ op: 'set', line: Number(m[1]), field: action === 'price_change' || (selling && !isSale(action)) ? 'sellingPrice' : 'rate', value: num(m[3]!) }];
   },
   // "5 unit kg"
   (t) => {
@@ -86,6 +87,32 @@ const RULES: Rule[] = [
   (t) => {
     const m = /^supplier\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);
     return m ? [{ op: 'header', field: 'supplier', value: m[1]!.trim() }] : null;
+  },
+  // "reason damaged", "order SO-12", "receipt GR-5"
+  (t) => {
+    const m = /^reason\s*(?:is|=|:)?\s*(.{2,40})$/i.exec(t);
+    return m ? [{ op: 'header', field: 'reason', value: m[1]!.trim() }] : null;
+  },
+  (t, action) => {
+    if (action !== 'delivery_note' && action !== 'supplier_bill' && action !== 'supplier_return') return null;
+    // "receive now": a supplier bill whose goods are not received yet.
+    if (action === 'supplier_bill' && /^(?:receive(?:\s+(?:the\s+)?goods)?(?:\s+now)?|new\s+(?:goods\s+)?receipt)$/i.test(t)) return [{ op: 'header', field: 'document', value: 'new' }];
+    const m = /^(?:(?:sales\s+)?order|(?:goods\s+)?receipt|against)\s*(?:is|=|:|no\.?|number|#)?\s*([A-Za-z]{0,8}[-/]?\d[\w/-]*)$/i.exec(t);
+    return m ? [{ op: 'header', field: 'document', value: m[1]! }] : null;
+  },
+  (t) => {
+    const m = /^(?:location|store(?:\s+it)?\s+(?:in|at))\s*(?:is|=|:)?\s*(.{1,40})$/i.exec(t);
+    return m ? [{ op: 'header', field: 'location', value: m[1]!.trim() }] : null;
+  },
+  // "approver Ravi", "approved by Ravi"
+  (t) => {
+    const m = /^(?:approver|approved?\s*by)\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);
+    return m ? [{ op: 'header', field: 'approver', value: m[1]!.trim() }] : null;
+  },
+  // "customer Kumar Stores", "customer: Kumar"
+  (t) => {
+    const m = /^customer\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);
+    return m ? [{ op: 'header', field: 'customer', value: m[1]!.trim() }] : null;
   },
   // "date 12/12/2026", "date 2026-12-12"
   (t) => {

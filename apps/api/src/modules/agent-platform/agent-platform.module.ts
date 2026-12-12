@@ -11,6 +11,12 @@ import { ProductsModule } from '../products/products.module';
 import { PurchaseOrdersModule } from '../purchase-orders/purchase-orders.module';
 import { ReportsModule } from '../reports/reports.module';
 import { SalesOrdersModule } from '../sales-orders/sales-orders.module';
+import { SalesQuotationsModule } from '../sales-quotations/sales-quotations.module';
+import { StocktakeModule } from '../stocktake/stocktake.module';
+import { DispatchModule } from '../dispatch/dispatch.module';
+import { ReturnsModule } from '../returns/returns.module';
+import { NoteDocumentsService } from './reading/note-documents.service';
+import { TenantConfigModule } from '@/common/config/config.module';
 import { ShopsModule } from '../shops/shops.module';
 import { StorageLocationsModule } from '../storage-locations/storage-locations.module';
 import { StockTransfersModule } from '../stock-transfers/stock-transfers.module';
@@ -125,6 +131,11 @@ import { SummarizationService } from './ai/summarization.service';
     ShopsModule,
     PurchaseOrdersModule,
     SalesOrdersModule,
+    SalesQuotationsModule,
+    StocktakeModule,
+    DispatchModule,
+    ReturnsModule,
+    TenantConfigModule,
     WhatsAppBusinessModule,
     CustomersModule,
     GoodsReceiptsModule,
@@ -208,6 +219,7 @@ import { SummarizationService } from './ai/summarization.service';
     ReadingStoreService,
     ReadingTurnService,
     ReadingDraftService,
+    NoteDocumentsService,
     ListDraftChatService,
     PlatformAiAllowanceService,
     PlatformAuditService,
