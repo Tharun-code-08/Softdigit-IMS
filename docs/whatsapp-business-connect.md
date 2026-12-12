@@ -48,8 +48,23 @@ Use the same Meta app that already runs the WhatsApp AI assistant.
 | `WHATSAPP_APP_SECRET` | Already set for the assistant's webhook; the same app's secret. |
 | `WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID` | The configuration id from step 4. |
 | `WHATSAPP_BUSINESS_GRAPH_URL` | Optional; default `https://graph.facebook.com/v23.0`. |
+| `WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID` | Optional; the default sender (below). |
 
 The settings card stays hidden until the first three are set.
+
+## The default sender
+
+Set `WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID` to the phone number id of a number one
+workspace has connected, and workspaces with no number of their own send documents from it.
+The same plan rules apply, and each workspace still chooses which documents go automatically.
+
+- Customers see that number's name; every message names the shop.
+- Meta bills that number's WhatsApp account, and its messaging limit is shared by every
+  workspace that uses it.
+- Its token is read from the owning workspace's row, so that workspace cannot disconnect it
+  or connect another number while the setting names it.
+- Delivery reports are matched to the workspace that sent the message. A **STOP** or **START**
+  reply applies to every workspace that sent to that person from this number.
 
 ## What happens on connect
 

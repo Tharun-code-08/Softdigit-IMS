@@ -27,7 +27,7 @@ const options = [
 ];
 const overview: WhatsAppBusinessOverview = {
   available: true, planAllowed: true, requiredPlan: 'a paid plan', appId: '999', configId: '888',
-  connection: null, templates: [], documentKinds: [], documentOptions: options,
+  connection: null, defaultSender: null, templates: [], documentKinds: [], documentOptions: options,
 };
 const connection = {
   id: 'acct-1', wabaId: '1000001', phoneNumberId: '2000002', displayPhone: '+91 98765 43210', verifiedName: 'Ram Stores',
@@ -47,6 +47,21 @@ function show(data: WhatsAppBusinessOverview, canManage = true) {
 }
 
 describe('WhatsApp for customers card', () => {
+  it('lets a workspace with no number of its own choose what the default sender sends', async () => {
+    show({ ...overview, defaultSender: { verifiedName: 'Welsolved', displayPhone: '+1 555 873 3190' }, documentKinds: ['invoice'] });
+    const note = await screen.findByTestId('whatsapp-default-sender');
+    expect(note.textContent).toContain('Welsolved (+1 555 873 3190)');
+    expect(screen.getByRole('switch', { name: 'Sales invoices' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Connect a new number/ })).toBeTruthy();
+  });
+
+  it('shows no switches when there is no number to send from', async () => {
+    show(overview);
+    expect(await screen.findByRole('button', { name: /Connect a new number/ })).toBeTruthy();
+    expect(screen.queryByTestId('whatsapp-default-sender')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
   it('is hidden until the server is set up for it', async () => {
     show({ ...overview, available: false, appId: null, configId: null });
     await waitFor(() => expect(api.get).toHaveBeenCalledWith(BASE));

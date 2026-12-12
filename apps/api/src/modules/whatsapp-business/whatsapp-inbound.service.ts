@@ -55,6 +55,12 @@ export function keywordText(message: MetaInboundEvent): string | null {
   return null;
 }
 
+/** STOP or START, when that is what the message says. */
+function consentAction(message: MetaInboundEvent): ConsentAction | null {
+  const text = keywordText(message);
+  return text ? parseConsentKeyword(text) : null;
+}
+
 export function consentReply(action: ConsentAction, businessName: string): string {
   const name = businessName || 'this business';
   return action === 'OPT_OUT'
@@ -65,7 +71,8 @@ export function consentReply(action: ConsentAction, businessName: string): strin
 /**
  * Events Meta reports on workspaces' own numbers (the numbers customer documents go out from):
  * delivery reports tick the document's send, and a customer's STOP or START reply records
- * whether they want WhatsApp messages from that shop.
+ * whether they want WhatsApp messages from that shop. The default sender's number sends for
+ * several shops, so there each event is matched to the workspace it concerns.
  */
 @Injectable()
 export class WhatsAppInboundService {
@@ -87,15 +94,73 @@ export class WhatsAppInboundService {
     const phoneNumberId = change.metadata?.phone_number_id;
     if (!phoneNumberId) return;
     try {
+      if (this.business.isDefaultSender(phoneNumberId)) return await this.handleDefaultSenderChange(phoneNumberId, change);
       const companyId = await this.business.workspaceOfNumber(phoneNumberId);
       if (!companyId) return;
-      await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
+      await this.inWorkspace(companyId, async () => {
         for (const event of change.statuses ?? []) await this.recordStatus(companyId, event);
         for (const message of change.messages ?? []) await this.handleMessage(companyId, message);
       });
     } catch (err) {
       this.logger.warn(`WhatsApp event for number ${phoneNumberId} failed: ${(err as Error).message}`);
     }
+  }
+
+  private inWorkspace<T>(companyId: string, fn: () => Promise<T>): Promise<T> {
+    return TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, fn);
+  }
+
+  /** A delivery report goes to the workspace that sent the message; a STOP or START to every shop that reached the person. */
+  private async handleDefaultSenderChange(phoneNumberId: string, change: WorkspaceNumberChange): Promise<void> {
+    for (const event of change.statuses ?? []) {
+      if (!event.id) continue;
+      const sent = await TenantContext.runWithSystemAccess(() =>
+        this.prisma.documentWhatsAppOutbox.findFirst({ where: { providerMessageId: event.id }, select: { companyId: true } }),
+      );
+      if (sent) await this.inWorkspace(sent.companyId, () => this.recordStatus(sent.companyId, event));
+    }
+    for (const message of change.messages ?? []) await this.handleDefaultSenderMessage(phoneNumberId, message);
+  }
+
+  /** One choice, recorded for each shop that sent to this person from the shared number, and confirmed once. */
+  private async handleDefaultSenderMessage(phoneNumberId: string, message: MetaInboundEvent): Promise<void> {
+    const from = message.from;
+    const action = consentAction(message);
+    if (!from || !action) return;
+    const recorded: string[] = [];
+    for (const companyId of await this.workspacesSendingFrom(phoneNumberId, from)) {
+      if (await this.inWorkspace(companyId, () => this.recordConsent(companyId, from, action))) recorded.push(companyId);
+    }
+    if (!recorded.length) return;
+    try {
+      const creds = await this.business.defaultSenderCredentials();
+      if (!creds) return;
+      const shops = await TenantContext.runWithSystemAccess(() =>
+        this.prisma.company.findMany({ where: { id: { in: recorded } }, select: { companyName: true } }),
+      );
+      await this.graph.sendText(creds.phoneNumberId, creds.accessToken, from, consentReply(action, shops.map((s) => s.companyName).join(', ')));
+    } catch (err) {
+      this.logger.warn(`Confirming a WhatsApp ${action} on the default sender failed: ${(err as Error).message}`);
+    }
+  }
+
+  /** Workspaces that sent to this person and use the shared number: they have no other number of their own. */
+  private workspacesSendingFrom(phoneNumberId: string, recipient: string): Promise<string[]> {
+    return TenantContext.runWithSystemAccess(async () => {
+      const sent = await this.prisma.documentWhatsAppOutbox.findMany({
+        where: { recipient, status: { notIn: ['SKIPPED', 'FAILED'] } },
+        select: { companyId: true },
+        distinct: ['companyId'],
+      });
+      if (!sent.length) return [];
+      const ids = sent.map((row) => row.companyId);
+      const own = await this.prisma.channelAccount.findMany({
+        where: { companyId: { in: ids }, channel: 'WHATSAPP', status: 'ACTIVE', accessToken: { not: null }, phoneNumberId: { not: phoneNumberId } },
+        select: { companyId: true },
+      });
+      const elsewhere = new Set(own.map((row) => row.companyId));
+      return ids.filter((id) => !elsewhere.has(id));
+    });
   }
 
   /** Moves the matching send forward: sent, delivered, read, or failed with Meta's reason. */
@@ -125,16 +190,18 @@ export class WhatsAppInboundService {
 
   /** A STOP or START reply records the customer's choice for this shop and confirms it to them. */
   async handleMessage(companyId: string, message: MetaInboundEvent): Promise<void> {
-    if (!message.from) return;
-    const text = keywordText(message);
-    const action = text ? parseConsentKeyword(text) : null;
-    if (!action) return;
+    const action = consentAction(message);
+    if (!message.from || !action) return;
+    if (await this.recordConsent(companyId, message.from, action)) await this.confirm(companyId, message.from, action);
+  }
 
-    const customerIds = await this.customersWithNumber(companyId, message.from);
+  /** Records the choice for one shop; false when the shop never reached this number. */
+  private async recordConsent(companyId: string, from: string, action: ConsentAction): Promise<boolean> {
+    const customerIds = await this.customersWithNumber(companyId, from);
     // A walk-in buyer has no customer record of their own: only the number is known.
-    const sentTo = customerIds.length > 0 || (await this.prisma.documentWhatsAppOutbox.count({ where: { companyId, recipient: message.from } })) > 0;
-    if (!sentTo) return;
-    await this.recordNumber(companyId, message.from, action);
+    const sentTo = customerIds.length > 0 || (await this.prisma.documentWhatsAppOutbox.count({ where: { companyId, recipient: from } })) > 0;
+    if (!sentTo) return false;
+    await this.recordNumber(companyId, from, action);
     const now = new Date();
     for (const customerId of customerIds) {
       const existing = await this.prisma.customerContactChannel.findUnique({
@@ -144,11 +211,11 @@ export class WhatsAppInboundService {
       const transition = applyConsentAction((existing?.consentState as ConsentState | undefined) ?? 'PENDING', action);
       await this.prisma.customerContactChannel.upsert({
         where: { customerId_channel: { customerId, channel: 'WHATSAPP' } },
-        create: { companyId, customerId, channel: 'WHATSAPP', address: message.from, consentState: transition.next, consentAt: now, lastEngagedAt: now },
-        update: { address: message.from, consentState: transition.next, lastEngagedAt: now, ...(transition.stampConsentAt ? { consentAt: now } : {}) },
+        create: { companyId, customerId, channel: 'WHATSAPP', address: from, consentState: transition.next, consentAt: now, lastEngagedAt: now },
+        update: { address: from, consentState: transition.next, lastEngagedAt: now, ...(transition.stampConsentAt ? { consentAt: now } : {}) },
       });
     }
-    await this.confirm(companyId, message.from, action);
+    return true;
   }
 
   /** Keeps the numbers that said STOP, for walk-in buyers who have no customer record. */

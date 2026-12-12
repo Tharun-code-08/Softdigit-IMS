@@ -23,7 +23,9 @@ export type WhatsAppBusinessOverview = {
   appId: string | null;
   configId: string | null;
   connection: WhatsAppConnection | null;
-  /** The message templates in the connected account, by document kind. Meta must approve each one. */
+  /** The number documents go from while the workspace has none of its own; null when there is no such number. */
+  defaultSender: { verifiedName: string | null; displayPhone: string | null } | null;
+  /** The message templates in the sending account, by document kind. Meta must approve each one. */
   templates: Array<{ kind: string; name: string; status: string; rejectedReason: string | null }>;
   documentKinds: string[];
   documentOptions: Array<{ key: string; label: string }>;

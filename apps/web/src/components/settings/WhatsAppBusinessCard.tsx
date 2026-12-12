@@ -20,14 +20,16 @@ import { planDisplayName } from '@/lib/plans';
 import { useWorkspacePricingVersion } from '@/store/pricingStore';
 
 /**
- * The workspace's own WhatsApp Business number: customer documents go out from it, in the
- * shop's name. Connected once through Meta's own window; Meta bills the shop's WhatsApp
- * account for each message. Hidden until the server is set up for it.
+ * Customer documents on WhatsApp. They go out from the workspace's own WhatsApp Business number,
+ * connected once through Meta's own window (Meta then bills the shop's WhatsApp account for each
+ * message), or from the default sender while it has none. Hidden until the server is set up.
  */
 export function WhatsAppBusinessCard({ canManage }: { canManage: boolean }) {
   const { data } = useWhatsAppBusiness();
   const pricingVersion = useWorkspacePricingVersion();
   if (!data?.available) return null;
+  // Set while another number stands in for one the workspace has not connected.
+  const standIn = data.connection ? null : data.defaultSender;
 
   return (
     <Card className="max-w-2xl" data-testid="whatsapp-business">
@@ -37,7 +39,7 @@ export function WhatsAppBusinessCard({ canManage }: { canManage: boolean }) {
           WhatsApp for customers
         </CardTitle>
         <CardDescription>
-          Send invoices, receipts and other documents to customers automatically, from your own WhatsApp Business number.
+          Send invoices, receipts and other documents to customers automatically{standIn ? ' on WhatsApp' : ', from your own WhatsApp Business number'}.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5 text-sm">
@@ -50,8 +52,15 @@ export function WhatsAppBusinessCard({ canManage }: { canManage: boolean }) {
           </div>
         ) : (
           <>
+            {standIn && (
+              <p className="rounded-lg border p-3" data-testid="whatsapp-default-sender">
+                Documents go from <span className="font-medium">{standIn.verifiedName ?? 'our shared number'}</span>
+                {standIn.displayPhone ? ` (${standIn.displayPhone})` : ''}, a number SoftdigitIMS shares. Your business name is
+                in each message. Connect your own number to send under your own name.
+              </p>
+            )}
             <Connection overview={data} canManage={canManage} />
-            {data.connection && <DocumentChoices overview={data} canManage={canManage} />}
+            {(data.connection || standIn) && <DocumentChoices overview={data} canManage={canManage} />}
           </>
         )}
       </CardContent>
@@ -115,7 +124,10 @@ function Connection({ overview, canManage }: { overview: WhatsAppBusinessOvervie
               variant="outline"
               disabled={disconnect.isPending || busy}
               onClick={async () => {
-                const ok = await confirm({ title: 'Disconnect this number?', description: 'Customers will stop getting documents on WhatsApp.', confirmLabel: 'Disconnect', variant: 'destructive' });
+                const description = overview.defaultSender
+                  ? 'Documents will then go from the number SoftdigitIMS shares.'
+                  : 'Customers will stop getting documents on WhatsApp.';
+                const ok = await confirm({ title: 'Disconnect this number?', description, confirmLabel: 'Disconnect', variant: 'destructive' });
                 if (!ok) return;
                 disconnect.mutate(undefined, {
                   onSuccess: () => toast.success('WhatsApp disconnected'),
@@ -132,7 +144,7 @@ function Connection({ overview, canManage }: { overview: WhatsAppBusinessOvervie
   }
 
   if (!canManage) {
-    return <p className="text-muted-foreground">No WhatsApp number is connected. An administrator can connect one here.</p>;
+    return <p className="text-muted-foreground">Your own WhatsApp number is not connected. An administrator can connect one here.</p>;
   }
 
   return (
