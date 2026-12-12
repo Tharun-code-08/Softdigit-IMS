@@ -116,7 +116,9 @@ export class NoteDocumentsService {
     }
     if (draft.action === 'supplier_bill') {
       await this.billAsks(user, draft, keep);
-      await this.receiptLines(draft, asks.find((a) => a.field === 'document')?.chosen?.id === NEW_RECEIPT, keep);
+      const chosen = asks.find((a) => a.field === 'document')?.chosen?.id;
+      await this.receiptLines(draft, chosen === NEW_RECEIPT, keep);
+      if (chosen && chosen !== NEW_RECEIPT && !draft.problem) draft.problem = await this.billProblem(user, draft, chosen);
     }
     // Why goods go back is never guessed.
     if (draft.action === 'supplier_return') keep({ field: 'reason', label: 'Reason', question: 'Why are they going back?', none: '', options: REASONS }, null);
@@ -151,6 +153,31 @@ export class NoteDocumentsService {
       });
       if (same) draft.problem = `The supplier's bill number ${draft.reference} is already recorded as ${same.billNumber}.`;
     }
+  }
+
+  /** Why the books would refuse this bill against that receipt, said on the draft rather than after approval. */
+  private async billProblem(user: RequestUser, draft: ReadingDraft, goodsReceiptId: string): Promise<string | null> {
+    try {
+      const preview = await this.bills.previewFromGoodsReceipt(user, goodsReceiptId, await this.billFields(draft, goodsReceiptId));
+      return preview.overBilling ? `${preview.overBilling.message}. Correct the prices here, or record it on the Supplier bills page.` : null;
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  private async billFields(draft: ReadingDraft, goodsReceiptId: string) {
+    const receipt = await this.prisma.goodsReceiptHeader.findUniqueOrThrow({ where: { id: goodsReceiptId }, include: { items: true } });
+    // Only where the bill's price differs from what the goods were received at.
+    const price = new Map(activeLines(draft).filter((l) => l.productId && l.rate !== null && !l.rateFromCatalog).map((l) => [l.productId!, l.rate!]));
+    const lineCosts = receipt.items
+      .filter((i) => price.has(i.productId) && price.get(i.productId) !== Number(i.purchaseRate))
+      .map((i) => ({ grItemId: i.id, unitCost: price.get(i.productId)! }));
+    return {
+      billDate: draft.poDate,
+      ...(draft.reference ? { supplierInvoiceNumber: draft.reference } : {}),
+      ...(lineCosts.length ? { lineCosts } : {}),
+      remarks: `From photo reading #${draft.readingNumber}`,
+    };
   }
 
   /** The new receipt's needs: a location, and lines that can be received without batch or serial details. */
@@ -327,19 +354,7 @@ export class NoteDocumentsService {
   }
 
   async supplierBill(user: RequestUser, draft: ReadingDraft, goodsReceiptId: string, key: string) {
-    const receipt = await this.prisma.goodsReceiptHeader.findUniqueOrThrow({ where: { id: goodsReceiptId }, include: { items: true } });
-    // Only where the bill's price differs from what the goods were received at.
-    const price = new Map(activeLines(draft).filter((l) => l.rate !== null && !l.rateFromCatalog).map((l) => [l.productId!, l.rate!]));
-    const lineCosts = receipt.items
-      .filter((i) => price.has(i.productId) && price.get(i.productId) !== Number(i.purchaseRate))
-      .map((i) => ({ grItemId: i.id, unitCost: price.get(i.productId)! }));
-    return this.bills.createFromGoodsReceipt(user, goodsReceiptId, {
-      billDate: draft.poDate,
-      ...(draft.reference ? { supplierInvoiceNumber: draft.reference } : {}),
-      ...(lineCosts.length ? { lineCosts } : {}),
-      remarks: `From photo reading #${draft.readingNumber}`,
-      idempotencyKey: key,
-    });
+    return this.bills.createFromGoodsReceipt(user, goodsReceiptId, { ...(await this.billFields(draft, goodsReceiptId)), idempotencyKey: key });
   }
 
   private chosen(draft: ReadingDraft, field: DraftAsk['field']): string {

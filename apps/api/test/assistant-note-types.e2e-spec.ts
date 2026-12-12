@@ -12,7 +12,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { ConfigDraftService } from '../src/common/config/config-draft.service';
 import { ConfigPublishService } from '../src/common/config/config-publish.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, unwrap } from './helpers/e2e-http';
+import { authed, grLineItem, todayDateString, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
 
 type Card = { id: string; status: string; list?: { version: number; blockers: Array<{ text: string }> } };
@@ -174,6 +174,19 @@ describe('Note types chat can act on (e2e)', () => {
     await approve(await draftFrom(reading('DELIVERY_NOTE', [line(widget, 2, null)], fromSelvi), 'draft_delivery_note_from_reading'));
     const notes = await asSystem(() => prisma.deliveryNote.findMany({ where: { customerId: selvi.id }, include: { items: true } }));
     expect(notes.map((n) => [n.salesOrderId, n.items.map((i) => Number(i.quantity))])).toEqual([[orders[0]!.id, [2]]]);
-    expect(visionCalls).toBe(10);
+
+    // Goods already received and waiting for their bill: billed as they are, at the bill's own price, never received twice.
+    const gr = ok<{ id: string }>(
+      await api.post('/api/v1/goods-receipts').send({ grDate: todayDateString(), shopId: ctx.shopId, supplierName: supplier.supplierName, items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity: 3, purchaseRate: 10 })] }),
+    ).id;
+    ok(await api.post(`/api/v1/goods-receipts/${gr}/post`));
+    const stock = await onHand();
+    const later = await draftFrom(reading('SUPPLIER_BILL', [line(widget, 3, 12)], fromSupplier), 'draft_supplier_bill_from_reading');
+    expect(later.list!.blockers.map((b) => b.text).join()).toContain('more than the receipt');
+    await approve(await patch(later, [{ op: 'set', line: 1, field: 'rate', value: 9 }]));
+    expect(await onHand()).toBe(stock);
+    const billed = await asSystem(() => prisma.supplierBillHeader.findFirstOrThrow({ where: { goodsReceiptId: gr }, include: { items: true } }));
+    expect(billed.items.map((i) => [Number(i.quantity), Number(i.unitCost)])).toEqual([[3, 9]]);
+    expect(visionCalls).toBe(11);
   });
 });
