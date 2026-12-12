@@ -53,6 +53,8 @@ function buildHarness() {
       create: jest.fn(),
     },
     message: {
+      // Nothing received lately: outside Meta's 24 hours, so the template goes.
+      findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({ id: 'msg-1' }),
       update: jest.fn().mockResolvedValue({}),
     },
@@ -114,7 +116,7 @@ describe('NotificationProcessor', () => {
     expect(call).toMatchObject({ to: '919999000111', name: 'daily_business_summary', languageCode: 'en' });
     expect(texts(call.components[0].parameters)).toEqual(['Test Co']);
     // date, orders (salesOrderCount), revenue (salesValue), low stock, overdue invoices (the aging card)
-    expect(texts(call.components[1].parameters)).toEqual(['2026-11-14', '4', '5,000', '2', '3']);
+    expect(texts(call.components[1].parameters)).toEqual(['Sat, 14 Nov', '4', '5,000', '2', '3']);
   });
 
   it('sends low-stock alert as a template with item list', async () => {
@@ -124,6 +126,36 @@ describe('NotificationProcessor', () => {
     const call = h.adapter.sendTemplate.mock.calls[0][0];
     expect(call.name).toBe('low_stock_alert');
     expect(texts(call.components[0].parameters)).toEqual(['Tharun', 'Test Co', '• LED Bulb: 5 (min 10)']);
+  });
+
+  it('sends a template value on one line, with several items', async () => {
+    const h = buildHarness();
+    h.reports.lowStock.mockResolvedValue(Array.from({ length: 7 }, () => lowStockRows[0]!));
+    await h.processor.process(makeJob({ type: 'low_stock_alert', companyId: 'c1' }));
+    const list = texts(h.adapter.sendTemplate.mock.calls[0][0].components[0].parameters)![2]!;
+    expect(list).not.toMatch(/[\n\t]| {4}/);
+    expect(list).toContain('…and 2 more');
+  });
+
+  it('writes its own words to someone who messaged in the last day, not the template', async () => {
+    const h = buildHarness();
+    h.prisma.message.findFirst.mockResolvedValue({ id: 'in-1' });
+    const { sent } = await h.processor.process(makeJob({ type: 'daily_summary', companyId: 'c1' }));
+    expect(sent).toBe(1);
+    expect(h.adapter.sendTemplate).not.toHaveBeenCalled();
+    const { body } = h.adapter.sendText.mock.calls[0][0];
+    expect(body).toContain('Tharun');
+    expect(body).toContain('₹5,000');
+    expect(body).toContain('*low stock*');
+  });
+
+  it('marks a message Meta refused as failed, not queued', async () => {
+    const h = buildHarness();
+    h.adapter.sendTemplate.mockRejectedValue(new Error('Meta send failed (400): (#132018)'));
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { sent } = await h.processor.process(makeJob({ type: 'daily_summary', companyId: 'c1' }));
+    expect(sent).toBe(0);
+    expect(h.prisma.message.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'FAILED' }) }));
   });
 
   it('returns sent=0 and no message when there are no low-stock items', async () => {

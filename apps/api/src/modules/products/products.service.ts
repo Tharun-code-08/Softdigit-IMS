@@ -566,7 +566,8 @@ export class ProductsService {
     };
   }
 
-  async create(user: RequestUser, dto: CreateProductDto) {
+  /** `generateCode`: give the product the next code of the company's series (the code in `dto` is ignored). */
+  async create(user: RequestUser, dto: CreateProductDto, options: { generateCode?: boolean } = {}) {
     if (Number(dto.sellingPrice) < Number(dto.purchasePrice)) {
       // Spec: warn, don't block. Surfaced via response interceptor in the
       // future; today we silently accept.
@@ -579,11 +580,14 @@ export class ProductsService {
     return this.prisma.$transaction(async (tx) => {
       // In the creating transaction, so concurrent creates can't both pass the limit.
       await this.subscriptions.assertSkuLimit(companyId, tx);
+      const productCode = options.generateCode
+        ? await this.resolveGeneratedProductCode(tx, companyId, dto.plants[0]?.shopId ?? user.shopId ?? '', dto.category, new Set())
+        : dto.productCode;
       const product = await tx.product.create({
         data: {
           customFields: customFieldsInput(dto.customFields),
           companyId,
-          productCode: dto.productCode,
+          productCode,
           description: dto.description,
           uom: dto.uom,
           category: dto.category,

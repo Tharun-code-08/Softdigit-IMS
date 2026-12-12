@@ -26,7 +26,7 @@ type ProductRow = {
 };
 
 type CreateProductPayload = {
-  productCode: string;
+  productCode?: string;
   description: string;
   category: string;
   uom: string;
@@ -86,25 +86,25 @@ export class CatalogWriteToolsService implements OnModuleInit {
       id: CREATE_PRODUCT,
       description:
         'Draft a new catalog product for the user to approve. This does NOT create it — the user must reply ' +
-        '"approve" first. Required: product_code (short unique code like ELEC0501 — suggest the next in the ' +
-        "user's series if they don't give one, but confirm it), description (product name), category, " +
-        'purchase_price and selling_price in ₹. The product starts with zero stock — stock is added later via ' +
-        'a goods receipt. Relay the returned summary verbatim.',
+        '"approve" first. Only the product name and selling price are needed: never ask for a product code (the ' +
+        "next code of the company's series is given on approval unless the user gives one), and do not ask for " +
+        'category or purchase price: pass them when the user says them or they are obvious from the name. The ' +
+        'product starts with zero stock — stock is added later via a goods receipt. Relay the returned summary verbatim.',
       inputSchema: {
         type: 'object',
         properties: {
-          product_code: { type: 'string', description: 'Unique short code, e.g. ELEC0501' },
+          product_code: { type: 'string', description: 'Only when the user gives one; otherwise the next code is given on approval' },
           description: { type: 'string', description: 'Product name/description' },
-          category: { type: 'string', description: 'Product category, e.g. Electrical' },
+          category: { type: 'string', description: 'Product category, e.g. Electrical (default General)' },
           uom: { type: 'string', description: 'Unit of measure (defaults to NOS)' },
-          purchase_price: { type: 'number', minimum: 0, description: 'Buy price in ₹' },
+          purchase_price: { type: 'number', minimum: 0, description: 'Buy price in ₹ (default: the selling price)' },
           selling_price: { type: 'number', minimum: 0, description: 'Sell price in ₹' },
           gst_rate: { type: 'number', minimum: 0, maximum: 28, description: 'GST % (optional)' },
           brand: { type: 'string' },
           hsn_code: { type: 'string' },
           shop_id: { type: 'string', description: "Warehouse to assign the product to (defaults to the user's shop)" },
         },
-        required: ['product_code', 'description', 'category', 'purchase_price', 'selling_price'],
+        required: ['description', 'selling_price'],
       },
       requiredPermission: 'product:write',
       featureFlag: 'stock',
@@ -150,13 +150,17 @@ export class CatalogWriteToolsService implements OnModuleInit {
       name: CREATE_PRODUCT,
       run: async (user, payload) => {
         const dto = payload as CreateProductPayload;
-        const validated = await validateAsDto(CreateProductDto, dto);
+        // A draft without a code gets the next one of the company's series now, not when drafted (a cancelled draft
+        // would leave a gap in the series).
+        const generateCode = !dto.productCode;
+        const validated = await validateAsDto(CreateProductDto, generateCode ? { ...dto, productCode: 'AUTO' } : dto);
+        if (generateCode) return this.products.create(user, validated, { generateCode: true });
         try {
           return await this.products.create(user, validated);
         } catch (err) {
           // Retry safety: the unique product code means a duplicate create can
           // only mean the earlier attempt succeeded — return that product.
-          const existing = await this.findByCode(user, dto.productCode);
+          const existing = await this.findByCode(user, dto.productCode ?? "");
           if (existing) return existing;
           throw err;
         }
@@ -250,16 +254,15 @@ export class CatalogWriteToolsService implements OnModuleInit {
     }
     const productCode = String(input.product_code ?? '').trim().toUpperCase();
     const description = String(input.description ?? '').trim();
-    const category = String(input.category ?? '').trim();
-    if (!productCode || !description || !category) {
-      throw new Error('product_code, description and category are required');
-    }
-    const purchasePrice = Number(input.purchase_price);
+    const category = String(input.category ?? '').trim() || 'General';
+    if (!description) throw new Error('description (the product name) is required');
     const sellingPrice = Number(input.selling_price);
-    if (!Number.isFinite(purchasePrice) || purchasePrice < 0) throw new Error('purchase_price must be ≥ 0');
     if (!Number.isFinite(sellingPrice) || sellingPrice < 0) throw new Error('selling_price must be ≥ 0');
+    const buyGiven = input.purchase_price !== undefined && input.purchase_price !== null && input.purchase_price !== '';
+    const purchasePrice = buyGiven ? Number(input.purchase_price) : sellingPrice;
+    if (!Number.isFinite(purchasePrice) || purchasePrice < 0) throw new Error('purchase_price must be ≥ 0');
 
-    const existing = await this.findByCode(ctx.user, productCode);
+    const existing = productCode ? await this.findByCode(ctx.user, productCode) : null;
     if (existing) {
       return {
         clarify: `Product code ${productCode} already exists (${existing.description}). Ask the user for a different code, or whether they meant to update the existing product.`,
@@ -268,7 +271,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
 
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
     const payload: CreateProductPayload = {
-      productCode,
+      ...(productCode ? { productCode } : {}),
       description,
       category,
       uom: (typeof input.uom === 'string' && input.uom.trim()) || 'NOS',
@@ -290,10 +293,10 @@ export class CatalogWriteToolsService implements OnModuleInit {
       payload,
       summary: [
         `🆕 *New product draft*`,
-        `Code: ${productCode}`,
+        `Code: ${productCode || 'given when you approve'}`,
         `Name: ${description}`,
         `Category: ${category} | UoM: ${payload.uom}`,
-        `Buy: ${money(purchasePrice)} | Sell: ${money(sellingPrice)}`,
+        `Buy: ${money(purchasePrice)}${buyGiven ? '' : ' (same as selling: tell me if it’s different)'} | Sell: ${money(sellingPrice)}`,
         ...(payload.gstRate !== undefined ? [`GST: ${payload.gstRate}%`] : []),
         `Starts with zero stock — add stock via a goods receipt.`,
         '',

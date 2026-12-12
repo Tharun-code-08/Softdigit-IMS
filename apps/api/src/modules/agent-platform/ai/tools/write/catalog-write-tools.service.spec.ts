@@ -69,6 +69,19 @@ describe('CatalogWriteToolsService — create_product', () => {
     expect(payload.plants).toEqual([{ shopId: 'shop-1', openingStock: 0 }]);
   });
 
+  it('drafts from a name and a selling price alone; the code is given on approval', async () => {
+    const h = buildHarness();
+    const result = (await h.createTool.handler(ctx, { description: 'LED Panel 20W', selling_price: 450 })) as { summary: string };
+    expect(result.summary).toContain('Code: given when you approve');
+    expect(result.summary).toContain('same as selling');
+    const payload = h.tasks.createDraft.mock.calls[0][0].payload as Record<string, unknown>;
+    expect(payload).toMatchObject({ category: 'General', purchasePrice: 450, sellingPrice: 450 });
+    expect(payload.productCode).toBeUndefined();
+
+    await h.runners['catalog.create_product'].run(user, { ...payload, plants: [{ shopId: '0f8fad5b-d9cb-469f-a165-70867728950e', openingStock: 0 }] });
+    expect(h.products.create).toHaveBeenCalledWith(user, expect.objectContaining({ description: 'LED Panel 20W' }), { generateCode: true });
+  });
+
   it('clarifies instead of drafting when the code already exists', async () => {
     const h = buildHarness();
     h.products.list.mockResolvedValue({ data: [panel] });

@@ -76,6 +76,33 @@ describe('WhatsApp document menu: list choices that go to the assistant', () => 
     expect(u.sent[u.sent.length - 1].list).toBeDefined(); // asked what it is, as before
   });
 
+  it('words typed after the photo answer "what is this?": a product list goes to the assistant', async () => {
+    const t = setup();
+    await t.engine.handleInbound(t.inbound({ type: 'image', mediaId: 'm', mimeType: 'image/jpeg' }));
+    expect(t.sent[0].list).toBeDefined();
+    const doc = t.doc();
+    // The webhook claims these words only because a photo is waiting; they would otherwise go to the assistant's chat.
+    await expect(t.engine.claim('platform', null, { from: FROM, id: 'wamid.words', type: 'text', text: { body: "Product's need to add" } } as never)).resolves.toBe(true);
+    await t.engine.handleInbound(t.inbound({ type: 'text', text: "Product's need to add" }));
+    expect(t.assistant.handOffPhoto).toHaveBeenCalledWith(expect.objectContaining({ waMessageId: doc.waMessageId, caption: "add these as new products. Product's need to add" }));
+  });
+
+  it('leaves ordinary words to the assistant, and words with no waiting photo too', async () => {
+    const t = setup();
+    await expect(t.engine.claim('platform', null, { from: FROM, id: 'wamid.a', type: 'text', text: { body: 'show my products' } } as never)).resolves.toBe(false);
+    await t.engine.handleInbound(t.inbound({ type: 'image', mediaId: 'm', mimeType: 'image/jpeg' }));
+    await expect(t.engine.claim('platform', null, { from: FROM, id: 'wamid.b', type: 'text', text: { body: 'how much stock of rice?' } } as never)).resolves.toBe(false);
+    await expect(t.engine.claim('platform', null, { from: FROM, id: 'wamid.c', type: 'text', text: { body: 'show overdue invoices' } } as never)).resolves.toBe(false);
+    await expect(t.engine.claim('platform', null, { from: FROM, id: 'wamid.d', type: 'text', text: { body: 'what items are low' } } as never)).resolves.toBe(false);
+  });
+
+  it('a caption that says what the photo is is not asked about', async () => {
+    const t = setup();
+    await t.engine.handleInbound(t.inbound({ type: 'image', mediaId: 'm', mimeType: 'image/jpeg', caption: 'make PO' }));
+    expect(t.assistant.handOffPhoto).toHaveBeenCalledWith(expect.objectContaining({ caption: 'make a purchase order. make PO' }));
+    expect(t.sent.some((m) => m.list)).toBe(false);
+  });
+
   it('tells the person to link the number when the assistant has no link for it', async () => {
     const t = setup();
     t.assistant.handOffPhoto.mockResolvedValueOnce(false);

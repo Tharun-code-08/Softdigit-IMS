@@ -150,6 +150,12 @@ export class UserAllowanceService {
     return spent < limit;
   }
 
+  /** True while one of the person's turns is still being answered (its hold is open). */
+  async turnInProgress(userId: string, now: Date = new Date()): Promise<boolean> {
+    const active = await TenantContext.runWithSystemAccess(() => this.prisma.aiUsageReservation.count({ where: { userId, settledAt: null, expiresAt: { gt: now } } }));
+    return active > 0;
+  }
+
   /** Holds the allowance for one turn, or says why the turn may not start. */
   async reserve(userId: string, turnId: string, now: Date = new Date()): Promise<ReserveResult> {
     const reserve = this.reserveMicros();

@@ -22,6 +22,7 @@ import {
   type OverduePaymentJob,
 } from './notification-jobs';
 import { NotificationPrefsService } from './notification-prefs.service';
+import { dailySummaryText, lowStockText, overdueText, pick } from './notification-messages';
 import { businessDate } from '../ai/tools/business-date';
 import { runJobAsCompany } from '../../../common/tenant/job-tenant';
 
@@ -30,10 +31,20 @@ type TemplateComponent = { type: string; parameters?: TemplateParam[] };
 
 type NotificationPayload =
   | { kind: 'text'; body: string }
-  | { kind: 'template'; name: string; components: TemplateComponent[] };
+  /** `text` is sent instead of the template when the person has written to us recently enough (Meta's 24 hours). */
+  | { kind: 'template'; name: string; components: TemplateComponent[]; text: string };
 
+/** A little under Meta's 24 hours, so a message queued at the edge is not refused. */
+const FREE_TEXT_WINDOW_MS = 23 * 60 * 60 * 1000;
+
+/** Meta refuses a template value with a line break, a tab or a run of spaces (#132018). */
 function p(text: string): TemplateParam {
-  return { type: 'text', text: String(text) };
+  return { type: 'text', text: String(text).replace(/\s+/g, ' ').trim().slice(0, 900) };
+}
+
+/** "Fri, 11 Dec" for the business day "2026-12-11". */
+function dayLabel(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
 function num(value: unknown, fallback = '0'): string {
@@ -110,7 +121,7 @@ export class NotificationProcessor extends WorkerHost {
 
         let payload: NotificationPayload | null = null;
         if (type === 'daily_summary') {
-          payload = await this.buildDailySummary(job.data as DailySummaryJob, user as never, companyName);
+          payload = await this.buildDailySummary(job.data as DailySummaryJob, user as never, userName, companyName);
         } else if (type === 'low_stock_alert') {
           payload = await this.buildLowStockAlert(job.data as LowStockAlertJob, user as never, userName, companyName);
         } else if (type === 'overdue_payment') {
@@ -118,7 +129,7 @@ export class NotificationProcessor extends WorkerHost {
         }
 
         if (payload) {
-          await this.sendToLink(link, payload);
+          await this.sendToLink(link, payload, type);
           sent++;
         }
       } catch (err) {
@@ -133,6 +144,7 @@ export class NotificationProcessor extends WorkerHost {
   private async buildDailySummary(
     _job: DailySummaryJob,
     user: Parameters<ReportsService['analyticsOverview']>[0],
+    userName: string,
     companyName: string,
   ): Promise<NotificationPayload | null> {
     const yesterday = new Date();
@@ -148,7 +160,20 @@ export class NotificationProcessor extends WorkerHost {
     // Template: header={{1}}=companyName; body {{1}}=date, {{2}}=orders, {{3}}=revenue, {{4}}=lowStock, {{5}}=overdue
     return {
       kind: 'template',
-      name: 'daily_business_summary',
+      // More approved wordings can be listed in WHATSAPP_SUMMARY_TEMPLATES; each takes the same values.
+      name: pick(this.summaryTemplates(), `${yStr}:${user.companyId}`),
+      text: dailySummaryText(
+        {
+          name: userName,
+          company: companyName,
+          day: dayLabel(yStr),
+          orders: Number(overview.salesOrderCount ?? 0),
+          revenue: amount(overview.salesValue),
+          lowStock: Number(overview.lowStockCount ?? 0),
+          overdue: Number(aging.summary.overdueInvoiceCount ?? 0),
+        },
+        `${yStr}:${user.id}`,
+      ),
       components: [
         {
           type: 'header',
@@ -157,7 +182,7 @@ export class NotificationProcessor extends WorkerHost {
         {
           type: 'body',
           parameters: [
-            p(yStr),
+            p(dayLabel(yStr)),
             p(num(overview.salesOrderCount)),
             p(amount(overview.salesValue)),
             p(num(overview.lowStockCount)),
@@ -185,12 +210,14 @@ export class NotificationProcessor extends WorkerHost {
       (r) => `• ${r.description || r.product_code || 'Unknown'}: ${r.current_stock} (min ${r.min_stock_level})`,
     );
     if (more > 0) lines.push(`…and ${more} more`);
-    const itemsList = lines.join('\n');
+    // One line: a template value cannot hold line breaks.
+    const itemsList = lines.join('  ').replace(/ {2,}•/g, ' •');
 
     // Template: body {{1}}=userName, {{2}}=companyName, {{3}}=itemsList
     return {
       kind: 'template',
       name: 'low_stock_alert',
+      text: lowStockText({ name: userName, company: companyName, items: lines.slice(0, shown.length), more: Math.max(more, 0) }, `${businessDate(new Date())}:${user.id}`),
       components: [
         {
           type: 'body',
@@ -218,6 +245,10 @@ export class NotificationProcessor extends WorkerHost {
     return {
       kind: 'template',
       name: 'overdue_payment_reminder',
+      text: overdueText(
+        { name: userName, company: companyName, customers: result.summary.overdueCustomers, total: totalAmount, oldestDays: Number(oldestDays) },
+        `${businessDate(new Date())}:${user.id}`,
+      ),
       components: [
         {
           type: 'header',
@@ -272,28 +303,63 @@ export class NotificationProcessor extends WorkerHost {
     });
   }
 
-  private async sendToLink(link: UserChannelLink, payload: NotificationPayload): Promise<void> {
-    const body = payload.kind === 'text' ? payload.body : `[${payload.name}]`;
+  private summaryTemplates(): string[] {
+    const listed = (process.env.WHATSAPP_SUMMARY_TEMPLATES ?? '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter((name) => /^[a-z0-9_]{1,512}$/.test(name));
+    return listed.length ? listed : ['daily_business_summary'];
+  }
+
+  private async wroteRecently(linkId: string): Promise<boolean> {
+    const last = await this.prisma.message.findFirst({
+      where: {
+        direction: MessageDirection.IN,
+        conversation: { userChannelLinkId: linkId },
+        createdAt: { gte: new Date(Date.now() - FREE_TEXT_WINDOW_MS) },
+        // A message typed on the website (stored with a "web:" id) does not open Meta's window: only a WhatsApp one does.
+        OR: [{ waMessageId: null }, { NOT: { waMessageId: { startsWith: 'web:' } } }],
+      },
+      select: { id: true },
+    });
+    return Boolean(last);
+  }
+
+  private async sendToLink(link: UserChannelLink, payload: NotificationPayload, scheduled: NotificationJob['type']): Promise<void> {
+    // Our own words while Meta allows them; the approved template otherwise.
+    const freeText = payload.kind === 'template' && (await this.wroteRecently(link.id)) ? payload.text : null;
+    const body = payload.kind === 'text' ? payload.body : (freeText ?? `[${payload.name}]`);
     const conversation = await this.getOrCreateConversation(link);
     const message = await this.prisma.message.create({
       data: {
         conversationId: conversation.id,
         direction: MessageDirection.OUT,
         body,
+        // Lets the web chat label it as a scheduled message.
+        payload: { scheduled },
         status: ChatMessageStatus.QUEUED,
       },
     });
 
     let result: { providerMessageId: string | null };
-    if (payload.kind === 'template') {
-      result = await this.adapter.sendTemplate({
-        to: link.phoneNumber,
-        name: payload.name,
-        languageCode: 'en',
-        components: payload.components,
+    try {
+      if (payload.kind === 'template' && freeText === null) {
+        result = await this.adapter.sendTemplate({
+          to: link.phoneNumber,
+          name: payload.name,
+          languageCode: 'en',
+          components: payload.components,
+        });
+      } else {
+        result = await this.adapter.sendText({ to: link.phoneNumber, body });
+      }
+    } catch (err) {
+      // Not left as QUEUED: nothing will send it later.
+      await this.prisma.message.update({
+        where: { id: message.id },
+        data: { status: ChatMessageStatus.FAILED, error: (err as Error).message.slice(0, 500) },
       });
-    } else {
-      result = await this.adapter.sendText({ to: link.phoneNumber, body: payload.body });
+      throw err;
     }
 
     await this.prisma.message.update({
