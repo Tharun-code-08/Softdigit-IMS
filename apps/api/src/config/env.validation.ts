@@ -245,8 +245,8 @@ export const envValidationSchema = Joi.object({
    * Who reads photos and PDFs attached in Ask AI (AI-3): bedrock (Claude in Amazon Bedrock, for production) or
    * anthropic (local testing only: refused unless NODE_ENV is development or test). Unset = attachments are not read.
    */
-  AI_VISION_PROVIDER: Joi.string().trim().lowercase().valid('bedrock', 'anthropic').empty('').optional(),
-  /** Model for photos and PDFs; defaults to anthropic.claude-opus-5-5 on Bedrock, claude-opus-5-5 on Anthropic. */
+  AI_VISION_PROVIDER: Joi.string().trim().lowercase().valid('nova', 'bedrock', 'anthropic').empty('').optional(),
+  /** Model for photos and PDFs; defaults to apac.amazon.nova-pro-v1:0 (nova), anthropic.claude-opus-5-5 (bedrock), claude-opus-5-5 (anthropic). */
   AI_VISION_MODEL: Joi.string().trim().empty('').optional(),
   /**
    * Reading photos of notes, bills and lists (all optional). AI_READING_MODEL defaults to AI_VISION_MODEL; effort

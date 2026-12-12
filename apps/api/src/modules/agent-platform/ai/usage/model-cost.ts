@@ -41,6 +41,11 @@ const claude = (input: number, output: number, cacheRead: number): ModelPrice =>
   cacheRead: Math.round(cacheRead * USD),
 });
 
+const flat = (input: number, output: number): ModelPrice => {
+  const rate = Math.round(input * USD);
+  return { input: rate, output: Math.round(output * USD), cacheWrite5m: rate, cacheWrite1h: rate, cacheRead: rate };
+};
+
 const BUILT_IN: Record<string, ModelPrice> = {
   'deepseek-chat': { input: 280_000, output: 420_000, cacheWrite5m: 280_000, cacheWrite1h: 280_000, cacheRead: 280_000 },
   'deepseek-reasoner': { input: 280_000, output: 420_000, cacheWrite5m: 280_000, cacheWrite1h: 280_000, cacheRead: 280_000 },
@@ -48,6 +53,9 @@ const BUILT_IN: Record<string, ModelPrice> = {
   'claude-sonnet-5-5': claude(2, 10, 0.1),
   'claude-haiku-5-5': { ...claude(0.1, 0.5, 0.01), over100k: claude(0.5, 2.5, 0.05) },
   'claude-fable-5-2': claude(8, 40, 0.2),
+  // Amazon Nova, AWS price list for Mumbai (checked 2026-12-12). No cache is used, so cache rates are the input rate.
+  'apac.amazon.nova-pro-v1:0': flat(0.94, 3.76),
+  'global.amazon.nova-2-lite-v1:0': flat(0.35, 2.95),
 };
 
 let overrides: Record<string, ModelPrice> = {};
