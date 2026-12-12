@@ -176,7 +176,9 @@ export class ConversationService {
 
     void this.links
       .touchLastSeen(link)
-      .then(() => this.buildReply(link, conversation, inbound.text, inboundMessage.id))
+      // The webhook runs with system access to find the sender's company. The turn itself runs inside that company
+      // with row-level security on, as the file path does, so an answer or an approval can only touch its own data.
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, conversation, inbound.text, inboundMessage.id)))
       .then((reply) => this.queueReply(conversation, reply))
       .then(() => this.summarization.maybeSummarize(conversation.id, link.companyId))
       .catch((err: Error) =>
