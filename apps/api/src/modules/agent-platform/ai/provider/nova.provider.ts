@@ -56,7 +56,8 @@ export class NovaProvider implements AiProvider {
     });
 
     const content = response.output?.message?.content ?? [];
-    const answer = request.responseSchema ? content.find((b) => b.toolUse)?.toolUse?.input : undefined;
+    const given = request.responseSchema ? content.find((b) => b.toolUse)?.toolUse?.input : undefined;
+    const answer = given === undefined ? undefined : withNulls(request.responseSchema!, given);
     const text = answer === undefined ? unfenced(content.map((b) => b.text ?? '').join('')) : JSON.stringify(answer);
     const stop = response.stopReason ?? null;
     return {
@@ -113,6 +114,25 @@ function block(attachment: AiAttachment, index: number): ContentBlock {
   // A document's name may hold only letters, digits, spaces, hyphens and brackets, so the file's own is not used.
   if (attachment.kind === 'pdf') return { document: { format: 'pdf', name: `paper ${index + 1}`, source: { bytes } } };
   return { image: { format: IMAGE_FORMAT[attachment.mediaType as keyof typeof IMAGE_FORMAT], source: { bytes } } };
+}
+
+type Shape = { type?: string; anyOf?: Shape[]; properties?: Record<string, Shape>; items?: Shape };
+
+/**
+ * Nova leaves out a field that has no value, even when the shape requires it. A field that may be null is put back as
+ * null; any other missing field stays missing, so a broken answer is still refused.
+ */
+function withNulls(schema: Shape, value: unknown): unknown {
+  const nullable = schema.anyOf?.some((s) => s.type === 'null');
+  const shape = nullable ? schema.anyOf!.find((s) => s.type !== 'null')! : schema;
+  if (Array.isArray(value)) return shape.items ? value.map((v) => withNulls(shape.items!, v)) : value;
+  if (!value || typeof value !== 'object' || !shape.properties) return value;
+  const out: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+  for (const [key, child] of Object.entries(shape.properties)) {
+    if (out[key] !== undefined) out[key] = withNulls(child, out[key]);
+    else if (child.anyOf?.some((s) => s.type === 'null')) out[key] = null;
+  }
+  return out;
 }
 
 /** Nova may wrap JSON it was asked for as plain text in a code fence. */

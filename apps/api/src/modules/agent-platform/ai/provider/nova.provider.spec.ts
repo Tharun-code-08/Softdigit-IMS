@@ -45,6 +45,14 @@ describe('NovaProvider', () => {
     expect(onUsage).toHaveBeenCalledWith(expect.objectContaining({ provider: 'nova', inputTokens: 900, outputTokens: 40, estimated: false }));
   });
 
+  it('puts back as null a field Nova left out, only where null is allowed', async () => {
+    const optional = { anyOf: [{ type: 'string' }, { type: 'null' }] };
+    const schema = { type: 'object', properties: { kind: { type: 'string' }, notes: optional, lines: { type: 'array', items: { type: 'object', properties: { rate: optional } } } } };
+    send.mockResolvedValue({ output: { message: { content: [{ toolUse: { name: 'give_answer', input: { lines: [{}] } } }] } }, stopReason: 'tool_use', usage });
+    const result = await nova().runConversation(request({ responseSchema: schema }));
+    expect(JSON.parse(result.text)).toEqual({ lines: [{ rate: null }], notes: null });
+  });
+
   it('takes the code fence off a JSON reply asked for as text, and reports a blocked picture as a refusal', async () => {
     send.mockResolvedValueOnce({ output: { message: { content: [{ text: '```json\n{"a":1}\n```' }] } }, stopReason: 'end_turn', usage });
     expect((await nova().runConversation(request())).text).toBe('{"a":1}');
