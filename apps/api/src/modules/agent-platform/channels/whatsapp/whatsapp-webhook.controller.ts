@@ -24,6 +24,7 @@ import { WhatsAppInboundService, type WorkspaceNumberChange } from '../../../wha
 import { verifyMetaSignature } from './whatsapp-signature.util';
 // The engine's module imports this one, so the service is looked up at run time rather than injected.
 import { IntakeService } from '../../../whatsapp-intake/intake.service';
+import { VoiceNoteService } from '../../voice/voice-note.service';
 
 type MetaWebhookMessage = {
   id?: string;
@@ -42,6 +43,8 @@ type MetaWebhookMessage = {
   image?: { id?: string; mime_type?: string; caption?: string };
   /** A file: spreadsheet, PDF, … (AI-5). */
   document?: { id?: string; mime_type?: string; filename?: string; caption?: string };
+  /** A voice note or an audio file. */
+  audio?: { id?: string; mime_type?: string; voice?: boolean };
 };
 
 type MetaWebhookPayload = {
@@ -77,6 +80,7 @@ export class WhatsAppWebhookController {
     private readonly conversations: ConversationService,
     @Optional() private readonly workspaceNumbers?: WhatsAppInboundService,
     @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional() private readonly voiceNotes?: VoiceNoteService,
   ) {}
 
   private intakeService: IntakeService | null | undefined;
@@ -206,6 +210,11 @@ export class WhatsAppWebhookController {
                 caption: media.caption,
                 timestamp: ts,
               });
+            } else if (message.type === 'audio' && message.audio?.id && this.voiceNotes) {
+              // A voice note: heard, said back, and answered as typed text. Not awaited: hearing takes a few seconds and
+              // Meta wants the webhook answered quickly.
+              const voice = { waMessageId: message.id ?? '', from: message.from, mediaId: message.audio.id, mimeType: message.audio.mime_type ?? 'audio/ogg', timestamp: ts };
+              void this.voiceNotes.handle(voice).catch((err: Error) => this.logger.error(`Voice note ${message.id ?? '<no id>'} failed: ${err.message}`));
             } else if (message.type && MEDIA_TYPES.has(message.type)) {
               // Voice note, image, document, etc. — acknowledge gracefully.
               await this.conversations.handleInboundMedia({
