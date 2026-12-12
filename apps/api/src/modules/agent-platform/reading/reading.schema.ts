@@ -127,8 +127,11 @@ function numbersIn(text: string): number[] {
   const plain = text
     .replace(/[௦-௯]/g, (d) => String(d.charCodeAt(0) - 0x0be6))
     .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
-    .replace(/(\d),(?=\d)/g, '$1');
-  return (plain.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+    .replace(/(\d),(?=\d)/g, '$1')
+    // The "x" of "x 10" and "10x2" is a times sign, not part of a word.
+    .replace(/(?<!\p{L})[x×](?=\s*\d)/gu, ' ');
+  // A digit inside a word or a code ("E2E", "MXKL9") is part of a name, not a figure.
+  return (plain.match(/(?<![\p{L}\p{M}\d.])\d+(?:\.\d+)?/gu) ?? []).map(Number);
 }
 
 /**
