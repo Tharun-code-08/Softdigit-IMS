@@ -134,7 +134,7 @@ describe('ReadingDraftService: making a draft from a reading', () => {
     const h = build();
     const out = (await h.registry.get('draft_po_from_reading')!.handler(ctx, { reading: 7 })) as { task_number: number; summary: string; note: string };
     const input = h.tasks.createDraft.mock.calls[0]![0];
-    expect(input).toMatchObject({ companyId: 'c1', conversationId: 'conv-1', requestedById: 'u1', type: 'reading.po', steps: ['reading.create_products', 'reading.create_supplier', 'reading.create_po'] });
+    expect(input).toMatchObject({ companyId: 'c1', conversationId: 'conv-1', requestedById: 'u1', type: 'reading.po', steps: ['reading.create_supplier', 'reading.create_products', 'reading.create_po'] });
     expect(isReadingDraft(input.payload)).toBe(true);
     const draft = input.payload as unknown as ReadingDraft;
     expect(draft.lines.map((l) => [l.productId, l.quantity, l.rate])).toEqual([['p-sugar', 10, 100], [null, 10, 100]]);

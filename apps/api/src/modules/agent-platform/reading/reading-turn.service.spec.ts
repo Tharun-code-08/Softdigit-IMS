@@ -34,7 +34,7 @@ describe('ReadingTurnService', () => {
     const onUsage = jest.fn();
     const read = jest.fn(async (_images, _note, options: { onUsage: (u: AiCallUsage) => void }) => {
       options.onUsage(usage());
-      return { ok: true, parsed: { reading: { kind: 'PURCHASE_ORDER' }, truncated: false }, model: 'claude-opus-5-5' };
+      return { ok: true, parsed: { reading: { kind: 'PURCHASE_ORDER', lines: [] }, truncated: false }, model: 'claude-opus-5-5' };
     });
     const { service, store, matcher } = build(read as never);
     const out = await service.read(input(onUsage));
@@ -54,7 +54,7 @@ describe('ReadingTurnService', () => {
     });
     const read = jest.fn(async (_i, _n, options: { onUsage: (u: AiCallUsage) => void }) => {
       options.onUsage(usage());
-      return { ok: true, parsed: { reading: {}, truncated: false }, model: 'm' };
+      return { ok: true, parsed: { reading: { lines: [] }, truncated: false }, model: 'm' };
     });
     const { service, store } = build(read as never);
     expect(await service.read(input(onUsage))).toMatchObject({ ok: true, overBudget: true, number: 41 });
@@ -64,10 +64,20 @@ describe('ReadingTurnService', () => {
   it('lets any other billing error stop the turn', async () => {
     const read = jest.fn(async (_i, _n, options: { onUsage: (u: AiCallUsage) => void }) => {
       options.onUsage(usage());
-      return { ok: true, parsed: { reading: {}, truncated: false }, model: 'm' };
+      return { ok: true, parsed: { reading: { lines: [] }, truncated: false }, model: 'm' };
     });
     const { service } = build(read as never);
     await expect(service.read(input(() => { throw new Error('db down'); }))).rejects.toThrow('db down');
+  });
+
+  it('takes a second look at lines close to several products, and marks what it picked', async () => {
+    const read = jest.fn().mockResolvedValue({ ok: true, parsed: { reading: { lines: [] }, truncated: false }, model: 'm' });
+    const { service, reader, matcher } = build(read);
+    const close = line(1, { match: { productId: null, label: null, code: null, uom: null, score: 0, method: 'none', suggestions: [{ id: 'p1', label: 'Oil 1L', score: 0.6 }, { id: 'p2', label: 'Oil 2L', score: 0.6 }] as never }, issues: [{ code: 'no_product_match' }] as never });
+    matcher.match.mockResolvedValue(matched({ lines: [close] }));
+    (reader as Record<string, unknown>).pickMatches = jest.fn().mockResolvedValue(new Map([[1, 1]]));
+    const out = await service.read(input(jest.fn()));
+    expect(out.ok && out.matched.lines[0]).toMatchObject({ match: { productId: 'p2', label: 'Oil 2L', method: 'ai' }, issues: [] });
   });
 
   it('returns why a reading failed, and keeps nothing', async () => {

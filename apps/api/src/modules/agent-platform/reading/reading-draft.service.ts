@@ -76,7 +76,7 @@ const NOTE_KINDS = [
 const MODULE_OF: Record<DraftAction, ModuleKey> = { purchase_order: 'purchase-orders', add_products: 'products', sales_order: 'sales', quotation: 'sales-quotations', stocktake: 'warehouse', opening_stock: 'products', price_change: 'products', customer_return: 'returns', delivery_note: 'dispatch', supplier_return: 'returns', supplier_bill: 'supplier-bills' };
 
 const DRAFT_KINDS: Record<DraftAction, { type: string; steps: string[] }> = {
-  purchase_order: { type: PO_TYPE, steps: [STEP_PRODUCTS, STEP_SUPPLIER, STEP_PO] },
+  purchase_order: { type: PO_TYPE, steps: [STEP_SUPPLIER, STEP_PRODUCTS, STEP_PO] },
   add_products: { type: PRODUCTS_TYPE, steps: [STEP_PRODUCTS] },
   sales_order: { type: SO_TYPE, steps: [STEP_CUSTOMER, STEP_SO] },
   quotation: { type: QUOTE_TYPE, steps: [STEP_CUSTOMER, STEP_QUOTE] },
@@ -628,7 +628,7 @@ export class ReadingDraftService implements OnModuleInit {
   private async ensureSupplier(user: RequestUser, draft: ReadingDraft, key: string): Promise<CreatedSupplier> {
     const name = draft.supplier.name?.trim() ?? '';
     if (!draft.supplier.create || draft.supplier.id || !name) return { supplierId: draft.supplier.id, name, created: false };
-    // Checked before anything is added, so a plan that cannot take the order gets no supplier either.
+    // The first step: an order the plan or the approver cannot take adds nothing at all.
     await this.subscriptions.assertTrialDocumentCap(user.companyId, 'purchase_orders');
     if (!(await this.mayAddSuppliers(user, draft.shop.id))) throw new ForbiddenException('You may not add suppliers.');
     const existing = await this.prisma.supplier.findFirst({ where: { companyId: user.companyId!, isActive: true, supplierName: { equals: name, mode: 'insensitive' } }, select: { id: true } });
