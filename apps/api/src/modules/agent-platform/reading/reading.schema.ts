@@ -116,7 +116,34 @@ export function parseReading(raw: string): ParsedReading {
   const parsed = ReadingSchema.parse(json);
   const lines: ReadingLine[] = parsed.lines
     .map((l) => ({ ...l, english: l.english || l.written, written: l.written || l.english }))
-    .filter((l) => l.written || l.english);
+    .filter((l) => l.written || l.english)
+    .map((l) => doubtMultipliedQuantity(l, parsed.transcript));
   const truncated = lines.length > MAX_READING_LINES;
   return { reading: { ...parsed, lines: lines.slice(0, MAX_READING_LINES) }, truncated };
+}
+
+/** Tamil (௦-௯) and Devanagari (०-९) digits as ordinary ones, thousands commas taken out. */
+function numbersIn(text: string): number[] {
+  const plain = text
+    .replace(/[௦-௯]/g, (d) => String(d.charCodeAt(0) - 0x0be6))
+    .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
+    .replace(/(\d),(?=\d)/g, '$1')
+    // The "x" of "x 10" and "10x2" is a times sign, not part of a word.
+    .replace(/(?<!\p{L})[x×](?=\s*\d)/gu, ' ');
+  // A digit inside a word or a code ("E2E", "MXKL9") is part of a name, not a figure.
+  return (plain.match(/(?<![\p{L}\p{M}\d.])\d+(?:\.\d+)?/gu) ?? []).map(Number);
+}
+
+/**
+ * "Rice 5kg x 10" read as quantity 50: the pack size multiplied into the count. A quantity that is nowhere on the line
+ * but is two of the line's numbers multiplied is marked unclear, so the person confirms it before anything is approved.
+ * It is not corrected here: "5 x 10" can honestly mean fifty.
+ */
+function doubtMultipliedQuantity(line: ReadingLine, transcript: string): ReadingLine {
+  if (line.quantity === null || line.unclear.includes('quantity')) return line;
+  const onPaper = transcript.split('\n').find((row) => row.includes(line.written)) ?? line.written;
+  const numbers = numbersIn(onPaper);
+  if (numbers.includes(line.quantity)) return line;
+  const multiplied = numbers.some((a, i) => numbers.some((b, j) => i < j && a * b === line.quantity));
+  return multiplied ? { ...line, unclear: [...line.unclear, 'quantity'] } : line;
 }

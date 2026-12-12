@@ -27,6 +27,7 @@ import type { AiProvider } from './ai/provider/ai-provider.interface';
 import { selectAiProvider, selectVisionProvider, type VisionAi } from './ai/provider/ai-provider.factory';
 import { AI_PROVIDER, AI_VISION } from './ai/provider/ai-provider.token';
 import { BedrockProvider } from './ai/provider/bedrock.provider';
+import { BedrockConverseProvider } from './ai/provider/bedrock-converse.provider';
 import { DeepSeekProvider } from './ai/provider/deepseek.provider';
 import { StorageModule } from '@/common/storage/storage.module';
 import { AnthropicProvider } from './ai/provider/anthropic.provider';
@@ -209,12 +210,13 @@ import { SummarizationService } from './ai/summarization.service';
         selectAiProvider(config, deepseek, anthropic, () => guardrails.preferBackup()),
     },
     BedrockProvider,
+    BedrockConverseProvider,
     {
       provide: AI_VISION,
-      inject: [ConfigService, AnthropicProvider, BedrockProvider],
-      // AI_VISION_PROVIDER: who reads photos and PDFs (bedrock in production, anthropic locally); unset = off.
-      useFactory: (config: ConfigService, anthropic: AnthropicProvider, bedrock: BedrockProvider): VisionAi | null =>
-        selectVisionProvider(config, anthropic, bedrock),
+      inject: [ConfigService, AnthropicProvider, BedrockProvider, BedrockConverseProvider],
+      // AI_VISION_PROVIDER: who reads photos and PDFs (kimi, nova or bedrock in production, anthropic locally); unset = off.
+      useFactory: (config: ConfigService, anthropic: AnthropicProvider, bedrock: BedrockProvider, converse: BedrockConverseProvider): VisionAi | null =>
+        selectVisionProvider(config, anthropic, bedrock, converse),
     },
     AiSettingsService,
     UsageLimitService,

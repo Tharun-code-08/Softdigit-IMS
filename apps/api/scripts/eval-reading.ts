@@ -8,8 +8,8 @@
  *   npm run ai:eval:reading --workspace=api -- notes
  *   npm run ai:eval:reading --workspace=api -- notes --model <id> --effort high --dry-run
  *
- * This calls the real vision model with AWS or Anthropic credentials from apps/api/.env and costs money (about 10 to 15
- * US cents a photo on the best model): --dry-run lists the cases and sends nothing. Nothing is saved anywhere, and the
+ * This calls the real vision model with AWS or Anthropic credentials from apps/api/.env and costs money (about 6 US cents a
+ * photo on Kimi K3, 1 on Nova Pro, 10 to 15 on the best Claude model): --dry-run lists the cases and sends nothing. Nothing is saved anywhere, and the
  * photos never leave your machine except to the model provider.
  */
 import { config as loadEnv } from 'dotenv';
@@ -18,6 +18,7 @@ import { extname, join } from 'node:path';
 import type { ConfigService } from '@nestjs/config';
 import { AnthropicProvider } from '../src/modules/agent-platform/ai/provider/anthropic.provider';
 import { BedrockProvider } from '../src/modules/agent-platform/ai/provider/bedrock.provider';
+import { BedrockConverseProvider } from '../src/modules/agent-platform/ai/provider/bedrock-converse.provider';
 import { selectVisionProvider } from '../src/modules/agent-platform/ai/provider/ai-provider.factory';
 import { callCostMicros } from '../src/modules/agent-platform/ai/usage/model-cost';
 import { ReadingService } from '../src/modules/agent-platform/reading/reading.service';
@@ -45,14 +46,14 @@ async function main() {
   if (!cases.length) throw new Error(`No .jpg, .png or .webp photos in ${dir}`);
 
   const env = { get: (key: string) => process.env[key] } as unknown as ConfigService;
-  const vision = selectVisionProvider(env, new AnthropicProvider(env), new BedrockProvider(env));
+  const vision = selectVisionProvider(env, new AnthropicProvider(env), new BedrockProvider(env), new BedrockConverseProvider(env));
   const reader = new ReadingService(env, vision);
   console.log(`${cases.length} photos; model ${reader.model() ?? 'none'}; effort ${process.env.AI_READING_EFFORT ?? 'high'}${dryRun ? '; dry run' : ''}`);
   if (dryRun) {
     for (const c of cases) console.log(`  ${c.file}`);
     return;
   }
-  if (!reader.available()) throw new Error('Reading is not available: set AI_VISION_PROVIDER (bedrock or anthropic) and its credentials, and use a model in the price table.');
+  if (!reader.available()) throw new Error('Reading is not available: set AI_VISION_PROVIDER (kimi, nova, bedrock or anthropic) and its credentials, and use a model in the price table.');
 
   const scores: CaseScore[] = [];
   let micros = 0;
