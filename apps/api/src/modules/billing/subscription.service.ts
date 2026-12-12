@@ -127,6 +127,10 @@ export class SubscriptionService {
     const limits = limitsFor(company.subscriptionPlan, override);
     const entitled = isSubscriptionEntitled(company, now);
     const allows = (feature: Parameters<typeof planAllowsFeature>[1]) => entitled && planAllowsFeature(company.subscriptionPlan, feature);
+    // Taking your data out stays open when a plan or trial has ended (the workspace is read-only, not locked): manual
+    // backups and report downloads follow the plan's tier alone. The write guard already lets /backups and /export through.
+    const keepsWhenEnded = (feature: Parameters<typeof planAllowsFeature>[1]) =>
+      company.subscriptionStatus !== SubscriptionStatus.SUSPENDED && planAllowsFeature(company.subscriptionPlan, feature);
 
     return {
       plan: company.subscriptionPlan,
@@ -162,7 +166,7 @@ export class SubscriptionService {
         api: allows('api'),
         vendorPortal: allows('vendor_portal'),
         auditRbac: allows('audit_rbac'),
-        backups: allows('backups'),
+        backups: keepsWhenEnded('backups'),
         accounting: allows('accounting'),
         pos: allows('pos'),
         accountingStandard: allows('accounting_standard'),
@@ -170,7 +174,7 @@ export class SubscriptionService {
         enterpriseReports: allows('enterprise_reports'),
         customization: allows('customization'),
         backupAutomation: allows('backup_automation'),
-        reportExport: allows('report_export'),
+        reportExport: keepsWhenEnded('report_export'),
       },
     };
   }
@@ -329,6 +333,19 @@ export class SubscriptionService {
       throw new ForbiddenException(
         `This feature requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`,
       );
+    }
+  }
+
+  /**
+   * For taking data out (manual backups): the plan's tier decides, and an ended plan or trial does not matter (the
+   * workspace is read-only, not locked). A suspended workspace stays closed.
+   */
+  async assertFeatureWhileEnded(companyId: string, feature: Parameters<typeof planAllowsFeature>[1]): Promise<void> {
+    const company = await this.prisma.company.findUnique({ where: { id: companyId } });
+    if (!company) throw new NotFoundException('Company not found');
+    if (company.subscriptionStatus === SubscriptionStatus.SUSPENDED) throw new ForbiddenException('Subscription is suspended. Contact support.');
+    if (!planAllowsFeature(company.subscriptionPlan, feature)) {
+      throw new ForbiddenException(`This feature requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`);
     }
   }
 

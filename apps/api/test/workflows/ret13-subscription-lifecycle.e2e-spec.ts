@@ -97,18 +97,22 @@ describe('RET-13 subscription lifecycle (e2e)', () => {
     // ── Trial: writable while it runs ───────────────────────────────────────
     await setCompany({ subscriptionPlan: SubscriptionPlan.TRIAL, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: null, trialStartsAt: new Date(Date.now() - 2 * DAY), trialEndsAt: new Date(Date.now() + 5 * DAY), subscriptionEndsAt: null });
     await expectWritable();
-    // The trial includes the core buying flow (purchase orders), but not contracts, which start at Pro.
+    // The trial has Starter's features (purchase orders, contracts), but not the Growth-only ones (advanced accounting).
     const po = await api.post('/api/v1/purchase-orders').send({ poDate: new Date().toISOString().slice(0, 10), shopId: ctx.shopId, supplier: 'Trial Supplier', items: [{ productId: ctx.productId, orderQty: 1, rate: 1 }] });
     expect(po.status).toBe(201);
-    const contract = await api.post('/api/v1/contracts').send({});
-    expect(contract.status).toBe(403);
-    expect(contract.body.error.code).toBe('PLAN_FEATURE_REQUIRED');
+    expect((await api.post('/api/v1/contracts').send({})).status).toBe(400);
+    const budgets = await api.post('/api/v1/accounting/budgets').send({});
+    expect(budgets.status).toBe(403);
+    expect(budgets.body.error.code).toBe('PLAN_FEATURE_REQUIRED');
 
     // ── Trial ended: read-only, nothing deleted ─────────────────────────────
     const dataBefore = await productCount();
     await setCompany({ trialEndsAt: new Date(Date.now() - DAY) });
     await expectReadOnly(/trial has ended/i);
     expect(await productCount()).toBe(dataBefore);
+    // Read-only keeps the way out open: manual backups and report downloads are still offered.
+    const ended = unwrap<{ features: { backups: boolean; reportExport: boolean; contracts: boolean } }>((await api.get('/api/v1/billing/subscription').expect(200)).body);
+    expect(ended.features).toMatchObject({ backups: true, reportExport: true, contracts: false });
 
     // ── Upgrade: a signed payment.captured webhook, delivered three times ───
     const upgrade = await order(SubscriptionPlan.PRO, BillingCycle.MONTHLY, 39900);
@@ -182,7 +186,7 @@ describe('RET-13 subscription lifecycle (e2e)', () => {
     await expect(
       subscriptions.activatePaidPlan({ companyId: ctx.companyId, plan: SubscriptionPlan.PRO, billingCycle: BillingCycle.MONTHLY, paymentId: 'pay_x', orderId: await order(SubscriptionPlan.PRO, BillingCycle.MONTHLY, 39900), amountPaise: 39900 }),
     ).rejects.toThrow(/Downgrades are not allowed/);
-    // The plan is lowered at renewal: every store stays readable, a fifth is refused.
+    // The plan is lowered at renewal: every store stays readable, a new one is refused (Starter allows 3).
     await setCompany({ subscriptionPlan: SubscriptionPlan.PRO, billingCycle: BillingCycle.MONTHLY });
     const shops = unwrap<unknown[]>((await api.get('/api/v1/shops').expect(200)).body);
     expect(shops.length).toBeGreaterThanOrEqual(4);

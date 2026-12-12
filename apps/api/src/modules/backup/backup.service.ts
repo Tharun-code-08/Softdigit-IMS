@@ -78,7 +78,8 @@ export class BackupService {
     if (user.supportSessionId) throw new ForbiddenException('Support sessions cannot access tenant backup data');
     const companyId = await this.subscriptions.resolveCompanyIdForUser(user);
     if (!companyId) throw new ForbiddenException('Organisation context is required');
-    await this.subscriptions.assertFeature(companyId, 'backups');
+    // Taking data out stays open when a plan has ended; restoring does not (applyRestore checks the plan itself).
+    await this.subscriptions.assertFeatureWhileEnded(companyId, 'backups');
     return companyId;
   }
 
@@ -335,6 +336,7 @@ export class BackupService {
 
   async applyRestore(user: RequestUser, restoreJobId: string, confirmationToken: string) {
     const companyId = await this.assertBackupAccess(user);
+    await this.subscriptions.assertFeature(companyId, 'backups');
     const restoreJob = await this.prisma.restoreJob.findFirst({
       where: { id: restoreJobId, companyId },
       include: { artifact: true },
