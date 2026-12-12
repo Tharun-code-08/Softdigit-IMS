@@ -1,0 +1,67 @@
+import { parseCorrections } from './draft-corrections';
+import { photoIntent } from './photo-intent';
+import { applyDraftEdits, buildReadingDraft, draftBlockers, draftSummary, draftView } from './reading-draft';
+import type { MatchedLine, MatchedReading, ReadingKind } from './reading.types';
+
+const shop = { id: 'shop-1', number: 'S1', name: 'Main shop' };
+const line = (index: number, productId: string | null, rate: number | null): MatchedLine => ({
+  index, written: `item ${index}`, english: `Item ${index}`, code: null, quantity: 2, unit: 'pcs', rate, amount: null, mrp: null, crossedOut: false, note: null, unclear: [],
+  match: { productId, label: productId ? `Item ${index}` : null, code: null, uom: null, score: productId ? 1 : 0, method: productId ? 'name' : 'none', suggestions: [] }, issues: [],
+});
+const reading = (lines: MatchedLine[], kind: ReadingKind = 'SALES_ORDER', over: Partial<MatchedReading> = {}): MatchedReading => ({
+  kind, language: 'en', legibility: 'clear', party: { name: 'Kumar Stores', phone: '9876543210', gstin: null, role: 'customer' }, date: null, reference: null, total: null,
+  lines, transcript: '', notes: null, truncated: false, supplier: null, customer: null, ...over,
+});
+const catalog = new Map([['p1', { purchasePrice: 40, sellingPrice: 55, uom: 'pcs' }]]);
+const base = { readingNumber: 3, shop, today: '2026-12-12', catalog, canCreateProducts: true };
+
+describe('a sales order or quotation draft from a reading', () => {
+  it('takes the price on the paper, else the selling price (never the purchase price)', () => {
+    const draft = buildReadingDraft({ ...base, action: 'sales_order', matched: reading([line(1, 'p1', null), line(2, 'p1', 60)]) });
+    expect(draft.lines.map((l) => [l.rate, l.rateFromCatalog])).toEqual([[55, true], [60, false]]);
+    expect(draftBlockers(draft)).toEqual([]);
+    expect(draftView(draft)).toMatchObject({ customer: 'Kumar Stores', customerOnFile: false, total: 230 });
+    expect(draftSummary(draft)).toContain('Customer: Kumar Stores (new: added when you approve)');
+    expect(draftSummary(draft)).toContain('Reply *approve* to create this sales order');
+  });
+
+  it('uses the customer on file', () => {
+    const matched = reading([line(1, 'p1', 60)], 'QUOTATION_REQUEST', { customer: { id: 'c1', label: 'Kumar Stores Pvt', score: 1, suggestions: [] } });
+    const draft = buildReadingDraft({ ...base, action: 'quotation', matched });
+    expect(draft.customer).toMatchObject({ id: 'c1', name: 'Kumar Stores Pvt' });
+    expect(draftSummary(draft)).toContain('Quotation draft');
+  });
+
+  it('will not sell what is not in the shop, or add it as a new product', () => {
+    const draft = buildReadingDraft({ ...base, action: 'sales_order', addNewProducts: true, matched: reading([line(1, null, 60)]) });
+    expect(draft.lines[0]!.isNew).toBe(false);
+    expect(draft.requires).toEqual([]);
+    expect(draftBlockers(draft).map((b) => b.text).join()).toContain('leave it out');
+    expect(() => applyDraftEdits(draft, [{ op: 'add_new_products' }], '2026-12-12')).toThrow(/already in your shop/);
+    expect(() => applyDraftEdits(draft, [{ op: 'make_new', line: 1, value: true }], '2026-12-12')).toThrow(/already in your shop/);
+  });
+
+  it('needs a customer, and takes a change of customer as a new one', () => {
+    const draft = buildReadingDraft({ ...base, action: 'sales_order', matched: reading([line(1, 'p1', 60)], 'SALES_ORDER', { party: null }) });
+    expect(draftBlockers(draft).map((b) => b.text)).toContain('Who is the customer? The paper does not say.');
+    const named = applyDraftEdits(draft, [{ op: 'header', field: 'customer', value: 'Selvi' }], '2026-12-12');
+    expect(named.customer).toEqual({ id: null, name: 'Selvi', phone: null, gstin: null });
+    expect(draftBlockers(named)).toEqual([]);
+    expect(() => applyDraftEdits(named, [{ op: 'header', field: 'supplier', value: 'X' }], '2026-12-12')).toThrow(/customer/);
+  });
+
+  it('reads plain-word price changes as the line price', () => {
+    expect(parseCorrections('1 selling 70', 'sales_order')).toEqual([{ op: 'set', line: 1, field: 'rate', value: 70 }]);
+    expect(parseCorrections('customer Selvi', 'quotation')).toEqual([{ op: 'header', field: 'customer', value: 'Selvi' }]);
+  });
+
+  it('decides from the paper first: "order this" on a customer order does not buy it', () => {
+    const order = reading([line(1, 'p1', 60)]);
+    expect(photoIntent(order, '')).toEqual({ kind: 'draft', action: 'sales_order' });
+    expect(photoIntent(order, 'order this')).toEqual({ kind: 'draft', action: 'sales_order' });
+    expect(photoIntent(order, 'make a quotation')).toEqual({ kind: 'draft', action: 'quotation' });
+    expect(photoIntent(order, 'make a PO')).toEqual({ kind: 'draft', action: 'purchase_order' });
+    expect(photoIntent(reading([line(1, 'p1', 60)], 'QUOTATION_REQUEST'), '')).toEqual({ kind: 'draft', action: 'quotation' });
+    expect(photoIntent(reading([line(1, 'p1', 60)], 'PRODUCT_LIST'), 'quote for these')).toEqual({ kind: 'draft', action: 'quotation' });
+  });
+});

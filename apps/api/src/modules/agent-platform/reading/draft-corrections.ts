@@ -1,4 +1,4 @@
-import type { DraftAction, DraftEdit } from './reading-draft';
+import { isSale, type DraftAction, type DraftEdit } from './reading-draft';
 
 /**
  * Corrections to a waiting list draft, said the way people say them on WhatsApp: "3 qty 20", "remove 5", "line 2 is
@@ -47,7 +47,8 @@ const RULES: Rule[] = [
     if (!m) return null;
     const word = m[2]!.toLowerCase();
     const selling = ['selling', 'sell', 'sp', 'mrp'].includes(word) || (word === 'price' && action === 'add_products');
-    return [{ op: 'set', line: Number(m[1]), field: selling ? 'sellingPrice' : 'rate', value: num(m[3]!) }];
+    // On a sale the line's price is the rate, whatever the person calls it.
+    return [{ op: 'set', line: Number(m[1]), field: selling && !isSale(action) ? 'sellingPrice' : 'rate', value: num(m[3]!) }];
   },
   // "5 unit kg"
   (t) => {
@@ -86,6 +87,11 @@ const RULES: Rule[] = [
   (t) => {
     const m = /^supplier\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);
     return m ? [{ op: 'header', field: 'supplier', value: m[1]!.trim() }] : null;
+  },
+  // "customer Kumar Stores", "customer: Kumar"
+  (t) => {
+    const m = /^customer\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);
+    return m ? [{ op: 'header', field: 'customer', value: m[1]!.trim() }] : null;
   },
   // "date 12/12/2026", "date 2026-12-12"
   (t) => {

@@ -7,7 +7,7 @@ import { draftButtons } from '../conversation/whatsapp-photos.service';
 import { AgentTaskService, type AgentTaskWithSteps } from '../tasks/agent-task.service';
 import { TaskFlowService } from '../tasks/task-flow.service';
 import { EDIT_HELP, EDIT_WORD, parseCorrections, type CorrectionStep } from './draft-corrections';
-import { DraftEditError, type DraftEdit, type ReadingDraft } from './reading-draft';
+import { DraftEditError, type DraftAction, type DraftEdit, type ReadingDraft } from './reading-draft';
 import { ReadingDraftService, isReadingDraft } from './reading-draft.service';
 import { parseChoice } from './photo-intent';
 import { draftBlockers } from './reading-draft';
@@ -57,7 +57,7 @@ export class ListDraftChatService {
     return isReadingDraft(task.payload) && draftBlockers(task.payload).length > 0;
   }
 
-  private async choose(link: UserChannelLink, conversation: Conversation, number: number, action: 'purchase_order' | 'add_products'): Promise<OutboundReply> {
+  private async choose(link: UserChannelLink, conversation: Conversation, number: number, action: DraftAction): Promise<OutboundReply> {
     const user = await this.links.buildRequestUser(link);
     if (!user) return { body: 'Your account is not active. Please contact your administrator.' };
     try {

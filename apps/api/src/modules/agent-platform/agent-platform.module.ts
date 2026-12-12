@@ -11,6 +11,7 @@ import { ProductsModule } from '../products/products.module';
 import { PurchaseOrdersModule } from '../purchase-orders/purchase-orders.module';
 import { ReportsModule } from '../reports/reports.module';
 import { SalesOrdersModule } from '../sales-orders/sales-orders.module';
+import { SalesQuotationsModule } from '../sales-quotations/sales-quotations.module';
 import { ShopsModule } from '../shops/shops.module';
 import { StorageLocationsModule } from '../storage-locations/storage-locations.module';
 import { StockTransfersModule } from '../stock-transfers/stock-transfers.module';
@@ -125,6 +126,7 @@ import { SummarizationService } from './ai/summarization.service';
     ShopsModule,
     PurchaseOrdersModule,
     SalesOrdersModule,
+    SalesQuotationsModule,
     WhatsAppBusinessModule,
     CustomersModule,
     GoodsReceiptsModule,

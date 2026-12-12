@@ -60,19 +60,39 @@ function build(lines: MatchedLine[] = [line(1, { english: 'Sugar', match: { prod
     bulkUpsert: jest.fn(async (_u: unknown, dto: { rows: Array<{ description: string }> }) => ({ results: dto.rows.map((r, i) => ({ productId: `new-${i + 1}`, productCode: `GEN-${i + 1}`, status: 'created', description: r.description })) })),
   };
   const purchaseOrders = { create: jest.fn().mockResolvedValue({ id: 'po1', poNumber: 'PO-1', totalValue: 1400 }) };
+  const customers = { create: jest.fn().mockResolvedValue({ id: 'cust-new' }) };
+  const salesOrders = { create: jest.fn().mockResolvedValue({ id: 'so1', soNumber: 'SO-1' }) };
+  const quotations = { create: jest.fn().mockResolvedValue({ id: 'q1', quoteNumber: 'SQT-1' }) };
+  (prisma as Record<string, unknown>).customer = { findFirst: jest.fn().mockResolvedValue(null) };
   const subscriptions = { assertTrialDocumentCap: jest.fn().mockResolvedValue(undefined) };
-  const service = new ReadingDraftService(registry, executor as never, tasks as never, store as never, prisma as never, products as never, purchaseOrders as never, subscriptions as never);
+  const service = new ReadingDraftService(registry, executor as never, tasks as never, store as never, prisma as never, products as never, purchaseOrders as never, subscriptions as never, customers as never, salesOrders as never, quotations as never);
   service.onModuleInit();
-  return { service, registry, runners, tasks, store, prisma, products, purchaseOrders, subscriptions };
+  return { service, registry, runners, tasks, store, prisma, products, purchaseOrders, subscriptions, customers, salesOrders, quotations };
 }
 
 const ctx = { user, companyId: 'c1', conversationId: 'conv-1' };
 
 describe('ReadingDraftService: making a draft from a reading', () => {
-  it('registers the three tools and the two step runners', () => {
+  it('registers its tools and step runners', () => {
     const h = build();
-    expect(['draft_po_from_reading', 'draft_products_from_reading', 'edit_draft'].map((n) => h.registry.get(n)?.confirmationRequired)).toEqual([true, true, true]);
-    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_po']);
+    const tools = ['draft_po_from_reading', 'draft_products_from_reading', 'draft_sales_order_from_reading', 'draft_quotation_from_reading', 'edit_draft'];
+    expect(tools.map((n) => h.registry.get(n)?.confirmationRequired)).toEqual([true, true, true, true, true]);
+    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_po', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
+  });
+
+  it('adds a new customer first, then makes the sales order for them', async () => {
+    const h = build();
+    const draft = { reading: true, version: 1, action: 'sales_order', shop: { id: 'shop-1' }, poDate: '2026-12-12', remarks: null, customer: { id: null, name: 'Selvi', phone: '9876543210', gstin: null }, supplier: { id: null, name: null }, lines: [{ index: 1, name: 'Sugar', productId: 'p-sugar', quantity: 2, rate: 55, removed: false, isNew: false, doubts: [] }] };
+    const task = { id: 't1' } as never;
+    const made = await h.runners.get('reading.create_customer')!.run(user, draft, task, { order: 1 } as never, {});
+    expect(h.customers.create).toHaveBeenCalledWith(user, { shopId: 'shop-1', customerName: 'Selvi', phone: '9876543210' });
+    await h.runners.get('reading.create_so')!.run(user, draft, task, { order: 2 } as never, { 'reading.create_customer': made });
+    expect(h.salesOrders.create.mock.calls[0]![1]).toMatchObject({ customerId: 'cust-new', items: [{ productId: 'p-sugar', quantity: 2, unitPrice: 55 }], idempotencyKey: 'agent-task:t1:2' });
+  });
+
+  it('does not let someone without sales permission draft an order', async () => {
+    const h = build();
+    await expect(h.service.createFromReading({ ...user, permissions: ['purchase_order:create'] } as RequestUser, 'c1', 'conv-1', 7, 'sales_order', {})).rejects.toThrow('may not');
   });
 
   it('builds the PO draft in code from the stored reading: the model gives only the number', async () => {

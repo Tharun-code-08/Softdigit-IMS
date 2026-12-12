@@ -12,6 +12,10 @@ export type PhotoIntent = { kind: 'draft'; action: DraftAction } | { kind: 'ask'
 
 const PO_WORDS = /\b(po|p\.o\.?|purchase\s*orders?|order\s+(?:these|this|them|it|all)|place\s+(?:an?\s+)?order|reorder)\b|ஆர்டர்|ऑर्डर/i;
 const PRODUCT_WORDS = /\b(products?|items?|add\s+(?:these|them|all|to\s+(?:my\s+)?(?:stock|catalogue|catalog))|new\s+items?|catalogue|catalog|create\s+(?:these|them))\b|பொருட்கள்|प्रोडक्ट|सामान/i;
+const EXPLICIT_PO = /\b(po|p\.o\.?|purchase\s*orders?)\b/i;
+const QUOTE_WORDS = /\b(quotation|quote|estimate)\b|கோட்டேஷன்|कोटेशन/i;
+const SALE_WORDS = /\b(sales?\s*order|s\.?o\.?\s+for|sell\s+(?:these|this|them))\b/i;
+const PRODUCT_ADD = /\b(add\s+(?:these|them|all)|new\s+(?:products?|items?)|add\s+(?:new\s+)?products?)\b/i;
 const QUESTION = /\?|\b(what|which|how\s+many|how\s+much|read|tell|check|total|explain|translate|who|when|why)\b/i;
 
 /** Papers whose lines can become a draft today (see CHAT_CAN in reading-render.ts). */
@@ -20,6 +24,18 @@ const LIST_KINDS: ReadonlySet<ReadingKind> = new Set(['PURCHASE_ORDER', 'PRODUCT
 export function photoIntent(matched: MatchedReading, caption: string): PhotoIntent {
   if (!matched.lines.length) return { kind: 'chat' };
   const said = caption.trim();
+  // A customer's order or quotation request is read as theirs: "order this" on it does not mean buying it. Only the
+  // words "purchase order" / "PO" (or asking to add products) turn it into something else.
+  if (matched.kind === 'SALES_ORDER' || matched.kind === 'QUOTATION_REQUEST') {
+    if (EXPLICIT_PO.test(said)) return { kind: 'draft', action: 'purchase_order' };
+    if (QUOTE_WORDS.test(said)) return { kind: 'draft', action: 'quotation' };
+    if (SALE_WORDS.test(said)) return { kind: 'draft', action: 'sales_order' };
+    if (PRODUCT_ADD.test(said)) return { kind: 'draft', action: 'add_products' };
+    if (said && QUESTION.test(said)) return { kind: 'chat' };
+    return { kind: 'draft', action: matched.kind === 'SALES_ORDER' ? 'sales_order' : 'quotation' };
+  }
+  if (QUOTE_WORDS.test(said)) return { kind: 'draft', action: 'quotation' };
+  if (SALE_WORDS.test(said)) return { kind: 'draft', action: 'sales_order' };
   const po = PO_WORDS.test(said);
   const products = PRODUCT_WORDS.test(said);
   // Both ("add the new items and make a PO"): the PO also adds what is missing, which the draft offers as one step.
