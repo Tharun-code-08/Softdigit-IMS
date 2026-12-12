@@ -21,6 +21,8 @@ export type MeUserPreferences = {
   defaultFilters?: Record<string, unknown>;
   pinned?: string[];
   order?: string[];
+  /** Scope `ui`: the first-run tour has been shown to this person. */
+  walkthroughSeen?: boolean;
 };
 
 export type ModuleBlock = 'config' | 'plan' | 'role' | 'permission';

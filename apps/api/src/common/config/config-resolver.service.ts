@@ -7,7 +7,7 @@ import { readSnapshot } from './config-compatibility';
 import { PublishedSnapshot, compileSnapshot, latestVersionCacheKey } from './config-snapshot';
 import { SNAPSHOT_POLICY, SnapshotIncompatibleError } from './snapshot-migrations';
 import { MODULE_KEYS, MODULE_REGISTRY, ModuleKey, ModuleSettings } from './module-registry';
-import { UserPreferences, applyMandatoryColumns, parseUserPreferences } from './user-preference.schema';
+import { UserPreferences, applyMandatoryColumns, parsePreferencesForScope } from './user-preference.schema';
 import type { CustomFieldSnapshot } from './custom-fields';
 
 /**
@@ -243,7 +243,7 @@ export class ConfigResolverService {
           select: { scope: true, prefs: true },
         });
         // Rows are validated on write; re-parse so a bad row can never reach the UI.
-        value = Object.fromEntries(rows.map((row) => [row.scope, parseUserPreferences(row.prefs)]));
+        value = Object.fromEntries(rows.map((row) => [row.scope, parsePreferencesForScope(row.scope, row.prefs)]));
         await this.redisCall('set', () =>
           this.redis.set(key, JSON.stringify(value), 'EX', PREFERENCES_TTL_SECONDS),
         );

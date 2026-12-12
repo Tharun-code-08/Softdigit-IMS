@@ -27,6 +27,13 @@ export const regionalPresentationPreferencesSchema = z.strictObject({
   timeZone: z.string().min(1).max(64).optional(),
 });
 
+/** What the person has already been shown, so it is not shown again on another browser or device. */
+export const uiPreferencesSchema = z.strictObject({
+  walkthroughSeen: z.boolean().optional(),
+});
+
+export type UiPreferences = z.infer<typeof uiPreferencesSchema>;
+
 export type RegionalPresentationPreferences = z.infer<typeof regionalPresentationPreferencesSchema>;
 
 export type UserPreferences = z.infer<typeof userPreferencesSchema>;
@@ -53,6 +60,25 @@ export function parseRegionalPresentationPreferences(input: unknown): RegionalPr
     throw new InvalidPreferencesException(result.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })));
   }
   return result.data;
+}
+
+export function parseUiPreferences(input: unknown): UiPreferences {
+  const result = uiPreferencesSchema.safeParse(input);
+  if (!result.success) {
+    throw new InvalidPreferencesException(result.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })));
+  }
+  return result.data;
+}
+
+export const SIDEBAR_PREFERENCE_SCOPE = 'sidebar';
+export const REGIONAL_PREFERENCE_SCOPE = 'regional';
+export const UI_PREFERENCE_SCOPE = 'ui';
+
+/** Each scope has its own shape; every other scope is a list's columns, sort and filters. */
+export function parsePreferencesForScope(scope: string, input: unknown): UserPreferences {
+  if (scope === REGIONAL_PREFERENCE_SCOPE) return parseRegionalPresentationPreferences(input) as UserPreferences;
+  if (scope === UI_PREFERENCE_SCOPE) return parseUiPreferences(input) as UserPreferences;
+  return parseUserPreferences(input);
 }
 
 /** Drops hidden columns the business config makes mandatory; applied on every read. */
