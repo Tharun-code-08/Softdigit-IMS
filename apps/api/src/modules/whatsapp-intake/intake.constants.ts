@@ -50,11 +50,29 @@ export const DOC_TYPE_OPTIONS: ReadonlyArray<{ type: WhatsAppIntakeDocType; titl
  * Two more rows in the same list for staff: a handwritten or printed list the assistant reads line by line (matching
  * your products, in English, Tamil or Hindi) and turns into a purchase order or new products.
  */
-export type ReadAction = 'po' | 'products';
-export const READ_OPTIONS: ReadonlyArray<{ action: ReadAction; title: string; description: string; label: string; caption: string }> = [
+export type ReadAction = 'po' | 'products' | 'count' | 'return';
+export const READ_OPTIONS: ReadonlyArray<{ action: 'po' | 'products'; title: string; description: string; label: string; caption: string }> = [
   { action: 'po', title: 'Order list → make PO', description: 'A handwritten or printed order', label: 'order list', caption: 'make a purchase order' },
   { action: 'products', title: 'Product / price list', description: 'Add the items as products', label: 'product list', caption: 'add these as new products' },
 ];
+
+/** Types the document engine cannot read, which the assistant can: their own menu row sends a staff photo to it. */
+export const TYPE_READS: Partial<Record<WhatsAppIntakeDocType, 'count' | 'return'>> = {
+  STOCK_COUNT: 'count',
+  RETURN: 'return',
+};
+
+/** What a staff photo is called in replies, and the words the assistant's reading gets with it. */
+export const READ_WORDS: Record<ReadAction, { label: string; caption: string }> = {
+  po: { label: 'order list', caption: 'make a purchase order' },
+  products: { label: 'product list', caption: 'add these as new products' },
+  count: { label: 'stock count sheet', caption: 'record this as a stock count' },
+  return: { label: 'return note', caption: 'this is a goods return note' },
+};
+
+export function isReadAction(value: unknown): value is ReadAction {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(READ_WORDS, value);
+}
 
 export const DOC_TYPE_LABEL: Record<WhatsAppIntakeDocType, string> = {
   PURCHASE_BILL: 'Purchase bill',
@@ -91,7 +109,7 @@ export function parseChoice(id: string | undefined | null): ParsedChoice | null 
     const type = value as WhatsAppIntakeDocType;
     return (Object.values(WhatsAppIntakeDocType) as string[]).includes(type) ? { action: 'type', type } : null;
   }
-  if (action === 'read') return value === 'po' || value === 'products' ? { action: 'read', read: value } : null;
+  if (action === 'read') return isReadAction(value) ? { action: 'read', read: value } : null;
   if ((action === 'ok' || action === 'edit' || action === 'no') && UUID.test(value ?? '')) return { action, documentId: value };
   return null;
 }
@@ -113,6 +131,8 @@ export function photoIntent(text: string | null | undefined): { read: ReadAction
   // A question ("show overdue invoices", "what items are low?") is for the assistant, not about the photo.
   if (/\?/.test(t) || /^\s*(show|list|how|what|which|who|when|where|give|tell|check|find|get|send)\b/i.test(t)) return null;
   if (/\b(receipts?|payments?|paid)\b/i.test(t)) return { type: 'PAYMENT_RECEIPT' };
+  if (/\b(stock\s*-?\s*(count|take)|stocktake|physical\s+(count|stock))\b/i.test(t)) return { read: 'count' };
+  if (/\b(goods|sales|purchase|customer|supplier|stock)\s+returns?\b|\breturn\s+(note|slip)\b/i.test(t)) return { read: 'return' };
   if (/\b(po|purchase\s+orders?|order\s+list|indent|order\s+these|to\s+order)\b/i.test(t)) return { read: 'po' };
   if (/\b(products?|items?|price\s*list|rate\s*list|catalog(ue)?|new\s+stock\s+list)\b/i.test(t)) return { read: 'products' };
   if (/\b(bills?|invoices?)\b/i.test(t)) return { type: 'PURCHASE_BILL' };

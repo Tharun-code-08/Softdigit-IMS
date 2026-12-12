@@ -32,6 +32,9 @@ import {
   MEDIA_EXT,
   PLATFORM_CHANNEL,
   READ_OPTIONS,
+  READ_WORDS,
+  TYPE_READS,
+  isReadAction,
   RATE_LIMIT,
   RATE_WINDOW_MS,
   PHOTO_WORDS_WINDOW_MS,
@@ -212,13 +215,18 @@ export class IntakeService {
     const rows = DOC_TYPE_OPTIONS.filter((o) => allowed.includes(o.type)).map((o) => ({
       id: typeChoiceId(o.type),
       title: o.title,
-      description: SUPPORTED_TYPES.includes(o.type) ? o.description : `${o.description} (coming soon)`,
+      description: SUPPORTED_TYPES.includes(o.type) || this.assistantRead(sender, o.type) ? o.description : `${o.description} (coming soon)`,
     }));
     // Staff can also have a list read by the assistant (a purchase order, or new products) instead of the document engine.
     if (sender.kind === WhatsAppIntakeSenderKind.STAFF && this.assistant) {
       for (const o of READ_OPTIONS) rows.push({ id: readChoiceId(o.action), title: o.title, description: o.description });
     }
     return this.channels.send(job.companyId, job.channelKey, job.from, { text: body, list: { button: 'Choose type', rows } });
+  }
+
+  /** The assistant's reading for a type the document engine cannot read, when this sender can have it. */
+  private assistantRead(sender: IntakeSender, type: WhatsAppIntakeDocType): ReadAction | undefined {
+    return sender.kind === WhatsAppIntakeSenderKind.STAFF && this.assistant ? TYPE_READS[type] : undefined;
   }
 
   private async onText(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocumentId: string | null }): Promise<void> {
@@ -243,6 +251,8 @@ export class IntakeService {
         await this.reply(job, 'You can send only payment receipts on this number.');
         return;
       }
+      const read = this.assistantRead(sender, choice.type);
+      if (read) return this.onReadChoice(job, sender, session, read);
       if (!SUPPORTED_TYPES.includes(choice.type)) {
         await this.reply(job, `${DOC_TYPE_LABEL[choice.type]} can't be read on WhatsApp yet; it's coming soon. Enter it on the website for now.`);
         return;
@@ -327,7 +337,7 @@ export class IntakeService {
 
     const allowed = this.allowedTypes(sender);
     // The person already said "read this as a list": hand the stored photo to the assistant.
-    if (session.pendingReadAction === 'po' || session.pendingReadAction === 'products') {
+    if (isReadAction(session.pendingReadAction)) {
       await this.prisma.whatsAppIntakeSession.update({ where: { id: session.id }, data: { pendingReadAction: null, pendingDocType: null, pendingDocumentId: null } });
       await this.handOver(job, sender, doc.id, session.pendingReadAction);
       return;
@@ -367,7 +377,7 @@ export class IntakeService {
       await this.reply(job, 'Only staff can have a list read this way.');
       return;
     }
-    const label = READ_OPTIONS.find((o) => o.action === read)!.label;
+    const label = READ_WORDS[read].label;
     if (session.pendingDocumentId) {
       const doc = await this.prisma.whatsAppIntakeDocument.findFirst({
         where: { id: session.pendingDocumentId, companyId: job.companyId, phoneNumber: job.from, status: WhatsAppIntakeStatus.RECEIVED },
@@ -385,7 +395,7 @@ export class IntakeService {
   /** Gives a stored photo to the assistant's list reading; the document leaves the engine's queue. */
   private async handOver(job: IntakeInboundJob, sender: IntakeSender, documentId: string, read: ReadAction, words?: string): Promise<void> {
     const doc = await this.prisma.whatsAppIntakeDocument.findFirst({ where: { id: documentId, companyId: job.companyId } });
-    const option = READ_OPTIONS.find((o) => o.action === read)!;
+    const option = READ_WORDS[read];
     if (!doc || !doc.mediaKey || !sender.userId || !this.assistant) {
       await this.reply(job, 'I could not take that photo. Please send it again.');
       return;
