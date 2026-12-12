@@ -10,7 +10,14 @@ const OTHER = '22222222-2222-4222-8222-222222222222';
 const user = { id: 'user-1', companyId: COMPANY, role: 'OWNER', email: 'owner@example.com' } as unknown as RequestUser;
 const dto = { code: 'one-time-code-123', wabaId: '1000001', phoneNumberId: '2000002', mode: 'CLOUD' as const };
 
-function setup(options: { plan?: SubscriptionPlan; owner?: { id: string; companyId: string | null; status: ChannelAccountStatus } | null } = {}) {
+function setup(
+  options: {
+    plan?: SubscriptionPlan;
+    owner?: { id: string; companyId: string | null; status: ChannelAccountStatus } | null;
+    /** WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID, and the row found for it. */
+    defaultSenderId?: string;
+  } = {},
+) {
   const saved = (data: Record<string, unknown>) => ({ id: 'acct-1', createdAt: new Date(), updatedAt: new Date(), ...data });
   const prisma = {
     company: {
@@ -46,7 +53,8 @@ function setup(options: { plan?: SubscriptionPlan; owner?: { id: string; company
   };
   const audit = { logTenant: jest.fn().mockResolvedValue(undefined) };
   const templates = { ensure: jest.fn().mockResolvedValue({ status: 'PENDING' }), list: jest.fn().mockResolvedValue([]) };
-  const service = new WhatsAppBusinessService(prisma as never, graph as never, audit as never, templates as never);
+  const config = { get: jest.fn((key: string) => (key === 'WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID' ? options.defaultSenderId : undefined)) };
+  const service = new WhatsAppBusinessService(prisma as never, graph as never, audit as never, templates as never, config as never);
   return { service, prisma, graph, audit, templates };
 }
 
@@ -158,5 +166,97 @@ describe('WhatsAppBusinessService documents and credentials', () => {
     const off = setup();
     off.graph.isConfigured.mockReturnValue(false);
     await expect(off.service.overview(user)).resolves.toMatchObject({ available: false, appId: null, configId: null });
+  });
+});
+
+describe('WhatsAppBusinessService default sender', () => {
+  const SHARED = '7000007';
+  const sharedRow = async (over: Record<string, unknown> = {}) => {
+    const { encryptSecret } = await import('../../common/crypto/secret-cipher');
+    return {
+      id: 'acct-shared',
+      companyId: OTHER,
+      businessAccountId: '5000005',
+      phoneNumberId: SHARED,
+      displayPhone: '+1 555 873 3190',
+      verifiedName: 'Welsolved',
+      status: ChannelAccountStatus.ACTIVE,
+      accessToken: encryptSecret('shared-token', process.env.SMTP_CREDENTIALS_KEY!),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...over,
+    };
+  };
+  /** A workspace (COMPANY) with no number of its own, and the shared number held by OTHER. */
+  const borrowing = async (over: Record<string, unknown> = {}, plan?: SubscriptionPlan) => {
+    const made = setup({ defaultSenderId: SHARED, plan });
+    made.prisma.channelAccount.findUnique.mockResolvedValue((await sharedRow(over)) as never);
+    made.prisma.whatsAppDocumentSettings.findUnique.mockResolvedValue({ documentKinds: ['invoice'] });
+    return made;
+  };
+
+  it('sends for a workspace with no number of its own, with the shared number’s token', async () => {
+    const { service } = await borrowing();
+    await expect(service.credentialsFor(COMPANY, 'invoice')).resolves.toEqual({
+      companyId: COMPANY,
+      wabaId: '5000005',
+      phoneNumberId: SHARED,
+      accessToken: 'shared-token',
+    });
+    await expect(service.canSendDocuments(COMPANY)).resolves.toBe(true);
+    // Automatic sends still need the workspace to have chosen the kind.
+    await expect(service.credentialsFor(COMPANY, 'payment')).resolves.toBeNull();
+  });
+
+  it('prefers the workspace’s own number', async () => {
+    const { service, prisma } = await borrowing();
+    const { encryptSecret } = await import('../../common/crypto/secret-cipher');
+    prisma.channelAccount.findFirst.mockResolvedValue({
+      businessAccountId: '1000001',
+      phoneNumberId: '2000002',
+      accessToken: encryptSecret('own-token', process.env.SMTP_CREDENTIALS_KEY!),
+    });
+    await expect(service.credentialsFor(COMPANY, 'invoice')).resolves.toMatchObject({ phoneNumberId: '2000002', accessToken: 'own-token' });
+  });
+
+  it('keeps the plan rule: no sending on a plan without WhatsApp documents', async () => {
+    const { service } = await borrowing({}, SubscriptionPlan.TRIAL);
+    await expect(service.credentialsFor(COMPANY, 'invoice')).resolves.toBeNull();
+    await expect(service.canSendDocuments(COMPANY)).resolves.toBe(false);
+  });
+
+  it('sends nothing when the shared number was disconnected, or none is set', async () => {
+    const gone = await borrowing({ status: ChannelAccountStatus.DISABLED, accessToken: null });
+    await expect(gone.service.credentialsFor(COMPANY, 'invoice')).resolves.toBeNull();
+    const unset = setup();
+    unset.prisma.whatsAppDocumentSettings.findUnique.mockResolvedValue({ documentKinds: ['invoice'] });
+    await expect(unset.service.credentialsFor(COMPANY, 'invoice')).resolves.toBeNull();
+    expect(unset.prisma.channelAccount.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('tells the settings card which number stands in, but not the workspace that owns it', async () => {
+    const { service, templates } = await borrowing();
+    await expect(service.overview(user)).resolves.toMatchObject({
+      connection: null,
+      defaultSender: { verifiedName: 'Welsolved', displayPhone: '+1 555 873 3190' },
+    });
+    expect(templates.list).toHaveBeenCalledWith(COMPANY, '5000005');
+
+    const owner = await borrowing({ companyId: COMPANY });
+    owner.prisma.channelAccount.findFirst.mockResolvedValue((await sharedRow({ companyId: COMPANY })) as never);
+    await expect(owner.service.overview(user)).resolves.toMatchObject({ defaultSender: null, connection: { phoneNumberId: SHARED } });
+  });
+
+  it('will not let its owner disconnect it or swap in another number', async () => {
+    const { service, prisma, graph } = setup({ defaultSenderId: SHARED });
+    prisma.channelAccount.findFirst.mockResolvedValue((await sharedRow({ companyId: COMPANY })) as never);
+
+    await expect(service.disconnect(user)).rejects.toBeInstanceOf(ConflictException);
+    expect(graph.unsubscribeApp).not.toHaveBeenCalled();
+    expect(prisma.channelAccount.update).not.toHaveBeenCalled();
+
+    await expect(service.connect(user, dto)).rejects.toBeInstanceOf(ConflictException);
+    expect(graph.exchangeCode).not.toHaveBeenCalled();
+    expect(prisma.channelAccount.updateMany).not.toHaveBeenCalled();
   });
 });

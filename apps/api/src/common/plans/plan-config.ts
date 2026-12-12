@@ -303,8 +303,8 @@ export const CUSTOM_FIELDS_PER_MODULE: Readonly<Record<SubscriptionPlan, number>
  */
 /**
  * whatsapp_documents: sending customer documents from the workspace's own WhatsApp Business
- * number, starting at Pro. Meta bills the workspace's own WhatsApp account for each message,
- * so there is no cap.
+ * number (or the default sender when it has none), starting at Pro. Meta bills the account of
+ * the number that sends; no cap is applied.
  */
 export const WHATSAPP_DOCUMENTS_FEATURE: PlanFeature = 'whatsapp_documents';
 

@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AuditAction, ChannelAccountStatus, ChatChannel } from '@prisma/client';
 import { randomInt } from 'crypto';
 import { decryptSecretWithKeys, encryptSecret, getSmtpCredentialsKey, getSmtpCredentialsKeys } from '../../common/crypto/secret-cipher';
@@ -55,8 +56,12 @@ export type WhatsAppBusinessCredentials = { companyId: string; wabaId: string | 
 
 /**
  * A workspace's own WhatsApp Business number (connected through Meta Embedded Signup) and the
- * customer documents it sends. Meta bills the workspace's own WhatsApp account for messages,
- * so the platform only checks the plan, never a count.
+ * customer documents it sends. Meta bills the WhatsApp account of the number that sends, so
+ * the platform only checks the plan, never a count.
+ *
+ * A workspace with no number of its own sends from the default sender, when one is set
+ * (WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID): a number one workspace connected, whose token
+ * then sends for the others. Its owner cannot disconnect or replace it while it is the default.
  *
  * The browser never sees a token: it sends the one-time code from Meta's popup, the server
  * exchanges it, checks with Meta that the token really manages the business account and
@@ -71,7 +76,43 @@ export class WhatsAppBusinessService {
     private readonly graph: MetaGraphClient,
     private readonly audit: AuditService,
     private readonly templates: WhatsAppTemplatesService,
+    private readonly config: ConfigService,
   ) {}
+
+  private defaultSenderId(): string {
+    return String(this.config.get<string>('WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID') ?? '').trim();
+  }
+
+  /** Whether this is the number that also sends for workspaces with none of their own. */
+  isDefaultSender(phoneNumberId: string): boolean {
+    return Boolean(phoneNumberId) && phoneNumberId === this.defaultSenderId();
+  }
+
+  /** The default sender's row, held by the workspace that connected it; null when unset or not connected. */
+  private async defaultSender() {
+    const phoneNumberId = this.defaultSenderId();
+    if (!phoneNumberId) return null;
+    const row = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.channelAccount.findUnique({
+        where: { channel_phoneNumberId: { channel: ChatChannel.WHATSAPP, phoneNumberId } },
+      }),
+    );
+    return row?.companyId && row.status === ChannelAccountStatus.ACTIVE && row.accessToken ? row : null;
+  }
+
+  /** The default sender's sending credentials, for replies that belong to no single workspace. */
+  async defaultSenderCredentials(): Promise<{ phoneNumberId: string; accessToken: string } | null> {
+    const row = await this.defaultSender();
+    if (!row?.accessToken) return null;
+    return { phoneNumberId: row.phoneNumberId, accessToken: decryptSecretWithKeys(row.accessToken, getSmtpCredentialsKeys()).plaintext };
+  }
+
+  /** Refuses a change that would leave the workspaces on the default sender with nothing to send from. */
+  private defaultSenderInUse(): ConflictException {
+    return new ConflictException(
+      'This number also sends documents for workspaces that have no number of their own. Choose another default sender in the server settings before removing it.',
+    );
+  }
 
   private companyId(user: RequestUser): string {
     if (!user.companyId) throw new BadRequestException('Company context is required');
@@ -114,11 +155,15 @@ export class WhatsAppBusinessService {
   /** Everything the settings card needs, including the public values Meta's popup is opened with. */
   async overview(user: RequestUser) {
     const companyId = this.companyId(user);
-    const [planAllowed, connection, documentKinds] = await Promise.all([
+    const [planAllowed, connection, documentKinds, fallback] = await Promise.all([
       this.planAllowed(companyId),
       this.activeConnection(companyId),
       this.documentKinds(companyId),
+      this.defaultSender(),
     ]);
+    // Another workspace's number standing in; for its owner it is simply their connection.
+    const shared = fallback && fallback.companyId !== companyId ? fallback : null;
+    const sender = connection ?? shared;
     const available = this.graph.isConfigured();
     return {
       available,
@@ -128,7 +173,9 @@ export class WhatsAppBusinessService {
       appId: available ? this.graph.appId() : null,
       configId: available ? this.graph.signupConfigId() : null,
       connection: connection ? this.toDto(connection) : null,
-      templates: connection ? await this.templates.list(companyId, connection.businessAccountId) : [],
+      // What documents go from while the workspace has no number of its own.
+      defaultSender: shared ? { verifiedName: shared.verifiedName, displayPhone: shared.displayPhone } : null,
+      templates: sender ? await this.templates.list(companyId, sender.businessAccountId) : [],
       documentKinds,
       documentOptions: WHATSAPP_DOCUMENT_KIND_KEYS.map((key) => ({ key, label: WHATSAPP_DOCUMENT_KINDS[key] })),
     };
@@ -139,6 +186,10 @@ export class WhatsAppBusinessService {
     if (!this.graph.isConfigured()) throw new BadRequestException('Connecting WhatsApp is not available yet.');
     if (!(await this.planAllowed(companyId))) {
       throw new ForbiddenException(`Sending documents on WhatsApp requires ${planNeededFor(WHATSAPP_DOCUMENTS_FEATURE)}. Upgrade from Settings → Upgrade.`);
+    }
+    // Connecting another number would switch off the one this workspace shares with the others.
+    if (!this.isDefaultSender(dto.phoneNumberId) && this.isDefaultSender((await this.activeConnection(companyId))?.phoneNumberId ?? '')) {
+      throw this.defaultSenderInUse();
     }
 
     const token = await this.metaStep('Meta did not accept the sign-up. Please try connecting again.', () => this.graph.exchangeCode(dto.code));
@@ -229,6 +280,7 @@ export class WhatsAppBusinessService {
     const companyId = this.companyId(user);
     const row = await this.activeConnection(companyId);
     if (!row) return { disconnected: false };
+    if (this.isDefaultSender(row.phoneNumberId)) throw this.defaultSenderInUse();
 
     // Best effort: stop Meta sending this account's updates here. The token is dropped either way.
     if (row.businessAccountId && row.accessToken) {
@@ -293,16 +345,18 @@ export class WhatsAppBusinessService {
   }
 
   /**
-   * The connected number's credentials when this workspace sends `kind` on WhatsApp: on a plan that
-   * includes it, with a connected number, and with the kind switched on. Null otherwise.
+   * The credentials this workspace sends `kind` with: its own connected number, else the default
+   * sender; on a plan that includes WhatsApp documents, and with the kind switched on. Null otherwise.
    */
   async credentialsFor(
     companyId: string,
     kind: WhatsAppDocumentKind,
     options: { anyKind?: boolean } = {},
   ): Promise<WhatsAppBusinessCredentials | null> {
-    const [kinds, row] = await Promise.all([this.documentKinds(companyId), this.activeConnection(companyId)]);
-    if ((!options.anyKind && !kinds.includes(kind)) || !row?.accessToken || !(await this.planAllowed(companyId))) return null;
+    const [kinds, own] = await Promise.all([this.documentKinds(companyId), this.activeConnection(companyId)]);
+    if (!options.anyKind && !kinds.includes(kind)) return null;
+    const row = own?.accessToken ? own : await this.defaultSender();
+    if (!row?.accessToken || !(await this.planAllowed(companyId))) return null;
     return {
       companyId,
       wabaId: row.businessAccountId,
@@ -330,9 +384,10 @@ export class WhatsAppBusinessService {
     return row?.companyId ?? null;
   }
 
-  /** Whether the workspace can send documents on WhatsApp at all: on a plan with it, and a number connected. */
+  /** Whether the workspace can send documents on WhatsApp at all: on a plan with it, with a number to send from. */
   async canSendDocuments(companyId: string): Promise<boolean> {
-    const row = await this.activeConnection(companyId);
+    const own = await this.activeConnection(companyId);
+    const row = own?.accessToken ? own : await this.defaultSender();
     return Boolean(row?.accessToken) && (await this.planAllowed(companyId));
   }
 

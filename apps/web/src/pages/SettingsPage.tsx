@@ -1827,7 +1827,7 @@ export function SettingsPage() {
           )}
 
           <TabsContent value="whatsapp" className="mt-0">
-            <SettingsSectionHeader title="WhatsApp" description="Send bills and documents to customers from your own number, and manage linked devices." />
+            <SettingsSectionHeader title="WhatsApp" description="Send bills and documents to customers, and manage linked devices." />
             <SettingsWhatsAppTab />
           </TabsContent>
 

@@ -7,8 +7,10 @@ function setup() {
     documentWhatsAppOutbox: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findMany: jest.fn().mockResolvedValue([{ customerId: 'cust-1' }]),
+      findFirst: jest.fn().mockResolvedValue(null),
       count: jest.fn().mockResolvedValue(0),
     },
+    channelAccount: { findMany: jest.fn().mockResolvedValue([]) },
     whatsAppDocumentSettings: {
       findUnique: jest.fn().mockResolvedValue({ optedOutNumbers: ['910000000001'] }),
       upsert: jest.fn().mockResolvedValue({}),
@@ -18,10 +20,12 @@ function setup() {
       findUnique: jest.fn().mockResolvedValue(null),
       upsert: jest.fn().mockResolvedValue({}),
     },
-    company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Ram Stores' }) },
+    company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Ram Stores' }), findMany: jest.fn().mockResolvedValue([]) },
   };
   const business = {
     workspaceOfNumber: jest.fn().mockResolvedValue(COMPANY),
+    isDefaultSender: jest.fn((id: string) => id === '7000007'),
+    defaultSenderCredentials: jest.fn().mockResolvedValue({ phoneNumberId: '7000007', accessToken: 'shared-token' }),
     credentialsFor: jest.fn().mockResolvedValue({ companyId: COMPANY, wabaId: 'w', phoneNumberId: '2000002', accessToken: 'token' }),
   };
   const graph = { sendText: jest.fn().mockResolvedValue('wamid.reply') };
@@ -110,5 +114,57 @@ describe('WhatsAppInboundService', () => {
     const { service, business } = setup();
     business.workspaceOfNumber.mockRejectedValue(new Error('database down'));
     await expect(service.handleChange({ metadata: { phone_number_id: '2000002' } })).resolves.toBeUndefined();
+  });
+});
+
+describe('WhatsAppInboundService on the default sender', () => {
+  const SHOP_A = '33333333-3333-4333-8333-333333333333';
+  const SHOP_B = '44444444-4444-4444-8444-444444444444';
+  const OWN_NUMBER_SHOP = '55555555-5555-4555-8555-555555555555';
+  const metadata = { phone_number_id: '7000007' };
+
+  it('ticks a delivery on the send of whichever workspace made it', async () => {
+    const { service, prisma, business } = setup();
+    prisma.documentWhatsAppOutbox.findFirst.mockResolvedValue({ companyId: SHOP_B });
+    await service.handleChange({ metadata, statuses: [{ id: 'wamid.7', status: 'read', timestamp: '1796465529' }] });
+    expect(prisma.documentWhatsAppOutbox.updateMany.mock.calls[0][0].where).toMatchObject({ companyId: SHOP_B, providerMessageId: 'wamid.7' });
+    // Not the number's owner.
+    expect(business.workspaceOfNumber).not.toHaveBeenCalled();
+  });
+
+  it('ignores a report for a message no workspace sent', async () => {
+    const { service, prisma } = setup();
+    await service.handleChange({ metadata, statuses: [{ id: 'wamid.unknown', status: 'read' }] });
+    expect(prisma.documentWhatsAppOutbox.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('applies a STOP to every shop that reached the person from it, and confirms once', async () => {
+    const { service, prisma, graph } = setup();
+    prisma.documentWhatsAppOutbox.findMany.mockImplementation(({ distinct }: { distinct?: string[] }) =>
+      Promise.resolve(
+        distinct?.[0] === 'companyId'
+          ? [{ companyId: SHOP_A }, { companyId: SHOP_B }, { companyId: OWN_NUMBER_SHOP }]
+          : [{ customerId: 'cust-1' }],
+      ),
+    );
+    // This one sends from its own number, so a reply to the shared one is not about it.
+    prisma.channelAccount.findMany.mockResolvedValue([{ companyId: OWN_NUMBER_SHOP }]);
+    prisma.company.findMany.mockResolvedValue([{ companyName: 'Ram Stores' }, { companyName: 'Sri Traders' }]);
+
+    await service.handleChange({ metadata, messages: [{ from: '919876543210', type: 'text', text: { body: 'STOP' } }] });
+
+    const created = prisma.customerContactChannel.upsert.mock.calls.map((call) => call[0].create.companyId);
+    expect(created).toEqual([SHOP_A, SHOP_B]);
+    expect(prisma.company.findMany.mock.calls[0][0].where).toEqual({ id: { in: [SHOP_A, SHOP_B] } });
+    expect(graph.sendText).toHaveBeenCalledTimes(1);
+    expect(graph.sendText).toHaveBeenCalledWith('7000007', 'shared-token', '919876543210', expect.stringContaining('from Ram Stores, Sri Traders'));
+  });
+
+  it('says nothing to someone no shop has messaged', async () => {
+    const { service, prisma, graph } = setup();
+    prisma.documentWhatsAppOutbox.findMany.mockResolvedValue([]);
+    await service.handleChange({ metadata, messages: [{ from: '910000000000', type: 'text', text: { body: 'STOP' } }] });
+    expect(prisma.customerContactChannel.upsert).not.toHaveBeenCalled();
+    expect(graph.sendText).not.toHaveBeenCalled();
   });
 });
