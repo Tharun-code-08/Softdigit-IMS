@@ -68,6 +68,17 @@ describe('Webhooks (e2e)', () => {
     const published = await app.get(ConfigPublishService).publish({ companyId: ctx.companyId, expectedBaseVersion: versions.get(ctx.companyId) ?? 0, actorId: ctx.user.id });
     versions.set(ctx.companyId, published.version.version);
   }
+  /**
+   * Runs the relay until `done` is true. One tick claims the oldest 50 pending events of every company (not only this
+   * test's) and skips rows another relay is publishing, so after a busy test run a fixed handful of ticks is not enough.
+   */
+  async function relayUntil(done: () => Promise<boolean>) {
+    for (let i = 0; i < 200; i += 1) {
+      await asSystem(() => app.get(EventRelayService).tick());
+      if (await done()) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
   /** A stock alert for the company through the outbox and the relay, as a goods issue would emit it. */
   async function emitStockAlert(ctx: WorkflowContext, eventId = randomUUID()) {
     await asSystem(() =>
@@ -75,11 +86,7 @@ describe('Webhooks (e2e)', () => {
         app.get(OutboxService).emit(tx, { eventId, eventType: 'stock.fell-below-minimum', eventVersion: 1, aggregateType: 'Product', aggregateId: ctx.productId, companyId: ctx.companyId, payload: { productId: ctx.productId, productName: 'Webhook widget', shopId: ctx.shopId, critical: true, currentStock: 1 } }),
       ),
     );
-    for (let i = 0; i < 5; i += 1) {
-      await asSystem(() => app.get(EventRelayService).tick());
-      const row = await asSystem(() => prisma.outboxEvent.findFirst({ where: { eventId }, select: { status: true } }));
-      if (row?.status === 'ACKNOWLEDGED') break;
-    }
+    await relayUntil(async () => (await asSystem(() => prisma.outboxEvent.findFirst({ where: { eventId }, select: { status: true } })))?.status === 'ACKNOWLEDGED');
     return eventId;
   }
   const deliver = () => asSystem(() => app.get(WebhooksService).deliverDue());
@@ -202,10 +209,7 @@ describe('Webhooks (e2e)', () => {
     const issued = ok<{ id: string; invoiceNumber: string }>(
       await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, items: [{ description: 'Webhook widget', quantity: 2, unitPrice: 50, gstRate: 0 }] }),
     );
-    for (let i = 0; i < 6; i += 1) {
-      await asSystem(() => app.get(EventRelayService).tick());
-      if (await asSystem(() => prisma.webhookDelivery.count({ where: { endpointId: invoiceHook.id } }))) break;
-    }
+    await relayUntil(async () => (await asSystem(() => prisma.webhookDelivery.count({ where: { endpointId: invoiceHook.id } }))) > 0);
     sent.length = 0;
     answer = 200;
     await deliver();
