@@ -6,6 +6,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { activateBooks } from './helpers/accounting-books';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, unwrap } from './helpers/e2e-http';
+import { setModule } from './helpers/module-config';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Member = { companyId: string; code: string; name: string; isParent: boolean };
@@ -114,7 +115,8 @@ describe('Company groups and consolidated reports (e2e)', () => {
     expect(created.group!.members.map((m) => [m.companyId, m.isParent])).toEqual([[a.companyId, true]]);
     expect((await apiA.post('/api/v1/accounting/group').send({ name: 'Again' })).status).toBe(409);
 
-    // Candidates: B needs the right to close its books; C has no accounting turned on.
+    // Candidates: B needs the right to close its books; C has accounting switched off.
+    await setModule(app, c, 'accounting', false);
     const candidates = ok<Candidate[]>(await apiA.get('/api/v1/accounting/group/candidates'));
     expect(candidates.find((x) => x.companyId === b.companyId)?.reason).toBe('You need the right to close the books there');
     expect(candidates.find((x) => x.companyId === c.companyId)?.reason).toBe('Accounting is not turned on there');

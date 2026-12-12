@@ -486,7 +486,6 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarSection: 'accounting',
     sidebarPath: '/accounting',
     sidebarIcon: 'accounting',
-    defaultEnabled: false,
     planGate: 'accounting',
     requiredPermission: 'accounting:read',
   }),

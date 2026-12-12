@@ -16,6 +16,8 @@ const FEATURE_LABELS: Partial<Record<PlanFeature, string>> = {
   pos: 'The point of sale',
   accounting_standard: 'This accounting feature',
   accounting_advanced: 'This accounting feature',
+  gst_returns: 'GST returns',
+  einvoicing: 'E-invoicing',
   enterprise_reports: 'Enterprise reports',
   customization: 'Customization',
   report_export: 'Downloading reports',

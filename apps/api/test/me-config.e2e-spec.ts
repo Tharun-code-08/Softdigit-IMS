@@ -157,7 +157,7 @@ describe('GET /me/config and PUT /me/preferences (e2e)', () => {
   it('lists the apps each user may open, with every module in its app', async () => {
     if (!E2E_DB_ENABLED) return;
     const owner = await getConfig(a.ownerEmail);
-    // Accounting books are off by default; billing is on, so Accounting still opens. Compliance has GST & TDS and e-way bills on.
+    // Accounting and billing are on by default. Compliance has GST & TDS and e-way bills on.
     expect(owner.body.apps).toEqual([
       { id: 'inventory', title: 'Inventory', usable: true },
       { id: 'accounting', title: 'Accounting', usable: true },
@@ -168,7 +168,7 @@ describe('GET /me/config and PUT /me/preferences (e2e)', () => {
     expect(owner.body.modules.invoices).toMatchObject({ app: 'accounting', alsoInApps: [] });
     // GST and TDS have their own switch, on for everyone; the books belong to the Accounting app alone.
     expect(owner.body.modules.compliance).toMatchObject({ app: 'compliance', alsoInApps: [], usable: true, blockedBy: null });
-    expect(owner.body.modules.accounting).toMatchObject({ app: 'accounting', alsoInApps: [], usable: false, blockedBy: 'config' });
+    expect(owner.body.modules.accounting).toMatchObject({ app: 'accounting', alsoInApps: [], usable: true, blockedBy: null });
     expect(owner.body.modules.customers).toMatchObject({ app: 'inventory', alsoInApps: [] });
     expect(owner.body.modules['eway-bills']).toMatchObject({ app: 'compliance', usable: true });
     for (const key of MODULE_KEYS) expect(owner.body.modules[key].app).toBe(MODULE_REGISTRY[key].app);

@@ -4,7 +4,7 @@ import { CUSTOM_FIELDS_PER_MODULE, IMPORT_LIMITS, PLAN_LIMITS, TRIAL_DOCUMENT_CA
 const ALL_FEATURES: PlanFeature[] = [
   'reports', 'purchase_orders', 'integrations', 'api', 'vendor_portal', 'audit_rbac', 'rfqs', 'contracts',
   'sales_orders', 'sales_quotations', 'invoices', 'payments', 'supplier_portal', 'backups', 'accounting',
-  'pricing', 'customer_groups', 'serials', 'dispatch', 'eway_bills', 'pos', 'accounting_standard', 'accounting_advanced',
+  'pricing', 'customer_groups', 'serials', 'dispatch', 'eway_bills', 'pos', 'accounting_standard', 'accounting_advanced', 'gst_returns', 'einvoicing',
   'enterprise_reports', 'customization', 'backup_automation', 'report_export', 'workspace_mail', 'whatsapp_documents',
 ];
 const allowed = (plan: SubscriptionPlan) => ALL_FEATURES.filter((feature) => planAllowsFeature(plan, feature)).sort();
@@ -15,7 +15,7 @@ describe('planAllowsFeature', () => {
   });
 
   it('blocks only the Plus features on Pro', () => {
-    expect(ALL_FEATURES.filter((feature) => !planAllowsFeature(SubscriptionPlan.PRO, feature)).sort()).toEqual(['accounting_advanced', 'api', 'audit_rbac', 'backup_automation', 'customization', 'dispatch', 'enterprise_reports']);
+    expect(ALL_FEATURES.filter((feature) => !planAllowsFeature(SubscriptionPlan.PRO, feature)).sort()).toEqual(['api', 'audit_rbac', 'backup_automation', 'customization', 'dispatch', 'einvoicing', 'enterprise_reports']);
     // The counter, e-way bills, price lists, customer groups and serial numbers start at Pro.
     for (const feature of ['pos', 'eway_bills', 'pricing', 'customer_groups', 'serials'] as const) {
       expect(planAllowsFeature(SubscriptionPlan.PRO, feature)).toBe(true);
@@ -25,11 +25,20 @@ describe('planAllowsFeature', () => {
     expect(planAllowsFeature(SubscriptionPlan.PRO, 'vendor_portal')).toBe(true);
   });
 
-  it('gives Trial everything Starter has except the workspace address and WhatsApp documents', () => {
+  it('gives Starter all of accounting', () => {
+    for (const feature of ['accounting', 'accounting_standard', 'accounting_advanced'] as const) {
+      expect(planAllowsFeature(SubscriptionPlan.PRO, feature)).toBe(true);
+      expect(planAllowsFeature(SubscriptionPlan.PLUS, feature)).toBe(true);
+      expect(planAllowsFeature(SubscriptionPlan.TRIAL, feature)).toBe(false);
+    }
+    expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'gst_returns')).toBe(true);
+  });
+
+  it('gives Trial everything Starter has except accounting, the workspace address and WhatsApp documents', () => {
     const missing = ALL_FEATURES.filter((feature) => planAllowsFeature(SubscriptionPlan.PRO, feature) && !planAllowsFeature(SubscriptionPlan.TRIAL, feature)).sort();
-    expect(missing).toEqual(['whatsapp_documents', 'workspace_mail']);
+    expect(missing).toEqual(['accounting', 'accounting_advanced', 'accounting_standard', 'whatsapp_documents', 'workspace_mail']);
     // The trial still stops at Starter: no Growth features.
-    for (const feature of ['api', 'audit_rbac', 'dispatch', 'accounting_advanced', 'enterprise_reports', 'customization', 'backup_automation'] as const) {
+    for (const feature of ['api', 'audit_rbac', 'dispatch', 'einvoicing', 'enterprise_reports', 'customization', 'backup_automation'] as const) {
       expect(planAllowsFeature(SubscriptionPlan.TRIAL, feature)).toBe(false);
     }
     // The counter, e-way bills and report downloads are open so the trial can show them.
@@ -85,7 +94,8 @@ describe('planNeededFor', () => {
     expect(planNeededFor('pos')).toBe('a paid plan');
     expect(planNeededFor('dispatch')).toBe('a higher plan');
     expect(planNeededFor('accounting_standard')).toBe('a paid plan');
-    expect(planNeededFor('accounting_advanced')).toBe('a higher plan');
+    expect(planNeededFor('accounting_advanced')).toBe('a paid plan');
+    expect(planNeededFor('einvoicing')).toBe('a higher plan');
     expect(planNeededFor('report_export')).toBe('a paid plan');
   });
 });

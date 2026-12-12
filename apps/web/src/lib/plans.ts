@@ -22,9 +22,10 @@ export const PLAN_CATALOG = {
       { label: '1 warehouse', included: true },
       { label: '500 SKUs', included: true },
       { label: '1 integration', included: true },
-      { label: 'Everything in Pro, except your own workspace email address and documents on WhatsApp', included: true },
-      { label: 'Up to 100 invoices, bills, payments, sales orders and purchase orders, and 50 journal entries', included: true },
-      { label: 'Dispatch, advanced accounting, API and audit logs', included: false },
+      { label: 'Everything in Pro, except accounting, your own workspace email address and documents on WhatsApp', included: true },
+      { label: 'Up to 100 invoices, bills, payments, sales orders and purchase orders', included: true },
+      { label: 'Accounting (you can see it, not use it)', included: false },
+      { label: 'Dispatch, e-invoicing, API and audit logs', included: false },
     ],
     cta: 'Try now for Free',
   },
@@ -44,9 +45,9 @@ export const PLAN_CATALOG = {
       { label: 'POS and e-way bills', included: true },
       { label: 'Contracts and supplier portal', included: true },
       { label: 'Price lists, customer groups, serial numbers', included: true },
-      { label: 'Banking, TDS and GSTR-2B accounting', included: true },
+      { label: 'Full accounting: banking, TDS, budgets, fixed assets, multi-currency', included: true },
       { label: '1 integration and manual backups', included: true },
-      { label: 'Dispatch, advanced accounting, API and audit logs', included: false },
+      { label: 'Dispatch, e-invoicing, API and audit logs', included: false },
     ],
     cta: 'Get Pro',
   },
@@ -64,7 +65,7 @@ export const PLAN_CATALOG = {
       { label: 'Everything in Pro', included: true },
       { label: '3 integrations', included: true },
       { label: 'Dispatch: pick lists and delivery notes', included: true },
-      { label: 'Budgets, fixed assets, multi-currency, e-invoicing', included: true },
+      { label: 'E-invoicing', included: true },
       { label: 'Enterprise reports, form studio, extensions', included: true },
       { label: 'Scheduled and Google Drive backups', included: true },
       { label: 'API keys and webhooks', included: true },
@@ -102,7 +103,7 @@ export const UPGRADE_HIGHLIGHTS = [
   },
   {
     title: 'Pro: no document caps, your own email and WhatsApp',
-    body: 'The trial stops at 100 invoices, bills, payments, sales orders and purchase orders, and 50 journal entries. Pro removes those caps and adds your own email address on our domain and documents on WhatsApp from your own number.',
+    body: 'The trial stops at 100 invoices, bills, payments, sales orders and purchase orders. Pro removes those caps and adds your own email address on our domain and documents on WhatsApp from your own number.',
     accent: 'blue',
   },
   {
@@ -111,8 +112,8 @@ export const UPGRADE_HIGHLIGHTS = [
     accent: 'violet',
   },
   {
-    title: 'Plus: dispatch, advanced accounting, API and audit',
-    body: 'Dispatch with pick lists and delivery notes, budgets, fixed assets, multi-currency and e-invoicing, scheduled backups, API keys, outbound webhooks, audit logs and role-based access control are only on Plus.',
+    title: 'Plus: dispatch, e-invoicing, API and audit',
+    body: 'Dispatch with pick lists and delivery notes, e-invoicing, scheduled backups, API keys, outbound webhooks, audit logs and role-based access control are only on Plus.',
     accent: 'amber',
   },
 ] as const;
@@ -170,6 +171,8 @@ export type SubscriptionSnapshot = {
     pos?: boolean;
     accountingStandard?: boolean;
     accountingAdvanced?: boolean;
+    gstReturns?: boolean;
+    einvoicing?: boolean;
     enterpriseReports?: boolean;
     customization?: boolean;
     backupAutomation?: boolean;

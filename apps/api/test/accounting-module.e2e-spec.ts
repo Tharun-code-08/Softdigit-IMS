@@ -35,24 +35,12 @@ describe('Accounting module (e2e)', () => {
     if (app) await app.close();
   });
 
-  it('is off by default, and once enabled serves the books status to users with accounting:read only', async () => {
+  it('is on by default, serves the books status to users with accounting:read only, and can be switched off', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);
     const owner = authed(app, ctx.token);
 
-    // Off by default: the API refuses and /me/config does not offer it.
-    expect((await owner.get('/api/v1/accounting/status')).status).toBe(403);
     let me = unwrap<MeConfig>((await owner.get('/api/v1/me/config').expect(200)).body);
-    expect(me.modules.accounting?.usable).toBe(false);
-    expect(me.sidebar.find((s) => s.id === 'accounting')).toBeUndefined();
-
-    // The company turns it on through its published config.
-    const drafts = app.get(ConfigDraftService);
-    const publisher = app.get(ConfigPublishService);
-    await drafts.create({ companyId: ctx.companyId, moduleKey: 'accounting', enabled: true, actorId: ctx.user.id });
-    await publisher.publish({ companyId: ctx.companyId, expectedBaseVersion: 0, actorId: ctx.user.id });
-
-    me = unwrap<MeConfig>((await owner.get('/api/v1/me/config').expect(200)).body);
     expect(me.modules.accounting?.usable).toBe(true);
     const section = me.sidebar.find((s) => s.id === 'accounting');
     expect(section?.children.map((c) => c.path)).toEqual(['/accounting']);
@@ -83,5 +71,13 @@ describe('Accounting module (e2e)', () => {
     expect((await staffApi.get('/api/v1/accounting/status')).status).toBe(403);
     const staffMe = unwrap<MeConfig>((await staffApi.get('/api/v1/me/config').expect(200)).body);
     expect(staffMe.sidebar.find((s) => s.id === 'accounting')).toBeUndefined();
+
+    // The company switches it off through its published config: the API refuses and /me/config does not offer it.
+    await app.get(ConfigDraftService).create({ companyId: ctx.companyId, moduleKey: 'accounting', enabled: false, actorId: ctx.user.id });
+    await app.get(ConfigPublishService).publish({ companyId: ctx.companyId, expectedBaseVersion: 0, actorId: ctx.user.id });
+    expect((await owner.get('/api/v1/accounting/status')).status).toBe(403);
+    me = unwrap<MeConfig>((await owner.get('/api/v1/me/config').expect(200)).body);
+    expect(me.modules.accounting?.usable).toBe(false);
+    expect(me.sidebar.find((s) => s.id === 'accounting')).toBeUndefined();
   });
 });

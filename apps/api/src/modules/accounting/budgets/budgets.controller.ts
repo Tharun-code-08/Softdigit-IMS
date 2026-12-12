@@ -17,7 +17,7 @@ import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feat
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
-// Plus only: advanced accounting. Reads stay open after a downgrade.
+// Advanced accounting: Starter and Growth. Reads stay open after a downgrade.
 @RequiresPlanFeature('accounting_advanced')
 @Controller('accounting')
 export class BudgetsController {

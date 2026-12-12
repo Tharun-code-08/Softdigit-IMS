@@ -160,14 +160,16 @@ describe('PlanFeatureGuard', () => {
     expect(pro.subscriptions.trialDocumentCount).not.toHaveBeenCalled();
   });
 
-  it('keeps advanced accounting for Plus', async () => {
-    const refused = await setup(SubscriptionPlan.PRO).guard.canActivate(ctx(BudgetsLikeController, 'POST')).catch((e: unknown) => e);
+  it('opens advanced accounting on Pro and Plus, not on the trial', async () => {
+    const refused = await setup(SubscriptionPlan.TRIAL).guard.canActivate(ctx(BudgetsLikeController, 'POST')).catch((e: unknown) => e);
     expect((refused as ForbiddenException).getResponse()).toMatchObject({
       code: 'PLAN_FEATURE_REQUIRED',
-      message: 'This accounting feature requires a higher plan. Upgrade from Settings → Upgrade.',
+      message: 'This accounting feature requires a paid plan. Upgrade from Settings → Upgrade.',
       details: { feature: 'accounting_advanced', module: 'accounting' },
     });
-    await expect(setup(SubscriptionPlan.PLUS).guard.canActivate(ctx(BudgetsLikeController, 'POST'))).resolves.toBe(true);
+    for (const plan of [SubscriptionPlan.PRO, SubscriptionPlan.PLUS]) {
+      await expect(setup(plan).guard.canActivate(ctx(BudgetsLikeController, 'POST'))).resolves.toBe(true);
+    }
   });
 
   it('allows writes when the plan includes the feature', async () => {

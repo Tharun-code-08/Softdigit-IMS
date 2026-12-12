@@ -74,13 +74,15 @@ describe('ComplianceService.taxIdentity', () => {
     expect(prisma.gstRegistration.findMany).not.toHaveBeenCalled();
   });
 
-  it('says where each fix is made: GST set-up with GST & TDS on, the books for the PAN with Accounting on', async () => {
+  it('says where each fix is made: GST set-up with GST & TDS on, the books for the PAN once they exist', async () => {
     const on = (...keys: string[]) => ({ isEnabled: jest.fn(async (_c: string, _s: string | null, key: string) => keys.includes(key)) });
     const gstOnly = await new ComplianceService(prisma as never, on('compliance') as never).taxIdentity(user);
     expect(gstOnly).toMatchObject({ einvoicingAvailable: true, booksAvailable: false });
     expect(prisma.gstRegistration.findMany).toHaveBeenCalled();
     const both = await new ComplianceService(prisma as never, on('compliance', 'accounting') as never).taxIdentity(user);
-    expect(both).toMatchObject({ einvoicingAvailable: true, booksAvailable: true });
+    expect(both).toMatchObject({ einvoicingAvailable: true, booksAvailable: false });
+    const books = { ...prisma, accountingSettings: { findUnique: jest.fn().mockResolvedValue({ pan: null }) } };
+    await expect(new ComplianceService(books as never, on('compliance', 'accounting') as never).taxIdentity(user)).resolves.toMatchObject({ booksAvailable: true });
     // Books alone do not open the page.
     await expect(new ComplianceService(prisma as never, on('accounting') as never).taxIdentity(user)).rejects.toBeInstanceOf(ForbiddenException);
   });

@@ -145,7 +145,8 @@ describe('Compliance module (e2e)', () => {
     const month = today.slice(0, 7);
     const invoice = (body: object) => api.post('/api/v1/invoices').send({ shopId: ctx.shopId, invoiceDate: today, ...body });
 
-    // Nothing published: Accounting is off and Compliance is on, as for every workspace.
+    // Accounting switched off; Compliance is on, as for every workspace.
+    await setModule(app, ctx, 'accounting', false);
     const config = await configOf(api);
     expect(config.modules.accounting).toMatchObject({ usable: false, blockedBy: 'config' });
     expect(config.modules.compliance).toMatchObject({ app: 'compliance', usable: true, blockedBy: null });

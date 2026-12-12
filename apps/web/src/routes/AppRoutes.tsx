@@ -238,8 +238,8 @@ const BOOKS = ['accounting'] as const;
  * so it opens without the books. `needsBooks`: TDS, which reads the books and so needs Accounting switched on too.
  * The module is named here because `/compliance` itself is not one module's page (it also opens for e-way bills alone).
  */
-function CompliancePage({ subscription, tier, needsBooks, children }: { subscription: React.ComponentProps<typeof TrialFeatureGate>['subscription']; tier?: 'standard' | 'advanced'; needsBooks?: boolean; children: React.ReactNode }) {
-  const feature = tier === 'advanced' ? 'accountingAdvanced' : tier === 'standard' ? 'accountingStandard' : 'accounting';
+function CompliancePage({ subscription, tier, needsBooks, children }: { subscription: React.ComponentProps<typeof TrialFeatureGate>['subscription']; tier?: 'returns' | 'standard' | 'einvoicing'; needsBooks?: boolean; children: React.ReactNode }) {
+  const feature = tier === 'einvoicing' ? 'einvoicing' : tier === 'returns' ? 'gstReturns' : tier === 'standard' ? 'accountingStandard' : undefined;
   return (
     <Protected module="compliance" alsoNeeds={needsBooks ? BOOKS : undefined}>
       <TrialFeatureGate subscription={subscription} feature={feature} module="compliance">
@@ -814,14 +814,14 @@ export function AppRoutes() {
           {movedPageRoutes(MOVED_TO_COMPLIANCE)}
           <Route path="/compliance" element={<Protected><ComplianceHomePage /></Protected>} />
           <Route path="/compliance/gst" element={<CompliancePage subscription={subscription}><GstSetupPage /></CompliancePage>} />
-          <Route path="/compliance/gst/einvoicing" element={<CompliancePage subscription={subscription} tier="advanced"><EinvoicingPage /></CompliancePage>} />
+          <Route path="/compliance/gst/einvoicing" element={<CompliancePage subscription={subscription} tier="einvoicing"><EinvoicingPage /></CompliancePage>} />
           <Route path="/compliance/gst/registers" element={<CompliancePage subscription={subscription}><GstRegistersPage /></CompliancePage>} />
-          <Route path="/compliance/gst/gstr-2b" element={<CompliancePage subscription={subscription} tier="standard"><Gstr2bPage /></CompliancePage>} />
+          <Route path="/compliance/gst/gstr-2b" element={<CompliancePage subscription={subscription} tier="returns"><Gstr2bPage /></CompliancePage>} />
           <Route path="/compliance/gst/parties" element={<CompliancePage subscription={subscription}><PartyGstinsPage /></CompliancePage>} />
           <Route path="/compliance/gst/party-tax" element={<CompliancePage subscription={subscription}><PartyTaxIdentityPage /></CompliancePage>} />
           <Route path="/compliance/gst/products" element={<CompliancePage subscription={subscription}><ProductTaxPage /></CompliancePage>} />
           <Route path="/compliance/gst/portal-usage" element={<CompliancePage subscription={subscription}><GspUsagePage /></CompliancePage>} />
-          <Route path="/compliance/gst/bills-of-entry" element={<CompliancePage subscription={subscription} tier="standard"><BillsOfEntryPage /></CompliancePage>} />
+          <Route path="/compliance/gst/bills-of-entry" element={<CompliancePage subscription={subscription} tier="returns"><BillsOfEntryPage /></CompliancePage>} />
           <Route path="/compliance/tds" element={<CompliancePage subscription={subscription} tier="standard" needsBooks><TdsSetupPage /></CompliancePage>} />
           <Route path="/compliance/tds/report" element={<CompliancePage subscription={subscription} tier="standard" needsBooks><TdsReportPage /></CompliancePage>} />
           <Route path="/compliance/tds/challans" element={<CompliancePage subscription={subscription} tier="standard" needsBooks><TdsChallansPage /></CompliancePage>} />

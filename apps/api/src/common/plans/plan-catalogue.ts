@@ -53,7 +53,7 @@ export type Catalogue = {
 
 export const SUPPORT_HOURS = 'Monday to Saturday, 10 am to 7 pm, by email and WhatsApp';
 
-const TRIAL_CAP_TEXT = `Up to ${TRIAL_DOCUMENT_CAPS.invoices.limit} invoices, bills, payments, sales orders and purchase orders, and ${TRIAL_DOCUMENT_CAPS.journal_entries.limit} journal entries`;
+const TRIAL_CAP_TEXT = `Up to ${TRIAL_DOCUMENT_CAPS.invoices.limit} invoices, bills, payments, sales orders and purchase orders`;
 
 const n = (value: number | null) => (value === null ? 'Unlimited' : value.toLocaleString('en-IN'));
 
@@ -78,11 +78,11 @@ function plans2027(): CataloguePlan[] {
       included: [
         `${NEW_TRIAL_DAYS} days, no card needed`,
         `${limitLine(SubscriptionPlan.TRIAL)}, ${trial.maxIntegrations} integration`,
-        'Everything in Starter, except the workspace email address and documents on WhatsApp',
+        'Everything in Starter, except accounting, the workspace email address and documents on WhatsApp',
         TRIAL_CAP_TEXT,
         'Export your data at any time',
       ],
-      notIncluded: ['Dispatch, advanced accounting, API and audit logs'],
+      notIncluded: ['Accounting (you can see it, not use it)', 'Dispatch, e-invoicing, API and audit logs'],
       support: null,
     },
     {
@@ -96,13 +96,14 @@ function plans2027(): CataloguePlan[] {
       included: [
         limitLine(SubscriptionPlan.PRO),
         `${PLAN_LIMITS.PRO.maxIntegrations} integration and manual backups`,
-        'Stock, purchasing, sales, invoicing and accounting',
+        'Stock, purchasing, sales, invoicing and full accounting',
+        'Budgets, fixed assets and multi-currency',
         'Counter billing (POS), e-way bills, GSTR-2B, bank reconciliation and TDS',
         'Supplier contracts and portal, price lists, customer groups, serial numbers',
         'Report downloads and data export',
         'Your own email address on our domain and documents on WhatsApp from your own number',
       ],
-      notIncluded: ['Dispatch, advanced accounting, API and audit logs', 'Scheduled backups'],
+      notIncluded: ['Dispatch, e-invoicing, API and audit logs', 'Scheduled backups'],
       support: {
         setup: 'Setup guidance included',
         training: '1 remote training session',
@@ -124,7 +125,7 @@ function plans2027(): CataloguePlan[] {
         `${PLAN_LIMITS.PLUS.maxIntegrations} integrations`,
         'Everything in Starter',
         'Dispatch: pick lists and delivery notes',
-        'Budgets, fixed assets and multi-currency',
+        'E-invoicing',
         'Enterprise reports, form studio and extensions',
         'Scheduled and Google Drive backups',
         'API keys and webhooks, and audit logs',

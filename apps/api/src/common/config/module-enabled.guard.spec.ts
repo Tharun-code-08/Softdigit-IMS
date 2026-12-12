@@ -96,8 +96,9 @@ describe('ModuleEnabledGuard', () => {
       expect(resolver.resolve).toHaveBeenCalledTimes(1);
       return error instanceof ForbiddenException ? error.getResponse() : error;
     };
-    // Accounting is off unless a company switches it on: Compliance alone is not enough for TDS.
-    expect(await refusal(resolved())).toMatchObject({ code: 'MODULE_DISABLED', module: 'accounting', message: 'Accounting is not enabled for this organisation' });
+    // Both are on by default. With the books switched off, Compliance alone is not enough for TDS.
+    expect(await refusal(resolved())).toBe(true);
+    expect(await refusal(resolved(['accounting']))).toMatchObject({ code: 'MODULE_DISABLED', module: 'accounting', message: 'Accounting is not enabled for this organisation' });
     expect(await refusal(resolved(['compliance'], ['accounting']))).toMatchObject({ code: 'MODULE_DISABLED', module: 'compliance', message: 'GST & TDS is not enabled for this organisation' });
     expect(await refusal(resolved([], ['accounting']))).toBe(true);
   });

@@ -128,7 +128,7 @@ export function upgradeHighlights(catalogue: Catalogue) {
     },
     {
       title: `${starter.name}: no document caps, your own email and WhatsApp`,
-      body: `The trial stops at 100 invoices, bills, payments, sales orders and purchase orders, and 50 journal entries. ${starter.name} removes those caps and adds your own email address on our domain and documents on WhatsApp from your own number.`,
+      body: `The trial stops at 100 invoices, bills, payments, sales orders and purchase orders. ${starter.name} removes those caps and adds your own email address on our domain and documents on WhatsApp from your own number.`,
       accent: 'blue',
     },
     {
@@ -137,8 +137,8 @@ export function upgradeHighlights(catalogue: Catalogue) {
       accent: 'violet',
     },
     {
-      title: `${growth.name}: dispatch, advanced accounting, API and audit`,
-      body: `Dispatch with pick lists and delivery notes, budgets, fixed assets, multi-currency and e-invoicing, scheduled backups, API keys, outbound webhooks, audit logs and role-based access control are only on ${growth.name}.`,
+      title: `${growth.name}: dispatch, e-invoicing, API and audit`,
+      body: `Dispatch with pick lists and delivery notes, e-invoicing, scheduled backups, API keys, outbound webhooks, audit logs and role-based access control are only on ${growth.name}.`,
       accent: 'amber',
     },
   ] as const;
