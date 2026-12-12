@@ -16,7 +16,7 @@ const goodReading = JSON.stringify({
   date: null,
   reference: null,
   total: null,
-  lines: [{ written: 'Sugar 50kg', english: 'Sugar 50kg', code: null, quantity: 10, unit: 'bag', rate: 2100, amount: null, mrp: null, crossedOut: false, note: null, unclear: [] }],
+  lines: [{ written: 'Sugar 50kg 10 bag', english: 'Sugar 50kg', code: null, quantity: 10, unit: 'bag', rate: 2100, amount: null, mrp: null, crossedOut: false, note: null, unclear: [] }],
   transcript: 'Sugar 50kg 10 bag',
   notes: null,
 });
