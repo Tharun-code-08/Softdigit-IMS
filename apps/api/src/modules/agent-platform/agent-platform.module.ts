@@ -65,6 +65,8 @@ import { ReadingDraftService } from './reading/reading-draft.service';
 import { TypedReadingService } from './reading/typed-reading.service';
 import { SpeechToTextService } from './voice/speech-to-text.service';
 import { VoiceNoteService } from './voice/voice-note.service';
+import { TextToSpeechService } from './voice/text-to-speech.service';
+import { VoiceReplyService } from './voice/voice-reply.service';
 import { WhatsAppWebMessageService } from './assistant/whatsapp-web-message.service';
 import { ListDraftChatService } from './reading/list-draft-chat.service';
 import { UserAllowanceService } from './ai/usage/user-allowance.service';
@@ -227,6 +229,8 @@ import { SummarizationService } from './ai/summarization.service';
     TypedReadingService,
     SpeechToTextService,
     VoiceNoteService,
+    TextToSpeechService,
+    VoiceReplyService,
     WhatsAppWebMessageService,
     ReadingProgressService,
     NoteDocumentsService,

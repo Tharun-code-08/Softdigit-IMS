@@ -2,7 +2,7 @@ import { VoiceNoteService } from './voice-note.service';
 
 const LINK = { id: 'link1', userId: 'u1', companyId: 'c1', status: 'ACTIVE' };
 
-function harness(opts: { available?: boolean; room?: boolean; text?: string; seconds?: number; seen?: boolean; fail?: boolean } = {}) {
+function harness(opts: { available?: boolean; room?: boolean; text?: string; seconds?: number; seen?: boolean; fail?: boolean; speaks?: boolean } = {}) {
   const speech = {
     available: () => opts.available ?? true,
     model: () => 'whisper-1',
@@ -14,7 +14,7 @@ function harness(opts: { available?: boolean; room?: boolean; text?: string; sec
     }),
   };
   const prisma = {
-    message: { findUnique: jest.fn(async () => (opts.seen ? { id: 'm' } : null)) },
+    message: { findUnique: jest.fn().mockResolvedValueOnce(opts.seen ? { id: 'm' } : null).mockResolvedValue({ conversationId: 'conv1', createdAt: new Date('2026-12-12T10:00:00Z') }) },
     userChannelLink: { findUnique: jest.fn(async () => LINK) },
     conversation: { findFirst: jest.fn(async () => ({ id: 'conv1' })) },
   };
@@ -22,8 +22,9 @@ function harness(opts: { available?: boolean; room?: boolean; text?: string; sec
   const conversations = { handleInboundText: jest.fn(async () => undefined), handleInboundMedia: jest.fn(async () => undefined), queueOutbound: jest.fn(async (_c: unknown, _to: string, _body: string) => undefined) };
   const usage = { record: jest.fn(async () => 'row') };
   const allowance = { hasRoom: jest.fn(async () => opts.room ?? true) };
-  const service = new VoiceNoteService(prisma as never, speech as never, adapter as never, conversations as never, usage as never, allowance as never);
-  return { service, speech, prisma, adapter, conversations, usage };
+  const voiceReply = { available: () => opts.speaks ?? false, speakReplyTo: jest.fn(async () => true) };
+  const service = new VoiceNoteService(prisma as never, speech as never, adapter as never, conversations as never, usage as never, allowance as never, voiceReply as never);
+  return { service, speech, prisma, adapter, conversations, usage, voiceReply };
 }
 
 const NOTE = { waMessageId: 'wamid.1', from: '919800000000', mediaId: 'media1', mimeType: 'audio/ogg; codecs=opus' };
@@ -75,5 +76,14 @@ describe('VoiceNoteService', () => {
     await silent.service.handle(NOTE);
     expect(silent.conversations.handleInboundText).not.toHaveBeenCalled();
     expect(silent.conversations.queueOutbound.mock.calls[0]![2]).toContain('couldn’t make out');
+  });
+
+  it('answers a voice note with a voice message too, when voice replies are on', async () => {
+    const off = harness();
+    await off.service.handle(NOTE);
+    expect(off.voiceReply.speakReplyTo).not.toHaveBeenCalled();
+    const on = harness({ speaks: true });
+    await on.service.handle(NOTE);
+    expect(on.voiceReply.speakReplyTo).toHaveBeenCalledWith({ companyId: 'c1', userId: 'u1', conversationId: 'conv1', after: new Date('2026-12-12T10:00:00Z'), to: NOTE.from });
   });
 });

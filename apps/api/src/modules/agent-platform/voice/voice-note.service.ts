@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AiModelRole, AiUsagePurpose, ChannelLinkStatus, ChatChannel } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -8,6 +8,7 @@ import { UserAllowanceService } from '../ai/usage/user-allowance.service';
 import { WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { ConversationService } from '../conversation/conversation.service';
 import { SpeechToTextService } from './speech-to-text.service';
+import { VoiceReplyService } from './voice-reply.service';
 
 export type InboundVoice = { waMessageId: string; from: string; mediaId: string; mimeType: string; timestamp?: Date };
 
@@ -34,6 +35,7 @@ export class VoiceNoteService {
     private readonly conversations: ConversationService,
     private readonly usage: UsageLimitService,
     private readonly allowance: UserAllowanceService,
+    @Optional() private readonly voiceReply?: VoiceReplyService,
   ) {}
 
   async handle(inbound: InboundVoice): Promise<void> {
@@ -78,6 +80,15 @@ export class VoiceNoteService {
     // Kept as the person's message and answered as typed text; the line said back first lets them catch a misheard figure.
     await this.conversations.handleInboundText({ waMessageId: inbound.waMessageId, from: inbound.from, text, ...(inbound.timestamp ? { timestamp: inbound.timestamp } : {}) });
     await this.sayLater(link.id, inbound.from, `🎤 I heard: “${text}”`);
+    // Spoken to, so the answer is also spoken (Indian English, female voice), after the written one.
+    if (this.voiceReply?.available()) {
+      const heard = await this.prisma.message.findUnique({ where: { waMessageId: inbound.waMessageId }, select: { conversationId: true, createdAt: true } });
+      if (heard) {
+        void this.voiceReply
+          .speakReplyTo({ companyId: link.companyId, userId: link.userId, conversationId: heard.conversationId, after: heard.createdAt, to: inbound.from })
+          .catch((err: Error) => this.logger.warn(`Voice reply failed: ${err.message}`));
+      }
+    }
   }
 
   private async charge(companyId: string, userId: string, seconds: number): Promise<void> {

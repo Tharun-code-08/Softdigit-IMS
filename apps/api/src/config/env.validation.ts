@@ -247,6 +247,13 @@ export const envValidationSchema = Joi.object({
   SPEECH_TO_TEXT_MAX_SECONDS: Joi.number().integer().min(5).max(900).empty('').optional(),
   /** What a minute of audio costs, in millionths of a dollar, for the AI allowance (default 6000 = $0.006). */
   SPEECH_TO_TEXT_MICROS_PER_MINUTE: Joi.number().integer().min(0).empty('').optional(),
+  /**
+   * Voice replies to voice notes: Amazon Polly in the server's AWS account (the instance role needs polly:SynthesizeSpeech).
+   * Off unless TTS_ENABLED=true. Kajal is the Indian English female neural voice.
+   */
+  TTS_ENABLED: Joi.string().trim().lowercase().valid('true', 'false').empty('').optional(),
+  TTS_VOICE: Joi.string().trim().empty('').optional(),
+  TTS_REGION: Joi.string().trim().empty('').optional(),
   AI_MODEL: Joi.string().trim().default('deepseek-chat'),
   /** Optional backup for turns the main provider fails: Claude, with its own key (ANTHROPIC_API_KEY). */
   AI_FALLBACK_PROVIDER: Joi.string().trim().lowercase().valid('anthropic').empty('').optional(),
