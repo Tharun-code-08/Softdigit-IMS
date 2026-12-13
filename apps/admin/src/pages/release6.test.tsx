@@ -80,7 +80,12 @@ const view = (over: Partial<AiControls> = {}): ControlsView => ({
 });
 
 describe('AI Command Center (release 6)', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    // The free answers card on the same page (FreeAnswersCard.test.tsx covers it).
+    vi.spyOn(aiApi, 'freeAnswerSummary').mockResolvedValue({ free: 0, paid: 0, freePercent: 0, estimatedSavedUsd: 0, answers: [] });
+    vi.spyOn(aiApi, 'answerCache').mockResolvedValue({ controls: { enabled: true, learned: null, sharing: true }, defaultLearned: 'shadow', stats: { companyEntries: 0, served: 0, compared: 0, agreement: null }, shared: [] });
+  });
 
   it('is in the AI navigation group', () => {
     expect(NAV_GROUPS.find((g) => g.label === 'AI')?.items[0]).toEqual({ to: '/ai', label: 'Command center' });

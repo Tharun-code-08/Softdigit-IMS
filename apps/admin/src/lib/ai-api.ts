@@ -68,10 +68,28 @@ export type ControlsView = {
 
 export type Reasoned = { reason: string; requestId: string };
 
+export type LearnedMode = 'off' | 'shadow' | 'enforce';
+export type FreeAnswerControls = { enabled: boolean; learned: LearnedMode | null; sharing: boolean };
+/** GET /platform/ai/free-answers/summary: counts only. */
+export type FreeAnswerSummary = { free: number; paid: number; freePercent: number; estimatedSavedUsd: number; answers: { channel: string; tier: string; key: string; count: number }[] };
+/** Only answers shared with every workspace come with their text. */
+export type SharedAnswer = { id: string; question: string; answer: string; language: string; status: string; seen: number; hits: number; downVotes: number; createdAt: string };
+export type AnswerCacheView = {
+  controls: FreeAnswerControls;
+  defaultLearned: string;
+  stats: { companyEntries: number; served: number; compared: number; agreement: number | null };
+  shared: SharedAnswer[];
+};
+
 const get = async <T>(url: string, params?: Record<string, unknown>) => unwrap<T>((await api.get(url, params ? { params } : undefined)).data);
 const put = async <T>(url: string, body: unknown) => unwrap<T>((await api.put(url, body)).data);
+const post = async <T>(url: string, body: unknown) => unwrap<T>((await api.post(url, body)).data);
 
 export const aiApi = {
+  freeAnswerSummary: (days: AiRange) => get<FreeAnswerSummary>('/platform/ai/free-answers/summary', { days }),
+  answerCache: () => get<AnswerCacheView>('/platform/ai/answer-cache'),
+  setFreeAnswerControls: (body: FreeAnswerControls & Reasoned) => put<{ controls: FreeAnswerControls }>('/platform/ai/free-answers/controls', body),
+  retireAnswer: (id: string, body: Reasoned) => post<{ id: string; status: string }>(`/platform/ai/answer-cache/${id}/retire`, body),
   report: (days: AiRange) => get<AiReport>('/platform/ai-usage', { days }),
   controls: () => get<ControlsView>('/platform/ai/controls'),
   setControls: (controls: AiControls & Reasoned) => put<{ controls: AiControls; replayed: boolean }>('/platform/ai/controls', controls),
