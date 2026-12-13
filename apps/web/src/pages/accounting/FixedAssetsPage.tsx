@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { onAmount } from '@/lib/amount-input';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
@@ -365,7 +366,7 @@ function DisposeForm({ asset: a, onDone }: { asset: FixedAsset; onDone: () => vo
           <>
             <label className="space-y-1 text-sm">
               <span className={caption}>Sold for</span>
-              <Input aria-label="Disposal proceeds" inputMode="decimal" className="w-36" value={proceeds} onChange={(e) => setProceeds(e.target.value.replace(/[^0-9.]/g, ''))} />
+              <Input aria-label="Disposal proceeds" inputMode="decimal" className="w-36" value={proceeds} onChange={onAmount(setProceeds)} />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Received into</span>
@@ -478,7 +479,6 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
   const [remarks, setRemarks] = useState(asset?.remarks ?? '');
   const category = categories.find((c) => c.id === categoryId);
   const { data: billLines = [] } = useAssetBillLines(categoryId);
-  const number = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => set(e.target.value.replace(/[^0-9.]/g, ''));
 
   const problem = !name.trim()
     ? 'Give it a name.'
@@ -584,7 +584,7 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Cost</span>
-          <Input aria-label="Asset cost" inputMode="decimal" value={grossCost} onChange={number(setGrossCost)} />
+          <Input aria-label="Asset cost" inputMode="decimal" value={grossCost} onChange={onAmount(setGrossCost)} />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Method</span>
@@ -608,7 +608,7 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
             inputMode="decimal"
             value={residualValue}
             placeholder={category && Number(grossCost) > 0 ? `${money((Number(grossCost) * Number(category.residualPercent)) / 100)} (${Number(category.residualPercent)}%)` : ''}
-            onChange={number(setResidualValue)}
+            onChange={onAmount(setResidualValue)}
           />
         </label>
         <label className="space-y-1 text-sm">
@@ -617,11 +617,11 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Depreciation already charged</span>
-          <Input aria-label="Depreciation already charged" inputMode="decimal" value={opening} placeholder="0.00" onChange={number(setOpening)} />
+          <Input aria-label="Depreciation already charged" inputMode="decimal" value={opening} placeholder="0.00" onChange={onAmount(setOpening)} />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Income Tax value brought forward</span>
-          <Input aria-label="Income Tax value brought forward" inputMode="decimal" value={taxWdv} placeholder="Its book value then" onChange={number(setTaxWdv)} />
+          <Input aria-label="Income Tax value brought forward" inputMode="decimal" value={taxWdv} placeholder="Its book value then" onChange={onAmount(setTaxWdv)} />
         </label>
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>Remarks (optional)</span>
@@ -867,11 +867,11 @@ function CategoryEditor({ category, onDone }: { category: AssetCategory | null; 
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Residual value, % of cost</span>
-          <Input aria-label="Category residual percent" inputMode="decimal" value={residualPercent} onChange={(e) => setResidualPercent(e.target.value.replace(/[^0-9.]/g, ''))} />
+          <Input aria-label="Category residual percent" inputMode="decimal" value={residualPercent} onChange={onAmount(setResidualPercent)} />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Income Tax rate, % (report only)</span>
-          <Input aria-label="Category Income Tax rate" inputMode="decimal" value={taxRate} onChange={(e) => setTaxRate(e.target.value.replace(/[^0-9.]/g, ''))} />
+          <Input aria-label="Category Income Tax rate" inputMode="decimal" value={taxRate} onChange={onAmount(setTaxRate)} />
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />

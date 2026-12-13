@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:accounting": "playwright test -c playwright.accounting.config.ts",
     "test:e2e:ui": "playwright test --ui",
     "generate:api-types": "node scripts/generate-api-client.mjs",
     "generate:favicons": "node scripts/generate-favicons.mjs"

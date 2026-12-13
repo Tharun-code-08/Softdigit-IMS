@@ -136,7 +136,7 @@ export function AccountingWorkspacePage() {
             {r?.settledThisMonth != null ? <Kpi testId="kpi-collected" label="Collected this month" value={money(r.settledThisMonth)} /> : null}
             {p?.settledThisMonth != null ? <Kpi testId="kpi-paid" label="Paid this month" value={money(p.settledThisMonth)} /> : null}
             {books ? <Kpi testId="kpi-cash" label="Cash and bank" value={money(books.cashAndBank)} /> : null}
-            {books ? <Kpi testId="kpi-profit" label="Profit this month" value={<Amount value={Math.round(Number(books.profitMonthToDate))} signed />} detail={`Income ${money(books.incomeMonthToDate)} · expenses ${money(books.expenseMonthToDate)}`} /> : null}
+            {books ? <Kpi testId="kpi-profit" label="Profit this month" value={<Amount value={Number(books.profitMonthToDate)} signed />} detail={`Income ${money(books.incomeMonthToDate)} · expenses ${money(books.expenseMonthToDate)}`} /> : null}
             {data.stockValue != null ? (
               <Kpi
                 testId="kpi-stock-value"

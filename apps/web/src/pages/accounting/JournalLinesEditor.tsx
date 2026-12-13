@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { onAmount } from '@/lib/amount-input';
 import { Button } from '@/components/ui/button';
 import { X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
@@ -226,7 +227,7 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
                     inputMode="decimal"
                     className="text-right tabular-nums"
                     value={line.debit}
-                    onChange={(e) => setLine(line.key, { debit: e.target.value.replace(/[^\d.]/g, ''), credit: e.target.value ? '' : line.credit })}
+                    onChange={onAmount((debit) => setLine(line.key, { debit, credit: debit ? '' : line.credit }))}
                   />
                 </td>
                 <td className="px-3 py-2">
@@ -235,7 +236,7 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
                     inputMode="decimal"
                     className="text-right tabular-nums"
                     value={line.credit}
-                    onChange={(e) => setLine(line.key, { credit: e.target.value.replace(/[^\d.]/g, ''), debit: e.target.value ? '' : line.debit })}
+                    onChange={onAmount((credit) => setLine(line.key, { credit, debit: credit ? '' : line.debit }))}
                   />
                 </td>
                 <td className="px-3 py-2">

@@ -77,6 +77,30 @@ describe('Stock repost after earlier-dated entries (e2e)', () => {
     return entries.reduce((a, e) => a + Number(e.debit) - Number(e.credit), 0);
   };
 
+  it('does not charge profit for stock that moved before the books went live', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    // All before the books: a receipt, an issue, then an earlier-dated receipt that queues a repost.
+    expect((await receive(ctx, daysAgo(5), 10, 10)).posted.status).toBeLessThan(300);
+    await issue(ctx, daysAgo(2), 5);
+    expect((await receive(ctx, daysAgo(3), 10, 20)).posted.status).toBeLessThan(300);
+    expect(ok<Repost[]>(await api.get('/api/v1/stock-reposts').query({ status: 'PENDING' }))).toHaveLength(1);
+
+    const accounts = await activateBooks(ctx, 0);
+    const account = (key: string) => accounts.find((a) => a.templateKey === key)!.id;
+    expect(ok<{ done: number }>(await api.post('/api/v1/stock-reposts/run')).done).toBe(1);
+    const [done] = ok<Repost[]>(await api.get('/api/v1/stock-reposts'));
+    const difference = Number(done.difference);
+    expect(difference).not.toBe(0);
+
+    const entries = await asSystem(() => prisma.glEntry.findMany({ where: { companyId: ctx.companyId, voucher: { sourceType: 'STOCK_REPOST', sourceId: done.id } }, select: { accountId: true, debit: true, credit: true } }));
+    const of = (id: string) => entries.filter((e) => e.accountId === id).reduce((a, e) => a + Number(e.debit) - Number(e.credit), 0);
+    expect(of(account('stock_in_hand'))).toBeCloseTo(difference, 2);
+    expect(of(account('temporary_opening'))).toBeCloseTo(-difference, 2);
+    expect(of(account('cost_of_goods_sold'))).toBe(0);
+  });
+
   it('revalues a later issue after an earlier-dated receipt, keeps Stock In Hand equal to the stock value, and refuses a locked period', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);

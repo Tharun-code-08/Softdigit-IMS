@@ -1,3 +1,4 @@
+import { onAmount } from '@/lib/amount-input';
 import { Input } from '@/components/ui/input';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import type { OutstandingDocument } from '@/hooks/accounting/use-payment-entries';
@@ -57,7 +58,7 @@ export function AllocationTable({
                     value={value}
                     disabled={disabled}
                     aria-invalid={over || undefined}
-                    onChange={(e) => onChange(doc.documentId, e.target.value.replace(/[^0-9.]/g, ''))}
+                    onChange={onAmount((value) => onChange(doc.documentId, value))}
                   />
                 </td>
               </tr>

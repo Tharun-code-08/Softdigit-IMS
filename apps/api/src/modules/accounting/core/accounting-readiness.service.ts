@@ -8,6 +8,7 @@ import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../commo
 import { isValidGstin } from '../../../common/utils/gstin';
 import { AuditService } from '../../audit/audit.service';
 import { assertBooksSetUp, lockBooksConfig } from './books-guards';
+import { OpeningBalancesService, type OpeningGap } from '../opening/opening-balances.service';
 import { isValidPan, REQUIRED_ACCOUNT_KEYS, requiredAccountTypes } from './required-accounts';
 import { memberOf, roleInCompany } from '../../../common/auth/company-members';
 
@@ -21,6 +22,8 @@ export type ReadinessCheck = {
   title: string;
   /** What is wrong (or, when ok, what was found). */
   detail: string;
+  /** Opening balances the books are still missing (the opening_balances check only). */
+  gaps?: OpeningGap[];
 };
 
 export type Readiness = {
@@ -45,6 +48,7 @@ export class AccountingReadinessService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly opening: OpeningBalancesService,
   ) {}
 
   async readiness(companyId: string, now: Date = new Date()): Promise<Readiness> {
@@ -98,7 +102,7 @@ export class AccountingReadinessService {
   private async checks(
     db: Db,
     companyId: string,
-    settings: { pan: string | null; chartTemplate: string | null; journalApprovalThreshold: Prisma.Decimal | null },
+    settings: { status: AccountingBooksStatus; pan: string | null; chartTemplate: string | null; journalApprovalThreshold: Prisma.Decimal | null },
     now: Date,
   ): Promise<ReadinessCheck[]> {
     const timeZone = await timeZoneOf(db, companyId);
@@ -194,14 +198,19 @@ export class AccountingReadinessService {
     });
 
     // Warnings.
+    // Once the books are active nothing more can be opened, so there is nothing to ask for.
+    const gaps = settings.status === AccountingBooksStatus.SETTING_UP ? await this.opening.openingGaps(db, companyId, now) : [];
     checks.push({
       key: 'opening_balances',
       severity: 'WARNING',
-      ok: openingPosted > 0,
+      ok: openingPosted > 0 && gaps.length === 0,
       title: 'Opening balances posted',
-      detail: openingPosted
-        ? `${openingPosted} opening ${openingPosted === 1 ? 'entry' : 'entries'} posted.`
-        : 'No opening entries yet. After activation nothing can be dated before the start date, so post opening balances (stock, receivables, payables, bank and cash) first.',
+      detail: gaps.length
+        ? 'Some balances are not in the books yet. After activation nothing can be dated before the start date, so post them first.'
+        : openingPosted
+          ? `${openingPosted} opening ${openingPosted === 1 ? 'entry' : 'entries'} posted.`
+          : 'No opening entries yet. After activation nothing can be dated before the start date, so post opening balances (stock, receivables, payables, bank and cash) first.',
+      gaps,
     });
 
     const withoutGstin = shops.filter((shop) => !isValidGstin(shop.taxId));

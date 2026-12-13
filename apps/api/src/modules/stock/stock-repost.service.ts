@@ -133,13 +133,13 @@ export class StockRepostService {
           });
 
           // Each outflow whose cost changed, with its share of the difference.
-          const shares: { transactionType: TransactionType; share: Prisma.Decimal }[] = [];
+          const shares: { transactionType: TransactionType; share: Prisma.Decimal; movedAt: Date }[] = [];
           for (const row of rows) {
             const cost = replay.costs.get(row.id);
             if (!cost) continue;
             const share = roundMoney(new Prisma.Decimal(row.value ?? 0).sub(cost));
             if (share.eq(0)) continue;
-            shares.push({ transactionType: row.transactionType, share });
+            shares.push({ transactionType: row.transactionType, share, movedAt: row.createdAt });
           }
           await this.ledger.onStockRevalued(tx, {
             shopId,
@@ -148,6 +148,7 @@ export class StockRepostService {
             reference,
             postingDate: today,
             fromDate: request.fromDate,
+            queuedAt: request.createdAt,
             difference,
             shares,
           });

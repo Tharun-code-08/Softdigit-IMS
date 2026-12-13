@@ -129,6 +129,20 @@ describe('Opening balances (e2e)', () => {
     expect(p.unvaluedStock).toEqual([]);
     expect(section(p, 'STOCK').total.debit).toBe('550.00');
 
+    // Activation asks about every balance the books do not hold yet.
+    type Gaps = { checks: { key: string; ok: boolean; gaps?: { key: string; expected: string | null; inBooks: string | null }[] }[] };
+    const openingCheck = async () => ok<Gaps>(await api.get('/api/v1/accounting/readiness'), 200).checks.find((c) => c.key === 'opening_balances')!;
+    expect(await openingCheck()).toMatchObject({
+      ok: false,
+      gaps: [
+        { key: 'STOCK', expected: '550.00', inBooks: '0.00' },
+        { key: 'RECEIVABLES', expected: '170.00', inBooks: '0.00' },
+        { key: 'PAYABLES', expected: '140.00', inBooks: '0.00' },
+        { key: 'RECEIVED_NOT_BILLED', expected: '200.00', inBooks: '0.00' },
+        { key: 'CASH_AND_BANK', expected: null, inBooks: null },
+      ],
+    });
+
     // Drafting twice replaces the first drafts; nothing is posted yet.
     type Drafts = { created: { section: string; id: string }[]; skipped: { section: string }[] };
     const first = ok<Drafts>(await api.post('/api/v1/accounting/opening-balances/drafts').send({}), 201);
@@ -159,7 +173,8 @@ describe('Opening balances (e2e)', () => {
     expect((await proposal()).temporaryOpening.balance).toBe('0.00');
     const readiness = ok<{ checks: { key: string; ok: boolean }[] }>(await api.get('/api/v1/accounting/readiness'), 200);
     expect(readiness.checks.find((c) => c.key === 'temporary_opening_cleared')?.ok).toBe(true);
-    expect(readiness.checks.find((c) => c.key === 'opening_balances')?.ok).toBe(true);
+    // Everything the system knows about is in; only cash and bank were never entered.
+    expect((await openingCheck()).gaps).toEqual([{ key: 'CASH_AND_BANK', expected: null, inBooks: null }]);
 
     // The trial balance agrees with the stock and the documents.
     const tb = ok<{ balanced: boolean; rows: { code: string; closing: { debit: string; credit: string } }[] }>(

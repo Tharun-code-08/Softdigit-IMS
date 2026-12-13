@@ -215,16 +215,17 @@ export function repostAccount(type: TransactionType): 'stock_damage' | 'stock_ad
 
 /**
  * Revaluation: Dr/Cr Stock In Hand by the difference. Each outflow's share goes back to the account it was charged
- * to; anything left (an earlier revaluation the replay worked out again) to Cost of Goods Sold.
+ * to; anything left (an earlier revaluation the replay worked out again) to `rest`: Cost of Goods Sold, or
+ * Temporary Opening for stock that moved before the books did.
  */
-export function stockRevaluedVoucher(f: StockRevaluedFact): VoucherInput {
+export function stockRevaluedVoucher(f: StockRevaluedFact, rest: 'cost_of_goods_sold' | 'temporary_opening' = 'cost_of_goods_sold'): VoucherInput {
   const byAccount = new Map<AccountKey, Prisma.Decimal>();
   for (const { transactionType, share } of f.shares) {
     const key = repostAccount(transactionType);
     byAccount.set(key, (byAccount.get(key) ?? ZERO).add(share));
   }
   const shared = [...byAccount.values()].reduce((a, v) => a.add(v), ZERO);
-  byAccount.set('cost_of_goods_sold', (byAccount.get('cost_of_goods_sold') ?? ZERO).add(f.difference.sub(shared)));
+  byAccount.set(rest, (byAccount.get(rest) ?? ZERO).add(f.difference.sub(shared)));
   const lines: VoucherLine[] = [{ key: 'stock_in_hand', shopId: f.shopId, amount: f.difference }];
   for (const [key, amount] of byAccount) lines.push({ key, shopId: f.shopId, amount: amount.neg() });
   return {

@@ -140,10 +140,12 @@ export interface StockRevaluedFact {
   postingDate: Date;
   /** The date of the movement that triggered the repost. */
   fromDate: Date;
+  /** When the repost was asked for. */
+  queuedAt: Date;
   /** Replayed value less the book value. Never zero: nothing is announced for a repost that changes nothing. */
   difference: Money;
-  /** Each outflow whose cost changed, by the kind of movement it was. Zero shares are left out. */
-  shares: { transactionType: TransactionType; share: Money }[];
+  /** Each outflow whose cost changed, by the kind of movement it was and when it was recorded. Zero shares are left out. */
+  shares: { transactionType: TransactionType; share: Money; movedAt: Date }[];
 }
 
 /** Goods came back from a customer: stock returned at its cost, part of it written off as damaged. */

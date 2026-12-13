@@ -354,8 +354,9 @@ describe('stock voucher parity with the inline postings it replaces', () => {
       reference: 'REPOST-ABCDEF12',
       postingDate: DAY,
       fromDate: new Date('2026-12-01T00:00:00.000Z'),
+      queuedAt: DAY,
       difference,
-      shares,
+      shares: shares.map((s) => ({ ...s, movedAt: DAY })),
     });
 
     it.each([

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { onAmount } from '@/lib/amount-input';
 import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
 import { QueryErrorLine, QueryState } from '@/components/shared/query-state';
@@ -169,7 +170,7 @@ function NewOrder({ onCreated }: { onCreated: (id: string) => void }) {
                           inputMode="decimal"
                           className="h-8 w-32"
                           value={amounts[b.supplierBillId]}
-                          onChange={(e) => setAmounts((prev) => ({ ...prev, [b.supplierBillId]: e.target.value.replace(/[^0-9.]/g, '') }))}
+                          onChange={onAmount((value) => setAmounts((prev) => ({ ...prev, [b.supplierBillId]: value })))}
                         />
                       ) : null}
                     </td>

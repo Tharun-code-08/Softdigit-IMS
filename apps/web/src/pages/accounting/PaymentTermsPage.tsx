@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { onAmount } from '@/lib/amount-input';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -161,7 +162,7 @@ function TermsEditor({ terms, onDone }: { terms: PaymentTerms | null; onDone: ()
           <div key={i} className="flex flex-wrap items-end gap-2" data-testid={`terms-line-${i}`}>
             <label className="space-y-1 text-sm">
               <span className={caption}>Portion %</span>
-              <Input aria-label={`Line ${i + 1} portion`} inputMode="decimal" className="w-24" value={line.portionPercent} onChange={(e) => set(i, { portionPercent: e.target.value.replace(/[^0-9.]/g, '') })} />
+              <Input aria-label={`Line ${i + 1} portion`} inputMode="decimal" className="w-24" value={line.portionPercent} onChange={onAmount((portionPercent) => set(i, { portionPercent }))} />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Days</span>

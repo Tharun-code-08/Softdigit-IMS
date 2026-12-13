@@ -48,6 +48,13 @@ describe('Accounting workspace', () => {
     expect(screen.getByRole('link', { name: 'Journal entry' })).toHaveAttribute('href', '/accounting/journals/new');
   });
 
+  it('shows a loss to the paisa, as the ledger has it', async () => {
+    modules = ['accounting'];
+    books = 'ACTIVE';
+    show({ asOf: '2026-11-17', receivables: side('0.00', '0.00'), payables: null, books: { cashAndBank: '0.00', incomeMonthToDate: '0.00', expenseMonthToDate: '3255.42', profitMonthToDate: '-3255.42' } });
+    expect(await screen.findByTestId('kpi-profit')).toHaveTextContent('3,255.42');
+  });
+
   it('shows the value of the stock on hand, with a link to the report, and hides it without report access', async () => {
     modules = ['invoices'];
     books = null;

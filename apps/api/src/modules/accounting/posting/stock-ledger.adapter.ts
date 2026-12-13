@@ -73,8 +73,20 @@ export class StockLedgerAdapter implements LedgerPort {
     await this.vouchers.post(tx, landedCostPostedVoucher(fact, () => this.valuationAccount(tx, fact.companyId)));
   }
 
+  /**
+   * A revaluation asked for before the books went live and worked out after: the books never charged the outflows
+   * recorded before that moment, so their shares must not move this month's profit. Stock In Hand still moves by the
+   * whole difference (the stock did), against Temporary Opening, where every other pre-books balance came from.
+   */
   async onStockRevalued(tx: LedgerTx, fact: StockRevaluedFact): Promise<void> {
-    await this.vouchers.post(tx, stockRevaluedVoucher(fact));
+    const shop = await tx.shop.findUnique({ where: { id: fact.shopId }, select: { companyId: true } });
+    const books = shop?.companyId ? await tx.accountingSettings.findUnique({ where: { companyId: shop.companyId }, select: { activatedAt: true } }) : null;
+    const liveSince = books?.activatedAt;
+    if (!liveSince || fact.queuedAt >= liveSince) {
+      await this.vouchers.post(tx, stockRevaluedVoucher(fact));
+      return;
+    }
+    await this.vouchers.post(tx, stockRevaluedVoucher({ ...fact, shares: fact.shares.filter((s) => s.movedAt >= liveSince) }, 'temporary_opening'));
   }
 
   async onCustomerReturnReceived(tx: LedgerTx, fact: CustomerReturnReceivedFact): Promise<void> {
