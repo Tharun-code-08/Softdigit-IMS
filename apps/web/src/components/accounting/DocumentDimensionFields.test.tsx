@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { changeField, optionsOf } from '@/test/choose';
 import { chosenDimensions, type Dimension } from '@/hooks/accounting/use-dimensions';
 import { DimensionTags, DocumentDimensionFields, hasDimensions } from './DocumentDimensionFields';

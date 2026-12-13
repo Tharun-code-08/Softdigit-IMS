@@ -185,7 +185,7 @@ describe('Gstr2bPage', () => {
   it('uploads, and offers to replace a month already uploaded', () => {
     render();
     const file = new File(['{}'], 'oct.json', { type: 'application/json' });
-    changeField(screen.getByLabelText('GSTR-2B JSON files'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('GSTR-2B JSON files'), { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: 'Upload and match' }));
     expect(uploadMutate).toHaveBeenCalledWith({ files: [file], replace: false }, expect.anything());
     const { onError } = uploadMutate.mock.calls[0][1] as { onError: (e: unknown) => void };
