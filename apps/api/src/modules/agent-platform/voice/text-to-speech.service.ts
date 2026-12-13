@@ -44,9 +44,10 @@ export class TextToSpeechService {
 
   async speak(text: string, signal?: AbortSignal): Promise<Speech | null> {
     const words = spokenText(text);
-    if (!words) return null;
+    const language = spokenLanguage(words);
+    if (!words || !language) return null;
     const out = await this.polly().send(
-      new SynthesizeSpeechCommand({ Text: words, VoiceId: this.voice() as never, Engine: 'neural', LanguageCode: 'en-IN', OutputFormat: 'ogg_opus', SampleRate: '48000' }),
+      new SynthesizeSpeechCommand({ Text: words, VoiceId: this.voice() as never, Engine: 'neural', LanguageCode: language, OutputFormat: 'ogg_opus', SampleRate: '48000' }),
       signal ? { abortSignal: signal } : {},
     );
     const bytes = await out.AudioStream?.transformToByteArray();
@@ -56,6 +57,16 @@ export class TextToSpeechService {
     }
     return { audio: Buffer.from(bytes), mimeType: 'audio/ogg', characters: words.length };
   }
+}
+
+/**
+ * The language the voice is told to read in. Hindi needs saying: read as English, its numbers come out wrong or not at
+ * all. Null for words in a script the voice cannot read (Tamil and others), which it would silently skip, leaving a
+ * few numbers on their own: such a reply stays written only.
+ */
+export function spokenLanguage(words: string): 'en-IN' | 'hi-IN' | null {
+  if (/(?![\p{Script=Latin}\p{Script=Devanagari}])\p{L}/u.test(words)) return null;
+  return /\p{Script=Devanagari}/u.test(words) ? 'hi-IN' : 'en-IN';
 }
 
 /** What a reply sounds like read aloud: no *bold*, emoji, links or "#12" codes, and a long one cut at a sentence. */
