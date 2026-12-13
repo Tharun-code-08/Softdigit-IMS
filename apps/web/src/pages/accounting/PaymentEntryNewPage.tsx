@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -26,7 +27,6 @@ import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { AllocationTable } from './AllocationTable';
 import { formatDate } from './format-date';
-import { selectClass } from './StatementTable';
 
 const field = 'space-y-1 text-sm';
 const caption = 'text-xs font-medium text-muted-foreground';
@@ -174,23 +174,18 @@ export function PaymentEntryNewPage() {
       <div className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3">
         <label className={field}>
           <span className={caption}>{receiving ? 'Customer' : 'Supplier'}</span>
-          <select
+          <ChoiceSelect
             aria-label={receiving ? 'Customer' : 'Supplier'}
-            className={selectClass}
+            search={receiving ? 'customers' : 'suppliers'}
+            emptyLabel="Choose…"
             value={partyId}
-            onChange={(e) => {
-              setPartyId(e.target.value);
+            onValueChange={(next) => {
+              setPartyId(next);
               setAllocated({});
               setTdsChoice('');
             }}
-          >
-            <option value="">Choose…</option>
-            {parties.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            options={parties.map((p) => ({ value: p.id, label: p.name }))}
+          />
         </label>
         <label className={field}>
           <span className={caption}>Amount</span>
@@ -202,35 +197,34 @@ export function PaymentEntryNewPage() {
         </label>
         <label className={field}>
           <span className={caption}>Method</span>
-          <select aria-label="Method" className={selectClass} value={method} onChange={(e) => setMethod(e.target.value)}>
-            {methods.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Method"
+            // A mode of payment replaces the usual method of the same name, whatever its capitals.
+            value={methods.find((m) => m.toLowerCase() === method.toLowerCase()) ?? method}
+            onValueChange={setMethod}
+            options={methods.map((m) => ({ value: m, label: m }))}
+          />
         </label>
         <label className={field}>
           <span className={caption}>{receiving ? 'Received into' : 'Paid from'}</span>
-          <select aria-label="Account" className={selectClass} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-            <option value="">{defaultAccountLabel}</option>
-            {moneyAccounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.code} {a.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Account"
+            search="accounts"
+            emptyLabel={defaultAccountLabel}
+            value={accountId}
+            onValueChange={setAccountId}
+            options={moneyAccounts.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+          />
         </label>
         <label className={field}>
           <span className={caption}>Shop</span>
-          <select aria-label="Shop" className={selectClass} value={shopId} onChange={(e) => setShopId(e.target.value)}>
-            <option value="">{receiving ? "The customer's shop" : 'Your shop'}</option>
-            {(shops ?? []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.shopName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Shop"
+            emptyLabel={receiving ? "The customer's shop" : 'Your shop'}
+            value={shopId}
+            onValueChange={setShopId}
+            options={(shops ?? []).map((s) => ({ value: s.id, label: s.shopName }))}
+          />
         </label>
         <label className={field}>
           <span className={caption}>Reference</span>
@@ -274,15 +268,13 @@ export function PaymentEntryNewPage() {
           </h2>
           <label className={`${field} block max-w-sm`}>
             <span className={caption}>Section</span>
-            <select aria-label="TDS section" className={selectClass} value={tdsChoice} onChange={(e) => setTdsChoice(e.target.value)}>
-              <option value="">{supplierSection ? `The supplier's: ${supplierSection.code}` : 'The supplier has none'}</option>
-              {activeSections.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.code} · {s.name}
-                </option>
-              ))}
-              <option value="none">No TDS on this payment</option>
-            </select>
+            <ChoiceSelect
+              aria-label="TDS section"
+              emptyLabel={supplierSection ? `The supplier's: ${supplierSection.code}` : 'The supplier has none'}
+              value={tdsChoice}
+              onValueChange={setTdsChoice}
+              options={[...activeSections.map((s) => ({ value: s.id, label: `${s.code} · ${s.name}` })), { value: 'none', label: 'No TDS on this payment' }]}
+            />
           </label>
           <p className="text-sm" data-testid="payment-tds-summary">
             {tdsSummary}
@@ -293,14 +285,13 @@ export function PaymentEntryNewPage() {
       {needsApprover ? (
         <label className={`${field} mt-5 block max-w-sm`}>
           <span className={caption}>Approver (payments of {formatAmount(threshold!)} or more need someone else's approval)</span>
-          <select aria-label="Approver" className={selectClass} value={approverId} onChange={(e) => setApproverId(e.target.value)}>
-            <option value="">Choose an approver…</option>
-            {(approvers ?? []).map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Approver"
+            emptyLabel="Choose an approver…"
+            value={approverId}
+            onValueChange={setApproverId}
+            options={(approvers ?? []).map((a) => ({ value: a.id, label: a.name }))}
+          />
         </label>
       ) : null}
 

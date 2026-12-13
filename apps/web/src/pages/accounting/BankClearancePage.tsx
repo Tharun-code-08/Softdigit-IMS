@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -11,7 +12,6 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { labelFor } from '@/lib/labels';
 import { day, masked, money } from './banking-format';
-import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -75,13 +75,14 @@ export function BankClearancePage() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className={caption}>Bank account</span>
-              <select aria-label="Bank account" className={cn(selectClass, 'w-full sm:w-80')} value={account.id} onChange={(e) => setParams({ account: e.target.value }, { replace: true })}>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.bankName} {masked(a.accountNumber)} · {a.glAccount.code} {a.glAccount.name}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label="Bank account"
+                className="w-full sm:w-96"
+                search="bank accounts"
+                value={account.id}
+                onValueChange={(next) => setParams({ account: next }, { replace: true })}
+                options={accounts.map((a) => ({ value: a.id, label: `${a.bankName} ${masked(a.accountNumber)} · ${a.glAccount.code} ${a.glAccount.name}` }))}
+              />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>From</span>
@@ -93,13 +94,13 @@ export function BankClearancePage() {
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Show</span>
-              <select aria-label="Show" className={cn(selectClass, 'w-44')} value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value as ClearanceStatus }))}>
-                {STATUSES.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label="Show"
+                className="w-44"
+                value={filters.status}
+                onValueChange={(next) => setFilters((f) => ({ ...f, status: next as ClearanceStatus }))}
+                options={STATUSES}
+              />
             </label>
             <Button variant="outline" onClick={onDownload} disabled={!data || downloading}>
               Download CSV

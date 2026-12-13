@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { choose } from '@/test/choose';
 import { ChequesPage } from './ChequesPage';
 
 const render = (path = '/accounting/banking/cheques') =>
@@ -113,13 +114,13 @@ describe('ChequesPage', () => {
   it('prints a cheque for a payment entry (chosen from the link), and for someone else', async () => {
     render('/accounting/banking/cheques?entry=pe-1');
     const form = screen.getByTestId('print-cheque');
-    expect(within(form).getByLabelText('Payment entry')).toHaveValue('pe-1');
+    expect(within(form).getByLabelText('Payment entry')).toHaveTextContent('PE-2026-27-00004');
     expect(form).toHaveTextContent('PE-2026-27-00004 · Sharma Traders · 58,800.00');
     fireEvent.change(within(form).getByLabelText('Cheque date'), { target: { value: '2026-11-25' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Print cheque' }));
     await waitFor(() => expect(print).toHaveBeenCalledWith('ct-hdfc', { source: { type: 'PAYMENT_ENTRY', id: 'pe-1' }, date: '2026-11-25' }));
 
-    fireEvent.change(within(form).getByLabelText('Cheque for'), { target: { value: 'OTHER' } });
+    choose(within(form).getByLabelText('Cheque for'), 'Someone else');
     const button = within(form).getByRole('button', { name: 'Print cheque' });
     fireEvent.change(within(form).getByLabelText('Cheque payee'), { target: { value: 'Municipal Corporation' } });
     fireEvent.change(within(form).getByLabelText('Cheque amount'), { target: { value: '1234.50' } });
@@ -129,7 +130,8 @@ describe('ChequesPage', () => {
     fireEvent.click(button);
     await waitFor(() => expect(print).toHaveBeenLastCalledWith('ct-hdfc', { payee: 'Municipal Corporation', amount: 1234.5, date: '2026-11-15' }));
 
-    fireEvent.change(within(form).getByLabelText('Cheque for'), { target: { value: 'SUPPLIER_PAYMENT' } });
-    expect(form).toHaveTextContent('SP-00007 · bill BILL-00012 · 5,000.00');
+    choose(within(form).getByLabelText('Cheque for'), 'A supplier payment');
+    choose(within(form).getByLabelText('Supplier payment'), /SP-00007 · bill BILL-00012 · 5,000.00/);
+    expect(within(form).getByLabelText('Supplier payment')).toHaveTextContent('SP-00007');
   });
 });

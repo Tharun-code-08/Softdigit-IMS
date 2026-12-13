@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { DocumentLink } from '@/components/documents/DocumentLink';
@@ -9,9 +10,6 @@ import { formatAmount, useGeneralLedger } from '@/hooks/accounting/use-journal-e
 import { DimensionFilterFields, DimensionFilterNote } from './DimensionFilterFields';
 import { formatDate } from './format-date';
 import { StatementState } from './StatementTable';
-
-const selectClass =
-  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
 
 /** A signed balance (debit positive) as "1,000.00 Dr" / "250.00 Cr". */
 export function drCr(balance: string): string {
@@ -42,19 +40,14 @@ export function GeneralLedgerPage() {
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="w-full space-y-1 text-sm sm:w-[22rem]">
           <span className="text-xs font-medium text-muted-foreground">Account</span>
-          <select
+          <ChoiceSelect
             aria-label="Account"
-            className={selectClass}
+            search="accounts"
+            emptyLabel="Choose an account…"
             value={accountId}
-            onChange={(e) => setParams(e.target.value ? { accountId: e.target.value } : {}, { replace: true })}
-          >
-            <option value="">Choose an account…</option>
-            {postable.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.code} · {a.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={(next) => setParams(next ? { accountId: next } : {}, { replace: true })}
+            options={postable.map((a) => ({ value: a.id, label: `${a.code} · ${a.name}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className="text-xs font-medium text-muted-foreground">From</span>

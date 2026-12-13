@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { choose } from '@/test/choose';
 import { BankRulesPage } from './BankRulesPage';
 
 const render = () =>
@@ -111,17 +112,19 @@ describe('BankRulesPage', () => {
     render();
     const form = screen.getByTestId('rule-form');
     fireEvent.change(within(form).getByLabelText('Rule name'), { target: { value: 'Interest' } });
-    fireEvent.change(within(form).getByLabelText('Rule bank account'), { target: { value: 'b-hdfc' } });
-    fireEvent.change(within(form).getByLabelText('Rule money'), { target: { value: 'IN' } });
+    choose(within(form).getByLabelText('Rule bank account'), /HDFC Bank/);
+    choose(within(form).getByLabelText('Rule money'), 'Money in');
     fireEvent.change(within(form).getByLabelText('Rule words'), { target: { value: 'INT.PD, interest' } });
     const accountSelect = within(form).getByLabelText('Rule account');
     // Neither the bank's own ledger nor receivable and payable accounts are offered.
-    expect(within(accountSelect).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose an account…', '4201 Interest Income', '5212 Bank Charges']);
-    fireEvent.change(accountSelect, { target: { value: 'gl-4201' } });
+    fireEvent.keyDown(accountSelect, { key: 'Enter' });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose an account…', '4201 Interest Income', '5212 Bank Charges']);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    choose(accountSelect, '4201 Interest Income');
     const add = within(form).getByRole('button', { name: 'Add rule' });
     expect(add).toBeDisabled();
     expect(form).toHaveTextContent('4201 Interest Income needs a shop.');
-    fireEvent.change(within(form).getByLabelText('Rule shop'), { target: { value: 's-1' } });
+    choose(within(form).getByLabelText('Rule shop'), 'MG Road');
 
     fireEvent.click(within(form).getByRole('button', { name: 'Check against lines to reconcile' }));
     expect(mutates.preview).toHaveBeenCalledWith({ bankAccountId: 'b-hdfc', side: 'IN', matchText: 'INT.PD, interest', amountMin: null, amountMax: null }, expect.anything());
@@ -141,7 +144,7 @@ describe('BankRulesPage', () => {
     const form = screen.getByTestId('rule-form');
     expect(form).toHaveTextContent('Edit “Bank charges”');
     expect(within(form).getByLabelText('Rule amount up to')).toHaveValue(1000);
-    fireEvent.change(within(form).getByLabelText('Rule action'), { target: { value: 'IGNORE' } });
+    choose(within(form).getByLabelText('Rule action'), 'Set the line aside');
     expect(within(form).queryByLabelText('Rule account')).not.toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'Save rule' }));
     expect(mutates.update).toHaveBeenCalledWith(

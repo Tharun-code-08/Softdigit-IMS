@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
+import { choose } from '@/test/choose';
 import { MemoryRouter } from 'react-router-dom';
 import { describeRun, type RecurringJournal, type RecurringJournalDetail } from '@/hooks/accounting/use-recurring-journals';
 import { RecurringJournalsPage } from './RecurringJournalsPage';
@@ -115,17 +116,17 @@ describe('RecurringJournalsPage', () => {
     expect(save).toBeDisabled();
     expect(within(editor).getByTestId('recurring-problem')).toHaveTextContent('Give it a name.');
     fireEvent.change(within(editor).getByLabelText('Recurring journal name'), { target: { value: 'Depreciation' } });
-    fireEvent.change(within(editor).getByLabelText('How often'), { target: { value: 'QUARTERLY' } });
+    choose(within(editor).getByLabelText('How often'), 'Every quarter');
     fireEvent.change(within(editor).getByLabelText('First date'), { target: { value: '2026-12-31' } });
     fireEvent.click(within(editor).getByLabelText('Always on the last day of the month'));
-    fireEvent.change(within(editor).getByLabelText('Line 1 account'), { target: { value: 'a-rent' } });
-    fireEvent.change(within(editor).getByLabelText('Line 1 shop'), { target: { value: 's1' } });
+    choose(within(editor).getByLabelText('Line 1 account'), '5202 · Office Rent');
+    choose(within(editor).getByLabelText('Line 1 shop'), 'Main Shop');
     fireEvent.change(within(editor).getByLabelText('Line 1 debit'), { target: { value: '5000' } });
-    fireEvent.change(within(editor).getByLabelText('Line 2 account'), { target: { value: 'a-cash' } });
+    choose(within(editor).getByLabelText('Line 2 account'), '1131 · Cash');
     fireEvent.change(within(editor).getByLabelText('Line 2 credit'), { target: { value: '4000' } });
     expect(within(editor).getByTestId('recurring-problem')).toHaveTextContent('Debits and credits differ by 1,000.00');
     fireEvent.change(within(editor).getByLabelText('Line 2 credit'), { target: { value: '5000' } });
-    fireEvent.change(within(editor).getByLabelText('Approver'), { target: { value: 'u-asha' } });
+    choose(within(editor).getByLabelText('Approver'), 'Asha');
     fireEvent.click(save);
     expect(mutates.save).toHaveBeenCalledWith(
       {

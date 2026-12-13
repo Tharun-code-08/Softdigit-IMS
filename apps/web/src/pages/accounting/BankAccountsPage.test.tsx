@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
+import { choose } from '@/test/choose';
 import { BankAccountsPage } from './BankAccountsPage';
 
 const render = (ui: ReactElement) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
@@ -111,11 +112,13 @@ describe('BankAccountsPage', () => {
     const form = screen.getByTestId('add-bank-account');
     const ledger = within(form).getByLabelText('Ledger');
     // Only bank ledgers without a bank account are offered.
-    expect(within(ledger).getAllByRole('option').map((o) => o.textContent)).toEqual(['A new ledger under Bank Accounts', '1123 Axis Bank']);
+    fireEvent.keyDown(ledger, { key: 'Enter' });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['A new ledger under Bank Accounts', '1123 Axis Bank']);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     fireEvent.change(within(form).getByLabelText('Bank name'), { target: { value: 'Axis Bank' } });
     fireEvent.change(within(form).getByLabelText('Account number'), { target: { value: '917020012345678' } });
     fireEvent.change(within(form).getByLabelText('IFSC'), { target: { value: 'UTIB0000123' } });
-    fireEvent.change(ledger, { target: { value: 'gl-1123' } });
+    choose(ledger, '1123 Axis Bank');
     fireEvent.click(within(form).getByRole('button', { name: 'Add bank account' }));
     expect(mutates.create).toHaveBeenCalledWith({ bankName: 'Axis Bank', accountNumber: '917020012345678', ifsc: 'UTIB0000123', branch: undefined, accountHolder: undefined, kind: 'CURRENT', glAccountId: 'gl-1123' }, expect.anything());
   });
@@ -127,10 +130,10 @@ describe('BankAccountsPage', () => {
     fireEvent.change(screen.getByLabelText('Statement file'), { target: { files: [file] } });
     expect(mutates.preview).toHaveBeenCalledWith({ accountId: 'b-hdfc', file }, expect.anything());
     expect(screen.getByTestId('statement-preview')).toHaveTextContent('With the suggested columns: 3 transactions, 3 rows skipped.');
-    expect(screen.getByLabelText('Column for Deposit (money in)')).toHaveValue('5');
+    expect(screen.getByLabelText('Column for Deposit (money in)')).toHaveTextContent('Deposit Amt.');
     expect(screen.getByTestId('statement-sample')).toHaveTextContent('UPI-ACME TRADERS');
     // Read the value date as nothing, then import.
-    fireEvent.change(screen.getByLabelText('Column for Value date'), { target: { value: '' } });
+    choose(screen.getByLabelText('Column for Value date'), '—');
     fireEvent.click(screen.getByRole('button', { name: 'Import statement' }));
     expect(mutates.importStatement).toHaveBeenCalledWith(
       { accountId: 'b-hdfc', file, sheet: 'CSV', headerRow: 3, mapping: { date: 0, description: 1, reference: 2, withdrawal: 4, deposit: 5, balance: 6 }, dateOrder: 'DMY' },

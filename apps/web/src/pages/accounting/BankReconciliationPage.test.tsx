@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { choose } from '@/test/choose';
 import { toast } from 'sonner';
 import { BankReconciliationPage } from './BankReconciliationPage';
 
@@ -193,11 +194,13 @@ describe('BankReconciliationPage', () => {
     const form = within(panel).getByTestId('record-journal');
     const accountSelect = within(form).getByLabelText('Journal account');
     // Neither the bank's own ledger nor group accounts are offered.
-    expect(within(accountSelect).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose an account…', '2400 Unsecured Loans', '5212 Bank Charges']);
-    fireEvent.change(accountSelect, { target: { value: 'gl-5212' } });
+    fireEvent.keyDown(accountSelect, { key: 'Enter' });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose an account…', '2400 Unsecured Loans', '5212 Bank Charges']);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    choose(accountSelect, '5212 Bank Charges');
     const record = within(form).getByRole('button', { name: 'Record and match' });
     expect(record).toBeDisabled();
-    fireEvent.change(within(form).getByLabelText('Journal shop'), { target: { value: 's-1' } });
+    choose(within(form).getByLabelText('Journal shop'), 'MG Road');
     expect(record).toBeEnabled();
     fireEvent.click(record);
     expect(mutates.record).toHaveBeenCalledWith({ lineId: 'l-charges', accountId: 'gl-5212', shopId: 's-1', remarks: undefined, approverId: undefined }, expect.anything());

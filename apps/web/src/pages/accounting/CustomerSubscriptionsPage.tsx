@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -33,7 +34,6 @@ import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
-import { journalSelectClass } from './JournalLinesEditor';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -406,16 +406,15 @@ function SubscriptionEditor({ row, billed, plans, customers, onDone }: { row: Cu
       <div className="grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>Customer</span>
-          <select aria-label="Customer" className={journalSelectClass} value={customerId} disabled={Boolean(row)} onChange={(e) => setCustomerId(e.target.value)}>
-            <option value="">Choose…</option>
-            {customers
-              .filter((c) => c.isActive || c.id === customerId)
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.customerName} ({c.customerCode})
-                </option>
-              ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Customer"
+            search="customers"
+            emptyLabel="Choose…"
+            disabled={Boolean(row)}
+            value={customerId}
+            onValueChange={setCustomerId}
+            options={customers.filter((c) => c.isActive || c.id === customerId).map((c) => ({ value: c.id, label: `${c.customerName} (${c.customerCode})` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>First day of the first period</span>
@@ -427,23 +426,22 @@ function SubscriptionEditor({ row, billed, plans, customers, onDone }: { row: Cu
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Invoice each period</span>
-          <select aria-label="When each period is invoiced" className={journalSelectClass} value={billInAdvance ? 'advance' : 'arrears'} onChange={(e) => setBillInAdvance(e.target.value === 'advance')}>
-            <option value="advance">When it starts (in advance)</option>
-            <option value="arrears">Once it has ended (in arrears)</option>
-          </select>
+          <ChoiceSelect
+            aria-label="When each period is invoiced"
+            value={billInAdvance ? 'advance' : 'arrears'}
+            onValueChange={(next) => setBillInAdvance(next === 'advance')}
+            options={[{ value: 'advance', label: 'When it starts (in advance)' }, { value: 'arrears', label: 'Once it has ended (in arrears)' }]}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Payment terms</span>
-          <select aria-label="Payment terms" className={journalSelectClass} value={termsId} onChange={(e) => setTermsId(e.target.value)}>
-            <option value="">The customer's own</option>
-            {(terms ?? [])
-              .filter((t) => t.isActive || t.id === termsId)
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Payment terms"
+            emptyLabel="The customer's own"
+            value={termsId}
+            onValueChange={setTermsId}
+            options={(terms ?? []).filter((t) => t.isActive || t.id === termsId).map((t) => ({ value: t.id, label: t.name }))}
+          />
         </label>
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>Remarks (optional)</span>
@@ -473,14 +471,13 @@ function SubscriptionEditor({ row, billed, plans, customers, onDone }: { row: Cu
               return (
                 <tr key={index} className="border-b border-border/60 last:border-0">
                   <td className={td}>
-                    <select aria-label={`Plan on line ${index + 1}`} className={journalSelectClass} value={item.planId} onChange={(e) => setItem(index, { planId: e.target.value })}>
-                      <option value="">Choose…</option>
-                      {offered(index).map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}: {formatAmount(p.price)} {per(p.frequency)}
-                        </option>
-                      ))}
-                    </select>
+                    <ChoiceSelect
+                      aria-label={`Plan on line ${index + 1}`}
+                      emptyLabel="Choose…"
+                      value={item.planId}
+                      onValueChange={(planId) => setItem(index, { planId })}
+                      options={offered(index).map((p) => ({ value: p.id, label: `${p.name}: ${formatAmount(p.price)} ${per(p.frequency)}` }))}
+                    />
                   </td>
                   <td className={td}>
                     <Input aria-label={`Description on line ${index + 1}`} value={item.description} maxLength={200} placeholder={plan?.name ?? ''} onChange={(e) => setItem(index, { description: e.target.value })} />
@@ -661,13 +658,13 @@ function PlanEditor({ plan, onDone }: { plan: BillingPlan | null; onDone: () => 
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Billed</span>
-          <select aria-label="Plan period" className={journalSelectClass} value={frequency} disabled={Boolean(plan?.inUse)} onChange={(e) => setFrequency(e.target.value as RecurringFrequency)}>
-            {FREQUENCIES.map((f) => (
-              <option key={f} value={f}>
-                {FREQUENCY_LABEL[f]}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Plan period"
+            disabled={Boolean(plan?.inUse)}
+            value={frequency}
+            onValueChange={(next) => setFrequency(next as RecurringFrequency)}
+            options={FREQUENCIES.map((f) => ({ value: f, label: FREQUENCY_LABEL[f] }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>GST % (blank: the code's rate)</span>

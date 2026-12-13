@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -28,7 +29,6 @@ import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, masked, money } from './banking-format';
-import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -204,10 +204,11 @@ function RuleForm({ rule, accounts, onDone }: { rule: BankRule | null; accounts:
   const { data: shops = [] } = useShops();
   const [draft, setDraft] = useState<Draft>(() => (rule ? draftFrom(rule) : emptyDraft()));
   const [checked, setChecked] = useState<BankRulePreview | null>(null);
-  const set = (key: keyof Draft) => (e: { target: { value: string } }) => {
+  const setValue = (key: keyof Draft) => (value: string) => {
     setChecked(null);
-    setDraft((d) => ({ ...d, [key]: e.target.value }));
+    setDraft((d) => ({ ...d, [key]: value }));
   };
+  const set = (key: keyof Draft) => (e: { target: { value: string } }) => setValue(key)(e.target.value);
   const bank = accounts.find((a) => a.id === draft.bankAccountId) ?? null;
   const bankLedgers = new Set(accounts.map((a) => a.glAccountId));
   // Receivable and payable lines need a customer or supplier, which a rule cannot name; the bank's own ledger is the other side.
@@ -269,14 +270,13 @@ function RuleForm({ rule, accounts, onDone }: { rule: BankRule | null; accounts:
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Bank account</span>
-          <select aria-label="Rule bank account" className={selectClass} value={draft.bankAccountId} onChange={set('bankAccountId')}>
-            <option value="">Every bank account</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.bankName} {masked(a.accountNumber)}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Rule bank account"
+            emptyLabel="Every bank account"
+            value={draft.bankAccountId}
+            onValueChange={setValue('bankAccountId')}
+            options={accounts.map((a) => ({ value: a.id, label: `${a.bankName} ${masked(a.accountNumber)}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Order (lower runs first)</span>
@@ -284,13 +284,12 @@ function RuleForm({ rule, accounts, onDone }: { rule: BankRule | null; accounts:
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Money</span>
-          <select aria-label="Rule money" className={selectClass} value={draft.side} onChange={set('side')}>
-            {SIDES.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Rule money"
+            value={draft.side}
+            onValueChange={setValue('side')}
+            options={SIDES}
+          />
         </label>
         <label className="space-y-1 text-sm md:col-span-2">
           <span className={caption}>Words or phrases in the narration or reference (any of them, comma-separated)</span>
@@ -306,35 +305,35 @@ function RuleForm({ rule, accounts, onDone }: { rule: BankRule | null; accounts:
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Then</span>
-          <select aria-label="Rule action" className={selectClass} value={draft.action} onChange={set('action')}>
-            <option value="JOURNAL">Record a bank journal</option>
-            <option value="IGNORE">Set the line aside</option>
-          </select>
+          <ChoiceSelect
+            aria-label="Rule action"
+            value={draft.action}
+            onValueChange={setValue('action')}
+            options={[{ value: 'JOURNAL', label: 'Record a bank journal' }, { value: 'IGNORE', label: 'Set the line aside' }]}
+          />
         </label>
         {draft.action === 'JOURNAL' ? (
           <>
             <label className="space-y-1 text-sm">
               <span className={caption}>Journal to account</span>
-              <select aria-label="Rule account" className={selectClass} value={draft.accountId} onChange={set('accountId')}>
-                <option value="">Choose an account…</option>
-                {postable.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.code} {l.name}
-                    {bankLedgers.has(l.id) ? ' (bank)' : ''}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label="Rule account"
+                search="accounts"
+                emptyLabel="Choose an account…"
+                value={draft.accountId}
+                onValueChange={setValue('accountId')}
+                options={postable.map((l) => ({ value: l.id, label: `${l.code} ${l.name}${bankLedgers.has(l.id) ? ' (bank)' : ''}` }))}
+              />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Shop{shopNeeded ? '' : ' (optional)'}</span>
-              <select aria-label="Rule shop" className={selectClass} value={draft.shopId} onChange={set('shopId')}>
-                <option value="">{shopNeeded ? 'Choose a shop…' : bank?.shopId ? "The bank account's shop" : 'No shop'}</option>
-                {shops.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.shopName}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label="Rule shop"
+                emptyLabel={shopNeeded ? 'Choose a shop…' : bank?.shopId ? "The bank account's shop" : 'No shop'}
+                value={draft.shopId}
+                onValueChange={setValue('shopId')}
+                options={shops.map((s) => ({ value: s.id, label: s.shopName }))}
+              />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Journal remarks (optional)</span>

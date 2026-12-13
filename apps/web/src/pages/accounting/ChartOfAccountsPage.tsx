@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
@@ -15,7 +16,6 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { EditAccountForm, NewAccountForm } from './AccountForm';
 import { day } from './banking-format';
-import { journalSelectClass } from './JournalLinesEditor';
 
 const ROOT_LABEL = { ASSET: 'Asset', LIABILITY: 'Liability', EQUITY: 'Equity', INCOME: 'Income', EXPENSE: 'Expense' } as const;
 
@@ -145,14 +145,15 @@ function MergePanel({ source, accounts, onDone }: { source: GlAccount; accounts:
       </div>
       <label className="block space-y-1 text-sm">
         <span className="block text-xs font-medium text-muted-foreground">Into</span>
-        <select aria-label="Merge into" className={cn(journalSelectClass, 'w-full sm:w-80')} value={targetId} onChange={(e) => setTargetId(e.target.value)}>
-          <option value="">Choose…</option>
-          {targets.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.code} {a.name}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelect
+          aria-label="Merge into"
+          className="w-full sm:w-80"
+          search="accounts"
+          emptyLabel="Choose…"
+          value={targetId}
+          onValueChange={setTargetId}
+          options={targets.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+        />
       </label>
       {!targets.length ? <p className="text-sm text-muted-foreground">No other active account of the same kind to merge into.</p> : null}
       {!targetId ? null : isFetching ? (

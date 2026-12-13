@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { choose } from '@/test/choose';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { toast } from 'sonner';
 import { JournalEntryPage } from './JournalEntryPage';
@@ -58,6 +59,7 @@ function renderAt(path: string) {
 }
 
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const pick = (label: string, option: string | RegExp) => choose(screen.getByLabelText(label), option);
 
 describe('JournalEntryPage', () => {
   beforeEach(() => {
@@ -81,14 +83,17 @@ describe('JournalEntryPage', () => {
     // Nothing is called wrong before anything is typed.
     expect(screen.queryByTestId('journal-problem')).not.toBeInTheDocument();
     // Groups are not offered.
+    fireEvent.keyDown(screen.getByLabelText('Line 1 account'), { key: 'Enter' });
+    expect(screen.getByRole('option', { name: '5202 · Office Rent' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Assets/ })).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
 
-    change('Line 1 account', 'a-rent');
+    pick('Line 1 account', '5202 · Office Rent');
     change('Line 1 debit', '5000');
-    change('Line 2 account', 'a-cash');
+    pick('Line 2 account', '1131 · Cash');
     change('Line 2 credit', '4000');
     expect(screen.getByTestId('journal-problem')).toHaveTextContent('Line 1: Office Rent needs a shop.');
-    change('Line 1 shop', 's1');
+    pick('Line 1 shop', 'Main Shop');
     expect(screen.getByTestId('journal-problem')).toHaveTextContent('Debits and credits differ by 1,000.00.');
     expect(screen.getByTestId('journal-difference')).toHaveTextContent('Out of balance by 1,000.00');
     change('Line 2 credit', '5000');
@@ -120,17 +125,17 @@ describe('JournalEntryPage', () => {
   it('asks for the customer on a receivable line and for an approver at the threshold', async () => {
     threshold = '1000.00';
     renderAt('/accounting/journals/new');
-    change('Line 1 account', 'a-debtors');
+    pick('Line 1 account', '1141 · Debtors');
     change('Line 1 debit', '1500');
-    change('Line 1 shop', 's1');
-    change('Line 2 account', 'a-cash');
+    pick('Line 1 shop', 'Main Shop');
+    pick('Line 2 account', '1131 · Cash');
     change('Line 2 credit', '1500');
     expect(screen.getByTestId('journal-problem')).toHaveTextContent('Line 1: Debtors needs a customer.');
-    change('Line 1 customer', 'c1');
+    pick('Line 1 customer', 'Ravi Traders');
 
     const send = screen.getByRole('button', { name: 'Send for approval' });
     expect(send).toBeDisabled();
-    change('Approver', 'u-acct');
+    pick('Approver', /Asha/);
     expect(send).toBeEnabled();
     saveMutateAsync.mockResolvedValue({ id: 'je2', entryNumber: 'JV-2026-27-00002', status: 'DRAFT' });
     submitMutateAsync.mockResolvedValue({ id: 'je2', entryNumber: 'JV-2026-27-00002', status: 'PENDING_APPROVAL' });

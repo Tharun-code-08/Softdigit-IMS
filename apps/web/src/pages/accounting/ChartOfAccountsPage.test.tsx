@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { choose } from '@/test/choose';
 import { MemoryRouter } from 'react-router-dom';
 import { describeReferences, type MergePreview, type MergeRecord } from '@/hooks/accounting/use-account-merge';
 import type { GlAccount } from '@/hooks/accounting/use-accounting-status';
@@ -79,8 +80,9 @@ describe('ChartOfAccountsPage', () => {
     const panel = screen.getByTestId('merge-panel');
     // Only active, unmerged accounts of the same root and type are offered.
     const into = within(panel).getByLabelText('Merge into');
-    expect(within(into).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', '5202 Office Rent', '5241 Courier and postage']);
-    fireEvent.change(into, { target: { value: 'a-new' } });
+    fireEvent.keyDown(into, { key: 'Enter' });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', '5202 Office Rent', '5241 Courier and postage']);
+    fireEvent.click(screen.getByRole('option', { name: '5241 Courier and postage' }));
     expect(previewFor).toHaveBeenLastCalledWith('a-old', 'a-new');
     const shown = within(panel).getByTestId('merge-preview');
     expect(shown).toHaveTextContent('Balance to move on 16 Nov 2026: 1,350.00 (2 shop and cost center parts).');
@@ -96,7 +98,7 @@ describe('ChartOfAccountsPage', () => {
     preview = { ...preview!, canMerge: false, blockers: ['journals not yet posted use it (JV-2026-27-00004): post, change or delete them first'] };
     render();
     fireEvent.click(screen.getByRole('button', { name: 'Merge 5240 into another account' }));
-    fireEvent.change(within(screen.getByTestId('merge-panel')).getByLabelText('Merge into'), { target: { value: 'a-new' } });
+    choose(within(screen.getByTestId('merge-panel')).getByLabelText('Merge into'), '5241 Courier and postage');
     expect(screen.getByTestId('merge-blockers')).toHaveTextContent('journals not yet posted use it (JV-2026-27-00004)');
     expect(screen.queryByRole('button', { name: 'Merge for good' })).not.toBeInTheDocument();
   });
@@ -116,10 +118,11 @@ describe('ChartOfAccountsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New account' }));
     const form = screen.getByTestId('new-account');
     // Only groups are offered as the parent.
-    expect(within(within(form).getByLabelText('Group')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', '5200 Indirect Expenses']);
-    fireEvent.change(within(form).getByLabelText('Group'), { target: { value: 'g-exp' } });
+    fireEvent.keyDown(within(form).getByLabelText('Group'), { key: 'Enter' });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', '5200 Indirect Expenses']);
+    fireEvent.click(screen.getByRole('option', { name: '5200 Indirect Expenses' }));
     expect(within(form).getByLabelText('Account code')).toHaveValue('5243');
-    expect(within(form).getByLabelText('Account type')).toHaveValue('EXPENSE_ACCOUNT');
+    expect(within(form).getByLabelText('Account type')).toHaveTextContent('Expense account');
     fireEvent.change(within(form).getByLabelText('Account name'), { target: { value: 'Courier charges' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add account' }));
     expect(createMutate).toHaveBeenCalledWith({ parentId: 'g-exp', code: '5243', name: 'Courier charges', accountType: 'EXPENSE_ACCOUNT' }, expect.anything());

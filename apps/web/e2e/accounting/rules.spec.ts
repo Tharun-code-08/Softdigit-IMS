@@ -239,10 +239,14 @@ test('a payment mode switched off is no longer offered', async ({ page, request 
   const api = await ownerApi(request);
   const mode = await api.post<{ id: string }>('/accounting/modes-of-payment', { name: `Wallet ${run}`, type: 'GENERAL' });
   await open(page, '/accounting/payment-entries/new');
-  await expect(field(page, 'Method')).toContainText(`Wallet ${run}`);
+  await field(page, 'Method').click();
+  await expect(page.getByRole('option', { name: `Wallet ${run}` })).toBeVisible();
   await api.refusal('PUT', `/accounting/modes-of-payment/${mode.id}`, { name: `Wallet ${run}`, type: 'GENERAL', isActive: false });
   await open(page, '/accounting/payment-entries/new');
-  await expect(field(page, 'Method')).not.toContainText(`Wallet ${run}`);
+  await field(page, 'Method').click();
+  // Cash first, so that an empty list cannot pass.
+  await expect(page.getByRole('option', { name: 'Cash', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: `Wallet ${run}` })).toHaveCount(0);
 });
 
 test('a wrong IFSC is refused in plain words', async ({ page, problems }) => {

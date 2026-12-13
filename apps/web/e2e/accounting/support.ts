@@ -94,7 +94,8 @@ export async function pick(page: Page, label: string, choice: Choice, scope: Loc
     return;
   }
   await control.click();
-  const options = page.getByRole('option');
+  // The "Choose…" and "No shop" entries are not counted, as an empty <option> is not above.
+  const options = page.getByRole('option').and(page.locator(':not([data-empty-choice])'));
   const wanted = typeof choice === 'number' ? options.nth(choice - 1) : options.filter({ hasText: choice }).first();
   await wanted.click();
 }

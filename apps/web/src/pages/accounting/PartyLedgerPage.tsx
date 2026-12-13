@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { DocumentLink } from '@/components/documents/DocumentLink';
@@ -6,10 +7,9 @@ import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { SOURCE_LABEL, usePartyLedger } from '@/hooks/accounting/use-party-reports';
 import { useCustomers } from '@/hooks/use-customers';
 import { useSuppliers } from '@/hooks/use-suppliers';
-import { cn } from '@/lib/cn';
 import { formatDate } from './format-date';
 import { drCr } from './GeneralLedgerPage';
-import { selectClass, StatementFilterBar, StatementState } from './StatementTable';
+import { StatementFilterBar, StatementState } from './StatementTable';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 
@@ -31,21 +31,25 @@ export function PartyLedgerPage() {
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">Kind</span>
-          <select aria-label="Kind" className={cn(selectClass, 'w-36')} value={partyType} onChange={(e) => setParams({ partyType: e.target.value }, { replace: true })}>
-            <option value="CUSTOMER">Customer</option>
-            <option value="SUPPLIER">Supplier</option>
-          </select>
+          <ChoiceSelect
+            aria-label="Kind"
+            className="w-36"
+            value={partyType}
+            onValueChange={(next) => setParams({ partyType: next }, { replace: true })}
+            options={[{ value: 'CUSTOMER', label: 'Customer' }, { value: 'SUPPLIER', label: 'Supplier' }]}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">{partyType === 'CUSTOMER' ? 'Customer' : 'Supplier'}</span>
-          <select aria-label={partyType === 'CUSTOMER' ? 'Customer' : 'Supplier'} className={cn(selectClass, 'w-64')} value={partyId} onChange={(e) => setParams(e.target.value ? { partyType, partyId: e.target.value } : { partyType }, { replace: true })}>
-            <option value="">Choose…</option>
-            {parties.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label={partyType === 'CUSTOMER' ? 'Customer' : 'Supplier'}
+            className="w-64"
+            search={partyType === 'CUSTOMER' ? 'customers' : 'suppliers'}
+            emptyLabel="Choose…"
+            value={partyId}
+            onValueChange={(next) => setParams(next ? { partyType, partyId: next } : { partyType }, { replace: true })}
+            options={parties.map((p) => ({ value: p.id, label: p.name }))}
+          />
         </label>
       </div>
       <StatementFilterBar from={from} to={to} onFrom={setFrom} onTo={setTo} range={ledger} />

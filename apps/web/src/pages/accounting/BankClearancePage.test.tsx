@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { choose } from '@/test/choose';
 import { BankClearancePage } from './BankClearancePage';
 
 const render = () =>
@@ -59,7 +60,7 @@ describe('BankClearancePage', () => {
   it('filters by period and status, and downloads the CSV', () => {
     render();
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-10-01' } });
-    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'UNCLEARED' } });
+    choose(screen.getByLabelText('Show'), 'Not cleared');
     expect(clearanceHook).toHaveBeenLastCalledWith('b-hdfc', { from: '2026-10-01', to: '', status: 'UNCLEARED' });
     fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
     expect(download).toHaveBeenCalledWith('b-hdfc', { from: '2026-10-01', to: '', status: 'UNCLEARED' }, { from: '2026-11-01', to: '2026-11-15' });

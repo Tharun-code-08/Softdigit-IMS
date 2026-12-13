@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { DocumentLink } from '@/components/documents/DocumentLink';
 import { Fragment, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -10,7 +11,7 @@ import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { formatDate } from './format-date';
-import { BooksNotSetUp, booksNotSetUp, selectClass } from './StatementTable';
+import { BooksNotSetUp, booksNotSetUp } from './StatementTable';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 
@@ -49,10 +50,13 @@ export function AgingPage() {
         </div>
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">Age by</span>
-          <select aria-label="Age by" className={cn(selectClass, 'w-44')} value={basis} onChange={(e) => setBasis(e.target.value as AgingBasis)}>
-            <option value="DUE_DATE">Days overdue</option>
-            <option value="POSTING_DATE">Days since the document</option>
-          </select>
+          <ChoiceSelect
+            aria-label="Age by"
+            className="w-60"
+            value={basis}
+            onValueChange={(next) => setBasis(next as AgingBasis)}
+            options={[{ value: 'DUE_DATE', label: 'Days overdue' }, { value: 'POSTING_DATE', label: 'Days since the document' }]}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">Buckets (days)</span>

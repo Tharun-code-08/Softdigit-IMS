@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -28,7 +29,6 @@ import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, masked, money } from './banking-format';
-import { selectClass } from './StatementTable';
 
 /** A form field: full width on a phone, its own width from sm up. */
 const field = 'w-full space-y-1 text-sm sm:w-auto';
@@ -216,21 +216,24 @@ function TemplateForm({ template, onDone }: { template: ChequeTemplate | null; o
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Bank account</span>
-          <select aria-label="Layout bank account" className={cn(selectClass, 'w-56')} value={draft.bankAccountId ?? ''} onChange={(e) => set('bankAccountId', e.target.value || null)}>
-            <option value="">Any</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.bankName} {masked(a.accountNumber)}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Layout bank account"
+            className="w-56"
+            emptyLabel="Any"
+            value={draft.bankAccountId ?? ''}
+            onValueChange={(next) => set('bankAccountId', next || null)}
+            options={accounts.map((a) => ({ value: a.id, label: `${a.bankName} ${masked(a.accountNumber)}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Paper</span>
-          <select aria-label="Layout paper" className={cn(selectClass, 'w-48')} value={draft.paper} onChange={(e) => set('paper', e.target.value as ChequeTemplateInput['paper'])}>
-            <option value="CHEQUE">Cheque-size page</option>
-            <option value="A4">A4 page, cheque at the top</option>
-          </select>
+          <ChoiceSelect
+            aria-label="Layout paper"
+            className="w-64"
+            value={draft.paper}
+            onValueChange={(next) => set('paper', next as ChequeTemplateInput['paper'])}
+            options={[{ value: 'CHEQUE', label: 'Cheque-size page' }, { value: 'A4', label: 'A4 page, cheque at the top' }]}
+          />
         </label>
         <NumberField label="Width (mm)" value={draft.widthMm} onChange={(v) => set('widthMm', v)} min={50} max={300} />
         <NumberField label="Height (mm)" value={draft.heightMm} onChange={(v) => set('heightMm', v)} min={30} max={300} />
@@ -239,10 +242,13 @@ function TemplateForm({ template, onDone }: { template: ChequeTemplate | null; o
         <NumberField label="Font size (pt)" value={draft.fontSizePt} onChange={(v) => set('fontSizePt', v)} step={1} min={7} max={18} />
         <label className="space-y-1 text-sm">
           <span className={caption}>Date</span>
-          <select aria-label="Layout date style" className={cn(selectClass, 'w-48')} value={draft.dateStyle} onChange={(e) => set('dateStyle', e.target.value as ChequeTemplateInput['dateStyle'])}>
-            <option value="BOXES">In boxes (DDMMYYYY)</option>
-            <option value="TEXT">As text (DD/MM/YYYY)</option>
-          </select>
+          <ChoiceSelect
+            aria-label="Layout date style"
+            className="w-56"
+            value={draft.dateStyle}
+            onValueChange={(next) => set('dateStyle', next as ChequeTemplateInput['dateStyle'])}
+            options={[{ value: 'BOXES', label: 'In boxes (DDMMYYYY)' }, { value: 'TEXT', label: 'As text (DD/MM/YYYY)' }]}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Signatory line (optional)</span>
@@ -353,47 +359,50 @@ function PrintCheque({ templates }: { templates: ChequeTemplate[] }) {
       <div className="flex flex-wrap items-end gap-3">
         <label className={field}>
           <span className={caption}>Layout</span>
-          <select aria-label="Cheque layout" className={cn(selectClass, 'sm:w-56')} value={template?.id ?? ''} onChange={(e) => setTemplateId(e.target.value)}>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Cheque layout"
+            className="sm:w-56"
+            value={template?.id ?? ''}
+            onValueChange={setTemplateId}
+            options={templates.map((t) => ({ value: t.id, label: t.name }))}
+          />
         </label>
         <label className={field}>
           <span className={caption}>For</span>
-          <select aria-label="Cheque for" className={cn(selectClass, 'sm:w-56')} value={source} onChange={(e) => setSource(e.target.value as Source)}>
-            <option value="PAYMENT_ENTRY">A payment entry</option>
-            <option value="SUPPLIER_PAYMENT">A supplier payment</option>
-            <option value="OTHER">Someone else</option>
-          </select>
+          <ChoiceSelect
+            aria-label="Cheque for"
+            className="sm:w-56"
+            value={source}
+            onValueChange={(next) => setSource(next as Source)}
+            options={[{ value: 'PAYMENT_ENTRY', label: 'A payment entry' }, { value: 'SUPPLIER_PAYMENT', label: 'A supplier payment' }, { value: 'OTHER', label: 'Someone else' }]}
+          />
         </label>
         {source === 'PAYMENT_ENTRY' ? (
           <label className={field}>
             <span className={caption}>Payment entry</span>
-            <select aria-label="Payment entry" className={cn(selectClass, 'sm:w-96')} value={entryId} onChange={(e) => setEntryId(e.target.value)}>
-              <option value="">Choose a payment…</option>
-              {entries.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.entryNumber} · {e.partyName} · {money(e.paidOut)} · {day(e.postingDate)}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Payment entry"
+              className="sm:w-96"
+              search="payments"
+              emptyLabel="Choose a payment…"
+              value={entryId}
+              onValueChange={setEntryId}
+              options={entries.map((e) => ({ value: e.id, label: `${e.entryNumber} · ${e.partyName} · ${money(e.paidOut)} · ${day(e.postingDate)}` }))}
+            />
           </label>
         ) : null}
         {source === 'SUPPLIER_PAYMENT' ? (
           <label className={field}>
             <span className={caption}>Supplier payment</span>
-            <select aria-label="Supplier payment" className={cn(selectClass, 'sm:w-96')} value={paymentId} onChange={(e) => setPaymentId(e.target.value)}>
-              <option value="">Choose a payment…</option>
-              {payments.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.paymentNumber}
-                  {p.supplierBill ? ` · bill ${p.supplierBill.billNumber}` : ''} · {money(p.amount)} · {day(p.paymentDate)}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Supplier payment"
+              className="sm:w-96"
+              search="payments"
+              emptyLabel="Choose a payment…"
+              value={paymentId}
+              onValueChange={setPaymentId}
+              options={payments.map((p) => ({ value: p.id, label: `${p.paymentNumber}${p.supplierBill ? ` · bill ${p.supplierBill.billNumber}` : ''} · ${money(p.amount)} · ${day(p.paymentDate)}` }))}
+            />
           </label>
         ) : null}
         {source === 'OTHER' ? (

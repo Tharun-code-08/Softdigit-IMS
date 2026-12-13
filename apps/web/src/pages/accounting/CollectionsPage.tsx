@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -31,7 +32,6 @@ import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
-import { selectClass } from './StatementTable';
 import { formatRegionalDate, formatRegionalDateTime } from '@/lib/format-money';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -102,14 +102,15 @@ function Statements({ canSend }: { canSend: boolean }) {
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>One customer</span>
-          <select aria-label="Statement customer" className={cn(selectClass, 'w-64')} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-            <option value="">Choose…</option>
-            {(customers.data ?? []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.customerName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Statement customer"
+            className="w-64"
+            search="customers"
+            emptyLabel="Choose…"
+            value={customerId}
+            onValueChange={setCustomerId}
+            options={(customers.data ?? []).map((c) => ({ value: c.id, label: c.customerName }))}
+          />
         </label>
         <Button variant="outline" disabled={!customerId} onClick={() => downloadStatementPdf(customerId, from, to).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download the statement')))}>
           Download PDF
@@ -229,14 +230,15 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
         <div className="flex flex-wrap items-end gap-3" data-testid="payment-request-form">
           <label className="space-y-1 text-sm">
             <span className={caption}>Invoice</span>
-            <select aria-label="Invoice to request" className={cn(selectClass, 'w-full sm:w-72')} value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)}>
-              <option value="">Choose an open invoice…</option>
-              {open.map((inv) => (
-                <option key={inv.id} value={inv.id}>
-                  {inv.invoiceNumber} · {inv.customer?.customerName ?? ''} · {formatAmount(openOf(inv))}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Invoice to request"
+              className="w-full sm:w-72"
+              search="invoices"
+              emptyLabel="Choose an open invoice…"
+              value={invoiceId}
+              onValueChange={setInvoiceId}
+              options={open.map((inv) => ({ value: inv.id, label: `${inv.invoiceNumber} · ${inv.customer?.customerName ?? ''} · ${formatAmount(openOf(inv))}` }))}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Amount (blank: all that is open)</span>

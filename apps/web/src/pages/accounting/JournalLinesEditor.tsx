@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { onAmount } from '@/lib/amount-input';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Button } from '@/components/ui/button';
 import { X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
@@ -117,20 +118,22 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
     [accounts],
   );
   const totals = lineTotals(lines);
+  const accountChoices = postable.map((a) => ({ value: a.id, label: accountLabel(a) }));
+  const shopChoices = (shops ?? []).map((s) => ({ value: s.id, label: s.shopName }));
   const setLine = (key: number, patch: Partial<LineDraft>) => onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)));
 
   return (
     <div className="relative overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full min-w-[56rem] text-sm">
+      <table className="w-full min-w-[60rem] table-fixed text-sm">
         <thead className="border-b border-border text-left text-xs text-muted-foreground">
           <tr>
-            <th className="w-8 px-3 py-2 font-medium">#</th>
+            <th className="w-10 px-3 py-2 font-medium">#</th>
             <th className="px-3 py-2 font-medium">Account</th>
             <th className="w-44 px-3 py-2 font-medium">Shop</th>
             <th className="w-48 px-3 py-2 font-medium">Customer / supplier</th>
             <th className="w-32 px-3 py-2 text-right font-medium">Debit</th>
             <th className="w-32 px-3 py-2 text-right font-medium">Credit</th>
-            <th className="w-10 px-3 py-2">
+            <th className="w-14 px-2 py-2">
               <span className="sr-only">Remove</span>
             </th>
           </tr>
@@ -147,15 +150,16 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
                   <span className="flex h-9 items-center">{index + 1}</span>
                 </td>
                 <td className="px-3 py-2">
-                  <select aria-label={`Line ${index + 1} account`} className={journalSelectClass} value={line.accountId} onChange={(e) => setLine(line.key, { accountId: e.target.value, partyId: '' })}>
-                    <option value="">Choose an account…</option>
-                    {line.accountId && !postable.some((a) => a.id === line.accountId) ? <option value={line.accountId}>{accountLabel(account)}</option> : null}
-                    {postable.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {accountLabel(a)}
-                      </option>
-                    ))}
-                  </select>
+                  <ChoiceSelect
+                    aria-label={`Line ${index + 1} account`}
+                    className="h-9"
+                    search="accounts"
+                    emptyLabel="Choose an account…"
+                    value={line.accountId}
+                    onValueChange={(accountId) => setLine(line.key, { accountId, partyId: '' })}
+                    // A saved line keeps showing an account that can no longer be posted to.
+                    options={line.accountId && !postable.some((a) => a.id === line.accountId) ? [{ value: line.accountId, label: accountLabel(account) }, ...accountChoices] : accountChoices}
+                  />
                   <Input
                     aria-label={`Line ${index + 1} remarks`}
                     className="mt-1 h-8 text-xs"
@@ -170,53 +174,43 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
                         const chosen = line.dimensions[d.id] ?? '';
                         const required = d.isActive && d.requiredOnPnl && (account?.rootType === 'INCOME' || account?.rootType === 'EXPENSE');
                         return (
-                          <select
+                          <ChoiceSelect
                             key={d.id}
                             aria-label={`Line ${index + 1} ${d.name}`}
-                            className={`${journalSelectClass} h-8 text-xs`}
+                            className="h-8 text-xs"
+                            emptyLabel={required ? `Choose a ${d.name}…` : `No ${d.name}`}
                             value={chosen}
-                            onChange={(e) => setLine(line.key, { dimensions: { ...line.dimensions, [d.id]: e.target.value } })}
-                          >
-                            <option value="">{required ? `Choose a ${d.name}…` : `No ${d.name}`}</option>
-                            {d.values
+                            onValueChange={(valueId) => setLine(line.key, { dimensions: { ...line.dimensions, [d.id]: valueId } })}
+                            options={d.values
                               .filter((v) => v.isActive || v.id === chosen)
-                              .map((v) => (
-                                <option key={v.id} value={v.id}>
-                                  {d.name}: {v.code} · {v.name}
-                                  {v.isActive ? '' : ' (not in use)'}
-                                </option>
-                              ))}
-                          </select>
+                              .map((v) => ({ value: v.id, label: `${d.name}: ${v.code} · ${v.name}${v.isActive ? '' : ' (not in use)'}` }))}
+                          />
                         );
                       })}
                     </div>
                   ) : null}
                 </td>
                 <td className="px-3 py-2">
-                  <select aria-label={`Line ${index + 1} shop`} className={journalSelectClass} value={line.shopId} onChange={(e) => setLine(line.key, { shopId: e.target.value })}>
-                    <option value="">{shopRequired ? 'Choose a shop…' : 'No shop'}</option>
-                    {(shops ?? []).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.shopName}
-                      </option>
-                    ))}
-                  </select>
+                  <ChoiceSelect
+                    aria-label={`Line ${index + 1} shop`}
+                    className="h-9"
+                    emptyLabel={shopRequired ? 'Choose a shop…' : 'No shop'}
+                    value={line.shopId}
+                    onValueChange={(shopId) => setLine(line.key, { shopId })}
+                    options={shopChoices}
+                  />
                 </td>
                 <td className="px-3 py-2">
                   {party ? (
-                    <select
+                    <ChoiceSelect
                       aria-label={`Line ${index + 1} ${party === 'CUSTOMER' ? 'customer' : 'supplier'}`}
-                      className={journalSelectClass}
+                      className="h-9"
+                      search={party === 'CUSTOMER' ? 'customers' : 'suppliers'}
+                      emptyLabel={party === 'CUSTOMER' ? 'Choose a customer…' : 'Choose a supplier…'}
                       value={line.partyId}
-                      onChange={(e) => setLine(line.key, { partyId: e.target.value })}
-                    >
-                      <option value="">{party === 'CUSTOMER' ? 'Choose a customer…' : 'Choose a supplier…'}</option>
-                      {parties.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
+                      onValueChange={(partyId) => setLine(line.key, { partyId })}
+                      options={parties.map((p) => ({ value: p.id, label: p.name }))}
+                    />
                   ) : (
                     <span className="flex h-9 items-center text-xs text-muted-foreground">—</span>
                   )}
@@ -239,7 +233,7 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
                     onChange={onAmount((credit) => setLine(line.key, { credit, debit: credit ? '' : line.debit }))}
                   />
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-2 py-2">
                   <Button
                     type="button"
                     variant="ghost"
