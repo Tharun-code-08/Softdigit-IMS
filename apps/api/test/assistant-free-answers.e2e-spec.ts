@@ -5,6 +5,7 @@ import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { AiConversationRequest, AiProvider } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
 import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provider.token';
 import { PlatformHealthService } from '../src/modules/agent-platform/ai/platform-health.service';
+import { AnswerCacheService } from '../src/modules/agent-platform/free-answers/answer-cache.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, unwrap } from './helpers/e2e-http';
@@ -102,5 +103,40 @@ describe('Assistant free answers (e2e)', () => {
     expect(forB.message?.text).not.toContain('Only company A sells this');
     const seenByB = await asTenant(b.companyId, () => prisma.aiFreeAnswerLog.findMany({ select: { companyId: true } }));
     expect(new Set(seenByB.map((r) => r.companyId))).toEqual(new Set([b.companyId]));
+  });
+
+  it('reuses a general answer inside one company only, and lets no company write a shared one', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const serving = jest.spyOn(app.get(AnswerCacheService), 'mode').mockResolvedValue('enforce');
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const question = 'where can I see deleted products';
+    const kept = async (status: string) => {
+      for (let i = 0; i < 50; i += 1) {
+        if (await asSystem(() => prisma.aiAnswerCache.count({ where: { companyId: a.companyId, status } }))) return;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`No ${status} entry`);
+    };
+    await ask(a, question);
+    await kept('CANDIDATE');
+    await ask(a, question);
+    await kept('ACTIVE');
+    calls.length = 0;
+    expect((await ask(a, question)).message).toMatchObject({ instant: true, text: 'From the model' });
+    expect(calls).toHaveLength(0);
+
+    expect((await ask(b, question)).message?.instant).toBeUndefined();
+    expect(calls).toHaveLength(1);
+    expect(await asTenant(b.companyId, () => prisma.aiAnswerCache.count({ where: { companyId: a.companyId } }))).toBe(0);
+
+    const shared = { question: 'q', questionHash: randomUUID(), language: 'en', promptVersion: 'e2e', answer: 'x' };
+    await expect(asTenant(b.companyId, () => prisma.aiAnswerCache.create({ data: shared }))).rejects.toThrow();
+    const row = await asSystem(() => prisma.aiAnswerCache.create({ data: shared }));
+    expect(await asTenant(b.companyId, () => prisma.aiAnswerCache.count({ where: { id: row.id } }))).toBe(1);
+    expect((await asTenant(b.companyId, () => prisma.aiAnswerCache.updateMany({ where: { id: row.id }, data: { answer: 'changed' } }))).count).toBe(0);
+    expect((await asTenant(b.companyId, () => prisma.aiAnswerCache.deleteMany({ where: { id: row.id } }))).count).toBe(0);
+    await asSystem(() => prisma.aiAnswerCache.delete({ where: { id: row.id } }));
+    serving.mockRestore();
   });
 });

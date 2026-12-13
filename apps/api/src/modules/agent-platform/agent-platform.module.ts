@@ -99,6 +99,8 @@ import { IntentService } from './intent/intent.service';
 import { DataShortcutsService } from './free-answers/data-shortcuts.service';
 import { FreeAnswerLogService } from './free-answers/free-answer-log.service';
 import { FreeAnswerService } from './free-answers/free-answer.service';
+import { AnswerCacheService } from './free-answers/answer-cache.service';
+import { EmbeddingService } from './free-answers/embedding.service';
 import { LinkController } from './link/link.controller';
 import { LinkService } from './link/link.service';
 import { LinkTokenCleanupService } from './link/link-token-cleanup.service';
@@ -229,6 +231,8 @@ import { SummarizationService } from './ai/summarization.service';
     DataShortcutsService,
     FreeAnswerLogService,
     FreeAnswerService,
+    AnswerCacheService,
+    EmbeddingService,
     ReadingService,
     ReadingMatchService,
     ReadingStoreService,
