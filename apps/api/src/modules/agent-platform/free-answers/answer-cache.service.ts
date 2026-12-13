@@ -1,11 +1,13 @@
 import { createHash } from 'crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AiAnswerCache } from '@prisma/client';
+import { AssistantFeedbackValue, type AiAnswerCache, type Prisma } from '@prisma/client';
+import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
 import { AiGuardrailsService } from '../ai/usage/ai-guardrails.service';
 import { cacheableAnswer, cacheableQuestion, languageOf, ownWords } from './answer-cache.eligibility';
 import { EmbeddingService, similarity, toBytes } from './embedding.service';
+import { FreeAnswerControlsService } from './free-answer-controls.service';
 
 /** off: nothing is kept or served. shadow: kept and measured, the model still answers. enforce: served. */
 export type CacheMode = 'off' | 'shadow' | 'enforce';
@@ -19,6 +21,9 @@ export const SIGHTINGS_TO_SERVE = 2;
 export const COMPANY_ENTRY_LIMIT = 300;
 const SHARED_ENTRY_LIMIT = 5_000;
 export const DEFAULT_MATCH = 0.92;
+
+/** Thumbs-down that retire an entry: one for a company's own, two for one every workspace sees. */
+export const DOWNS_TO_RETIRE = { own: 1, shared: 2 } as const;
 
 export type CacheHit = { id: string; answer: string; shared: boolean };
 
@@ -52,12 +57,16 @@ export class AnswerCacheService {
     private readonly embeddings: EmbeddingService,
     private readonly guardrails: AiGuardrailsService,
     private readonly config: ConfigService,
+    @Optional() @Inject(FreeAnswerControlsService) private readonly controls: FreeAnswerControlsService | null = null,
   ) {}
+
 
   async mode(): Promise<CacheMode> {
     // The emergency stop stops stored model answers too.
     if ((await this.guardrails.controls()).assistantStopped) return 'off';
-    const raw = String(this.config.get('FREE_ANSWER_CACHE_MODE') ?? '').trim().toLowerCase();
+    const set = await this.controls?.get();
+    if (set && !set.enabled) return 'off';
+    const raw = set?.learned ?? String(this.config.get('FREE_ANSWER_CACHE_MODE') ?? '').trim().toLowerCase();
     return raw === 'off' || raw === 'enforce' ? raw : 'shadow';
   }
 
@@ -73,9 +82,7 @@ export class AnswerCacheService {
     const entries = await this.candidates(companyId, asked, promptVersion);
     const entry = this.best(entries, asked, await this.embeddings.embed(asked.question), ['ACTIVE']);
     if (!entry) return null;
-    await this.prisma.aiAnswerCache
-      .updateMany({ where: { id: entry.id }, data: { hits: { increment: 1 }, lastHitAt: new Date() } })
-      .catch(() => undefined);
+    await this.count(entry.id, { hits: { increment: 1 }, lastHitAt: new Date() }).catch(() => undefined);
     return { id: entry.id, answer: entry.answer, shared: entry.companyId === null };
   }
 
@@ -101,7 +108,7 @@ export class AnswerCacheService {
       // Without both vectors there is nothing to compare: a 0 would read as "the answers differ".
       if (known?.status === 'ACTIVE' && known.answerEmbedding && answerVector) {
         const agreement = similarity(known.answerEmbedding, answerVector);
-        await this.prisma.aiAnswerCache.updateMany({ where: { id: known.id }, data: { shadowHits: { increment: 1 }, shadowAgreement: { increment: agreement } } });
+        await this.count(known.id, { shadowHits: { increment: 1 }, shadowAgreement: { increment: agreement } });
         this.logger.log(`Answer cache matched entry ${known.id}; fresh answer similarity ${agreement.toFixed(2)}`);
       }
       if (known && known.companyId === null) return;
@@ -133,6 +140,57 @@ export class AnswerCacheService {
     } catch (err) {
       this.logger.warn(`Could not keep an answer for company ${turn.companyId}: ${(err as Error).message}`);
     }
+  }
+
+  /** Tallies only. System access, because a company cannot write a shared row; nothing of the text changes. */
+  private count(id: string, data: Prisma.AiAnswerCacheUpdateManyMutationInput) {
+    return TenantContext.runWithSystemAccess(async () => this.prisma.aiAnswerCache.updateMany({ where: { id }, data }));
+  }
+
+  /** After a thumbs-up or down on a stored answer: retire it once enough people found it wrong. */
+  async vote(entryId: string): Promise<void> {
+    try {
+      await TenantContext.runWithSystemAccess(async () => {
+        const entry = await this.prisma.aiAnswerCache.findUnique({ where: { id: entryId }, select: { companyId: true, status: true } });
+        if (!entry || entry.status === 'RETIRED') return;
+        const downs = await this.prisma.assistantFeedback.count({
+          where: { value: AssistantFeedbackValue.DOWN, message: { payload: { path: ['cacheEntryId'], equals: entryId } } },
+        });
+        if (downs < (entry.companyId ? DOWNS_TO_RETIRE.own : DOWNS_TO_RETIRE.shared)) return;
+        await this.prisma.aiAnswerCache.updateMany({ where: { id: entryId }, data: { status: 'RETIRED' } });
+        this.logger.log(`Retired stored answer ${entryId} after ${downs} thumbs-down`);
+      });
+    } catch (err) {
+      this.logger.warn(`Could not count a vote on stored answer ${entryId}: ${(err as Error).message}`);
+    }
+  }
+
+  /** A platform admin stops one shared answer. False when there is no shared entry with that id. */
+  async retireShared(id: string): Promise<boolean> {
+    return TenantContext.runWithSystemAccess(async () => {
+      const changed = await this.prisma.aiAnswerCache.updateMany({ where: { id, companyId: null }, data: { status: 'RETIRED' } });
+      return changed.count > 0;
+    });
+  }
+
+  /** Deletes what can no longer be served: entries of older prompts, and lapsed ones. Retired entries stay retired. */
+  async purge(promptVersion: string): Promise<number> {
+    const lapsed = (days: number): Prisma.AiAnswerCacheWhereInput => {
+      const before = new Date(Date.now() - days * DAY_MS);
+      return { updatedAt: { lt: before }, OR: [{ lastHitAt: null }, { lastHitAt: { lt: before } }] };
+    };
+    return TenantContext.runWithSystemAccess(async () => {
+      const gone = await this.prisma.aiAnswerCache.deleteMany({
+        where: {
+          OR: [
+            { promptVersion: { not: promptVersion } },
+            { status: { not: 'RETIRED' }, companyId: { not: null }, ...lapsed(COMPANY_DAYS) },
+            { status: { not: 'RETIRED' }, companyId: null, ...lapsed(SHARED_DAYS) },
+          ],
+        },
+      });
+      return gone.count;
+    });
   }
 
   private async candidates(companyId: string, asked: Asked, promptVersion: string): Promise<AiAnswerCache[]> {

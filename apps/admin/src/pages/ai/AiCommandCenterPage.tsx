@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AiBudgetsDialog, EmergencyStopDialog } from '@/components/AiControlsDialogs';
+import { FreeAnswersCard } from '@/components/FreeAnswersCard';
 import { buttonClass } from '@/components/ui/button';
 import { InlineError } from '@/components/ui/InlineError';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -263,6 +264,8 @@ export function AiCommandCenterPage() {
               <StatTile label="Answered by the backup" value={r.quality.failoverTurns.toLocaleString()} hint="The main provider failed first" />
             </div>
           </Section>
+
+          <FreeAnswersCard days={days} />
 
           <Section title="Cost by day" description="UTC days.">
             <DailyBars days={r.daily} />
