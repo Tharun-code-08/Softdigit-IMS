@@ -65,7 +65,7 @@ describe('SpeechToTextService with Amazon Transcribe', () => {
   it('does not send a note that is too long, or a file that is not a voice note', async () => {
     const t = setup();
     await expect(t.speech.transcribe(ogg(600), 'audio/ogg')).resolves.toEqual({ text: '', seconds: 600, unheard: true });
-    await expect(t.speech.transcribe(Buffer.from('ID3 an mp3 file, not ogg at all'), 'audio/mpeg')).rejects.toThrow(/Ogg Opus/);
+    await expect(t.speech.transcribe(Buffer.from('ID3 an mp3 file, not ogg at all'), 'audio/mpeg')).resolves.toEqual({ text: '', seconds: 0, unheard: true, unsupported: true });
     expect(t.send).not.toHaveBeenCalled();
   });
 

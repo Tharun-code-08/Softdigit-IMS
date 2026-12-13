@@ -3,8 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { TranscribeStreamingClient } from '@aws-sdk/client-transcribe-streaming';
 import { oggOpusToPcm, oggSeconds, transcribePcm } from './transcribe-speech';
 
-/** `unheard`: the note was not sent to the service, so nothing is charged for it. */
-export type Transcript = { text: string; seconds: number; unheard?: boolean };
+/** `unheard`: not sent to the service (too long, or `unsupported`), so nothing is charged for it. */
+export type Transcript = { text: string; seconds: number; unheard?: boolean; unsupported?: boolean };
 
 /** Price of one minute of audio, in millionths of a dollar (OpenAI's whisper-1 / gpt-4o-transcribe: $0.006). */
 const DEFAULT_MICROS_PER_MINUTE = 6_000;
@@ -69,7 +69,7 @@ export class SpeechToTextService {
   private async transcribeWithAmazon(audio: Buffer, signal?: AbortSignal): Promise<Transcript> {
     // WhatsApp voice notes are Ogg Opus; an attached mp3 or m4a file is not heard.
     const length = oggSeconds(audio);
-    if (length === null) throw new Error('Not an Ogg Opus voice note');
+    if (length === null) return { text: '', seconds: 0, unheard: true, unsupported: true };
     if (length > this.maxSeconds() + 5) return { text: '', seconds: length, unheard: true };
     const languages = (this.get('SPEECH_TO_TEXT_LANGUAGES') || TRANSCRIBE_LANGUAGES).split(',').map((l) => l.trim()).filter(Boolean);
     const pcm = await oggOpusToPcm(audio);

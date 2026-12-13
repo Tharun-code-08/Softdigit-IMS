@@ -64,6 +64,10 @@ export class VoiceNoteService {
     }
     if (!transcript.unheard) await this.charge(link.companyId, link.userId, transcript.seconds);
 
+    if (transcript.unsupported) {
+      await this.sayLater(link.id, inbound.from, 'I can only listen to voice notes recorded in WhatsApp, not attached audio files. Please record it here, or type it.');
+      return;
+    }
     const text = transcript.text.replace(/\s+/g, ' ').trim().slice(0, 1_000);
     if (transcript.seconds > this.speech.maxSeconds() + 5) {
       await this.sayLater(link.id, inbound.from, `That voice note is long. Please keep voice notes under ${Math.round(this.speech.maxSeconds() / 60)} minutes, or send a photo or a typed list.`);
