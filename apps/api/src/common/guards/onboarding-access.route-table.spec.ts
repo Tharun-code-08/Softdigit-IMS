@@ -32,6 +32,8 @@ const OPEN_DURING_ONBOARDING = [
   "modules/welcome/welcome.controller.ts @Post('checkout')",
   // A coupon code typed on the plan step, before paying. It only prices the order; checkout checks the code again.
   "modules/welcome/welcome.controller.ts @Post('coupon-quote')",
+  // The payment page at sign-up asks what the order will cost before opening it; nothing is created.
+  "modules/welcome/welcome.controller.ts @Post('quote')",
   "modules/welcome/welcome.controller.ts @Post('payment/verify')",
   "modules/welcome/welcome.controller.ts @Post('checkout/cancel')",
 ].sort();

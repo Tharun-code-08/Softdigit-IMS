@@ -96,6 +96,7 @@ Rollback: switch the flag off for that workspace (the page toggle). Nothing has 
 
 - [ ] **[OWNER]** Start a real Starter yearly order from the internal workspace. Enter billing details: legal name, GSTIN, state, address and a billing contact email. Pay ₹35,400 with a real card or UPI (this is real money; refund it in step 6).
 - [ ] Do not use a coupon.
+- [ ] On the payment page, choose UPI, then Card, then Netbanking, opening Razorpay's window each time and closing it again before paying: it should show only the method chosen. This was seen in Razorpay's Test Mode on 13 December 2026; check it again with the live key. A successful payment through Razorpay's window has not been tried yet, so also check that the success screen appears after paying.
 
 Check:
 - The Razorpay order amount is exactly ₹35,400 (`netPaise` 3,000,000, `taxPaise` 540,000, `totalPaise` 3,540,000).

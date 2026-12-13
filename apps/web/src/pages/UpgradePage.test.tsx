@@ -3,8 +3,9 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { UpgradePage } from './UpgradePage';
+import { BillingCheckoutPage } from '@/pages/checkout/BillingCheckoutPage';
 import { api } from '@/api/client';
 import { resetPublicPlans } from '@/hooks/use-plan-catalogue';
 import { routeBillingApi, subscription } from '@/test/plans-2027';
@@ -16,7 +17,7 @@ vi.mock('@/api/client', () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock('@/components/motion', () => ({ Reveal: ({ children, className }: { children: ReactNode; className?: string }) => <div className={className}>{children}</div> }));
 vi.mock('@/lib/analytics', () => ({ trackCtaClick: vi.fn(), trackEvent: vi.fn() }));
-vi.mock('@/hooks/use-razorpay-checkout', () => ({ useRazorpayCheckout: () => ({ checkout, loading: false }) }));
+vi.mock('@/hooks/use-razorpay-checkout', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/hooks/use-razorpay-checkout')>()), useRazorpayCheckout: () => ({ checkout, loading: false }) }));
 vi.mock('@/components/TurnstileField', () => ({ TurnstileField: () => null }));
 
 const get = vi.mocked(api.get);
@@ -35,7 +36,7 @@ function serve(sub: unknown, invoices: unknown[] = []) {
 
 function page() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><MemoryRouter><UpgradePage /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/upgrade']}><Routes><Route path="/upgrade" element={<UpgradePage />} /><Route path="/upgrade/checkout" element={<BillingCheckoutPage />} /></Routes></MemoryRouter></QueryClientProvider>);
   return userEvent.setup();
 }
 

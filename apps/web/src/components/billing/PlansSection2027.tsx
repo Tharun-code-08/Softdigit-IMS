@@ -1,11 +1,9 @@
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, X } from '@/components/ui/icons';
 import { cn } from '@/lib/cn';
 import { Reveal } from '@/components/motion';
 import { BillingOverview2027 } from '@/components/billing/BillingOverview2027';
 import { EnterpriseCard } from '@/components/billing/EnterpriseCard';
-import { PlanChangePanel, type PaidPayload } from '@/components/billing/PlanChangePanel';
 import { trackEvent } from '@/lib/analytics';
 import { resolveAuthHref } from '@/lib/marketing-links';
 import {
@@ -30,12 +28,15 @@ const BADGE: Record<CataloguePlan['id'], string> = {
   PLUS: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-400',
 };
 
+const checkoutPath = (plan: 'PRO' | 'PLUS') => `/upgrade/checkout?plan=${plan === 'PRO' ? 'pro' : 'plus'}`;
+
 type Props = {
   variant: 'landing' | 'upgrade';
   catalogue: Catalogue;
   /** The signed-in workspace; its plan decides the buttons. */
   subscription?: SubscriptionSnapshot | null;
-  onPaidUpgrade?: (payload: PaidPayload) => void | Promise<void>;
+  /** Present on the signed-in page: the buttons then open the payment page instead of sign-up. */
+  onPaidUpgrade?: unknown;
 };
 
 /**
@@ -45,7 +46,6 @@ type Props = {
  */
 export function PlansSection2027({ variant, catalogue, subscription, onPaidUpgrade }: Props) {
   const nav = useNavigate();
-  const [selected, setSelected] = useState<'PRO' | 'PLUS' | null>(null);
   const signedIn = Boolean(onPaidUpgrade && subscription);
   const isUpgrade = variant === 'upgrade';
   const running = subscription ? hasRunningPaidPeriod(subscription) : false;
@@ -61,7 +61,7 @@ export function PlansSection2027({ variant, catalogue, subscription, onPaidUpgra
       else window.location.href = target;
       return;
     }
-    if (plan.id !== 'TRIAL') setSelected(plan.id);
+    if (plan.id !== 'TRIAL') nav(checkoutPath(plan.id));
   }
 
   function buttonFor(plan: CataloguePlan): { label: string; disabled: boolean } {
@@ -81,11 +81,7 @@ export function PlansSection2027({ variant, catalogue, subscription, onPaidUpgra
     <section id="pricing" className="border-y border-slate-200 bg-linear-to-b from-slate-50 via-white to-slate-50 dark:border-border dark:from-background dark:via-card dark:to-background">
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-14 sm:px-6 sm:py-16">
         {isUpgrade && signedIn && subscription ? (
-          <BillingOverview2027 subscription={subscription} onRenew={() => subscription.plan !== 'TRIAL' && setSelected(subscription.plan)} />
-        ) : null}
-
-        {selected && subscription && onPaidUpgrade ? (
-          <PlanChangePanel key={selected} plan={selected} subscription={subscription} catalogue={catalogue} onClose={() => setSelected(null)} onPaid={onPaidUpgrade} />
+          <BillingOverview2027 subscription={subscription} onRenew={() => subscription.plan !== 'TRIAL' && nav(checkoutPath(subscription.plan))} />
         ) : null}
 
         <Reveal className="text-center">

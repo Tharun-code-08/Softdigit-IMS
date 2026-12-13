@@ -65,10 +65,11 @@ export const apiError = (message: string, status = 400) => ({ response: { status
  */
 export function routeBillingApi(
   api: { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> },
-  options: { quote?: (body: QuoteBody) => unknown; email?: string | null; users?: number; shops?: number; integrations?: number } = {},
+  options: { quote?: (body: QuoteBody) => unknown; current?: () => SubscriptionSnapshot; email?: string | null; users?: number; shops?: number; integrations?: number } = {},
 ) {
   const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `r${i}` }));
   api.get.mockImplementation(async (url: string) => {
+    if (url === '/billing/subscription') return { data: { data: (options.current ?? subscription)() } };
     if (url === '/billing/contact') return { data: { data: { email: options.email ?? null } } };
     if (url === '/users') return { data: { data: rows(options.users ?? 2) } };
     if (url === '/shops') return { data: { data: rows(options.shops ?? 1) } };
@@ -77,7 +78,7 @@ export function routeBillingApi(
     return { data: { data: null } };
   });
   api.post.mockImplementation(async (url: string, body: QuoteBody) => {
-    if (url === '/billing/quote') {
+    if (url === '/billing/quote' || url === '/welcome/quote') {
       const answer = options.quote ? options.quote(body) : quoteFor(body);
       return { data: { data: answer } };
     }

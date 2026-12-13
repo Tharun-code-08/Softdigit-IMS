@@ -42,6 +42,13 @@ export class TrialVerifyDto {
   @IsOptional() @IsBoolean() marketingOptIn?: boolean;
 }
 
+/** The price of a sign-up checkout before it is made (the payment page). */
+export class WelcomeQuoteDto {
+  @IsIn(['pro', 'plus']) plan!: 'pro' | 'plus';
+  @IsIn(['monthly', 'yearly']) billing!: 'monthly' | 'yearly';
+  @IsOptional() @IsString() @MaxLength(64) couponCode?: string;
+}
+
 export class WelcomeCheckoutDto {
   @IsIn(['pro', 'plus']) plan!: 'pro' | 'plus';
   @IsIn(['monthly', 'yearly']) billing!: 'monthly' | 'yearly';

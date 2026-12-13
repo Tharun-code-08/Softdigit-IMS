@@ -33,7 +33,7 @@ function setup(user = userRow(), otpAvailable = true) {
   };
   prisma.$transaction.mockImplementation((work: (tx: unknown) => unknown) => work(prisma));
   const otp = { available: jest.fn().mockReturnValue(otpAvailable), isTestMode: jest.fn().mockReturnValue(true), sendVerification: jest.fn().mockResolvedValue({ expiresAt: new Date() }), verifyVerification: jest.fn().mockResolvedValue('pv1') };
-  const billing = { checkout: jest.fn().mockResolvedValue({ order_id: 'order_1' }), verify: jest.fn() };
+  const billing = { checkout: jest.fn().mockResolvedValue({ order_id: 'order_1' }), verify: jest.fn(), setBillingDetails: jest.fn() };
   const lifecycle = { onTrialStarted: jest.fn().mockResolvedValue(undefined) };
   // The real quote service is covered on its own; here it prices with today's catalogue, as with the switch off.
   const quotes = {
@@ -44,7 +44,7 @@ function setup(user = userRow(), otpAvailable = true) {
     }),
   };
   const service = new WelcomeService(prisma as never, new ConfigService({ TERMS_VERSION: '2.0', PRIVACY_POLICY_VERSION: '2.1' }), otp as never, billing as never, lifecycle as never, {} as never, quotes as never);
-  return { service, prisma, otp, billing, lifecycle };
+  return { service, prisma, otp, billing, lifecycle, quotes };
 }
 
 describe('Welcome: about you', () => {
@@ -263,6 +263,27 @@ describe('Welcome: Pro or Plus checkout and recovery', () => {
     expect(prisma.signupIntent.create).not.toHaveBeenCalled();
     expect(prisma.signupIntent.updateMany).not.toHaveBeenCalled();
     expect(billing.checkout).toHaveBeenCalledWith('open-1');
+  });
+  it('keeps corrected invoice details on a resumed checkout, and leaves them alone when none are sent', async () => {
+    const { service, prisma, billing } = setup(userRow({ shopId: 's1', shop: { company: { id: 'c1' } } }));
+    prisma.signupIntent.findFirst.mockResolvedValue({ id: 'open-1', plan: 'PRO', billingCycle: 'YEARLY', pricingVersion: LEGACY_PRICING_VERSION, amountPaise: orderAmountPaise('pro', 'yearly') });
+    await service.checkout(actor, dto, ctx);
+    expect(billing.setBillingDetails).not.toHaveBeenCalled();
+    await service.checkout(actor, { ...dto, billingDetails: { legalName: 'Rao Traders' } }, ctx);
+    expect(billing.setBillingDetails).toHaveBeenCalledWith('open-1', expect.objectContaining({ legalName: 'Rao Traders' }), prisma);
+    expect(prisma.signupIntent.create).not.toHaveBeenCalled();
+  });
+  it('quotes the order the same way checkout prices it, and creates nothing', async () => {
+    const { service, prisma, billing, quotes } = setup();
+    await expect(service.quote(actor, { plan: 'pro', billing: 'yearly', couponCode: 'SAVE' })).resolves.toMatchObject({ totalPaise: orderAmountPaise('pro', 'yearly'), couponCode: null });
+    expect(quotes.quote).toHaveBeenCalledWith({ companyId: null, plan: 'pro', billing: 'yearly', couponCode: 'SAVE' });
+    expect(prisma.signupIntent.create).not.toHaveBeenCalled();
+    expect(prisma.company.create).not.toHaveBeenCalled();
+    expect(billing.checkout).not.toHaveBeenCalled();
+  });
+  it('quotes only for the workspace creator', async () => {
+    const { service } = setup(userRow({ role: { name: 'VIEWER' } }));
+    await expect(service.quote(actor, { plan: 'pro', billing: 'yearly' })).rejects.toThrow('administrator');
   });
   it('switching plan before paying cancels only the unpaid checkout', async () => {
     const { service, prisma } = setup(userRow({ shopId: 's1', shop: { company: { id: 'c1' } } }));

@@ -19,6 +19,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/signup':            () => import('@/pages/LoginPage'),
   '/welcome/about':     () => import('@/pages/onboarding/AboutYouPage'),
   '/welcome/plan':      () => import('@/pages/onboarding/ChoosePlanPage'),
+  '/welcome/checkout':  () => import('@/pages/checkout/SignupCheckoutPage'),
   '/forgot-password':   () => import('@/pages/ForgotPasswordPage'),
   '/reset-password':    () => import('@/pages/ResetPasswordPage'),
   // ERP pages
@@ -105,6 +106,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/notifications/settings': () => import('@/pages/NotificationsPage'),
   '/approvals': () => import('@/pages/ApprovalsPage'),
   '/upgrade': () => import('@/pages/UpgradePage'),
+  '/upgrade/checkout': () => import('@/pages/checkout/BillingCheckoutPage'),
   '/platform/subscriptions': () => import('@/pages/PlatformSubscriptionsPage'),
   '/barcode-print': () => import('@/pages/BarcodePrintPage'),
   '/settings': () => import('@/pages/SettingsPage'),

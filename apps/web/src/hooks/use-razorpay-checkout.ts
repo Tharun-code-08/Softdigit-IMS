@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { api } from '@/api/client';
+import { CHECKOUT_METHODS, type CheckoutMethod } from '@/lib/checkout-methods';
 import type { BillingInterval, PlanId } from '@/lib/plans';
 import { apiData } from '@/lib/api-data';
 
@@ -44,6 +45,29 @@ export type RazorpaySuccess = {
   razorpay_signature: string;
 };
 
+/** The window was closed with no failure reported. A UPI payment approved in the app can still arrive afterwards. */
+export class PaymentNotFinishedError extends Error {
+  constructor() {
+    super('Payment cancelled');
+    this.name = 'PaymentNotFinishedError';
+  }
+}
+
+/** Razorpay reported that the payment did not go through. */
+export class PaymentFailedError extends Error {
+  override name = 'PaymentFailedError';
+}
+
+/** Razorpay took the payment but our server has not confirmed it: the buyer must not pay again. */
+export class PaymentUnconfirmedError extends Error {
+  readonly paymentId: string;
+  constructor(paymentId: string, message: string) {
+    super(message);
+    this.name = 'PaymentUnconfirmedError';
+    this.paymentId = paymentId;
+  }
+}
+
 function parseApiError(err: unknown, fallback: string): string {
   const ax = err as {
     message?: string;
@@ -68,6 +92,14 @@ export function useRazorpayCheckout() {
       /** Body for the order request when the endpoint needs more than plan and billing (e.g. consent). */
       orderBody?: Record<string, unknown>;
       verifyEndpoint?: string;
+      /**
+       * Set by our payment page: Razorpay's window opens on this method only, and a closed, failed or unconfirmed
+       * payment rejects with its own error class so the page can say which it was.
+       */
+      method?: CheckoutMethod;
+      /** The total the buyer was shown; the window is not opened when the order comes back different. */
+      expectedAmountPaise?: number;
+      description?: string;
       onSuccess: (payload: RazorpaySuccess) => void | Promise<void>;
       onDismiss?: () => void;
     }) => {
@@ -94,35 +126,58 @@ export function useRazorpayCheckout() {
           throw new Error('Razorpay is not available');
         }
 
+        if (args.expectedAmountPaise !== undefined && amount !== args.expectedAmountPaise) {
+          throw new Error('The price changed while you were on this page. Check the new total and pay again.');
+        }
+
+        const method = CHECKOUT_METHODS.find((item) => item.id === args.method);
+        const prefill = method && args.prefill?.contact && args.prefill.email ? { ...args.prefill, method: method.id } : args.prefill;
+        let failure = '';
+
         await new Promise<void>((resolve, reject) => {
           const rzp = new window.Razorpay!({
+            ...(method
+              ? {
+                  config: {
+                    display: {
+                      blocks: { chosen: { name: `Pay by ${method.name}`, instruments: [{ method: method.id }] } },
+                      sequence: ['block.chosen'],
+                      preferences: { show_default_blocks: false },
+                    },
+                  },
+                  retry: { enabled: false },
+                }
+              : {}),
             key: keyId,
             amount,
             currency,
             name: 'Softdigit Consulting',
-            description: `${args.plan.toUpperCase()} plan (${args.billing})`,
+            description: args.description ?? `${args.plan.toUpperCase()} plan (${args.billing})`,
             order_id: orderId,
-            prefill: args.prefill,
-            theme: { color: '#4338ca' },
+            prefill,
+            theme: { color: method ? '#153b6f' : '#4338ca' },
             handler: async (response: RazorpaySuccess) => {
               try {
                 await api.post(args.verifyEndpoint ?? '/billing/verify-payment', response);
                 await args.onSuccess(response);
                 resolve();
               } catch (err) {
-                reject(err);
+                reject(method ? new PaymentUnconfirmedError(response.razorpay_payment_id, parseApiError(err, 'Could not confirm the payment')) : err);
               }
             },
             modal: {
               ondismiss: () => {
                 args.onDismiss?.();
-                reject(new Error('Payment cancelled'));
+                reject(failure ? new PaymentFailedError(failure) : new PaymentNotFinishedError());
               },
             },
           });
           rzp.on('payment.failed', (response: unknown) => {
             const resp = response as { error?: { description?: string } };
-            reject(new Error(resp?.error?.description ?? 'Payment failed'));
+            const reason = resp?.error?.description ?? 'Payment failed';
+            // On our page the failure is shown once Razorpay's window has closed.
+            if (method) failure = reason;
+            else reject(new Error(reason));
           });
           rzp.open();
         });

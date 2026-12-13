@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -10,7 +10,7 @@ import { isNativeBearerRequest, NativeOrCsrfGuard } from '../../common/guards/cs
 import type { RequestUser } from '../../common/types/request-user';
 import { VerifyPaymentDto } from '../billing/dto/billing.dto';
 import { CouponQuoteDto } from '../coupons/dto/coupon.dto';
-import { TrialGoogleDto, TrialStartDto, TrialVerifiedPhoneDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
+import { TrialGoogleDto, TrialStartDto, TrialVerifiedPhoneDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto, WelcomeQuoteDto } from './dto/welcome.dto';
 import { WelcomeService } from './welcome.service';
 
 const WELCOME_STAGES = [OnboardingStage.PROFILE, OnboardingStage.PLAN];
@@ -71,6 +71,13 @@ export class WelcomeController {
   @Post('checkout') @UseGuards(NativeOrCsrfGuard)
   @ApiOperation({ summary: 'Pro or Plus: suspended workspace, consent and a Razorpay order (resumed if open)' })
   checkout(@CurrentUser() user: RequestUser, @Body() dto: WelcomeCheckoutDto, @Req() req: Request) { return this.welcome.checkout(user, dto, this.ctx(req)); }
+
+  @AllowDuringOnboarding(...WELCOME_STAGES)
+  @Post('quote') @UseGuards(NativeOrCsrfGuard)
+  @HttpCode(200)
+  @Throttle({ auth: { ttl: 60_000, limit: 30 } })
+  @ApiOperation({ summary: 'What the sign-up checkout will cost: price, coupon, GST and total' })
+  quote(@CurrentUser() user: RequestUser, @Body() dto: WelcomeQuoteDto) { return this.welcome.quote(user, dto); }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)
   @Post('coupon-quote') @UseGuards(NativeOrCsrfGuard)

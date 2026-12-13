@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { applyPaidUpgrade } from '@/lib/apply-upgrade';
 import {
   downloadSubscriptionInvoicePdf,
   useSubscriptionInvoices,
@@ -52,8 +52,6 @@ function PlanStat({
   );
 }
 
-type PendingPayment = { orderId: string; paymentId: string; signature: string };
-
 export function UpgradePage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -83,33 +81,6 @@ export function UpgradePage() {
       if (done) navigate('/settings', { replace: true });
     })();
   }, [searchParams, setSearchParams, navigate]);
-
-  async function handlePaidUpgrade(payload: PendingPayment) {
-    // The money is already taken at this point, so a transient failure
-    // (network, 5xx) is retried; the API treats a repeat as success.
-    let lastError: unknown;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        await api.post('/billing/upgrade', {
-          razorpay_order_id: payload.orderId,
-          razorpay_payment_id: payload.paymentId,
-          razorpay_signature: payload.signature,
-        });
-        await queryClient.invalidateQueries({ queryKey: ['billing'] });
-        return;
-      } catch (err) {
-        lastError = err;
-        const status = (err as { response?: { status?: number } }).response?.status;
-        // 4xx (other than timeouts) won't succeed on retry.
-        if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) break;
-        await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
-      }
-    }
-    throw new Error(
-      `${getApiErrorMessage(lastError, 'Upgrade failed')}. Your payment is safe — contact support with payment ${payload.paymentId} and we will apply it.`,
-    );
-  }
-
 
   async function handleDownloadInvoice(invoiceId: string, invoiceNumber: string) {
     try {
@@ -297,7 +268,7 @@ export function UpgradePage() {
             currentPlan={data?.plan}
             onPaidUpgrade={async (payload) => {
               try {
-                await handlePaidUpgrade(payload);
+                await applyPaidUpgrade(payload, queryClient);
                 toast.success('Plan upgraded successfully');
               } catch (err) {
                 toast.error(err instanceof Error ? err.message : 'Upgrade failed');
