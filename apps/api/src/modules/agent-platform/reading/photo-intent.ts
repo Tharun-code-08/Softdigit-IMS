@@ -19,6 +19,8 @@ const PRODUCT_ADD = /\b(add\s+(?:these|them|all)|new\s+(?:products?|items?)|add\
 const COUNT_WORDS = /\b(stock\s*-?\s*(?:count|take|check)|stocktake|physical\s+(?:count|stock))\b/i;
 const OPENING_WORDS = /\bopening\s+(?:stock|balance|quantit(?:y|ies))\b/i;
 const PRICE_CHANGE_WORDS = /\b(?:price\s+(?:change|update|revision)|(?:update|change|revise)\s+(?:the\s+|these\s+|my\s+)?(?:selling\s+)?prices?|new\s+(?:selling\s+)?prices?)\b/i;
+// Words that name a return paper (not "return" alone, which is said of other things).
+const RETURN_WORDS = /\b(?:goods|sales|purchase|customer|supplier|stock)\s+returns?\b|\breturn\s+(?:note|slip)\b/i;
 const QUESTION = /\?|\b(what|which|how\s+many|how\s+much|read|tell|check|total|explain|translate|who|when|why)\b/i;
 
 /** Papers whose lines can become a draft today (see CHAT_CAN in reading-render.ts). */
@@ -36,6 +38,13 @@ export function photoIntent(matched: MatchedReading, caption: string): PhotoInte
     if (PRODUCT_ADD.test(said)) return { kind: 'draft', action: 'add_products' };
     if (said && QUESTION.test(said)) return { kind: 'chat' };
     return { kind: 'draft', action: matched.kind === 'SALES_ORDER' ? 'sales_order' : 'quotation' };
+  }
+  // A return, whatever the reading took the paper for: never a PO or new products. Whose it is comes from the paper;
+  // when it does not say, the assistant asks.
+  if (RETURN_WORDS.test(said) && !QUESTION.test(said)) {
+    if (matched.party?.role === 'customer') return { kind: 'draft', action: 'customer_return' };
+    if (matched.party?.role === 'supplier') return { kind: 'draft', action: 'supplier_return' };
+    return { kind: 'chat' };
   }
   if (OPENING_WORDS.test(said)) return { kind: 'draft', action: 'opening_stock' };
   if (PRICE_CHANGE_WORDS.test(said)) return { kind: 'draft', action: 'price_change' };

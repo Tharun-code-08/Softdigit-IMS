@@ -1,7 +1,9 @@
 import { WhatsAppIntakeSenderKind, WhatsAppIntakeStatus } from '@prisma/client';
 import { IntakeService } from './intake.service';
 import { fakePrisma } from './__fixtures__/fake-prisma';
-import { parseChoice, readChoiceId, type IntakeInboundJob } from './intake.constants';
+import { parseChoice, photoIntent, readChoiceId, typeChoiceId, type IntakeInboundJob } from './intake.constants';
+import { photoIntent as readingIntent } from '../agent-platform/reading/photo-intent';
+import type { MatchedReading } from '../agent-platform/reading/reading.types';
 
 const COMPANY = '00000000-0000-4000-8000-000000000001';
 const FROM = '919840011111';
@@ -110,5 +112,59 @@ describe('WhatsApp document menu: list choices that go to the assistant', () => 
     await t.engine.handleInbound(t.inbound({ type: 'choice', choiceId: 'wi:read:po' }));
     expect(t.sent[t.sent.length - 1].text).toMatch(/Link this number/);
     expect(t.doc().status).toBe(WhatsAppIntakeStatus.RECEIVED);
+  });
+});
+
+describe('WhatsApp document menu: stock count and return are read by the assistant', () => {
+  const image = { type: 'image' as const, mediaId: 'm', mimeType: 'image/jpeg' };
+
+  it('are not offered as "coming soon" to staff, without adding rows', async () => {
+    const t = setup();
+    await t.engine.handleInbound(t.inbound(image));
+    const rows = t.sent[0].list!.rows as Array<{ id: string; title: string; description?: string }>;
+    for (const id of [typeChoiceId('STOCK_COUNT'), typeChoiceId('RETURN')]) expect(rows.find((r) => r.id === id)?.description).not.toMatch(/coming soon/);
+    expect(rows.find((r) => r.id === typeChoiceId('SALES_BILL'))?.description).toMatch(/coming soon/);
+    expect(rows.length).toBeLessThanOrEqual(10);
+  });
+
+  it.each([
+    ['STOCK_COUNT' as const, 'record this as a stock count'],
+    ['RETURN' as const, 'this is a goods return note'],
+  ])('photo first: tapping %s hands the stored photo to the assistant', async (type, caption) => {
+    const t = setup();
+    await t.engine.handleInbound(t.inbound(image));
+    const doc = t.doc();
+    await t.engine.handleInbound(t.inbound({ type: 'choice', choiceId: typeChoiceId(type) }));
+    expect(t.assistant.handOffPhoto).toHaveBeenCalledWith(expect.objectContaining({ waMessageId: doc.waMessageId, caption }));
+    expect(t.queue.add).not.toHaveBeenCalledWith('extract', expect.anything(), expect.anything());
+  });
+
+  it('choice first: waits for the photo, then hands it over', async () => {
+    const t = setup();
+    await t.engine.handleInbound(t.inbound({ type: 'choice', choiceId: typeChoiceId('STOCK_COUNT') }));
+    expect(t.sent[0].text).toMatch(/Now send the photo of the stock count sheet/);
+    await t.engine.handleInbound(t.inbound(image));
+    expect(t.assistant.handOffPhoto).toHaveBeenCalledWith(expect.objectContaining({ caption: 'record this as a stock count' }));
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it('stays "coming soon" without the assistant', async () => {
+    const t = setup(staff, false);
+    await t.engine.handleInbound(t.inbound({ type: 'choice', choiceId: typeChoiceId('STOCK_COUNT') }));
+    expect(t.sent[0].text).toMatch(/coming soon/);
+  });
+
+  it('takes the words for them', () => {
+    expect(photoIntent('stock count')).toEqual({ read: 'count' });
+    expect(photoIntent('sales return')).toEqual({ read: 'return' });
+    expect(photoIntent('make PO')).toEqual({ read: 'po' });
+  });
+
+  it('the words handed over decide the draft, even when the reading took the paper for a list', () => {
+    const paper = (kind: string, role?: string) => ({ kind, lines: [{ n: 1, crossedOut: false, match: {} }], party: role ? { role } : null }) as unknown as MatchedReading;
+    expect(readingIntent(paper('PRODUCT_LIST'), 'record this as a stock count')).toEqual({ kind: 'draft', action: 'stocktake' });
+    expect(readingIntent(paper('PRODUCT_LIST', 'customer'), 'this is a goods return note')).toEqual({ kind: 'draft', action: 'customer_return' });
+    expect(readingIntent(paper('RETURN_NOTE', 'supplier'), 'this is a goods return note')).toEqual({ kind: 'draft', action: 'supplier_return' });
+    expect(readingIntent(paper('PRODUCT_LIST'), 'this is a goods return note')).toEqual({ kind: 'chat' });
   });
 });
