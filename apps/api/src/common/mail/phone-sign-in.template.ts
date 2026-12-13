@@ -147,7 +147,7 @@ const phoneChangeLine = (c: PhoneChangeEmail) =>
     ? `Your mobile number was changed to ${c.phoneMasked} in the SoftdigitIMS app on ${c.deviceName} (${c.when}).`
     : `Your mobile number ${c.phoneMasked} was removed from your account in the SoftdigitIMS app on ${c.deviceName} (${c.when}). It can no longer be used to sign in.`;
 
-export function phoneChangeSubject(c: PhoneChangeEmail): string {
+export function phoneChangeSubject(_c: PhoneChangeEmail): string {
   return 'Your mobile number changed - SoftdigitIMS';
 }
 

@@ -100,7 +100,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     // Company, stores, people and sign-in
     'Company', 'Shop', 'Role', 'User', 'CompanyMembership', 'UserShopAccess', 'UserInvitation', 'UserConsent',
     'Session', 'OAuthAccount', 'AuthChallenge', 'PasswordResetRequest', 'UserBackupCode',
-    'TrustedAppDevice', 'TrustedMfaDevice', 'StepUpDevice', 'PhoneVerification', 'WhatsAppVerification',
+    'TrustedAppDevice', 'TrustedMfaDevice', 'StepUpDevice', 'PhoneVerification', 'PhoneShareRequest', 'WhatsAppVerification',
     'DeviceRegistration', 'UserDevice',
     // Sign-up, subscription, onboarding
     'SignupIntent', 'SignupVerification', 'SignupSurvey', 'TrialClaim',
