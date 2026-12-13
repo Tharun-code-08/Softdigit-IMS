@@ -89,7 +89,7 @@ function harness(overrides: { rows?: unknown[]; currency?: string } = {}) {
   const config = { get: jest.fn().mockReturnValue(undefined) };
   const service = new FreeAnswerService(shortcuts, settings as never, usageCommand as never, log as never, config as never);
   const ask = (text: string, input: Partial<FreeAnswerInput> = {}) =>
-    service.tryAnswer({ channel: 'WHATSAPP', companyId: 'c1', userId: 'u1', text, loadUser: () => Promise.resolve(user), ...input });
+    service.tryAnswer({ channel: 'WHATSAPP', companyId: 'c1', userId: 'u1', promptVersion: 'v1', text, loadUser: () => Promise.resolve(user), ...input });
   return { ask, log, config, lowStock, overview, reports, registry };
 }
 

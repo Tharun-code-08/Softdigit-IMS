@@ -3,7 +3,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { allowanceMonthStart } from '../ai/usage/india-time';
 
 export type FreeAnswerChannel = 'WHATSAPP' | 'ASSISTANT';
-export type FreeAnswerTier = 'rule' | 'howto' | 'shortcut';
+export type FreeAnswerTier = 'rule' | 'howto' | 'shortcut' | 'cache';
 
 export type FreeAnswerEntry = { companyId: string; userId: string; channel: FreeAnswerChannel; tier: FreeAnswerTier; key: string };
 
