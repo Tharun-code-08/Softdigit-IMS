@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { LEARNED_MODES, type LearnedMode } from '../agent-platform/free-answers/free-answer-controls.service';
 import { BUDGET_MAX_CENTS, type TenantAiMode } from '../agent-platform/ai/usage/ai-guardrails.service';
 
 export const AI_USAGE_DAYS = [7, 30, 90] as const;
@@ -68,6 +69,23 @@ export class AiControlsDto extends ReasonedChangeDto {
   @IsBoolean()
   preferBackup!: boolean;
 }
+
+export class FreeAnswerControlsDto extends ReasonedChangeDto {
+  @ApiProperty({ description: 'false sends every question to the model' })
+  @IsBoolean()
+  enabled!: boolean;
+
+  @ApiProperty({ enum: LEARNED_MODES, nullable: true, description: 'Stored model answers; null keeps FREE_ANSWER_CACHE_MODE' })
+  @ValidateIf((_: unknown, v: unknown) => v !== null)
+  @IsIn(LEARNED_MODES)
+  learned!: LearnedMode | null;
+
+  @ApiProperty({ description: 'Share answers several workspaces agree on' })
+  @IsBoolean()
+  sharing!: boolean;
+}
+
+export class RetireAnswerDto extends ReasonedChangeDto {}
 
 export const TENANT_AI_MODES: TenantAiMode[] = ['normal', 'reduced', 'paused'];
 
