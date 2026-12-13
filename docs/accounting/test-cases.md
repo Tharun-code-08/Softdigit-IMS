@@ -41,9 +41,11 @@ company group, ledger health run, next fiscal year.
 | F-4 | Low | A new journal showed "An entry needs at least two lines" before anything was typed. | Fixed |
 | F-5 | Low (narrow timing) | A stock revaluation queued before activation and processed after it charged ₹770 to Cost of Goods Sold for issues the books never charged. | Fixed: that part goes to Temporary Opening. |
 | F-6 | Medium | "Books active from …" and the messages of the three quick fixes on the activation checklist never appeared. | Fixed |
+| F-7 | Low | Deleting a draft journal asked the server for the deleted entry again (two 404s). | Fixed |
 | Q-1 | Decision | A customer advance shows as negative Debtors on the balance sheet, not as a liability. | Unchanged |
 | Q-2 | Decision | An account with a balance can be switched off. It takes no new entries and its balance stays in the reports. | Unchanged |
 | Q-3 | Decision | A journal with the same account on both sides is accepted without a warning. | Unchanged |
+| Q-4 | Decision | An accountant can change the books setup (PAN, chart of accounts, month locks): the role carries `accounting:close`. The test case expected a refusal. | Unchanged |
 | X-1 | Dev tool | `npm run db:seed:demo` stops at the first POS sale ("Payment total must equal invoice total"). | Open |
 
 ## 1. Books setup and activation
@@ -62,7 +64,7 @@ company group, ledger health run, next fiscal year.
 | SET-10 | Trial plan opens Accounting | Shown locked, no data call succeeds | Browser (the plan answer is stubbed), API |
 | SET-11 | Starter/Growth plan opens every page | All Accounting pages open | Browser (run on the top plan; e-invoicing needs it) |
 | SET-12 | User without accounting permission opens a page by URL | Not allowed | Browser |
-| SET-13 | Accountant role: posts journals and changes the books setup, cannot manage users | As listed | Browser |
+| SET-13 | Accountant role: post a journal, cannot change setup | Posts; can also change setup today (see Q-4); cannot manage users | Browser |
 | SET-14 | Two companies: one never sees the other's accounts | Isolated | API |
 | SET-15 | Back-dated stock entry waiting to be revalued when books are activated | Nothing charged to profit for stock that moved before the books | API |
 

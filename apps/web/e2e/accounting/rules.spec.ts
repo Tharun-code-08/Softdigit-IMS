@@ -288,8 +288,6 @@ test('a report download has its columns', async ({ page }) => {
 });
 
 test('deleting a draft asks first', async ({ page, request, problems }) => {
-  // The open page asks for the entry once more as it is deleted.
-  problems.allow(/404 GET .*\/journal-entries\/[0-9a-f-]+$/);
   const api = await ownerApi(request);
   const b = await books(api);
   const entry = await api.post<Entry>('/accounting/journal-entries', journal([{ accountId: b.cost, debit: 4, shopId: b.shopId }, { accountId: b.bank, credit: 4, shopId: b.shopId }]));
@@ -304,4 +302,6 @@ test('deleting a draft asks first', async ({ page, request, problems }) => {
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: `${entry.entryNumber} deleted` })).toBeVisible();
   await expect(page).toHaveURL(/\/accounting\/journals$/);
   expect((await api.refusal('GET', `/accounting/journal-entries/${entry.id}`)).status).toBe(404);
+  // Nothing on the way out asked for the deleted entry.
+  expect(problems.list).toEqual([]);
 });

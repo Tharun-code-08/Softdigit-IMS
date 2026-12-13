@@ -11,8 +11,8 @@ async function signedInAs(browser: Browser, request: APIRequestContext, roleName
   const [shop] = await api.get<{ id: string }[]>('/shops');
   const email = `browser-${roleName.toLowerCase()}@example.com`;
   // Kept for the next run: a plan allows only so many users.
-  const users = await api.get<{ email: string }[] | { rows: { email: string }[] }>('/users');
-  if (!(Array.isArray(users) ? users : users.rows).some((u) => u.email === email)) {
+  const users = await api.get<{ email: string }[]>('/users');
+  if (!users.some((u) => u.email === email)) {
     await api.post('/users', { name: `Browser ${roleName}`, email, password: PASSWORD, roleId: roles.find((r) => r.name === roleName)!.id, shopId: shop.id });
   }
 
@@ -54,7 +54,8 @@ test('an accountant posts journals and keeps the books setup, but does not manag
   const { id } = ((await draft.json()) as { data: { id: string } }).data;
   const posted = await request.post(`/api/v1/accounting/journal-entries/${id}/submit`, { headers, data: {} });
   expect(posted.status(), await posted.text()).toBe(201);
-  // The role carries accounting:close, which covers the chart and the settings.
+  // Today's behaviour, an open decision (Q-4 in docs/accounting/test-cases.md): the role carries accounting:close,
+  // which covers the chart, the settings and the month locks.
   expect((await request.patch('/api/v1/accounting/settings', { headers, data: { pan: 'AAACW1234K' } })).status()).toBe(200);
   expect((await request.post('/api/v1/users', { headers, data: {} })).status()).toBe(403);
 });
