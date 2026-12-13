@@ -9,9 +9,14 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * Routes that stay writable on an expired plan: signing in/out, paying,
  * personal settings and notifications, and taking data out (backups, exports,
  * PDFs).
+ *
+ * The sign-up steps (/welcome) are paying too: the first checkout makes a placeholder workspace that reads as an ended
+ * trial until the money arrives, and refusing these calls left that person unable to pay, change plan or start the
+ * free trial. WelcomeService limits each of them to the caller's own sign-up (the step they are on, their own checkout).
  */
 const ALWAYS_WRITABLE = [
   '/api/v1/auth',
+  '/api/v1/welcome',
   '/api/v1/billing',
   '/api/v1/platform',
   '/api/v1/notifications',
