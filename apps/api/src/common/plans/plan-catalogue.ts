@@ -99,7 +99,7 @@ function comparison2027(): CatalogueComparisonRow[] {
     { label: 'Backups', values: ['Manual', 'Manual', 'Scheduled and Google Drive'] },
     { label: 'API keys, webhooks and audit logs', values: ['no', 'no', 'yes'] },
     { label: 'Remote training sessions', values: ['no', '1', '2'] },
-    { label: 'First reply from support', values: ['no', '1 working day', '4 working hours'] },
+    { label: 'First reply from support', values: ['No set time', '1 working day', '4 working hours'] },
   ];
 }
 
