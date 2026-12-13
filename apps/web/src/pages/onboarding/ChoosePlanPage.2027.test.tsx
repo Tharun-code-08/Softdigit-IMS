@@ -61,17 +61,38 @@ describe('Choose a plan under the 2027 plans', () => {
     expect(await screen.findByRole('heading', { name: 'Starter' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Growth' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Pro' })).not.toBeInTheDocument();
-    expect(card('Starter')).toHaveTextContent('₹2,500 a month, billed annually');
-    expect(within(card('Starter')).getByText('₹30,000 a year + GST (18% GST)')).toBeInTheDocument();
-    expect(within(card('Growth')).getByText('₹60,000 a year + GST (18% GST)')).toBeInTheDocument();
-    expect(within(card('Starter')).getByText('3 users, 3 shops, 10,000 products')).toBeInTheDocument();
-    expect(within(card('Starter')).getByText('First reply within 1 working day')).toBeInTheDocument();
-    expect(within(card('Growth')).getByText('First reply within 4 working hours')).toBeInTheDocument();
-    expect(within(card('Free trial')).getByText('2 users, 1 shop, 500 products, 1 integration')).toBeInTheDocument();
+    expect(card('Starter')).toHaveTextContent('₹2,500a month');
+    expect(card('Starter')).toHaveTextContent('Paid yearly: ₹30,000 + 18% GST = ₹35,400');
+    expect(card('Growth')).toHaveTextContent('Paid yearly: ₹60,000 + 18% GST = ₹70,800');
+    expect(card('Starter')).toHaveTextContent('3users3shops10,000products');
+    expect(card('Free trial')).toHaveTextContent('2users1shop500products');
+    expect(within(card('Starter')).getByText('$5 of AI credits per user, every month')).toBeInTheDocument();
+    expect(within(card('Growth')).getByText('$10 of AI credits per user, every month')).toBeInTheDocument();
+    expect(within(card('Growth')).getByText('First reply in 4 working hours')).toBeInTheDocument();
+    expect(card('Growth')).toHaveTextContent('Most complete');
+    expect(within(card('Free trial')).getByRole('button', { name: 'Start my free trial' })).toBeEnabled();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Billing period' })).not.toBeInTheDocument();
     expect(screen.getByText('Start free for 15 days, or go straight to Starter or Growth. Change or cancel any time.')).toBeInTheDocument();
     expect(card('Free trial')).toHaveTextContent('for 15 days');
     expect(document.body).not.toHaveTextContent(/priority support/i);
+  });
+
+  it('opens the full comparison only when asked for', async () => {
+    const user = setup();
+    await screen.findByRole('heading', { name: 'Starter' });
+    const toggle = screen.getByRole('button', { name: 'Compare everything' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Feature', 'Free trial', 'Starter', 'Growth']);
+    expect(within(table).getByRole('row', { name: /AI credits per user/ })).toHaveTextContent('$1$5$10');
+    const dispatch = within(table).getByRole('row', { name: /Dispatch/ });
+    expect(within(dispatch).getAllByText('Not included')).toHaveLength(2);
+    expect(within(dispatch).getByText('Included')).toBeInTheDocument();
+    await user.click(toggle);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('keeps the Enterprise card', async () => {

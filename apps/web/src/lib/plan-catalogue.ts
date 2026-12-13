@@ -18,6 +18,11 @@ export type CatalogueLimits = {
 
 export type CatalogueSupport = { setup: string; training: string; hours: string; firstReply: string; dataMigration: string };
 
+export type CatalogueHighlight = { text: string; included: boolean; lead?: boolean };
+
+/** One value each for Trial, Starter and Growth; 'yes' and 'no' are drawn as marks. */
+export type CatalogueComparisonRow = { label: string; values: [string, string, string] };
+
 export type CataloguePlan = {
   id: CataloguePlanId;
   name: string;
@@ -30,6 +35,8 @@ export type CataloguePlan = {
   limits: CatalogueLimits;
   included: string[];
   notIncluded: string[];
+  tagline: string;
+  highlights: CatalogueHighlight[];
   support: CatalogueSupport | null;
 };
 
@@ -40,6 +47,7 @@ export type Catalogue = {
   /** GST added on top of the price, in percent; 0 when none is charged. */
   gstPercent: number;
   plans: CataloguePlan[];
+  comparison: CatalogueComparisonRow[];
   enterprise: { name: string; summary: string; included: string[] };
 };
 

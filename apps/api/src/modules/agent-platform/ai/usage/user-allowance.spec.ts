@@ -56,28 +56,28 @@ describe('UserAllowanceService: the allowance by plan', () => {
     company: { subscriptionPlan: plan, aiAllowanceLimit: own === null ? null : { limitMicros: BigInt(own) } },
   });
 
-  it('gives each plan its own allowance: Trial 1, Pro 3, Plus 5 US dollars', () => {
+  it('gives each plan its own allowance: Trial 1, Starter 5, Growth 10 US dollars', () => {
     const s = service();
     expect(s.planDefaultMicros(SubscriptionPlan.TRIAL)).toBe(1 * USD);
-    expect(s.planDefaultMicros(SubscriptionPlan.PRO)).toBe(3 * USD);
-    expect(s.planDefaultMicros(SubscriptionPlan.PLUS)).toBe(5 * USD);
+    expect(s.planDefaultMicros(SubscriptionPlan.PRO)).toBe(5 * USD);
+    expect(s.planDefaultMicros(SubscriptionPlan.PLUS)).toBe(10 * USD);
   });
 
   it('lets an environment value change one plan without a deploy', () => {
-    expect(service({ AI_ALLOWANCE_CENTS_PRO: 500 }).planDefaultMicros(SubscriptionPlan.PRO)).toBe(5 * USD);
-    expect(service({ AI_ALLOWANCE_CENTS_PRO: 'junk' }).planDefaultMicros(SubscriptionPlan.PRO)).toBe(3 * USD);
+    expect(service({ AI_ALLOWANCE_CENTS_PRO: 300 }).planDefaultMicros(SubscriptionPlan.PRO)).toBe(3 * USD);
+    expect(service({ AI_ALLOWANCE_CENTS_PRO: 'junk' }).planDefaultMicros(SubscriptionPlan.PRO)).toBe(5 * USD);
   });
 
   it("counts a company without its own default at its plan's allowance, and its own default above the plan's", async () => {
     const limits = await service({}, [member('a', SubscriptionPlan.TRIAL, null), member('b', SubscriptionPlan.PRO, null), member('c', SubscriptionPlan.PRO, 20 * USD)]).limitsFor(['a', 'b', 'c'], now);
     expect(limits.get('a')!.limitMicros).toBe(1 * USD);
-    expect(limits.get('b')!.limitMicros).toBe(3 * USD);
+    expect(limits.get('b')!.limitMicros).toBe(5 * USD);
     expect(limits.get('c')!.limitMicros).toBe(20 * USD);
   });
 
   it('takes the highest plan among a person’s companies, and the platform default for a person with none', async () => {
     const limits = await service({ AI_USER_MONTHLY_COST_CENTS: 700 }, [member('a', SubscriptionPlan.TRIAL, null), member('a', SubscriptionPlan.PLUS, null)]).limitsFor(['a', 'nobody'], now);
-    expect(limits.get('a')!.baseMicros).toBe(5 * USD);
+    expect(limits.get('a')!.baseMicros).toBe(10 * USD);
     expect(limits.get('nobody')!.baseMicros).toBe(7 * USD);
   });
 });
