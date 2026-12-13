@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { DocumentLink } from '@/components/documents/DocumentLink';
 import { Fragment, useState } from 'react';
@@ -87,7 +88,7 @@ export function AgingPage() {
       ) : isLoading || !aging ? (
         <div className="h-48 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading aging" />
       ) : aging.rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Nothing is open.</p>
+        <EmptyState compact className="rounded-xl border border-dashed border-border" title="Nothing is open." />
       ) : (
         <div className="max-h-[75vh] overflow-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[56rem] text-sm" data-testid="aging-table">

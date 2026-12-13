@@ -1,3 +1,5 @@
+import { EmptyState } from '@/components/shared/empty-state';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -41,7 +43,7 @@ import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, money } from './banking-format';
-import { BooksNotSetUp, booksNotSetUp, selectClass } from './StatementTable';
+import { BooksNotSetUp, booksNotSetUp } from './StatementTable';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -118,25 +120,25 @@ export function FixedAssetsPage() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className={caption}>Category</span>
-              <select aria-label="Show category" className={cn(selectClass, 'w-52')} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-                <option value="">All</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label="Show category"
+                className="w-52"
+                emptyLabel="All"
+                value={categoryId}
+                onValueChange={(next) => setCategoryId(next)}
+                options={categories.map((c) => ({ value: c.id, label: c.name }))}
+              />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Show</span>
-              <select aria-label="Show assets" className={cn(selectClass, 'w-44')} value={status} onChange={(e) => setStatus(e.target.value as AssetStatus | '')}>
-                <option value="">All</option>
-                {STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {ASSET_STATUS_LABEL[s]}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label="Show assets"
+                className="w-44"
+                emptyLabel="All"
+                value={status}
+                onValueChange={(next) => setStatus(next as AssetStatus | '')}
+                options={STATUSES.map((s) => ({ value: s, label: ASSET_STATUS_LABEL[s] }))}
+              />
             </label>
           </div>
         </div>
@@ -357,10 +359,13 @@ function DisposeForm({ asset: a, onDone }: { asset: FixedAsset; onDone: () => vo
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>How</span>
-          <select aria-label="Disposal kind" className={cn(selectClass, 'w-32')} value={kind} onChange={(e) => setKind(e.target.value as DisposalKind)}>
-            <option value="SALE">Sold</option>
-            <option value="SCRAP">Scrapped</option>
-          </select>
+          <ChoiceSelect
+            aria-label="Disposal kind"
+            className="w-32"
+            value={kind}
+            onValueChange={(next) => setKind(next as DisposalKind)}
+            options={[{ value: 'SALE', label: 'Sold' }, { value: 'SCRAP', label: 'Scrapped' }]}
+          />
         </label>
         {sale ? (
           <>
@@ -370,14 +375,14 @@ function DisposeForm({ asset: a, onDone }: { asset: FixedAsset; onDone: () => vo
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Received into</span>
-              <select aria-label="Received into" className={cn(selectClass, 'w-56')} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                <option value="">Choose cash or bank…</option>
-                {moneyAccounts.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.code} {x.name}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label="Received into"
+                className="w-56"
+                emptyLabel="Choose cash or bank…"
+                value={accountId}
+                onValueChange={(next) => setAccountId(next)}
+                options={moneyAccounts.map((x) => ({ value: x.id, label: `${x.code} ${x.name}` }))}
+              />
             </label>
           </>
         ) : null}
@@ -544,39 +549,37 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Category</span>
-          <select aria-label="Asset category" className={cn(selectClass, 'w-full')} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-            <option value="">Choose…</option>
-            {categories
-              .filter((c) => c.isActive || c.id === categoryId)
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Asset category"
+            className="w-full"
+            emptyLabel="Choose…"
+            value={categoryId}
+            onValueChange={(next) => setCategoryId(next)}
+            options={categories.filter((c) => c.isActive || c.id === categoryId).map((c) => ({ value: c.id, label: c.name }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Used by</span>
-          <select aria-label="Asset shop" className={cn(selectClass, 'w-full')} value={shopId} onChange={(e) => setShopId(e.target.value)}>
-            <option value="">Choose a shop…</option>
-            {shops.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.shopName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Asset shop"
+            className="w-full"
+            emptyLabel="Choose a shop…"
+            value={shopId}
+            onValueChange={(next) => setShopId(next)}
+            options={shops.map((s) => ({ value: s.id, label: s.shopName }))}
+          />
         </label>
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>Bought on bill (optional)</span>
-          <select aria-label="Bill line" className={cn(selectClass, 'w-full')} value={billItemId} disabled={!categoryId} onChange={(e) => onPickBillLine(e.target.value)}>
-            <option value="">{categoryId ? (billLines.length ? 'Not linked' : `No bill line is charged to ${category?.assetAccount.name ?? 'its account'}`) : 'Choose the category first'}</option>
-            {billLines.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.billNumber} · {l.supplierName} · {l.description ?? 'line'} · {money(l.cost)}
-                {l.assets ? ` · ${l.assets} asset(s) already` : ''}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Bill line"
+            className="w-full"
+            emptyLabel={categoryId ? (billLines.length ? 'Not linked' : `No bill line is charged to ${category?.assetAccount.name ?? 'its account'}`) : 'Choose the category first'}
+            disabled={!categoryId}
+            value={billItemId}
+            onValueChange={(next) => onPickBillLine(next)}
+            options={billLines.map((l) => ({ value: l.id, label: `${l.billNumber} · ${l.supplierName} · ${l.description ?? 'line'} · ${money(l.cost)}${l.assets ? ` · ${l.assets} asset(s) already` : ''}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Bought on</span>
@@ -588,14 +591,14 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Method</span>
-          <select aria-label="Depreciation method" className={cn(selectClass, 'w-full')} value={method} onChange={(e) => setMethod(e.target.value as DepreciationMethod | '')}>
-            <option value="">{category ? `As the category: ${METHOD_LABEL[category.method]}` : 'As the category'}</option>
-            {METHODS.map((m) => (
-              <option key={m} value={m}>
-                {METHOD_LABEL[m]}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Depreciation method"
+            className="w-full"
+            emptyLabel={category ? `As the category: ${METHOD_LABEL[category.method]}` : 'As the category'}
+            value={method}
+            onValueChange={(next) => setMethod(next as DepreciationMethod | '')}
+            options={METHODS.map((m) => ({ value: m, label: METHOD_LABEL[m] }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Useful life left, months</span>
@@ -771,7 +774,7 @@ function CategoriesSection({ categories, canConfigure }: { categories: AssetCate
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No categories yet.</p>
+        <EmptyState compact title="No categories yet." />
       )}
     </section>
   );
@@ -791,12 +794,7 @@ function CategoryEditor({ category, onDone }: { category: AssetCategory | null; 
   const [taxRate, setTaxRate] = useState(category?.incomeTaxRate ? String(Number(category.incomeTaxRate)) : '');
   const [isActive, setIsActive] = useState(category?.isActive ?? true);
   const valid = name.trim().length > 0 && assetAccountId && accumulatedId && expenseId && Number(lifeMonths) >= 1 && residualPercent !== '';
-  const options = (accounts: GlAccount[]) =>
-    accounts.map((a) => (
-      <option key={a.id} value={a.id}>
-        {a.code} {a.name}
-      </option>
-    ));
+  const options = (accounts: GlAccount[]) => accounts.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }));
 
   const onSave = () =>
     save.mutate(
@@ -832,34 +830,46 @@ function CategoryEditor({ category, onDone }: { category: AssetCategory | null; 
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Fixed asset account</span>
-          <select aria-label="Fixed asset account" className={cn(selectClass, 'w-full')} value={assetAccountId} onChange={(e) => setAssetAccountId(e.target.value)}>
-            <option value="">Choose…</option>
-            {options(postable.filter((a) => a.accountType === 'FIXED_ASSET'))}
-          </select>
+          <ChoiceSelect
+            aria-label="Fixed asset account"
+            className="w-full"
+            emptyLabel="Choose…"
+            value={assetAccountId}
+            onValueChange={(next) => setAssetAccountId(next)}
+            options={options(postable.filter((a) => a.accountType === 'FIXED_ASSET'))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Accumulated depreciation</span>
-          <select aria-label="Accumulated depreciation account" className={cn(selectClass, 'w-full')} value={accumulatedId} onChange={(e) => setAccumulatedId(e.target.value)}>
-            <option value="">Choose…</option>
-            {options(postable.filter((a) => a.accountType === 'ACCUMULATED_DEPRECIATION'))}
-          </select>
+          <ChoiceSelect
+            aria-label="Accumulated depreciation account"
+            className="w-full"
+            emptyLabel="Choose…"
+            value={accumulatedId}
+            onValueChange={(next) => setAccumulatedId(next)}
+            options={options(postable.filter((a) => a.accountType === 'ACCUMULATED_DEPRECIATION'))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Depreciation expense</span>
-          <select aria-label="Depreciation expense account" className={cn(selectClass, 'w-full')} value={expenseId} onChange={(e) => setExpenseId(e.target.value)}>
-            <option value="">Choose…</option>
-            {options(postable.filter((a) => a.rootType === 'EXPENSE'))}
-          </select>
+          <ChoiceSelect
+            aria-label="Depreciation expense account"
+            className="w-full"
+            emptyLabel="Choose…"
+            value={expenseId}
+            onValueChange={(next) => setExpenseId(next)}
+            options={options(postable.filter((a) => a.rootType === 'EXPENSE'))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Method</span>
-          <select aria-label="Category method" className={cn(selectClass, 'w-full')} value={method} onChange={(e) => setMethod(e.target.value as DepreciationMethod)}>
-            {METHODS.map((m) => (
-              <option key={m} value={m}>
-                {METHOD_LABEL[m]}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Category method"
+            className="w-full"
+            value={method}
+            onValueChange={(next) => setMethod(next as DepreciationMethod)}
+            options={METHODS.map((m) => ({ value: m, label: METHOD_LABEL[m] }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Useful life, months{Number(lifeMonths) >= 12 ? ` (${lifeLabel(Number(lifeMonths))})` : ''}</span>

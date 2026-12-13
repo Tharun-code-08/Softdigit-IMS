@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PartyTaxList, PartyTaxQuery, PartyTaxRow } from '@/hooks/compliance/use-party-tax';
 import { PartyTaxIdentityPage } from './PartyTaxIdentityPage';
@@ -59,7 +60,7 @@ describe('Party tax identity', () => {
     const table = within(screen.getByTestId('party-tax'));
     expect(table.getByLabelText('GSTIN for Asha Stores')).toHaveValue(GSTIN);
     expect(table.getByLabelText('PAN for Mill Co')).toHaveValue('ABCDE1234F');
-    expect(table.getByLabelText('TDS section for Mill Co')).toHaveValue('t1');
+    expect(table.getByLabelText('TDS section for Mill Co')).toHaveAttribute('data-value', 't1');
     expect(table.queryByLabelText('TDS section for Asha Stores')).toBeNull();
     // A customer with no GSTIN is billed as B2C; for a supplier it is just no GSTIN.
     expect(table.getAllByText('No GSTIN: B2C')).toHaveLength(1);
@@ -71,7 +72,7 @@ describe('Party tax identity', () => {
     open();
     const save = screen.getByRole('button', { name: 'Save Counter Cash' });
     expect(save).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('GSTIN for Counter Cash'), { target: { value: GSTIN.toLowerCase() } });
+    changeField(screen.getByLabelText('GSTIN for Counter Cash'), { target: { value: GSTIN.toLowerCase() } });
     fireEvent.click(save);
     expect(updateMutate).toHaveBeenCalledTimes(1);
     expect(updateMutate.mock.calls[0][0]).toEqual({ row: expect.objectContaining({ partyType: 'CUSTOMER', partyId: 'c2' }), change: { taxId: GSTIN } });
@@ -79,22 +80,22 @@ describe('Party tax identity', () => {
 
   it("changes a supplier's TDS section and clears it with None, without touching the GSTIN", () => {
     open();
-    fireEvent.change(screen.getByLabelText('TDS section for Mill Co'), { target: { value: 't2' } });
+    changeField(screen.getByLabelText('TDS section for Mill Co'), { target: { value: 't2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Mill Co' }));
     expect(updateMutate.mock.calls[0][0].change).toEqual({ tdsSectionId: 't2' });
     updateMutate.mockReset();
-    fireEvent.change(screen.getByLabelText('TDS section for Mill Co'), { target: { value: '' } });
+    changeField(screen.getByLabelText('TDS section for Mill Co'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Mill Co' }));
     expect(updateMutate.mock.calls[0][0].change).toEqual({ tdsSectionId: null });
   });
 
   it('clears a GSTIN with an empty field and refuses a malformed PAN', () => {
     open();
-    fireEvent.change(screen.getByLabelText('GSTIN for Asha Stores'), { target: { value: '' } });
+    changeField(screen.getByLabelText('GSTIN for Asha Stores'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Asha Stores' }));
     expect(updateMutate.mock.calls[0][0].change).toEqual({ taxId: null });
 
-    fireEvent.change(screen.getByLabelText('PAN for Counter Cash'), { target: { value: 'ABC' } });
+    changeField(screen.getByLabelText('PAN for Counter Cash'), { target: { value: 'ABC' } });
     expect(screen.getByText('5 letters, 4 digits, a letter')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save Counter Cash' })).toBeDisabled();
   });

@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -20,7 +21,6 @@ import { STATE_LABELS } from './PartyGstinsPage';
  * be listed.
  */
 
-const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
 const PAN_PATTERN = /^[A-Za-z]{5}\d{4}[A-Za-z]$/;
 
 const PARTIES: { value: PartyTaxKind; label: string }[] = [
@@ -114,14 +114,14 @@ function PartyTaxLine({ row, canEdit, sections }: { row: PartyTaxRow; canEdit: b
       </td>
       <td className="px-3 py-2">
         {row.partyType === 'SUPPLIER' ? (
-          <select aria-label={`TDS section for ${row.partyName}`} className={selectClass} value={section} disabled={!canEdit} onChange={(e) => setSection(e.target.value)}>
-            <option value="">None: no TDS</option>
-            {options.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.code} {s.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label={`TDS section for ${row.partyName}`}
+            emptyLabel="None: no TDS"
+            disabled={!canEdit}
+            value={section}
+            onValueChange={(next) => setSection(next)}
+            options={options.map((s) => ({ value: s.id, label: `${s.code} ${s.name}` }))}
+          />
         ) : (
           <span className="text-xs text-muted-foreground">—</span>
         )}

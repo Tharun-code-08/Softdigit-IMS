@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -23,7 +24,6 @@ import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 
@@ -228,15 +228,14 @@ function AddCompany({ group }: { group: CompanyGroup }) {
           <div className="flex flex-wrap items-end gap-2">
             <label className="space-y-1 text-sm">
               <span className={caption}>Company</span>
-              <select aria-label="Company to add" className={`${selectClass} w-72 max-w-full`} value={companyId} onChange={(e) => setCompanyId(e.target.value)}>
-                <option value="">Choose a company</option>
-                {open.map((c) => (
-                  <option key={c.companyId} value={c.companyId} disabled={Boolean(c.reason)}>
-                    {c.code} {c.name}
-                    {c.reason ? ` (${c.reason.toLowerCase()})` : otherCurrency(c) ? ` (books in ${c.baseCurrency})` : ''}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label="Company to add"
+                className="w-72 max-w-full"
+                emptyLabel="Choose a company"
+                value={companyId}
+                onValueChange={(next) => setCompanyId(next)}
+                options={open.map((c) => ({ value: c.companyId, disabled: Boolean(c.reason), label: `${c.code} ${c.name}${c.reason ? ` (${c.reason.toLowerCase()})` : otherCurrency(c) ? ` (books in ${c.baseCurrency})` : ''}` }))}
+              />
             </label>
             <Button onClick={onAdd} disabled={!chosen || Boolean(chosen.reason) || add.isPending}>
               {add.isPending ? 'Adding…' : 'Add to group'}
@@ -364,18 +363,16 @@ function LinkParty({ companies, linked }: { companies: { companyId: string; code
     <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3" data-testid="link-party">
       <label className="space-y-1 text-sm">
         <span className={caption}>Kind</span>
-        <select
+        <ChoiceSelect
           aria-label="Customer or supplier"
-          className={`${selectClass} w-36`}
+          className="w-36"
           value={partyType}
-          onChange={(e) => {
-            setPartyType(e.target.value as GroupPartyType);
+          onValueChange={(next) => {
+            setPartyType(next as GroupPartyType);
             setChosen(null);
           }}
-        >
-          <option value="CUSTOMER">Customer</option>
-          <option value="SUPPLIER">Supplier</option>
-        </select>
+          options={[{ value: 'CUSTOMER', label: 'Customer' }, { value: 'SUPPLIER', label: 'Supplier' }]}
+        />
       </label>
       <label className="space-y-1 text-sm">
         <span className={caption}>Find</span>
@@ -385,14 +382,14 @@ function LinkParty({ companies, linked }: { companies: { companyId: string; code
       {partyType === 'CUSTOMER' ? <CustomerPick search={search} {...pick} /> : <SupplierPick search={search} {...pick} />}
       <label className="space-y-1 text-sm">
         <span className={caption}>Is the group company</span>
-        <select aria-label="Group company" className={`${selectClass} w-56 max-w-full`} value={companyId} onChange={(e) => setCompanyId(e.target.value)}>
-          <option value="">Choose</option>
-          {companies.map((c) => (
-            <option key={c.companyId} value={c.companyId}>
-              {c.code} {c.name}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelect
+          aria-label="Group company"
+          className="w-56 max-w-full"
+          emptyLabel="Choose"
+          value={companyId}
+          onValueChange={(next) => setCompanyId(next)}
+          options={companies.map((c) => ({ value: c.companyId, label: `${c.code} ${c.name}` }))}
+        />
       </label>
       <Button onClick={onLink} disabled={!chosen || !companyId || link.isPending}>
         {link.isPending ? 'Linking…' : 'Link'}
@@ -419,19 +416,14 @@ function PartySelect({ type, options, value, linked, onChoose }: Omit<PickProps,
   return (
     <label className="space-y-1 text-sm">
       <span className={caption}>{partyLabel(type)}</span>
-      <select
+      <ChoiceSelect
         aria-label={`${partyLabel(type)} to link`}
-        className={`${selectClass} w-64 max-w-full`}
+        className="w-64 max-w-full"
+        emptyLabel="Choose"
         value={value}
-        onChange={(e) => onChoose(open.find((o) => o.id === e.target.value) ?? null)}
-      >
-        <option value="">Choose</option>
-        {open.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+        onValueChange={(next) => onChoose(open.find((o) => o.id === next) ?? null)}
+        options={open.map((o) => ({ value: o.id, label: o.label }))}
+      />
     </label>
   );
 }

@@ -1,3 +1,5 @@
+import { EmptyState } from '@/components/shared/empty-state';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -38,7 +40,6 @@ import { formatDate } from '../accounting/format-date';
  * Dr Interest and Fees on Taxes for any interest or fee, Cr the bank. ?challan= opens one.
  */
 
-const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
 const today = () => new Date().toISOString().slice(0, 10);
 const n = (v: string) => (v.trim() === '' ? 0 : Number(v));
 const cin = (c: Pick<TdsChallan, 'bsrCode' | 'challanSerial' | 'depositDate'>) => `${c.bsrCode} / ${formatDate(c.depositDate)} / ${c.challanSerial}`;
@@ -56,7 +57,7 @@ const expenseAccount = (a: GlAccount) => !a.isGroup && a.isActive && !a.isFrozen
 
 /** Deductions with a tick each; the ones ticked are `chosen` (by document id). */
 function DeductionPicker({ rows, chosen, onToggle }: { rows: TdsDeduction[]; chosen: Set<string>; onToggle: (id: string) => void }) {
-  if (!rows.length) return <p className="text-sm text-muted-foreground">No deductions under this section are waiting to be paid.</p>;
+  if (!rows.length) return <EmptyState compact title="No deductions under this section are waiting to be paid." />;
   return (
     <div className="overflow-x-auto rounded-md border border-border">
       <table className="w-full min-w-[36rem] text-sm" data-testid="tds-deductions">
@@ -204,33 +205,28 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="space-y-1">
           <Label htmlFor="challan-shop">Shop</Label>
-          <select id="challan-shop" className={selectClass} value={head.shopId} onChange={(e) => set({ shopId: e.target.value })}>
-            <option value="">Choose…</option>
-            {shops.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.shopName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            id="challan-shop"
+            aria-label="Shop"
+            emptyLabel="Choose…"
+            value={head.shopId}
+            onValueChange={(next) => set({ shopId: next })}
+            options={shops.map((s) => ({ value: s.id, label: s.shopName }))}
+          />
         </div>
         <div className="space-y-1">
           <Label htmlFor="challan-section">Nature of payment</Label>
-          <select
+          <ChoiceSelect
             id="challan-section"
-            className={selectClass}
+            aria-label="Nature of payment"
+            emptyLabel="Choose…"
             value={head.sectionId}
-            onChange={(e) => {
-              set({ sectionId: e.target.value });
+            onValueChange={(next) => {
+              set({ sectionId: next });
               setChosen(new Set());
             }}
-          >
-            <option value="">Choose…</option>
-            {(setup?.sections ?? []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.code} · {s.name}
-              </option>
-            ))}
-          </select>
+            options={(setup?.sections ?? []).map((s) => ({ value: s.id, label: `${s.code} · ${s.name}` }))}
+          />
         </div>
         <div className="space-y-1">
           <Label htmlFor="challan-bsr">BSR code</Label>
@@ -259,22 +255,25 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
         </div>
         <div className="space-y-1">
           <Label htmlFor="challan-minor-head">Minor head</Label>
-          <select id="challan-minor-head" className={selectClass} value={head.minorHead} onChange={(e) => set({ minorHead: e.target.value })}>
-            <option value="200">200 · TDS payable by the taxpayer</option>
-            <option value="400">400 · On regular assessment</option>
-          </select>
+          <ChoiceSelect
+            id="challan-minor-head"
+            aria-label="Minor head"
+            value={head.minorHead}
+            onValueChange={(next) => set({ minorHead: next })}
+            options={[{ value: '200', label: '200 · TDS payable by the taxpayer' }, { value: '400', label: '400 · On regular assessment' }]}
+          />
         </div>
         {usesAccounts ? (
           <div className="space-y-1">
             <Label htmlFor="challan-bank">Paid from</Label>
-            <select id="challan-bank" className={selectClass} value={head.bankAccountId} onChange={(e) => set({ bankAccountId: e.target.value })}>
-              <option value="">Choose…</option>
-              {banks.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.code} {a.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              id="challan-bank"
+              aria-label="Paid from"
+              emptyLabel="Choose…"
+              value={head.bankAccountId}
+              onValueChange={(next) => set({ bankAccountId: next })}
+              options={banks.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+            />
           </div>
         ) : null}
       </div>
@@ -300,28 +299,27 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
       {usesAccounts && charges > 0 ? (
         <div className="space-y-1 sm:w-80">
           <Label htmlFor="challan-expense">Interest, fee and other charged to</Label>
-          <select id="challan-expense" className={selectClass} value={expenseId} onChange={(e) => set({ expenseAccountId: e.target.value })}>
-            <option value="">Choose…</option>
-            {expenses.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.code} {a.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            id="challan-expense"
+            aria-label="Interest, fee and other charged to"
+            emptyLabel="Choose…"
+            value={expenseId}
+            onValueChange={(next) => set({ expenseAccountId: next })}
+            options={expenses.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+          />
         </div>
       ) : null}
       {chargesOnly ? (
         <div className="space-y-1 sm:w-80">
           <Label htmlFor="challan-quarter">For the return of</Label>
-          <select id="challan-quarter" className={selectClass} value={head.quarter} onChange={(e) => set({ quarter: e.target.value })}>
-            <option value="">Choose…</option>
-            {[1, 2, 3, 4].map((q) => (
-              <option key={q} value={String(q)}>
-                {QUARTER_LABEL[q]}
-                {isAssessmentYear(assessmentYear) ? ` ${fiscalYearOfAssessmentYear(assessmentYear)}` : ''}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            id="challan-quarter"
+            aria-label="For the return of"
+            emptyLabel="Choose…"
+            value={head.quarter}
+            onValueChange={(next) => set({ quarter: next })}
+            options={[1, 2, 3, 4].map((q) => ({ value: String(q), label: `${QUARTER_LABEL[q]}${isAssessmentYear(assessmentYear) ? ` ${fiscalYearOfAssessmentYear(assessmentYear)}` : ''}` }))}
+          />
           <p className="text-xs text-muted-foreground">It pays no TDS, so no deduction places it: say which quarter&apos;s Form 26Q it goes in.</p>
         </div>
       ) : null}
@@ -532,7 +530,7 @@ function ChallanSheet({ id, canAct, onClose }: { id: string | null; canAct: bool
 }
 
 function ChallansTable({ rows, onOpen }: { rows: TdsChallan[]; onOpen: (id: string) => void }) {
-  if (!rows.length) return <p className="text-sm text-muted-foreground">No challans yet.</p>;
+  if (!rows.length) return <EmptyState compact title="No challans yet." />;
   return (
     <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
       <table className="w-full min-w-[44rem] text-sm" data-testid="challan-list">

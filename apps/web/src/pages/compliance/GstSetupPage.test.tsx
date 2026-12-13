@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import { toast } from 'sonner';
 import { GstSetupPage } from './GstSetupPage';
 
@@ -107,7 +108,7 @@ describe('GstSetupPage', () => {
       onSuccess({ supply: 'INTRA_STATE', ownStateCode: '29', partyStateCode: null, template: null, missingComponents: ['CGST', 'SGST'], lines: [{ hsnCode: '7113', rateSource: 'HSN', rateName: 'GST 3%', gstRate: '3', taxable: '1000.00', cgst: '15.00', sgst: '15.00', igst: '0.00', cess: '0.00', lineValue: '1030.00' }] }),
     );
     const form = screen.getByTestId('gst-preview-form');
-    fireEvent.change(within(form).getByLabelText('Preview price'), { target: { value: '1000' } });
+    changeField(within(form).getByLabelText('Preview price'), { target: { value: '1000' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Work out the tax' }));
     const result = screen.getByTestId('gst-preview-result');
     expect(result).toHaveTextContent('CGST 15.00 · SGST 15.00');
@@ -130,11 +131,11 @@ describe('GstSetupPage', () => {
     expect(screen.getByTestId('gst-registrations')).toHaveTextContent('Main Store');
     const form = screen.getByTestId('add-registration');
     const add = within(form).getByRole('button', { name: 'Add GSTIN' });
-    fireEvent.change(within(form).getByLabelText('New GSTIN'), { target: { value: '27aaacw1234k1z9' } });
-    fireEvent.change(within(form).getByLabelText('Legal name'), { target: { value: 'Welsolved Mumbai' } });
+    changeField(within(form).getByLabelText('New GSTIN'), { target: { value: '27aaacw1234k1z9' } });
+    changeField(within(form).getByLabelText('Legal name'), { target: { value: 'Welsolved Mumbai' } });
     fireEvent.click(add);
     expect(mutates.registration).toHaveBeenCalledWith({ gstin: '27AAACW1234K1Z9', legalName: 'Welsolved Mumbai', registrationType: 'REGULAR' }, expect.anything());
-    fireEvent.change(screen.getByLabelText('GSTIN for Chennai'), { target: { value: 'r-tn' } });
+    changeField(screen.getByLabelText('GSTIN for Chennai'), { target: { value: 'r-tn' } });
     expect(mutates.shop).toHaveBeenCalledWith({ shopId: 's2', gstRegistrationId: 'r-tn' }, expect.anything());
     fireEvent.click(within(screen.getByTestId('gst-registrations')).getByRole('button', { name: 'Make default' }));
     expect(mutates.updateRegistration).toHaveBeenCalledWith({ id: 'r-tn', isDefault: true }, expect.anything());
@@ -144,18 +145,18 @@ describe('GstSetupPage', () => {
     renderPage();
     expect(screen.getByTestId('gst-rates')).toHaveTextContent('GST 28% + cess');
     const rate = screen.getByTestId('add-rate');
-    fireEvent.change(within(rate).getByLabelText('Rate name'), { target: { value: 'GST 28% + 15% cess' } });
-    fireEvent.change(within(rate).getByLabelText('GST rate'), { target: { value: '28' } });
-    fireEvent.change(within(rate).getByLabelText('Cess rate'), { target: { value: '15' } });
+    changeField(within(rate).getByLabelText('Rate name'), { target: { value: 'GST 28% + 15% cess' } });
+    changeField(within(rate).getByLabelText('GST rate'), { target: { value: '28' } });
+    changeField(within(rate).getByLabelText('Cess rate'), { target: { value: '15' } });
     fireEvent.click(within(rate).getByRole('button', { name: 'Add rate' }));
     expect(mutates.rate).toHaveBeenCalledWith({ name: 'GST 28% + 15% cess', gstRate: 28, cessRate: 15, cessPerUnit: undefined }, expect.anything());
 
     const hsn = screen.getByTestId('add-hsn');
-    fireEvent.change(within(hsn).getByLabelText('New HSN code'), { target: { value: '8703a' } });
-    fireEvent.change(within(hsn).getByLabelText('HSN rate'), { target: { value: 't28' } });
+    changeField(within(hsn).getByLabelText('New HSN code'), { target: { value: '8703a' } });
+    changeField(within(hsn).getByLabelText('HSN rate'), { target: { value: 't28' } });
     fireEvent.click(within(hsn).getByRole('button', { name: 'Add code' }));
     expect(mutates.hsn).toHaveBeenCalledWith({ code: '8703', description: undefined, itemTaxTemplateId: 't28' }, expect.anything());
-    fireEvent.change(screen.getByLabelText('Rate for 7113'), { target: { value: '' } });
+    changeField(screen.getByLabelText('Rate for 7113'), { target: { value: '' } });
     expect(mutates.updateHsn).toHaveBeenCalledWith({ id: 'h1', itemTaxTemplateId: null }, expect.anything());
     fireEvent.click(screen.getByRole('button', { name: 'Add codes from products' }));
     expect(mutates.importHsn).toHaveBeenCalled();
@@ -166,8 +167,8 @@ describe('GstSetupPage', () => {
     const form = screen.getByTestId('add-rule');
     const template = within(form).getByLabelText('Rule template');
     expect(within(template).queryByText('Input GST In-State')).toBeNull();
-    fireEvent.change(within(form).getByLabelText('Rule party'), { target: { value: 'UNREGISTERED' } });
-    fireEvent.change(template, { target: { value: 'out-in' } });
+    changeField(within(form).getByLabelText('Rule party'), { target: { value: 'UNREGISTERED' } });
+    changeField(template, { target: { value: 'out-in' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add rule' }));
     expect(mutates.rule).toHaveBeenCalledWith(
       { kind: 'SALES', priority: 5, supply: 'ANY', partyRegistered: 'UNREGISTERED', partyStateCode: null, taxTemplateId: 'out-in' },
@@ -175,9 +176,9 @@ describe('GstSetupPage', () => {
     );
 
     const preview = screen.getByTestId('gst-preview-form');
-    fireEvent.change(within(preview).getByLabelText('Preview party state'), { target: { value: '33' } });
-    fireEvent.change(within(preview).getByLabelText('Preview HSN'), { target: { value: '7113' } });
-    fireEvent.change(within(preview).getByLabelText('Preview price'), { target: { value: '100000' } });
+    changeField(within(preview).getByLabelText('Preview party state'), { target: { value: '33' } });
+    changeField(within(preview).getByLabelText('Preview HSN'), { target: { value: '7113' } });
+    changeField(within(preview).getByLabelText('Preview price'), { target: { value: '100000' } });
     fireEvent.click(within(preview).getByRole('button', { name: 'Work out the tax' }));
     expect(mutates.preview).toHaveBeenCalledWith(
       { kind: 'SALES', shopId: 's1', partyGstin: undefined, partyStateCode: '33', lines: [{ hsnCode: '7113', quantity: 1, unitPrice: 100000 }] },
@@ -196,9 +197,9 @@ describe('GstSetupPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove LUT' }));
     await waitFor(() => expect(mutates.deleteLut).toHaveBeenCalledWith('lut-2', expect.anything()));
 
-    fireEvent.change(screen.getByLabelText('LUT GSTIN'), { target: { value: '33AAACW1234K1Z1' } });
-    fireEvent.change(screen.getByLabelText('LUT financial year'), { target: { value: '2026-27' } });
-    fireEvent.change(screen.getByLabelText('LUT ARN'), { target: { value: 'ad330426000333x' } });
+    changeField(screen.getByLabelText('LUT GSTIN'), { target: { value: '33AAACW1234K1Z1' } });
+    changeField(screen.getByLabelText('LUT financial year'), { target: { value: '2026-27' } });
+    changeField(screen.getByLabelText('LUT ARN'), { target: { value: 'ad330426000333x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Record LUT' }));
     expect(mutates.lut).toHaveBeenCalledWith({ gstin: '33AAACW1234K1Z1', financialYear: '2026-27', referenceNumber: 'AD330426000333X' }, expect.anything());
   });

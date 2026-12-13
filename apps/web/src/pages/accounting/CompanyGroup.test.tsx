@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField, optionsOf } from '@/test/choose';
 import type { GroupCandidate, GroupParties, GroupState } from '@/hooks/accounting/use-company-group';
 import { CompanyGroupPage } from './CompanyGroupPage';
 import { GroupReportsPage } from './GroupReportsPage';
@@ -64,7 +65,7 @@ describe('CompanyGroupPage', () => {
     renderAt(<CompanyGroupPage />);
     const make = screen.getByRole('button', { name: 'Make group' });
     expect(make).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Group name'), { target: { value: '  Acme group ' } });
+    changeField(screen.getByLabelText('Group name'), { target: { value: '  Acme group ' } });
     fireEvent.click(make);
     expect(mutate.create).toHaveBeenCalledWith('Acme group', expect.anything());
   });
@@ -109,16 +110,18 @@ describe('CompanyGroupPage', () => {
     ];
     renderAt(<CompanyGroupPage />);
     const select = screen.getByLabelText('Company to add');
-    const options = within(select).getAllByRole('option');
+    fireEvent.keyDown(select, { key: 'Enter' });
+    const options = screen.getAllByRole('option');
     expect(options.map((o) => o.textContent)).toEqual(['Choose a company', 'CO-C Gamma', 'CO-D Delta (accounting is not turned on there)', 'CO-E Echo Inc (books in USD)']);
-    expect(options[2]).toBeDisabled();
-    expect(options[3]).not.toBeDisabled();
+    expect(options[2]).toHaveAttribute('aria-disabled', 'true');
+    expect(options[3]).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     // Books in another currency can join, with a word on how they are converted.
-    fireEvent.change(select, { target: { value: 'c-e' } });
+    changeField(select, { target: { value: 'c-e' } });
     const warning = screen.getByTestId('currency-warning');
     expect(warning).toHaveTextContent('Its books are in USD. Group reports convert them with Acme’s exchange rates, so keep USD rates up to date on the Exchange rates page.'.replace('’', "'"));
     expect(within(warning).getByRole('link', { name: 'Exchange rates' })).toHaveAttribute('href', '/accounting/exchange-rates');
-    fireEvent.change(select, { target: { value: 'c-c' } });
+    changeField(select, { target: { value: 'c-c' } });
     expect(screen.queryByTestId('currency-warning')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add to group' }));
     expect(mutate.add).toHaveBeenCalledWith('c-c', expect.anything());
@@ -136,16 +139,16 @@ describe('CompanyGroupPage', () => {
     expect(list).toHaveTextContent('Supplier SUP-4 Beta Traders (as supplier) is CO-B Beta Traders');
 
     // One other company: chosen already. The customer record for it, then Link.
-    expect(screen.getByLabelText('Group company')).toHaveValue('c-b');
+    expect(screen.getByLabelText('Group company')).toHaveAttribute('data-value', 'c-b');
     const link = screen.getByRole('button', { name: 'Link' });
     expect(link).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Customer to link'), { target: { value: 'cu-b' } });
+    changeField(screen.getByLabelText('Customer to link'), { target: { value: 'cu-b' } });
     fireEvent.click(link);
     expect(mutate.link).toHaveBeenCalledWith({ partyType: 'CUSTOMER', partyId: 'cu-b', groupCompanyId: 'c-b' }, expect.anything());
 
     // A supplier already linked is not offered again.
-    fireEvent.change(screen.getByLabelText('Customer or supplier'), { target: { value: 'SUPPLIER' } });
-    expect(within(screen.getByLabelText('Supplier to link')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose']);
+    changeField(screen.getByLabelText('Customer or supplier'), { target: { value: 'SUPPLIER' } });
+    expect(optionsOf(screen.getByLabelText('Supplier to link'))).toEqual(['Choose']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Unlink SUP-4 Beta Traders (as supplier)' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Unlink' }));

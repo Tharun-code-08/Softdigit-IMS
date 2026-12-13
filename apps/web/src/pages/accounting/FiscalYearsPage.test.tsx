@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField, optionsOf } from '@/test/choose';
 import { FiscalYearsPage } from './FiscalYearsPage';
 
 const yearsResult = vi.fn();
@@ -128,11 +129,11 @@ describe('FiscalYearsPage', () => {
     expect(panel).toHaveTextContent('Profit8,500.00');
     expect(panel).toHaveTextContent('5202 Office Rent');
     const account = within(panel).getByLabelText('Closing account');
-    expect(account).toHaveValue('gl-3004');
+    expect(account).toHaveAttribute('data-value', 'gl-3004');
     // Only equity accounts are offered.
-    expect(within(account).getAllByRole('option').map((o) => o.textContent)).toEqual(['3003 Reserves and Surplus', '3004 Retained Earnings']);
-    fireEvent.change(account, { target: { value: 'gl-3003' } });
-    fireEvent.change(within(panel).getByLabelText('Closing remarks'), { target: { value: 'Audited' } });
+    expect(optionsOf(account)).toEqual(['3003 Reserves and Surplus', '3004 Retained Earnings']);
+    changeField(account, { target: { value: 'gl-3003' } });
+    changeField(within(panel).getByLabelText('Closing remarks'), { target: { value: 'Audited' } });
     fireEvent.click(within(panel).getByRole('button', { name: 'Close fiscal year 2025-26' }));
     expect(closeMutate).not.toHaveBeenCalled();
     expect(await screen.findByText(/cannot be undone/)).toBeInTheDocument();
@@ -154,8 +155,8 @@ describe('FiscalYearsPage', () => {
 
     const lock = screen.getByTestId('lock-through');
     // Only open periods can be chosen.
-    expect(within(within(lock).getByLabelText('Lock through')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose a month…', 'Apr 2026']);
-    fireEvent.change(within(lock).getByLabelText('Lock through'), { target: { value: 'p1' } });
+    expect(optionsOf(within(lock).getByLabelText('Lock through'))).toEqual(['Choose a month…', 'Apr 2026']);
+    changeField(within(lock).getByLabelText('Lock through'), { target: { value: 'p1' } });
     fireEvent.click(within(lock).getByRole('button', { name: 'Lock periods' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Lock them' }));
     await waitFor(() => expect(lockThroughMutate).toHaveBeenCalled());

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField, optionsOf } from '@/test/choose';
 import { type AssetCategory, type AssetReconciliationRow, type FixedAsset, type FixedAssetDetail, lifeLabel } from '@/hooks/accounting/use-assets';
 import { FixedAssetsPage } from './FixedAssetsPage';
 
@@ -132,11 +133,11 @@ describe('FixedAssetsPage', () => {
     expect(within(laptop).queryByRole('button', { name: /^Put into use/ })).not.toBeInTheDocument();
 
     fireEvent.click(within(laptop).getByRole('button', { name: /^Cancel/ }));
-    fireEvent.change(within(laptop).getByLabelText('Why cancel'), { target: { value: 'Entered twice' } });
+    changeField(within(laptop).getByLabelText('Why cancel'), { target: { value: 'Entered twice' } });
     fireEvent.click(within(laptop).getByRole('button', { name: 'Cancel asset' }));
     expect(mutates.cancel).toHaveBeenCalledWith({ id: 'fa-1', reason: 'Entered twice' }, expect.anything());
 
-    fireEvent.change(screen.getByLabelText('Show assets'), { target: { value: 'ACTIVE' } });
+    changeField(screen.getByLabelText('Show assets'), { target: { value: 'ACTIVE' } });
     expect(asked.at(-1)).toEqual({ status: 'ACTIVE', categoryId: undefined });
     fireEvent.click(screen.getByRole('button', { name: 'Post depreciation due' }));
     expect(mutates.run).toHaveBeenCalled();
@@ -148,9 +149,9 @@ describe('FixedAssetsPage', () => {
     const editor = screen.getByTestId('asset-editor');
     const save = within(editor).getByRole('button', { name: 'Save draft' });
     expect(save).toBeDisabled();
-    fireEvent.change(within(editor).getByLabelText('Asset category'), { target: { value: 'c-1' } });
+    changeField(within(editor).getByLabelText('Asset category'), { target: { value: 'c-1' } });
     // The bill line fills the name, cost, day bought and shop.
-    fireEvent.change(within(editor).getByLabelText('Bill line'), { target: { value: 'bl-1' } });
+    changeField(within(editor).getByLabelText('Bill line'), { target: { value: 'bl-1' } });
     expect(within(editor).getByLabelText('Asset name')).toHaveValue('Laptop');
     expect(within(editor).getByLabelText('Asset cost')).toHaveValue('60000');
     expect(within(editor).getByLabelText('Residual value')).toHaveAttribute('placeholder', '3,000.00 (5%)');
@@ -205,13 +206,13 @@ describe('FixedAssetsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New category' }));
     const editor = screen.getByTestId('asset-category-editor');
     // Only accounts of the right kind are offered, and the depreciation accounts are filled in.
-    expect(within(within(editor).getByLabelText('Fixed asset account')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', '1205 Electronic Equipment']);
-    expect(within(editor).getByLabelText('Accumulated depreciation account')).toHaveValue('a-acc');
-    expect(within(editor).getByLabelText('Depreciation expense account')).toHaveValue('a-dep');
-    fireEvent.change(within(editor).getByLabelText('Category name'), { target: { value: 'Servers' } });
-    fireEvent.change(within(editor).getByLabelText('Fixed asset account'), { target: { value: 'a-comp' } });
-    fireEvent.change(within(editor).getByLabelText('Category life months'), { target: { value: '72' } });
-    fireEvent.change(within(editor).getByLabelText('Category Income Tax rate'), { target: { value: '40' } });
+    expect(optionsOf(within(editor).getByLabelText('Fixed asset account'))).toEqual(['Choose…', '1205 Electronic Equipment']);
+    expect(within(editor).getByLabelText('Accumulated depreciation account')).toHaveAttribute('data-value', 'a-acc');
+    expect(within(editor).getByLabelText('Depreciation expense account')).toHaveAttribute('data-value', 'a-dep');
+    changeField(within(editor).getByLabelText('Category name'), { target: { value: 'Servers' } });
+    changeField(within(editor).getByLabelText('Fixed asset account'), { target: { value: 'a-comp' } });
+    changeField(within(editor).getByLabelText('Category life months'), { target: { value: '72' } });
+    changeField(within(editor).getByLabelText('Category Income Tax rate'), { target: { value: '40' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Save category' }));
     expect(mutates.saveCategory).toHaveBeenCalledWith(
       {
@@ -248,17 +249,17 @@ describe('FixedAssetsPage', () => {
     const sell = within(form).getByRole('button', { name: 'Sell asset' });
     expect(sell).toBeDisabled();
     // Only cash and bank accounts are offered for the proceeds.
-    expect(within(within(form).getByLabelText('Received into')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose cash or bank…', '1131 Cash']);
-    fireEvent.change(within(form).getByLabelText('Disposal date'), { target: { value: '2026-11-16' } });
-    fireEvent.change(within(form).getByLabelText('Disposal proceeds'), { target: { value: '65000' } });
+    expect(optionsOf(within(form).getByLabelText('Received into'))).toEqual(['Choose cash or bank…', '1131 Cash']);
+    changeField(within(form).getByLabelText('Disposal date'), { target: { value: '2026-11-16' } });
+    changeField(within(form).getByLabelText('Disposal proceeds'), { target: { value: '65000' } });
     expect(sell).toBeDisabled();
-    fireEvent.change(within(form).getByLabelText('Received into'), { target: { value: 'a-cash' } });
+    changeField(within(form).getByLabelText('Received into'), { target: { value: 'a-cash' } });
     expect(within(form).getByTestId('dispose-outcome')).toHaveTextContent('About 6,092.15 of gain, or a little more.');
     fireEvent.click(sell);
     expect(mutates.dispose).toHaveBeenCalledWith({ id: 'fa-1', input: { disposalDate: '2026-11-16', kind: 'SALE', proceeds: 65000, accountId: 'a-cash', remarks: undefined } }, expect.anything());
 
     // Scrapped: nothing fetched, no account.
-    fireEvent.change(within(form).getByLabelText('Disposal kind'), { target: { value: 'SCRAP' } });
+    changeField(within(form).getByLabelText('Disposal kind'), { target: { value: 'SCRAP' } });
     expect(within(form).queryByLabelText('Disposal proceeds')).not.toBeInTheDocument();
     expect(within(form).getByTestId('dispose-outcome')).toHaveTextContent('About 58,907.85 of loss, or a little less.');
     fireEvent.click(within(form).getByRole('button', { name: 'Scrap asset' }));

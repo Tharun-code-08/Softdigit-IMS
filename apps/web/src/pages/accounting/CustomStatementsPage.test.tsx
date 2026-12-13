@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import { blankRow, type StatementRun, type StatementTemplate, type StatementTemplateSummary, statementValue } from '@/hooks/accounting/use-statement-templates';
 import { CustomStatementsPage } from './CustomStatementsPage';
 
@@ -93,8 +94,8 @@ describe('CustomStatementsPage', () => {
     render();
     fireEvent.click(screen.getByRole('tab', { name: 'Liquidity' }));
     expect(calls.run).toHaveBeenLastCalledWith('t-2', expect.anything());
-    fireEvent.change(screen.getByLabelText('Columns'), { target: { value: 'MONTHLY' } });
-    fireEvent.change(screen.getByLabelText('Shop'), { target: { value: 'shop-1' } });
+    changeField(screen.getByLabelText('Columns'), { target: { value: 'MONTHLY' } });
+    changeField(screen.getByLabelText('Shop'), { target: { value: 'shop-1' } });
     expect(calls.run).toHaveBeenLastCalledWith('t-2', { from: undefined, to: undefined, periodicity: 'MONTHLY', shopId: 'shop-1' });
   });
 
@@ -111,25 +112,22 @@ describe('CustomStatementsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New statement' }));
     const editor = screen.getByTestId('statement-editor');
     expect(within(editor).getByTestId('statement-problem')).toHaveTextContent('Give the statement a name.');
-    fireEvent.change(within(editor).getByLabelText('Statement name'), { target: { value: 'Trading summary' } });
+    changeField(within(editor).getByLabelText('Statement name'), { target: { value: 'Trading summary' } });
     // It starts with a heading and an accounts row.
-    fireEvent.change(within(editor).getByLabelText('Row 1 label'), { target: { value: 'Trading' } });
-    fireEvent.change(within(editor).getByLabelText('Row 2 label'), { target: { value: 'Sales' } });
-    fireEvent.change(within(editor).getByLabelText('Row 2 code'), { target: { value: 'rev' } });
-    const accountsPicker = within(editor).getByLabelText('Row 2 accounts') as HTMLSelectElement;
-    expect(Array.from(accountsPicker.options).map((o) => o.textContent)).toEqual(['4100 Direct Income (group)', '4101 Sales', '5111 Cost of Goods Sold']);
-    Array.from(accountsPicker.options).forEach((o) => (o.selected = o.value === 'g-di'));
-    fireEvent.change(accountsPicker);
+    changeField(within(editor).getByLabelText('Row 1 label'), { target: { value: 'Trading' } });
+    changeField(within(editor).getByLabelText('Row 2 label'), { target: { value: 'Sales' } });
+    changeField(within(editor).getByLabelText('Row 2 code'), { target: { value: 'rev' } });
+    const accountsPicker = within(editor).getByRole('group', { name: 'Row 2 accounts' });
+    expect(within(accountsPicker).getAllByRole('checkbox').map((o) => o.parentElement?.textContent)).toEqual(['4100 Direct Income (group)', '4101 Sales', '5111 Cost of Goods Sold']);
+    fireEvent.click(within(accountsPicker).getByLabelText('4100 Direct Income (group)'));
     fireEvent.click(within(within(editor).getByTestId('row-2')).getByLabelText(/Credits positive/));
     fireEvent.click(within(editor).getByRole('button', { name: 'Add accounts row' }));
-    fireEvent.change(within(editor).getByLabelText('Row 3 label'), { target: { value: 'Cost' } });
-    fireEvent.change(within(editor).getByLabelText('Row 3 code'), { target: { value: 'COGS' } });
-    const types = within(editor).getByLabelText('Row 3 account types') as HTMLSelectElement;
-    Array.from(types.options).forEach((o) => (o.selected = o.value === 'COST_OF_GOODS_SOLD'));
-    fireEvent.change(types);
+    changeField(within(editor).getByLabelText('Row 3 label'), { target: { value: 'Cost' } });
+    changeField(within(editor).getByLabelText('Row 3 code'), { target: { value: 'COGS' } });
+    fireEvent.click(within(within(editor).getByRole('group', { name: 'Row 3 account types' })).getByLabelText(/cost of goods sold/i));
     fireEvent.click(within(editor).getByRole('button', { name: 'Add formula row' }));
-    fireEvent.change(within(editor).getByLabelText('Row 4 label'), { target: { value: 'Gross profit' } });
-    fireEvent.change(within(editor).getByLabelText('Row 4 formula'), { target: { value: 'REV - COGS' } });
+    changeField(within(editor).getByLabelText('Row 4 label'), { target: { value: 'Gross profit' } });
+    changeField(within(editor).getByLabelText('Row 4 formula'), { target: { value: 'REV - COGS' } });
     fireEvent.click(within(within(editor).getByTestId('row-4')).getByLabelText('Bold'));
     // Cost moved above sales, then back.
     fireEvent.click(within(editor).getByLabelText('Move row 3 up'));

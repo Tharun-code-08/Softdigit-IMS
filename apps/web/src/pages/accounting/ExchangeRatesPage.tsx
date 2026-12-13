@@ -1,3 +1,6 @@
+import { Plus } from '@/components/ui/icons';
+import { EmptyState } from '@/components/shared/empty-state';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -13,7 +16,6 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
 import { FxRevaluationSection } from './FxRevaluationSection';
-import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -32,10 +34,18 @@ export function ExchangeRatesPage() {
   const canEnter = hasPermission(user, 'accounting:post');
   const canSettle = hasPermission(user, 'accounting:close');
   const [currency, setCurrency] = useState('');
+  const [entering, setEntering] = useState(false);
   const ratesQuery = useExchangeRates(currency || undefined);
   return (
     <div className="space-y-6">
-      <PageHeader title="Exchange rates" description="What each foreign currency is worth in the base currency, by date" />
+      <PageHeader title="Exchange rates" description="What each foreign currency is worth in the base currency, by date">
+        {canEnter ? (
+          <Button onClick={() => setEntering(true)} disabled={entering}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Enter a rate
+          </Button>
+        ) : null}
+      </PageHeader>
       <QueryState query={ratesQuery} what="exchange rates" isEmpty={() => false}>
         {(data) => (
         <>
@@ -72,14 +82,14 @@ export function ExchangeRatesPage() {
                 </table>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">No rates yet. Enter one for each foreign currency your documents use.</p>
+              <EmptyState compact title="No rates yet. Enter one for each foreign currency your documents use." />
             )}
             <p className="text-xs text-muted-foreground">
               A rate older than {data.staleRateDays} day{data.staleRateDays === 1 ? '' : 's'} on a document's date is stale; {data.allowStaleRates ? 'stale rates may still be used.' : 'a fresher rate must be entered first.'}
             </p>
           </section>
           {canSettle ? <StaleSettings staleRateDays={data.staleRateDays} allowStaleRates={data.allowStaleRates} /> : null}
-          {canEnter ? <EnterRates baseCurrency={data.baseCurrency} asOf={data.asOf} /> : null}
+          {canEnter && entering ? <EnterRates baseCurrency={data.baseCurrency} asOf={data.asOf} onClose={() => setEntering(false)} /> : null}
           <section className={section} aria-labelledby="rate-history-heading">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <h2 id="rate-history-heading" className="font-semibold">
@@ -87,14 +97,14 @@ export function ExchangeRatesPage() {
               </h2>
               <label className="space-y-1 text-sm">
                 <span className={caption}>Currency</span>
-                <select aria-label="Show currency" className={cn(selectClass, 'w-36')} value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                  <option value="">All</option>
-                  {data.latest.map((l) => (
-                    <option key={l.currency} value={l.currency}>
-                      {l.currency}
-                    </option>
-                  ))}
-                </select>
+                <ChoiceSelect
+                  aria-label="Show currency"
+                  className="w-36"
+                  emptyLabel="All"
+                  value={currency}
+                  onValueChange={(next) => setCurrency(next)}
+                  options={data.latest.map((l) => ({ value: l.currency, label: l.currency }))}
+                />
               </label>
             </div>
             <History rows={data.rows} baseCurrency={data.baseCurrency} canDelete={canEnter} />
@@ -136,7 +146,7 @@ function StaleSettings({ staleRateDays, allowStaleRates }: { staleRateDays: numb
   );
 }
 
-function EnterRates({ baseCurrency, asOf }: { baseCurrency: string; asOf: string }) {
+function EnterRates({ baseCurrency, asOf, onClose }: { baseCurrency: string; asOf: string; onClose: () => void }) {
   const { data: currencies = [] } = useCurrencies();
   const enter = useEnterRate();
   const bulk = useBulkRates();
@@ -171,14 +181,14 @@ function EnterRates({ baseCurrency, asOf }: { baseCurrency: string; asOf: string
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Currency</span>
-          <select aria-label="Rate currency" className={cn(selectClass, 'w-56')} value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}>
-            <option value="">Choose…</option>
-            {foreign.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.code} · {c.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Rate currency"
+            className="w-56"
+            emptyLabel="Choose…"
+            value={form.currency}
+            onValueChange={(next) => setForm((f) => ({ ...f, currency: next }))}
+            options={foreign.map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Date</span>
@@ -192,6 +202,9 @@ function EnterRates({ baseCurrency, asOf }: { baseCurrency: string; asOf: string
         </label>
         <Button onClick={onEnter} disabled={!form.currency || !form.rateDate || !(Number(form.rate) > 0) || enter.isPending}>
           Save rate
+        </Button>
+        <Button variant="ghost" onClick={onClose}>
+          Close
         </Button>
       </div>
       <details className="text-sm">
@@ -223,7 +236,7 @@ function EnterRates({ baseCurrency, asOf }: { baseCurrency: string; asOf: string
 function History({ rows, baseCurrency, canDelete }: { rows: { id: string; currency: string; rateDate: string; rate: string; source: string }[]; baseCurrency: string; canDelete: boolean }) {
   const remove = useDeleteRate();
   const { confirm, confirmDialog } = useConfirm();
-  if (!rows.length) return <p className="text-sm text-muted-foreground">No rates entered.</p>;
+  if (!rows.length) return <EmptyState compact title="No rates entered." />;
   const onDelete = async (r: { id: string; currency: string; rateDate: string }) => {
     if (!(await confirm({ title: `Delete the ${r.currency} rate of ${day(r.rateDate)}?`, confirmLabel: 'Delete rate', variant: 'destructive' }))) return;
     remove.mutate({ id: r.id }, { onSuccess: () => toast.success('Rate deleted'), onError: fail('Could not delete the rate') });

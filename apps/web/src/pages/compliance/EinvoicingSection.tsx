@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -28,7 +29,6 @@ import {
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
-import { selectClass } from '../accounting/StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -207,13 +207,13 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className={caption}>Provider</span>
-              <select aria-label={`GST portal provider for ${r.gstin}`} className={cn(selectClass, 'w-64')} value={provider} onChange={(e) => setProvider(e.target.value)}>
-                {providers.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label={`GST portal provider for ${r.gstin}`}
+                className="w-64"
+                value={provider}
+                onValueChange={(next) => setProvider(next)}
+                options={providers.map((p) => ({ value: p.name, label: p.label }))}
+              />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>API user name</span>
@@ -322,13 +322,14 @@ function EinvoicesTable({ canEdit }: { canEdit: boolean }) {
     <div className="space-y-2 pt-2">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="text-sm font-medium">E-invoices</h3>
-        <select aria-label="E-invoice status" className={cn(selectClass, 'w-40')} value={status} onChange={(e) => setStatus(e.target.value as EinvoiceStatus | '')}>
-          <option value="">All</option>
-          <option value="FAILED">Failed</option>
-          <option value="PENDING">Pending</option>
-          <option value="GENERATED">Generated</option>
-          <option value="CANCELLED">Cancelled</option>
-        </select>
+        <ChoiceSelect
+          aria-label="E-invoice status"
+          className="w-40"
+          emptyLabel="All"
+          value={status}
+          onValueChange={(next) => setStatus(next as EinvoiceStatus | '')}
+          options={[{ value: 'FAILED', label: 'Failed' }, { value: 'PENDING', label: 'Pending' }, { value: 'GENERATED', label: 'Generated' }, { value: 'CANCELLED', label: 'Cancelled' }]}
+        />
       </div>
       {einvoicesQuery.isError ? (
         <QueryErrorLine error={einvoicesQuery.error} what="e-invoices" onRetry={() => void einvoicesQuery.refetch()} />
@@ -375,13 +376,13 @@ function EinvoicesTable({ canEdit }: { canEdit: boolean }) {
                     {e.status === 'CANCELLED' && e.cancelRemark ? <div className="text-xs text-muted-foreground">Cancelled: {e.cancelRemark}</div> : null}
                     {cancelling === e.id ? (
                       <div className="mt-2 flex flex-wrap items-end gap-2">
-                        <select aria-label="Reason for cancelling" className={cn(selectClass, 'w-44')} value={reason} onChange={(ev) => setReason(ev.target.value as IrnCancelReason)}>
-                          {IRN_CANCEL_REASONS.map((r) => (
-                            <option key={r.value} value={r.value}>
-                              {r.label}
-                            </option>
-                          ))}
-                        </select>
+                        <ChoiceSelect
+                          aria-label="Reason for cancelling"
+                          className="w-44"
+                          value={reason}
+                          onValueChange={(next) => setReason(next as IrnCancelReason)}
+                          options={IRN_CANCEL_REASONS.map((r) => ({ value: r.value, label: r.label }))}
+                        />
                         <Input aria-label="Remark" className="w-48" maxLength={100} placeholder="Why it is cancelled" value={remark} onChange={(ev) => setRemark(ev.target.value)} />
                         <Button size="sm" variant="destructive" onClick={() => confirmCancel(e)} disabled={!remark.trim() || cancel.isPending}>
                           Cancel IRN

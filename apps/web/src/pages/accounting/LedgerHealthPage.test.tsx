@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import type { LedgerHealthRun } from '@/hooks/accounting/use-accounting-status';
 import { issuesOf, type MissingVoucher, type RepostPreview, type RepostRecord, type RepostTarget, type StockRepost } from '@/hooks/accounting/use-ledger-health';
 import { LedgerHealthPage } from './LedgerHealthPage';
@@ -145,8 +146,8 @@ describe('LedgerHealthPage', () => {
 
   it('previews a repost by document number, shows the voucher now and afresh, and reposts with a reason', () => {
     render();
-    fireEvent.change(screen.getByLabelText('Document type'), { target: { value: 'PAYMENT_RECEIPT' } });
-    fireEvent.change(screen.getByLabelText('Document number'), { target: { value: ' RCPT-00009 ' } });
+    changeField(screen.getByLabelText('Document type'), { target: { value: 'PAYMENT_RECEIPT' } });
+    changeField(screen.getByLabelText('Document number'), { target: { value: ' RCPT-00009 ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(previewFor).toHaveBeenLastCalledWith({ documentType: 'PAYMENT_RECEIPT', number: 'RCPT-00009' });
     const panel = screen.getByTestId('repost-preview');
@@ -156,7 +157,7 @@ describe('LedgerHealthPage', () => {
     expect(within(panel).getByTestId('repost-proposed')).toHaveTextContent('1111 Debtors · Kaveri Mills400.00');
     const button = within(panel).getByRole('button', { name: 'Repost' });
     expect(button).toBeDisabled();
-    fireEvent.change(within(panel).getByLabelText('Why it is reposted'), { target: { value: 'UPI now settles into the collections account' } });
+    changeField(within(panel).getByLabelText('Why it is reposted'), { target: { value: 'UPI now settles into the collections account' } });
     fireEvent.click(button);
     expect(repostMutate).toHaveBeenCalledWith({ documentType: 'PAYMENT_RECEIPT', number: 'RCPT-00009', reason: 'UPI now settles into the collections account' }, expect.anything());
     expect(screen.getByTestId('repost-history')).toHaveTextContent('RepostedReceipt RCPT-00007, 10 Nov 2026UPI settles into HDFC');

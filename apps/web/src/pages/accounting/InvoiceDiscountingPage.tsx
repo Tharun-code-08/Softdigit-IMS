@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -84,7 +85,7 @@ export function InvoiceDiscountingPage() {
             ))}
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">No invoices discounted yet.</p>
+          <EmptyState compact title="No invoices discounted yet." />
         )}
       </section>
     </div>

@@ -1,3 +1,5 @@
+import { EmptyState } from '@/components/shared/empty-state';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -8,7 +10,7 @@ import { downloadIncomeTaxDepreciationCsv, useIncomeTaxDepreciation } from '@/ho
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { money } from './banking-format';
-import { BooksNotSetUp, booksNotSetUp, selectClass } from './StatementTable';
+import { BooksNotSetUp, booksNotSetUp } from './StatementTable';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const th = 'py-2 pr-3 font-medium';
@@ -51,13 +53,14 @@ export function IncomeTaxDepreciationPage() {
         <div className="flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span className="block text-xs font-medium text-muted-foreground">Fiscal year</span>
-            <select aria-label="Fiscal year" className={cn(selectClass, 'w-36')} disabled={!years.length} value={selected} onChange={(e) => setFiscalYearId(e.target.value)}>
-              {years.map((y) => (
-                <option key={y.id} value={y.id}>
-                  {y.label}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Fiscal year"
+              className="w-36"
+              disabled={!years.length}
+              value={selected}
+              onValueChange={(next) => setFiscalYearId(next)}
+              options={years.map((y) => ({ value: y.id, label: y.label }))}
+            />
           </label>
           <Button variant="outline" onClick={onDownload} disabled={!data || downloading}>
             {downloading ? 'Downloading…' : 'Download CSV'}
@@ -143,7 +146,7 @@ export function IncomeTaxDepreciationPage() {
               </table>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">No assets in categories with an Income Tax rate yet.</p>
+            <EmptyState compact title="No assets in categories with an Income Tax rate yet." />
           )}
         </section>
       )}

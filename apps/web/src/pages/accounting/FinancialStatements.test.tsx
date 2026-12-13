@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import { BalanceSheetPage } from './BalanceSheetPage';
 import { CashFlowPage } from './CashFlowPage';
 import { ProfitAndLossPage } from './ProfitAndLossPage';
@@ -59,7 +60,7 @@ describe('ProfitAndLossPage', () => {
     expect(within(income).getByRole('link', { name: 'Sales' })).toHaveAttribute('href', '/accounting/reports/general-ledger?accountId=4101&from=2026-04-01&to=2026-09-30');
     expect(screen.getByTestId('pnl-net-profit')).toHaveTextContent('Net profit (loss)400.00(200.00)minus 200.00');
 
-    fireEvent.change(screen.getByLabelText('Shop'), { target: { value: 'shop-1' } });
+    changeField(screen.getByLabelText('Shop'), { target: { value: 'shop-1' } });
     expect(pnlArgs).toHaveBeenLastCalledWith(expect.objectContaining({ shopId: 'shop-1', periodicity: 'YEARLY' }));
   });
 });

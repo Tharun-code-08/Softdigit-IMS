@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -9,7 +10,6 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { selectClass } from './StatementTable';
 
 const TYPE_LABEL: Record<ModeType, string> = { CASH: 'Cash', BANK: 'Bank', GENERAL: 'Other' };
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -100,24 +100,24 @@ function ModeEditor({ mode, onDone }: { mode: ModeOfPayment | null; onDone: () =
       </label>
       <label className="space-y-1 text-sm">
         <span className={caption}>Kind</span>
-        <select aria-label="Mode kind" className={cn(selectClass, 'w-32')} value={type} onChange={(e) => setType(e.target.value as ModeType)}>
-          {(Object.keys(TYPE_LABEL) as ModeType[]).map((t) => (
-            <option key={t} value={t}>
-              {TYPE_LABEL[t]}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelect
+          aria-label="Mode kind"
+          className="w-32"
+          value={type}
+          onValueChange={(next) => setType(next as ModeType)}
+          options={(Object.keys(TYPE_LABEL) as ModeType[]).map((t) => ({ value: t, label: TYPE_LABEL[t] }))}
+        />
       </label>
       <label className="space-y-1 text-sm">
         <span className={caption}>Account</span>
-        <select aria-label="Mode account" className={cn(selectClass, 'w-60')} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-          <option value="">None (Cash or first bank account)</option>
-          {moneyAccounts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.code} {a.name}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelect
+          aria-label="Mode account"
+          className="w-60"
+          emptyLabel="None (Cash or first bank account)"
+          value={accountId}
+          onValueChange={(next) => setAccountId(next)}
+          options={moneyAccounts.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+        />
       </label>
       <label className="flex items-center gap-2 pb-2 text-sm">
         <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField, optionsOf } from '@/test/choose';
 import { parseRateLines } from '@/hooks/accounting/use-exchange-rates';
 import { ExchangeRatesPage } from './ExchangeRatesPage';
 
@@ -90,21 +91,22 @@ describe('ExchangeRatesPage', () => {
     expect(latest).toHaveTextContent('7 days old · stale');
     expect(screen.getByText(/A rate older than 3 days on a document's date is stale; a fresher rate must be entered first/)).toBeInTheDocument();
     expect(screen.getByTestId('rate-history')).toHaveTextContent('Pasted');
-    fireEvent.change(screen.getByLabelText('Show currency'), { target: { value: 'USD' } });
+    changeField(screen.getByLabelText('Show currency'), { target: { value: 'USD' } });
     expect(ratesHook).toHaveBeenLastCalledWith('USD');
   });
 
   it('enters a rate, pastes several, deletes one, and saves the stale-rate settings', async () => {
     render();
+    fireEvent.click(screen.getByRole('button', { name: 'Enter a rate' }));
     const form = screen.getByTestId('enter-rates');
     // The base currency needs no rate.
-    expect(within(within(form).getByLabelText('Rate currency')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', 'EUR · Euro', 'USD · US Dollar']);
-    fireEvent.change(within(form).getByLabelText('Rate currency'), { target: { value: 'EUR' } });
-    fireEvent.change(within(form).getByLabelText('Rate'), { target: { value: '90.45' } });
+    expect(optionsOf(within(form).getByLabelText('Rate currency'))).toEqual(['Choose…', 'EUR · Euro', 'USD · US Dollar']);
+    changeField(within(form).getByLabelText('Rate currency'), { target: { value: 'EUR' } });
+    changeField(within(form).getByLabelText('Rate'), { target: { value: '90.45' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save rate' }));
     expect(mutates.enter).toHaveBeenCalledWith({ currency: 'EUR', rateDate: '2026-11-15', rate: 90.45 }, expect.anything());
 
-    fireEvent.change(within(form).getByLabelText('Pasted rates'), { target: { value: 'GBP 2026-11-15 105.5\nAED 2026-11-15 22.7' } });
+    changeField(within(form).getByLabelText('Pasted rates'), { target: { value: 'GBP 2026-11-15 105.5\nAED 2026-11-15 22.7' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save 2 rates' }));
     expect(mutates.bulk).toHaveBeenCalledWith(
       [
@@ -119,7 +121,7 @@ describe('ExchangeRatesPage', () => {
     await waitFor(() => expect(mutates.remove).toHaveBeenCalledWith({ id: 'r1' }, expect.anything()));
 
     const stale = screen.getByTestId('stale-settings');
-    fireEvent.change(within(stale).getByLabelText('Stale after days'), { target: { value: '7' } });
+    changeField(within(stale).getByLabelText('Stale after days'), { target: { value: '7' } });
     fireEvent.click(within(stale).getByLabelText('Allow stale rates'));
     fireEvent.click(within(stale).getByRole('button', { name: 'Save' }));
     expect(mutates.settings).toHaveBeenCalledWith({ staleRateDays: 7, allowStaleRates: true }, expect.anything());

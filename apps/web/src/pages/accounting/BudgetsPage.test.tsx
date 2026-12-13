@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField, optionsOf } from '@/test/choose';
 import type { Budget, BudgetDetail, MonthlyDistribution } from '@/hooks/accounting/use-budgets';
 import type { Dimension } from '@/hooks/accounting/use-dimensions';
 import { BudgetsPage } from './BudgetsPage';
@@ -127,11 +128,11 @@ describe('BudgetsPage', () => {
     fireEvent.click(within(active).getByRole('button', { name: /^Cancel/ }));
     const cancel = within(active).getByRole('button', { name: 'Cancel budget' });
     expect(cancel).toBeDisabled();
-    fireEvent.change(within(active).getByLabelText('Why cancel'), { target: { value: 'Plan changed' } });
+    changeField(within(active).getByLabelText('Why cancel'), { target: { value: 'Plan changed' } });
     fireEvent.click(cancel);
     expect(mutates.cancel).toHaveBeenCalledWith({ id: 'b-1', reason: 'Plan changed' }, expect.anything());
 
-    fireEvent.change(screen.getByLabelText('Fiscal year'), { target: { value: 'fy-0' } });
+    changeField(screen.getByLabelText('Fiscal year'), { target: { value: 'fy-0' } });
     expect(yearsAsked.at(-1)).toBe('fy-0');
   });
 
@@ -142,22 +143,22 @@ describe('BudgetsPage', () => {
     const add = within(editor).getByRole('button', { name: 'Add draft' });
     expect(add).toBeDisabled();
     // Only expense accounts that can be posted to are offered.
-    const options = within(within(editor).getByLabelText('Line 1 account')).getAllByRole('option').map((o) => o.textContent);
+    const options = optionsOf(within(editor).getByLabelText('Line 1 account'));
     expect(options).toEqual(['Choose…', '5202 Office Rent', '5204 Telephone and Internet']);
     // No dimensions set up: no value to choose.
     expect(within(editor).queryByLabelText('Only lines with')).not.toBeInTheDocument();
 
-    fireEvent.change(within(editor).getByLabelText('Budget cost center'), { target: { value: 'cc-1' } });
-    fireEvent.change(within(editor).getByLabelText('Line 1 account'), { target: { value: 'a-rent' } });
-    fireEvent.change(within(editor).getByLabelText('Line 1 amount'), { target: { value: '120000' } });
+    changeField(within(editor).getByLabelText('Budget cost center'), { target: { value: 'cc-1' } });
+    changeField(within(editor).getByLabelText('Line 1 account'), { target: { value: 'a-rent' } });
+    changeField(within(editor).getByLabelText('Line 1 amount'), { target: { value: '120000' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Add account' }));
-    fireEvent.change(within(editor).getByLabelText('Line 2 account'), { target: { value: 'a-rent' } });
-    fireEvent.change(within(editor).getByLabelText('Line 2 amount'), { target: { value: '12000' } });
+    changeField(within(editor).getByLabelText('Line 2 account'), { target: { value: 'a-rent' } });
+    changeField(within(editor).getByLabelText('Line 2 amount'), { target: { value: '12000' } });
     expect(within(editor).getByText(/chosen twice/)).toBeInTheDocument();
     expect(add).toBeDisabled();
-    fireEvent.change(within(editor).getByLabelText('Line 2 account'), { target: { value: 'a-phone' } });
+    changeField(within(editor).getByLabelText('Line 2 account'), { target: { value: 'a-phone' } });
     expect(within(editor).getByTestId('budget-total')).toHaveTextContent('Total for the year: 1,32,000.00');
-    fireEvent.change(within(editor).getByLabelText('Over the month'), { target: { value: 'IGNORE' } });
+    changeField(within(editor).getByLabelText('Over the month'), { target: { value: 'IGNORE' } });
     fireEvent.click(add);
     expect(mutates.save).toHaveBeenCalledWith(
       {
@@ -194,7 +195,7 @@ describe('BudgetsPage', () => {
     const editor = screen.getByTestId('budget-editor');
     expect(within(editor).getByLabelText('Budget fiscal year')).toBeDisabled();
     expect(within(editor).getByLabelText('Budget cost center')).toBeDisabled();
-    fireEvent.change(within(editor).getByLabelText('Line 1 amount'), { target: { value: '150000' } });
+    changeField(within(editor).getByLabelText('Line 1 amount'), { target: { value: '150000' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Save budget' }));
     expect(mutates.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'b-1', input: expect.objectContaining({ accounts: [{ accountId: 'a-rent', amount: 150000 }] }) }), expect.anything());
   });
@@ -206,11 +207,11 @@ describe('BudgetsPage', () => {
     const editor = screen.getByTestId('budget-editor');
     const picker = within(editor).getByLabelText('Only lines with');
     // P-2 is not in use, so it is not offered for a new budget.
-    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['Any value (whole cost center)', 'Project P-1 · Fit-out']);
-    fireEvent.change(within(editor).getByLabelText('Budget cost center'), { target: { value: 'cc-1' } });
-    fireEvent.change(picker, { target: { value: 'v-p1' } });
-    fireEvent.change(within(editor).getByLabelText('Line 1 account'), { target: { value: 'a-rent' } });
-    fireEvent.change(within(editor).getByLabelText('Line 1 amount'), { target: { value: '50000' } });
+    expect(optionsOf(picker)).toEqual(['Any value (whole cost center)', 'Project P-1 · Fit-out']);
+    changeField(within(editor).getByLabelText('Budget cost center'), { target: { value: 'cc-1' } });
+    changeField(picker, { target: { value: 'v-p1' } });
+    changeField(within(editor).getByLabelText('Line 1 account'), { target: { value: 'a-rent' } });
+    changeField(within(editor).getByLabelText('Line 1 amount'), { target: { value: '50000' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Add draft' }));
     expect(mutates.save).toHaveBeenCalledWith({ id: undefined, input: expect.objectContaining({ costCenterId: 'cc-1', dimensionValueId: 'v-p1' }) }, expect.anything());
     unmount();
@@ -225,8 +226,8 @@ describe('BudgetsPage', () => {
     fireEvent.click(within(row).getByRole('button', { name: /^Revise/ }));
     const revise = within(screen.getByTestId('budget-editor')).getByLabelText('Only lines with');
     expect(revise).toBeDisabled();
-    expect(revise).toHaveValue('v-p2');
-    expect(within(revise).getByRole('option', { name: 'Project P-2 · Launch (not in use)' })).toBeInTheDocument();
+    expect(revise).toHaveAttribute('data-value', 'v-p2');
+    expect(revise).toHaveTextContent('Project P-2 · Launch (not in use)');
     fireEvent.click(within(screen.getByTestId('budget-editor')).getByRole('button', { name: 'Save budget' }));
     expect(mutates.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'b-1', input: expect.objectContaining({ dimensionValueId: 'v-p2' }) }), expect.anything());
   });
@@ -236,9 +237,9 @@ describe('BudgetsPage', () => {
     expect(screen.getByTestId('distributions-table')).toHaveTextContent('Festive5.50%');
     fireEvent.click(screen.getByRole('button', { name: 'New distribution' }));
     const editor = screen.getByTestId('distribution-editor');
-    fireEvent.change(within(editor).getByLabelText('Distribution name'), { target: { value: 'Year end' } });
+    changeField(within(editor).getByLabelText('Distribution name'), { target: { value: 'Year end' } });
     expect(within(editor).getByTestId('distribution-total')).toHaveTextContent('Shares add up to 100%');
-    fireEvent.change(within(editor).getByLabelText('Mar share'), { target: { value: '20' } });
+    changeField(within(editor).getByLabelText('Mar share'), { target: { value: '20' } });
     expect(within(editor).getByTestId('distribution-total')).toHaveTextContent('must add up to 100%');
     const save = within(editor).getByRole('button', { name: 'Save distribution' });
     expect(save).toBeDisabled();

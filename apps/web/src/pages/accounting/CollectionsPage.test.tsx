@@ -94,6 +94,7 @@ describe('CollectionsPage', () => {
 
   it('sends a payment request for part of an open invoice and cancels a waiting one', async () => {
     renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Request a payment' }));
     const form = screen.getByTestId('payment-request-form');
     choose(within(form).getByLabelText('Invoice to request'), /INV-1/);
     fireEvent.change(within(form).getByLabelText('Amount to request'), { target: { value: '250' } });

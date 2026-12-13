@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -129,7 +130,7 @@ function Allocations({ entry, canPost }: { entry: PaymentEntry; canPost: boolean
         Allocations
       </h2>
       {entry.allocations.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">Nothing allocated yet.</p>
+        <EmptyState compact className="rounded-xl border border-dashed border-border" title="Nothing allocated yet." />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[36rem] text-sm" data-testid="allocations">

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import { CreditNotesPage } from './CreditNotesPage';
 
 const createMutate = vi.fn();
@@ -58,11 +59,11 @@ describe('CreditNotesPage', () => {
   it('makes a credit note against an invoice with a reason and lines', () => {
     renderPage();
     const form = screen.getByTestId('new-credit-note');
-    fireEvent.change(within(form).getByLabelText('Customer'), { target: { value: 'cu1' } });
-    fireEvent.change(within(form).getByLabelText('Against invoice (optional)'), { target: { value: 'i1' } });
-    fireEvent.change(within(form).getByLabelText('Reason'), { target: { value: 'Price agreed lower' } });
-    fireEvent.change(within(form).getByLabelText('Line 1 description'), { target: { value: 'Price adjustment' } });
-    fireEvent.change(within(form).getByLabelText('Line 1 unit price'), { target: { value: '100' } });
+    changeField(within(form).getByLabelText('Customer'), { target: { value: 'cu1' } });
+    changeField(within(form).getByLabelText('Against invoice (optional)'), { target: { value: 'i1' } });
+    changeField(within(form).getByLabelText('Reason'), { target: { value: 'Price agreed lower' } });
+    changeField(within(form).getByLabelText('Line 1 description'), { target: { value: 'Price adjustment' } });
+    changeField(within(form).getByLabelText('Line 1 unit price'), { target: { value: '100' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Create credit note' }));
     expect(createMutate).toHaveBeenCalledWith(
       expect.objectContaining({ customerId: 'cu1', invoiceId: 'i1', reason: 'Price agreed lower', items: [expect.objectContaining({ description: 'Price adjustment', unitPrice: 100 })] }),
@@ -73,17 +74,17 @@ describe('CreditNotesPage', () => {
   it("starts from the invoice's project, and keeps it cleared when cleared (slice 10.1b)", () => {
     renderPage();
     const form = screen.getByTestId('new-credit-note');
-    fireEvent.change(within(form).getByLabelText('Customer'), { target: { value: 'cu1' } });
-    fireEvent.change(within(form).getByLabelText('Against invoice (optional)'), { target: { value: 'i1' } });
-    expect((within(form).getByLabelText('Project') as HTMLSelectElement).value).toBe('p1');
-    fireEvent.change(within(form).getByLabelText('Reason'), { target: { value: 'Price agreed lower' } });
-    fireEvent.change(within(form).getByLabelText('Line 1 description'), { target: { value: 'Price adjustment' } });
-    fireEvent.change(within(form).getByLabelText('Line 1 unit price'), { target: { value: '100' } });
+    changeField(within(form).getByLabelText('Customer'), { target: { value: 'cu1' } });
+    changeField(within(form).getByLabelText('Against invoice (optional)'), { target: { value: 'i1' } });
+    expect(within(form).getByLabelText('Project')).toHaveAttribute('data-value', 'p1');
+    changeField(within(form).getByLabelText('Reason'), { target: { value: 'Price agreed lower' } });
+    changeField(within(form).getByLabelText('Line 1 description'), { target: { value: 'Price adjustment' } });
+    changeField(within(form).getByLabelText('Line 1 unit price'), { target: { value: '100' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Create credit note' }));
     expect(createMutate.mock.calls.at(-1)![0].dimensions).toEqual({ 'd-proj': 'p1' });
-    fireEvent.change(within(form).getByLabelText('Against invoice (optional)'), { target: { value: 'i1' } });
-    fireEvent.change(within(form).getByLabelText('Project'), { target: { value: '' } });
-    fireEvent.change(within(form).getByLabelText('Reason'), { target: { value: 'Price agreed lower' } });
+    changeField(within(form).getByLabelText('Against invoice (optional)'), { target: { value: 'i1' } });
+    changeField(within(form).getByLabelText('Project'), { target: { value: '' } });
+    changeField(within(form).getByLabelText('Reason'), { target: { value: 'Price agreed lower' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Create credit note' }));
     expect(createMutate.mock.calls.at(-1)![0].dimensions).toEqual({});
   });

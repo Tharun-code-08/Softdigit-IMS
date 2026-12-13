@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Form26q } from '@/hooks/compliance/use-tds-challans';
 import { fiscalYearChoices, Form26qPage } from './Form26qPage';
@@ -72,8 +73,8 @@ describe('Form 26Q', () => {
 
   it("shows the quarter's deductor, what to look at, the challans and each deduction with its challan or reason", () => {
     page();
-    fireEvent.change(screen.getByLabelText('Financial year'), { target: { value: '2025-26' } });
-    fireEvent.change(screen.getByLabelText('Quarter'), { target: { value: '2' } });
+    changeField(screen.getByLabelText('Financial year'), { target: { value: '2025-26' } });
+    changeField(screen.getByLabelText('Quarter'), { target: { value: '2' } });
     expect(asked).toEqual({ fiscalYear: '2025-26', quarter: 2 });
     expect(screen.getByTestId('form26q-deductor')).toHaveTextContent('TAN not set · PAN AAACW1234K');
     expect(screen.getByTestId('form26q-deductor')).toHaveTextContent('Form 26Q is due by 31 Jan 2027; Form 16A by 15 Feb 2027');
@@ -89,9 +90,9 @@ describe('Form 26Q', () => {
   it("saves the company's TAN in capitals", () => {
     page();
     const save = screen.getByRole('button', { name: 'Save TAN' });
-    fireEvent.change(screen.getByLabelText('TAN'), { target: { value: 'BLR12345B' } });
+    changeField(screen.getByLabelText('TAN'), { target: { value: 'BLR12345B' } });
     expect(save).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('TAN'), { target: { value: 'blra12345b' } });
+    changeField(screen.getByLabelText('TAN'), { target: { value: 'blra12345b' } });
     fireEvent.click(save);
     expect(settingsMutate).toHaveBeenCalledWith({ tan: 'BLRA12345B' }, expect.anything());
   });
@@ -111,9 +112,9 @@ describe('Form 26Q', () => {
     expect(list).toHaveTextContent('GHJKLTZ · issued 10 Feb 2027 · not sent yet');
     fireEvent.click(within(list).getByRole('button', { name: 'Record' }));
     const form = screen.getByTestId('form16a-record-v-2');
-    fireEvent.change(within(form).getByLabelText('Certificate number'), { target: { value: 'qwertyz' } });
-    fireEvent.change(within(form).getByLabelText('Issued on'), { target: { value: '2027-02-10' } });
-    fireEvent.change(within(form).getByLabelText('Sent on'), { target: { value: '2027-02-11' } });
+    changeField(within(form).getByLabelText('Certificate number'), { target: { value: 'qwertyz' } });
+    changeField(within(form).getByLabelText('Issued on'), { target: { value: '2027-02-10' } });
+    changeField(within(form).getByLabelText('Sent on'), { target: { value: '2027-02-11' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     expect(recordMutate).toHaveBeenCalledWith({ supplierId: 'v-2', fiscalYear: '2026-27', quarter: 3, certificateNumber: 'QWERTYZ', issuedOn: '2027-02-10', sentOn: '2027-02-11' }, expect.anything());
   });

@@ -1,8 +1,7 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Field } from '@/components/documents/detail-fields';
 import { type Dimension, useDocumentDimensions } from '@/hooks/accounting/use-dimensions';
 import { cn } from '@/lib/cn';
-
-const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
 
 /** The dimensions a picker offers: those in use, plus any the value already names. */
 const offered = (dimensions: Dimension[] | undefined, value: Record<string, string>) => (dimensions ?? []).filter((d) => d.isActive || value[d.id]);
@@ -41,24 +40,15 @@ export function DocumentDimensionFields({
         return (
           <label key={d.id} htmlFor={id} className="block space-y-1">
             {compact ? null : <span className="block text-sm font-medium">{d.name}</span>}
-            <select
+            <ChoiceSelect
               id={id}
               aria-label={`${labelPrefix ? `${labelPrefix} ` : ''}${d.name}`}
-              className={cn(selectClass, compact && 'h-8 text-xs')}
+              className={compact ? 'h-8 text-xs' : undefined}
+              emptyLabel={emptyLabel(d)}
               value={chosen}
-              onChange={(e) => onChange({ ...value, [d.id]: e.target.value })}
-            >
-              <option value="">{emptyLabel(d)}</option>
-              {d.values
-                .filter((v) => v.isActive || v.id === chosen)
-                .map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {compact ? `${d.name}: ` : ''}
-                    {v.code} · {v.name}
-                    {v.isActive ? '' : ' (not in use)'}
-                  </option>
-                ))}
-            </select>
+              onValueChange={(next) => onChange({ ...value, [d.id]: next })}
+              options={d.values.filter((v) => v.isActive || v.id === chosen).map((v) => ({ value: v.id, label: `${compact ? `${d.name}: ` : ''}${v.code} · ${v.name}${v.isActive ? '' : ' (not in use)'}` }))}
+            />
           </label>
         );
       })}

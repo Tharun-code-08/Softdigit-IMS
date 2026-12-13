@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import { type BranchStatement, type FinancialRatios, type GrossProfit, type Profitability, ratioText } from '@/hooks/accounting/use-financial-analysis';
 import { FinancialAnalysisPage } from './FinancialAnalysisPage';
 
@@ -124,8 +125,8 @@ describe('FinancialAnalysisPage', () => {
 
   it('passes the chosen range to the reports', () => {
     render();
-    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2025-04-01' } });
-    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-03-31' } });
+    changeField(screen.getByLabelText('From'), { target: { value: '2025-04-01' } });
+    changeField(screen.getByLabelText('To'), { target: { value: '2026-03-31' } });
     expect(calls.ratios).toHaveBeenLastCalledWith({ from: '2025-04-01', to: '2026-03-31' });
   });
 
@@ -137,7 +138,7 @@ describe('FinancialAnalysisPage', () => {
     expect(anna).toHaveTextContent('Anna Nagar40,000.000.0040,000.0055,000.00-15,000.00-37.50%');
     expect(within(anna).getByText('-15,000.00')).toHaveClass('text-destructive');
     expect(screen.getByTestId('profitability-table')).toHaveTextContent('Total1,40,000.0060,000.0080,000.0070,000.0010,000.007.14%');
-    fireEvent.change(screen.getByLabelText('Profitability by'), { target: { value: 'COST_CENTER' } });
+    changeField(screen.getByLabelText('Profitability by'), { target: { value: 'COST_CENTER' } });
     expect(calls.profitability).toHaveBeenLastCalledWith({ from: undefined, to: undefined }, 'COST_CENTER');
   });
 
@@ -150,7 +151,7 @@ describe('FinancialAnalysisPage', () => {
     // A nil amount is left blank.
     expect(table).toHaveTextContent('5202 Office Rent10,000.0010,000.00');
     expect(screen.getByTestId('branch-result')).toHaveTextContent('Net profit25,000.00-15,000.0010,000.00');
-    fireEvent.change(screen.getByLabelText('Statement'), { target: { value: 'BALANCE_SHEET' } });
+    changeField(screen.getByLabelText('Statement'), { target: { value: 'BALANCE_SHEET' } });
     expect(calls.branch).toHaveBeenLastCalledWith({ from: undefined, to: undefined }, 'BALANCE_SHEET');
     expect(screen.getByText(/a shop’s column does not balance on its own; the total does/)).toBeInTheDocument();
   });
@@ -167,7 +168,7 @@ describe('FinancialAnalysisPage', () => {
     expect(within(loss).getByText('-15.00')).toHaveClass('text-destructive');
     expect(table).toHaveTextContent('Total380.00213.00167.0043.95%');
     expect(screen.getByTestId('gross-basis')).toHaveTextContent('Revenue costed at what shipped 150.00 · at the average cost (an estimate) 130.00 · with no goods 100.00 · 1 credit note for 25.00 in the range, not taken off.');
-    fireEvent.change(screen.getByLabelText('Gross profit by'), { target: { value: 'PRODUCT' } });
+    changeField(screen.getByLabelText('Gross profit by'), { target: { value: 'PRODUCT' } });
     expect(calls.gross).toHaveBeenLastCalledWith({ from: undefined, to: undefined }, 'PRODUCT');
   });
 

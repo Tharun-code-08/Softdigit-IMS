@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -181,7 +182,7 @@ export function BankClearancePage() {
                   </table>
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground">No postings in this period.</p>
+                <EmptyState compact title="No postings in this period." />
               )}
               {data.truncated ? <p className="text-xs text-muted-foreground">The first {data.rows.length} postings are shown; narrow the period to see the rest.</p> : null}
             </section>

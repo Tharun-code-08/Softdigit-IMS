@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -26,9 +27,6 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
 import { ENTRY_STATUS_CLASS, ENTRY_STATUS_LABEL } from './JournalEntriesPage';
-
-const selectClass =
-  'h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
 
 function UnvaluedStock({ rows, canClose }: { rows: OpeningProposal['unvaluedStock']; canClose: boolean }) {
   const confirm = useConfirmUnitCost();
@@ -224,13 +222,12 @@ function TemporaryOpening({ proposal, canPost }: { proposal: OpeningProposal; ca
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className="block text-xs font-medium text-muted-foreground">Equity account</span>
-            <select aria-label="Equity account" className={selectClass} value={chosen} onChange={(e) => setEquityId(e.target.value)}>
-              {equity.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.code} · {a.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Equity account"
+              value={chosen}
+              onValueChange={(next) => setEquityId(next)}
+              options={equity.map((a) => ({ value: a.id, label: `${a.code} · ${a.name}` }))}
+            />
           </label>
           <Button
             disabled={!chosen || close.isPending}

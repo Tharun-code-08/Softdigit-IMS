@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { changeField } from '@/test/choose';
 import { EinvoicingSection } from './EinvoicingSection';
 
 const mutates = { updateRegistration: vi.fn(), save: vi.fn(), verify: vi.fn(), remove: vi.fn(), toggle: vi.fn(), toggleEwaybills: vi.fn(), generate: vi.fn(), cancel: vi.fn() };
@@ -127,7 +128,7 @@ describe('EinvoicingSection', () => {
     const card = screen.getByTestId('portal-29AAACW1234K1Z5');
     const legalName = within(card).getByLabelText('Legal name of 29AAACW1234K1Z5');
     expect(legalName).toHaveValue('Welsolved Pvt Ltd');
-    fireEvent.change(legalName, { target: { value: 'Welsolved Private Limited' } });
+    changeField(legalName, { target: { value: 'Welsolved Private Limited' } });
     fireEvent.click(within(card).getByRole('button', { name: 'Save details' }));
     expect(mutates.updateRegistration).toHaveBeenCalledWith(expect.objectContaining({ id: 'r-ka', legalName: 'Welsolved Private Limited' }), expect.anything());
   });
@@ -140,15 +141,15 @@ describe('EinvoicingSection', () => {
     expect(within(card).getByLabelText('E-invoicing for 29AAACW1234K1Z5')).toBeDisabled();
     expect(within(card).getByLabelText('E-way bills for 29AAACW1234K1Z5')).toBeDisabled();
 
-    fireEvent.change(within(card).getByLabelText('City of 29AAACW1234K1Z5'), { target: { value: 'Bengaluru' } });
-    fireEvent.change(within(card).getByLabelText('PIN code of 29AAACW1234K1Z5'), { target: { value: '56-0001' } });
+    changeField(within(card).getByLabelText('City of 29AAACW1234K1Z5'), { target: { value: 'Bengaluru' } });
+    changeField(within(card).getByLabelText('PIN code of 29AAACW1234K1Z5'), { target: { value: '56-0001' } });
     fireEvent.click(within(card).getByRole('button', { name: 'Save details' }));
     expect(mutates.updateRegistration).toHaveBeenCalledWith({ id: 'r-ka', address: '12 MG Road', location: 'Bengaluru', pincode: '560001' }, expect.anything());
 
     const saveCredentials = within(card).getByRole('button', { name: 'Save and verify' });
     expect(saveCredentials).toBeDisabled();
-    fireEvent.change(within(card).getByLabelText('GST portal user name for 29AAACW1234K1Z5'), { target: { value: ' welsolved_api ' } });
-    fireEvent.change(within(card).getByLabelText('GST portal password for 29AAACW1234K1Z5'), { target: { value: 'test-pass' } });
+    changeField(within(card).getByLabelText('GST portal user name for 29AAACW1234K1Z5'), { target: { value: ' welsolved_api ' } });
+    changeField(within(card).getByLabelText('GST portal password for 29AAACW1234K1Z5'), { target: { value: 'test-pass' } });
     fireEvent.click(saveCredentials);
     expect(mutates.save).toHaveBeenCalledWith({ registrationId: 'r-ka', provider: 'MOCK', username: 'welsolved_api', password: 'test-pass' }, expect.anything());
   });
@@ -184,14 +185,14 @@ describe('EinvoicingSection', () => {
     expect(mutates.generate).toHaveBeenCalledWith({ documentType: 'INVOICE', documentId: 'inv-2' }, expect.anything());
 
     fireEvent.click(within(table).getByRole('button', { name: 'Cancel IRN' }));
-    fireEvent.change(within(table).getByLabelText('Reason for cancelling'), { target: { value: 'DUPLICATE' } });
+    changeField(within(table).getByLabelText('Reason for cancelling'), { target: { value: 'DUPLICATE' } });
     const confirm = within(table).getByRole('button', { name: 'Cancel IRN' });
     expect(confirm).toBeDisabled();
-    fireEvent.change(within(table).getByLabelText('Remark'), { target: { value: 'Raised twice' } });
+    changeField(within(table).getByLabelText('Remark'), { target: { value: 'Raised twice' } });
     fireEvent.click(confirm);
     expect(mutates.cancel).toHaveBeenCalledWith({ id: 'e-live', reason: 'DUPLICATE', remark: 'Raised twice' }, expect.anything());
 
-    fireEvent.change(screen.getByLabelText('E-invoice status'), { target: { value: 'FAILED' } });
+    changeField(screen.getByLabelText('E-invoice status'), { target: { value: 'FAILED' } });
     expect(einvoicesFilter).toHaveBeenLastCalledWith({ status: 'FAILED' });
   });
 

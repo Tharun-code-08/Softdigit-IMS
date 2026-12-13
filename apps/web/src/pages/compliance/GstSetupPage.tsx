@@ -1,3 +1,5 @@
+import { EmptyState } from '@/components/shared/empty-state';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -34,7 +36,6 @@ import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from '../accounting/format-date';
-import { selectClass } from '../accounting/StatementTable';
 
 /** A form field: full width on a phone, its own width from sm up. */
 const field = 'w-full space-y-1 text-sm sm:w-auto';
@@ -164,7 +165,7 @@ function Registrations({ data, canEdit }: { data: GstOverview; canEdit: boolean 
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No GSTINs yet.</p>
+        <EmptyState compact title="No GSTINs yet." />
       )}
       {canEdit ? (
         <div className="flex flex-wrap items-end gap-3" data-testid="add-registration">
@@ -178,11 +179,13 @@ function Registrations({ data, canEdit }: { data: GstOverview; canEdit: boolean 
           </label>
           <label className={field}>
             <span className={caption}>Type</span>
-            <select aria-label="Registration type" className={cn(selectClass, 'sm:w-40')} value={type} onChange={(e) => setType(e.target.value)}>
-              <option value="REGULAR">Regular</option>
-              <option value="COMPOSITION">Composition</option>
-              <option value="SEZ">SEZ</option>
-            </select>
+            <ChoiceSelect
+              aria-label="Registration type"
+              className="sm:w-40"
+              value={type}
+              onValueChange={(next) => setType(next)}
+              options={[{ value: 'REGULAR', label: 'Regular' }, { value: 'COMPOSITION', label: 'Composition' }, { value: 'SEZ', label: 'SEZ' }]}
+            />
           </label>
           <Button onClick={add} disabled={gstin.trim().length !== 15 || create.isPending}>
             Add GSTIN
@@ -198,21 +201,14 @@ function Registrations({ data, canEdit }: { data: GstOverview; canEdit: boolean 
               <td className={td}>{s.shopName}</td>
               <td className={td}>
                 {canEdit ? (
-                  <select
+                  <ChoiceSelect
                     aria-label={`GSTIN for ${s.shopName}`}
-                    className={cn(selectClass, 'sm:w-64')}
+                    className="sm:w-64"
+                    emptyLabel="None"
                     value={s.gstRegistrationId ?? ''}
-                    onChange={(e) => setShop.mutate({ shopId: s.id, gstRegistrationId: e.target.value || null }, { onSuccess: () => toast.success(`${s.shopName} updated`), onError: fail('Could not change the shop') })}
-                  >
-                    <option value="">None</option>
-                    {data.registrations
-                      .filter((r) => r.isActive)
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.gstin}
-                        </option>
-                      ))}
-                  </select>
+                    onValueChange={(next) => setShop.mutate({ shopId: s.id, gstRegistrationId: next || null }, { onSuccess: () => toast.success(`${s.shopName} updated`), onError: fail('Could not change the shop') })}
+                    options={data.registrations.filter((r) => r.isActive).map((r) => ({ value: r.id, label: r.gstin }))}
+                  />
                 ) : (
                   <span className="font-mono text-xs">{data.registrations.find((r) => r.id === s.gstRegistrationId)?.gstin ?? s.taxId ?? '—'}</span>
                 )}
@@ -315,13 +311,12 @@ function LettersOfUndertaking({ data, canEdit }: { data: GstOverview; canEdit: b
         <div className="flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span className={caption}>GSTIN</span>
-            <select aria-label="LUT GSTIN" className={selectClass} value={chosenGstin} onChange={(e) => setGstin(e.target.value)}>
-              {gstins.map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="LUT GSTIN"
+              value={chosenGstin}
+              onValueChange={(next) => setGstin(next)}
+              options={gstins.map((g) => ({ value: g, label: g }))}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Financial year</span>
@@ -396,13 +391,13 @@ function Rates({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>GST %</span>
-            <select aria-label="GST rate" className={cn(selectClass, 'w-24')} value={rate} onChange={(e) => setRate(e.target.value)}>
-              {ALLOWED_GST_RATES.map((r) => (
-                <option key={r} value={String(r)}>
-                  {r}%
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="GST rate"
+              className="w-24"
+              value={rate}
+              onValueChange={(next) => setRate(next)}
+              options={ALLOWED_GST_RATES.map((r) => ({ value: String(r), label: `${r}%` }))}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Cess %</span>
@@ -489,19 +484,14 @@ function HsnCodes({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
                   <td className={td}>{h.description ?? '—'}</td>
                   <td className={td}>
                     {canEdit ? (
-                      <select
+                      <ChoiceSelect
                         aria-label={`Rate for ${h.code}`}
-                        className={cn(selectClass, 'h-8 w-44')}
+                        className="h-8 w-44"
+                        emptyLabel="None"
                         value={h.itemTaxTemplateId ?? ''}
-                        onChange={(e) => update.mutate({ id: h.id, itemTaxTemplateId: e.target.value || null }, { onError: fail('Could not change the rate') })}
-                      >
-                        <option value="">None</option>
-                        {rates.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
+                        onValueChange={(next) => update.mutate({ id: h.id, itemTaxTemplateId: next || null }, { onError: fail('Could not change the rate') })}
+                        options={rates.map((t) => ({ value: t.id, label: t.name }))}
+                      />
                     ) : (
                       (h.itemTaxTemplateName ?? '—')
                     )}
@@ -519,7 +509,7 @@ function HsnCodes({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No codes yet.</p>
+        <EmptyState compact title="No codes yet." />
       )}
       {canEdit ? (
         <div className="flex flex-wrap items-end gap-3" data-testid="add-hsn">
@@ -533,14 +523,14 @@ function HsnCodes({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Rate</span>
-            <select aria-label="HSN rate" className={cn(selectClass, 'w-44')} value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              <option value="">None</option>
-              {rates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="HSN rate"
+              className="w-44"
+              emptyLabel="None"
+              value={templateId}
+              onValueChange={(next) => setTemplateId(next)}
+              options={rates.map((t) => ({ value: t.id, label: t.name }))}
+            />
           </label>
           <Button onClick={add} disabled={code.length < 4 || create.isPending}>
             Add code
@@ -654,18 +644,16 @@ function TemplatesAndRules({ data, canEdit }: { data: GstOverview; canEdit: bool
         <div className="flex flex-wrap items-end gap-3" data-testid="add-rule">
           <label className="space-y-1 text-sm">
             <span className={caption}>For</span>
-            <select
+            <ChoiceSelect
               aria-label="Rule for"
-              className={cn(selectClass, 'w-32')}
+              className="w-32"
               value={kind}
-              onChange={(e) => {
-                setKind(e.target.value as TaxKind);
+              onValueChange={(next) => {
+                setKind(next as TaxKind);
                 setTemplateId('');
               }}
-            >
-              <option value="SALES">Sales</option>
-              <option value="PURCHASE">Purchases</option>
-            </select>
+              options={[{ value: 'SALES', label: 'Sales' }, { value: 'PURCHASE', label: 'Purchases' }]}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Priority</span>
@@ -673,23 +661,23 @@ function TemplatesAndRules({ data, canEdit }: { data: GstOverview; canEdit: bool
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Supply</span>
-            <select aria-label="Rule supply" className={cn(selectClass, 'w-36')} value={supply} onChange={(e) => setSupply(e.target.value)}>
-              {Object.entries(SUPPLY_LABEL).map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Rule supply"
+              className="w-36"
+              value={supply}
+              onValueChange={(next) => setSupply(next)}
+              options={Object.entries(SUPPLY_LABEL).map(([v, l]) => ({ value: v, label: l }))}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Party</span>
-            <select aria-label="Rule party" className={cn(selectClass, 'w-44')} value={party} onChange={(e) => setParty(e.target.value)}>
-              {Object.entries(PARTY_LABEL).map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Rule party"
+              className="w-44"
+              value={party}
+              onValueChange={(next) => setParty(next)}
+              options={Object.entries(PARTY_LABEL).map(([v, l]) => ({ value: v, label: l }))}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Party state code</span>
@@ -697,14 +685,14 @@ function TemplatesAndRules({ data, canEdit }: { data: GstOverview; canEdit: bool
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Template</span>
-            <select aria-label="Rule template" className={cn(selectClass, 'w-56')} value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              <option value="">Choose…</option>
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Rule template"
+              className="w-56"
+              emptyLabel="Choose…"
+              value={templateId}
+              onValueChange={(next) => setTemplateId(next)}
+              options={templates.map((t) => ({ value: t.id, label: t.name }))}
+            />
           </label>
           <Button onClick={add} disabled={!templateId || priority === '' || (state !== '' && state.length !== 2) || create.isPending}>
             Add rule
@@ -742,20 +730,23 @@ function PreviewCalculator({ data }: { data: GstOverview }) {
       <div className="flex flex-wrap items-end gap-3" data-testid="gst-preview-form">
         <label className="space-y-1 text-sm">
           <span className={caption}>Document</span>
-          <select aria-label="Preview document" className={cn(selectClass, 'w-32')} value={kind} onChange={(e) => setKind(e.target.value as TaxKind)}>
-            <option value="SALES">Sale</option>
-            <option value="PURCHASE">Purchase</option>
-          </select>
+          <ChoiceSelect
+            aria-label="Preview document"
+            className="w-32"
+            value={kind}
+            onValueChange={(next) => setKind(next as TaxKind)}
+            options={[{ value: 'SALES', label: 'Sale' }, { value: 'PURCHASE', label: 'Purchase' }]}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Shop</span>
-          <select aria-label="Preview shop" className={cn(selectClass, 'w-44')} value={shopId} onChange={(e) => setShopId(e.target.value)}>
-            {data.shops.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.shopName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Preview shop"
+            className="w-44"
+            value={shopId}
+            onValueChange={(next) => setShopId(next)}
+            options={data.shops.map((s) => ({ value: s.id, label: s.shopName }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Party GSTIN</span>

@@ -252,6 +252,7 @@ test('a payment mode switched off is no longer offered', async ({ page, request 
 test('a wrong IFSC is refused in plain words', async ({ page, problems }) => {
   problems.allow(/400 POST .*\/bank-accounts/);
   await open(page, '/accounting/banking');
+  await page.getByRole('button', { name: 'New bank account' }).click();
   await field(page, 'Bank name').fill('Test Bank');
   await field(page, 'Account number').fill(`9${run}`);
   await field(page, 'IFSC').fill('BADCODE');
@@ -275,6 +276,7 @@ test('a guarantee cannot expire before it is issued', async ({ request }) => {
 
 test('pasted exchange rates with a bad row save none', async ({ page }) => {
   await open(page, '/accounting/exchange-rates');
+  await page.getByRole('button', { name: 'Enter a rate' }).click();
   await page.getByText('Paste several rates').click();
   await page.getByLabel('Pasted rates').fill(`USD, ${today()}, 83.1\nEUR, not-a-date, abc`);
   await expect(page.getByRole('button', { name: /^(save|import|add)/i }).last()).toBeDisabled();

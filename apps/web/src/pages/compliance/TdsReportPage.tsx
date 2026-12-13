@@ -1,3 +1,5 @@
+import { EmptyState } from '@/components/shared/empty-state';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -8,7 +10,7 @@ import { downloadTdsReportCsv, type TdsPanKind, useTdsOverview, useTdsReport } f
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '../accounting/format-date';
-import { selectClass, StatementFilterBar, StatementState } from '../accounting/StatementTable';
+import { StatementFilterBar, StatementState } from '../accounting/StatementTable';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 const head = 'px-3 py-2 font-medium';
@@ -41,25 +43,25 @@ export function TdsReportPage() {
       <StatementFilterBar from={from} to={to} onFrom={setFrom} onTo={setTo} range={data?.period}>
         <label className="w-full space-y-1 text-sm sm:w-auto">
           <span className="block text-xs font-medium text-muted-foreground">Section</span>
-          <select aria-label="Section" className={`${selectClass} sm:w-56`} value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
-            <option value="">All sections</option>
-            {(setup?.sections ?? []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.code} · {s.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Section"
+            className="sm:w-56"
+            emptyLabel="All sections"
+            value={sectionId}
+            onValueChange={(next) => setSectionId(next)}
+            options={(setup?.sections ?? []).map((s) => ({ value: s.id, label: `${s.code} · ${s.name}` }))}
+          />
         </label>
         <label className="w-full space-y-1 text-sm sm:w-auto">
           <span className="block text-xs font-medium text-muted-foreground">Supplier</span>
-          <select aria-label="Supplier" className={`${selectClass} sm:w-56`} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-            <option value="">All suppliers</option>
-            {(suppliers ?? []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.supplierName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Supplier"
+            className="sm:w-56"
+            emptyLabel="All suppliers"
+            value={supplierId}
+            onValueChange={(next) => setSupplierId(next)}
+            options={(suppliers ?? []).map((s) => ({ value: s.id, label: s.supplierName }))}
+          />
         </label>
         <Button variant="outline" onClick={download} disabled={!data || data.rows.length === 0}>
           Download CSV
@@ -85,7 +87,7 @@ export function TdsReportPage() {
           </dl>
 
           {data.rows.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No bills or advances under a TDS section in this range.</p>
+            <EmptyState compact className="rounded-xl border border-dashed border-border" title="No bills or advances under a TDS section in this range." />
           ) : (
             <>
               <section aria-labelledby="tds-sections-heading">

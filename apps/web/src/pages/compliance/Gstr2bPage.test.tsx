@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import type { BookDocument, Gstr2bCandidate, Gstr2bDocument, Gstr2bImport, Gstr2bReconciliation } from '@/hooks/compliance/use-gstr2b';
 import { Gstr2bPage } from './Gstr2bPage';
 
@@ -117,14 +118,14 @@ describe('Gstr2bPage', () => {
     expect(linkMutate).toHaveBeenCalledWith(expect.objectContaining({ id: 'imp-1', documentId: 'd3', book: expect.objectContaining({ id: 'bill-3' }) }), expect.anything());
 
     fireEvent.click(within(screen.getByTestId('gstr2b-row-MM/150')).getByRole('button', { name: 'Link…' }));
-    fireEvent.change(screen.getByLabelText('Choose the bill'), { target: { value: 'bill-9' } });
+    changeField(screen.getByLabelText('Choose the bill'), { target: { value: 'bill-9' } });
     fireEvent.click(screen.getByRole('button', { name: 'Link' }));
     expect(linkMutate).toHaveBeenLastCalledWith(expect.objectContaining({ documentId: 'd4', book: expect.objectContaining({ id: 'bill-9' }) }), expect.anything());
 
     fireEvent.click(within(screen.getByTestId('gstr2b-row-MM/102')).getByRole('button', { name: 'Accept…' }));
     const accept = screen.getByRole('button', { name: 'Accept' });
     expect(accept).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Why it is accepted'), { target: { value: 'Supplier billed freight on it' } });
+    changeField(screen.getByLabelText('Why it is accepted'), { target: { value: 'Supplier billed freight on it' } });
     fireEvent.click(accept);
     expect(acceptMutate).toHaveBeenCalledWith({ id: 'imp-1', documentId: 'd2', note: 'Supplier billed freight on it' }, expect.anything());
   });
@@ -159,8 +160,8 @@ describe('Gstr2bPage', () => {
     expect(within(screen.getByTestId('gstr2b-row-2223334')).getByText('33AABCS1234F1Z5')).toBeInTheDocument();
 
     fireEvent.click(within(amended).getByRole('button', { name: 'Link…' }));
-    fireEvent.change(screen.getByLabelText('Choose the bill of entry'), { target: { value: 'boe-3' } });
-    expect(screen.getByRole('option', { name: /7654321 · INBOM1 · / })).toBeInTheDocument();
+    changeField(screen.getByLabelText('Choose the bill of entry'), { target: { value: 'boe-3' } });
+    expect(screen.getByLabelText('Choose the bill of entry')).toHaveTextContent(/7654321 · INBOM1 · /);
     fireEvent.click(screen.getByRole('button', { name: 'Link' }));
     expect(linkMutate).toHaveBeenCalledWith(expect.objectContaining({ documentId: 'e2', book: expect.objectContaining({ id: 'boe-3', kind: 'BILL_OF_ENTRY' }) }), expect.anything());
 

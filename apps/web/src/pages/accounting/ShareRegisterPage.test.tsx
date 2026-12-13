@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField, optionsOf } from '@/test/choose';
 import { describeEntry, type ShareBalance, type ShareEntry, type Shareholder, type ShareType } from '@/hooks/accounting/use-share-register';
 import { ShareRegisterPage } from './ShareRegisterPage';
 
@@ -123,7 +124,7 @@ describe('ShareRegisterPage', () => {
     expect(ravi).toHaveTextContent('F-0002Ravi KumarEquity shares3,00030,000.0033.33%');
     expect(screen.getByTestId('class-totals')).toHaveTextContent('Equity shares: 9,000 in issue of 10,000 authorised, paid-up 90,000.00, 2 holders');
     expect(screen.getByTestId('class-totals')).not.toHaveTextContent('Preference');
-    fireEvent.change(screen.getByLabelText('Holdings as at'), { target: { value: '2026-10-31' } });
+    changeField(screen.getByLabelText('Holdings as at'), { target: { value: '2026-10-31' } });
     expect(queries.balance).toHaveBeenLastCalledWith('2026-10-31');
     expect(screen.getByText(/as they stood at the end of 31 Oct 2026/)).toBeInTheDocument();
   });
@@ -142,11 +143,11 @@ describe('ShareRegisterPage', () => {
     const form = within(buyback).getByTestId('reverse-form');
     const confirm = within(form).getByRole('button', { name: 'Reverse entry 4' });
     expect(confirm).toBeDisabled();
-    fireEvent.change(within(form).getByLabelText('Why the entry is reversed'), { target: { value: 'Resolution withdrawn' } });
+    changeField(within(form).getByLabelText('Why the entry is reversed'), { target: { value: 'Resolution withdrawn' } });
     fireEvent.click(confirm);
     expect(mutates.reverse).toHaveBeenCalledWith({ id: 'e-4', reason: 'Resolution withdrawn' }, expect.anything());
     // The ledger for one shareholder.
-    fireEvent.change(screen.getByLabelText('Ledger shareholder'), { target: { value: 'h-ravi' } });
+    changeField(screen.getByLabelText('Ledger shareholder'), { target: { value: 'h-ravi' } });
     expect(queries.ledger).toHaveBeenLastCalledWith({ shareholderId: 'h-ravi', shareTypeId: undefined });
   });
 
@@ -157,32 +158,32 @@ describe('ShareRegisterPage', () => {
     const save = within(form).getByRole('button', { name: 'Enter in the register' });
     expect(within(form).getByTestId('entry-problem')).toHaveTextContent('Choose the class of share.');
     expect(within(form).getByLabelText('Entry date')).toHaveValue('2026-11-16');
-    fireEvent.change(within(form).getByLabelText('Class of share'), { target: { value: 't-eq' } });
+    changeField(within(form).getByLabelText('Class of share'), { target: { value: 't-eq' } });
     // An issue names only who the shares go to; an inactive shareholder is not offered.
     expect(within(form).queryByLabelText('Shares from')).not.toBeInTheDocument();
     expect(within(within(form).getByLabelText('Shares to')).queryByRole('option', { name: /Never a member/ })).not.toBeInTheDocument();
-    fireEvent.change(within(form).getByLabelText('Shares to'), { target: { value: 'h-ravi' } });
-    fireEvent.change(within(form).getByLabelText('Number of shares'), { target: { value: '1000' } });
-    fireEvent.change(within(form).getByLabelText('First distinctive number'), { target: { value: '9001' } });
-    fireEvent.change(within(form).getByLabelText('Last distinctive number'), { target: { value: '9999' } });
+    changeField(within(form).getByLabelText('Shares to'), { target: { value: 'h-ravi' } });
+    changeField(within(form).getByLabelText('Number of shares'), { target: { value: '1000' } });
+    changeField(within(form).getByLabelText('First distinctive number'), { target: { value: '9001' } });
+    changeField(within(form).getByLabelText('Last distinctive number'), { target: { value: '9999' } });
     expect(within(form).getByTestId('entry-problem')).toHaveTextContent('Distinctive numbers 9001 to 9999 are 999 shares, not 1000.');
-    fireEvent.change(within(form).getByLabelText('Last distinctive number'), { target: { value: '10000' } });
+    changeField(within(form).getByLabelText('Last distinctive number'), { target: { value: '10000' } });
     expect(save).toBeEnabled();
 
     fireEvent.click(within(form).getByLabelText(/Post the money to the books/));
     expect(within(form).getByTestId('entry-problem')).toHaveTextContent('Give the price per share to post the issue.');
-    fireEvent.change(within(form).getByLabelText('Price per share'), { target: { value: '8' } });
+    changeField(within(form).getByLabelText('Price per share'), { target: { value: '8' } });
     expect(within(form).getByTestId('entry-problem')).toHaveTextContent('An issue below the face value of 10.00 is not posted from here.');
-    fireEvent.change(within(form).getByLabelText('Price per share'), { target: { value: '25' } });
+    changeField(within(form).getByLabelText('Price per share'), { target: { value: '25' } });
     expect(within(form).getByTestId('entry-amount')).toHaveTextContent('1,000 shares at 25.00: 25,000.00 (10,000.00 to Share Capital, 15,000.00 premium)');
     // Money comes into cash or bank; the premium goes to an equity account other than Share Capital.
     const money = within(form).getByLabelText('Money received into');
-    expect(within(money).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', '1121 HDFC Bank', '1131 Cash']);
-    fireEvent.change(money, { target: { value: 'a-bank' } });
+    expect(optionsOf(money)).toEqual(['Choose…', '1121 HDFC Bank', '1131 Cash']);
+    changeField(money, { target: { value: 'a-bank' } });
     expect(within(form).getByTestId('entry-problem')).toHaveTextContent('Choose the account the premium goes to.');
     const premium = within(form).getByLabelText('Premium account');
-    expect(within(premium).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', '3003 Reserves and Surplus']);
-    fireEvent.change(premium, { target: { value: 'a-reserves' } });
+    expect(optionsOf(premium)).toEqual(['Choose…', '3003 Reserves and Surplus']);
+    changeField(premium, { target: { value: 'a-reserves' } });
     fireEvent.click(save);
     expect(mutates.record).toHaveBeenCalledWith(
       {
@@ -211,20 +212,20 @@ describe('ShareRegisterPage', () => {
     const form = screen.getByTestId('entry-form');
     // Without active books an issue cannot be posted.
     expect(within(form).getByLabelText(/Post the money to the books/)).toBeDisabled();
-    fireEvent.change(within(form).getByLabelText('Kind of entry'), { target: { value: 'TRANSFER' } });
+    changeField(within(form).getByLabelText('Kind of entry'), { target: { value: 'TRANSFER' } });
     expect(within(form).queryByLabelText(/Post the money to the books/)).not.toBeInTheDocument();
     expect(form).toHaveTextContent('A transfer writes the register only.');
-    fireEvent.change(within(form).getByLabelText('Class of share'), { target: { value: 't-eq' } });
+    changeField(within(form).getByLabelText('Class of share'), { target: { value: 't-eq' } });
     const from = within(form).getByLabelText('Shares from');
-    expect(within(from).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', 'Asha Raman (F-0001): holds 6,000', 'Ravi Kumar (F-0002): holds 3,000']);
-    fireEvent.change(from, { target: { value: 'h-asha' } });
-    fireEvent.change(within(form).getByLabelText('Shares to'), { target: { value: 'h-asha' } });
-    fireEvent.change(within(form).getByLabelText('Number of shares'), { target: { value: '500' } });
+    expect(optionsOf(from)).toEqual(['Choose…', 'Asha Raman (F-0001): holds 6,000', 'Ravi Kumar (F-0002): holds 3,000']);
+    changeField(from, { target: { value: 'h-asha' } });
+    changeField(within(form).getByLabelText('Shares to'), { target: { value: 'h-asha' } });
+    changeField(within(form).getByLabelText('Number of shares'), { target: { value: '500' } });
     expect(within(form).getByTestId('entry-problem')).toHaveTextContent('A transfer is between two different shareholders.');
-    fireEvent.change(within(form).getByLabelText('Shares to'), { target: { value: 'h-meena' } });
-    fireEvent.change(within(form).getByLabelText('Entry date'), { target: { value: '2026-11-17' } });
+    changeField(within(form).getByLabelText('Shares to'), { target: { value: 'h-meena' } });
+    changeField(within(form).getByLabelText('Entry date'), { target: { value: '2026-11-17' } });
     expect(within(form).getByTestId('entry-problem')).toHaveTextContent('The date is today or earlier.');
-    fireEvent.change(within(form).getByLabelText('Entry date'), { target: { value: '2026-11-10' } });
+    changeField(within(form).getByLabelText('Entry date'), { target: { value: '2026-11-10' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Enter in the register' }));
     expect(mutates.record.mock.calls[0][0]).toMatchObject({ kind: 'TRANSFER', transferDate: '2026-11-10', fromShareholderId: 'h-asha', toShareholderId: 'h-meena', shares: 500, pricePerShare: undefined, accountId: undefined, premiumAccountId: undefined });
   });
@@ -244,10 +245,10 @@ describe('ShareRegisterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New shareholder' }));
     const editor = screen.getByTestId('shareholder-editor');
     expect(within(editor).getByTestId('shareholder-problem')).toHaveTextContent('Give the shareholder a name.');
-    fireEvent.change(within(editor).getByLabelText('Shareholder name'), { target: { value: 'Kiran Rao' } });
-    fireEvent.change(within(editor).getByLabelText('Shareholder PAN'), { target: { value: 'abc' } });
+    changeField(within(editor).getByLabelText('Shareholder name'), { target: { value: 'Kiran Rao' } });
+    changeField(within(editor).getByLabelText('Shareholder PAN'), { target: { value: 'abc' } });
     expect(within(editor).getByTestId('shareholder-problem')).toHaveTextContent('A PAN is five letters, four digits and a letter.');
-    fireEvent.change(within(editor).getByLabelText('Shareholder PAN'), { target: { value: 'abcpk9876l' } });
+    changeField(within(editor).getByLabelText('Shareholder PAN'), { target: { value: 'abcpk9876l' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Save shareholder' }));
     expect(mutates.saveHolder).toHaveBeenCalledWith({ id: undefined, input: { name: 'Kiran Rao', folioNumber: undefined, kind: 'INDIVIDUAL', pan: 'ABCPK9876L', email: undefined, phone: undefined, address: undefined, isActive: true } }, expect.anything());
   });
@@ -266,9 +267,9 @@ describe('ShareRegisterPage', () => {
     fireEvent.click(within(eq).getByRole('button', { name: /^Edit/ }));
     const editor = screen.getByTestId('class-editor');
     expect(within(editor).getByLabelText('Face value')).toBeDisabled();
-    fireEvent.change(within(editor).getByLabelText('Authorised shares'), { target: { value: '8000' } });
+    changeField(within(editor).getByLabelText('Authorised shares'), { target: { value: '8000' } });
     expect(within(editor).getByTestId('class-problem')).toHaveTextContent('9,000 are in issue: the authorised number cannot be lower.');
-    fireEvent.change(within(editor).getByLabelText('Authorised shares'), { target: { value: '20000' } });
+    changeField(within(editor).getByLabelText('Authorised shares'), { target: { value: '20000' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Save class' }));
     expect(mutates.saveType).toHaveBeenCalledWith({ id: 't-eq', input: { name: 'Equity shares', shareClass: 'EQUITY', faceValue: 10, authorisedShares: 20000, isActive: true } }, expect.anything());
   });

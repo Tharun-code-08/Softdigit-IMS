@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import { TdsSetupPage } from './TdsSetupPage';
 
 const update = vi.fn();
@@ -53,8 +54,8 @@ describe('TdsSetupPage', () => {
   it('saves a section with new rates and thresholds', () => {
     renderPage();
     fireEvent.click(within(screen.getByTestId('tds-sections')).getAllByRole('button', { name: 'Edit' })[0]);
-    fireEvent.change(screen.getByLabelText('194C others rate'), { target: { value: '2.5' } });
-    fireEvent.change(screen.getByLabelText('194C single-bill threshold'), { target: { value: '' } });
+    changeField(screen.getByLabelText('194C others rate'), { target: { value: '2.5' } });
+    changeField(screen.getByLabelText('194C single-bill threshold'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({ id: 's-c', rateIndividual: 1, rateOther: 2.5, rateNoPan: 20, singleThreshold: null, annualThreshold: 100000, isActive: true }),
@@ -64,15 +65,15 @@ describe('TdsSetupPage', () => {
 
   it('records a certificate for a supplier under a section', () => {
     renderPage();
-    fireEvent.change(screen.getByLabelText('Certificate supplier'), { target: { value: 'v-1' } });
-    fireEvent.change(screen.getByLabelText('Certificate section'), { target: { value: 's-c' } });
+    changeField(screen.getByLabelText('Certificate supplier'), { target: { value: 'v-1' } });
+    changeField(screen.getByLabelText('Certificate section'), { target: { value: 's-c' } });
     const box = screen.getByTestId('tds-certificates');
     const inputs = within(box).getAllByRole('textbox');
-    fireEvent.change(inputs[0], { target: { value: 'LDC/26/002' } });
-    fireEvent.change(inputs[1], { target: { value: '0.75' } });
-    fireEvent.change(inputs[2], { target: { value: '200000' } });
-    fireEvent.change(box.querySelectorAll('input[type="date"]')[0], { target: { value: '2026-04-01' } });
-    fireEvent.change(box.querySelectorAll('input[type="date"]')[1], { target: { value: '2027-03-31' } });
+    changeField(inputs[0], { target: { value: 'LDC/26/002' } });
+    changeField(inputs[1], { target: { value: '0.75' } });
+    changeField(inputs[2], { target: { value: '200000' } });
+    changeField(box.querySelectorAll('input[type="date"]')[0], { target: { value: '2026-04-01' } });
+    changeField(box.querySelectorAll('input[type="date"]')[1], { target: { value: '2027-03-31' } });
     fireEvent.click(screen.getByRole('button', { name: 'Record certificate' }));
     expect(createCertificate).toHaveBeenCalledWith(
       { supplierId: 'v-1', sectionId: 's-c', certificateNumber: 'LDC/26/002', rate: 0.75, limitAmount: 200000, validFrom: '2026-04-01', validTo: '2027-03-31' },

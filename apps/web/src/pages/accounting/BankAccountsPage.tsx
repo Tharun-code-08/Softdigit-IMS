@@ -1,3 +1,6 @@
+import { Plus } from '@/components/ui/icons';
+import { FilePicker } from '@/components/shared/file-picker';
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -57,6 +60,7 @@ export function BankAccountsPage() {
   const accountsQuery = useBankAccounts();
   const accounts = accountsQuery.data ?? [];
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const selected = accounts.find((a) => a.id === selectedId) ?? accounts[0] ?? null;
   return (
     <div className="space-y-6">
@@ -72,12 +76,18 @@ export function BankAccountsPage() {
         <Button asChild variant="outline">
           <Link to="/accounting/banking/guarantees">Guarantees</Link>
         </Button>
+        {canEdit ? (
+          <Button onClick={() => setAdding(true)} disabled={adding}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            New bank account
+          </Button>
+        ) : null}
       </PageHeader>
       <QueryState query={accountsQuery} what="bank accounts" isEmpty={() => false}>
         {() => (
         <>
           <Accounts accounts={accounts} selected={selected} onSelect={setSelectedId} canEdit={canEdit} />
-          {canEdit ? <AddBankAccount accounts={accounts} /> : null}
+          {canEdit && adding ? <AddBankAccount accounts={accounts} onClose={() => setAdding(false)} /> : null}
           {selected ? (
             <>
               {canEdit ? <ImportStatement key={selected.id} account={selected} /> : null}
@@ -97,7 +107,7 @@ function Accounts({ accounts, selected, onSelect, canEdit }: { accounts: BankAcc
   if (!accounts.length) {
     return (
       <section className={section}>
-        <p className="text-sm text-muted-foreground">No bank accounts yet. Add one for each bank ledger to import its statements.</p>
+        <EmptyState compact title="No bank accounts yet. Add one for each bank ledger to import its statements." />
       </section>
     );
   }
@@ -169,7 +179,7 @@ function Accounts({ accounts, selected, onSelect, canEdit }: { accounts: BankAcc
   );
 }
 
-function AddBankAccount({ accounts }: { accounts: BankAccount[] }) {
+function AddBankAccount({ accounts, onClose }: { accounts: BankAccount[]; onClose: () => void }) {
   const create = useCreateBankAccount();
   const { data: ledgers = [] } = useGlAccounts();
   const linked = new Set(accounts.map((a) => a.glAccountId));
@@ -191,7 +201,7 @@ function AddBankAccount({ accounts }: { accounts: BankAccount[] }) {
       {
         onSuccess: (a) => {
           toast.success(`${a.bankName} added (ledger ${a.glAccount.code} ${a.glAccount.name})`);
-          setForm({ bankName: '', accountNumber: '', ifsc: '', branch: '', accountHolder: '', kind: 'CURRENT', glAccountId: '' });
+          onClose();
         },
         onError: fail('Could not add the bank account'),
       },
@@ -246,6 +256,9 @@ function AddBankAccount({ accounts }: { accounts: BankAccount[] }) {
         </label>
         <Button onClick={add} disabled={!form.bankName.trim() || form.accountNumber.trim().length < 6 || create.isPending}>
           Add bank account
+        </Button>
+        <Button variant="ghost" onClick={onClose}>
+          Close
         </Button>
       </div>
     </section>
@@ -310,13 +323,7 @@ function ImportStatement({ account }: { account: BankAccount }) {
         Import a statement for {account.bankName} {masked(account.accountNumber)}
       </h2>
       <p className="text-sm text-muted-foreground">CSV or Excel, as the bank exports it. Lines already imported (an overlapping statement) are not added again.</p>
-      <input
-        type="file"
-        aria-label="Statement file"
-        accept=".csv,.xlsx,.xls"
-        onChange={(e) => onFile(e.target.files?.[0] ?? null)}
-        className="block text-sm"
-      />
+      <FilePicker label="Statement file" accept=".csv,.xlsx,.xls" chosen={file?.name} onFiles={(files) => onFile(files[0] ?? null)} />
       {preview.isPending ? <p className="text-sm text-muted-foreground">Reading…</p> : null}
       {read ? (
         <div className="space-y-3" data-testid="statement-preview">
@@ -513,7 +520,7 @@ function Transactions({ account }: { account: BankAccount }) {
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No statement transactions yet.</p>
+        <EmptyState compact title="No statement transactions yet." />
       )}
     </section>
   );

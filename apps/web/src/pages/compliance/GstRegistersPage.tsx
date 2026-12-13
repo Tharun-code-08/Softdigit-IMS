@@ -1,3 +1,5 @@
+import { EmptyState } from '@/components/shared/empty-state';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -35,7 +37,7 @@ import { useAuthStore } from '@/store/authStore';
 import { formatPlaceOfSupply } from '@/lib/gst-states';
 import { localDateString } from '@/lib/local-date';
 import { formatDate } from '../accounting/format-date';
-import { selectClass, StatementState } from '../accounting/StatementTable';
+import { StatementState } from '../accounting/StatementTable';
 
 type Tab = GstRegisterKind | 'hsn' | 'gstr1' | 'gstr3b';
 const TABS: { key: Tab; label: string }[] = [
@@ -106,26 +108,23 @@ export function GstRegistersPage() {
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>GSTIN</span>
-          <select aria-label="GSTIN" className={selectClass} value={registrationId} onChange={(e) => setRegistrationId(e.target.value)}>
-            <option value="">All GSTINs</option>
-            {(setup?.registrations ?? []).map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.gstin}
-                {r.tradeName || r.legalName ? ` · ${r.tradeName || r.legalName}` : ''}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="GSTIN"
+            emptyLabel="All GSTINs"
+            value={registrationId}
+            onValueChange={(next) => setRegistrationId(next)}
+            options={(setup?.registrations ?? []).map((r) => ({ value: r.id, label: `${r.gstin}${r.tradeName || r.legalName ? ` · ${r.tradeName || r.legalName}` : ''}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Shop</span>
-          <select aria-label="Shop" className={selectClass} value={shopId} onChange={(e) => setShopId(e.target.value)}>
-            <option value="">All shops</option>
-            {(setup?.shops ?? []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.shopName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Shop"
+            emptyLabel="All shops"
+            value={shopId}
+            onValueChange={(next) => setShopId(next)}
+            options={(setup?.shops ?? []).map((s) => ({ value: s.id, label: s.shopName }))}
+          />
         </label>
         {tab === 'gstr1' || tab === 'gstr3b' ? (
           <label className="space-y-1 text-sm">
@@ -188,7 +187,7 @@ function Loading({ isError, what, error, onRetry }: { isError: boolean; what: st
   return <StatementState isError={isError} isLoading={!isError} what={what} error={error} onRetry={onRetry} />;
 }
 
-const Empty = () => <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Nothing in this range.</p>;
+const Empty = () => <EmptyState compact className="rounded-xl border border-dashed border-border" title="Nothing in this range." />;
 
 function TaxCells({ row }: { row: { taxable: string; cgst: string; sgst: string; igst: string; cess: string } }) {
   return (

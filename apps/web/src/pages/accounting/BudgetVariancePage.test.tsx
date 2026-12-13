@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField, optionsOf } from '@/test/choose';
 import type { BudgetVariance, VarianceQuery } from '@/hooks/accounting/use-budgets';
 import { BudgetVariancePage } from './BudgetVariancePage';
 
@@ -103,8 +104,8 @@ describe('BudgetVariancePage', () => {
 
   it('narrows to a cost center and a month, and downloads what is shown as CSV', () => {
     render();
-    fireEvent.change(screen.getByLabelText('Cost center'), { target: { value: 'cc-1' } });
-    fireEvent.change(screen.getByLabelText('To the end of'), { target: { value: '2026-09' } });
+    changeField(screen.getByLabelText('Cost center'), { target: { value: 'cc-1' } });
+    changeField(screen.getByLabelText('To the end of'), { target: { value: '2026-09' } });
     expect(asked.at(-1)).toEqual({ fiscalYearId: undefined, costCenterId: 'cc-1', dimensionValueId: undefined, through: '2026-09' });
     fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
     expect(download).toHaveBeenCalledWith({ fiscalYearId: 'fy-1', costCenterId: 'cc-1', dimensionValueId: undefined, through: '2026-11' }, 'budget-variance-2026-27-to-2026-11.csv');
@@ -115,8 +116,8 @@ describe('BudgetVariancePage', () => {
     render();
     expect(screen.getByRole('heading', { name: 'S1 MG Road, only Project P-2 Launch' })).toBeInTheDocument();
     const picker = screen.getByLabelText('Dimension value');
-    expect(screen.getByRole('option', { name: 'Project P-2 · Launch (not in use)' })).toBeInTheDocument();
-    fireEvent.change(picker, { target: { value: 'v-p2' } });
+    expect(optionsOf(picker)).toContain('Project P-2 · Launch (not in use)');
+    changeField(picker, { target: { value: 'v-p2' } });
     expect(asked.at(-1)).toEqual(expect.objectContaining({ dimensionValueId: 'v-p2' }));
   });
 

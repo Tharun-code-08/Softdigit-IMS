@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { onAmount } from '@/lib/amount-input';
 import { Input } from '@/components/ui/input';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
@@ -23,7 +24,7 @@ export function AllocationTable({
   disabled?: boolean;
 }) {
   if (documents.length === 0) {
-    return <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">Nothing open to allocate to.</p>;
+    return <EmptyState compact className="rounded-xl border border-dashed border-border" title="Nothing open to allocate to." />;
   }
   const label = documents[0].documentType === 'INVOICE' ? 'Invoice' : 'Bill';
   return (

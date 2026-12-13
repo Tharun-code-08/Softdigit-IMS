@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import type { Gstr1, Gstr3b, Gstr3bLedger, GstRegister, HsnSummary } from '@/hooks/compliance/use-gst-reports';
 import { GstRegistersPage } from './GstRegistersPage';
 
@@ -143,7 +144,7 @@ describe('GstRegistersPage', () => {
     const table = screen.getByTestId('gst-register');
     expect(within(table).getByText('Bill · MM/77 · reverse charge')).toBeInTheDocument();
     expect(within(table).getByText('Unregistered')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('GSTIN'), { target: { value: 'r-1' } });
+    changeField(screen.getByLabelText('GSTIN'), { target: { value: 'r-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'By line' }));
     expect(registerArgs).toHaveBeenLastCalledWith('purchases', { from: '', to: '', registrationId: 'r-1', shopId: '', view: 'items' });
     fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
@@ -161,7 +162,7 @@ describe('GstRegistersPage', () => {
     expect(within(screen.getByTestId('gstr1-b2b')).getByText('5% on 20,000.00')).toBeInTheDocument();
     expect(screen.getByTestId('gstr1-nil')).toHaveTextContent('Within the state, to registered: 500.00');
     expect(within(screen.getByTestId('gstr1-documents')).getByText('INV-5')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Return month'), { target: { value: '2026-11' } });
+    changeField(screen.getByLabelText('Return month'), { target: { value: '2026-11' } });
     fireEvent.click(screen.getByRole('button', { name: 'Download GSTR-1 JSON' }));
     expect(downloadJson).toHaveBeenCalledWith('gstr1', { month: '2026-11', registrationId: '', shopId: '' });
   });
@@ -178,7 +179,7 @@ describe('GstRegistersPage', () => {
     expect(within(itc).getAllByText('100.00')).toHaveLength(2);
     expect(screen.getByTestId('gstr3b-exempt')).toHaveTextContent('within the state 300.00');
     expect(screen.getByText(/Tax on reverse charge supplies is paid in cash/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Return month'), { target: { value: '2026-11' } });
+    changeField(screen.getByLabelText('Return month'), { target: { value: '2026-11' } });
     fireEvent.click(screen.getByRole('button', { name: 'Download GSTR-3B JSON' }));
     expect(downloadJson).toHaveBeenCalledWith('gstr3b', { month: '2026-11', registrationId: '', shopId: '' });
     expect(screen.getByTestId('gstr3b-itc-source')).toHaveTextContent('Credit from the books.');
@@ -232,8 +233,8 @@ describe('GstRegistersPage', () => {
     const filing = screen.getByTestId('gstr3b-filing');
     expect(within(filing).getByTestId('gstr3b-reclaimable')).toHaveTextContent('180.00 on 1 document may be taken back later.');
     expect(within(screen.getByTestId('gstr3b-reclaim-ledger')).getByText('Aug 2026')).toBeInTheDocument();
-    fireEvent.change(within(filing).getByLabelText('Filed on'), { target: { value: '2026-10-20' } });
-    fireEvent.change(within(filing).getByLabelText('ARN'), { target: { value: ' AA2910260123456 ' } });
+    changeField(within(filing).getByLabelText('Filed on'), { target: { value: '2026-10-20' } });
+    changeField(within(filing).getByLabelText('ARN'), { target: { value: ' AA2910260123456 ' } });
     fireEvent.click(within(filing).getByRole('button', { name: 'Mark as filed' }));
     expect(markFiled).toHaveBeenCalledWith({ month: '2026-09', registrationId: undefined, filedOn: '2026-10-20', arn: 'AA2910260123456' }, expect.anything());
     gstr3bData = gstr3b;
@@ -251,7 +252,7 @@ describe('GstRegistersPage', () => {
     fireEvent.click(within(filing).getByRole('button', { name: 'Undo filing' }));
     const confirm = within(filing).getByRole('button', { name: 'Undo filing' });
     expect(confirm).toBeDisabled();
-    fireEvent.change(within(filing).getByLabelText('Why undo it'), { target: { value: 'Marked too early' } });
+    changeField(within(filing).getByLabelText('Why undo it'), { target: { value: 'Marked too early' } });
     fireEvent.click(confirm);
     expect(undoFiling).toHaveBeenCalledWith({ id: 'f-8', reason: 'Marked too early' }, expect.anything());
     unmount();
@@ -271,7 +272,7 @@ describe('GstRegistersPage', () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'GSTR-3B' }));
     expect(screen.queryByTestId('gstr3b-filing')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Return month'), { target: { value: '2026-02' } });
+    changeField(screen.getByLabelText('Return month'), { target: { value: '2026-02' } });
     fireEvent.click(within(screen.getByTestId('gstr3b-filing-hint')).getByRole('button', { name: 'Show Feb 2026' }));
     expect(screen.getByLabelText('From')).toHaveValue('2026-02-01');
     expect(screen.getByLabelText('To')).toHaveValue('2026-02-28');

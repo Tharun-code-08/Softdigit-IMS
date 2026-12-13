@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as renderUi, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import type { DeferredSchedule } from '@/hooks/accounting/use-deferred';
 import { DeferredPage } from './DeferredPage';
 
@@ -67,10 +68,10 @@ describe('DeferredPage', () => {
     // A month that could not post says why.
     expect(table).toHaveTextContent('The period of 2026-11-30 is locked');
     expect(table).toHaveTextContent('2 schedules37,700.003,100.0034,600.00');
-    fireEvent.change(screen.getByLabelText('Show schedules'), { target: { value: '' } });
+    changeField(screen.getByLabelText('Show schedules'), { target: { value: '' } });
     expect(asked.at(-1)).toBeUndefined();
     // Deferred expense (supplier bills) shows on the same page; the kind narrows it.
-    fireEvent.change(screen.getByLabelText('Show kind'), { target: { value: 'EXPENSE' } });
+    changeField(screen.getByLabelText('Show kind'), { target: { value: 'EXPENSE' } });
     expect(kinds.at(-1)).toBe('EXPENSE');
   });
 

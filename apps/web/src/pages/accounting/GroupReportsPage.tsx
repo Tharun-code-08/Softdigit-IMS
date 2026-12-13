@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { type ReactNode, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
@@ -175,7 +176,7 @@ function GroupTrial({ range, onFrom, onTo, eliminate }: ViewProps) {
       <ReportBody what="group trial balance" isLoading={isLoading} error={error} data={data}>
         {(tb) =>
           tb.rows.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Nothing has been posted in this range.</p>
+            <EmptyState compact className="rounded-xl border border-dashed border-border" title="Nothing has been posted in this range." />
           ) : (
             <>
               {!tb.balanced ? (

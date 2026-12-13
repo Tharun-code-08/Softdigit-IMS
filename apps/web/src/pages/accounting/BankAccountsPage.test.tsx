@@ -109,6 +109,7 @@ describe('BankAccountsPage', () => {
     fireEvent.click(within(table).getByRole('button', { name: 'Make default' }));
     expect(mutates.update).toHaveBeenCalledWith({ id: 'b-icici', isDefault: true }, expect.anything());
 
+    fireEvent.click(screen.getByRole('button', { name: 'New bank account' }));
     const form = screen.getByTestId('add-bank-account');
     const ledger = within(form).getByLabelText('Ledger');
     // Only bank ledgers without a bank account are offered.

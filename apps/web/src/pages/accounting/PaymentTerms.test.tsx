@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import { describeTerms, type PaymentTerms } from '@/hooks/accounting/use-payment-terms';
 import { ModesOfPaymentPage } from './ModesOfPaymentPage';
 import { PaymentTermsPage } from './PaymentTermsPage';
@@ -60,9 +61,9 @@ describe('PaymentTermsPage', () => {
     renderIn(<PaymentTermsPage />);
     expect(within(screen.getByTestId('terms-table')).getByText('100% 30 days after the document')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'New terms' }));
-    fireEvent.change(screen.getByLabelText('Terms name'), { target: { value: 'Net 60' } });
-    fireEvent.change(screen.getByLabelText('Line 1 days'), { target: { value: '60' } });
-    fireEvent.change(screen.getByLabelText('Line 1 portion'), { target: { value: '90' } });
+    changeField(screen.getByLabelText('Terms name'), { target: { value: 'Net 60' } });
+    changeField(screen.getByLabelText('Line 1 days'), { target: { value: '60' } });
+    changeField(screen.getByLabelText('Line 1 portion'), { target: { value: '90' } });
     expect(screen.getByTestId('terms-total')).toHaveTextContent('they must add up to 100%');
     expect(screen.getByRole('button', { name: 'Save terms' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Add instalment' }));
@@ -86,12 +87,12 @@ describe('PaymentTermsPage', () => {
 
   it('sets company defaults and a customer default, and removes one', () => {
     renderIn(<PaymentTermsPage />);
-    fireEvent.change(screen.getByLabelText('Invoices to customers'), { target: { value: 't-split' } });
+    changeField(screen.getByLabelText('Invoices to customers'), { target: { value: 't-split' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     expect(updateSettings).toHaveBeenCalledWith({ defaultCustomerTermsId: 't-split', defaultSupplierTermsId: 't-30' }, expect.anything());
 
-    fireEvent.change(screen.getByLabelText('Party'), { target: { value: 'c-2' } });
-    fireEvent.change(screen.getByLabelText('Terms for the party'), { target: { value: 't-30' } });
+    changeField(screen.getByLabelText('Party'), { target: { value: 'c-2' } });
+    changeField(screen.getByLabelText('Terms for the party'), { target: { value: 't-30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Set default' }));
     expect(assignTerms).toHaveBeenCalledWith({ partyType: 'CUSTOMER', partyId: 'c-2', paymentTermsTemplateId: 't-30' }, expect.anything());
 
@@ -107,8 +108,8 @@ describe('ModesOfPaymentPage', () => {
     renderIn(<ModesOfPaymentPage />);
     expect(within(screen.getByTestId('modes-table')).getByText('1131 Cash')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'New mode' }));
-    fireEvent.change(screen.getByLabelText('Mode name'), { target: { value: 'UPI' } });
-    fireEvent.change(screen.getByLabelText('Mode account'), { target: { value: 'bank-2' } });
+    changeField(screen.getByLabelText('Mode name'), { target: { value: 'UPI' } });
+    changeField(screen.getByLabelText('Mode account'), { target: { value: 'bank-2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saveMode).toHaveBeenCalledWith({ id: undefined, input: { name: 'UPI', type: 'BANK', accountId: 'bank-2', isActive: true } }, expect.anything());
   });

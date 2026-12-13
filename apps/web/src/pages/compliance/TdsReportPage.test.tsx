@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import type { TdsReport } from '@/hooks/compliance/use-tds';
 import { TdsReportPage } from './TdsReportPage';
 
@@ -73,8 +74,8 @@ describe('TdsReportPage', () => {
 
   it('filters by section and supplier, and downloads the same as CSV', () => {
     renderPage();
-    fireEvent.change(screen.getByLabelText('Section'), { target: { value: 's-c' } });
-    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    changeField(screen.getByLabelText('Section'), { target: { value: 's-c' } });
+    changeField(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
     expect(reportArgs).toHaveBeenLastCalledWith({ from: '', to: '', sectionId: 's-c', supplierId: 'v-1' });
     fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
     expect(download).toHaveBeenCalledWith({ from: '', to: '', sectionId: 's-c', supplierId: 'v-1' });
