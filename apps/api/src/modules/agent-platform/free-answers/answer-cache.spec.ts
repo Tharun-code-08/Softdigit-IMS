@@ -56,6 +56,7 @@ describe('AnswerCacheService', () => {
     const match = (row: Row, where: Row) => ['companyId', 'language', 'promptVersion', 'id'].every((k) => where[k] === undefined || row[k] === where[k]);
     const aiAnswerCache = {
       findMany: jest.fn(async ({ where }: { where: Row }) => rows.filter((r) => match(r, where))),
+      findFirst: jest.fn(async () => null),
       count: jest.fn(async () => rows.length),
       createMany: jest.fn(async ({ data }: { data: Row[] }) => {
         for (const d of data) rows.push({ id: `e${rows.length + 1}`, status: 'CANDIDATE', seen: 1, hits: 0, ...d });
@@ -72,7 +73,7 @@ describe('AnswerCacheService', () => {
     const cache = new AnswerCacheService({ aiAnswerCache } as never, embeddings as never, guardrails as never, config as never);
     const keep = (question: string, companyId = 'c1') =>
       cache.consider({ companyId, question, answer: 'Open Settings and choose Document templates.', promptVersion: 'v1' });
-    return { cache, rows, keep, guardrails };
+    return { cache, rows, keep, guardrails, embeddings, aiAnswerCache };
   }
 
   const QUESTION = 'how do I change the invoice format';
@@ -119,6 +120,13 @@ describe('AnswerCacheService', () => {
     await h.keep(QUESTION);
     expect(h.rows).toHaveLength(1);
     expect(h.rows[0]!.status).toBe('RETIRED');
+  });
+
+  it('records no comparison when there are no embeddings to compare', async () => {
+    const h = harness('shadow');
+    h.embeddings.embed.mockResolvedValue(null as never);
+    for (let i = 0; i < 3; i += 1) await h.keep(QUESTION);
+    for (const [call] of h.aiAnswerCache.updateMany.mock.calls) expect(call.data).not.toHaveProperty('shadowHits');
   });
 
   it('reads vectors back from their stored bytes', () => {

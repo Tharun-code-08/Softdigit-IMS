@@ -31,6 +31,12 @@ export type PaidTurn = {
 
 type Asked = { question: string; hash: string; language: string; words: string };
 
+/** Asked or written within the last `days` days. */
+const fresh = (days: number) => {
+  const since = new Date(Date.now() - days * DAY_MS);
+  return { OR: [{ lastHitAt: { gte: since } }, { updatedAt: { gte: since } }] };
+};
+
 const hashOf = (question: string) => createHash('sha256').update(question).digest('hex');
 
 /**
@@ -84,10 +90,16 @@ export class AnswerCacheService {
       const vector = await this.embeddings.embed(asked.question);
       const answerVector = await this.embeddings.embed(turn.answer);
       const entries = await this.candidates(turn.companyId, asked, turn.promptVersion);
-      const known = this.best(entries, asked, vector, ['ACTIVE', 'CANDIDATE', 'RETIRED']);
+      // An entry that lapsed is no longer matched, but still holds this exact question's place: it is revived.
+      const known =
+        this.best(entries, asked, vector, ['ACTIVE', 'CANDIDATE', 'RETIRED']) ??
+        (await this.prisma.aiAnswerCache.findFirst({
+          where: { companyId: turn.companyId, questionHash: asked.hash, language: asked.language, promptVersion: turn.promptVersion },
+        }));
       // Retired means someone found it wrong: it is not learnt again until the prompt changes.
       if (known?.status === 'RETIRED') return;
-      if (known?.status === 'ACTIVE') {
+      // Without both vectors there is nothing to compare: a 0 would read as "the answers differ".
+      if (known?.status === 'ACTIVE' && known.answerEmbedding && answerVector) {
         const agreement = similarity(known.answerEmbedding, answerVector);
         await this.prisma.aiAnswerCache.updateMany({ where: { id: known.id }, data: { shadowHits: { increment: 1 }, shadowAgreement: { increment: agreement } } });
         this.logger.log(`Answer cache matched entry ${known.id}; fresh answer similarity ${agreement.toFixed(2)}`);
@@ -102,7 +114,8 @@ export class AnswerCacheService {
         });
         return;
       }
-      if ((await this.prisma.aiAnswerCache.count({ where: { companyId: turn.companyId } })) >= COMPANY_ENTRY_LIMIT) return;
+      const inUse = { companyId: turn.companyId, promptVersion: turn.promptVersion, status: { not: 'RETIRED' }, ...fresh(COMPANY_DAYS) };
+      if ((await this.prisma.aiAnswerCache.count({ where: inUse })) >= COMPANY_ENTRY_LIMIT) return;
       await this.prisma.aiAnswerCache.createMany({
         data: [
           {
@@ -123,10 +136,6 @@ export class AnswerCacheService {
   }
 
   private async candidates(companyId: string, asked: Asked, promptVersion: string): Promise<AiAnswerCache[]> {
-    const fresh = (days: number) => {
-      const since = new Date(Date.now() - days * DAY_MS);
-      return { OR: [{ lastHitAt: { gte: since } }, { updatedAt: { gte: since } }] };
-    };
     const same = { language: asked.language, promptVersion };
     const [own, shared] = await Promise.all([
       this.prisma.aiAnswerCache.findMany({ where: { ...same, companyId, ...fresh(COMPANY_DAYS) }, take: COMPANY_ENTRY_LIMIT }),
