@@ -122,6 +122,12 @@ describe('Assistant free answers (e2e)', () => {
     await kept('CANDIDATE');
     await ask(a, question);
     await kept('ACTIVE');
+    // Left unused for a month it lapses; asked again, the same entry comes back to life.
+    await asSystem(() => prisma.$executeRaw`UPDATE ai_answer_cache SET updated_at = now() - interval '31 days', last_hit_at = NULL, status = 'CANDIDATE', seen = 1 WHERE company_id = ${a.companyId}::uuid`);
+    await ask(a, question);
+    await kept('ACTIVE');
+    expect(await asSystem(() => prisma.aiAnswerCache.count({ where: { companyId: a.companyId } }))).toBe(1);
+
     calls.length = 0;
     expect((await ask(a, question)).message).toMatchObject({ instant: true, text: 'From the model' });
     expect(calls).toHaveLength(0);
