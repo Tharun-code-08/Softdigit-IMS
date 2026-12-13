@@ -310,7 +310,7 @@ export class ReadingDraftService implements OnModuleInit {
       description:
         'Change the draft that is waiting for approval when it came from a photo reading: a quantity, a rate, a selling price, a ' +
         'name, remove or restore a line, pick another product for a line, add the new products, record a product list\'s quantities as opening stock (record_opening_stock), confirm a line the person ' +
-        'checked, or the date, remarks, supplier, customer, or what the draft asks to be chosen (approver, document, reason). Use the line numbers shown in the draft. Several changes go in one call. ' +
+        'checked, or the date, remarks, supplier, customer, or what the draft asks to be chosen (approver, document, location, reason). Use the line numbers shown in the draft. Several changes go in one call. ' +
         'Relay the returned summary verbatim.',
       inputSchema: {
         type: 'object',
@@ -796,7 +796,9 @@ export class ReadingDraftService implements OnModuleInit {
   private async createProducts(user: RequestUser, draft: ReadingDraft): Promise<CreatedProducts> {
     const lines = activeLines(draft).filter((l) => l.isNew);
     if (!lines.length) return { created: [] };
+    const storageLocationCode = draft.asks?.find((a) => a.field === 'location')?.chosen?.id;
     const rows = lines.map((l) => ({
+      ...(storageLocationCode ? { storageLocationCode } : {}),
       description: l.name,
       category: 'General',
       uom: (l.unit ?? 'pcs').trim().toLowerCase() || 'pcs',

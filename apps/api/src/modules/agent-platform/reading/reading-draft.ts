@@ -273,6 +273,8 @@ export function draftBlockers(draft: ReadingDraft): DraftBlocker[] {
     }
     if (line.isNew && line.sellingPrice === null && draft.action === 'purchase_order') at('a new product needs a selling price');
   }
+  // Only new products ask anything here (where to store them).
+  if (draft.action === 'add_products' || draft.action === 'purchase_order') out.push(...unanswered(draft));
   return out;
 }
 
@@ -287,6 +289,10 @@ function partyBlockers(draft: ReadingDraft): DraftBlocker[] {
 function askBlockers(draft: ReadingDraft): DraftBlocker[] {
   // There is nothing to look for until the party is known, and the party's own blocker says so.
   if (partyBlockers(draft).length) return [];
+  return unanswered(draft);
+}
+
+function unanswered(draft: ReadingDraft): DraftBlocker[] {
   return (draft.asks ?? []).filter((ask) => !ask.chosen).map((ask) => ({ line: null, text: ask.options.length ? `${ask.question} Choose one: ${ask.options.map((o) => o.label).join(', ')}` : ask.none }));
 }
 

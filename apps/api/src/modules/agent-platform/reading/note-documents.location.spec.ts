@@ -1,0 +1,48 @@
+import { NoteDocumentsService } from './note-documents.service';
+import { draftBlockers, type ReadingDraft } from './reading-draft';
+
+const locations = [
+  { code: 'BACK', name: 'Back store' },
+  { code: 'FRONT', name: null },
+];
+
+function setup(found = locations) {
+  const prisma = { storageLocation: { findMany: jest.fn().mockResolvedValue(found) } };
+  const none = {} as never;
+  return new NoteDocumentsService(prisma as never, none, none, none, none, none);
+}
+
+const draft = () =>
+  ({
+    action: 'add_products',
+    shop: { id: 's', number: 'HQ-001', name: 'HQ' },
+    supplier: { id: null, name: null },
+    lines: [{ index: 1, name: 'Soap', isNew: true, productId: null, sellingPrice: 30, doubts: [] }],
+  }) as unknown as ReadingDraft;
+
+const user = { companyId: 'c' } as never;
+
+describe('where new products are stored', () => {
+  it('asks when the warehouse has several locations, and blocks approval until one is chosen', async () => {
+    const d = draft();
+    await setup().annotate(user, d);
+    expect(d.asks?.[0]?.options).toEqual([{ id: 'BACK', label: 'Back store' }, { id: 'FRONT', label: 'FRONT' }]);
+    expect(draftBlockers(d).map((b) => b.text).join()).toContain('Where should the new products be stored?');
+  });
+
+  it('keeps the choice already made', async () => {
+    const d = draft();
+    const service = setup();
+    await service.annotate(user, d);
+    d.asks![0]!.chosen = d.asks![0]!.options[1]!;
+    await service.annotate(user, d);
+    expect(d.asks![0]!.chosen?.id).toBe('FRONT');
+    expect(draftBlockers(d)).toEqual([]);
+  });
+
+  it('asks nothing with one location', async () => {
+    const d = draft();
+    await setup(locations.slice(0, 1)).annotate(user, d);
+    expect(d.asks).toBeUndefined();
+  });
+});

@@ -66,6 +66,7 @@ export class NoteDocumentsService {
     const companyId = user.companyId!;
     const customerNote = draft.action === 'customer_return' || draft.action === 'delivery_note';
     const supplierNote = draft.action === 'supplier_return' || draft.action === 'supplier_bill';
+    if (draft.action === 'add_products' || draft.action === 'purchase_order') return this.newProductLocation(draft);
     if (!customerNote && !supplierNote) return;
     if (customerNote && draft.customer?.name && !draft.customer.id) {
       const found = await this.prisma.customer.findFirst({
@@ -123,6 +124,20 @@ export class NoteDocumentsService {
     // Why goods go back is never guessed.
     if (draft.action === 'supplier_return') keep({ field: 'reason', label: 'Reason', question: 'Why are they going back?', none: '', options: REASONS }, null);
     if (asks.length) draft.asks = asks;
+  }
+
+  /**
+   * A new product is stocked in one storage location. A warehouse with one (or none) needs no question; with several,
+   * the person says which, and the choice's id is the location's code.
+   */
+  private async newProductLocation(draft: ReadingDraft): Promise<void> {
+    const before = draft.asks?.find((a) => a.field === 'location')?.chosen?.id;
+    delete draft.asks;
+    if (!activeLines(draft).some((l) => l.isNew)) return;
+    const locations = await this.prisma.storageLocation.findMany({ where: { shopId: draft.shop.id, isActive: true }, select: { code: true, name: true }, orderBy: { code: 'asc' } });
+    if (locations.length < 2) return;
+    const options = locations.map((l) => ({ id: l.code, label: l.name ?? l.code }));
+    draft.asks = [{ field: 'location', label: 'Storage location', question: 'Where should the new products be stored?', none: '', options, chosen: options.find((o) => o.id === before) ?? null }];
   }
 
   /**
