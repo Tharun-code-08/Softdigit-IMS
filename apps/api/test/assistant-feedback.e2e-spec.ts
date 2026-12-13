@@ -6,6 +6,7 @@ import { IN_APP_PROMPT_VERSION } from '../src/modules/agent-platform/ai/ai-orche
 import type { AiConversationRequest, AiProvider } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
 import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provider.token';
 import { PlatformHealthService } from '../src/modules/agent-platform/ai/platform-health.service';
+import { FreeAnswerService } from '../src/modules/agent-platform/free-answers/free-answer.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
@@ -33,6 +34,8 @@ describe('Assistant reply feedback (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     process.env.PLATFORM_ADMIN_EMAILS = ADMIN_EMAIL;
     app = await createE2eApp();
+    // These tests are about turns the model answers: no question is answered for free.
+    jest.spyOn(app.get(FreeAnswerService), 'tryAnswer').mockResolvedValue(null);
     prisma = app.get(PrismaService);
     adminToken = (await login(app)).accessToken;
     const provider = app.get<AiProvider>(AI_PROVIDER);

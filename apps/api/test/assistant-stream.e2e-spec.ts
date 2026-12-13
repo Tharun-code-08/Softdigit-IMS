@@ -9,6 +9,7 @@ import { turnAborted } from '../src/modules/agent-platform/ai/provider/ai-provid
 import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provider.token';
 import { PlatformHealthService } from '../src/modules/agent-platform/ai/platform-health.service';
 import { AssistantChatsService } from '../src/modules/agent-platform/assistant/assistant-chats.service';
+import { FreeAnswerService } from '../src/modules/agent-platform/free-answers/free-answer.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
@@ -52,6 +53,8 @@ describe('Assistant streamed replies (e2e)', () => {
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
     app = await createE2eApp();
+    // These tests are about turns the model answers: no question is answered for free.
+    jest.spyOn(app.get(FreeAnswerService), 'tryAnswer').mockResolvedValue(null);
     prisma = app.get(PrismaService);
     const provider = app.get<AiProvider>(AI_PROVIDER);
     jest.spyOn(provider, 'isConfigured').mockReturnValue(true);
