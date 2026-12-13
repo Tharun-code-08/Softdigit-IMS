@@ -1,5 +1,5 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { type DimensionFilter, useDimensions } from '@/hooks/accounting/use-dimensions';
-import { selectClass } from './StatementTable';
 
 /**
  * Report filter by an accounting dimension: pick a dimension, then one of its values or "No <dimension>". Shows
@@ -13,29 +13,29 @@ export function DimensionFilterFields({ value, onChange }: { value: DimensionFil
     <>
       <label className="space-y-1 text-sm">
         <span className="text-xs font-medium text-muted-foreground">Dimension</span>
-        <select aria-label="Dimension" className={selectClass} value={value.dimensionId} onChange={(e) => onChange({ dimensionId: e.target.value, dimensionValue: '' })}>
-          <option value="">All lines</option>
-          {dimensions.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-              {d.isActive ? '' : ' (not in use)'}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelect
+          aria-label="Dimension"
+          className="w-48"
+          emptyLabel="All lines"
+          value={value.dimensionId}
+          onValueChange={(dimensionId) => onChange({ dimensionId, dimensionValue: '' })}
+          options={dimensions.map((d) => ({ value: d.id, label: `${d.name}${d.isActive ? '' : ' (not in use)'}` }))}
+        />
       </label>
       {dimension ? (
         <label className="space-y-1 text-sm">
           <span className="text-xs font-medium text-muted-foreground">{dimension.name}</span>
-          <select aria-label={`${dimension.name} value`} className={selectClass} value={value.dimensionValue} onChange={(e) => onChange({ ...value, dimensionValue: e.target.value })}>
-            <option value="">Choose…</option>
-            {dimension.values.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.code} · {v.name}
-                {v.isActive ? '' : ' (not in use)'}
-              </option>
-            ))}
-            <option value="none">No {dimension.name}</option>
-          </select>
+          <ChoiceSelect
+            aria-label={`${dimension.name} value`}
+            className="w-56"
+            emptyLabel="Choose…"
+            value={value.dimensionValue}
+            onValueChange={(dimensionValue) => onChange({ ...value, dimensionValue })}
+            options={[
+              ...dimension.values.map((v) => ({ value: v.id, label: `${v.code} · ${v.name}${v.isActive ? '' : ' (not in use)'}` })),
+              { value: 'none', label: `No ${dimension.name}` },
+            ]}
+          />
         </label>
       ) : null}
     </>

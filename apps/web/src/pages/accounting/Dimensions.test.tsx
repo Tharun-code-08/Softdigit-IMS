@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { choose } from '@/test/choose';
 import type { GlAccount } from '@/hooks/accounting/use-accounting-status';
 import type { Dimension } from '@/hooks/accounting/use-dimensions';
 import { DimensionsPage } from './DimensionsPage';
@@ -167,10 +168,10 @@ describe('dimensions in reports', () => {
       },
     });
     renderIn(<TrialBalancePage />);
-    fireEvent.change(screen.getByLabelText('Dimension'), { target: { value: 'd-proj' } });
-    const values = screen.getByLabelText('Project value');
-    expect(within(values).getByRole('option', { name: 'No Project' })).toBeInTheDocument();
-    fireEvent.change(values, { target: { value: 'v-1' } });
+    choose(screen.getByLabelText('Dimension'), /^Project/);
+    fireEvent.keyDown(screen.getByLabelText('Project value'), { key: 'Enter' });
+    expect(screen.getByRole('option', { name: 'No Project' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /P-1/ }));
     expect(tbArgs).toHaveBeenLastCalledWith('', '', { dimensionId: 'd-proj', dimensionValue: 'v-1' });
     expect(screen.getByTestId('dimension-filter-note')).toHaveTextContent('Only lines with Project: P-1 Fit-out. Debits and credits need not match');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
