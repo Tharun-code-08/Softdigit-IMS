@@ -81,5 +81,22 @@ describeDb('WhatsApp text turns (e2e)', () => {
 
     expect(scopes.length).toBeGreaterThan(0);
     for (const scope of scopes) expect(scope).toMatchObject({ companyId: ctx.companyId, systemAccess: false });
+
+    // Taps are answered from live data without the model, with buttons for their topic, and counted under row-level security.
+    const asked = scopes.length;
+    const lowStock = await say('low_stock');
+    expect(lowStock).toMatch(/low on stock|minimum stock level/);
+    expect(await say('snapshot')).toContain('📊 Business Snapshot');
+    expect(scopes).toHaveLength(asked);
+    const last = await asSystem(() => prisma.message.findFirstOrThrow({ where: { conversation: { companyId: ctx.companyId }, direction: MessageDirection.OUT }, orderBy: { createdAt: 'desc' } }));
+    // The snapshot's own buttons, as when the model answered it.
+    expect(JSON.stringify(last.payload)).toContain('Get latest');
+    const counted = await asSystem(() => prisma.aiFreeAnswerLog.findMany({ where: { companyId: ctx.companyId }, select: { channel: true, key: true } }));
+    expect(counted.map((r) => `${r.channel}:${r.key}`).sort()).toEqual(['WHATSAPP:low_stock', 'WHATSAPP:snapshot']);
+
+    // "ok" to a question the assistant asked goes to the model; "ok" otherwise is just thanks.
+    await asSystem(() => prisma.message.update({ where: { id: last.id }, data: { body: 'Shall I draft an order for it?' } }));
+    await say('ok');
+    expect(scopes.length).toBe(asked + 1);
   });
 });

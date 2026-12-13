@@ -26,6 +26,12 @@ export class PlatformAiController {
     return this.ai.report(q);
   }
 
+  @Get('ai/free-answers/summary')
+  @ApiOperation({ summary: 'Questions answered without a model call against paid ones, by kind and channel, with the estimated saving. Counts only' })
+  freeAnswers(@Query() q: AiUsageQueryDto) {
+    return this.ai.freeAnswers(q);
+  }
+
   @Get('ai/controls')
   @ApiOperation({ summary: 'Platform AI controls, providers (names only), pricing table and tenant overrides' })
   controls() {

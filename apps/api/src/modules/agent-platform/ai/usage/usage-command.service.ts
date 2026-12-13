@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { UserChannelLink } from '@prisma/client';
 import type { OutboundReply, QuickReply } from '../../channels/channel-adapter.interface';
 import { ALLOWANCE_TZ } from './india-time';
+import { FreeAnswerLogService } from '../../free-answers/free-answer-log.service';
 import { NEAR_PERCENT, UserAllowanceService, type AllowanceView } from './user-allowance.service';
 
 const BUTTONS: [QuickReply, QuickReply] = [
@@ -30,14 +31,28 @@ export function resetDay(view: AllowanceView): string {
  */
 @Injectable()
 export class UsageCommandService {
-  constructor(private readonly allowance: UserAllowanceService) {}
+  constructor(
+    private readonly allowance: UserAllowanceService,
+    @Optional() @Inject(FreeAnswerLogService) private readonly freeAnswers: FreeAnswerLogService | null = null,
+  ) {}
 
   detect(text: string): boolean {
     return USAGE_RULES.some((rule) => rule.test(text));
   }
 
-  async reply(link: UserChannelLink): Promise<OutboundReply> {
-    const view = await this.allowance.view(link.userId);
+  reply(link: UserChannelLink): Promise<OutboundReply> {
+    return this.replyFor(link.userId, link.companyId);
+  }
+
+  async replyFor(userId: string, companyId?: string): Promise<OutboundReply> {
+    const reply = await this.allowanceReply(userId);
+    const free = companyId ? await this.freeAnswers?.countThisMonth(companyId, userId).catch(() => 0) : 0;
+    if (!free) return reply;
+    return { ...reply, body: `${reply.body}\n\n${free} ${free === 1 ? 'question was' : 'questions were'} answered free this month.` };
+  }
+
+  private async allowanceReply(userId: string): Promise<OutboundReply> {
+    const view = await this.allowance.view(userId);
     const day = resetDay(view);
     if (view.state === 'reached') {
       return { body: `You have used all of this month's AI allowance. It starts again on ${day}.\n\nImporting a spreadsheet still works, and so do the other screens of the app.`, buttons: BUTTONS };

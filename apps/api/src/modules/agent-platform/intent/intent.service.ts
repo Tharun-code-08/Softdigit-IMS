@@ -1,64 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import type { OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
+import type { OutboundReply } from '../channels/channel-adapter.interface';
+import { CAPABILITIES_TEXT, MAIN_BUTTONS, matchRule } from '../free-answers/rules';
 
-export const CAPABILITIES_TEXT = [
-  'Here’s what I can do:',
-  '',
-  '📊 *Ask*: stock of an item, sales, what’s low, who owes you',
-  '📝 *Draft*: purchase orders, sales orders, invoices, new products. Nothing is saved until you approve',
-  '📷 *Send a photo*: a bill or a list, and I’ll turn it into a draft',
-  '🔔 *Alerts*: say "stop daily summary" or "notification settings"',
-  '',
-  'Just type it the way you’d say it.',
-].join('\n');
+export { CAPABILITIES_TEXT, MAIN_BUTTONS };
 
 /** @deprecated alias kept for backward compat */
 export const CAPABILITIES_REPLY = CAPABILITIES_TEXT;
 
-const GREETINGS = [
-  "👋 Hi! What shall we check today: stock, sales, or money due?",
-  'Hello 😊 Ask me about your stock or sales, or tell me what to draft.',
-  'Hey there 👋 Need a number, or shall I draft an order for you?',
-];
-
-export const MAIN_BUTTONS: [QuickReply, QuickReply, QuickReply] = [
-  { id: 'snapshot', title: '📊 Snapshot' },
-  { id: 'low_stock', title: '📦 Low stock' },
-  { id: 'help', title: '❓ What can I do?' },
-];
-
-type IntentRule = { name: string; pattern: RegExp; reply: OutboundReply };
-
-/**
- * Rule tier: deterministic, free, instant. Returns an OutboundReply (with optional
- * quick-reply buttons) or null to engage the AI. Keep patterns anchored/tight.
- *
- * Button IDs tapped by the user arrive here as raw strings (e.g. "snapshot",
- * "low_stock"). Most pass through to the AI for real data; "help" is answered here.
- * Notification commands are handled upstream in NotificationCommandService.
- */
-const RULES: IntentRule[] = [
-  {
-    name: 'greeting',
-    pattern: /^(hi+|hey+|hello+|namaste|hola|good\s+(morning|afternoon|evening))[\s!.,:;)]*$/i,
-    reply: { body: GREETINGS[0]!, buttons: MAIN_BUTTONS },
-  },
-  {
-    name: 'help',
-    // Also matches the "help" button ID
-    pattern: /^(help|menu|options?|commands?|what can you do\??|capabilities)[\s!.?]*$/i,
-    reply: { body: CAPABILITIES_TEXT, buttons: MAIN_BUTTONS },
-  },
-  {
-    name: 'thanks',
-    pattern: /^(thanks?|thank you|thx|ty|ok(ay)?|great|nice|cool|👍|🙏)[\s!.]*$/i,
-    reply: { body: 'Anytime! 👍' },
-  },
-];
-
 /**
  * Button IDs that should be translated to natural-language queries and passed
- * to the AI. The AI uses real ERP tools to answer them with live data.
+ * to the AI. The AI uses real ERP tools to answer them with live data. Used when
+ * no free answer covers the tap (free-answers/data-shortcuts.service.ts).
  */
 export const BUTTON_ID_TO_QUERY: Record<string, string> = {
   snapshot: 'Give me a business snapshot with today\'s new orders, total revenue, low stock count, and overdue invoice count.',
@@ -75,15 +27,8 @@ export const BUTTON_ID_TO_QUERY: Record<string, string> = {
 export class IntentService {
   /** Returns a structured reply (with optional quick-reply buttons) or null to engage the AI. */
   match(text: string): OutboundReply | null {
-    const normalized = text.trim();
-    if (!normalized) return { body: CAPABILITIES_TEXT, buttons: MAIN_BUTTONS };
-    for (const rule of RULES) {
-      if (!rule.pattern.test(normalized)) continue;
-      // A greeting is not answered the same way every time.
-      if (rule.name === 'greeting') return { ...rule.reply, body: GREETINGS[Math.floor(Math.random() * GREETINGS.length)]! };
-      return rule.reply;
-    }
-    return null;
+    if (!text.trim()) return { body: CAPABILITIES_TEXT, buttons: MAIN_BUTTONS };
+    return matchRule(text)?.reply ?? null;
   }
 
   /**

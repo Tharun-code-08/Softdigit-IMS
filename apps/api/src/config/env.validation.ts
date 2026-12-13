@@ -307,6 +307,8 @@ export const envValidationSchema = Joi.object({
    * progressive: assistant replies appear as they are written (where the assistant-streaming flag is on). buffered:
    * the reply appears whole once every check has passed; the panel still shows what the assistant is doing.
    */
+  /** "false" sends every question to the model again (the WhatsApp greeting and help replies stay). */
+  FREE_ANSWERS_ENABLED: Joi.string().trim().lowercase().valid('true', 'false').empty('').optional(),
   AI_STREAM_MODE: Joi.string().trim().lowercase().valid('progressive', 'buffered').default('progressive'),
   AI_TURN_RESERVE_MICROS: Joi.number().integer().min(1_000).max(10_000_000).default(150_000),
   /**

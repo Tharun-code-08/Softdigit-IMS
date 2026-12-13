@@ -56,6 +56,8 @@ export type ChatMessageView = {
   photos?: Array<{ reading: number; count: number }>;
   /** A photo or file the person sent on WhatsApp (only its place in the chat is kept in the message). */
   attachment?: 'image' | 'document';
+  /** A reply answered without a model call: nothing was taken from the allowance. */
+  instant?: boolean;
   /** WhatsApp chats only: a reply that did not reach the phone. */
   delivery?: 'failed';
   /** WhatsApp chats only: a message the assistant sent by itself (the daily summary, a low stock alert...). */
@@ -119,6 +121,11 @@ export { readingsIn };
 
 /** Most messages of a WhatsApp chat copied into a new app chat. */
 const CONTINUE_MESSAGES = 12;
+
+/** Whether a saved reply was answered without a model call (`payload.instant`). */
+function isInstant(payload: unknown): boolean {
+  return !!payload && typeof payload === 'object' && (payload as { instant?: unknown }).instant === true;
+}
 
 /** The reading numbers a message payload carries (`payload.readings[].number`). */
 export function readingNumbers(payload: unknown): number[] {
@@ -260,6 +267,7 @@ export class AssistantChatsService {
       const scheduled = wa ? scheduledKind(row.payload) : null;
       return {
         ...view,
+        ...(isInstant(row.payload) ? { instant: true } : {}),
         ...(numbers.length ? { photos: numbers.map((n) => ({ reading: n, count: kept.get(n)! })) } : {}),
         ...(attachment ? { attachment } : {}),
         ...(wa && row.direction === MessageDirection.OUT && row.status === ChatMessageStatus.FAILED ? { delivery: 'failed' as const } : {}),
@@ -570,7 +578,7 @@ export class AssistantChatsService {
         data: { outcome: input.outcome },
       });
       await tx.conversation.update({ where: { id: input.chatId }, data: { lastMessageAt: now } });
-      return toMessageView(reply);
+      return { ...toMessageView(reply), ...(isInstant(input.payload) ? { instant: true } : {}) };
     });
     if (!saved) await this.softDelete(user, input.chatId).catch(() => undefined);
     return saved;

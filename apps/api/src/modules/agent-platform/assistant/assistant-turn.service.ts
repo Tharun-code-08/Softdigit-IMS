@@ -111,7 +111,7 @@ export class AssistantTurnService {
     }
 
     const result = await this.answer(user, chat.id, turn.turnId, text, new Date(turn.userMessage.createdAt), [], text, stream);
-    const message = await this.chats.finishTurn(user, { chatId: chat.id, turnId: turn.turnId, text: result.reply, outcome: outcomeOf(result.status) });
+    const message = await this.chats.finishTurn(user, { chatId: chat.id, turnId: turn.turnId, text: result.reply, outcome: outcomeOf(result.status), ...(result.instant ? { payload: { instant: true } } : {}) });
     return {
       status: result.status,
       chat,
@@ -153,7 +153,7 @@ export class AssistantTurnService {
       text: result.reply,
       outcome: outcomeOf(result.status),
       // What was read stays with the reply, so later turns of the chat know what the photo said.
-      ...(result.readings?.length ? { payload: { readings: result.readings } } : {}),
+      ...(result.readings?.length ? { payload: { readings: result.readings } } : result.instant ? { payload: { instant: true } } : {}),
     });
     return { status: result.status, chat, turnId: turn.turnId, userMessage: turn.userMessage, message, draft: message ? await this.drafts.pending(user, chat.id) : null, usage: await this.allowance.view(user.id) };
   }

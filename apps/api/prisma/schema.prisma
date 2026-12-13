@@ -702,6 +702,7 @@ model Company {
   serialNumbers          SerialNumber[]
   serialNumberEvents     SerialNumberEvent[]
 
+  aiFreeAnswerLogs AiFreeAnswerLog[]
   @@map("companies")
 }
 
@@ -1654,6 +1655,7 @@ model User {
   supportConversations     SupportConversation[]  @relation("SupportCustomer")
   supportAssigned          SupportConversation[]  @relation("SupportAssignee")
 
+  aiFreeAnswerLogs AiFreeAnswerLog[]
   @@index([deletedAt])
   @@index([phoneE164])
   @@map("users")
@@ -6262,6 +6264,27 @@ model Message {
 
 /// Per-company AI configuration: provider, role→model mapping, flags, limits,
 /// approval-policy thresholds, and the active versioned system prompt.
+/// A question answered without a model call (free-answers). Counts only: what the person typed is never kept.
+model AiFreeAnswerLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  /// WHATSAPP | ASSISTANT
+  channel   String   @db.VarChar(16)
+  /// rule | howto | shortcut
+  tier      String   @db.VarChar(16)
+  /// Which ready answer was given, e.g. "low_stock" or "create-po".
+  key       String   @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, userId, createdAt])
+  @@index([createdAt])
+  @@map("ai_free_answer_logs")
+}
+
 model AiSettings {
   id                    String   @id @default(uuid()) @db.Uuid
   companyId             String   @unique @map("company_id") @db.Uuid

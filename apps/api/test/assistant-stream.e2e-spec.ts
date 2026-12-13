@@ -128,7 +128,7 @@ describe('Assistant streamed replies (e2e)', () => {
       req.onText?.(`Sure, here they are. ${marker} (these come first) and the rest…`);
       return result(`Sure, here they are. ${marker} and ${IN_APP_PROMPT_MARKERS[1]}`);
     };
-    const leaked = parseSse(await (await post(ctx, { message: 'Hello', clientKey: randomUUID() })).text());
+    const leaked = parseSse(await (await post(ctx, { message: 'Show me the margins', clientKey: randomUUID() })).text());
     const shown = leaked.filter((e) => e.event === 'delta').map((e) => String(e.data.text)).join('');
     expect(shown).not.toContain(marker.slice(0, 2));
     // The final check withholds the reply, and its text replaces what was shown.
@@ -186,7 +186,7 @@ describe('Assistant streamed replies (e2e)', () => {
     const ctx = await seedWorkflowMasterData(app);
     run = async () => result('Fine.');
     jest.spyOn(app.get(AssistantChatsService), 'finishTurn').mockRejectedValueOnce(new Error('connection to database lost: secret-host:5432'));
-    const res = await post(ctx, { message: 'Hi', clientKey: randomUUID() });
+    const res = await post(ctx, { message: 'Why are sales down?', clientKey: randomUUID() });
     const text = await res.text();
     expect(parseSse(text).map((e) => e.event)).toEqual(['chat', 'error']);
     expect(text).not.toContain('secret-host');

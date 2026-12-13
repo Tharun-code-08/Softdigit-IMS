@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { AssistantDraft, ChatDetail, ChatMessage, ChatOutcome } from '@/api/assistant';
-import { AiAssistant, FormattedReply, fromWhatsApp } from './AiAssistant';
+import { AiAssistant, ASSISTANT_SUGGESTIONS, FormattedReply, fromWhatsApp } from './AiAssistant';
 import { useAssistantStore } from '@/lib/assistant-store';
 import { resetClientSessionState } from '@/lib/reset-session-state';
 import { useAuthStore } from '@/store/authStore';
@@ -162,6 +162,15 @@ describe('AiAssistant', () => {
     expect(second).toEqual({ chatId, clientKey: expect.stringMatching(UUID), message: 'And sugar?' });
     expect(second.clientKey).not.toBe(first.clientKey);
     expect(userBubbles()).toEqual(['What is low on stock?', 'And sugar?']);
+  });
+
+  it('keeps the suggestions the API answers for free worded as it expects', () => {
+    expect(ASSISTANT_SUGGESTIONS).toEqual([
+      'Which products are low on stock?',
+      'How are sales this week?',
+      'How do I receive stock from a supplier?',
+      'Which invoices are unpaid?',
+    ]);
   });
 
   it('sends a suggested question with one click', async () => {
