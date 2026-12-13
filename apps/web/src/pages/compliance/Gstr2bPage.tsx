@@ -1,3 +1,4 @@
+import { FilePicker } from '@/components/shared/file-picker';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -68,9 +69,6 @@ function Upload({ onUploaded }: { onUploaded: (id: string) => void }) {
   const upload = useUploadGstr2b();
   const [files, setFiles] = useState<File[]>([]);
   const [exists, setExists] = useState<string | null>(null);
-  // Remounts the file input after an upload, so the picker no longer shows the file sent.
-  const [inputKey, setInputKey] = useState(0);
-
   const send = (replace: boolean) =>
     upload.mutate(
       { files, replace },
@@ -80,7 +78,6 @@ function Upload({ onUploaded }: { onUploaded: (id: string) => void }) {
           toast.success(`${monthLabel(r.period)} for ${r.gstin}: ${r.documents} documents, ${r.matched} matched by number${r.keptByHand ? `, ${r.keptByHand} done by hand kept` : ''}${skipped ? `, ${skipped} not reconciled here` : ''}`);
           setFiles([]);
           setExists(null);
-          setInputKey((k) => k + 1);
           onUploaded(r.id);
         },
         onError: (error) => {
@@ -100,15 +97,13 @@ function Upload({ onUploaded }: { onUploaded: (id: string) => void }) {
         <p className="text-sm text-muted-foreground">On the GST portal, open Returns, then GSTR-2B for the month, and download it as JSON. A large 2B comes as several files: choose them all.</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <input
-          key={inputKey}
-          type="file"
+        <FilePicker
+          label="GSTR-2B JSON files"
           accept=".json,application/json"
           multiple
-          aria-label="GSTR-2B JSON files"
-          className="text-sm file:mr-3 file:rounded-md file:border file:border-border file:bg-background file:px-3 file:py-1.5 file:text-sm"
-          onChange={(e) => {
-            setFiles(Array.from(e.target.files ?? []));
+          chosen={files.map((f) => f.name).join(', ')}
+          onFiles={(chosen) => {
+            setFiles(chosen);
             setExists(null);
           }}
         />

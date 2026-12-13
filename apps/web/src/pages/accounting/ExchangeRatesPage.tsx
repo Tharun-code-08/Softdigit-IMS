@@ -1,3 +1,5 @@
+import { Plus } from '@/components/ui/icons';
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -32,10 +34,18 @@ export function ExchangeRatesPage() {
   const canEnter = hasPermission(user, 'accounting:post');
   const canSettle = hasPermission(user, 'accounting:close');
   const [currency, setCurrency] = useState('');
+  const [entering, setEntering] = useState(false);
   const ratesQuery = useExchangeRates(currency || undefined);
   return (
     <div className="space-y-6">
-      <PageHeader title="Exchange rates" description="What each foreign currency is worth in the base currency, by date" />
+      <PageHeader title="Exchange rates" description="What each foreign currency is worth in the base currency, by date">
+        {canEnter ? (
+          <Button onClick={() => setEntering(true)} disabled={entering}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Enter a rate
+          </Button>
+        ) : null}
+      </PageHeader>
       <QueryState query={ratesQuery} what="exchange rates" isEmpty={() => false}>
         {(data) => (
         <>
@@ -72,14 +82,14 @@ export function ExchangeRatesPage() {
                 </table>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">No rates yet. Enter one for each foreign currency your documents use.</p>
+              <EmptyState compact title="No rates yet. Enter one for each foreign currency your documents use." />
             )}
             <p className="text-xs text-muted-foreground">
               A rate older than {data.staleRateDays} day{data.staleRateDays === 1 ? '' : 's'} on a document's date is stale; {data.allowStaleRates ? 'stale rates may still be used.' : 'a fresher rate must be entered first.'}
             </p>
           </section>
           {canSettle ? <StaleSettings staleRateDays={data.staleRateDays} allowStaleRates={data.allowStaleRates} /> : null}
-          {canEnter ? <EnterRates baseCurrency={data.baseCurrency} asOf={data.asOf} /> : null}
+          {canEnter && entering ? <EnterRates baseCurrency={data.baseCurrency} asOf={data.asOf} onClose={() => setEntering(false)} /> : null}
           <section className={section} aria-labelledby="rate-history-heading">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <h2 id="rate-history-heading" className="font-semibold">
@@ -136,7 +146,7 @@ function StaleSettings({ staleRateDays, allowStaleRates }: { staleRateDays: numb
   );
 }
 
-function EnterRates({ baseCurrency, asOf }: { baseCurrency: string; asOf: string }) {
+function EnterRates({ baseCurrency, asOf, onClose }: { baseCurrency: string; asOf: string; onClose: () => void }) {
   const { data: currencies = [] } = useCurrencies();
   const enter = useEnterRate();
   const bulk = useBulkRates();
@@ -193,6 +203,9 @@ function EnterRates({ baseCurrency, asOf }: { baseCurrency: string; asOf: string
         <Button onClick={onEnter} disabled={!form.currency || !form.rateDate || !(Number(form.rate) > 0) || enter.isPending}>
           Save rate
         </Button>
+        <Button variant="ghost" onClick={onClose}>
+          Close
+        </Button>
       </div>
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground">Paste several rates</summary>
@@ -223,7 +236,7 @@ function EnterRates({ baseCurrency, asOf }: { baseCurrency: string; asOf: string
 function History({ rows, baseCurrency, canDelete }: { rows: { id: string; currency: string; rateDate: string; rate: string; source: string }[]; baseCurrency: string; canDelete: boolean }) {
   const remove = useDeleteRate();
   const { confirm, confirmDialog } = useConfirm();
-  if (!rows.length) return <p className="text-sm text-muted-foreground">No rates entered.</p>;
+  if (!rows.length) return <EmptyState compact title="No rates entered." />;
   const onDelete = async (r: { id: string; currency: string; rateDate: string }) => {
     if (!(await confirm({ title: `Delete the ${r.currency} rate of ${day(r.rateDate)}?`, confirmLabel: 'Delete rate', variant: 'destructive' }))) return;
     remove.mutate({ id: r.id }, { onSuccess: () => toast.success('Rate deleted'), onError: fail('Could not delete the rate') });

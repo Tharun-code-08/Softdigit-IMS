@@ -66,6 +66,7 @@ test('mode of payment', async ({ page }) => {
 
 test('bank account', async ({ page }) => {
   await open(page, '/accounting/banking');
+  await click(page, 'New bank account');
   await fill(page, 'Bank name', 'HDFC Bank');
   await fill(page, 'Account number', `50100${run}`);
   await fill(page, 'IFSC', 'HDFC0000123');
@@ -103,6 +104,7 @@ test('pay a supplier bill', async ({ page }) => {
 
 test('exchange rate', async ({ page }) => {
   await open(page, '/accounting/exchange-rates');
+  await click(page, 'Enter a rate');
   await pick(page, 'Rate currency', /USD/);
   await fill(page, 'Rate', '83.25');
   await saves(page, () => click(page, 'Save rate'));

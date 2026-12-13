@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -131,7 +132,7 @@ export function RecurringJournalsPage() {
             </table>
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">No recurring journals yet.</p>
+          <EmptyState compact title="No recurring journals yet." />
         )}
         {showing ? <RunHistory id={showing} canPost={canPost} /> : null}
       </section>

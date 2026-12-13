@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -56,7 +57,7 @@ const expenseAccount = (a: GlAccount) => !a.isGroup && a.isActive && !a.isFrozen
 
 /** Deductions with a tick each; the ones ticked are `chosen` (by document id). */
 function DeductionPicker({ rows, chosen, onToggle }: { rows: TdsDeduction[]; chosen: Set<string>; onToggle: (id: string) => void }) {
-  if (!rows.length) return <p className="text-sm text-muted-foreground">No deductions under this section are waiting to be paid.</p>;
+  if (!rows.length) return <EmptyState compact title="No deductions under this section are waiting to be paid." />;
   return (
     <div className="overflow-x-auto rounded-md border border-border">
       <table className="w-full min-w-[36rem] text-sm" data-testid="tds-deductions">
@@ -529,7 +530,7 @@ function ChallanSheet({ id, canAct, onClose }: { id: string | null; canAct: bool
 }
 
 function ChallansTable({ rows, onOpen }: { rows: TdsChallan[]; onOpen: (id: string) => void }) {
-  if (!rows.length) return <p className="text-sm text-muted-foreground">No challans yet.</p>;
+  if (!rows.length) return <EmptyState compact title="No challans yet." />;
   return (
     <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
       <table className="w-full min-w-[44rem] text-sm" data-testid="challan-list">

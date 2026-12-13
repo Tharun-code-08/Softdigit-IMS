@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -354,7 +355,7 @@ function PartyDefaults({ terms, canEdit }: { terms: PaymentTerms[]; canEdit: boo
           </tbody>
         </table>
       ) : (
-        <p className="mt-3 text-sm text-muted-foreground">No customer or supplier has terms of their own yet.</p>
+        <EmptyState compact className="mt-3" title="No customer or supplier has terms of their own yet." />
       )}
     </section>
   );

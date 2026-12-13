@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -599,7 +600,7 @@ function ShareholdersSection({ holders, canChange }: { holders: Shareholder[]; c
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No shareholders yet.</p>
+        <EmptyState compact title="No shareholders yet." />
       )}
     </section>
   );
@@ -765,7 +766,7 @@ function ClassesSection({ types, canChange }: { types: ShareType[]; canChange: b
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No classes of share yet. Add one, then the shareholders, then enter the shares issued.</p>
+        <EmptyState compact title="No classes of share yet. Add one, then the shareholders, then enter the shares issued." />
       )}
     </section>
   );

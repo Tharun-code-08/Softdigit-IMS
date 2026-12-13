@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { CheckList } from '@/components/shared/check-list';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
@@ -110,7 +111,7 @@ export function CustomStatementsPage() {
             ))}
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">No statements yet. Add the sample to start from, or lay out one of your own.</p>
+          <EmptyState compact title="No statements yet. Add the sample to start from, or lay out one of your own." />
         )}
         {current && canDesign ? (
           <div className="flex gap-2">

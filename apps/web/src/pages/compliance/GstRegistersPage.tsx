@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -186,7 +187,7 @@ function Loading({ isError, what, error, onRetry }: { isError: boolean; what: st
   return <StatementState isError={isError} isLoading={!isError} what={what} error={error} onRetry={onRetry} />;
 }
 
-const Empty = () => <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Nothing in this range.</p>;
+const Empty = () => <EmptyState compact className="rounded-xl border border-dashed border-border" title="Nothing in this range." />;
 
 function TaxCells({ row }: { row: { taxable: string; cgst: string; sgst: string; igst: string; cess: string } }) {
   return (

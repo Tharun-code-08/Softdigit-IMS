@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -145,7 +146,7 @@ export function IncomeTaxDepreciationPage() {
               </table>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">No assets in categories with an Income Tax rate yet.</p>
+            <EmptyState compact title="No assets in categories with an Income Tax rate yet." />
           )}
         </section>
       )}

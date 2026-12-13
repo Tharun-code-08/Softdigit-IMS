@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -145,7 +146,7 @@ export function DeferredPage() {
             </table>
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">No schedules here. An invoice or supplier bill line with a service period starts one.</p>
+          <EmptyState compact title="No schedules here. An invoice or supplier bill line with a service period starts one." />
         )}
       </section>
     </div>

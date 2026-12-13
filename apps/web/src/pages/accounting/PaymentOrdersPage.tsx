@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -181,7 +182,7 @@ function NewOrder({ onCreated }: { onCreated: (id: string) => void }) {
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No supplier bills are waiting to be paid.</p>
+        <EmptyState compact title="No supplier bills are waiting to be paid." />
       )}
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">

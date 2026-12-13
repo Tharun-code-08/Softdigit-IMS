@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -263,7 +264,7 @@ function Certificates({ data, canEdit }: { data: TdsOverview; canEdit: boolean }
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No certificates recorded.</p>
+        <EmptyState compact title="No certificates recorded." />
       )}
       {canEdit ? <NewCertificate sections={data.sections.filter((s) => s.isActive)} /> : null}
     </section>

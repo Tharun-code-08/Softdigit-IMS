@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Fragment, useState } from 'react';
 import { toast } from 'sonner';
@@ -289,7 +290,7 @@ function GrossProfitTab({ range }: { range: Range }) {
       ) : isLoading || !data ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : !data.rows.length ? (
-        <p className="text-sm text-muted-foreground">No invoices in this range.</p>
+        <EmptyState compact title="No invoices in this range." />
       ) : (
         <>
           <p className="text-xs text-muted-foreground" data-testid="gross-basis">
@@ -377,7 +378,7 @@ function BranchesTab({ range }: { range: Range }) {
       ) : isLoading || !data ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : !data.sections.some((s) => s.rows.length) ? (
-        <p className="text-sm text-muted-foreground">Nothing posted in this range.</p>
+        <EmptyState compact title="Nothing posted in this range." />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[48rem] text-sm" data-testid="branch-table">

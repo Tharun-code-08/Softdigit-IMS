@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -773,7 +774,7 @@ function CategoriesSection({ categories, canConfigure }: { categories: AssetCate
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No categories yet.</p>
+        <EmptyState compact title="No categories yet." />
       )}
     </section>
   );

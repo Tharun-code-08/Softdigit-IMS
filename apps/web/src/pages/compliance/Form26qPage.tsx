@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -204,7 +205,7 @@ export function Form26qPage() {
                 </table>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">No challans for this quarter yet.</p>
+              <EmptyState compact title="No challans for this quarter yet." />
             )}
           </section>
 
@@ -262,7 +263,7 @@ export function Form26qPage() {
                 </table>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">No TDS was deducted this quarter.</p>
+              <EmptyState compact title="No TDS was deducted this quarter." />
             )}
           </section>
 
@@ -316,7 +317,7 @@ export function Form26qPage() {
                 </table>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">No supplier had TDS deducted this quarter.</p>
+              <EmptyState compact title="No supplier had TDS deducted this quarter." />
             )}
           </section>
         </div>

@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -406,7 +407,7 @@ function BillOfEntrySheet({ id, canAct, onClose }: { id: string | null; canAct: 
 }
 
 function BillsOfEntryTable({ rows, onOpen }: { rows: BillOfEntry[]; onOpen: (id: string) => void }) {
-  if (!rows.length) return <p className="text-sm text-muted-foreground">No bills of entry yet.</p>;
+  if (!rows.length) return <EmptyState compact title="No bills of entry yet." />;
   return (
     <div className="overflow-x-auto rounded-lg border border-border bg-card">
       <table className="w-full min-w-[44rem] text-sm" data-testid="boe-list">

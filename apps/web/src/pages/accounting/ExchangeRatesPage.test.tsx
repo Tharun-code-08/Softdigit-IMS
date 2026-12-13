@@ -97,6 +97,7 @@ describe('ExchangeRatesPage', () => {
 
   it('enters a rate, pastes several, deletes one, and saves the stale-rate settings', async () => {
     render();
+    fireEvent.click(screen.getByRole('button', { name: 'Enter a rate' }));
     const form = screen.getByTestId('enter-rates');
     // The base currency needs no rate.
     expect(optionsOf(within(form).getByLabelText('Rate currency'))).toEqual(['Choose…', 'EUR · Euro', 'USD · US Dollar']);

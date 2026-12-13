@@ -1,3 +1,5 @@
+import { Plus } from '@/components/ui/icons';
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -158,7 +160,7 @@ function Statements({ canSend }: { canSend: boolean }) {
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No statement runs yet.</p>
+        <EmptyState compact title="No statement runs yet." />
       )}
 
       {selected && runQuery.isError ? <QueryErrorLine error={runQuery.error} what="statement run" onRetry={() => void runQuery.refetch()} /> : null}
@@ -187,21 +189,26 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
   const request = useRequestPayment();
   const cancel = useCancelPaymentRequest();
   const { confirm, confirmDialog } = useConfirm();
+  const [asking, setAsking] = useState(false);
   const [invoiceId, setInvoiceId] = useState('');
   const [amount, setAmount] = useState('');
   const [message, setMessage] = useState('');
   const openOf = (inv: (typeof invoices)[number]) => Number(inv.totalValue) - Number(inv.paidValue ?? 0) - Number(inv.creditedValue ?? 0);
   const open = invoices.filter((inv) => (inv.status === 'ISSUED' || inv.status === 'PARTIALLY_PAID') && openOf(inv) > 0);
 
+  const close = () => {
+    setAsking(false);
+    setInvoiceId('');
+    setAmount('');
+    setMessage('');
+  };
   const send = () =>
     request.mutate(
       { invoiceId, amount: amount ? Number(amount) : undefined, message: message.trim() || undefined },
       {
         onSuccess: (r) => {
           toast.success(`Payment request for ${r.invoiceNumber} sent to ${r.recipient}`);
-          setInvoiceId('');
-          setAmount('');
-          setMessage('');
+          close();
         },
         onError: (e) => toast.error(getApiErrorMessage(e, 'Could not send the payment request')),
       },
@@ -222,11 +229,19 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-labelledby="requests-heading">
       {confirmDialog}
-      <h2 id="requests-heading" className="font-semibold">
-        Payment requests
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="requests-heading" className="font-semibold">
+          Payment requests
+        </h2>
+        {canSend && !asking ? (
+          <Button size="sm" onClick={() => setAsking(true)}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Request a payment
+          </Button>
+        ) : null}
+      </div>
       {canSend && invoicesQuery.isError ? <QueryErrorLine error={invoicesQuery.error} what="open invoices" onRetry={() => void invoicesQuery.refetch()} /> : null}
-      {canSend ? (
+      {canSend && asking ? (
         <div className="flex flex-wrap items-end gap-3" data-testid="payment-request-form">
           <label className="space-y-1 text-sm">
             <span className={caption}>Invoice</span>
@@ -250,6 +265,9 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
           </label>
           <Button onClick={send} disabled={!invoiceId || request.isPending}>
             {request.isPending ? 'Sending…' : 'Send request'}
+          </Button>
+          <Button variant="ghost" onClick={close}>
+            Close
           </Button>
         </div>
       ) : null}
@@ -291,7 +309,7 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No payment requests yet.</p>
+        <EmptyState compact title="No payment requests yet." />
       )}
     </section>
   );
@@ -400,7 +418,7 @@ function LateFees({ canSend, canEditSettings }: { canSend: boolean; canEditSetti
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No overdue invoices.</p>
+        <EmptyState compact title="No overdue invoices." />
       )}
       {canSend && due.length ? (
         <Button onClick={onCharge} disabled={!picked.size || charge.isPending}>

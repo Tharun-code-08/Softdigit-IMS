@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -164,7 +165,7 @@ function Registrations({ data, canEdit }: { data: GstOverview; canEdit: boolean 
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No GSTINs yet.</p>
+        <EmptyState compact title="No GSTINs yet." />
       )}
       {canEdit ? (
         <div className="flex flex-wrap items-end gap-3" data-testid="add-registration">
@@ -508,7 +509,7 @@ function HsnCodes({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No codes yet.</p>
+        <EmptyState compact title="No codes yet." />
       )}
       {canEdit ? (
         <div className="flex flex-wrap items-end gap-3" data-testid="add-hsn">

@@ -1,3 +1,4 @@
+import { FilePicker } from '@/components/shared/file-picker';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -131,14 +132,7 @@ function Upload({ kind, canTakeOn }: { kind: OpeningKind; canTakeOn: boolean }) 
           Download a template
         </Button>
       </div>
-      <input
-        type="file"
-        aria-label={`${words.tab} file`}
-        accept=".csv,.xlsx,.xls"
-        className="block text-sm file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-sm"
-        onChange={(e) => void onFile(e.target.files?.[0] ?? null)}
-        key={fileName ?? 'empty'}
-      />
+      <FilePicker label={`${words.tab} file`} accept=".csv,.xlsx,.xls" chosen={fileName} onFiles={(files) => void onFile(files[0] ?? null)} />
       {problem ? (
         <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
           {problem}

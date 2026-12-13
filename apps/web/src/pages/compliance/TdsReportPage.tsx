@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -86,7 +87,7 @@ export function TdsReportPage() {
           </dl>
 
           {data.rows.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No bills or advances under a TDS section in this range.</p>
+            <EmptyState compact className="rounded-xl border border-dashed border-border" title="No bills or advances under a TDS section in this range." />
           ) : (
             <>
               <section aria-labelledby="tds-sections-heading">

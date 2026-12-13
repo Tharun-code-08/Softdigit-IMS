@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/shared/empty-state';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
@@ -31,7 +32,7 @@ export function PartyBalancesPage() {
       {isError || isLoading || !data ? (
         <StatementState isError={isError} error={error} onRetry={() => void refetch()} isLoading={isLoading || !data} what="balances" />
       ) : data.rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No balances in this range.</p>
+        <EmptyState compact className="rounded-xl border border-dashed border-border" title="No balances in this range." />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[40rem] text-sm" data-testid="party-balances">
