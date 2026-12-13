@@ -275,10 +275,11 @@ export class WelcomeService {
   /**
    * The number just proved by SMS for the trial becomes the account's number, so the person can
    * sign in to the phone app with it. Skipped when the account already has a number or another
-   * account uses this one (one account per number); never fails the trial.
+   * account uses this one (sharing needs approval); never fails the trial.
    */
   private async addTrialNumber(userId: string, phone: string): Promise<void> {
     try {
+      if (await this.system(async () => this.prisma.user.findFirst({ where: { phoneE164: phone }, select: { id: true } }))) return;
       await this.system(async () => this.prisma.user.updateMany({ where: { id: userId, phoneE164: null }, data: { phoneE164: phone, phoneVerifiedAt: new Date() } }));
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return;

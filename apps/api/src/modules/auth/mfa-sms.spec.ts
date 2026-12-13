@@ -4,6 +4,7 @@ import * as bcrypt from 'bcrypt';
 import { createHash } from 'crypto';
 import { generateSecret, generateSync } from 'otplib';
 import { MfaService } from './mfa.service';
+import { PhoneShareService } from './phone-share.service';
 
 jest.mock('bcrypt');
 
@@ -28,12 +29,14 @@ function setup(user: Partial<User> = {}) {
     authChallenge: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn() },
     userBackupCode: { deleteMany: jest.fn(), createMany: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     trustedMfaDevice: { updateMany: jest.fn() },
+    phoneShareRequest: { deleteMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 'ps1' }) },
   };
   const challenges: Array<Record<string, unknown>> = [];
   const prisma = {
     user: {
       findUnique: jest.fn(async () => me),
       findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
       findUniqueOrThrow: jest.fn().mockResolvedValue({ role: { name: 'SALES' } }),
     },
     authChallenge: {
@@ -52,6 +55,7 @@ function setup(user: Partial<User> = {}) {
     },
     userBackupCode: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(3) },
     trustedMfaDevice: { create: jest.fn(), updateMany: jest.fn() },
+    phoneShareRequest: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
   };
   const otp = {
@@ -67,7 +71,7 @@ function setup(user: Partial<User> = {}) {
     lockAccountForMfa: jest.fn().mockResolvedValue(new Date()),
     issueSessionForUser: jest.fn().mockResolvedValue({ accessToken: 'a', refreshCookieValue: 'r', user: { id: 'u1' } }),
   };
-  const svc = new MfaService(prisma as never, makeConfig(), auth as never, undefined, otp as never);
+  const svc = new MfaService(prisma as never, makeConfig(), auth as never, undefined, otp as never, new PhoneShareService(prisma as never));
   return { svc, prisma, tx, otp, auth, me, challenges };
 }
 
@@ -102,8 +106,17 @@ describe('Two-step by mobile code', () => {
     it('refuses a bad number and a number another account has', async () => {
       const { svc, prisma } = setup();
       await expect(svc.startPhoneEnrollment('u1', { phone: '12345' })).rejects.toThrow('valid mobile number');
-      prisma.user.findFirst.mockResolvedValue({ id: 'u2' });
+      prisma.user.findMany.mockResolvedValue([{ id: 'u2', phoneShared: false }]);
       await expect(svc.startPhoneEnrollment('u1', { phone: PHONE })).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('saves an approved second account on a number as shared', async () => {
+      const { svc, prisma, tx } = setup();
+      prisma.user.findMany.mockResolvedValue([{ id: 'u2', phoneShared: false }]);
+      prisma.phoneShareRequest.findUnique.mockResolvedValue({ status: 'APPROVED' });
+      const { token } = await svc.startPhoneEnrollment('u1', { phone: PHONE });
+      await svc.verifyPhoneEnrollment('u1', { token, phone: PHONE, code: '123456' });
+      expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: expect.objectContaining({ phoneE164: PHONE, phoneShared: true }) });
     });
 
     it('turns two-step on with the code, saves the number and makes backup codes', async () => {

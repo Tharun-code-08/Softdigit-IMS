@@ -53,16 +53,22 @@ export function PhoneCodeSetup({
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** The number is on another account and waits for SoftdigitIMS to approve it: not a mistake, so not shown as one. */
+  const [waiting, setWaiting] = useState('');
   const [info, setInfo] = useState('');
   const [wait, restartWait] = useCountdown();
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError('');
+    setWaiting('');
     try {
       await work();
     } catch (failure) {
-      setError(getApiErrorMessage(failure, 'Something went wrong. Try again.'));
+      const message = getApiErrorMessage(failure, 'Something went wrong. Try again.');
+      const code = (failure as { response?: { data?: { error?: { code?: string } } } })?.response?.data?.error?.code;
+      if (code === 'NUMBER_NEEDS_APPROVAL') setWaiting(message);
+      else setError(message);
     } finally {
       setBusy(false);
     }
@@ -92,7 +98,11 @@ export function PhoneCodeSetup({
     onDone(result);
   });
 
-  const alert = error ? <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</div> : null;
+  const alert = error ? (
+    <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</div>
+  ) : waiting ? (
+    <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">{waiting}</div>
+  ) : null;
 
   if (!started) {
     return (
@@ -141,7 +151,7 @@ export function PhoneCodeSetup({
         {started.channels.sms && started.channel !== 'sms' && (
           <button type="button" className="min-h-6 underline" disabled={busy || wait > 0} onClick={() => void resend('sms')}>Send a text message instead</button>
         )}
-        <button type="button" className="min-h-6 underline" disabled={busy} onClick={() => { setStarted(null); setInfo(''); setError(''); }}>Change number</button>
+        <button type="button" className="min-h-6 underline" disabled={busy} onClick={() => { setStarted(null); setInfo(''); setError(''); setWaiting(''); }}>Change number</button>
       </div>
     </form>
   );

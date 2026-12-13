@@ -21,6 +21,7 @@ import { MfaLoginVerifyDto, type MfaCodeMethod } from './dto/mfa-login-verify.dt
 import { MfaRemoveMethodDto, MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
 import type { MfaPhoneResendDto, MfaPhoneStartDto, MfaPhoneVerifyDto } from './dto/mfa-phone.dto';
 import { SecurityAlertsService, type SecurityAlertExtra, type SecurityAlertKind } from './security-alerts.service';
+import { PhoneShareService } from './phone-share.service';
 
 type ChallengeRecord = Awaited<ReturnType<MfaService['findValidChallenge']>>;
 
@@ -55,6 +56,7 @@ export class MfaService {
     private readonly auth: AuthService,
     @Optional() private readonly securityAlerts?: SecurityAlertsService,
     @Optional() private readonly otp?: OtpService,
+    @Optional() private readonly share?: PhoneShareService,
   ) {}
 
   private requireOtp(): OtpService {
@@ -91,12 +93,10 @@ export class MfaService {
     return phone;
   }
 
-  /** A number another account already uses cannot be added (numbers sign people in too). */
-  private async assertPhoneFree(userId: string, phoneE164: string) {
-    const other = await TenantContext.runWithSystemAccess(() =>
-      this.prisma.user.findFirst({ where: { phoneE164, id: { not: userId } }, select: { id: true } }),
-    );
-    if (other) throw new ConflictException('This number belongs to another account. Use a different number.');
+  /** A number another account has needs the platform admin's approval first (PhoneShareService). */
+  private claimPhone(userId: string, phoneE164: string): Promise<{ phoneShared: boolean }> {
+    if (!this.share) throw new BadRequestException('Mobile codes are not available right now.');
+    return this.share.claim(userId, phoneE164);
   }
 
   /**
@@ -546,7 +546,7 @@ export class MfaService {
       }
       await this.verifySecondFactor(user, dto.currentCode, dto.currentMethod);
     }
-    await this.assertPhoneFree(userId, phone);
+    await this.claimPhone(userId, phone);
     await this.consumePreviousChallenges(userId, AuthChallengePurpose.SIGNUP_MFA_ENROLL);
     const { rawToken, challenge } = await this.createChallenge(userId, AuthChallengePurpose.SIGNUP_MFA_ENROLL, ctx);
     await this.prisma.authChallenge.update({ where: { id: challenge.id }, data: { codeHash: this.phoneHash(phone) } });
@@ -585,7 +585,7 @@ export class MfaService {
   async verifyPhoneEnrollment(userId: string, dto: MfaPhoneVerifyDto, ctx: LoginContext = {}) {
     const { challenge, phone } = await this.findPhoneEnrollment(userId, dto.token, dto.phone);
     await this.checkMfaCode(userId, phone, dto.code);
-    await this.assertPhoneFree(userId, phone);
+    const { phoneShared } = await this.claimPhone(userId, phone);
     const firstTime = !challenge.user.mfaEnabled;
     const generated = firstTime ? await this.generateHashedBackupCodes() : null;
     const enrolledAt = new Date();
@@ -601,6 +601,7 @@ export class MfaService {
             mfaMethod: MfaMethod.SMS,
             mfaEnrolledAt: enrolledAt,
             phoneE164: phone,
+            phoneShared,
             phoneVerifiedAt: enrolledAt,
             ...stageAfterSecurity(stage),
           },
@@ -611,7 +612,7 @@ export class MfaService {
         }
       });
     } catch (error) {
-      if ((error as { code?: string }).code === 'P2002') throw new ConflictException('This number belongs to another account. Use a different number.');
+      if ((error as { code?: string }).code === 'P2002') throw new ConflictException('Another account has just taken this number. Try again.');
       throw error;
     }
     this.alert(userId, 'mfa_enabled', ctx);

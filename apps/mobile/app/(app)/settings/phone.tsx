@@ -159,7 +159,7 @@ export default function PhoneNumberScreen() {
             />
             {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
             <Button label="Send code" onPress={() => void send()} loading={busy} />
-            <Muted>{changing ? 'Your new number gets a code. If another account has it, it moves to yours once you enter the code, and that account is told.' : 'India only for now. One account per number.'}</Muted>
+            <Muted>{changing ? 'Your new number gets a code. A number another account has needs SoftdigitIMS to approve it first.' : 'India only for now. A number another account has needs SoftdigitIMS to approve it first.'}</Muted>
             {changing ? <Button label="Cancel" variant="ghost" onPress={() => { setChanging(false); setError(null); }} /> : null}
           </>
         ) : (

@@ -64,10 +64,11 @@ export class PhoneSignInService {
   async start(rawPhone: string, requester: OtpRequester, deviceToken?: string | null) {
     const phone = signInPhone(rawPhone);
     if (!this.otp.available()) throw new ServiceUnavailableException('Signing in with a mobile number is not available yet. Sign in with Google or your email.');
+    // A number on two accounts signs in the first; the approved second only when the first no longer has it.
     const user = await TenantContext.runWithSystemAccess(() =>
-      this.prisma.user.findUnique({ where: { phoneE164: phone }, select: { id: true, isActive: true, deletedAt: true } }),
+      this.prisma.user.findFirst({ where: { phoneE164: phone, isActive: true, deletedAt: null }, orderBy: { phoneShared: 'asc' }, select: { id: true } }),
     );
-    const userId = user?.isActive && !user.deletedAt ? user.id : null;
+    const userId = user?.id ?? null;
     // A phone the account remembers is never blocked by the per-number cap (someone else asking
     // for codes to this number cannot lock its owner out).
     const trusted = userId ? await this.devices.isTrusted(userId, requester.deviceId, deviceToken) : false;

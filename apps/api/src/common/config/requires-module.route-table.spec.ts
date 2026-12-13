@@ -38,6 +38,7 @@ const EXEMPT: Record<string, string> = {
   PlatformSubscriptionsController: 'platform admin',
   PlatformCouponsController: 'platform admin (subscription coupons)',
   PlatformLeadsController: 'platform admin (sales leads)',
+  PlatformPhoneRequestsController: 'platform admin (a mobile number on a second account)',
   PlatformMarketingController: 'platform admin (marketing campaigns)',
   PublicLeadsController: 'public Talk-to-us form, no workspace',
   PublicPlansController: 'public plan catalogue, no workspace',
