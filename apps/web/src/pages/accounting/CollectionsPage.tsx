@@ -1,6 +1,7 @@
-import { type ChangeEvent, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { onAmount } from '@/lib/amount-input';
 import { PageHeader } from '@/components/shared/page-header';
 import { QueryErrorLine } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
@@ -239,7 +240,7 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Amount (blank: all that is open)</span>
-            <Input aria-label="Amount to request" inputMode="decimal" className="w-40" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <Input aria-label="Amount to request" inputMode="decimal" className="w-40" value={amount} onChange={onAmount(setAmount)} />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Message</span>
@@ -466,7 +467,6 @@ function LateFeeSettings({ settings }: { settings: LateFeePreview['settings'] })
   const invalid =
     [fixed, percent, grace, gst].some((v) => v.trim() === '' || Number.isNaN(Number(v))) || Number(percent) > 100 || Number(gst) > 28 || Number(grace) > 365 || !Number.isInteger(Number(grace));
   const changed = fixed !== numberInput(settings.fixed) || percent !== numberInput(settings.annualPercent) || grace !== String(settings.graceDays) || gst !== numberInput(settings.gstRate);
-  const digits = (set: (v: string) => void) => (e: ChangeEvent<HTMLInputElement>) => set(e.target.value.replace(/[^0-9.]/g, ''));
   const save = () =>
     update.mutate(
       { lateFeeFixed: Number(fixed), lateFeeAnnualPercent: Number(percent), lateFeeGraceDays: Number(grace), lateFeeGstRate: Number(gst) },
@@ -478,19 +478,19 @@ function LateFeeSettings({ settings }: { settings: LateFeePreview['settings'] })
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Fixed fee</span>
-          <Input aria-label="Late fee fixed amount" inputMode="decimal" className="w-28" value={fixed} onChange={digits(setFixed)} />
+          <Input aria-label="Late fee fixed amount" inputMode="decimal" className="w-28" value={fixed} onChange={onAmount(setFixed)} />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Interest (% a year)</span>
-          <Input aria-label="Late fee yearly interest" inputMode="decimal" className="w-28" value={percent} onChange={digits(setPercent)} />
+          <Input aria-label="Late fee yearly interest" inputMode="decimal" className="w-28" value={percent} onChange={onAmount(setPercent)} />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Grace days</span>
-          <Input aria-label="Late fee grace days" inputMode="numeric" className="w-24" value={grace} onChange={digits(setGrace)} />
+          <Input aria-label="Late fee grace days" inputMode="numeric" className="w-24" value={grace} onChange={onAmount(setGrace)} />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>GST %</span>
-          <Input aria-label="Late fee GST rate" inputMode="decimal" className="w-24" value={gst} onChange={digits(setGst)} />
+          <Input aria-label="Late fee GST rate" inputMode="decimal" className="w-24" value={gst} onChange={onAmount(setGst)} />
         </label>
         <Button size="sm" variant="outline" onClick={save} disabled={!changed || invalid || update.isPending}>
           {update.isPending ? 'Saving…' : 'Save'}

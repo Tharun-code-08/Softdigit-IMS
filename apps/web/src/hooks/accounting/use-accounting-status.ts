@@ -69,7 +69,8 @@ export const accountingKeys = {
   readiness: (tenant: string) => [...accountingKeys.all, 'readiness', tenant] as const,
 };
 
-export type ReadinessCheck = { key: string; severity: 'BLOCKER' | 'WARNING'; ok: boolean; title: string; detail: string };
+export type OpeningGap = { key: 'STOCK' | 'RECEIVABLES' | 'PAYABLES' | 'RECEIVED_NOT_BILLED' | 'CASH_AND_BANK'; expected: string | null; inBooks: string | null };
+export type ReadinessCheck = { key: string; severity: 'BLOCKER' | 'WARNING'; ok: boolean; title: string; detail: string; gaps?: OpeningGap[] };
 export type Readiness = { books: 'SETTING_UP' | 'ACTIVE'; canActivate: boolean; checks: ReadinessCheck[] };
 
 const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);

@@ -7,6 +7,7 @@ export type ConfirmOptions = {
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: 'default' | 'destructive';
+  acknowledge?: string;
 };
 
 /**
@@ -44,6 +45,7 @@ export function useConfirm() {
       confirmLabel={options?.confirmLabel}
       cancelLabel={options?.cancelLabel}
       variant={options?.variant}
+      acknowledge={options?.acknowledge}
       onConfirm={() => settle(true)}
     />
   );

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -20,6 +20,8 @@ type ConfirmDialogProps = {
   cancelLabel?: string;
   variant?: 'default' | 'destructive';
   loading?: boolean;
+  /** Text of a tick box that must be ticked before the confirm button works. */
+  acknowledge?: string;
   onConfirm: () => void;
 };
 
@@ -32,8 +34,12 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   variant = 'default',
   loading = false,
+  acknowledge,
   onConfirm,
 }: ConfirmDialogProps) {
+  const [ticked, setTicked] = useState(false);
+  // Every opening starts unticked.
+  if (!open && ticked) setTicked(false);
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
@@ -45,12 +51,18 @@ export function ConfirmDialog({
             </AlertDialogDescription>
           ) : null}
         </AlertDialogHeader>
+        {acknowledge ? (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={ticked} onChange={(e) => setTicked(e.target.checked)} />
+            <span>{acknowledge}</span>
+          </label>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={loading}>{cancelLabel}</AlertDialogCancel>
           <Button
             variant={variant === 'destructive' ? 'destructive' : 'default'}
             onClick={onConfirm}
-            disabled={loading}
+            disabled={loading || (Boolean(acknowledge) && !ticked)}
             aria-busy={loading || undefined}
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}

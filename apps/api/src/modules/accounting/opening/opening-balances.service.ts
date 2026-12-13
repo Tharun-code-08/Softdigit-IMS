@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AccountingBooksStatus, AuditAction, GlPartyType, GlRootType, JournalEntryStatus, JournalEntryType, Prisma, TransactionType } from '@prisma/client';
+import { AccountingBooksStatus, AuditAction, GlAccountType, GlPartyType, GlRootType, JournalEntryStatus, JournalEntryType, Prisma, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
@@ -52,6 +52,9 @@ export type OpeningSection = {
   /** Posted or waiting for approval: regenerate only after cancelling those. */
   locked: boolean;
 };
+
+/** A balance the system knows about that the books do not hold. Cash and bank have no source figure. */
+export type OpeningGap = { key: OpeningSectionKey | 'CASH_AND_BANK'; expected: string | null; inBooks: string | null };
 
 export type OpeningProposal = {
   books: AccountingBooksStatus;
@@ -243,6 +246,30 @@ export class OpeningBalancesService {
       },
       { timeout: 20_000, maxWait: 10_000 },
     );
+  }
+
+  /**
+   * Balances the rest of the system knows about that the books do not hold yet:
+   * each opening section against its account's ledger balance, and whether any
+   * cash or bank balance has been entered at all. Activation asks about these.
+   */
+  async openingGaps(db: Db, companyId: string, now: Date = new Date()): Promise<OpeningGap[]> {
+    const proposal = await this.build(db, companyId, AccountingBooksStatus.SETTING_UP, now);
+    const gaps: OpeningGap[] = [];
+    for (const section of proposal.sections) {
+      if (!section.lines.length) continue;
+      const expected = D(section.total.debit).sub(D(section.total.credit));
+      const sum = await db.glEntry.aggregate({ where: { companyId, accountId: section.lines[0].accountId }, _sum: { debit: true, credit: true } });
+      const inBooks = D(sum._sum.debit).sub(D(sum._sum.credit));
+      // Short on the side the section opens; more than expected is a balance entered by hand, which is fine.
+      const short = expected.abs().sub(expected.isNegative() ? inBooks.neg() : inBooks);
+      if (short.gt(0.005)) gaps.push({ key: section.key, expected: money(expected.abs()), inBooks: money(expected.isNegative() ? inBooks.neg() : inBooks) });
+    }
+    const cashOrBank = await db.glEntry.count({
+      where: { companyId, account: { accountType: { in: [GlAccountType.BANK, GlAccountType.CASH] }, rootType: GlRootType.ASSET } },
+    });
+    if (!cashOrBank) gaps.push({ key: 'CASH_AND_BANK', expected: null, inBooks: null });
+    return gaps;
   }
 
   // ---------------------------------------------------------------------------

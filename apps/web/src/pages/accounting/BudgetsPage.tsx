@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { onAmount } from '@/lib/amount-input';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { PageHeader } from '@/components/shared/page-header';
 import { QueryErrorLine } from '@/components/shared/query-state';
@@ -419,7 +420,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>For the year</span>
-              <Input aria-label={`Line ${i + 1} amount`} inputMode="decimal" className="w-36" value={line.amount} onChange={(e) => set(i, { amount: e.target.value.replace(/[^0-9.]/g, '') })} />
+              <Input aria-label={`Line ${i + 1} amount`} inputMode="decimal" className="w-36" value={line.amount} onChange={onAmount((amount) => set(i, { amount }))} />
             </label>
             {lines.length > 1 ? (
               <Button aria-label={`Remove line ${i + 1}`} size="sm" variant="ghost" onClick={() => setLines((cur) => cur.filter((_, j) => j !== i))}>
@@ -569,10 +570,7 @@ function DistributionEditor({ distribution, onDone }: { distribution: MonthlyDis
               aria-label={`${m} share`}
               inputMode="decimal"
               value={shares[i]}
-              onChange={(e) => {
-                const value = e.target.value.replace(/[^0-9.]/g, '');
-                setShares((cur) => cur.map((s, j) => (j === i ? value : s)));
-              }}
+              onChange={onAmount((value) => setShares((cur) => cur.map((s, j) => (j === i ? value : s))))}
             />
           </label>
         ))}

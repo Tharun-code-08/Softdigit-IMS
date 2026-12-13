@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { onAmount } from '@/lib/amount-input';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -83,7 +84,7 @@ function UnvaluedStock({ rows, canClose }: { rows: OpeningProposal['unvaluedStoc
                           inputMode="decimal"
                           className="h-8 w-28 text-right"
                           value={value}
-                          onChange={(e) => setCosts((c) => ({ ...c, [key(row)]: e.target.value.replace(/[^\d.]/g, '') }))}
+                          onChange={onAmount((value) => setCosts((c) => ({ ...c, [key(row)]: value })))}
                         />
                         <Button type="submit" size="sm" disabled={!(Number(value) > 0) || confirm.isPending}>
                           Confirm

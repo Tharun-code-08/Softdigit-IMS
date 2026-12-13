@@ -10,6 +10,7 @@ export type AccountKey =
   | 'stock_received_not_billed'
   | 'stock_adjustment'
   | 'stock_damage'
+  | 'temporary_opening'
   | 'cost_of_goods_sold'
   | 'creditors'
   | 'debtors'

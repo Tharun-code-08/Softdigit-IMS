@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { onAmount } from '@/lib/amount-input';
 import { PageHeader } from '@/components/shared/page-header';
 import { QueryState } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
@@ -149,7 +150,7 @@ function SectionEditor({ section, onDone }: { section: TdsSection; onDone: () =>
     );
   const field = (key: 'rateIndividual' | 'rateOther' | 'rateNoPan' | 'singleThreshold' | 'annualThreshold', label: string) => (
     <td className={td}>
-      <Input aria-label={`${section.code} ${label}`} inputMode="decimal" className="h-8 w-24" value={form[key]} onChange={(e) => set({ [key]: e.target.value.replace(/[^0-9.]/g, '') })} />
+      <Input aria-label={`${section.code} ${label}`} inputMode="decimal" className="h-8 w-24" value={form[key]} onChange={onAmount((value) => set({ [key]: value }))} />
     </td>
   );
   return (
@@ -200,7 +201,7 @@ function NewSection() {
   const input = (key: keyof typeof form, label: string, decimal = false) => (
     <label className="space-y-1">
       <span className={caption}>{label}</span>
-      <Input inputMode={decimal ? 'decimal' : undefined} className="h-9" value={form[key]} onChange={(e) => set({ [key]: decimal ? e.target.value.replace(/[^0-9.]/g, '') : e.target.value })} />
+      <Input inputMode={decimal ? 'decimal' : undefined} className="h-9" value={form[key]} onChange={decimal ? onAmount((value) => set({ [key]: value })) : (e) => set({ [key]: e.target.value })} />
     </label>
   );
   return (
@@ -311,11 +312,11 @@ function NewCertificate({ sections }: { sections: TdsSection[] }) {
       </label>
       <label className="space-y-1">
         <span className={caption}>Rate %</span>
-        <Input inputMode="decimal" className="h-9" value={form.rate} onChange={(e) => set({ rate: e.target.value.replace(/[^0-9.]/g, '') })} />
+        <Input inputMode="decimal" className="h-9" value={form.rate} onChange={onAmount((rate) => set({ rate }))} />
       </label>
       <label className="space-y-1">
         <span className={caption}>Limit (value before GST)</span>
-        <Input inputMode="decimal" className="h-9" value={form.limitAmount} onChange={(e) => set({ limitAmount: e.target.value.replace(/[^0-9.]/g, '') })} />
+        <Input inputMode="decimal" className="h-9" value={form.limitAmount} onChange={onAmount((limitAmount) => set({ limitAmount }))} />
       </label>
       <label className="space-y-1">
         <span className={caption}>Valid from</span>

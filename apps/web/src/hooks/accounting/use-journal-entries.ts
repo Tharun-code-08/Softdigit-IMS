@@ -192,10 +192,11 @@ export function useCancelJournalEntry() {
 }
 
 export function useDeleteJournalEntry() {
-  const invalidate = useInvalidate();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/journal-entries/${id}`)),
-    onSuccess: invalidate,
+    // The deleted entry's own page is still open: asking for it again would only get a 404.
+    onSuccess: (_, id) => queryClient.invalidateQueries({ queryKey: accountingKeys.all, predicate: (query) => !query.queryKey.includes(id) }),
   });
 }
 

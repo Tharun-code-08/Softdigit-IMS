@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { onAmount } from '@/lib/amount-input';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,11 +12,13 @@ import {
   useCreateGlAccount,
   useGlAccounts,
   useUpdateBooksSettings,
+  type OpeningGap,
   type ReadinessCheck,
 } from '@/hooks/accounting/use-accounting-status';
 import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { formatMoney } from '@/lib/format-money';
 import { formatDate } from './format-date';
 
 const FIX_LINKS: Record<string, { to: string; label: string }> = {
@@ -28,6 +31,29 @@ const FIX_LINKS: Record<string, { to: string; label: string }> = {
   pending_journals: { to: '/approvals', label: 'Open approvals' },
 };
 
+const GAP_LABELS: Record<OpeningGap['key'], { title: string; source: string }> = {
+  STOCK: { title: 'Stock', source: 'in Inventory' },
+  RECEIVABLES: { title: 'Owed by customers', source: 'on open invoices' },
+  PAYABLES: { title: 'Owed to suppliers', source: 'on open bills' },
+  RECEIVED_NOT_BILLED: { title: 'Received, not billed', source: 'on goods receipts' },
+  CASH_AND_BANK: { title: 'Cash and bank', source: '' },
+};
+
+function GapList({ gaps }: { gaps: OpeningGap[] }) {
+  return (
+    <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm" aria-label="Balances missing from the books">
+      {gaps.map((gap) => (
+        <li key={gap.key}>
+          <span className="font-medium">{GAP_LABELS[gap.key].title}:</span>{' '}
+          {gap.expected === null
+            ? 'no opening balance entered'
+            : `${formatMoney(Number(gap.expected))} ${GAP_LABELS[gap.key].source}, ${formatMoney(Number(gap.inBooks))} in the books`}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function PanFix() {
   const [pan, setPan] = useState('');
   const update = useUpdateBooksSettings();
@@ -37,9 +63,10 @@ function PanFix() {
       className="mt-2 flex flex-wrap gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        update.mutate(
-          { pan: pan.trim().toUpperCase() },
-          { onSuccess: () => toast.success('PAN saved'), onError: (error) => toast.error(getApiErrorMessage(error, 'Could not save the PAN')) },
+        // Awaited, not mutate's own callbacks: saving takes this form off the page, and those would never run.
+        update.mutateAsync({ pan: pan.trim().toUpperCase() }).then(
+          () => toast.success('PAN saved'),
+          (error) => toast.error(getApiErrorMessage(error, 'Could not save the PAN')),
         );
       }}
     >
@@ -63,15 +90,12 @@ function BankFix() {
       className="mt-2 flex flex-wrap gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        create.mutate(
-          { parentId: group.id, code: nextChildCode(accounts, group), name: name.trim(), accountType: 'BANK' },
-          {
-            onSuccess: (account) => {
-              toast.success(`${account.name} added`);
-              setName('');
-            },
-            onError: (error) => toast.error(getApiErrorMessage(error, 'Could not add the bank account')),
+        create.mutateAsync({ parentId: group.id, code: nextChildCode(accounts, group), name: name.trim(), accountType: 'BANK' }).then(
+          (account) => {
+            toast.success(`${account.name} added`);
+            setName('');
           },
+          (error) => toast.error(getApiErrorMessage(error, 'Could not add the bank account')),
         );
       }}
     >
@@ -92,13 +116,13 @@ function ThresholdFix() {
       className="mt-2 flex flex-wrap gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        update.mutate(
-          { journalApprovalThreshold: value },
-          { onSuccess: () => toast.success('Approval threshold saved'), onError: (error) => toast.error(getApiErrorMessage(error, 'Could not save the threshold')) },
+        update.mutateAsync({ journalApprovalThreshold: value }).then(
+          () => toast.success('Approval threshold saved'),
+          (error) => toast.error(getApiErrorMessage(error, 'Could not save the threshold')),
         );
       }}
     >
-      <Input aria-label="Approval threshold" inputMode="decimal" className="w-40" placeholder="100000" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
+      <Input aria-label="Approval threshold" inputMode="decimal" className="w-40" placeholder="100000" value={amount} onChange={onAmount(setAmount)} />
       <Button type="submit" variant="outline" disabled={!(value > 0) || update.isPending}>
         Save threshold
       </Button>
@@ -135,6 +159,7 @@ function CheckRow({ check, canAdminister }: { check: ReadinessCheck; canAdminist
           <span className="sr-only">{check.ok ? ' — done' : check.severity === 'BLOCKER' ? ' — must be fixed' : ' — advice'}</span>
         </p>
         <p className="text-sm text-muted-foreground">{check.detail}</p>
+        {!check.ok && check.gaps?.length ? <GapList gaps={check.gaps} /> : null}
         {fix}
         {link ? (
           <Link to={link.to} className="mt-1 inline-flex min-h-6 items-center text-xs text-primary hover:underline">
@@ -165,6 +190,9 @@ export function BooksReadiness({ canAdminister }: { canAdminister: boolean }) {
   const openWarnings = warnings.filter((c) => !c.ok).length;
 
   const onActivate = async () => {
+    // Opening balances cannot be added with their real date once the books are active, so that advice is spelled out.
+    const opening = warnings.find((c) => c.key === 'opening_balances' && !c.ok);
+    const otherWarnings = openWarnings - (opening ? 1 : 0);
     const ok = await confirm({
       title: 'Activate the books?',
       description: (
@@ -173,21 +201,28 @@ export function BooksReadiness({ canAdminister }: { canAdminister: boolean }) {
             They start today: nothing can be posted with an earlier date afterwards, default accounts cannot be switched off, and the accounting module stays on. This cannot be
             undone.
           </p>
-          {openWarnings ? (
+          {opening ? (
+            <div className="mt-2 text-foreground">
+              <p className="font-medium">{opening.gaps?.length ? 'Not in the books yet:' : 'No opening balances have been posted.'}</p>
+              {opening.gaps?.length ? <GapList gaps={opening.gaps} /> : null}
+            </div>
+          ) : null}
+          {otherWarnings ? (
             <p className="mt-2">
-              {openWarnings} piece{openWarnings === 1 ? '' : 's'} of advice still open.
+              {otherWarnings} {opening ? 'other ' : ''}piece{otherWarnings === 1 ? '' : 's'} of advice still open.
             </p>
           ) : null}
         </>
       ),
+      acknowledge: opening ? 'I accept that the books will start without these balances' : undefined,
       confirmLabel: 'Activate',
       variant: 'destructive',
     });
     if (!ok) return;
-    activate.mutate(undefined, {
-      onSuccess: (result) => toast.success(`Books active from ${formatDate(result.booksStartDate)}`),
-      onError: (error) => toast.error(getApiErrorMessage(error, 'Could not activate the books')),
-    });
+    activate.mutateAsync().then(
+      (result) => toast.success(`Books active from ${formatDate(result.booksStartDate)}`),
+      (error) => toast.error(getApiErrorMessage(error, 'Could not activate the books')),
+    );
   };
 
   return (

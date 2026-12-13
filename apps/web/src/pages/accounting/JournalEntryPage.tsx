@@ -112,6 +112,9 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
   // Opening balances stand for the books before they started: no dimension is required on them.
   const problem = linesProblem(draft.lines, byId, draft.entryType === 'OPENING' ? [] : dimensions);
 
+  // Say what is wrong only once a line has been started, not on a blank entry.
+  const started = draft.lines.some((l) => l.accountId || l.debit || l.credit);
+
   const saveDraft = async (): Promise<JournalEntry | null> => {
     try {
       const saved = await save.mutateAsync({ id: entry?.id, input: toInput() });
@@ -232,7 +235,7 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
           </label>
         ) : null}
 
-        {problem ? (
+        {problem && started ? (
           <p
             role="alert"
             className="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"

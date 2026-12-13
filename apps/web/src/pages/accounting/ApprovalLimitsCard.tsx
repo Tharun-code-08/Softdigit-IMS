@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { onAmount } from '@/lib/amount-input';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { type AccountingStatus, useUpdateBooksSettings } from '@/hooks/accounting/use-accounting-status';
@@ -48,15 +49,15 @@ export function ApprovalLimitsCard({ status, canEdit }: { status: AccountingStat
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span className="block text-xs font-medium text-muted-foreground">Journal entries</span>
-            <Input aria-label="Journal approval limit" inputMode="decimal" className="w-40" value={journal} onChange={(e) => setJournal(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <Input aria-label="Journal approval limit" inputMode="decimal" className="w-40" value={journal} onChange={onAmount(setJournal)} />
           </label>
           <label className="space-y-1 text-sm">
             <span className="block text-xs font-medium text-muted-foreground">Payment entries</span>
-            <Input aria-label="Payment approval limit" inputMode="decimal" className="w-40" value={payment} onChange={(e) => setPayment(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <Input aria-label="Payment approval limit" inputMode="decimal" className="w-40" value={payment} onChange={onAmount(setPayment)} />
           </label>
           <label className="space-y-1 text-sm">
             <span className="block text-xs font-medium text-muted-foreground">Over-billing allowed (%)</span>
-            <Input aria-label="Over-billing allowance" inputMode="decimal" className="w-32" value={overBilling} onChange={(e) => setOverBilling(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <Input aria-label="Over-billing allowance" inputMode="decimal" className="w-32" value={overBilling} onChange={onAmount(setOverBilling)} />
           </label>
           <Button size="sm" onClick={save} disabled={!changed || invalid || update.isPending}>
             {update.isPending ? 'Saving…' : 'Save'}

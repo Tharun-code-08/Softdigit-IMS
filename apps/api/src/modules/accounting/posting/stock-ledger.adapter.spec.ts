@@ -39,13 +39,36 @@ function everyFact(adapter: LedgerPort, tx: never) {
     () => adapter.onStockAdjusted(tx, { ...base, kind: 'OPENING_STOCK', movementId: 'm', reference: 'OPEN-1', remarks: 'Opening', value: D(10) }),
     () => adapter.onCostOfSale(tx, { ...base, kind: 'POS_SALE', orderId: 'o', soNumber: 'SO-1', cost: D(10) }),
     () => adapter.onLandedCostPosted(tx, { ...base, companyId: 'co-1', voucherId: 'lc', voucherNumber: 'LC-1', voucherDate: DAY, stockValue: D(9), costOfSalesValue: D(1), charges: [{ accountId: null, amount: D(10), description: 'Freight' }] }),
-    () => adapter.onStockRevalued(tx, { ...base, requestId: 'r', reference: 'REPOST-1', postingDate: DAY, fromDate: DAY, difference: D(3), shares: [{ transactionType: TransactionType.DAMAGE, share: D(1) }] }),
+    () => adapter.onStockRevalued(tx, { ...base, requestId: 'r', reference: 'REPOST-1', postingDate: DAY, fromDate: DAY, queuedAt: DAY, difference: D(3), shares: [{ transactionType: TransactionType.DAMAGE, share: D(1), movedAt: DAY }] }),
     () => adapter.onCustomerReturnReceived(tx, { ...base, returnId: 'cr', returnNumber: 'CRN-1', returnDate: DAY, returnedValue: D(10), writtenOffValue: D(0) }),
     () => adapter.onSupplierReturnShipped(tx, { ...base, returnId: 'sr', returnNumber: 'SRT-1', returnDate: DAY, supplierId: 'sup', supplierName: 'Acme', stockValue: D(100), pricing, taxTemplateId: 'tpl-1' }),
   ];
 }
 
 describe('StockLedgerAdapter', () => {
+  it('keeps profit out of a revaluation asked for before the books went live', async () => {
+    const { tx, ledger, adapter } = setup(true);
+    const liveSince = new Date('2026-12-09T10:00:00.000Z');
+    const before = new Date('2026-12-09T09:00:00.000Z');
+    const after = new Date('2026-12-09T11:00:00.000Z');
+    tx.accountingSettings.findUnique.mockResolvedValue({ status: 'ACTIVE', activatedAt: liveSince });
+    const fact = { shopId: SHOP, userId: null, requestId: 'r', reference: 'REPOST-1', postingDate: DAY, fromDate: DAY, difference: D(-25), shares: [
+      { transactionType: TransactionType.GOODS_ISSUE, share: D(-20), movedAt: before },
+      { transactionType: TransactionType.DAMAGE, share: D(-5), movedAt: after },
+    ] };
+    const posted = async (queuedAt: Date) => {
+      ledger.post.mockClear();
+      await adapter.onStockRevalued(tx as never, { ...fact, queuedAt });
+      const lines = ledger.post.mock.calls[0][1].lines as { accountId: string; debit?: Prisma.Decimal; credit?: Prisma.Decimal }[];
+      return Object.fromEntries(lines.map((l) => [l.accountId, (l.debit ?? l.credit!.neg()).toString()]));
+    };
+
+    // Stock still moves in full; only what moved after go-live is charged to its own account.
+    expect(await posted(before)).toEqual({ 'acc-stock_in_hand': '-25', 'acc-stock_damage': '5', 'acc-temporary_opening': '20' });
+    // Asked for while the books were live: as always.
+    expect(await posted(after)).toEqual({ 'acc-stock_in_hand': '-25', 'acc-cost_of_goods_sold': '20', 'acc-stock_damage': '5' });
+  });
+
   it('does nothing for a company whose books are not active, and reads nothing for lines it will not post', async () => {
     const { tx, ledger, adapter } = setup(false);
     const facts = everyFact(adapter, tx as never);

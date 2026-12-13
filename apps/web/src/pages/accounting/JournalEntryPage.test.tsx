@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
 import { JournalEntryPage } from './JournalEntryPage';
 
 const saveMutateAsync = vi.fn();
@@ -66,10 +67,19 @@ describe('JournalEntryPage', () => {
     entryResult.mockReturnValue({ data: undefined, isLoading: false, isError: false });
   });
 
+  it('refuses a negative amount with a message instead of dropping the minus', () => {
+    renderAt('/accounting/journals/new');
+    change('Line 1 debit', '-5');
+    expect(screen.getByLabelText('Line 1 debit')).toHaveValue('');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('cannot be negative'), expect.anything());
+  });
+
   it('guides a new entry to balance, then saves and posts it', async () => {
     renderAt('/accounting/journals/new');
     const post = screen.getByRole('button', { name: 'Post' });
     expect(post).toBeDisabled();
+    // Nothing is called wrong before anything is typed.
+    expect(screen.queryByTestId('journal-problem')).not.toBeInTheDocument();
     // Groups are not offered.
     expect(screen.queryByRole('option', { name: /Assets/ })).not.toBeInTheDocument();
 

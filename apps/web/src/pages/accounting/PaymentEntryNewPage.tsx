@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { onAmount } from '@/lib/amount-input';
 import { PageHeader } from '@/components/shared/page-header';
 import { QueryErrorLine } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
@@ -193,7 +194,7 @@ export function PaymentEntryNewPage() {
         </label>
         <label className={field}>
           <span className={caption}>Amount</span>
-          <Input aria-label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
+          <Input aria-label="Amount" inputMode="decimal" value={amount} onChange={onAmount(setAmount)} />
         </label>
         <label className={field}>
           <span className={caption}>Date</span>

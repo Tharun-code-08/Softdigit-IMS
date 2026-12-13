@@ -5,17 +5,17 @@ import { BooksReadiness } from './BooksReadiness';
 import { nextChildCode, type GlAccount } from '@/hooks/accounting/use-accounting-status';
 
 const readinessResult = vi.fn();
-const activateMutate = vi.fn();
-const updateMutate = vi.fn();
-const createMutate = vi.fn();
+const activateMutate = vi.fn(async () => ({ booksStartDate: '2026-12-13' }));
+const updateMutate = vi.fn(async () => ({}));
+const createMutate = vi.fn(async () => ({ name: 'HDFC Current' }));
 const group = { id: 'g-bank', code: '1120', name: 'Bank Accounts', parentId: 'g', rootType: 'ASSET', accountType: 'BANK', isGroup: true, isFrozen: false, isActive: true, templateKey: 'bank_accounts' };
 
 vi.mock('@/hooks/accounting/use-accounting-status', async (importActual) => ({
   ...(await importActual<typeof import('@/hooks/accounting/use-accounting-status')>()),
   useBooksReadiness: () => readinessResult(),
-  useActivateBooks: () => ({ mutate: activateMutate, isPending: false }),
-  useUpdateBooksSettings: () => ({ mutate: updateMutate, isPending: false }),
-  useCreateGlAccount: () => ({ mutate: createMutate, isPending: false }),
+  useActivateBooks: () => ({ mutateAsync: activateMutate, isPending: false }),
+  useUpdateBooksSettings: () => ({ mutateAsync: updateMutate, isPending: false }),
+  useCreateGlAccount: () => ({ mutateAsync: createMutate, isPending: false }),
   useGlAccounts: () => ({ data: [group] }),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -53,11 +53,11 @@ describe('BooksReadiness', () => {
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Company PAN'), { target: { value: 'aaacw1234k' } });
     fireEvent.click(save);
-    expect(updateMutate).toHaveBeenCalledWith({ pan: 'AAACW1234K' }, expect.anything());
+    expect(updateMutate).toHaveBeenCalledWith({ pan: 'AAACW1234K' });
 
     fireEvent.change(screen.getByLabelText('Bank account name'), { target: { value: 'HDFC Current' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add bank account' }));
-    expect(createMutate).toHaveBeenCalledWith({ parentId: 'g-bank', code: '1121', name: 'HDFC Current', accountType: 'BANK' }, expect.anything());
+    expect(createMutate).toHaveBeenCalledWith({ parentId: 'g-bank', code: '1121', name: 'HDFC Current', accountType: 'BANK' });
 
     expect(within(screen.getByTestId('readiness-opening_balances')).getByRole('link', { name: 'Open opening balances' })).toHaveAttribute('href', '/accounting/opening-balances');
   });
@@ -75,6 +75,27 @@ describe('BooksReadiness', () => {
     expect(activateMutate).not.toHaveBeenCalled();
     fireEvent.click(button);
     fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+    await waitFor(() => expect(activateMutate).toHaveBeenCalledTimes(1));
+  });
+
+  it('lists the missing opening balances and needs them accepted before activating', async () => {
+    const opening = {
+      ...check('opening_balances', 'WARNING', false, 'Opening balances posted'),
+      gaps: [
+        { key: 'STOCK', expected: '155695.00', inBooks: '0.00' },
+        { key: 'CASH_AND_BANK', expected: null, inBooks: null },
+      ],
+    };
+    readinessResult.mockReturnValue({ isLoading: false, isError: false, data: { books: 'SETTING_UP', canActivate: true, checks: [opening] } });
+    renderIt();
+    expect(within(screen.getByTestId('readiness-opening_balances')).getByText(/1,55,695 in Inventory/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Activate books' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/no opening balance entered/)).toBeInTheDocument();
+    const activate = within(dialog).getByRole('button', { name: 'Activate' });
+    expect(activate).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(activate);
     await waitFor(() => expect(activateMutate).toHaveBeenCalledTimes(1));
   });
 

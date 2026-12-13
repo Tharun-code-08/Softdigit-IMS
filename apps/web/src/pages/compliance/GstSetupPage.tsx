@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { onAmount } from '@/lib/amount-input';
 import { PageHeader } from '@/components/shared/page-header';
 import { QueryErrorLine, QueryState } from '@/components/shared/query-state';
 import { Button } from '@/components/ui/button';
@@ -405,11 +406,11 @@ function Rates({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Cess %</span>
-            <Input aria-label="Cess rate" inputMode="decimal" className="w-24" value={cess} onChange={(e) => setCess(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <Input aria-label="Cess rate" inputMode="decimal" className="w-24" value={cess} onChange={onAmount(setCess)} />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Cess a unit</span>
-            <Input aria-label="Cess per unit" inputMode="decimal" className="w-24" value={perUnit} onChange={(e) => setPerUnit(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <Input aria-label="Cess per unit" inputMode="decimal" className="w-24" value={perUnit} onChange={onAmount(setPerUnit)} />
           </label>
           <Button onClick={add} disabled={!name.trim() || create.isPending}>
             Add rate
@@ -770,11 +771,11 @@ function PreviewCalculator({ data }: { data: GstOverview }) {
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Quantity</span>
-          <Input aria-label="Preview quantity" inputMode="decimal" className="w-20" value={quantity} onChange={(e) => setQuantity(e.target.value.replace(/[^0-9.]/g, ''))} />
+          <Input aria-label="Preview quantity" inputMode="decimal" className="w-20" value={quantity} onChange={onAmount(setQuantity)} />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Unit price</span>
-          <Input aria-label="Preview price" inputMode="decimal" className="w-28" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ''))} />
+          <Input aria-label="Preview price" inputMode="decimal" className="w-28" value={price} onChange={onAmount(setPrice)} />
         </label>
         <Button onClick={run} disabled={!shopId || !(Number(quantity) > 0) || price === '' || preview.isPending}>
           Work out the tax
