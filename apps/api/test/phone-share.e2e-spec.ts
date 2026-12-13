@@ -183,6 +183,10 @@ describe('A mobile number shared by two accounts with platform approval (e2e)', 
     await freshCodes();
     expect(message(await setupStart('third').expect(409))).toContain('NUMBER_NEEDS_APPROVAL');
     const [request_] = await mine('third');
+    // While no other account has the number there is nothing to decide, so it is not listed.
+    await asSystem(() => prisma.user.update({ where: { id: people.second.id }, data: { phoneE164: null } }));
+    expect(await mine('third')).toHaveLength(0);
+    await asSystem(() => prisma.user.update({ where: { id: people.second.id }, data: { phoneE164: phone } }));
     await (await admin()).post(`/api/v1/platform/phone-requests/${request_.id}/reject`).send({ reason: 'Not the same owner' }).expect(201);
     expect(message(await setupStart('third').expect(409))).toContain('did not approve');
     expect(await codesSentTo('third')).toBe(0);

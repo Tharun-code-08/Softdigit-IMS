@@ -118,7 +118,9 @@ export class PhoneShareService {
         holders: holders.filter((h) => h.phoneE164 === r.phoneE164 && h.id !== r.userId).map(who),
         inUse: holders.some((h) => h.phoneE164 === r.phoneE164 && h.id === r.userId),
       }));
-      return { items: items.sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING')), pending: items.filter((i) => i.status === 'PENDING').length };
+      // A waiting request for a number no other account has needs no decision: its account can simply add it.
+      const open = items.filter((i) => i.status !== 'PENDING' || i.holders.length > 0);
+      return { items: open.sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING')), pending: open.filter((i) => i.status === 'PENDING').length };
     });
   }
 

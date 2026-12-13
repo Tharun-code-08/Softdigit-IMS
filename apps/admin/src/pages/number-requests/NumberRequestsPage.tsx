@@ -98,7 +98,7 @@ export function NumberRequestsPage() {
       header: 'Decision',
       cell: (r) =>
         r.inUse ? (
-          <span className="text-xs text-slate-500">In use on both</span>
+          <span className="text-xs text-slate-500">{r.holders.length ? 'In use on both' : 'In use'}</span>
         ) : (
           <div className="flex flex-wrap gap-2">
             {r.status !== 'APPROVED' && (
