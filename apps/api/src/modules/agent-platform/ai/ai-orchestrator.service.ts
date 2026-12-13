@@ -27,6 +27,7 @@ import { PlatformHealthService } from './platform-health.service';
 import { AiGuardrailsService, type AiGateReason } from './usage/ai-guardrails.service';
 import { businessToday } from './tools/business-date';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
+import { AnswerCacheService } from '../free-answers/answer-cache.service';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
 import { READING_FOLLOW_UP, blurredReply, isBlurred, readingsIn } from '../reading/reading-render';
 import { ReadingTurnService } from '../reading/reading-turn.service';
@@ -122,7 +123,7 @@ const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp ERP assistant for SoftDigit 
  * The version of the in-app prompts below. Bump it whenever they change: usage rows record it, so reply feedback can be
  * compared before and after a prompt change.
  */
-export const IN_APP_PROMPT_VERSION = '2026-12a';
+export const IN_APP_PROMPT_VERSION = '2026-12b';
 
 /** Prompt for the assistant panel inside the web app (read-only; no drafting). */
 const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an inventory, purchasing and sales app for retail businesses.
@@ -134,7 +135,7 @@ const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an i
 - Currency is Indian Rupees (₹). Use units of measure when known.
 - You only see this user's company data, and only what their role allows: every tool is already scoped.
 
-*How-to questions*: Explain where to go in the app. The sidebar has Home (dashboard), Products, Stock (stock overview, send stock, move stock, storage areas, print labels, stock counts), Buying (purchase orders, receive stock, return items, ask for prices, supplier agreements, supplier bills, pay suppliers, supplier portal), Selling (point of sale, sales, quotations, invoices, payments, e-way bills, returns & refunds, store closing), People (customers, suppliers, users and roles), Reports and More tools, plus Help and Settings. Ctrl+K searches every page.
+*How-to questions*: Explain where to go in the app. The sidebar has Home (dashboard), Products, Stock (Stock overview, Move stock, Goods Issues, Storage areas, Print labels, Stock counts), Buying (Purchase orders, Goods Receipt, Return items, RFQ, Supplier agreements, Supplier portal), Selling (Point of sale, Pricing, Sales, Quotations), People (Customers, Customer groups, Suppliers), Reports, More tools, plus Help and Settings (users and roles are in Settings). Invoices are "Customer bills" in the Accounting app, with Credit notes, Customer payments, Store closing, Supplier bills and Pay suppliers; E-way bills are in Compliance. Ctrl+K searches and opens any page.
 
 *Changes*: In this panel you cannot create, change or delete anything. When the user wants to do something, tell them which page and button to use.
 
@@ -213,6 +214,8 @@ export type InAppReply = {
   reply: string;
   /** Answered without a model call (free-answers): nothing was taken from the person's allowance. */
   instant?: boolean;
+  /** The stored answer this reply came from, so feedback reaches it. */
+  cacheEntryId?: string;
   /** Photos read in this turn: kept with the reply so later turns of the chat know what was read. */
   readings?: Array<{ number: number; rendering: string }>;
 };
@@ -325,6 +328,7 @@ export class AiOrchestratorService {
     /** Makes the draft straight from a reading (WhatsApp photo turns), without a chat model. */
     @Optional() @Inject(ReadingDraftService) private readonly readingDrafts: ReadingDraftService | null = null,
     @Optional() @Inject(FreeAnswerService) private readonly freeAnswers: FreeAnswerService | null = null,
+    @Optional() @Inject(AnswerCacheService) private readonly answerCache: AnswerCacheService | null = null,
   ) {}
 
   async respond(
@@ -669,10 +673,11 @@ export class AiOrchestratorService {
         text: userMessage,
         loadUser: () => Promise.resolve(user),
         lastReply: [...history].reverse().find((turn) => turn.role === 'assistant')?.text ?? null,
+        promptVersion: IN_APP_PROMPT_VERSION,
       });
       if (free) {
         if (options.stream?.progressive) options.stream.onText(free.body);
-        return { status: 'ok', reply: free.body, instant: true };
+        return { status: 'ok', reply: free.body, instant: true, ...(free.cacheEntryId ? { cacheEntryId: free.cacheEntryId } : {}) };
       }
     }
     if (photos && !this.readingTurn?.available()) return { status: 'not_configured', reply: REPLIES.visionNotConfigured };
@@ -822,6 +827,10 @@ Today's date: ${businessToday()}.`,
       if (leaksPrompt(result.text, IN_APP_PROMPT_CANARY, IN_APP_PROMPT_MARKERS)) {
         this.logger.warn(`Withheld an assistant reply that quoted its instructions (user ${user.id}, company ${companyId})`);
         return { status: 'blocked', reply: GUARD_REFUSAL };
+      }
+      // Only a question that stood alone and read nothing may be remembered: earlier turns and tool results carry data.
+      if (!history.length && !attachments.length && result.toolCallCount === 0 && result.stopReason === 'end_turn' && result.text) {
+        void this.answerCache?.consider({ companyId, question: userMessage, answer: capReply(result.text), promptVersion: IN_APP_PROMPT_VERSION });
       }
       return { status: 'ok', reply: capReply(result.text) || REPLIES.empty, ...(readings.length ? { readings } : {}) };
     } catch (err) {

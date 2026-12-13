@@ -1,17 +1,22 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { RequestUser } from '@/common/types/request-user';
 import type { OutboundReply } from '../channels/channel-adapter.interface';
 import { UsageCommandService } from '../ai/usage/usage-command.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
+import { AnswerCacheService } from './answer-cache.service';
 import { DataShortcutsService, matchShortcut } from './data-shortcuts.service';
+import { FreeAnswerControlsService } from './free-answer-controls.service';
 import { FreeAnswerLogService, type FreeAnswerChannel, type FreeAnswerTier } from './free-answer-log.service';
 import { matchHowTo } from './howto';
+import { parseTextShortcut } from './text-shortcuts';
 import { IN_APP_CAPABILITIES_TEXT, isGreeting, matchRule } from './rules';
 
 export type FreeAnswer = OutboundReply & {
   /** Filled from live data: WhatsApp gives it the buttons its topic gets when the AI answers. */
   live?: boolean;
+  /** Set when the text is a stored model answer: a thumbs-down retires it. */
+  cacheEntryId?: string;
 };
 
 export type FreeAnswerInput = {
@@ -23,7 +28,11 @@ export type FreeAnswerInput = {
   loadUser: () => Promise<RequestUser | null>;
   /** The assistant's previous reply in this chat: "ok" after a question answers it, and is not a thank-you. */
   lastReply?: string | null;
+  /** The prompt version stored answers belong to (IN_APP_PROMPT_VERSION). */
+  promptVersion: string;
 };
+
+const whatsApp = (body: string) => body.replace(/\*\*/g, '*');
 
 /** Whether the assistant's last reply was waiting for an answer. A greeting's "what shall we check?" is not. */
 function asksSomething(reply: string | null | undefined): boolean {
@@ -46,6 +55,8 @@ export class FreeAnswerService {
     private readonly usageCommand: UsageCommandService,
     private readonly log: FreeAnswerLogService,
     private readonly config: ConfigService,
+    @Optional() @Inject(AnswerCacheService) private readonly cache: AnswerCacheService | null = null,
+    @Optional() @Inject(FreeAnswerControlsService) private readonly controls: FreeAnswerControlsService | null = null,
   ) {}
 
   async tryAnswer(input: FreeAnswerInput): Promise<FreeAnswer | null> {
@@ -63,7 +74,7 @@ export class FreeAnswerService {
 
   private async find(input: FreeAnswerInput): Promise<{ tier: FreeAnswerTier; key: string; reply: FreeAnswer } | null> {
     const { channel, text } = input;
-    const enabled = String(this.config.get('FREE_ANSWERS_ENABLED') ?? 'true') !== 'false';
+    const enabled = String(this.config.get('FREE_ANSWERS_ENABLED') ?? 'true') !== 'false' && (await this.controls?.get())?.enabled !== false;
     const inApp = channel === 'ASSISTANT';
     if (inApp && !enabled) return null;
 
@@ -90,11 +101,25 @@ export class FreeAnswerService {
       return body ? { tier: 'shortcut', key: shortcut, reply: inApp ? { body } : { body, live: true } } : null;
     }
 
+    const asked = parseTextShortcut(text);
+    if (asked) {
+      const user = await input.loadUser();
+      if (!user) return null;
+      const { featureFlags } = await this.settings.forCompany(input.companyId);
+      const body = await this.shortcuts.answerText(asked, user, featureFlags, inApp ? '**' : '*');
+      return body ? { tier: 'shortcut', key: asked.key, reply: inApp ? { body } : { body, live: true } } : null;
+    }
+
     // Matched twice: the person is loaded only when the question is a known one.
     const user = matchHowTo(text, 'any') ? await input.loadUser() : null;
     const howTo = user ? matchHowTo(text, user.permissions) : null;
-    if (!howTo) return null;
-    const body = inApp ? howTo.body : howTo.body.replace(/\*\*/g, '*');
-    return { tier: 'howto', key: howTo.id, reply: { body } };
+    if (howTo) return { tier: 'howto', key: howTo.id, reply: { body: inApp ? howTo.body : whatsApp(howTo.body) } };
+
+    // Last: an answer the model already gave. Not when the person is answering the assistant's question.
+    if (!this.cache || asksSomething(input.lastReply)) return null;
+    const hit = await this.cache.lookup(input.companyId, text, input.promptVersion);
+    // Stored answers were written for the panel: one that talks about the panel means nothing on a phone.
+    if (!hit || (!inApp && /\b(panel|paperclip|below the chat|card)\b/i.test(hit.answer))) return null;
+    return { tier: 'cache', key: hit.id, reply: { body: inApp ? hit.answer : whatsApp(hit.answer), cacheEntryId: hit.id } };
   }
 }

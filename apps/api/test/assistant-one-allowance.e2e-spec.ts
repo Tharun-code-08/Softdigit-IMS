@@ -8,6 +8,7 @@ import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provid
 import { PlatformHealthService } from '../src/modules/agent-platform/ai/platform-health.service';
 import { UserAllowanceService } from '../src/modules/agent-platform/ai/usage/user-allowance.service';
 import { ConversationService } from '../src/modules/agent-platform/conversation/conversation.service';
+import { FreeAnswerService } from '../src/modules/agent-platform/free-answers/free-answer.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, unwrap } from './helpers/e2e-http';
@@ -35,6 +36,8 @@ describe('One AI allowance across web and WhatsApp (e2e)', () => {
     process.env.AI_ALLOWANCE_CENTS_PRO = '300';
     process.env.AI_ALLOWANCE_CENTS_PLUS = '500';
     app = await createE2eApp();
+    // These tests are about turns the model answers: no question is answered for free.
+    jest.spyOn(app.get(FreeAnswerService), 'tryAnswer').mockResolvedValue(null);
     prisma = app.get(PrismaService);
     allowance = app.get(UserAllowanceService);
     const provider = app.get<AiProvider>(AI_PROVIDER);

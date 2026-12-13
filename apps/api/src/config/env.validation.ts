@@ -309,6 +309,13 @@ export const envValidationSchema = Joi.object({
    */
   /** "false" sends every question to the model again (the WhatsApp greeting and help replies stay). */
   FREE_ANSWERS_ENABLED: Joi.string().trim().lowercase().valid('true', 'false').empty('').optional(),
+  /** Stored model answers: off, shadow (kept and measured, the model still answers; default) or enforce (served). */
+  FREE_ANSWER_CACHE_MODE: Joi.string().trim().lowercase().valid('off', 'shadow', 'enforce').empty('').optional(),
+  /** How close (cosine) a question must be to a stored one to get its answer. */
+  FREE_ANSWER_MATCH: Joi.number().min(0.8).max(1).empty('').optional(),
+  /** "false" matches word-for-word repeats only; otherwise Bedrock embeddings are used when a region is set. */
+  AI_ANSWER_EMBEDDINGS: Joi.string().trim().lowercase().valid('true', 'false').empty('').optional(),
+  AI_EMBEDDING_MODEL: Joi.string().trim().empty('').optional(),
   AI_STREAM_MODE: Joi.string().trim().lowercase().valid('progressive', 'buffered').default('progressive'),
   AI_TURN_RESERVE_MICROS: Joi.number().integer().min(1_000).max(10_000_000).default(150_000),
   /**
