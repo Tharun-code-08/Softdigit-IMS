@@ -3,7 +3,7 @@ import { BRAND } from '@/lib/brand';
 import { MarketingHeader } from '@/components/marketing/MarketingHeader';
 import { MarketingFooter } from '@/components/marketing/MarketingFooter';
 
-const EFFECTIVE_DATE = '25 July 2026';
+const EFFECTIVE_DATE = '13 December 2026';
 const CONTACT_EMAIL = 'office@softdigitconsulting.com';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -44,12 +44,8 @@ export function CancellationPolicyPage() {
 
           <Section title="Access after cancellation">
             <p>
-              <strong>Monthly plans:</strong> your access continues until the end of the current
-              billing month. No further charges will be made after cancellation is confirmed.
-            </p>
-            <p>
-              <strong>Annual plans:</strong> your access continues until the end of the paid
-              annual period.
+              Plans are billed yearly. Your access continues until the end of the paid year. No
+              further charges will be made after cancellation is confirmed.
             </p>
             <p>
               After the access period ends, your account is moved to a read-only state for 30 days
@@ -64,12 +60,8 @@ export function CancellationPolicyPage() {
 
           <Section title="Refund eligibility">
             <p>
-              <strong>Trial period:</strong> no charge is made during the 7-day free trial, so no
+              <strong>Trial period:</strong> no charge is made during the 15-day free trial, so no
               refund applies.
-            </p>
-            <p>
-              <strong>Monthly plans:</strong> we do not offer partial-month refunds. If you
-              cancel, you retain access for the remainder of the period you have paid for.
             </p>
             <p>
               <strong>Annual plans:</strong> if you cancel within 7 days of the annual payment

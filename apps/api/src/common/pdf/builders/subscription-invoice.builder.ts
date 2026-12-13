@@ -1,4 +1,5 @@
-﻿import type { BillingCycle, SubscriptionInvoice, SubscriptionPlan } from '@prisma/client';
+﻿import type { BillingCycle, SubscriptionInvoice } from '@prisma/client';
+import { planDisplayName } from '../../plans/plan-config';
 import {
   documentPdfFilename,
   formatDocumentCurrency,
@@ -27,12 +28,6 @@ function softdigitCompanyLines(invoiceSellerGstin: string | null): string[] {
   ];
 }
 
-function planDisplayName(plan: SubscriptionPlan): string {
-  if (plan === 'PLUS') return 'Plus';
-  if (plan === 'PRO') return 'Pro';
-  return 'Trial';
-}
-
 function cycleDisplayName(cycle: BillingCycle): string {
   return cycle === 'YEARLY' ? 'Yearly' : 'Monthly';
 }
@@ -50,7 +45,8 @@ export function buildSubscriptionInvoicePdfViewModel(
   const amount = invoice.amountPaise / 100;
   const tax = invoice.taxPaise / 100;
   const total = invoice.totalPaise / 100;
-  const planLabel = planDisplayName(invoice.plan);
+  // GST is charged only under the 2027 prices, so a document with tax on it names the plan Starter or Growth.
+  const planLabel = planDisplayName(invoice.plan, invoice.taxPaise > 0);
   const cycleLabel = cycleDisplayName(invoice.billingCycle);
   const isCreditNote = invoice.documentType === 'CREDIT_NOTE';
   const money = (value: number) => formatDocumentCurrency(value, invoice.currency);
