@@ -703,6 +703,7 @@ model Company {
   serialNumberEvents     SerialNumberEvent[]
 
   aiFreeAnswerLogs AiFreeAnswerLog[]
+  aiAnswerCache    AiAnswerCache[]
   @@map("companies")
 }
 
@@ -6283,6 +6284,36 @@ model AiFreeAnswerLog {
   @@index([companyId, userId, createdAt])
   @@index([createdAt])
   @@map("ai_free_answer_logs")
+}
+
+/// A model answer to a general question, reused for the same question. No company: shared with every workspace.
+model AiAnswerCache {
+  id              String    @id @default(uuid()) @db.Uuid
+  companyId       String?   @map("company_id") @db.Uuid
+  question        String    @db.Text
+  questionHash    String    @map("question_hash") @db.VarChar(64)
+  /// en | hi
+  language        String    @db.VarChar(8)
+  promptVersion   String    @map("prompt_version") @db.VarChar(16)
+  embedding       Bytes?
+  answer          String    @db.Text
+  answerEmbedding Bytes?    @map("answer_embedding")
+  /// CANDIDATE | ACTIVE | RETIRED
+  status          String    @default("CANDIDATE") @db.VarChar(16)
+  seen            Int       @default(1)
+  hits            Int       @default(0)
+  /// Times a fresh paid answer was compared with this one, and the sum of their similarities.
+  shadowHits      Int       @default(0) @map("shadow_hits")
+  shadowAgreement Float     @default(0) @map("shadow_agreement")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lastHitAt       DateTime? @map("last_hit_at") @db.Timestamptz(6)
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, questionHash, language, promptVersion])
+  @@index([language, promptVersion, companyId])
+  @@map("ai_answer_cache")
 }
 
 model AiSettings {

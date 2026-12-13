@@ -15,11 +15,11 @@ export type HowTo = {
 };
 
 /** Words that make a message a how-to question. Without one of them it is a request, for the AI (it can draft). */
-const ASK = /\b(how|where|kaise|kese|kaisay|kahan|kaha|kidhar)\b/;
+export const ASK = /\b(how|where|kaise|kese|kaisay|kahan|kaha|kidhar)\b/;
 /** Hindi typed in English letters: the answer is given the same way. */
-const HINGLISH = /\b(kaise|kese|kaisay|kahan|kaha|kidhar|kare|karu|karen|karein|karna|banaye|banau|banayein|banate|dekhe|dekhu)\b/;
+export const HINGLISH = /\b(kaise|kese|kaisay|kahan|kaha|kidhar|kare|karu|karen|karein|karna|banaye|banau|banayein|banate|dekhe|dekhu)\b/;
 
-const FILLER = new Set(
+export const FILLER = new Set(
   'how where can could do does i we you to a an the my our new in on of for from this that app software please pls plz kindly bhai sir is are be should would go find me one also kaise kese kaisay kahan kaha kidhar kare karu karen karein karna karte hai hain h mai main me mein se ka ki ke ko ek naya nayi naye apna apne hum'.split(
     ' ',
   ),
@@ -43,7 +43,7 @@ const PHRASES: Array<[RegExp, string]> = [
   [/\b(supplier payments?|payment to suppliers?)\b/g, 'pay supplier'],
 ];
 
-const WORDS: Record<string, string> = {
+export const WORDS: Record<string, string> = {
   make: 'create', add: 'create', raise: 'create', generate: 'create', banaye: 'create', banau: 'create', banayein: 'create', banate: 'create', banana: 'create', jode: 'create', enter: 'create',
   record: 'create',
   items: 'product', item: 'product', products: 'product', suppliers: 'supplier', vendor: 'supplier', vendors: 'supplier', customers: 'customer',

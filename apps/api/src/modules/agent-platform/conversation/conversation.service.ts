@@ -11,7 +11,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { TenantContext } from '@/common/tenant/tenant-context';
-import { AiOrchestratorService, REPLIES } from '../ai/ai-orchestrator.service';
+import { AiOrchestratorService, IN_APP_PROMPT_VERSION, REPLIES } from '../ai/ai-orchestrator.service';
 import { SummarizationService } from '../ai/summarization.service';
 import type { OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
 import { IntentService, MAIN_BUTTONS } from '../intent/intent.service';
@@ -390,6 +390,7 @@ export class ConversationService {
           userId: link.userId,
           text: rawText,
           loadUser: () => this.links.buildRequestUser(link),
+          promptVersion: IN_APP_PROMPT_VERSION,
           lastReply: matchRule(rawText)?.name === 'thanks' ? await this.lastReply(conversation.id) : null,
         })
       : this.intents.match(rawText);
