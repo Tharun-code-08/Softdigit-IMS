@@ -48,6 +48,8 @@ export const REPLIES = {
   unpriced: 'The AI assistant is not available right now. Ask your administrator to finish the setup.',
   turnInProgress: 'Your previous question is still being answered. Try again in a moment.',
   paused: 'The AI assistant is paused right now. Everything else in the app works as usual. Please try again later.',
+  switchedOff:
+    'The AI assistant is turned off for your workspace. Everything else in the app works as usual. For help, open Support in the app.',
   reducedNoAttachments:
     'Reading photos and PDFs is switched off for your workspace right now. You can attach an Excel or CSV file instead, or type what the document says.',
 } as const;
@@ -63,7 +65,8 @@ type TurnScope = { companyId: string; userId: string; conversationId: string | n
 
 /** The reply for a turn the platform guardrails refused (AI Command Center: emergency stop, pause, budgets). */
 function gateReply(reason: AiGateReason): string {
-  return reason === 'reduced_no_attachments' ? REPLIES.reducedNoAttachments : REPLIES.paused;
+  if (reason === 'reduced_no_attachments') return REPLIES.reducedNoAttachments;
+  return reason === 'tenant_paused' ? REPLIES.switchedOff : REPLIES.paused;
 }
 
 /** Bills each provider call of a turn as it happens, and keeps the turn inside the person's allowance. */
@@ -342,6 +345,11 @@ export class AiOrchestratorService {
   /** True while an earlier question of this person is still being answered. */
   busy(userId: string): Promise<boolean> {
     return this.allowance.turnInProgress(userId);
+  }
+
+  /** Whether SoftDigit switched AI off for this workspace (Control Center). Support chat is not part of it. */
+  async switchedOff(companyId: string): Promise<boolean> {
+    return (await this.guardrails.tenantControl(companyId)).mode === 'paused';
   }
 
   /**

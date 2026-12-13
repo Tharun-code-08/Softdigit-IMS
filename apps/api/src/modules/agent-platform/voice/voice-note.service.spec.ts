@@ -2,7 +2,7 @@ import { VoiceNoteService } from './voice-note.service';
 
 const LINK = { id: 'link1', userId: 'u1', companyId: 'c1', status: 'ACTIVE' };
 
-function harness(opts: { available?: boolean; room?: boolean; text?: string; seconds?: number; seen?: boolean; fail?: boolean; speaks?: boolean } = {}) {
+function harness(opts: { available?: boolean; room?: boolean; text?: string; seconds?: number; seen?: boolean; fail?: boolean; speaks?: boolean; refused?: string } = {}) {
   const speech = {
     available: () => opts.available ?? true,
     model: () => 'whisper-1',
@@ -23,7 +23,8 @@ function harness(opts: { available?: boolean; room?: boolean; text?: string; sec
   const usage = { record: jest.fn(async () => 'row') };
   const allowance = { hasRoom: jest.fn(async () => opts.room ?? true) };
   const voiceReply = { available: () => opts.speaks ?? false, speakReplyTo: jest.fn(async () => true) };
-  const service = new VoiceNoteService(prisma as never, speech as never, adapter as never, conversations as never, usage as never, allowance as never, voiceReply as never);
+  const guardrails = { gate: jest.fn(async () => (opts.refused ? { allowed: false, reason: opts.refused } : { allowed: true })) };
+  const service = new VoiceNoteService(prisma as never, speech as never, adapter as never, conversations as never, usage as never, allowance as never, guardrails as never, voiceReply as never);
   return { service, speech, prisma, adapter, conversations, usage, voiceReply };
 }
 
@@ -58,6 +59,16 @@ describe('VoiceNoteService', () => {
     await h.service.handle(NOTE);
     expect(h.speech.transcribe).not.toHaveBeenCalled();
     expect(h.conversations.queueOutbound.mock.calls[0]![2]).toContain('allowance');
+  });
+
+  it('does not listen to, charge or speak back a note when AI is switched off for the workspace', async () => {
+    const h = harness({ refused: 'tenant_paused', speaks: true });
+    await h.service.handle(NOTE);
+    expect(h.adapter.downloadMedia).not.toHaveBeenCalled();
+    expect(h.speech.transcribe).not.toHaveBeenCalled();
+    expect(h.usage.record).not.toHaveBeenCalled();
+    expect(h.voiceReply.speakReplyTo).not.toHaveBeenCalled();
+    expect(h.conversations.queueOutbound.mock.calls[0]![2]).toContain('turned off for your workspace');
   });
 
   it('never approves a draft from a spoken "approve": the buttons are asked for', async () => {

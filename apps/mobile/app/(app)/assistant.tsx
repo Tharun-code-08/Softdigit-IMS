@@ -71,6 +71,7 @@ export default function AssistantScreen() {
   const decide = useDecideDraft();
   const attachFile = useAttachToAssistant();
   const unavailable = status.data?.available === false;
+  const switchedOff = status.data?.switchedOff === true;
   const readsDocuments = status.data?.readsDocuments === true;
   const draft = pending.data && pending.data.status === 'WAITING_APPROVAL' ? pending.data : null;
   const busy = ask.isPending || attaching !== null;
@@ -164,7 +165,11 @@ export default function AssistantScreen() {
     <View style={styles.intro}>
       {unavailable ? (
         <Card style={styles.notice}>
-          <Text style={styles.noticeText}>{`The assistant isn’t set up yet. An administrator needs to add the AI provider key on the server.${'\n'}You can still send an Excel or CSV file to import.`}</Text>
+          <Text style={styles.noticeText}>
+            {switchedOff
+              ? 'The AI assistant is turned off for your workspace. For help, use Contact support.'
+              : `The assistant isn’t set up yet. An administrator needs to add the AI provider key on the server.${'\n'}You can still send an Excel or CSV file to import.`}
+          </Text>
         </Card>
       ) : null}
       {turns.length === 0 ? (
@@ -228,13 +233,13 @@ export default function AssistantScreen() {
           )}
         />
         <View style={styles.composer}>
-          <Pressable onPress={() => setPicking(true)} disabled={busy} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed, busy && styles.disabled]} accessibilityRole="button" accessibilityLabel={readsDocuments ? 'Send a photo or a file' : 'Send an Excel or CSV file'}>
+          <Pressable onPress={() => setPicking(true)} disabled={busy || switchedOff} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed, (busy || switchedOff) && styles.disabled]} accessibilityRole="button" accessibilityLabel={readsDocuments ? 'Send a photo or a file' : 'Send an Excel or CSV file'}>
             <Ionicons name="attach" size={22} color={colors.text} />
           </Pressable>
           <TextInput
             value={text}
             onChangeText={setText}
-            placeholder={unavailable ? 'The assistant is not set up yet' : 'Ask about stock, sales, purchases…'}
+            placeholder={switchedOff ? 'AI is turned off' : unavailable ? 'The assistant is not set up yet' : 'Ask about stock, sales, purchases…'}
             placeholderTextColor={colors.muted}
             editable={!unavailable}
             multiline

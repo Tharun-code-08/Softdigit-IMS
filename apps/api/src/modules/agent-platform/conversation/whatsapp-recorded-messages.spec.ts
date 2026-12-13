@@ -70,7 +70,7 @@ function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) =
   const queue = { add: jest.fn(async (_name: string, data: { messageId: string }) => void jobs.push(data)) };
   const adapter = { markRead: jest.fn().mockResolvedValue(undefined), downloadMedia: jest.fn().mockResolvedValue({ buffer: jpeg, mimeType: 'image/jpeg' }), isConfigured: () => false };
   const draft: PhotoReply = { body: 'Draft #8: 3 items for Ravi Traders', action: { kind: 'draft', taskNumber: 8, blocked: false }, readings: [{ number: 41, rendering: '[Photo reading #41]' }], failed: false, ...opts.reply } as PhotoReply;
-  const orchestrator = { respondToPhotos: jest.fn().mockResolvedValue(draft), respond: jest.fn().mockResolvedValue('AI answer'), busy: jest.fn().mockResolvedValue(false) };
+  const orchestrator = { respondToPhotos: jest.fn().mockResolvedValue(draft), respond: jest.fn().mockResolvedValue('AI answer'), busy: jest.fn().mockResolvedValue(false), switchedOff: jest.fn().mockResolvedValue(false) };
   const outbox = { queueReply: jest.fn().mockResolvedValue(undefined), queueText: jest.fn().mockResolvedValue(undefined) };
   const links = { touchLastSeen: jest.fn().mockResolvedValue(undefined) };
   const config = { get: (k: string) => ({ WHATSAPP_APP_SECRET: 'secret', WHATSAPP_PHONE_NUMBER_ID: '111', PUBLIC_WEB_URL: 'https://app.example.com' })[k] };

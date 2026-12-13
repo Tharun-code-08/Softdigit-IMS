@@ -23,7 +23,7 @@ export function useAssistantStatus() {
     queryKey: assistantKeys.status,
     staleTime: 5 * 60_000,
     retry: false,
-    queryFn: async () => unwrapData<{ available: boolean; readsDocuments?: boolean }>((await api.get('/assistant/status')).data),
+    queryFn: async () => unwrapData<{ available: boolean; readsDocuments?: boolean; switchedOff?: boolean }>((await api.get('/assistant/status')).data),
   });
 }
 

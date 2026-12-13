@@ -260,7 +260,7 @@ describe('AssistantGuardService', () => {
 
 describe('AssistantController', () => {
   function controller(reply: { status: string; reply: string } = { status: 'ok', reply: 'Hi' }) {
-    const orchestrator = { respondInApp: jest.fn().mockResolvedValue(reply), inAppAvailable: jest.fn().mockReturnValue(true), visionAvailable: jest.fn().mockReturnValue(false) };
+    const orchestrator = { respondInApp: jest.fn().mockResolvedValue(reply), inAppAvailable: jest.fn().mockReturnValue(true), visionAvailable: jest.fn().mockReturnValue(false), switchedOff: jest.fn().mockResolvedValue(false) };
     const g = guard();
     const drafts = {
       conversationFor: jest.fn().mockResolvedValue('conv-1'),
@@ -291,7 +291,15 @@ describe('AssistantController', () => {
     expect(result).toEqual({ status: 'ok', reply: 'Hi', sig: g.sign('u1', 'Hi'), draft: null });
     // The user's in-app conversation goes with it, so write tools can draft (AI-1).
     expect(orchestrator.respondInApp).toHaveBeenCalledWith(user, [{ role: 'user', text: 'hi' }], 'low stock?', 'conv-1');
-    expect(c.status()).toEqual({ available: true, readsDocuments: false });
+    expect(await c.status(user)).toEqual({ available: true, readsDocuments: false, switchedOff: false });
+  });
+
+  it('says AI is switched off for a workspace SoftDigit turned it off for', async () => {
+    const { controller: c, orchestrator } = controller();
+    orchestrator.switchedOff.mockResolvedValue(true);
+    orchestrator.visionAvailable.mockReturnValue(true);
+    expect(await c.status(user)).toEqual({ available: false, readsDocuments: false, switchedOff: true });
+    expect(orchestrator.switchedOff).toHaveBeenCalledWith(user.companyId);
   });
 
   it('refuses an override attempt without calling the model', async () => {

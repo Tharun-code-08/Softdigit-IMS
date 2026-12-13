@@ -93,7 +93,7 @@ function resetAll() {
   server = new Map();
   sessionStorage.clear();
   localStorage.clear();
-  useAssistantStore.setState({ open: false, mode: 'panel', activeId: null });
+  useAssistantStore.setState({ open: false, switchedOff: false, mode: 'panel', activeId: null });
   useAuthStore.setState({ user: { id: 'u1', name: 'Asha Rao', companyId: 'c1' } } as never);
   mocks.status.mockResolvedValue({ available: true });
   mocks.usage.mockResolvedValue({ percentUsed: 12, state: 'ok', resetsAt: '2026-12-31T18:30:00.000Z' });
@@ -127,6 +127,16 @@ describe('AiAssistant', () => {
     openPanel();
     expect(screen.getByRole('dialog', { name: 'AI assistant' })).toBeInTheDocument();
     fireEvent.click(panel().getByRole('button', { name: 'Close AI assistant' }));
+    expect(screen.queryByTestId('ai-assistant-panel')).not.toBeInTheDocument();
+  });
+
+  it('shows no Ask AI button, and tells the Support button, when AI is switched off for the workspace', async () => {
+    mocks.status.mockResolvedValue({ available: false, switchedOff: true });
+    renderAssistant();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Open AI assistant' })).not.toBeInTheDocument());
+    expect(useAssistantStore.getState().switchedOff).toBe(true);
+    act(() => useAssistantStore.getState().setOpen(true));
+    await waitFor(() => expect(useAssistantStore.getState().open).toBe(false));
     expect(screen.queryByTestId('ai-assistant-panel')).not.toBeInTheDocument();
   });
 
