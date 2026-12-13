@@ -29,6 +29,14 @@ describe('SubscriptionWriteGuard', () => {
     }
   });
 
+  it('keeps the sign-up steps writable: an unpaid placeholder workspace reads as an ended trial', async () => {
+    const guard = new SubscriptionWriteGuard(blocked as never);
+    for (const url of ['/api/v1/welcome/quote', '/api/v1/welcome/checkout', '/api/v1/welcome/payment/verify', '/api/v1/welcome/trial/start']) {
+      await expect(guard.canActivate(ctx('POST', url))).resolves.toBe(true);
+    }
+    await expect(guard.canActivate(ctx('POST', '/api/v1/welcome-kits'))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('B6.2a: lets an API key be revoked on an expired plan, but not created', async () => {
     const guard = new SubscriptionWriteGuard(blocked as never);
     await expect(guard.canActivate(ctx('POST', '/api/v1/api-access/keys/7c0e6d2a-1111-4222-8333-944444444444/revoke'))).resolves.toBe(true);
