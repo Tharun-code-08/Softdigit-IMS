@@ -1,15 +1,23 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { TranscribeStreamingClient } from '@aws-sdk/client-transcribe-streaming';
+import { oggOpusToPcm, oggSeconds, transcribePcm } from './transcribe-speech';
 
-export type Transcript = { text: string; seconds: number };
+/** `unheard`: the note was not sent to the service, so nothing is charged for it. */
+export type Transcript = { text: string; seconds: number; unheard?: boolean };
 
 /** Price of one minute of audio, in millionths of a dollar (OpenAI's whisper-1 / gpt-4o-transcribe: $0.006). */
 const DEFAULT_MICROS_PER_MINUTE = 6_000;
+/** Amazon Transcribe streaming in Mumbai: $0.01 a minute ($0.0001667 a second), at least 15 seconds a request. */
+const TRANSCRIBE_MICROS_PER_MINUTE = 10_000;
+const TRANSCRIBE_MIN_SECONDS = 15;
+const TRANSCRIBE_LANGUAGES = 'en-IN,hi-IN,ta-IN';
 
 /**
- * Turns a voice note into text through any OpenAI-compatible `/audio/transcriptions` endpoint (OpenAI, Groq,
- * Fireworks...). Off unless SPEECH_TO_TEXT_API_KEY is set, so nothing changes for a server that has not chosen one.
- * The language is detected by the service (English, Tamil, Hindi and mixed speech).
+ * Turns a voice note into text, with Amazon Transcribe in the server's own AWS account
+ * (SPEECH_TO_TEXT_PROVIDER=transcribe; the instance role signs the call) or any OpenAI-compatible
+ * `/audio/transcriptions` endpoint (SPEECH_TO_TEXT_API_KEY). Off until one of them is set. The language is detected by
+ * the service (English, Tamil, Hindi).
  */
 @Injectable()
 export class SpeechToTextService {
@@ -21,12 +29,21 @@ export class SpeechToTextService {
     return (this.config?.get<string>(key) ?? '').trim();
   }
 
+  private amazon(): boolean {
+    return this.get('SPEECH_TO_TEXT_PROVIDER').toLowerCase() === 'transcribe';
+  }
+
   available(): boolean {
-    return Boolean(this.get('SPEECH_TO_TEXT_API_KEY'));
+    return this.amazon() || Boolean(this.get('SPEECH_TO_TEXT_API_KEY'));
   }
 
   model(): string {
-    return this.get('SPEECH_TO_TEXT_MODEL') || 'whisper-1';
+    return this.amazon() ? 'amazon-transcribe' : this.get('SPEECH_TO_TEXT_MODEL') || 'whisper-1';
+  }
+
+  /** The name usage is recorded under. */
+  providerName(): string {
+    return this.amazon() ? 'amazon-transcribe' : 'speech-to-text';
   }
 
   /** Longest voice note heard, in seconds (default 120). */
@@ -38,11 +55,30 @@ export class SpeechToTextService {
   /** What `seconds` of audio costs, in millionths of a dollar. */
   costMicros(seconds: number): number {
     const perMinute = Number(this.get('SPEECH_TO_TEXT_MICROS_PER_MINUTE'));
-    const rate = Number.isFinite(perMinute) && perMinute >= 0 && this.get('SPEECH_TO_TEXT_MICROS_PER_MINUTE') ? perMinute : DEFAULT_MICROS_PER_MINUTE;
-    return Math.ceil((Math.max(seconds, 1) / 60) * rate);
+    const rate = Number.isFinite(perMinute) && perMinute >= 0 && this.get('SPEECH_TO_TEXT_MICROS_PER_MINUTE') ? perMinute : this.amazon() ? TRANSCRIBE_MICROS_PER_MINUTE : DEFAULT_MICROS_PER_MINUTE;
+    return Math.ceil((Math.max(seconds, this.amazon() ? TRANSCRIBE_MIN_SECONDS : 1) / 60) * rate);
+  }
+
+  private client?: TranscribeStreamingClient;
+
+  protected transcribeClient(): Pick<TranscribeStreamingClient, 'send'> {
+    this.client ??= new TranscribeStreamingClient({ region: this.get('SPEECH_TO_TEXT_REGION') || this.get('AWS_REGION') || 'ap-south-1' });
+    return this.client;
+  }
+
+  private async transcribeWithAmazon(audio: Buffer, signal?: AbortSignal): Promise<Transcript> {
+    // WhatsApp voice notes are Ogg Opus; an attached mp3 or m4a file is not heard.
+    const length = oggSeconds(audio);
+    if (length === null) throw new Error('Not an Ogg Opus voice note');
+    if (length > this.maxSeconds() + 5) return { text: '', seconds: length, unheard: true };
+    const languages = (this.get('SPEECH_TO_TEXT_LANGUAGES') || TRANSCRIBE_LANGUAGES).split(',').map((l) => l.trim()).filter(Boolean);
+    const pcm = await oggOpusToPcm(audio);
+    // Transcribe answers in about the time the note takes to play.
+    return { text: await transcribePcm(this.transcribeClient(), pcm, languages, signal ?? AbortSignal.timeout(Math.ceil(length + 60) * 1000)), seconds: length };
   }
 
   async transcribe(audio: Buffer, mimeType: string, signal?: AbortSignal): Promise<Transcript> {
+    if (this.amazon()) return this.transcribeWithAmazon(audio, signal);
     const base = (this.get('SPEECH_TO_TEXT_BASE_URL') || 'https://api.openai.com/v1').replace(/\/+$/, '');
     const type = mimeType.split(';')[0]!.trim() || 'audio/ogg';
     const ext = type.includes('mpeg') || type.includes('mp3') ? 'mp3' : type.includes('mp4') || type.includes('m4a') || type.includes('aac') ? 'm4a' : type.includes('amr') ? 'amr' : 'ogg';

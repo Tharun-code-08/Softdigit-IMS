@@ -6,6 +6,7 @@ function harness(opts: { available?: boolean; room?: boolean; text?: string; sec
   const speech = {
     available: () => opts.available ?? true,
     model: () => 'whisper-1',
+    providerName: () => 'speech-to-text',
     maxSeconds: () => 120,
     costMicros: (s: number) => Math.ceil((s / 60) * 6000),
     transcribe: jest.fn(async () => {

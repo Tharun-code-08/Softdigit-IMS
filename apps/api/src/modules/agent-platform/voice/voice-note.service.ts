@@ -7,7 +7,7 @@ import { UsageLimitService } from '../ai/usage/usage-limit.service';
 import { UserAllowanceService } from '../ai/usage/user-allowance.service';
 import { WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { ConversationService } from '../conversation/conversation.service';
-import { SpeechToTextService } from './speech-to-text.service';
+import { SpeechToTextService, type Transcript } from './speech-to-text.service';
 import { VoiceReplyService } from './voice-reply.service';
 
 export type InboundVoice = { waMessageId: string; from: string; mediaId: string; mimeType: string; timestamp?: Date };
@@ -52,7 +52,7 @@ export class VoiceNoteService {
       await this.sayLater(link.id, inbound.from, 'Your AI allowance for this month is used up, so I can’t listen to voice notes right now. Please type your message.');
       return;
     }
-    let transcript: { text: string; seconds: number };
+    let transcript: Transcript;
     try {
       void this.adapter.markRead(inbound.waMessageId, { typing: true }).catch(() => undefined);
       const audio = (await this.adapter.downloadMedia(inbound.mediaId, MAX_AUDIO_BYTES)).buffer;
@@ -62,7 +62,7 @@ export class VoiceNoteService {
       await this.sayLater(link.id, inbound.from, 'I couldn’t listen to that voice note just now. Please try again, or type it.');
       return;
     }
-    await this.charge(link.companyId, link.userId, transcript.seconds);
+    if (!transcript.unheard) await this.charge(link.companyId, link.userId, transcript.seconds);
 
     const text = transcript.text.replace(/\s+/g, ' ').trim().slice(0, 1_000);
     if (transcript.seconds > this.speech.maxSeconds() + 5) {
@@ -103,7 +103,7 @@ export class VoiceNoteService {
           model: this.speech.model(),
           role: AiModelRole.INTENT,
           purpose: AiUsagePurpose.WHATSAPP,
-          provider: 'speech-to-text',
+          provider: this.speech.providerName(),
           inputTokens: 0,
           outputTokens: 0,
           costMicros,

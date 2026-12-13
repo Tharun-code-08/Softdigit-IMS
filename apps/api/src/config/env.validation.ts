@@ -240,14 +240,19 @@ export const envValidationSchema = Joi.object({
   AI_EFFORT: Joi.string().trim().lowercase().valid('low', 'medium', 'high', 'xhigh', 'max').empty('').optional(),
   AI_BASE_URL: Joi.string().uri().optional(),
   /**
-   * Voice notes on WhatsApp: any OpenAI-compatible /audio/transcriptions service. Off while the key is unset (a voice
-   * note then gets "please type it"). Base URL defaults to OpenAI; model to whisper-1.
+   * Voice notes on WhatsApp. `transcribe` hears them with Amazon Transcribe (the instance role needs
+   * transcribe:StartStreamTranscription); otherwise any OpenAI-compatible /audio/transcriptions service with a key.
+   * Off while neither is set (a voice note then gets "please type it"). Base URL defaults to OpenAI; model to whisper-1.
    */
+  SPEECH_TO_TEXT_PROVIDER: Joi.string().trim().lowercase().valid('transcribe', 'openai').empty('').optional(),
+  SPEECH_TO_TEXT_REGION: Joi.string().trim().empty('').optional(),
+  /** Languages Amazon Transcribe chooses between, the likeliest first (default en-IN,hi-IN,ta-IN). */
+  SPEECH_TO_TEXT_LANGUAGES: Joi.string().trim().empty('').optional(),
   SPEECH_TO_TEXT_API_KEY: Joi.string().trim().empty('').optional(),
   SPEECH_TO_TEXT_BASE_URL: Joi.string().uri().empty('').optional(),
   SPEECH_TO_TEXT_MODEL: Joi.string().trim().empty('').optional(),
   SPEECH_TO_TEXT_MAX_SECONDS: Joi.number().integer().min(5).max(900).empty('').optional(),
-  /** What a minute of audio costs, in millionths of a dollar, for the AI allowance (default 6000 = $0.006). */
+  /** What a minute of audio costs, in millionths of a dollar, for the AI allowance (default 6000, or 10000 with transcribe). */
   SPEECH_TO_TEXT_MICROS_PER_MINUTE: Joi.number().integer().min(0).empty('').optional(),
   /**
    * Voice replies to voice notes: Amazon Polly in the server's AWS account (the instance role needs polly:SynthesizeSpeech).
