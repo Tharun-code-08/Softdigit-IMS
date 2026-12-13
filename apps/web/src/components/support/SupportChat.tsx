@@ -68,6 +68,7 @@ export function SupportChat() {
   const open = useSupportStore((s) => s.open);
   const setSupportOpen = useSupportStore((s) => s.setOpen);
   const assistantOpen = useAssistantStore((s) => s.open);
+  const aiOff = useAssistantStore((s) => s.switchedOff);
   const visible = usePageVisible();
   const { data: availability } = useQuery({ queryKey: ['support', 'availability'], queryFn: supportApi.availability, staleTime: 5 * 60_000, retry: false });
   const available = availability?.available === true;
@@ -259,7 +260,10 @@ export function SupportChat() {
         type="button"
         onClick={() => setSupportOpen(true)}
         data-testid="support-launcher"
-        className="fixed bottom-20 right-5 z-40 flex h-11 items-center gap-2 rounded-full border border-border bg-card pl-3 pr-4 text-sm font-semibold text-foreground shadow-lg transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-sm:pr-3"
+        className={cn(
+          'fixed right-5 z-40 flex h-11 items-center gap-2 rounded-full border border-border bg-card pl-3 pr-4 text-sm font-semibold text-foreground shadow-lg transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-sm:pr-3',
+          aiOff ? 'bottom-5' : 'bottom-20',
+        )}
         aria-label={unread ? 'Support chat, new reply' : 'Support chat'}
       >
         <MessageCircle className="h-4 w-4" />

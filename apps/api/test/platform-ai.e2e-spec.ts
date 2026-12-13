@@ -263,8 +263,10 @@ describe('AI Command Center (e2e)', () => {
     expect([first.replayed, again.replayed]).toEqual([false, true]);
     expect((await api.put(`/api/v1/platform/ai/tenants/${ctx.companyId}`).send({ ...body, mode: 'reduced' })).status).toBe(409);
 
-    expect((await ask(ctx)).message.text).toContain('paused');
+    expect((await ask(ctx)).message.text).toContain('turned off for your workspace');
+    expect((await authed(app, ctx.token).get('/api/v1/assistant/status')).body.data).toMatchObject({ available: false, readsDocuments: false, switchedOff: true });
     expect((await ask(other)).status).toBe('ok');
+    expect((await authed(app, other.token).get('/api/v1/assistant/status')).body.data.switchedOff).toBe(false);
     // The support bot is SoftDigit's cost and is not stopped by a tenant pause.
     expect((await supportChat(ctx)).status).toBe(SupportStatus.BOT);
 

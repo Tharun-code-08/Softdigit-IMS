@@ -7,5 +7,6 @@ export function guardrailsMock(gate: AiGate = { allowed: true, tenant: DEFAULT_T
     tighten: jest.fn((resolved: unknown) => resolved),
     controlsNow: jest.fn(() => DEFAULT_AI_CONTROLS),
     preferBackup: jest.fn(() => false),
+    tenantControl: jest.fn().mockResolvedValue(DEFAULT_TENANT_CONTROL),
   };
 }

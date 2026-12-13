@@ -1,5 +1,6 @@
 import { ChannelLinkStatus } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
+import { REPLIES } from '../ai/ai-orchestrator.service';
 import { ConversationService } from './conversation.service';
 
 // WhatsApp text turns, including "approve #N", must run inside the linked company with row-level security on.
@@ -17,7 +18,7 @@ describe('ConversationService: text turns on WhatsApp keep to the linked company
     };
     const links = { touchLastSeen: jest.fn().mockResolvedValue(undefined) };
     const service = new ConversationService(
-      prisma as never, links as never, {} as never, { busy: jest.fn().mockResolvedValue(false) } as never, {} as never, {} as never, { detect: () => null } as never, { maybeSummarize: jest.fn().mockResolvedValue(undefined) } as never, {} as never, {} as never, { detect: () => false } as never, {} as never, { hasWaitingPhotos: jest.fn().mockResolvedValue(false) } as never, {} as never,
+      prisma as never, links as never, {} as never, { busy: jest.fn().mockResolvedValue(false), switchedOff: jest.fn().mockResolvedValue(false) } as never, {} as never, {} as never, { detect: () => null } as never, { maybeSummarize: jest.fn().mockResolvedValue(undefined) } as never, {} as never, {} as never, { detect: () => false } as never, {} as never, { hasWaitingPhotos: jest.fn().mockResolvedValue(false) } as never, {} as never,
     );
     const reply = jest.fn(async () => {
       seen.push(TenantContext.get());
@@ -34,5 +35,22 @@ describe('ConversationService: text turns on WhatsApp keep to the linked company
 
     expect(reply).toHaveBeenCalledTimes(1);
     expect(seen[0]).toEqual({ companyId: 'c1', inRLSTx: false, systemAccess: false });
+  });
+
+  it('answers nothing but the alert commands while AI is switched off for the workspace', async () => {
+    const orchestrator = { switchedOff: jest.fn().mockResolvedValue(true), respond: jest.fn() };
+    const commands = { detect: (text: string) => (text === 'stop' ? 'stop' : null), execute: jest.fn().mockResolvedValue({ body: 'Alerts stopped' }) };
+    const intents = { resolveButtonId: jest.fn(), match: jest.fn() };
+    const service = new ConversationService(
+      {} as never, {} as never, intents as never, orchestrator as never, {} as never, {} as never, commands as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    const reply = (text: string) =>
+      (service as unknown as { buildReply: (...a: unknown[]) => Promise<{ body: string }> }).buildReply(link, conversation, text, 'msg-1');
+
+    expect(await reply('what is low on stock?')).toEqual({ body: REPLIES.switchedOff });
+    expect(await reply('approve #7')).toEqual({ body: REPLIES.switchedOff });
+    expect(await reply('stop')).toEqual({ body: 'Alerts stopped' });
+    expect(intents.match).not.toHaveBeenCalled();
+    expect(orchestrator.respond).not.toHaveBeenCalled();
   });
 });

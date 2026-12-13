@@ -163,7 +163,7 @@ describe('AI Command Center (release 6)', () => {
     const change = (await screen.findByRole('button', { name: 'Change…' })) as HTMLButtonElement;
     await waitFor(() => expect(change.disabled).toBe(false));
     fireEvent.click(change);
-    fireEvent.click(screen.getByLabelText(/Paused/));
+    fireEvent.click(screen.getByLabelText(/^Off/));
     fireEvent.change(screen.getByLabelText('Monthly cost cap'), { target: { value: '50' } });
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Runaway usage, ticket 77' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

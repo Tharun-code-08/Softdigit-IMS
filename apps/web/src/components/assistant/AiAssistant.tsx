@@ -147,7 +147,13 @@ export function AiAssistant() {
   /** Follow new messages only while the reader is at the bottom (or has just asked). */
   const stickRef = useRef(true);
 
-  const status = useQuery({ queryKey: ['assistant', 'status'], queryFn: assistantApi.status, enabled: open, staleTime: 5 * 60_000, retry: false });
+  // Asked before the panel is opened: a workspace with AI switched off shows no Ask AI button at all.
+  const status = useQuery({ queryKey: ['assistant', 'status', companyId], queryFn: assistantApi.status, enabled: !!companyId, staleTime: 5 * 60_000, retry: false });
+  const switchedOff = status.data?.switchedOff === true;
+  useEffect(() => {
+    useAssistantStore.getState().setSwitchedOff(switchedOff);
+    if (switchedOff && open) setOpen(false);
+  }, [switchedOff, open, setOpen]);
   const unavailable = status.data?.available === false;
   const readsDocuments = status.data?.readsDocuments === true;
 
@@ -778,6 +784,7 @@ export function AiAssistant() {
     </div>
   );
 
+  if (switchedOff) return null;
   return (
     <div className="no-print">
       {open && (

@@ -468,7 +468,7 @@ export function AiCommandCenterPage() {
 
       {v && (
         <>
-          <Section title="Tenants with their own AI setting" description="Paused, reduced or capped by SoftDigit. Change one from the tenant's AI allowance page.">
+          <Section title="Tenants with their own AI setting" description="Switched off, reduced or capped by SoftDigit. Change one from the tenant's AI allowance page.">
             <Table
               caption="Tenant AI settings"
               head={

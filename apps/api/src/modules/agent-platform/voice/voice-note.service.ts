@@ -2,6 +2,8 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AiModelRole, AiUsagePurpose, ChannelLinkStatus, ChatChannel } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
+import { REPLIES } from '../ai/ai-orchestrator.service';
+import { AiGuardrailsService } from '../ai/usage/ai-guardrails.service';
 import { microsToCents } from '../ai/usage/model-cost';
 import { UsageLimitService } from '../ai/usage/usage-limit.service';
 import { UserAllowanceService } from '../ai/usage/user-allowance.service';
@@ -35,6 +37,7 @@ export class VoiceNoteService {
     private readonly conversations: ConversationService,
     private readonly usage: UsageLimitService,
     private readonly allowance: UserAllowanceService,
+    private readonly guardrails: AiGuardrailsService,
     @Optional() private readonly voiceReply?: VoiceReplyService,
   ) {}
 
@@ -48,6 +51,12 @@ export class VoiceNoteService {
     const link = await this.prisma.userChannelLink.findUnique({ where: { channel_phoneNumber: { channel: ChatChannel.WHATSAPP, phoneNumber: inbound.from } } });
     if (!link || link.status !== ChannelLinkStatus.ACTIVE) return;
 
+    // Before anything is paid for: AI switched off, stopped or over budget means the note is not listened to.
+    const gate = await this.guardrails.gate(AiUsagePurpose.WHATSAPP, link.companyId);
+    if (!gate.allowed) {
+      await this.sayLater(link.id, inbound.from, gate.reason === 'tenant_paused' ? REPLIES.switchedOff : REPLIES.paused);
+      return;
+    }
     if (!(await this.allowance.hasRoom(link.userId))) {
       await this.sayLater(link.id, inbound.from, 'Your AI allowance for this month is used up, so I can’t listen to voice notes right now. Please type your message.');
       return;

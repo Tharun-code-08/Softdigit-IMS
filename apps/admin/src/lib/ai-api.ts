@@ -80,7 +80,7 @@ export const aiApi = {
     put<TenantAiControl & { replayed: boolean }>(`/platform/ai/tenants/${companyId}`, body),
 };
 
-export const TENANT_MODE_LABEL: Record<TenantAiMode, string> = { normal: 'Normal', reduced: 'Reduced service', paused: 'Paused' };
+export const TENANT_MODE_LABEL: Record<TenantAiMode, string> = { normal: 'Normal', reduced: 'Reduced service', paused: 'Off' };
 
 /** "12.5%" or a dash when there is nothing to measure. */
 export const pct = (n: number | null | undefined) => (n === null || n === undefined ? '—' : `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })}%`);

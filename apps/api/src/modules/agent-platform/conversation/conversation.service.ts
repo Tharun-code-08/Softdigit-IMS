@@ -229,6 +229,12 @@ export class ConversationService {
     if (!link || link.status !== ChannelLinkStatus.ACTIVE) return;
 
     const conversation = await this.getOrCreateActiveConversation(link);
+    // Switched off: say so before anything is downloaded, stored or imported.
+    if (await this.orchestrator.switchedOff(link.companyId)) {
+      await this.persistInbound(conversation, { waMessageId: inbound.waMessageId, from: inbound.from, text: `[${inbound.kind}]`, timestamp: inbound.timestamp });
+      await this.queueOutboundText(conversation, REPLIES.switchedOff);
+      return;
+    }
     const mime = inbound.mimeType.split(';')[0].trim().toLowerCase();
     const named = inbound.filename?.trim();
     const spreadsheet = (named && isSpreadsheet(named)) || SPREADSHEET_TYPES.has(mime);
@@ -337,6 +343,8 @@ export class ConversationService {
     // 1. Notification preference commands — must execute before intent/AI.
     const notifCommand = this.notifCommands.detect(rawText);
     if (notifCommand) return this.notifCommands.execute(link, notifCommand);
+    // AI switched off for the workspace: nothing else is answered, not even the replies that need no AI call.
+    if (await this.orchestrator.switchedOff(link.companyId)) return { body: REPLIES.switchedOff };
     // 1b. "usage" / "limit": what is left of the month's AI allowance. No AI call, so it answers even at 100%.
     if (this.usageCommand.detect(rawText)) return this.usageCommand.reply(link);
 

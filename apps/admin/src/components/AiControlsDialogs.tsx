@@ -162,10 +162,10 @@ export function EmergencyStopDialog({ controls, onClose }: { controls: AiControl
 const MODE_HELP: Record<TenantAiMode, string> = {
   normal: 'Their own limits and allowances apply.',
   reduced: 'No photos or PDFs, and a daily question cap for the whole workspace.',
-  paused: 'The assistant answers nothing. Support chat is not affected.',
+  paused: 'No Ask AI on web or phone, and the WhatsApp assistant answers nothing. Support chat still works.',
 };
 
-/** One tenant's platform AI setting: pause, reduced service and a monthly cost cap. */
+/** One tenant's platform AI setting: off, reduced service and a monthly cost cap. */
 export function TenantAiDialog({ companyId, companyName, current, onClose }: { companyId: string; companyName: string; current: TenantAiControl; onClose: () => void }) {
   const [requestId] = useState(() => crypto.randomUUID());
   const [mode, setMode] = useState<TenantAiMode>(current.mode);

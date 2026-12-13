@@ -133,8 +133,13 @@ export class AssistantController {
 
   @Get('status')
   @ApiOperation({ summary: 'Whether the AI assistant is set up and answering, and whether it can read photos and PDFs' })
-  status(): { available: boolean; readsDocuments: boolean } {
-    return { available: this.orchestrator.inAppAvailable(), readsDocuments: this.orchestrator.visionAvailable() };
+  async status(@CurrentUser() user: RequestUser): Promise<{ available: boolean; readsDocuments: boolean; switchedOff: boolean }> {
+    const switchedOff = user.companyId ? await this.orchestrator.switchedOff(user.companyId) : false;
+    return {
+      available: !switchedOff && this.orchestrator.inAppAvailable(),
+      readsDocuments: !switchedOff && this.orchestrator.visionAvailable(),
+      switchedOff,
+    };
   }
 
   @Get('usage')

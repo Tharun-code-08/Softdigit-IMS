@@ -27,6 +27,9 @@ forgetOldChats();
 
 type AssistantState = {
   open: boolean;
+  /** SoftDigit switched AI off for this workspace: no Ask AI button, and Support takes its corner. */
+  switchedOff: boolean;
+  setSwitchedOff: (switchedOff: boolean) => void;
   mode: AssistantMode;
   /** The chat on screen; null is a new chat, which the server makes when its first question is sent. */
   activeId: string | null;
@@ -44,6 +47,8 @@ type AssistantState = {
  */
 export const useAssistantStore = create<AssistantState>((set) => ({
   open: false,
+  switchedOff: false,
+  setSwitchedOff: (switchedOff) => set({ switchedOff }),
   mode: loadMode(),
   activeId: null,
   setOpen: (open) => set({ open }),

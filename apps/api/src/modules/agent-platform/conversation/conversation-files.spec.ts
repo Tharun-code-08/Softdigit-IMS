@@ -20,8 +20,9 @@ function harness() {
     userChannelLink: { findUnique: jest.fn().mockResolvedValue({ ...link, status: 'ACTIVE' }) },
     conversation: { findFirst: jest.fn().mockResolvedValue(conversation) },
   };
+  const orchestrator = { switchedOff: jest.fn().mockResolvedValue(false) };
   const service = new ConversationService(
-    prisma as never, links as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, adapter as never, files as never, {} as never, {} as never, photos as never, {} as never,
+    prisma as never, links as never, {} as never, orchestrator as never, {} as never, {} as never, {} as never, {} as never, adapter as never, files as never, {} as never, {} as never, photos as never, {} as never,
   );
   const reply = (inbound: Partial<InboundFile>) =>
     (service as unknown as { fileReply: (...a: unknown[]) => Promise<{ body: string; buttons?: { id: string }[] }> }).fileReply(
@@ -29,7 +30,7 @@ function harness() {
     );
   const arrive = (inbound: Partial<InboundFile>) =>
     service.handleInboundFile({ waMessageId: 'wamid.2', from: '919800000001', kind: 'image', mediaId: 'M2', mimeType: 'image/jpeg', ...inbound });
-  return { service, links, adapter, files, photos, prisma, reply, arrive };
+  return { service, links, adapter, files, photos, prisma, orchestrator, reply, arrive };
 }
 
 describe('ConversationService: files on WhatsApp (AI-5)', () => {
@@ -70,6 +71,19 @@ describe('ConversationService: files on WhatsApp (AI-5)', () => {
     expect((await h.reply({ mimeType: 'text/csv', filename: 'big.csv' })).body).toContain('Split the sheet');
     h.adapter.downloadMedia.mockRejectedValueOnce(new Error('network'));
     expect((await h.reply({ mimeType: 'text/csv', filename: 'big.csv' })).body).toContain('send it again');
+  });
+
+  it('takes no photo or file while AI is switched off for the workspace', async () => {
+    const h = harness();
+    h.orchestrator.switchedOff.mockResolvedValue(true);
+    const queued = jest.fn().mockResolvedValue(undefined);
+    Object.assign(h.service, { persistInbound: jest.fn().mockResolvedValue({ id: 'msg-1' }), queueOutboundText: queued });
+    await h.arrive({ kind: 'image', mimeType: 'image/jpeg' });
+    await h.arrive({ kind: 'document', mimeType: 'text/csv', filename: 'a.csv', waMessageId: 'wamid.4' });
+    expect(h.photos.receive).not.toHaveBeenCalled();
+    expect(h.adapter.downloadMedia).not.toHaveBeenCalled();
+    expect(h.files.receive).not.toHaveBeenCalled();
+    expect(queued).toHaveBeenCalledWith(conversation, REPLIES.switchedOff);
   });
 
   it('asks an inactive account to contact the administrator', async () => {

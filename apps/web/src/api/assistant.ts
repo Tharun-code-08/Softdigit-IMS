@@ -159,8 +159,8 @@ export const ASSISTANT_HISTORY_LIMIT = 12;
 export type PhotoStage = { step: 'reading' | 'matching' | 'checking' | 'answering'; lines?: number };
 
 export const assistantApi = {
-  status: async (): Promise<{ available: boolean; readsDocuments?: boolean }> =>
-    apiData<{ available: boolean; readsDocuments?: boolean }>(await api.get('/assistant/status')),
+  status: async (): Promise<{ available: boolean; readsDocuments?: boolean; switchedOff?: boolean }> =>
+    apiData<{ available: boolean; readsDocuments?: boolean; switchedOff?: boolean }>(await api.get('/assistant/status')),
   /** A signal lets the user stop waiting (Stop); the server may still finish the answer. */
   ask: async (message: string, history: AssistantTurn[], signal?: AbortSignal): Promise<AssistantReply> =>
     apiData<AssistantReply>(
