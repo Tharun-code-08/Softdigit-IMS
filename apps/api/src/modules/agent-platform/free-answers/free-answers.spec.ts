@@ -90,7 +90,7 @@ function harness(overrides: { rows?: unknown[]; currency?: string } = {}) {
   const service = new FreeAnswerService(shortcuts, settings as never, usageCommand as never, log as never, config as never);
   const ask = (text: string, input: Partial<FreeAnswerInput> = {}) =>
     service.tryAnswer({ channel: 'WHATSAPP', companyId: 'c1', userId: 'u1', text, loadUser: () => Promise.resolve(user), ...input });
-  return { ask, log, config, lowStock, overview, reports };
+  return { ask, log, config, lowStock, overview, reports, registry };
 }
 
 describe('FreeAnswerService', () => {
@@ -160,3 +160,47 @@ describe('FreeAnswerService', () => {
     await expect(h.ask('thanks')).resolves.toEqual({ body: 'Anytime! 👍' });
   });
 });
+
+describe('typed questions from live data', () => {
+  function withTools(products: unknown[], shops = ['s1']) {
+    const h = harness();
+    const check = jest.fn().mockResolvedValue(products);
+    const top = jest.fn().mockResolvedValue([{ description: 'Blue pen', total_issued_qty: '12' }]);
+    const registry = h.registry;
+    registry.register({ name: 'check_stock', description: 'c', inputSchema: {}, requiredPermission: 'product:read', featureFlag: 'stock', handler: check });
+    registry.register({ name: 'top_selling', description: 't', inputSchema: {}, requiredPermission: 'report:view', featureFlag: 'sales', handler: top });
+    const person = { ...user, role: 'SALES', shopId: shops[0], tenantShopIds: shops } as unknown as RequestUser;
+    const ask = (text: string) => h.ask(text, { loadUser: () => Promise.resolve(person) });
+    return { ...h, ask, check, top };
+  }
+  const pen = { description: 'Blue pen', uom: 'pcs', currentStock: 4, minStockLevel: 10 };
+
+  it('gives the stock of exactly one matching product', async () => {
+    const reply = await withTools([pen]).ask('stock of blue pen');
+    expect(reply?.body).toContain('*Blue pen*: 4 pcs in stock.');
+    expect(reply?.body).toContain('minimum of 10');
+  });
+
+  it.each([[[]], [[pen, { ...pen, description: 'Blue pen XL' }]]])('leaves no match or several to the assistant', async (rows) => {
+    await expect(withTools(rows).ask('stock of blue pen')).resolves.toBeNull();
+  });
+
+  it('tries the singular when a plural finds nothing', async () => {
+    const h = withTools([]);
+    h.check.mockResolvedValueOnce([]).mockResolvedValueOnce([pen]);
+    expect((await h.ask('stock of blue pens'))?.body).toContain('Blue pen');
+    expect(h.check).toHaveBeenLastCalledWith(expect.anything(), { query: 'blue pen' });
+  });
+
+  it('asks for last month by its own dates', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-15T06:00:00Z'));
+    try {
+      const h = harness();
+      await h.ask('sales last month');
+      expect(h.overview).toHaveBeenCalledWith(expect.anything(), { date_from: '2026-12-01', date_to: '2026-12-31' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
