@@ -1,10 +1,12 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { companyToday } from '@/common/utils/tenant-today';
+import { accessibleShopIds } from '@/common/utils/shop-scope';
 import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ReportsService } from '@/modules/reports/reports.service';
 import { ToolRegistry } from '../ai/tools/tool-registry';
 import { normalizeQuestion } from './normalize';
+import type { SalesPeriod, TextShortcut } from './text-shortcuts';
 
 export type ShortcutKey = 'snapshot' | 'low_stock' | 'revenue_today' | 'sales_week' | 'overdue' | 'unpaid';
 
@@ -56,16 +58,34 @@ export class DataShortcutsService {
   ) {}
 
   /** `bold` is how the channel writes bold: `*` on WhatsApp, `**` in the panel. */
-  async answer(key: ShortcutKey, user: RequestUser, featureFlags: Record<string, boolean>, bold: '*' | '**'): Promise<string | null> {
+  answer(key: ShortcutKey, user: RequestUser, featureFlags: Record<string, boolean>, bold: '*' | '**'): Promise<string | null> {
+    if (key === 'revenue_today') return this.run(key, user, (companyId, b) => this.sales('revenue_today', user, companyId, featureFlags, b), bold);
+    if (key === 'sales_week') return this.run(key, user, (companyId, b) => this.sales('sales_week', user, companyId, featureFlags, b), bold);
+    if (key === 'snapshot') return this.run(key, user, (companyId, b) => this.sales('snapshot', user, companyId, featureFlags, b), bold);
+    if (key === 'low_stock') return this.run(key, user, (companyId, b) => this.lowStock(user, companyId, featureFlags, b), bold);
+    return this.run(key, user, (_companyId, b) => this.moneyDue(key, user, featureFlags, b), bold);
+  }
+
+  /** The same, for a typed question. */
+  answerText(asked: TextShortcut, user: RequestUser, featureFlags: Record<string, boolean>, bold: '*' | '**'): Promise<string | null> {
+    if (asked.key === 'stock_of') return this.run(asked.key, user, (companyId, b) => this.stockOf(asked.product, user, companyId, featureFlags, b), bold);
+    if (asked.key === 'top_selling') return this.run(asked.key, user, (companyId, b) => this.topSelling(asked.days, user, companyId, featureFlags, b), bold);
+    if (asked.key === 'sales') return this.run(asked.key, user, (companyId, b) => this.periodSales(asked.period, user, companyId, featureFlags, b), bold);
+    return this.answer(asked.key, user, featureFlags, bold);
+  }
+
+  private async run(
+    key: string,
+    user: RequestUser,
+    read: (companyId: string, b: (s: string) => string) => Promise<string | null>,
+    bold: '*' | '**',
+  ): Promise<string | null> {
     const companyId = user.companyId;
     if (!companyId) return null;
     try {
       const regional = await this.prisma.tenantRegionalSettings.findUnique({ where: { companyId }, select: { accountingCurrency: true } });
       if (regional && regional.accountingCurrency !== 'INR') return null;
-      const b = (s: string) => `${bold}${s}${bold}`;
-      if (key === 'low_stock') return await this.lowStock(user, companyId, featureFlags, b);
-      if (key === 'overdue' || key === 'unpaid') return await this.moneyDue(key, user, featureFlags, b);
-      return await this.sales(key, user, companyId, featureFlags, b);
+      return await read(companyId, (s) => `${bold}${s}${bold}`);
     } catch (err) {
       if (!(err instanceof HttpException)) this.logger.warn(`Shortcut ${key} failed for company ${companyId}: ${(err as Error).message}`);
       return null;
@@ -103,6 +123,53 @@ export class DataShortcutsService {
     const lines = ['📊 Business Snapshot', `Orders today: ${orders}`, `Revenue today: ${revenue}`, `Low-stock items: ${count(o.lowStockCount)}`];
     if (o.overdueInvoiceCount !== undefined) lines.push(`Overdue invoices: ${count(o.overdueInvoiceCount)}`);
     return `${lines.join('\n')}\nReply anytime to drill into details.`;
+  }
+
+  /** One product by name or code. None, or more than one, is for the AI: it can ask which. */
+  private async stockOf(product: string, user: RequestUser, companyId: string, flags: Record<string, boolean>, b: (s: string) => string): Promise<string | null> {
+    const tool = this.tool('check_stock', user, flags);
+    if (!tool) return null;
+    let rows = (await tool.handler({ user, companyId }, { query: product })) as Row[];
+    // "pens" for a product called "pen".
+    if (rows.length === 0 && /[^s]s$/.test(product)) rows = (await tool.handler({ user, companyId }, { query: product.slice(0, -1) })) as Row[];
+    if (rows.length !== 1) return null;
+    const row = rows[0]!;
+    const stock = row.currentStock ?? row.totalStock;
+    if (stock === undefined) return null;
+    const unit = row.uom ? ` ${String(row.uom)}` : '';
+    const minimum = Number(row.minStockLevel ?? 0);
+    const low = minimum > 0 && Number(stock) <= minimum ? `\n⚠️ At or below the minimum of ${count(minimum)}.` : '';
+    return `📦 ${b(String(row.description ?? row.productCode))}: ${count(stock)}${unit} in stock.${low}`;
+  }
+
+  /** Only for someone with one store: the report ranks one store's sales, which is not "the business" otherwise. */
+  private async topSelling(days: 7 | 30, user: RequestUser, companyId: string, flags: Record<string, boolean>, b: (s: string) => string): Promise<string | null> {
+    const tool = this.tool('top_selling', user, flags);
+    if (!tool || accessibleShopIds(user).length !== 1) return null;
+    const rows = (await tool.handler({ user, companyId }, { days, limit: 5 })) as Row[];
+    if (rows.length === 0) return `Nothing went out in the last ${days} days.`;
+    const lines = rows.map((r, i) => `${i + 1}. ${String(r.description ?? r.product_code)}: ${count(r.total_issued_qty)}`);
+    return `🏆 ${b(`Top sellers, last ${days} days`)} (quantity issued)\n${lines.join('\n')}`;
+  }
+
+  private async periodSales(period: SalesPeriod, user: RequestUser, companyId: string, flags: Record<string, boolean>, b: (s: string) => string): Promise<string | null> {
+    if (period === 'today') return this.sales('revenue_today', user, companyId, flags, b);
+    if (period === 'week') return this.sales('sales_week', user, companyId, flags, b);
+    const tool = this.tool('sales_overview', user, flags);
+    if (!tool) return null;
+    const today = await companyToday(this.prisma, companyId);
+    const year = today.getUTCFullYear();
+    const month = today.getUTCMonth();
+    const yesterday = new Date(today.getTime() - DAY_MS);
+    const [from, to, label] =
+      period === 'yesterday'
+        ? [yesterday, yesterday, 'Sales yesterday']
+        : period === 'month'
+          ? [new Date(Date.UTC(year, month, 1)), today, 'Sales this month']
+          : [new Date(Date.UTC(year, month - 1, 1)), new Date(Date.UTC(year, month, 0)), 'Sales last month'];
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const o = (await tool.handler({ user, companyId }, { date_from: day(from), date_to: day(to) })) as Row;
+    return `💰 ${b(label)}: ${rupees(o.salesValue)} from ${plural(Number(o.salesCount ?? 0), 'order')}.`;
   }
 
   private async moneyDue(key: 'overdue' | 'unpaid', user: RequestUser, flags: Record<string, boolean>, b: (s: string) => string): Promise<string | null> {

@@ -7,6 +7,7 @@ import type { AiConversationRequest, AiProvider } from '../src/modules/agent-pla
 import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provider.token';
 import { PlatformHealthService } from '../src/modules/agent-platform/ai/platform-health.service';
 import { AgentTaskService } from '../src/modules/agent-platform/tasks/agent-task.service';
+import { FreeAnswerService } from '../src/modules/agent-platform/free-answers/free-answer.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, uniqueCode, unwrap } from './helpers/e2e-http';
@@ -40,6 +41,8 @@ describe('Assistant saved chats (e2e)', () => {
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
     app = await createE2eApp();
+    // These tests are about turns the model answers: no question is answered for free.
+    jest.spyOn(app.get(FreeAnswerService), 'tryAnswer').mockResolvedValue(null);
     prisma = app.get(PrismaService);
     provider = app.get<AiProvider>(AI_PROVIDER);
     jest.spyOn(provider, 'isConfigured').mockReturnValue(true);

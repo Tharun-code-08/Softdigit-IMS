@@ -122,7 +122,7 @@ const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp ERP assistant for SoftDigit 
  * The version of the in-app prompts below. Bump it whenever they change: usage rows record it, so reply feedback can be
  * compared before and after a prompt change.
  */
-export const IN_APP_PROMPT_VERSION = '2026-12a';
+export const IN_APP_PROMPT_VERSION = '2026-12b';
 
 /** Prompt for the assistant panel inside the web app (read-only; no drafting). */
 const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an inventory, purchasing and sales app for retail businesses.
@@ -134,7 +134,7 @@ const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an i
 - Currency is Indian Rupees (₹). Use units of measure when known.
 - You only see this user's company data, and only what their role allows: every tool is already scoped.
 
-*How-to questions*: Explain where to go in the app. The sidebar has Home (dashboard), Products, Stock (stock overview, send stock, move stock, storage areas, print labels, stock counts), Buying (purchase orders, receive stock, return items, ask for prices, supplier agreements, supplier bills, pay suppliers, supplier portal), Selling (point of sale, sales, quotations, invoices, payments, e-way bills, returns & refunds, store closing), People (customers, suppliers, users and roles), Reports and More tools, plus Help and Settings. Ctrl+K searches every page.
+*How-to questions*: Explain where to go in the app. The sidebar has Home (dashboard), Products, Stock (Stock overview, Move stock, Goods Issues, Storage areas, Print labels, Stock counts), Buying (Purchase orders, Goods Receipt, Return items, RFQ, Supplier agreements, Supplier portal), Selling (Point of sale, Pricing, Sales, Quotations), People (Customers, Customer groups, Suppliers), Reports, More tools, plus Help and Settings (users and roles are in Settings). Invoices are "Customer bills" in the Accounting app, with Credit notes, Customer payments, Store closing, Supplier bills and Pay suppliers; E-way bills are in Compliance. Ctrl+K searches and opens any page.
 
 *Changes*: In this panel you cannot create, change or delete anything. When the user wants to do something, tell them which page and button to use.
 
