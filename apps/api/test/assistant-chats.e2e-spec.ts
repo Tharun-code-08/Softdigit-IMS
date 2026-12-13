@@ -74,18 +74,18 @@ describe('Assistant saved chats (e2e)', () => {
     const ctx = await seedWorkflowMasterData(app);
     const api = authed(app, ctx.token);
 
-    const first = ok<ChatTurn>(await ask(ctx, '  Which   products are low on stock?  '));
-    expect(first).toMatchObject({ status: 'ok', chat: { title: 'Which products are low on stock?' }, message: { role: 'assistant', outcome: 'complete' } });
+    const first = ok<ChatTurn>(await ask(ctx, '  Which   products sell the slowest?  '));
+    expect(first).toMatchObject({ status: 'ok', chat: { title: 'Which products sell the slowest?' }, message: { role: 'assistant', outcome: 'complete' } });
     // The title is one tidy line; the question itself is kept as the user wrote it (trimmed).
-    expect(first.message?.text).toBe('Answer to: Which   products are low on stock?');
+    expect(first.message?.text).toBe('Answer to: Which   products sell the slowest?');
     expect(calls[0]?.history).toEqual([]);
 
     const second = ok<ChatTurn>(await ask(ctx, 'And which of those sell fastest?', first.chat.id));
     expect(second.chat.id).toBe(first.chat.id);
     // History is read from the database, oldest first, without the question being asked.
     expect(calls[1]?.history).toEqual([
-      { role: 'user', text: 'Which   products are low on stock?' },
-      { role: 'assistant', text: 'Answer to: Which   products are low on stock?' },
+      { role: 'user', text: 'Which   products sell the slowest?' },
+      { role: 'assistant', text: 'Answer to: Which   products sell the slowest?' },
     ]);
 
     const view = ok<ChatView>(await api.get(`/api/v1/assistant/chats/${first.chat.id}`));

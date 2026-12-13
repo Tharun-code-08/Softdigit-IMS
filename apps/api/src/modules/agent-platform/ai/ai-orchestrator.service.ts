@@ -26,6 +26,7 @@ import { ALLOWANCE_TZ, UserAllowanceService, type TurnHold } from './usage/user-
 import { PlatformHealthService } from './platform-health.service';
 import { AiGuardrailsService, type AiGateReason } from './usage/ai-guardrails.service';
 import { businessToday } from './tools/business-date';
+import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
 import { READING_FOLLOW_UP, blurredReply, isBlurred, readingsIn } from '../reading/reading-render';
 import { ReadingTurnService } from '../reading/reading-turn.service';
@@ -210,6 +211,8 @@ export type InAppReply = {
   /** `stopped` only on a streamed turn the user stopped; the reply is what they had seen. */
   status: 'ok' | 'blocked' | 'not_configured' | 'quota_reached' | 'failure' | 'stopped';
   reply: string;
+  /** Answered without a model call (free-answers): nothing was taken from the person's allowance. */
+  instant?: boolean;
   /** Photos read in this turn: kept with the reply so later turns of the chat know what was read. */
   readings?: Array<{ number: number; rendering: string }>;
 };
@@ -321,6 +324,7 @@ export class AiOrchestratorService {
     @Optional() @Inject(ReadingTurnService) private readonly readingTurn: ReadingTurnService | null = null,
     /** Makes the draft straight from a reading (WhatsApp photo turns), without a chat model. */
     @Optional() @Inject(ReadingDraftService) private readonly readingDrafts: ReadingDraftService | null = null,
+    @Optional() @Inject(FreeAnswerService) private readonly freeAnswers: FreeAnswerService | null = null,
   ) {}
 
   async respond(
@@ -654,6 +658,23 @@ export class AiOrchestratorService {
     // Photos and PDFs are read first by the reading engine (the provider set by AI_VISION_PROVIDER: Bedrock in
     // production); the chat model then answers from what was read, with the same tools as any question.
     const photos = attachments.length > 0;
+    // Free answers come first: they need no provider, guardrail budget, quota or allowance. A switched-off workspace
+    // still gets nothing, as on WhatsApp.
+    if (!photos && this.freeAnswers && user.companyId) {
+      if (await this.switchedOff(user.companyId)) return { status: 'not_configured', reply: REPLIES.switchedOff };
+      const free = await this.freeAnswers.tryAnswer({
+        channel: 'ASSISTANT',
+        companyId: user.companyId,
+        userId: user.id,
+        text: userMessage,
+        loadUser: () => Promise.resolve(user),
+        lastReply: [...history].reverse().find((turn) => turn.role === 'assistant')?.text ?? null,
+      });
+      if (free) {
+        if (options.stream?.progressive) options.stream.onText(free.body);
+        return { status: 'ok', reply: free.body, instant: true };
+      }
+    }
     if (photos && !this.readingTurn?.available()) return { status: 'not_configured', reply: REPLIES.visionNotConfigured };
     if (!this.provider.isConfigured()) return { status: 'not_configured', reply: REPLIES.notConfigured };
     if (this.health.isOpen('ai_provider')) return { status: 'failure', reply: REPLIES.failure };

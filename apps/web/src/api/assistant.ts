@@ -99,6 +99,8 @@ export type ChatMessage = {
   photos?: Array<{ reading: number; count: number }>;
   /** A photo or file you sent on WhatsApp. */
   attachment?: 'image' | 'document';
+  /** Answered without using the AI, so nothing came out of your allowance. */
+  instant?: boolean;
   /** WhatsApp chats: a reply that did not reach your phone. */
   delivery?: 'failed';
   /** WhatsApp chats: a message the assistant sent by itself (daily_summary, low_stock, overdue...). */

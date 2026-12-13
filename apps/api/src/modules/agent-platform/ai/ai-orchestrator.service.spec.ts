@@ -458,3 +458,36 @@ describe('AiOrchestratorService: cost and the monthly allowance', () => {
     expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', inputTokens: 0, toolErrors: 1 }));
   });
 });
+
+describe('AiOrchestratorService.respondInApp free answers', () => {
+  function withFree(answer: { body: string } | null) {
+    const h = buildHarness();
+    const tryAnswer = jest.fn().mockResolvedValue(answer);
+    (h.service as unknown as { freeAnswers: unknown }).freeAnswers = { tryAnswer };
+    return { ...h, tryAnswer };
+  }
+
+  it('spends nothing: no provider call, quota check, allowance hold or usage row', async () => {
+    const h = withFree({ body: 'Hello' });
+    await expect(h.service.respondInApp(requestUser, [], 'hi')).resolves.toEqual({ status: 'ok', reply: 'Hello', instant: true });
+    expect(h.provider.runConversation).not.toHaveBeenCalled();
+    expect(h.usage.check).not.toHaveBeenCalled();
+    expect(h.allowance.reserve).not.toHaveBeenCalled();
+    expect(h.usage.record).not.toHaveBeenCalled();
+  });
+
+  it('asks the model as before when there is no free answer', async () => {
+    const h = withFree(null);
+    await h.service.respondInApp(requestUser, [], 'why did sales drop?');
+    expect(h.provider.runConversation).toHaveBeenCalled();
+    expect(h.allowance.reserve).toHaveBeenCalled();
+  });
+
+  it('gives nothing, free or paid, to a workspace with AI switched off', async () => {
+    const h = withFree({ body: 'Hello' });
+    h.guardrails.tenantControl.mockResolvedValue({ mode: 'paused' });
+    await expect(h.service.respondInApp(requestUser, [], 'hi')).resolves.toEqual({ status: 'not_configured', reply: REPLIES.switchedOff });
+    expect(h.tryAnswer).not.toHaveBeenCalled();
+  });
+});
+

@@ -1,3 +1,4 @@
+import { COUNTED } from '../agent-platform/ai/usage/usage-limit.service';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiUsagePurpose, AuditAction, Prisma } from '@prisma/client';
@@ -73,6 +74,35 @@ export class PlatformAiService {
 
   private sys<T>(fn: () => Promise<T>): Promise<T> {
     return TenantContext.runWithSystemAccess(fn);
+  }
+
+  /**
+   * GET platform/ai/free-answers/summary. The saving is an estimate: each free answer is priced at what an average paid
+   * question (chat and WhatsApp) cost over the same days.
+   */
+  freeAnswers(q: AiUsageQueryDto, now = new Date()) {
+    const { from, to } = resolveRange(q, now);
+    return this.sys(async () => {
+      const period = { createdAt: { gte: from, lt: to } };
+      const paid = { ...period, purpose: { in: COUNTED } };
+      const [byKind, paidTurns, paidCost] = await Promise.all([
+        this.prisma.aiFreeAnswerLog.groupBy({ by: ['channel', 'tier', 'key'], where: period, _count: { _all: true } }),
+        this.prisma.aiUsageLog.count({ where: { ...paid, round: 0, attempt: 1 } }),
+        this.prisma.aiUsageLog.aggregate({ where: paid, _sum: { costMicros: true } }),
+      ]);
+      const answers = byKind.map((r) => ({ channel: r.channel, tier: r.tier, key: r.key, count: r._count._all })).sort((a, b) => b.count - a.count);
+      const free = answers.reduce((n, r) => n + r.count, 0);
+      const avgPaidMicros = paidTurns ? Number(paidCost._sum.costMicros ?? 0n) / paidTurns : 0;
+      return {
+        from: from.toISOString(),
+        to: to.toISOString(),
+        free,
+        paid: paidTurns,
+        freePercent: free + paidTurns ? Math.round((free / (free + paidTurns)) * 100) : 0,
+        estimatedSavedUsd: Math.round(free * avgPaidMicros) / 1_000_000,
+        answers,
+      };
+    });
   }
 
   /** GET platform/ai-usage. Keeps every field the overview card reads (totals, byPurpose, byModel, topCompanies, daily). */

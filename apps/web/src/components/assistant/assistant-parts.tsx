@@ -178,7 +178,7 @@ function FeedbackButtons({ feedback, onFeedback }: { feedback: ReplyFeedback | n
 }
 
 /** What a message on screen needs: a saved message, or the question still on its way. */
-export type MessageLike = Pick<ChatMessage, 'role' | 'text'> & Partial<Pick<ChatMessage, 'kind' | 'outcome' | 'photos' | 'attachment' | 'delivery' | 'scheduled' | 'fromWeb'>>;
+export type MessageLike = Pick<ChatMessage, 'role' | 'text'> & Partial<Pick<ChatMessage, 'kind' | 'outcome' | 'photos' | 'attachment' | 'delivery' | 'scheduled' | 'fromWeb' | 'instant'>>;
 
 /** What a message the assistant sent by itself is called in the chat. */
 const SCHEDULED_LABEL: Record<string, string> = { daily_summary: 'Daily summary', low_stock_alert: 'Low stock alert', overdue_payment: 'Payment reminder' };
@@ -288,10 +288,11 @@ export function MessageRow({
     <div className="group flex gap-3 motion-safe:animate-in motion-safe:fade-in-0">
       <AssistantAvatar size={28} className="mt-0.5" />
       <div className="min-w-0 flex-1">
-        {(label || turn.scheduled || turn.delivery) && (
+        {(label || turn.scheduled || turn.delivery || turn.instant) && (
           <div className="mb-1 flex flex-wrap gap-1">
             {label && <OutcomeTag label={label} />}
             {turn.scheduled && <OutcomeTag label={SCHEDULED_LABEL[turn.scheduled] ?? 'Scheduled message'} />}
+            {turn.instant && <OutcomeTag label="Instant answer · free" />}
             {turn.delivery === 'failed' && (
               <span className="inline-flex items-center rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-destructive">
                 Not delivered to WhatsApp

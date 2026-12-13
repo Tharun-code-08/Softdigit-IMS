@@ -96,6 +96,9 @@ import { READING_QUEUE, WhatsAppPhotoService } from './conversation/whatsapp-pho
 import { WhatsAppPhotoProcessor } from './conversation/whatsapp-photos.processor';
 import { WhatsAppBusinessModule } from '../whatsapp-business/whatsapp-business.module';
 import { IntentService } from './intent/intent.service';
+import { DataShortcutsService } from './free-answers/data-shortcuts.service';
+import { FreeAnswerLogService } from './free-answers/free-answer-log.service';
+import { FreeAnswerService } from './free-answers/free-answer.service';
 import { LinkController } from './link/link.controller';
 import { LinkService } from './link/link.service';
 import { LinkTokenCleanupService } from './link/link-token-cleanup.service';
@@ -223,6 +226,9 @@ import { SummarizationService } from './ai/summarization.service';
     AiGuardrailsService,
     UserAllowanceService,
     UsageCommandService,
+    DataShortcutsService,
+    FreeAnswerLogService,
+    FreeAnswerService,
     ReadingService,
     ReadingMatchService,
     ReadingStoreService,

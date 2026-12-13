@@ -1,0 +1,90 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { RequestUser } from '@/common/types/request-user';
+import type { OutboundReply } from '../channels/channel-adapter.interface';
+import { UsageCommandService } from '../ai/usage/usage-command.service';
+import { AiSettingsService } from '../settings/ai-settings.service';
+import { DataShortcutsService, matchShortcut } from './data-shortcuts.service';
+import { FreeAnswerLogService, type FreeAnswerChannel, type FreeAnswerTier } from './free-answer-log.service';
+import { matchHowTo } from './howto';
+import { IN_APP_CAPABILITIES_TEXT, MAIN_BUTTONS, matchRule } from './rules';
+
+export type FreeAnswerInput = {
+  channel: FreeAnswerChannel;
+  companyId: string;
+  userId: string;
+  text: string;
+  /** The person as the ERP sees them; asked for only when an answer needs their permissions or their data. */
+  loadUser: () => Promise<RequestUser | null>;
+  /** The assistant's previous reply in this chat: "ok" after a question answers it, and is not a thank-you. */
+  lastReply?: string | null;
+};
+
+/**
+ * Answers that cost no model call, tried before anything is reserved from the person's allowance or counted against
+ * the company's limit: greetings and help, tapped questions filled from live data, and "how do I ...?" about the app.
+ * Returns null for everything else, which goes to the AI as before. FREE_ANSWERS_ENABLED=false turns this off (the
+ * WhatsApp greeting/help/thanks replies, which came before it, stay).
+ */
+@Injectable()
+export class FreeAnswerService {
+  private readonly logger = new Logger(FreeAnswerService.name);
+
+  constructor(
+    private readonly shortcuts: DataShortcutsService,
+    private readonly settings: AiSettingsService,
+    private readonly usageCommand: UsageCommandService,
+    private readonly log: FreeAnswerLogService,
+    private readonly config: ConfigService,
+  ) {}
+
+  async tryAnswer(input: FreeAnswerInput): Promise<OutboundReply | null> {
+    try {
+      const found = await this.find(input);
+      if (!found) return null;
+      await this.log.record({ companyId: input.companyId, userId: input.userId, channel: input.channel, tier: found.tier, key: found.key });
+      return found.reply;
+    } catch (err) {
+      // A free answer is a saving, never a requirement: the AI answers instead.
+      this.logger.warn(`Free answer failed for company ${input.companyId}: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
+  private async find(input: FreeAnswerInput): Promise<{ tier: FreeAnswerTier; key: string; reply: OutboundReply } | null> {
+    const { channel, text } = input;
+    const enabled = String(this.config.get('FREE_ANSWERS_ENABLED') ?? 'true') !== 'false';
+    const inApp = channel === 'ASSISTANT';
+    if (inApp && !enabled) return null;
+
+    const rule = matchRule(text);
+    if (rule && !(rule.name === 'thanks' && input.lastReply?.includes('?'))) {
+      const reply = !inApp
+        ? rule.reply
+        : { body: rule.name === 'help' ? IN_APP_CAPABILITIES_TEXT : rule.reply.body };
+      return { tier: 'rule', key: rule.name, reply };
+    }
+    if (!enabled) return null;
+
+    // On WhatsApp "usage" is answered before this (it works even when nothing else does).
+    if (inApp && this.usageCommand.detect(text)) {
+      return { tier: 'rule', key: 'usage', reply: { body: (await this.usageCommand.replyFor(input.userId, input.companyId)).body } };
+    }
+
+    const shortcut = matchShortcut(text);
+    if (shortcut) {
+      const user = await input.loadUser();
+      if (!user) return null;
+      const { featureFlags } = await this.settings.forCompany(input.companyId);
+      const body = await this.shortcuts.answer(shortcut, user, featureFlags, inApp ? '**' : '*');
+      return body ? { tier: 'shortcut', key: shortcut, reply: inApp ? { body } : { body, buttons: MAIN_BUTTONS } } : null;
+    }
+
+    // Matched twice: the person is loaded only when the question is a known one.
+    const user = matchHowTo(text, 'any') ? await input.loadUser() : null;
+    const howTo = user ? matchHowTo(text, user.permissions) : null;
+    if (!howTo) return null;
+    const body = inApp ? howTo.body : howTo.body.replace(/\*\*/g, '*');
+    return { tier: 'howto', key: howTo.id, reply: { body } };
+  }
+}

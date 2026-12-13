@@ -1,0 +1,95 @@
+import type { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import type { Response } from 'supertest';
+import { TenantContext } from '../src/common/tenant/tenant-context';
+import type { AiConversationRequest, AiProvider } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
+import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provider.token';
+import { PlatformHealthService } from '../src/modules/agent-platform/ai/platform-health.service';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { authed, unwrap } from './helpers/e2e-http';
+import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
+
+type ChatTurn = { status: string; chat: { id: string }; message: { text: string; instant?: boolean } | null };
+type ChatView = { messages: Array<{ role: string; text: string; instant?: boolean }> };
+type Usage = { percentUsed: number };
+
+/** Greetings, how-to questions and suggestion chips are answered without a model call, in each company on its own. */
+describe('Assistant free answers (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  const calls: AiConversationRequest[] = [];
+  jest.setTimeout(300_000);
+  const asSystem = <T>(fn: () => Promise<T>) => TenantContext.runWithSystemAccess(fn);
+  const asTenant = <T>(companyId: string, fn: () => Promise<T>) => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
+
+  beforeAll(async () => {
+    if (!E2E_DB_ENABLED) return;
+    app = await createE2eApp();
+    prisma = app.get(PrismaService);
+    const provider = app.get<AiProvider>(AI_PROVIDER);
+    jest.spyOn(provider, 'isConfigured').mockReturnValue(true);
+    jest.spyOn(app.get(PlatformHealthService), 'isOpen').mockReturnValue(false);
+    jest.spyOn(provider, 'runConversation').mockImplementation(async (request) => {
+      calls.push(request);
+      return { text: 'From the model', usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0, stopReason: 'end_turn' };
+    });
+  });
+
+  beforeEach(() => {
+    calls.length = 0;
+  });
+
+  afterAll(async () => {
+    jest.restoreAllMocks();
+    if (app) await app.close();
+  });
+
+  const ok = <T>(res: Response): T => {
+    if (res.status >= 300) throw new Error(`${res.request.method} ${res.request.url} → ${res.status}: ${JSON.stringify(res.body)}`);
+    return unwrap<T>(res.body);
+  };
+  const ask = async (ctx: WorkflowContext, message: string, chatId?: string) =>
+    ok<ChatTurn>(await authed(app, ctx.token).post('/api/v1/assistant/chats/messages').send({ message, clientKey: randomUUID(), ...(chatId ? { chatId } : {}) }));
+
+  it('answers without the model, takes nothing from the allowance, and marks the saved reply', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const before = ok<Usage>(await api.get('/api/v1/assistant/usage'));
+
+    const hello = await ask(ctx, 'hi');
+    expect(hello.message).toMatchObject({ instant: true });
+    for (const question of ['Which products are low on stock?', 'How are sales this week?', 'Which invoices are unpaid?', 'How do I receive stock from a supplier?']) {
+      const turn = await ask(ctx, question, hello.chat.id);
+      expect([question, turn.status, turn.message?.instant]).toEqual([question, 'ok', true]);
+    }
+    expect(calls).toHaveLength(0);
+    expect(ok<Usage>(await api.get('/api/v1/assistant/usage')).percentUsed).toBe(before.percentUsed);
+    expect(await asSystem(() => prisma.aiUsageLog.count({ where: { companyId: ctx.companyId } }))).toBe(0);
+
+    const view = ok<ChatView>(await api.get(`/api/v1/assistant/chats/${hello.chat.id}`));
+    expect(view.messages.filter((m) => m.role === 'assistant').every((m) => m.instant === true)).toBe(true);
+
+    const counted = await asTenant(ctx.companyId, () => prisma.aiFreeAnswerLog.findMany({ select: { tier: true, key: true, channel: true } }));
+    expect(counted.map((r) => `${r.tier}:${r.key}`).sort()).toEqual(['howto:receive-stock', 'rule:greeting', 'shortcut:low_stock', 'shortcut:sales_week', 'shortcut:unpaid']);
+
+    // Anything else still goes to the model, and is not marked.
+    const paid = await ask(ctx, 'Why did my sales drop?', hello.chat.id);
+    expect(paid.message?.text).toBe('From the model');
+    expect(paid.message?.instant).toBeUndefined();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("answers from each company's own data, and keeps its counts from other companies", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    await asSystem(() => prisma.product.updateMany({ where: { companyId: a.companyId }, data: { description: 'Only company A sells this' } }));
+    await ask(a, 'Which products are low on stock?');
+    const forB = await ask(b, 'Which products are low on stock?');
+    expect(forB.message?.text).not.toContain('Only company A sells this');
+    const seenByB = await asTenant(b.companyId, () => prisma.aiFreeAnswerLog.findMany({ select: { companyId: true } }));
+    expect(new Set(seenByB.map((r) => r.companyId))).toEqual(new Set([b.companyId]));
+  });
+});

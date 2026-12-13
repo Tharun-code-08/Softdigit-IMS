@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import {
   ChannelLinkStatus,
   ChatChannel,
@@ -15,6 +15,8 @@ import { AiOrchestratorService, REPLIES } from '../ai/ai-orchestrator.service';
 import { SummarizationService } from '../ai/summarization.service';
 import type { OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
 import { IntentService, MAIN_BUTTONS } from '../intent/intent.service';
+import { FreeAnswerService } from '../free-answers/free-answer.service';
+import { matchRule } from '../free-answers/rules';
 import { LinkService } from '../link/link.service';
 import { NotificationCommandService } from '../notifications/notification-command.service';
 import { UsageCommandService } from '../ai/usage/usage-command.service';
@@ -160,6 +162,7 @@ export class ConversationService {
     private readonly outbox: WhatsAppOutboxService,
     private readonly photos: WhatsAppPhotoService,
     private readonly listDrafts: ListDraftChatService,
+    @Optional() private readonly freeAnswers: FreeAnswerService | null = null,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -379,18 +382,36 @@ export class ConversationService {
       };
     }
 
-    // 3. Translate button IDs to natural-language queries before intent/AI routing.
-    const text = this.intents.resolveButtonId(rawText);
+    // 3. Free answers (no AI call): greetings and help, tapped questions filled from live data, how-to questions.
+    const free = this.freeAnswers && rawText.trim()
+      ? await this.freeAnswers.tryAnswer({
+          channel: 'WHATSAPP',
+          companyId: link.companyId,
+          userId: link.userId,
+          text: rawText,
+          loadUser: () => this.links.buildRequestUser(link),
+          lastReply: matchRule(rawText)?.name === 'thanks' ? await this.lastReply(conversation.id) : null,
+        })
+      : this.intents.match(rawText);
+    if (free) return free;
 
-    // 4. Intent tier (free, instant, no AI call).
-    const intentReply = this.intents.match(text);
-    if (intentReply) return intentReply;
+    // 4. Translate button IDs to natural-language queries for the AI.
+    const text = this.intents.resolveButtonId(rawText);
 
     // 5. AI tier with context-aware button post-processing.
     const aiText = await this.orchestrator.respond(link, conversation, text, inboundMessageId);
     // Approve / Cancel only for a draft that is really waiting (none was before this turn, so any is from it).
     const drafted = await this.tasks.findPending(conversation.id);
     return this.postProcessAiReply(aiText, drafted?.taskNumber);
+  }
+
+  private async lastReply(conversationId: string): Promise<string | null> {
+    const last = await this.prisma.message.findFirst({
+      where: { conversationId, direction: MessageDirection.OUT },
+      orderBy: { createdAt: 'desc' },
+      select: { body: true },
+    });
+    return last?.body ?? null;
   }
 
   /** True when the message is clearly asking to modify a pending draft (not a greeting). */

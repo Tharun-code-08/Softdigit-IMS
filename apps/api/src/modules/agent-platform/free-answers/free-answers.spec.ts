@@ -1,0 +1,161 @@
+import type { RequestUser } from '@/common/types/request-user';
+import { ToolRegistry } from '../ai/tools/tool-registry';
+import { DataShortcutsService, matchShortcut } from './data-shortcuts.service';
+import { FreeAnswerService, type FreeAnswerInput } from './free-answer.service';
+import { HOW_TOS, matchHowTo } from './howto';
+
+const user = { id: 'u1', companyId: 'c1', permissions: ['product:read', 'report:view', 'purchase_order:read'] } as unknown as RequestUser;
+
+describe('how-to answers', () => {
+  it.each([
+    ['How do I create a purchase order?', 'create-po'],
+    ['how to make a PO', 'create-po'],
+    ['po kaise banaye', 'create-po'],
+    ['How do I receive stock from a supplier?', 'receive-stock'],
+    ['how can i add a new product', 'create-product'],
+    ['where do I see the sales report?', 'reports'],
+    ['How to make an invoice', 'create-invoice'],
+    ['how do i count stock', 'count-stock'],
+    ['eway bill kaise banaye', 'eway-bill'],
+    ['how to print barcode labels', 'print-label'],
+  ])('answers %p', (question, id) => {
+    expect(matchHowTo(question, user.permissions)?.id).toBe(id);
+  });
+
+  it.each([
+    'create a purchase order', // a request: the assistant drafts it
+    'how do I create a PO for Ravi with 5 boxes',
+    'how much stock of pens',
+    'how are sales this week',
+    'how is my business doing',
+    'where is my order',
+  ])('leaves %p to the assistant', (question) => {
+    expect(matchHowTo(question, user.permissions)).toBeNull();
+  });
+
+  it('says nothing about a page the person cannot open', () => {
+    expect(matchHowTo('how to create a user', ['product:read'])).toBeNull();
+  });
+
+  it('answers in Hinglish when asked in Hinglish', () => {
+    expect(matchHowTo('po kaise banaye', user.permissions)?.body).toContain('kholein');
+    expect(matchHowTo('how to create po', user.permissions)?.body).toContain('Open');
+  });
+
+  it('gives each question to one answer only', () => {
+    const keys = HOW_TOS.flatMap((h) => h.keys);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe('tapped questions', () => {
+  it.each([
+    ['low_stock', 'low_stock'],
+    ['📦 Low stock', 'low_stock'],
+    ['Which products are low on stock?', 'low_stock'],
+    ['📊 Snapshot', 'snapshot'],
+    ['revenue', 'revenue_today'],
+    ['How are sales this week?', 'sales_week'],
+    ['Which invoices are unpaid?', 'unpaid'],
+    ['overdue', 'overdue'],
+  ])('%p is the %s shortcut', (text, key) => {
+    expect(matchShortcut(text)).toBe(key);
+  });
+
+  it.each(['low stock of pens', 'what is low in Pune?', 'sales', 'constructor'])('%p is not a shortcut', (text) => {
+    expect(matchShortcut(text)).toBeNull();
+  });
+});
+
+function harness(overrides: { rows?: unknown[]; currency?: string } = {}) {
+  const registry = new ToolRegistry();
+  const lowStock = jest.fn().mockResolvedValue(overrides.rows ?? [{ description: 'Blue pen', current_stock: '2', min_stock_level: '10' }]);
+  const overview = jest.fn().mockResolvedValue({ salesCount: 3, salesValue: 125000, lowStockCount: 1, overdueInvoiceCount: 2 });
+  for (const [name, handler] of [['low_stock', lowStock], ['sales_overview', overview]] as const) {
+    registry.register({ name, description: name, inputSchema: {}, requiredPermission: 'report:view', featureFlag: name === 'low_stock' ? 'stock' : 'sales', handler });
+  }
+  const reports = {
+    customerAging: jest.fn().mockResolvedValue({
+      summary: { totalOutstanding: 5000, totalOverdue: 2000, overdueInvoiceCount: 1 },
+      items: [{ customerName: 'Ravi Stores', totalOutstanding: 5000, overdueAmount: 2000 }],
+      pagination: { totalCount: 1 },
+    }),
+  };
+  const prisma = { tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: overrides.currency ?? 'INR', timeZone: 'Asia/Kolkata' }) } };
+  const shortcuts = new DataShortcutsService(registry, reports as never, prisma as never);
+  const settings = { forCompany: jest.fn().mockResolvedValue({ featureFlags: {} }) };
+  const usageCommand = { detect: jest.fn((t: string) => t === 'usage'), replyFor: jest.fn().mockResolvedValue({ body: 'You have used 10%.', buttons: [] }) };
+  const log = { record: jest.fn().mockResolvedValue(undefined) };
+  const config = { get: jest.fn().mockReturnValue(undefined) };
+  const service = new FreeAnswerService(shortcuts, settings as never, usageCommand as never, log as never, config as never);
+  const ask = (text: string, input: Partial<FreeAnswerInput> = {}) =>
+    service.tryAnswer({ channel: 'WHATSAPP', companyId: 'c1', userId: 'u1', text, loadUser: () => Promise.resolve(user), ...input });
+  return { ask, log, config, lowStock, overview, reports };
+}
+
+describe('FreeAnswerService', () => {
+  it('fills a tapped question from live data, with the WhatsApp buttons, and counts it without its text', async () => {
+    const h = harness();
+    const reply = await h.ask('low_stock');
+    expect(reply?.body).toContain('Blue pen: 2 left (minimum 10)');
+    expect(reply?.buttons?.length).toBe(3);
+    expect(h.log.record).toHaveBeenCalledWith({ companyId: 'c1', userId: 'u1', channel: 'WHATSAPP', tier: 'shortcut', key: 'low_stock' });
+  });
+
+  it('caps a long list', async () => {
+    const rows = Array.from({ length: 14 }, (_, i) => ({ description: `Item ${i}`, current_stock: 0, min_stock_level: 5 }));
+    const reply = await harness({ rows }).ask('low_stock');
+    expect(reply?.body).toContain('+4 more');
+    expect(reply?.body).not.toContain('Item 10:');
+  });
+
+  it('keeps the snapshot format', async () => {
+    const reply = await harness().ask('snapshot');
+    expect(reply?.body.split('\n')).toEqual(['📊 Business Snapshot', 'Orders today: 3', 'Revenue today: ₹1,25,000', 'Low-stock items: 1', 'Overdue invoices: 2', 'Reply anytime to drill into details.']);
+  });
+
+  it('writes bold the panel’s way, with no buttons', async () => {
+    const reply = await harness().ask('Which invoices are unpaid?', { channel: 'ASSISTANT' });
+    expect(reply?.body).toContain('**₹5,000 unpaid**');
+    expect(reply?.buttons).toBeUndefined();
+  });
+
+  it('leaves it to the AI when the person may not see the figures', async () => {
+    const h = harness();
+    const clerk = { ...user, permissions: [] } as unknown as RequestUser;
+    for (const text of ['low_stock', 'snapshot', 'overdue']) {
+      await expect(h.ask(text, { loadUser: () => Promise.resolve(clerk) })).resolves.toBeNull();
+    }
+    expect(h.lowStock).not.toHaveBeenCalled();
+    expect(h.reports.customerAging).not.toHaveBeenCalled();
+    expect(h.log.record).not.toHaveBeenCalled();
+  });
+
+  it('leaves it to the AI when the books are not in rupees, or the read fails', async () => {
+    await expect(harness({ currency: 'AED' }).ask('low_stock')).resolves.toBeNull();
+    const h = harness();
+    h.lowStock.mockRejectedValue(new Error('db down'));
+    await expect(h.ask('low_stock')).resolves.toBeNull();
+  });
+
+  it('answers "ok" as thanks, but not when it answers a question the assistant asked', async () => {
+    const h = harness();
+    await expect(h.ask('ok')).resolves.toEqual({ body: 'Anytime! 👍' });
+    await expect(h.ask('ok', { lastReply: 'Shall I draft a purchase order for 20 boxes?' })).resolves.toBeNull();
+  });
+
+  it('answers greetings and usage in the panel without WhatsApp words', async () => {
+    const h = harness();
+    await expect(h.ask('hi', { channel: 'ASSISTANT' })).resolves.not.toHaveProperty('buttons');
+    expect((await h.ask('help', { channel: 'ASSISTANT' }))?.body).not.toContain('notification settings');
+    await expect(h.ask('usage', { channel: 'ASSISTANT' })).resolves.toEqual({ body: 'You have used 10%.' });
+  });
+
+  it('turns off with FREE_ANSWERS_ENABLED=false, keeping only the WhatsApp replies that came before', async () => {
+    const h = harness();
+    h.config.get.mockReturnValue('false');
+    await expect(h.ask('low_stock')).resolves.toBeNull();
+    await expect(h.ask('hi', { channel: 'ASSISTANT' })).resolves.toBeNull();
+    await expect(h.ask('thanks')).resolves.toEqual({ body: 'Anytime! 👍' });
+  });
+});
