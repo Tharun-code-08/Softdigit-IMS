@@ -3,7 +3,7 @@ import { BillingCycle, RoleName, SubscriptionPlan } from '@prisma/client';
 import type { PaymentReceiptContext, PaymentReceiptVariant } from '../../common/mail/platform/payment-receipt.template';
 import { buildSubscriptionInvoicePdfHtml } from '../../common/pdf/builders/subscription-invoice.builder';
 import { renderHtmlToPdfBuffer } from '../../common/pdf/html-to-pdf.service';
-import { getTrialDays, trialLengthDays } from '../../common/plans/plan-config';
+import { getTrialDays, planDisplayName, trialLengthDays } from '../../common/plans/plan-config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformRevenueService } from '../platform-notifications/platform-revenue.service';
 import { PAYMENT_FOLLOW_UP_DAYS } from './lifecycle-rules.constants';
@@ -12,10 +12,9 @@ import { SubscriptionInvoiceService } from './subscription-invoice.service';
 import { memberOf } from '../../common/auth/company-members';
 const DAY = 86_400_000;
 
-function planLabel(plan: SubscriptionPlan): string {
-  if (plan === 'PLUS') return 'Plus';
-  if (plan === 'PRO') return 'Pro';
-  return 'Trial';
+// GST is charged only under the 2027 prices, so a payment with tax on it names the plan Starter or Growth.
+function planLabel(plan: SubscriptionPlan, taxPaise: number | null | undefined): string {
+  return planDisplayName(plan, (taxPaise ?? 0) > 0);
 }
 
 function cycleLabel(cycle: BillingCycle): string {
@@ -143,7 +142,7 @@ export class LifecycleOrchestratorService {
         receipt: {
           ...receipt,
           companyName: args.companyName,
-          planName: planLabel(args.plan),
+          planName: planLabel(args.plan, taxPaise),
           billingCycle: cycleLabel(args.billingCycle),
           amountDisplay: formatInr(args.amountPaise),
           invoiceNumber: invoice.invoiceNumber,
@@ -204,7 +203,7 @@ export class LifecycleOrchestratorService {
             createdAt: { lt: payment.createdAt },
           },
           orderBy: { createdAt: 'desc' },
-          select: { plan: true, billingCycle: true },
+          select: { plan: true, billingCycle: true, taxPaise: true },
         })
       : null;
 
@@ -221,7 +220,7 @@ export class LifecycleOrchestratorService {
       variant,
       previousPlan:
         variant === 'plan_changed' && previous
-          ? `${planLabel(previous.plan)} (${cycleLabel(previous.billingCycle)})`
+          ? `${planLabel(previous.plan, previous.taxPaise)} (${cycleLabel(previous.billingCycle)})`
           : undefined,
       paidUntil: company?.subscriptionEndsAt ? formatDate(company.subscriptionEndsAt) : undefined,
       paymentRef: payment?.razorpayPaymentId ?? undefined,

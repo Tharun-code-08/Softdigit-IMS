@@ -37,6 +37,15 @@ describe('subscription invoice PDF', () => {
     expect(vm.metaRows.map((r) => r.label)).toEqual(['Plan', 'Billing', 'Currency']);
   });
 
+  it('names the 2027 plan on a document with GST, and keeps the old name on one without', () => {
+    const planRow = (over: Record<string, unknown>) =>
+      buildSubscriptionInvoicePdfViewModel(invoice(over)).metaRows.find((r) => r.label === 'Plan')?.value;
+    expect(planRow({})).toBe('Starter');
+    expect(planRow({ plan: 'PLUS' })).toBe('Growth');
+    expect(planRow({ taxPaise: 0, cgstPaise: 0, sgstPaise: 0 })).toBe('Pro');
+    expect(planRow({ plan: 'PLUS', taxPaise: 0, cgstPaise: 0, sgstPaise: 0 })).toBe('Plus');
+  });
+
   it('shows a credit note as one', () => {
     const vm = buildSubscriptionInvoicePdfViewModel(invoice({ documentType: 'CREDIT_NOTE', invoiceNumber: 'SCN/26-27/000004' }));
     expect(vm.documentTitle).toBe('CREDIT NOTE');

@@ -3,7 +3,7 @@ import { BRAND } from '@/lib/brand';
 import { MarketingHeader } from '@/components/marketing/MarketingHeader';
 import { MarketingFooter } from '@/components/marketing/MarketingFooter';
 
-const EFFECTIVE_DATE = '25 July 2026';
+const EFFECTIVE_DATE = '13 December 2026';
 const CONTACT_EMAIL = 'office@softdigitconsulting.com';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -57,12 +57,13 @@ export function TermsOfServicePage() {
 
           <Section title="4. Subscriptions and billing">
             <p>
-              Subscriptions are available on monthly and annual billing cycles. Fees are charged in
-              Indian Rupees (INR) and processed by Razorpay. All charges are exclusive of applicable
-              taxes.
+              Subscriptions are billed yearly. Starter is ₹30,000 a year and Growth is ₹60,000 a
+              year; GST at 18% is added, so you pay ₹35,400 or ₹70,800. Enterprise is priced by
+              separate agreement. Fees are charged in Indian Rupees (INR) and processed by Razorpay.
+              All charges are exclusive of applicable taxes.
             </p>
             <p>
-              Trial periods are 7 days and do not require a payment method. At the end of the trial
+              Trial periods are 15 days and do not require a payment method. At the end of the trial
               your account access is restricted until a paid plan is activated.
             </p>
             <p>
