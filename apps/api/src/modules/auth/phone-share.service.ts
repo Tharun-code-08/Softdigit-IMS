@@ -54,8 +54,12 @@ export class PhoneShareService {
       if (!holders.length) return { phoneShared: false };
       if (holders.length > 1) throw new ConflictException(NUMBER_ON_TWO_ACCOUNTS);
       const request = await this.prisma.phoneShareRequest.findUnique({ where: { userId_phoneE164: { userId, phoneE164: phone } } });
-      // The free place: normally the second; the first if the account left on the number is itself a second.
-      if (request?.status === 'APPROVED') return { phoneShared: !holders[0].phoneShared };
+      if (request?.status === 'APPROVED') {
+        // Whoever is on the number already counts as its first from here on (they may have been a second whose first
+        // left), so signing in by number never moves to the newcomer.
+        if (holders[0].phoneShared) await this.prisma.user.update({ where: { id: holders[0].id }, data: { phoneShared: false } });
+        return { phoneShared: true };
+      }
       if (request?.status === 'REJECTED') throw new ConflictException(NUMBER_NOT_APPROVED);
       if (!request) await this.ask(userId, phone);
       throw new ConflictException({ statusCode: 409, code: 'NUMBER_NEEDS_APPROVAL', message: NUMBER_NEEDS_APPROVAL });

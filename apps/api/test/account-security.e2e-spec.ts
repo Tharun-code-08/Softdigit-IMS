@@ -10,6 +10,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { unwrap } from './helpers/e2e-http';
+import { TenantContext } from '../src/common/tenant/tenant-context';
 
 type SignedIn = { accessToken: string; refreshToken: string; user: { id: string } };
 const PASSWORD = 'As-Account-Pass-2026!';
@@ -125,17 +126,20 @@ describe('Phone app: account security (e2e)', () => {
     expect(sentTo(who.email).some((m) => m.text.includes('was changed to'))).toBe(true);
   });
 
-  it('a number another account has moves after the code proves it; that account loses it and is told', async () => {
+  it('a number another account has is never moved off it: the change waits for approval, then both have it', async () => {
     if (!E2E_DB_ENABLED) return;
     const theirs = number();
     const other = await person('other', theirs);
     const who = await person('taker', number());
     const phone = await phoneSignIn(who.email);
-    const sent = data<{ ticket: string }>(await http().post('/api/v1/me/phone/change/start').set(await stepUp(phone)).send({ phone: theirs }).expect(201));
+    const withPass = await stepUp(phone);
+    expect(code(await http().post('/api/v1/me/phone/change/start').set(withPass).send({ phone: theirs }).expect(409))).toBe('NUMBER_NEEDS_APPROVAL');
+    // The platform admin's yes (the Control Center route is covered in phone-share).
+    await TenantContext.runWithSystemAccess(() => prisma.phoneShareRequest.updateMany({ where: { userId: who.id }, data: { status: 'APPROVED' } }));
+    const sent = data<{ ticket: string }>(await http().post('/api/v1/me/phone/change/start').set(withPass).send({ phone: theirs }).expect(201));
     await http().post('/api/v1/me/phone/change/verify').set(phone.auth()).send({ ticket: sent.ticket, code: '000000' }).expect(201);
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: who.id } })).phoneE164).toBe(theirs);
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: other.id } })).phoneE164).toBeNull();
-    expect(sentTo(other.email).some((m) => m.text.includes('was added to another SoftdigitIMS account'))).toBe(true);
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: who.id } })).toMatchObject({ phoneE164: theirs, phoneShared: true });
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: other.id } })).toMatchObject({ phoneE164: theirs, phoneShared: false });
   });
 
   it('an account without a number adds one instead; removing a number needs a pass and tells the account', async () => {

@@ -118,8 +118,9 @@ describe('A mobile number shared by two accounts with platform approval (e2e)', 
     if (!E2E_DB_ENABLED) return;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const refused = await setupStart('second').expect(409);
-      expect(message(refused)).toContain('NUMBER_NEEDS_APPROVAL');
-      expect(message(refused)).toContain('has to approve');
+      // The website reads exactly this to show a waiting note instead of an error.
+      expect(refused.body.error.code).toBe('NUMBER_NEEDS_APPROVAL');
+      expect(refused.body.error.message).toContain('has to approve');
     }
     const viaPhoneApp = await http().post('/api/v1/me/phone/start').set(phoneApp('second')).send({ phone: digits }).expect(409);
     expect(message(viaPhoneApp)).toContain('NUMBER_NEEDS_APPROVAL');
@@ -186,10 +187,12 @@ describe('A mobile number shared by two accounts with platform approval (e2e)', 
     expect(message(await setupStart('third').expect(409))).toContain('did not approve');
     expect(await codesSentTo('third')).toBe(0);
 
-    // A later yes takes the free first place beside the second.
+    // A later yes puts it beside the second, which counts as the number's first from then on.
     await (await admin()).post(`/api/v1/platform/phone-requests/${request_.id}/approve`).send({ reason: 'Owner confirmed by phone' }).expect(201);
     await freshCodes();
     await turnOnMobileCodes('third');
-    expect(await row('third')).toMatchObject({ phoneE164: phone, phoneShared: false });
+    expect(await row('third')).toMatchObject({ phoneE164: phone, phoneShared: true });
+    expect(await row('second')).toMatchObject({ phoneE164: phone, phoneShared: false });
+    expect(await signsInAs()).toBe('second');
   });
 });
