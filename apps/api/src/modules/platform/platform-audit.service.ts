@@ -52,6 +52,8 @@ export type PlatformAuditAction =
   | 'platform_support_session_request'
   | 'platform_support_session_end'
   | 'platform_ai_controls_set'
+  | 'platform_ai_free_answers_set'
+  | 'platform_ai_answer_retired'
   | 'platform_ai_emergency_stop'
   | 'platform_ai_tenant_set'
   | 'platform_ops_check_run'

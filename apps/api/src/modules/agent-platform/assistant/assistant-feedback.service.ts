@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { AssistantFeedbackReason, AssistantFeedbackValue, AssistantMessageKind, AssistantOutcome, MessageDirection, Prisma } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
+import { AnswerCacheService } from '../free-answers/answer-cache.service';
 import { ALLOWANCE_TZ } from '../ai/usage/user-allowance.service';
 import { InAppDraftsService } from './in-app-drafts.service';
 
@@ -52,6 +53,7 @@ export class AssistantFeedbackService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly drafts: InAppDraftsService,
+    @Optional() @Inject(AnswerCacheService) private readonly cache: AnswerCacheService | null = null,
   ) {}
 
   /** Sets, changes or (with value null) removes the person's feedback on a reply. */
@@ -70,12 +72,18 @@ export class AssistantFeedbackService {
         outcome: AssistantOutcome.COMPLETE,
         conversation: { userChannelLinkId: linkId, companyId, deletedAt: null, title: { not: null } },
       },
-      select: { id: true, turnId: true },
+      select: { id: true, turnId: true, payload: true },
     });
     if (!message) throw notFound();
+    // A stored answer: the vote also counts for or against the entry it came from.
+    const stored = (message.payload as { cacheEntryId?: unknown } | null)?.cacheEntryId;
+    const voted = async () => {
+      if (typeof stored === 'string') await this.cache?.vote(stored);
+    };
 
     if (value === null) {
       await this.prisma.assistantFeedback.deleteMany({ where: { messageId: message.id } });
+      await voted();
       return null;
     }
     const data = {
@@ -99,6 +107,7 @@ export class AssistantFeedbackService {
       if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
       saved = await this.prisma.assistantFeedback.update({ where: { messageId: message.id }, data, select: { value: true, reason: true } });
     }
+    await voted();
     return toFeedbackView(saved);
   }
 

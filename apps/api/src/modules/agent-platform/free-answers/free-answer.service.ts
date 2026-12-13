@@ -6,6 +6,7 @@ import { UsageCommandService } from '../ai/usage/usage-command.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
 import { AnswerCacheService } from './answer-cache.service';
 import { DataShortcutsService, matchShortcut } from './data-shortcuts.service';
+import { FreeAnswerControlsService } from './free-answer-controls.service';
 import { FreeAnswerLogService, type FreeAnswerChannel, type FreeAnswerTier } from './free-answer-log.service';
 import { matchHowTo } from './howto';
 import { parseTextShortcut } from './text-shortcuts';
@@ -55,6 +56,7 @@ export class FreeAnswerService {
     private readonly log: FreeAnswerLogService,
     private readonly config: ConfigService,
     @Optional() @Inject(AnswerCacheService) private readonly cache: AnswerCacheService | null = null,
+    @Optional() @Inject(FreeAnswerControlsService) private readonly controls: FreeAnswerControlsService | null = null,
   ) {}
 
   async tryAnswer(input: FreeAnswerInput): Promise<FreeAnswer | null> {
@@ -72,7 +74,7 @@ export class FreeAnswerService {
 
   private async find(input: FreeAnswerInput): Promise<{ tier: FreeAnswerTier; key: string; reply: FreeAnswer } | null> {
     const { channel, text } = input;
-    const enabled = String(this.config.get('FREE_ANSWERS_ENABLED') ?? 'true') !== 'false';
+    const enabled = String(this.config.get('FREE_ANSWERS_ENABLED') ?? 'true') !== 'false' && (await this.controls?.get())?.enabled !== false;
     const inApp = channel === 'ASSISTANT';
     if (inApp && !enabled) return null;
 
