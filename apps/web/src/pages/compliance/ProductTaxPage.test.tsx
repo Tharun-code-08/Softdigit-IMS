@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProductTaxList, ProductTaxQuery, ProductTaxRow } from '@/hooks/compliance/use-product-tax';
 import { ProductTaxPage } from './ProductTaxPage';
@@ -48,7 +49,7 @@ describe('Product tax', () => {
     const table = within(screen.getByTestId('product-tax'));
     expect(table.getByLabelText('HSN code for SKU-1')).toHaveValue('');
     expect(table.getByLabelText('HSN code for SKU-2')).toHaveValue('7113');
-    expect(table.getByLabelText('GST rate for SKU-2')).toHaveValue('5');
+    expect(table.getByLabelText('GST rate for SKU-2')).toHaveAttribute('data-value', '5');
     expect(table.getByText('HSN rate in GST setup')).toBeInTheDocument();
     expect(screen.getByTestId('missing-hsn-count')).toHaveTextContent('1');
   });
@@ -57,8 +58,8 @@ describe('Product tax', () => {
     open();
     const save = screen.getByRole('button', { name: 'Save SKU-1' });
     expect(save).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('HSN code for SKU-1'), { target: { value: '7113' } });
-    fireEvent.change(screen.getByLabelText('GST rate for SKU-1'), { target: { value: '3' } });
+    changeField(screen.getByLabelText('HSN code for SKU-1'), { target: { value: '7113' } });
+    changeField(screen.getByLabelText('GST rate for SKU-1'), { target: { value: '3' } });
     fireEvent.click(save);
     expect(updateMutate).toHaveBeenCalledTimes(1);
     expect(updateMutate.mock.calls[0][0]).toEqual({ id: 'p1', change: { hsnCode: '7113', gstRate: 3 } });
@@ -66,11 +67,11 @@ describe('Product tax', () => {
 
   it('clears an HSN code with an empty field and refuses a malformed one', () => {
     open();
-    fireEvent.change(screen.getByLabelText('HSN code for SKU-2'), { target: { value: '' } });
+    changeField(screen.getByLabelText('HSN code for SKU-2'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save SKU-2' }));
     expect(updateMutate.mock.calls[0][0]).toEqual({ id: 'p2', change: { hsnCode: null } });
 
-    fireEvent.change(screen.getByLabelText('HSN code for SKU-1'), { target: { value: '71' } });
+    changeField(screen.getByLabelText('HSN code for SKU-1'), { target: { value: '71' } });
     expect(screen.getByText('4, 6 or 8 digits')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save SKU-1' })).toBeDisabled();
   });

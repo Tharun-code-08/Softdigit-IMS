@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField, optionsOf } from '@/test/choose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TdsChallan, TdsChallanDetail, TdsDeduction } from '@/hooks/compliance/use-tds-challans';
 import { defaultAssessmentYear, TdsChallansPage } from './TdsChallansPage';
@@ -88,20 +89,20 @@ describe('TDS challans', () => {
     const form = screen.getByTestId('challan-form');
     expect(screen.getByRole('button', { name: 'Record and post' })).toBeDisabled();
     expect(form).toHaveTextContent('Choose the section (nature of payment)');
-    fireEvent.change(screen.getByLabelText('Nature of payment'), { target: { value: 'sec-194c' } });
+    changeField(screen.getByLabelText('Nature of payment'), { target: { value: 'sec-194c' } });
     fireEvent.click(screen.getByLabelText('Paid SBILL-00007'));
     fireEvent.click(screen.getByLabelText('Paid PAY-00003'));
     expect(screen.getByTestId('challan-total')).toHaveTextContent('Paid on the challan ₹2,900.00');
-    fireEvent.change(screen.getByLabelText('BSR code'), { target: { value: '0510032' } });
-    fireEvent.change(screen.getByLabelText('Challan serial number'), { target: { value: '00123' } });
-    fireEvent.change(screen.getByLabelText('Date paid'), { target: { value: '2026-12-05' } });
+    changeField(screen.getByLabelText('BSR code'), { target: { value: '0510032' } });
+    changeField(screen.getByLabelText('Challan serial number'), { target: { value: '00123' } });
+    changeField(screen.getByLabelText('Date paid'), { target: { value: '2026-12-05' } });
     expect(form).toHaveTextContent('Choose the bank or cash account it was paid from');
     // TDS Payable (a tax account) is not where a challan is paid from.
     expect(within(screen.getByLabelText('Paid from')).queryByText(/TDS Payable/)).toBeNull();
-    fireEvent.change(screen.getByLabelText('Paid from'), { target: { value: 'acc-bank' } });
+    changeField(screen.getByLabelText('Paid from'), { target: { value: 'acc-bank' } });
     // Interest calls for the account it is charged to, which defaults to Interest and Fees on Taxes.
-    fireEvent.change(screen.getByLabelText('Interest'), { target: { value: '63' } });
-    expect(screen.getByLabelText('Interest, fee and other charged to')).toHaveValue('acc-interest');
+    changeField(screen.getByLabelText('Interest'), { target: { value: '63' } });
+    expect(screen.getByLabelText('Interest, fee and other charged to')).toHaveAttribute('data-value', 'acc-interest');
     fireEvent.click(screen.getByRole('button', { name: 'Record and post' }));
     expect(createMutate).toHaveBeenCalledWith(
       {
@@ -126,19 +127,19 @@ describe('TDS challans', () => {
   it("offers only the deductions of the challan's assessment year, up to its date", () => {
     page();
     fireEvent.click(screen.getByRole('button', { name: 'Record a challan' }));
-    fireEvent.change(screen.getByLabelText('Nature of payment'), { target: { value: 'sec-194c' } });
-    fireEvent.change(screen.getByLabelText('BSR code'), { target: { value: '0510032' } });
-    fireEvent.change(screen.getByLabelText('Challan serial number'), { target: { value: '00123' } });
-    fireEvent.change(screen.getByLabelText('Date paid'), { target: { value: '2026-12-05' } });
+    changeField(screen.getByLabelText('Nature of payment'), { target: { value: 'sec-194c' } });
+    changeField(screen.getByLabelText('BSR code'), { target: { value: '0510032' } });
+    changeField(screen.getByLabelText('Challan serial number'), { target: { value: '00123' } });
+    changeField(screen.getByLabelText('Date paid'), { target: { value: '2026-12-05' } });
     // The assessment year defaults to that of last month's TDS.
     expect(unpaidAsked.at(-1)).toEqual({ sectionId: 'sec-194c', to: '2026-12-05', assessmentYear: '2027-28' });
     fireEvent.click(screen.getByLabelText('Paid SBILL-00007'));
     // Another year: other deductions, and those ticked are let go.
-    fireEvent.change(screen.getByLabelText('Assessment year'), { target: { value: '2026-27' } });
+    changeField(screen.getByLabelText('Assessment year'), { target: { value: '2026-27' } });
     expect(unpaidAsked.at(-1)).toEqual({ sectionId: 'sec-194c', to: '2026-12-05', assessmentYear: '2026-27' });
     expect(screen.getByLabelText('Paid SBILL-00007')).not.toBeChecked();
     // Half typed, it asks for no year rather than a wrong one, and says what is missing.
-    fireEvent.change(screen.getByLabelText('Assessment year'), { target: { value: '2026-2' } });
+    changeField(screen.getByLabelText('Assessment year'), { target: { value: '2026-2' } });
     expect(unpaidAsked.at(-1)?.assessmentYear).toBeUndefined();
     expect(screen.getByTestId('challan-form')).toHaveTextContent('Give the assessment year, e.g. 2027-28');
   });
@@ -147,18 +148,18 @@ describe('TDS challans', () => {
     page();
     fireEvent.click(screen.getByRole('button', { name: 'Record a challan' }));
     const form = screen.getByTestId('challan-form');
-    fireEvent.change(screen.getByLabelText('Nature of payment'), { target: { value: 'sec-194c' } });
-    fireEvent.change(screen.getByLabelText('BSR code'), { target: { value: '0510032' } });
-    fireEvent.change(screen.getByLabelText('Challan serial number'), { target: { value: '00131' } });
-    fireEvent.change(screen.getByLabelText('Date paid'), { target: { value: '2026-12-05' } });
-    fireEvent.change(screen.getByLabelText('Paid from'), { target: { value: 'acc-bank' } });
+    changeField(screen.getByLabelText('Nature of payment'), { target: { value: 'sec-194c' } });
+    changeField(screen.getByLabelText('BSR code'), { target: { value: '0510032' } });
+    changeField(screen.getByLabelText('Challan serial number'), { target: { value: '00131' } });
+    changeField(screen.getByLabelText('Date paid'), { target: { value: '2026-12-05' } });
+    changeField(screen.getByLabelText('Paid from'), { target: { value: 'acc-bank' } });
     expect(form).toHaveTextContent('Give what it paid: the TDS (or tick the deductions it paid), interest or a fee');
     // Interest for TDS paid late, on a challan of its own: no TDS, so it says which quarter it is for.
-    fireEvent.change(screen.getByLabelText('Interest'), { target: { value: '450' } });
+    changeField(screen.getByLabelText('Interest'), { target: { value: '450' } });
     expect(form).toHaveTextContent('Choose the quarter whose return the interest or fee is for');
     expect(screen.getByRole('button', { name: 'Record and post' })).toBeDisabled();
-    expect(within(screen.getByLabelText('For the return of')).getByRole('option', { name: 'Q2 · July to September 2026-27' })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('For the return of'), { target: { value: '2' } });
+    expect(optionsOf(screen.getByLabelText('For the return of'))).toContain('Q2 · July to September 2026-27');
+    changeField(screen.getByLabelText('For the return of'), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Record and post' }));
     expect(createMutate).toHaveBeenCalledWith(
       {
@@ -184,11 +185,11 @@ describe('TDS challans', () => {
   it('refuses deductions above the TDS given', () => {
     page();
     fireEvent.click(screen.getByRole('button', { name: 'Record a challan' }));
-    fireEvent.change(screen.getByLabelText('Nature of payment'), { target: { value: 'sec-194c' } });
+    changeField(screen.getByLabelText('Nature of payment'), { target: { value: 'sec-194c' } });
     fireEvent.click(screen.getByLabelText('Paid SBILL-00007'));
-    fireEvent.change(screen.getByLabelText('BSR code'), { target: { value: '0510032' } });
-    fireEvent.change(screen.getByLabelText('Challan serial number'), { target: { value: '00123' } });
-    fireEvent.change(screen.getByLabelText('TDS'), { target: { value: '1000' } });
+    changeField(screen.getByLabelText('BSR code'), { target: { value: '0510032' } });
+    changeField(screen.getByLabelText('Challan serial number'), { target: { value: '00123' } });
+    changeField(screen.getByLabelText('TDS'), { target: { value: '1000' } });
     expect(screen.getByTestId('challan-form')).toHaveTextContent('The deductions ticked come to 2,100.00, more than the TDS on the challan');
   });
 
@@ -207,7 +208,7 @@ describe('TDS challans', () => {
     expect(screen.getByTestId('challan-interest')).toHaveTextContent('interest of ₹63.00 may be due');
     fireEvent.click(within(screen.getByTestId('challan-allocations')).getByRole('button', { name: 'Take off' }));
     expect(deallocateMutate).toHaveBeenCalledWith({ id: 'ch-1', allocationId: 'al-1' }, expect.anything());
-    fireEvent.change(screen.getByLabelText('Void it'), { target: { value: 'Wrong serial number' } });
+    changeField(screen.getByLabelText('Void it'), { target: { value: 'Wrong serial number' } });
     fireEvent.click(screen.getByRole('button', { name: 'Void' }));
     expect(voidMutate).toHaveBeenCalledWith({ id: 'ch-1', reason: 'Wrong serial number' }, expect.anything());
   });

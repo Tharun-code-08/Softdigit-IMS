@@ -1,6 +1,6 @@
 import { DocumentReferenceSelect } from '@/components/shared/document-reference-select';
 
-export type Choice = { value: string; label: string };
+export type Choice = { value: string; label: string; disabled?: boolean };
 
 type ChoiceSelectProps = {
   options: Choice[];
@@ -24,6 +24,7 @@ export function ChoiceSelect({ options, value, onValueChange, emptyLabel, search
       items={options}
       getValue={(option) => option.value}
       getLabel={(option) => option.label}
+      isDisabled={(option) => Boolean(option.disabled)}
       value={value}
       onValueChange={onValueChange}
       noneOption={emptyLabel !== undefined}

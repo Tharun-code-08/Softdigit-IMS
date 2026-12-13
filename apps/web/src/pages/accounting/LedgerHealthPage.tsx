@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -29,7 +30,6 @@ import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
-import { journalSelectClass } from './JournalLinesEditor';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const th = 'py-2 pr-3 font-medium';
@@ -380,13 +380,13 @@ function RepostPanel({ canRepost, picked, onPicked }: { canRepost: boolean; pick
       <div className="flex flex-wrap items-end gap-2">
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">Document</span>
-          <select aria-label="Document type" className={cn(journalSelectClass, 'w-44')} value={type} onChange={(e) => setType(e.target.value as RepostType)}>
-            {REPOST_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {DOCUMENT_LABEL[t]}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Document type"
+            className="w-44"
+            value={type}
+            onValueChange={(next) => setType(next as RepostType)}
+            options={REPOST_TYPES.map((t) => ({ value: t, label: DOCUMENT_LABEL[t] }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">Number</span>

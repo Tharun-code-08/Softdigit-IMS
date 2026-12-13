@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -20,7 +21,6 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from '../accounting/format-date';
-import { selectClass } from '../accounting/StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const box = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -286,25 +286,23 @@ function NewCertificate({ sections }: { sections: TdsSection[] }) {
     <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-4">
       <label className="space-y-1">
         <span className={caption}>Supplier</span>
-        <select aria-label="Certificate supplier" className={selectClass} value={form.supplierId} onChange={(e) => set({ supplierId: e.target.value })}>
-          <option value="">Choose…</option>
-          {suppliers.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.supplierName}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelect
+          aria-label="Certificate supplier"
+          emptyLabel="Choose…"
+          value={form.supplierId}
+          onValueChange={(next) => set({ supplierId: next })}
+          options={suppliers.map((s) => ({ value: s.id, label: s.supplierName }))}
+        />
       </label>
       <label className="space-y-1">
         <span className={caption}>Section</span>
-        <select aria-label="Certificate section" className={selectClass} value={form.sectionId} onChange={(e) => set({ sectionId: e.target.value })}>
-          <option value="">Choose…</option>
-          {sections.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.code} {s.name}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelect
+          aria-label="Certificate section"
+          emptyLabel="Choose…"
+          value={form.sectionId}
+          onValueChange={(next) => set({ sectionId: next })}
+          options={sections.map((s) => ({ value: s.id, label: `${s.code} ${s.name}` }))}
+        />
       </label>
       <label className="space-y-1">
         <span className={caption}>Certificate no.</span>

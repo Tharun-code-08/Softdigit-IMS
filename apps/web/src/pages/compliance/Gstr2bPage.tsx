@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -184,16 +185,13 @@ function LinkPicker({ importId, doc, onDone }: { importId: string; doc: Gstr2bDo
   const picked = data.find((c) => c.id === choice);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <select aria-label={`Choose the ${what}`} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={choice} onChange={(e) => setChoice(e.target.value)}>
-        <option value="">Choose the {what}…</option>
-        {data.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.number}
-            {c.kind === 'BILL_OF_ENTRY' ? ` · ${c.portCode}` : c.supplierNumber ? ` · ${c.supplierNumber}` : ''} · {formatDate(c.date)} · {formatAmount(Number(c.taxable) + totalTax(c))}
-            {c.differences.length ? ` · ${c.differences.length} difference${c.differences.length === 1 ? '' : 's'}` : ' · same figures'}
-          </option>
-        ))}
-      </select>
+      <ChoiceSelect
+        aria-label={`Choose the ${what}`}
+        emptyLabel={`Choose the ${what}…`}
+        value={choice}
+        onValueChange={(next) => setChoice(next)}
+        options={data.map((c) => ({ value: c.id, label: `${c.number}${c.kind === 'BILL_OF_ENTRY' ? ` · ${c.portCode}` : c.supplierNumber ? ` · ${c.supplierNumber}` : ''} · ${formatDate(c.date)} · ${formatAmount(Number(c.taxable) + totalTax(c))}${c.differences.length ? ` · ${c.differences.length} difference${c.differences.length === 1 ? '' : 's'}` : ' · same figures'}` }))}
+      />
       <Button
         size="sm"
         disabled={!picked || link.isPending}

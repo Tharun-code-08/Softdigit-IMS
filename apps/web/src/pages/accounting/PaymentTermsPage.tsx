@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { onAmount } from '@/lib/amount-input';
@@ -23,7 +24,6 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { selectClass } from './StatementTable';
 
 type Line = { description: string; portionPercent: string; dueBasis: DueBasis; creditDays: string };
 const blankLine = (): Line => ({ description: '', portionPercent: '100', dueBasis: 'DAYS_AFTER_DOCUMENT', creditDays: '30' });
@@ -170,13 +170,13 @@ function TermsEditor({ terms, onDone }: { terms: PaymentTerms | null; onDone: ()
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Counted from</span>
-              <select aria-label={`Line ${i + 1} counted from`} className={cn(selectClass, 'w-52')} value={line.dueBasis} onChange={(e) => set(i, { dueBasis: e.target.value as DueBasis })}>
-                {(Object.keys(DUE_BASIS_LABEL) as DueBasis[]).map((b) => (
-                  <option key={b} value={b}>
-                    {b === 'DAYS_AFTER_DOCUMENT' ? 'the document date' : 'the end of its month'}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label={`Line ${i + 1} counted from`}
+                className="w-52"
+                value={line.dueBasis}
+                onValueChange={(next) => set(i, { dueBasis: next as DueBasis })}
+                options={(Object.keys(DUE_BASIS_LABEL) as DueBasis[]).map((b) => ({ value: b, label: b === 'DAYS_AFTER_DOCUMENT' ? 'the document date' : 'the end of its month' }))}
+              />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Label (optional)</span>
@@ -236,14 +236,15 @@ function CompanyDefaults({ terms, canEdit }: { terms: PaymentTerms[]; canEdit: b
   const picker = (label: string, value: string, onChange: (v: string) => void) => (
     <label className="space-y-1 text-sm">
       <span className={caption}>{label}</span>
-      <select aria-label={label} className={cn(selectClass, 'w-64')} value={value} disabled={!canEdit} onChange={(e) => onChange(e.target.value)}>
-        <option value="">No default (due when entered)</option>
-        {terms.map((t) => (
-          <option key={t.id} value={t.id}>
-            {t.name}
-          </option>
-        ))}
-      </select>
+      <ChoiceSelect
+        aria-label={label}
+        className="w-64"
+        emptyLabel="No default (due when entered)"
+        disabled={!canEdit}
+        value={value}
+        onValueChange={(next) => onChange(next)}
+        options={terms.map((t) => ({ value: t.id, label: t.name }))}
+      />
     </label>
   );
 
@@ -295,40 +296,38 @@ function PartyDefaults({ terms, canEdit }: { terms: PaymentTerms[]; canEdit: boo
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span className={caption}>For</span>
-            <select
+            <ChoiceSelect
               aria-label="Party type"
-              className={cn(selectClass, 'w-36')}
+              className="w-36"
               value={partyType}
-              onChange={(e) => {
-                setPartyType(e.target.value as 'CUSTOMER' | 'SUPPLIER');
+              onValueChange={(next) => {
+                setPartyType(next as 'CUSTOMER' | 'SUPPLIER');
                 setPartyId('');
               }}
-            >
-              <option value="CUSTOMER">Customer</option>
-              <option value="SUPPLIER">Supplier</option>
-            </select>
+              options={[{ value: 'CUSTOMER', label: 'Customer' }, { value: 'SUPPLIER', label: 'Supplier' }]}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>{partyType === 'CUSTOMER' ? 'Customer' : 'Supplier'}</span>
-            <select aria-label="Party" className={cn(selectClass, 'w-60')} value={partyId} onChange={(e) => setPartyId(e.target.value)}>
-              <option value="">Choose…</option>
-              {parties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Party"
+              className="w-60"
+              emptyLabel="Choose…"
+              value={partyId}
+              onValueChange={(next) => setPartyId(next)}
+              options={parties.map((p) => ({ value: p.id, label: p.name }))}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Terms</span>
-            <select aria-label="Terms for the party" className={cn(selectClass, 'w-60')} value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              <option value="">Choose…</option>
-              {terms.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Terms for the party"
+              className="w-60"
+              emptyLabel="Choose…"
+              value={templateId}
+              onValueChange={(next) => setTemplateId(next)}
+              options={terms.map((t) => ({ value: t.id, label: t.name }))}
+            />
           </label>
           <Button size="sm" disabled={!partyId || !templateId || assign.isPending} onClick={() => save({ partyType, partyId, paymentTermsTemplateId: templateId }, () => setPartyId(''))}>
             Set default

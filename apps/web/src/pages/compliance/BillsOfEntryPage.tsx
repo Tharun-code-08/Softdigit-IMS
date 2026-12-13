@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -166,14 +167,14 @@ function BillOfEntryForm({ billId, onDone, onCancel }: { billId: string | null; 
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="space-y-1">
           <Label htmlFor="boe-shop">Importer</Label>
-          <select id="boe-shop" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={head.shopId} onChange={(e) => setHead((h) => ({ ...h, shopId: e.target.value }))}>
-            <option value="">Choose…</option>
-            {shops.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.shopName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            id="boe-shop"
+            aria-label="Importer"
+            emptyLabel="Choose…"
+            value={head.shopId}
+            onValueChange={(next) => setHead((h) => ({ ...h, shopId: next }))}
+            options={shops.map((s) => ({ value: s.id, label: s.shopName }))}
+          />
         </div>
         <div className="space-y-1">
           <Label htmlFor="boe-number">Bill of entry number</Label>
@@ -195,25 +196,25 @@ function BillOfEntryForm({ billId, onDone, onCancel }: { billId: string | null; 
           <>
             <div className="space-y-1">
               <Label htmlFor="boe-duty-account">Duty charged to</Label>
-              <select id="boe-duty-account" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={dutyId} onChange={(e) => setHead((h) => ({ ...h, dutyAccountId: e.target.value }))}>
-                <option value="">Choose…</option>
-                {dutyOptions.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.code} {a.name}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                id="boe-duty-account"
+                aria-label="Duty charged to"
+                emptyLabel="Choose…"
+                value={dutyId}
+                onValueChange={(next) => setHead((h) => ({ ...h, dutyAccountId: next }))}
+                options={dutyOptions.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+              />
             </div>
             <div className="space-y-1">
               <Label htmlFor="boe-payable-account">Paid from or owed in</Label>
-              <select id="boe-payable-account" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={payableId} onChange={(e) => setHead((h) => ({ ...h, payableAccountId: e.target.value }))}>
-                <option value="">Choose…</option>
-                {payableOptions.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.code} {a.name}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                id="boe-payable-account"
+                aria-label="Paid from or owed in"
+                emptyLabel="Choose…"
+                value={payableId}
+                onValueChange={(next) => setHead((h) => ({ ...h, payableAccountId: next }))}
+                options={payableOptions.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+              />
             </div>
           </>
         ) : null}
@@ -244,14 +245,13 @@ function BillOfEntryForm({ billId, onDone, onCancel }: { billId: string | null; 
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} assessable value`} className="w-32 text-right" inputMode="decimal" value={l.assessableValue} onChange={(e) => set(i, { assessableValue: e.target.value })} /></td>
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} customs duty`} className="w-28 text-right" inputMode="decimal" value={l.customsDuty} onChange={(e) => set(i, { customsDuty: e.target.value })} /></td>
                 <td className="px-2 py-1.5">
-                  <select aria-label={`Line ${i + 1} IGST rate`} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={l.gstRate} onChange={(e) => set(i, { gstRate: e.target.value })}>
-                    <option value="">—</option>
-                    {ALLOWED_GST_RATES.map((r) => (
-                      <option key={r} value={String(r)}>
-                        {r}%
-                      </option>
-                    ))}
-                  </select>
+                  <ChoiceSelect
+                    aria-label={`Line ${i + 1} IGST rate`}
+                    emptyLabel="—"
+                    value={l.gstRate}
+                    onValueChange={(next) => set(i, { gstRate: next })}
+                    options={ALLOWED_GST_RATES.map((r) => ({ value: String(r), label: `${r}%` }))}
+                  />
                 </td>
                 <td className="px-2 py-1.5">
                   <Input

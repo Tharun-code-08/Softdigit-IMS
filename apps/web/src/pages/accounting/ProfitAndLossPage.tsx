@@ -1,10 +1,11 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { PageHeader } from '@/components/shared/page-header';
 import { NO_DIMENSION_FILTER, useDimensions, useProfitAndLossByDimension } from '@/hooks/accounting/use-dimensions';
 import { PERIODICITY_LABELS, type Periodicity, type ReportColumn, useProfitAndLoss } from '@/hooks/accounting/use-financial-statements';
 import { useShops } from '@/hooks/use-shops';
 import { DimensionFilterFields, DimensionFilterNote } from './DimensionFilterFields';
-import { AmountRow, selectClass, StatementFilterBar, StatementState, StatementTable } from './StatementTable';
+import { AmountRow, StatementFilterBar, StatementState, StatementTable } from './StatementTable';
 
 /** "dim:<id>" in the Columns menu: one column per value of that dimension. */
 const DIM = 'dim:';
@@ -36,29 +37,22 @@ export function ProfitAndLossPage() {
       <StatementFilterBar from={from} to={to} onFrom={setFrom} onTo={setTo} range={pnl}>
         <label className="space-y-1 text-sm">
           <span className="text-xs font-medium text-muted-foreground">Columns</span>
-          <select aria-label="Columns" className={selectClass} value={columnsBy} onChange={(e) => setColumnsBy(e.target.value)}>
-            {(Object.keys(PERIODICITY_LABELS) as Periodicity[]).map((p) => (
-              <option key={p} value={p}>
-                {PERIODICITY_LABELS[p]}
-              </option>
-            ))}
-            {(dimensions ?? []).map((d) => (
-              <option key={d.id} value={`${DIM}${d.id}`}>
-                One column per {d.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Columns"
+            value={columnsBy}
+            onValueChange={(next) => setColumnsBy(next)}
+            options={[...(Object.keys(PERIODICITY_LABELS) as Periodicity[]).map((p) => ({ value: p, label: PERIODICITY_LABELS[p] })), ...(dimensions ?? []).map((d) => ({ value: `${DIM}${d.id}`, label: `One column per ${d.name}` }))]}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className="text-xs font-medium text-muted-foreground">Shop</span>
-          <select aria-label="Shop" className={selectClass} value={shopId} onChange={(e) => setShopId(e.target.value)}>
-            <option value="">All shops</option>
-            {(shops ?? []).map((shop) => (
-              <option key={shop.id} value={shop.id}>
-                {shop.shopName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Shop"
+            emptyLabel="All shops"
+            value={shopId}
+            onValueChange={(next) => setShopId(next)}
+            options={(shops ?? []).map((shop) => ({ value: shop.id, label: shop.shopName }))}
+          />
         </label>
         {splitBy ? null : <DimensionFilterFields value={dimension} onChange={setDimension} />}
       </StatementFilterBar>

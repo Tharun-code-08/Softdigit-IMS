@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -6,13 +7,11 @@ import { Input } from '@/components/ui/input';
 import { type FiscalYear, useCreateFiscalYear, useFiscalYears, useGlAccounts, useSetPeriodStatus } from '@/hooks/accounting/use-accounting-status';
 import { useCloseYear, useLockThrough, useReopenYear, useYearClosing } from '@/hooks/accounting/use-year-end';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useConfirm } from '@/hooks/use-confirm';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
-import { selectClass } from './StatementTable';
 
 const STATUS_LABEL = { OPEN: 'Open', LOCKED: 'Locked', CLOSED: 'Closed' } as const;
 const STATUS_CLASS = {
@@ -170,14 +169,14 @@ function LockThrough({ years }: { years: FiscalYear[] }) {
     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4" data-testid="lock-through">
       <label className="space-y-1 text-sm">
         <span className="block text-xs font-medium text-muted-foreground">Lock every open period up to</span>
-        <select aria-label="Lock through" className={cn(selectClass, 'w-48')} value={periodId} onChange={(e) => setPeriodId(e.target.value)}>
-          <option value="">Choose a month…</option>
-          {open.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelect
+          aria-label="Lock through"
+          className="w-48"
+          emptyLabel="Choose a month…"
+          value={periodId}
+          onValueChange={(next) => setPeriodId(next)}
+          options={open.map((p) => ({ value: p.id, label: p.name }))}
+        />
       </label>
       {confirmDialog}
       <Button variant="outline" onClick={() => void onLock()} disabled={!periodId || lock.isPending}>
@@ -268,14 +267,14 @@ function YearClosingPanel({ year, onDone }: { year: FiscalYear; onDone: () => vo
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">{profit >= 0 ? 'Profit' : 'Loss'} goes to</span>
-          <select aria-label="Closing account" className={cn(selectClass, 'w-64')} value={chosen} onChange={(e) => setAccountId(e.target.value)}>
-            {!chosen ? <option value="">Choose an equity account…</option> : null}
-            {equity.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.code} {a.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Closing account"
+            className="w-64"
+            emptyLabel={!chosen ? 'Choose an equity account…' : undefined}
+            value={chosen}
+            onValueChange={(next) => setAccountId(next)}
+            options={equity.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">Remarks (optional)</span>

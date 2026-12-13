@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -9,7 +10,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { money } from './banking-format';
 import { BudgetDimensionValueSelect } from './BudgetDimensionValueSelect';
-import { BooksNotSetUp, booksNotSetUp, selectClass } from './StatementTable';
+import { BooksNotSetUp, booksNotSetUp } from './StatementTable';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -57,44 +58,40 @@ export function BudgetVariancePage() {
         <div className="flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span className={caption}>Fiscal year</span>
-            <select
+            <ChoiceSelect
               aria-label="Fiscal year"
-              className={cn(selectClass, 'w-36')}
+              className="w-36"
               disabled={!years.length}
               value={fiscalYearId || data?.fiscalYear.id || ''}
-              onChange={(e) => {
-                setFiscalYearId(e.target.value);
+              onValueChange={(next) => {
+                setFiscalYearId(next);
                 setThrough('');
               }}
-            >
-              {years.map((y) => (
-                <option key={y.id} value={y.id}>
-                  {y.label}
-                </option>
-              ))}
-            </select>
+              options={years.map((y) => ({ value: y.id, label: y.label }))}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Cost center</span>
-            <select aria-label="Cost center" className={cn(selectClass, 'w-64')} value={costCenterId} onChange={(e) => setCostCenterId(e.target.value)}>
-              <option value="">All budgets</option>
-              {centers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code} {c.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Cost center"
+              className="w-64"
+              emptyLabel="All budgets"
+              value={costCenterId}
+              onValueChange={(next) => setCostCenterId(next)}
+              options={centers.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))}
+            />
           </label>
           <BudgetDimensionValueSelect label="Dimension value" emptyLabel="All budgets" includeInactive value={dimensionValueId} onChange={setDimensionValueId} />
           <label className="space-y-1 text-sm">
             <span className={caption}>To the end of</span>
-            <select aria-label="To the end of" className={cn(selectClass, 'w-36')} disabled={!data || isPlaceholderData} value={through || data?.through.month || ''} onChange={(e) => setThrough(e.target.value)}>
-              {(data?.months ?? []).map((m) => (
-                <option key={m.start} value={m.start.slice(0, 7)}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="To the end of"
+              className="w-36"
+              disabled={!data || isPlaceholderData}
+              value={through || data?.through.month || ''}
+              onValueChange={(next) => setThrough(next)}
+              options={(data?.months ?? []).map((m) => ({ value: m.start.slice(0, 7), label: m.label }))}
+            />
           </label>
           <Button variant="outline" onClick={onDownload} disabled={!data || isPlaceholderData || downloading}>
             {downloading ? 'Downloading…' : 'Download CSV'}

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { choose } from '@/test/choose';
+import { choose, changeField } from '@/test/choose';
 import type { GlAccount } from '@/hooks/accounting/use-accounting-status';
 import type { Dimension } from '@/hooks/accounting/use-dimensions';
 import { DimensionsPage } from './DimensionsPage';
@@ -96,7 +96,7 @@ describe('DimensionsPage', () => {
     renderIn(<DimensionsPage />);
     expect(screen.getByTestId('no-dimensions')).toHaveTextContent('Add one, such as Project');
     fireEvent.click(screen.getByRole('button', { name: 'New dimension' }));
-    fireEvent.change(screen.getByLabelText('Dimension name'), { target: { value: ' Project ' } });
+    changeField(screen.getByLabelText('Dimension name'), { target: { value: ' Project ' } });
     fireEvent.click(within(screen.getByTestId('new-dimension')).getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Add dimension' }));
     expect(mutate.createDimension).toHaveBeenCalledWith({ name: 'Project', requiredOnPnl: true }, expect.anything());
@@ -107,8 +107,8 @@ describe('DimensionsPage', () => {
     renderIn(<DimensionsPage />);
     const card = screen.getByTestId('dimension-Project');
     expect(within(card).getByText('Old site').closest('tr')).toHaveTextContent('(not in use)');
-    fireEvent.change(within(card).getByLabelText('New Project code'), { target: { value: 'P-2' } });
-    fireEvent.change(within(card).getByLabelText('New Project name'), { target: { value: 'Launch' } });
+    changeField(within(card).getByLabelText('New Project code'), { target: { value: 'P-2' } });
+    changeField(within(card).getByLabelText('New Project name'), { target: { value: 'Launch' } });
     fireEvent.click(within(card).getByRole('button', { name: 'Add value' }));
     expect(mutate.createValue).toHaveBeenCalledWith({ dimensionId: 'd-proj', code: 'P-2', name: 'Launch' }, expect.anything());
     fireEvent.click(within(card).getByRole('button', { name: 'Stop using P-1' }));
@@ -141,7 +141,7 @@ describe('dimensions in reports', () => {
 
   it('splits the profit and loss into one column per project', () => {
     renderIn(<ProfitAndLossPage />);
-    fireEvent.change(screen.getByLabelText('Columns'), { target: { value: 'dim:d-proj' } });
+    changeField(screen.getByLabelText('Columns'), { target: { value: 'dim:d-proj' } });
     expect(splitArgs).toHaveBeenLastCalledWith(expect.objectContaining({ dimensionId: 'd-proj' }));
     // The by-period statement is not fetched meanwhile.
     expect(pnlArgs).toHaveBeenLastCalledWith(expect.anything(), false);

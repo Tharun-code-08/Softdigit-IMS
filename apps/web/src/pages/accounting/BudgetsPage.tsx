@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -39,7 +40,6 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { money } from './banking-format';
 import { BudgetDimensionValueSelect } from './BudgetDimensionValueSelect';
-import { selectClass } from './StatementTable';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -96,13 +96,13 @@ export function BudgetsPage() {
           </div>
           <label className="space-y-1 text-sm">
             <span className={caption}>Fiscal year</span>
-            <select aria-label="Fiscal year" className={cn(selectClass, 'w-36')} value={year?.id ?? ''} onChange={(e) => setYearId(e.target.value)}>
-              {years.map((y) => (
-                <option key={y.id} value={y.id}>
-                  {y.label}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Fiscal year"
+              className="w-36"
+              value={year?.id ?? ''}
+              onValueChange={(next) => setYearId(next)}
+              options={years.map((y) => ({ value: y.id, label: y.label }))}
+            />
           </label>
         </div>
         {isError ? (
@@ -336,24 +336,26 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Fiscal year</span>
-          <select aria-label="Budget fiscal year" className={cn(selectClass, 'w-36')} value={fiscalYearId} disabled={active} onChange={(e) => setFiscalYearId(e.target.value)}>
-            {years.map((y) => (
-              <option key={y.id} value={y.id}>
-                {y.label}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Budget fiscal year"
+            className="w-36"
+            disabled={active}
+            value={fiscalYearId}
+            onValueChange={(next) => setFiscalYearId(next)}
+            options={years.map((y) => ({ value: y.id, label: y.label }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Cost center</span>
-          <select aria-label="Budget cost center" className={cn(selectClass, 'w-full sm:w-72')} value={costCenterId} disabled={active} onChange={(e) => setCostCenterId(e.target.value)}>
-            <option value="">Choose…</option>
-            {centers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {centerLabel(c)}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Budget cost center"
+            className="w-full sm:w-72"
+            emptyLabel="Choose…"
+            disabled={active}
+            value={costCenterId}
+            onValueChange={(next) => setCostCenterId(next)}
+            options={centers.map((c) => ({ value: c.id, label: centerLabel(c) }))}
+          />
         </label>
         <BudgetDimensionValueSelect
           label="Only lines with"
@@ -364,36 +366,36 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
         />
         <label className="space-y-1 text-sm">
           <span className={caption}>Spread over the months</span>
-          <select aria-label="Monthly distribution" className={cn(selectClass, 'w-52')} value={distributionId} onChange={(e) => setDistributionId(e.target.value)}>
-            <option value="">Evenly</option>
-            {distributions.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Monthly distribution"
+            className="w-52"
+            emptyLabel="Evenly"
+            value={distributionId}
+            onValueChange={(next) => setDistributionId(next)}
+            options={distributions.map((d) => ({ value: d.id, label: d.name }))}
+          />
         </label>
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Over the budget for the year</span>
-          <select aria-label="Over the year" className={cn(selectClass, 'w-48')} value={annualAction} onChange={(e) => setAnnualAction(e.target.value as BudgetAction)}>
-            {ACTIONS.map((a) => (
-              <option key={a} value={a}>
-                {BUDGET_ACTION_LABEL[a]}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Over the year"
+            className="w-48"
+            value={annualAction}
+            onValueChange={(next) => setAnnualAction(next as BudgetAction)}
+            options={ACTIONS.map((a) => ({ value: a, label: BUDGET_ACTION_LABEL[a] }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Over the budget to the month end</span>
-          <select aria-label="Over the month" className={cn(selectClass, 'w-48')} value={monthlyAction} onChange={(e) => setMonthlyAction(e.target.value as BudgetAction)}>
-            {ACTIONS.map((a) => (
-              <option key={a} value={a}>
-                {BUDGET_ACTION_LABEL[a]}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Over the month"
+            className="w-48"
+            value={monthlyAction}
+            onValueChange={(next) => setMonthlyAction(next as BudgetAction)}
+            options={ACTIONS.map((a) => ({ value: a, label: BUDGET_ACTION_LABEL[a] }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Remarks (optional)</span>
@@ -409,14 +411,14 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
           <div key={i} className="flex flex-wrap items-end gap-2" data-testid={`budget-line-${i}`}>
             <label className="space-y-1 text-sm">
               <span className={caption}>Expense account</span>
-              <select aria-label={`Line ${i + 1} account`} className={cn(selectClass, 'w-full sm:w-72')} value={line.accountId} onChange={(e) => set(i, { accountId: e.target.value })}>
-                <option value="">Choose…</option>
-                {expenseAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.code} {a.name}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label={`Line ${i + 1} account`}
+                className="w-full sm:w-72"
+                emptyLabel="Choose…"
+                value={line.accountId}
+                onValueChange={(next) => set(i, { accountId: next })}
+                options={expenseAccounts.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+              />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>For the year</span>

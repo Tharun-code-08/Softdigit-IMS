@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Fragment, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -23,7 +24,6 @@ import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
 import { day } from './banking-format';
 import { formatDate } from './format-date';
-import { journalSelectClass } from './JournalLinesEditor';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -183,10 +183,13 @@ function ProfitabilityTab({ range }: { range: Range }) {
         <div className="flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className={caption}>By</span>
-            <select aria-label="Profitability by" className={cn(journalSelectClass, 'w-40')} value={dimension} onChange={(e) => setDimension(e.target.value as Dimension)}>
-              <option value="SHOP">Shop</option>
-              <option value="COST_CENTER">Cost center</option>
-            </select>
+            <ChoiceSelect
+              aria-label="Profitability by"
+              className="w-40"
+              value={dimension}
+              onValueChange={(next) => setDimension(next as Dimension)}
+              options={[{ value: 'SHOP', label: 'Shop' }, { value: 'COST_CENTER', label: 'Cost center' }]}
+            />
           </label>
           {data ? <CsvButton run={() => downloadAnalysisCsv('profitability', { ...range, dimension }, `profitability-${data.from}-to-${data.to}.csv`)} /> : null}
         </div>
@@ -270,13 +273,13 @@ function GrossProfitTab({ range }: { range: Range }) {
         <div className="flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className={caption}>By</span>
-            <select aria-label="Gross profit by" className={cn(journalSelectClass, 'w-36')} value={groupBy} onChange={(e) => setGroupBy(e.target.value as GrossProfitGroup)}>
-              {GROUPS.map((g) => (
-                <option key={g.value} value={g.value}>
-                  {g.label}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Gross profit by"
+              className="w-36"
+              value={groupBy}
+              onValueChange={(next) => setGroupBy(next as GrossProfitGroup)}
+              options={GROUPS.map((g) => ({ value: g.value, label: g.label }))}
+            />
           </label>
           {data ? <CsvButton run={() => downloadAnalysisCsv('gross-profit', { ...range, groupBy }, `gross-profit-by-${groupBy.toLowerCase()}-${data.from}-to-${data.to}.csv`)} /> : null}
         </div>
@@ -358,10 +361,13 @@ function BranchesTab({ range }: { range: Range }) {
         <div className="flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className={caption}>Statement</span>
-            <select aria-label="Statement" className={cn(journalSelectClass, 'w-44')} value={statement} onChange={(e) => setStatement(e.target.value as BranchStatementKind)}>
-              <option value="PROFIT_AND_LOSS">Profit and loss</option>
-              <option value="BALANCE_SHEET">Balance sheet</option>
-            </select>
+            <ChoiceSelect
+              aria-label="Statement"
+              className="w-44"
+              value={statement}
+              onValueChange={(next) => setStatement(next as BranchStatementKind)}
+              options={[{ value: 'PROFIT_AND_LOSS', label: 'Profit and loss' }, { value: 'BALANCE_SHEET', label: 'Balance sheet' }]}
+            />
           </label>
           {data ? <CsvButton run={() => downloadAnalysisCsv('branch-statements', { ...range, statement }, `${pnl ? 'profit-and-loss' : 'balance-sheet'}-by-shop.csv`)} /> : null}
         </div>

@@ -28,6 +28,8 @@ type DocumentReferenceSelectProps<T> = {
   className?: string;
   /** False for a list with no "none" entry: something is always chosen, or nothing yet. */
   noneOption?: boolean;
+  /** Entries shown but not open to picking. */
+  isDisabled?: (item: T) => boolean;
 };
 
 export function DocumentReferenceSelect<T>({
@@ -45,6 +47,7 @@ export function DocumentReferenceSelect<T>({
   search,
   className,
   noneOption = true,
+  isDisabled,
 }: DocumentReferenceSelectProps<T>) {
   const selected = items.find((item) => getValue(item) === value);
   const selectedLabel = selected ? getLabel(selected) : null;
@@ -78,7 +81,7 @@ export function DocumentReferenceSelect<T>({
       }}
       disabled={disabled}
     >
-      <SelectTrigger id={id} aria-label={ariaLabel} aria-invalid={ariaInvalid || undefined} className={className}>
+      <SelectTrigger id={id} aria-label={ariaLabel} aria-invalid={ariaInvalid || undefined} className={className} data-value={value}>
         {/* The "none" sentinel is a real value, so Radix never shows the placeholder: show it ourselves.
             A chosen value missing from items (still loading, or filtered out) shows as before, not as "none". */}
         <SelectValue placeholder={placeholder}>
@@ -110,7 +113,7 @@ export function DocumentReferenceSelect<T>({
         {shown.map((item) => {
           const itemValue = getValue(item);
           return (
-            <SelectItem key={itemValue} value={itemValue}>
+            <SelectItem key={itemValue} value={itemValue} data-value={itemValue} disabled={isDisabled?.(item)}>
               {getLabel(item)}
             </SelectItem>
           );

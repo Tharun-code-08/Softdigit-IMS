@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -18,7 +19,6 @@ import { formatDate } from '../accounting/format-date';
  * advances and the challans that paid them; the company's TAN; and the Form 16A certificates issued to suppliers.
  */
 
-const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
 const today = () => new Date().toISOString().slice(0, 10);
 const REASON: Record<string, string> = { A: 'A · lower deduction certificate', C: 'C · no PAN (higher rate)' };
 
@@ -110,23 +110,21 @@ export function Form26qPage() {
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">Financial year</span>
-          <select aria-label="Financial year" className={selectClass} value={fiscalYear} onChange={(e) => setFiscalYear(e.target.value)}>
-            {fiscalYearChoices(today()).map((fy) => (
-              <option key={fy} value={fy}>
-                {fy}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Financial year"
+            value={fiscalYear}
+            onValueChange={(next) => setFiscalYear(next)}
+            options={fiscalYearChoices(today()).map((fy) => ({ value: fy, label: fy }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">Quarter</span>
-          <select aria-label="Quarter" className={selectClass} value={quarter} onChange={(e) => setQuarter(Number(e.target.value))}>
-            {[1, 2, 3, 4].map((q) => (
-              <option key={q} value={q}>
-                {QUARTER_LABEL[q]}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Quarter"
+            value={String(quarter)}
+            onValueChange={(next) => setQuarter(Number(next))}
+            options={[1, 2, 3, 4].map((q) => ({ value: String(q), label: QUARTER_LABEL[q] }))}
+          />
         </label>
         <Button variant="outline" onClick={download} disabled={!data || data.deductees.length === 0}>
           Download CSV

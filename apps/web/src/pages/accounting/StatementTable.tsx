@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Amount } from '@/components/shared/amount';
@@ -8,8 +9,6 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { formatDate } from './format-date';
 
-export const selectClass =
-  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 
 /** The date range (and, where the report has columns, the period) a statement covers. */
@@ -45,13 +44,12 @@ export function StatementFilterBar({
       {periodicity && onPeriodicity ? (
         <label className="space-y-1 text-sm">
           <span className="text-xs font-medium text-muted-foreground">Columns</span>
-          <select aria-label="Columns" className={selectClass} value={periodicity} onChange={(e) => onPeriodicity(e.target.value as Periodicity)}>
-            {(Object.keys(PERIODICITY_LABELS) as Periodicity[]).map((p) => (
-              <option key={p} value={p}>
-                {PERIODICITY_LABELS[p]}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Columns"
+            value={periodicity}
+            onValueChange={(next) => onPeriodicity(next as Periodicity)}
+            options={(Object.keys(PERIODICITY_LABELS) as Periodicity[]).map((p) => ({ value: p, label: PERIODICITY_LABELS[p] }))}
+          />
         </label>
       ) : null}
       {children}

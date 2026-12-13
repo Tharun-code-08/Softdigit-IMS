@@ -1,6 +1,6 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useDocumentDimensions } from '@/hooks/accounting/use-dimensions';
 import { cn } from '@/lib/cn';
-import { selectClass } from './StatementTable';
 
 /**
  * A dimension value to narrow a budget to (accounting roadmap 2, slice 10.1c), grouped by dimension, such as project
@@ -32,19 +32,16 @@ export function BudgetDimensionValueSelect({
   return (
     <label className="space-y-1 text-sm">
       <span className="block text-xs font-medium text-muted-foreground">{label}</span>
-      <select aria-label={label} className={cn(selectClass, 'w-72 max-w-full', className)} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{emptyLabel}</option>
-        {groups.map((d) => (
-          <optgroup key={d.id} label={d.name}>
-            {d.values.map((v) => (
-              <option key={v.id} value={v.id}>
-                {d.name} {v.code} · {v.name}
-                {v.isActive && d.isActive ? '' : ' (not in use)'}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
+      <ChoiceSelect
+        aria-label={label}
+        className={cn('w-72 max-w-full', className)}
+        search="values"
+        emptyLabel={emptyLabel}
+        value={value}
+        disabled={disabled}
+        onValueChange={onChange}
+        options={groups.flatMap((d) => d.values.map((v) => ({ value: v.id, label: `${d.name} ${v.code} · ${v.name}${v.isActive && d.isActive ? '' : ' (not in use)'}` })))}
+      />
     </label>
   );
 }

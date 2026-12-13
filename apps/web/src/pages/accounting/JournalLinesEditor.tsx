@@ -23,9 +23,6 @@ export const ENTRY_TYPES: { value: JournalEntryType; label: string }[] = [
   { value: 'WRITE_OFF', label: 'Write-off' },
 ];
 
-export const journalSelectClass =
-  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50';
-
 /** A journal line as typed: amounts as text; dimensions as { dimensionId: valueId }. */
 export type LineDraft = { key: number; accountId: string; shopId: string; partyId: string; debit: string; credit: string; remarks: string; dimensions: Record<string, string> };
 let nextKey = 1;

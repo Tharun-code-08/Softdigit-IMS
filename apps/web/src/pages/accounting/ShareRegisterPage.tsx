@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -35,7 +36,6 @@ import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
-import { journalSelectClass } from './JournalLinesEditor';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -186,25 +186,25 @@ function LedgerSection({ types, holders, canChange, canReport }: { types: ShareT
         <div className="flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className={caption}>Shareholder</span>
-            <select aria-label="Ledger shareholder" className={cn(journalSelectClass, 'w-48')} value={shareholderId} onChange={(e) => setShareholderId(e.target.value)}>
-              <option value="">Everyone</option>
-              {holders.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name} ({h.folioNumber})
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Ledger shareholder"
+              className="w-48"
+              emptyLabel="Everyone"
+              value={shareholderId}
+              onValueChange={(next) => setShareholderId(next)}
+              options={holders.map((h) => ({ value: h.id, label: `${h.name} (${h.folioNumber})` }))}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Class</span>
-            <select aria-label="Ledger class" className={cn(journalSelectClass, 'w-40')} value={shareTypeId} onChange={(e) => setShareTypeId(e.target.value)}>
-              <option value="">Every class</option>
-              {types.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Ledger class"
+              className="w-40"
+              emptyLabel="Every class"
+              value={shareTypeId}
+              onValueChange={(next) => setShareTypeId(next)}
+              options={types.map((t) => ({ value: t.id, label: t.name }))}
+            />
           </label>
           {canReport ? <CsvButton run={() => downloadShareLedgerCsv(filters)} /> : null}
         </div>
@@ -387,11 +387,7 @@ function EntryForm({ types, holders, onDone }: { types: ShareType[]; holders: Sh
     );
 
   const holderOptions = (list: Shareholder[], showHolding: boolean) =>
-    list.map((h) => (
-      <option key={h.id} value={h.id}>
-        {h.name} ({h.folioNumber}){showHolding && shareTypeId ? `: holds ${count(holds(h))}` : ''}
-      </option>
-    ));
+    list.map((h) => ({ value: h.id, label: `${h.name} (${h.folioNumber})${showHolding && shareTypeId ? `: holds ${count(holds(h))}` : ''}` }));
 
   return (
     <section className={section} aria-label="New register entry" data-testid="entry-form">
@@ -399,13 +395,12 @@ function EntryForm({ types, holders, onDone }: { types: ShareType[]; holders: Sh
       <div className="grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>What happened</span>
-          <select aria-label="Kind of entry" className={journalSelectClass} value={kind} onChange={(e) => setKind(e.target.value as ShareEntryKind)}>
-            {KINDS.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Kind of entry"
+            value={kind}
+            onValueChange={(next) => setKind(next as ShareEntryKind)}
+            options={KINDS.map((k) => ({ value: k.value, label: k.label }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Date</span>
@@ -413,36 +408,36 @@ function EntryForm({ types, holders, onDone }: { types: ShareType[]; holders: Sh
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Class of share</span>
-          <select aria-label="Class of share" className={journalSelectClass} value={shareTypeId} onChange={(e) => setShareTypeId(e.target.value)}>
-            <option value="">Choose…</option>
-            {types
-              .filter((t) => t.isActive || kind !== 'ISSUE')
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} (face value {formatAmount(t.faceValue)})
-                </option>
-              ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Class of share"
+            emptyLabel="Choose…"
+            value={shareTypeId}
+            onValueChange={(next) => setShareTypeId(next)}
+            options={types.filter((t) => t.isActive || kind !== 'ISSUE').map((t) => ({ value: t.id, label: `${t.name} (face value ${formatAmount(t.faceValue)})` }))}
+          />
         </label>
         {needsFrom ? (
           <label className="space-y-1 text-sm sm:col-span-2">
             <span className={caption}>From</span>
-            <select aria-label="Shares from" className={journalSelectClass} value={fromId} onChange={(e) => setFromId(e.target.value)}>
-              <option value="">Choose…</option>
-              {holderOptions(shareTypeId ? holders.filter((h) => holds(h) > 0 || h.id === fromId) : holders, true)}
-            </select>
+            <ChoiceSelect
+              aria-label="Shares from"
+              emptyLabel="Choose…"
+              value={fromId}
+              onValueChange={(next) => setFromId(next)}
+              options={holderOptions(shareTypeId ? holders.filter((h) => holds(h) > 0 || h.id === fromId) : holders, true)}
+            />
           </label>
         ) : null}
         {needsTo ? (
           <label className="space-y-1 text-sm sm:col-span-2">
             <span className={caption}>To</span>
-            <select aria-label="Shares to" className={journalSelectClass} value={toId} onChange={(e) => setToId(e.target.value)}>
-              <option value="">Choose…</option>
-              {holderOptions(
-                holders.filter((h) => h.isActive || h.id === toId),
-                false,
-              )}
-            </select>
+            <ChoiceSelect
+              aria-label="Shares to"
+              emptyLabel="Choose…"
+              value={toId}
+              onValueChange={(next) => setToId(next)}
+              options={holderOptions( holders.filter((h) => h.isActive || h.id === toId), false, )}
+            />
           </label>
         ) : null}
         <label className="space-y-1 text-sm">
@@ -481,26 +476,24 @@ function EntryForm({ types, holders, onDone }: { types: ShareType[]; holders: Sh
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-sm">
                 <span className={caption}>Money received into</span>
-                <select aria-label="Money received into" className={journalSelectClass} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                  <option value="">Choose…</option>
-                  {moneyAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.code} {a.name}
-                    </option>
-                  ))}
-                </select>
+                <ChoiceSelect
+                  aria-label="Money received into"
+                  emptyLabel="Choose…"
+                  value={accountId}
+                  onValueChange={(next) => setAccountId(next)}
+                  options={moneyAccounts.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+                />
               </label>
               {premium > 0 ? (
                 <label className="space-y-1 text-sm">
                   <span className={caption}>Premium of {formatAmount(premium)} goes to</span>
-                  <select aria-label="Premium account" className={journalSelectClass} value={premiumAccountId} onChange={(e) => setPremiumAccountId(e.target.value)}>
-                    <option value="">Choose…</option>
-                    {equityAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.code} {a.name}
-                      </option>
-                    ))}
-                  </select>
+                  <ChoiceSelect
+                    aria-label="Premium account"
+                    emptyLabel="Choose…"
+                    value={premiumAccountId}
+                    onValueChange={(next) => setPremiumAccountId(next)}
+                    options={equityAccounts.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+                  />
                 </label>
               ) : null}
             </div>
@@ -654,13 +647,12 @@ function ShareholderEditor({ holder, onDone }: { holder: Shareholder | null; onD
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Kind</span>
-          <select aria-label="Kind of shareholder" className={journalSelectClass} value={kind} onChange={(e) => setKind(e.target.value as ShareholderKind)}>
-            {(Object.keys(SHAREHOLDER_KIND_LABEL) as ShareholderKind[]).map((k) => (
-              <option key={k} value={k}>
-                {SHAREHOLDER_KIND_LABEL[k]}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Kind of shareholder"
+            value={kind}
+            onValueChange={(next) => setKind(next as ShareholderKind)}
+            options={(Object.keys(SHAREHOLDER_KIND_LABEL) as ShareholderKind[]).map((k) => ({ value: k, label: SHAREHOLDER_KIND_LABEL[k] }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>PAN (optional)</span>
@@ -820,13 +812,12 @@ function ClassEditor({ type, onDone }: { type: ShareType | null; onDone: () => v
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Kind</span>
-          <select aria-label="Kind of share" className={journalSelectClass} value={shareClass} onChange={(e) => setShareClass(e.target.value as ShareClass)}>
-            {(Object.keys(SHARE_CLASS_LABEL) as ShareClass[]).map((c) => (
-              <option key={c} value={c}>
-                {SHARE_CLASS_LABEL[c]}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Kind of share"
+            value={shareClass}
+            onValueChange={(next) => setShareClass(next as ShareClass)}
+            options={(Object.keys(SHARE_CLASS_LABEL) as ShareClass[]).map((c) => ({ value: c, label: SHARE_CLASS_LABEL[c] }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Face value of one share</span>

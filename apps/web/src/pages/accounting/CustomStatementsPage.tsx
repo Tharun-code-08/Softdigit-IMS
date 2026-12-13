@@ -1,3 +1,5 @@
+import { CheckList } from '@/components/shared/check-list';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -28,7 +30,6 @@ import { cn } from '@/lib/cn';
 import { humanizeEnum } from '@/lib/labels';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { journalSelectClass } from './JournalLinesEditor';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -181,24 +182,24 @@ function RunView({ id }: { id: string }) {
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Columns</span>
-            <select aria-label="Columns" className={cn(journalSelectClass, 'w-36')} value={periodicity} onChange={(e) => setPeriodicity(e.target.value as Periodicity)}>
-              {PERIODS.map((p) => (
-                <option key={p.value} value={p.value}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Columns"
+              className="w-36"
+              value={periodicity}
+              onValueChange={(next) => setPeriodicity(next as Periodicity)}
+              options={PERIODS.map((p) => ({ value: p.value, label: p.label }))}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>Shop</span>
-            <select aria-label="Shop" className={cn(journalSelectClass, 'w-40')} value={shopId} onChange={(e) => setShopId(e.target.value)}>
-              <option value="">Every shop</option>
-              {shops.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.shopName}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Shop"
+              className="w-40"
+              emptyLabel="Every shop"
+              value={shopId}
+              onValueChange={(next) => setShopId(next)}
+              options={shops.map((s) => ({ value: s.id, label: s.shopName }))}
+            />
           </label>
           <Button size="sm" variant="outline" onClick={onCsv} disabled={!data || busy}>
             {busy ? 'Downloading…' : 'Download CSV'}
@@ -302,13 +303,12 @@ function Editor({ template, accounts, onDone }: { template: StatementTemplate | 
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Figures</span>
-          <select aria-label="Figures" className={journalSelectClass} value={basis} onChange={(e) => setBasis(e.target.value as StatementBasis)}>
-            {(Object.keys(BASIS_LABEL) as StatementBasis[]).map((b) => (
-              <option key={b} value={b}>
-                {BASIS_LABEL[b]}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Figures"
+            value={basis}
+            onValueChange={(next) => setBasis(next as StatementBasis)}
+            options={(Object.keys(BASIS_LABEL) as StatementBasis[]).map((b) => ({ value: b, label: BASIS_LABEL[b] }))}
+          />
         </label>
       </div>
       <p className="text-xs text-muted-foreground">
@@ -318,13 +318,12 @@ function Editor({ template, accounts, onDone }: { template: StatementTemplate | 
         {rows.map((row, i) => (
           <div key={i} className="space-y-2 rounded-lg border border-border/60 p-2" data-testid={`row-${i + 1}`}>
             <div className="grid gap-2 sm:grid-cols-[8rem_1fr_7rem_auto]">
-              <select aria-label={`Row ${i + 1} kind`} className={journalSelectClass} value={row.kind} onChange={(e) => setRow(i, { kind: e.target.value as StatementRowKind })}>
-                {(Object.keys(ROW_KIND_LABEL) as StatementRowKind[]).map((k) => (
-                  <option key={k} value={k}>
-                    {ROW_KIND_LABEL[k]}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label={`Row ${i + 1} kind`}
+                value={row.kind}
+                onValueChange={(next) => setRow(i, { kind: next as StatementRowKind })}
+                options={(Object.keys(ROW_KIND_LABEL) as StatementRowKind[]).map((k) => ({ value: k, label: ROW_KIND_LABEL[k] }))}
+              />
               <Input aria-label={`Row ${i + 1} label`} value={row.label} maxLength={120} placeholder="Label" onChange={(e) => setRow(i, { label: e.target.value })} />
               <Input aria-label={`Row ${i + 1} code`} value={row.code ?? ''} maxLength={20} placeholder="Code" disabled={row.kind === 'HEADING'} onChange={(e) => setRow(i, { code: e.target.value.toUpperCase() })} />
               <div className="flex gap-1">
@@ -341,41 +340,21 @@ function Editor({ template, accounts, onDone }: { template: StatementTemplate | 
             </div>
             {row.kind === 'ACCOUNTS' ? (
               <div className="grid gap-2 sm:grid-cols-2">
-                <label className="space-y-1 text-sm">
-                  <span className={caption}>Accounts and groups</span>
-                  <select
-                    multiple
-                    size={4}
-                    aria-label={`Row ${i + 1} accounts`}
-                    className={cn(journalSelectClass, 'h-auto')}
-                    value={row.accountIds}
-                    onChange={(e) => setRow(i, { accountIds: Array.from(e.target.selectedOptions, (o) => o.value) })}
-                  >
-                    {sorted.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.code} {a.name}
-                        {a.isGroup ? ' (group)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="space-y-1 text-sm">
-                  <span className={caption}>Account types</span>
-                  <select
-                    multiple
-                    size={4}
-                    aria-label={`Row ${i + 1} account types`}
-                    className={cn(journalSelectClass, 'h-auto')}
-                    value={row.accountTypes}
-                    onChange={(e) => setRow(i, { accountTypes: Array.from(e.target.selectedOptions, (o) => o.value) })}
-                  >
-                    {ACCOUNT_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {typeLabel(t)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <CheckList
+                  label={`Row ${i + 1} accounts`}
+                  caption="Accounts and groups"
+                  options={sorted.map((a) => ({ value: a.id, label: `${a.code} ${a.name}${a.isGroup ? ' (group)' : ''}` }))}
+                  chosen={row.accountIds}
+                  onChange={(accountIds) => setRow(i, { accountIds })}
+                  search
+                />
+                <CheckList
+                  label={`Row ${i + 1} account types`}
+                  caption="Account types"
+                  options={ACCOUNT_TYPES.map((t) => ({ value: t, label: typeLabel(t) }))}
+                  chosen={row.accountTypes}
+                  onChange={(accountTypes) => setRow(i, { accountTypes })}
+                />
               </div>
             ) : null}
             {row.kind === 'FORMULA' ? <Input aria-label={`Row ${i + 1} formula`} value={row.formula ?? ''} maxLength={300} placeholder="REV - COGS" onChange={(e) => setRow(i, { formula: e.target.value })} /> : null}

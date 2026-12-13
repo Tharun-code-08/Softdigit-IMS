@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { changeField, optionsOf } from '@/test/choose';
 import { chosenDimensions, type Dimension } from '@/hooks/accounting/use-dimensions';
 import { DimensionTags, DocumentDimensionFields, hasDimensions } from './DocumentDimensionFields';
 
@@ -34,12 +35,12 @@ describe('document dimension pickers (slice 10.1b)', () => {
     const onChange = vi.fn();
     const { rerender } = render(<DocumentDimensionFields idPrefix="x" value={{}} onChange={onChange} />);
     expect(screen.queryByLabelText('Region')).not.toBeInTheDocument();
-    const picker = screen.getByLabelText('Project') as HTMLSelectElement;
-    expect([...picker.options].map((o) => o.textContent)).toEqual(['No Project', 'P-1 · Fit-out']);
-    fireEvent.change(picker, { target: { value: 'p1' } });
+    const picker = screen.getByLabelText('Project');
+    expect(optionsOf(picker)).toEqual(['No Project', 'P-1 · Fit-out']);
+    changeField(picker, { target: { value: 'p1' } });
     expect(onChange).toHaveBeenCalledWith({ 'd-proj': 'p1' });
     rerender(<DocumentDimensionFields idPrefix="x" value={{ 'd-proj': 'p0', 'd-reg': 'r1' }} onChange={onChange} />);
-    expect([...(screen.getByLabelText('Project') as HTMLSelectElement).options].map((o) => o.textContent)).toContain('P-0 · Old (not in use)');
+    expect(optionsOf(screen.getByLabelText('Project'))).toContain('P-0 · Old (not in use)');
     expect(screen.getByLabelText('Region')).toBeInTheDocument();
   });
 

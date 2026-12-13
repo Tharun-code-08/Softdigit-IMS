@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
@@ -10,7 +11,6 @@ import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, money } from './banking-format';
-import { selectClass } from './StatementTable';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const th = 'py-2 pr-3 font-medium';
@@ -58,20 +58,25 @@ export function DeferredPage() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className="block text-xs font-medium text-muted-foreground">Kind</span>
-              <select aria-label="Show kind" className={cn(selectClass, 'w-32')} value={kind} onChange={(e) => setKind(e.target.value as DeferredSchedule['kind'] | '')}>
-                <option value="">Both</option>
-                <option value="REVENUE">Revenue</option>
-                <option value="EXPENSE">Expense</option>
-              </select>
+              <ChoiceSelect
+                aria-label="Show kind"
+                className="w-32"
+                emptyLabel="Both"
+                value={kind}
+                onValueChange={(next) => setKind(next as DeferredSchedule['kind'] | '')}
+                options={[{ value: 'REVENUE', label: 'Revenue' }, { value: 'EXPENSE', label: 'Expense' }]}
+              />
             </label>
             <label className="space-y-1 text-sm">
               <span className="block text-xs font-medium text-muted-foreground">Show</span>
-              <select aria-label="Show schedules" className={cn(selectClass, 'w-36')} value={status} onChange={(e) => setStatus(e.target.value as DeferredSchedule['status'] | '')}>
-                <option value="ACTIVE">Running</option>
-                <option value="COMPLETED">Recognized</option>
-                <option value="CANCELLED">Cancelled</option>
-                <option value="">All</option>
-              </select>
+              <ChoiceSelect
+                aria-label="Show schedules"
+                className="w-36"
+                emptyLabel="All"
+                value={status}
+                onValueChange={(next) => setStatus(next as DeferredSchedule['status'] | '')}
+                options={[{ value: 'ACTIVE', label: 'Running' }, { value: 'COMPLETED', label: 'Recognized' }, { value: 'CANCELLED', label: 'Cancelled' }]}
+              />
             </label>
             {canPost ? (
               <Button onClick={onProcess} disabled={process.isPending}>

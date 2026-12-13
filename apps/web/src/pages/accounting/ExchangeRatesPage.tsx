@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -13,7 +14,6 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
 import { FxRevaluationSection } from './FxRevaluationSection';
-import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -87,14 +87,14 @@ export function ExchangeRatesPage() {
               </h2>
               <label className="space-y-1 text-sm">
                 <span className={caption}>Currency</span>
-                <select aria-label="Show currency" className={cn(selectClass, 'w-36')} value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                  <option value="">All</option>
-                  {data.latest.map((l) => (
-                    <option key={l.currency} value={l.currency}>
-                      {l.currency}
-                    </option>
-                  ))}
-                </select>
+                <ChoiceSelect
+                  aria-label="Show currency"
+                  className="w-36"
+                  emptyLabel="All"
+                  value={currency}
+                  onValueChange={(next) => setCurrency(next)}
+                  options={data.latest.map((l) => ({ value: l.currency, label: l.currency }))}
+                />
               </label>
             </div>
             <History rows={data.rows} baseCurrency={data.baseCurrency} canDelete={canEnter} />
@@ -171,14 +171,14 @@ function EnterRates({ baseCurrency, asOf }: { baseCurrency: string; asOf: string
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Currency</span>
-          <select aria-label="Rate currency" className={cn(selectClass, 'w-56')} value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}>
-            <option value="">Choose…</option>
-            {foreign.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.code} · {c.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Rate currency"
+            className="w-56"
+            emptyLabel="Choose…"
+            value={form.currency}
+            onValueChange={(next) => setForm((f) => ({ ...f, currency: next }))}
+            options={foreign.map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Date</span>

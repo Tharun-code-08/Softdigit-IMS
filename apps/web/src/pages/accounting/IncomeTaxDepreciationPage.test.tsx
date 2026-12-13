@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { changeField } from '@/test/choose';
 import type { IncomeTaxDepreciation } from '@/hooks/accounting/use-assets';
 import { IncomeTaxDepreciationPage } from './IncomeTaxDepreciationPage';
 
@@ -55,7 +56,7 @@ describe('IncomeTaxDepreciationPage', () => {
   it('shows each block written down at its rate, what was left out, and a capital gain', () => {
     render();
     // The year the report came back for is the one selected.
-    expect(screen.getByLabelText('Fiscal year')).toHaveValue('fy-1');
+    expect(screen.getByLabelText('Fiscal year')).toHaveAttribute('data-value', 'fy-1');
     const table = screen.getByTestId('income-tax-depreciation');
     expect(table).toHaveTextContent('Computers2 assets40%0.000.001,60,000.0065,000.0019,000.0076,000.00');
     expect(table).toHaveTextContent('Vehicles1 assetSales fetched 50,000.00 more than the block: a short-term capital gain.15%4,50,000.00');
@@ -65,7 +66,7 @@ describe('IncomeTaxDepreciationPage', () => {
 
   it('changes the year and downloads the CSV', () => {
     render();
-    fireEvent.change(screen.getByLabelText('Fiscal year'), { target: { value: 'fy-2' } });
+    changeField(screen.getByLabelText('Fiscal year'), { target: { value: 'fy-2' } });
     expect(asked.at(-1)).toBe('fy-2');
     fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
     expect(download).toHaveBeenCalledWith('fy-2', 'income-tax-depreciation-2026-27.csv');

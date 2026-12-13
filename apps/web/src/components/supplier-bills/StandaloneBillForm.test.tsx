@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { changeField, optionsOf } from '@/test/choose';
 import { estimateBillTotals } from '@/hooks/use-supplier-bills';
 import { StandaloneBillForm } from './StandaloneBillForm';
 
@@ -62,12 +63,12 @@ describe('StandaloneBillForm', () => {
     render(<StandaloneBillForm defaultShopId="s-1" />);
     const create = screen.getByRole('button', { name: 'Create bill' });
     expect(create).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
-    fireEvent.change(screen.getByLabelText('Line 1 description'), { target: { value: 'Electricity, October' } });
-    fireEvent.change(screen.getByLabelText('Line 1 price'), { target: { value: '4200' } });
+    changeField(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    changeField(screen.getByLabelText('Line 1 description'), { target: { value: 'Electricity, October' } });
+    changeField(screen.getByLabelText('Line 1 price'), { target: { value: '4200' } });
     expect(screen.getByText('Choose the account each line is charged to')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
-    fireEvent.change(screen.getByLabelText("Supplier's invoice no."), { target: { value: 'CP/77' } });
+    changeField(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
+    changeField(screen.getByLabelText("Supplier's invoice no."), { target: { value: 'CP/77' } });
     expect(screen.getByTestId('standalone-bill-totals')).toHaveTextContent('Total (estimate) 4,956.00');
     fireEvent.click(create);
     expect(mutate).toHaveBeenCalledWith(
@@ -84,18 +85,18 @@ describe('StandaloneBillForm', () => {
 
   it("sends the bill's project and a line's own, and offers no value that is out of use (slice 10.1b)", () => {
     render(<StandaloneBillForm defaultShopId="s-1" />);
-    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    changeField(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add line' }));
     for (const [i, price] of [[1, '400'], [2, '600']] as const) {
-      fireEvent.change(screen.getByLabelText(`Line ${i} description`), { target: { value: `Rent ${i}` } });
-      fireEvent.change(screen.getByLabelText(`Line ${i} price`), { target: { value: price } });
-      fireEvent.change(screen.getByLabelText(`Line ${i} account`), { target: { value: 'rent' } });
+      changeField(screen.getByLabelText(`Line ${i} description`), { target: { value: `Rent ${i}` } });
+      changeField(screen.getByLabelText(`Line ${i} price`), { target: { value: price } });
+      changeField(screen.getByLabelText(`Line ${i} account`), { target: { value: 'rent' } });
     }
-    const project = screen.getByLabelText('Project') as HTMLSelectElement;
-    expect([...project.options].map((o) => o.textContent)).toEqual(['No Project', 'P-1 · Fit-out', 'P-2 · Launch']);
-    fireEvent.change(project, { target: { value: 'p2' } });
-    expect((screen.getByLabelText('Line 2 Project') as HTMLSelectElement).options[0].textContent).toBe("Project: the bill's");
-    fireEvent.change(screen.getByLabelText('Line 2 Project'), { target: { value: 'p1' } });
+    const project = screen.getByLabelText('Project');
+    expect(optionsOf(project)).toEqual(['No Project', 'P-1 · Fit-out', 'P-2 · Launch']);
+    changeField(project, { target: { value: 'p2' } });
+    expect(optionsOf(screen.getByLabelText('Line 2 Project'))[0]).toBe("Project: the bill's");
+    changeField(screen.getByLabelText('Line 2 Project'), { target: { value: 'p1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create bill' }));
     const sent = mutate.mock.calls[0][0];
     expect(sent.dimensions).toEqual({ 'd-proj': 'p2' });
@@ -104,10 +105,10 @@ describe('StandaloneBillForm', () => {
 
   it('sends reverse charge and a line whose input tax cannot be claimed', () => {
     render(<StandaloneBillForm defaultShopId="s-1" />);
-    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
-    fireEvent.change(screen.getByLabelText('Line 1 description'), { target: { value: 'Legal fees' } });
-    fireEvent.change(screen.getByLabelText('Line 1 price'), { target: { value: '10000' } });
-    fireEvent.change(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
+    changeField(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    changeField(screen.getByLabelText('Line 1 description'), { target: { value: 'Legal fees' } });
+    changeField(screen.getByLabelText('Line 1 price'), { target: { value: '10000' } });
+    changeField(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
     fireEvent.click(screen.getByLabelText(/^Reverse charge/));
     fireEvent.click(screen.getByLabelText('Line 1 claim input tax'));
     expect(screen.getByTestId('standalone-bill-totals')).toHaveTextContent('GST you pay under reverse charge 1,800.00 · Payable to the supplier (estimate) 10,000.00');
@@ -123,26 +124,26 @@ describe('StandaloneBillForm', () => {
 
   it('sends a service period on a line, so its cost is deferred, once both dates are given', () => {
     render(<StandaloneBillForm defaultShopId="s-1" />);
-    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
-    fireEvent.change(screen.getByLabelText('Line 1 description'), { target: { value: 'Annual licence' } });
-    fireEvent.change(screen.getByLabelText('Line 1 price'), { target: { value: '12000' } });
-    fireEvent.change(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
-    fireEvent.change(screen.getByLabelText('Line 1 service start'), { target: { value: '2026-12-01' } });
+    changeField(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    changeField(screen.getByLabelText('Line 1 description'), { target: { value: 'Annual licence' } });
+    changeField(screen.getByLabelText('Line 1 price'), { target: { value: '12000' } });
+    changeField(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
+    changeField(screen.getByLabelText('Line 1 service start'), { target: { value: '2026-12-01' } });
     expect(screen.getByText("Give each service period's start and end")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create bill' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Line 1 service end'), { target: { value: '2027-11-30' } });
+    changeField(screen.getByLabelText('Line 1 service end'), { target: { value: '2027-11-30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create bill' }));
     expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ items: [expect.objectContaining({ serviceStartDate: '2026-12-01', serviceEndDate: '2027-11-30' })] }), expect.anything());
   });
 
   it('sends a foreign currency and its rate, and takes the bill as an import of goods unless told otherwise', () => {
     render(<StandaloneBillForm defaultShopId="s-1" />);
-    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
-    fireEvent.change(screen.getByLabelText('Line 1 description'), { target: { value: 'Software licence' } });
-    fireEvent.change(screen.getByLabelText('Line 1 price'), { target: { value: '1000' } });
-    fireEvent.change(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
-    fireEvent.change(screen.getByLabelText('Bill currency'), { target: { value: 'USD' } });
-    fireEvent.change(screen.getByLabelText('Bill exchange rate'), { target: { value: '83.25' } });
+    changeField(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    changeField(screen.getByLabelText('Line 1 description'), { target: { value: 'Software licence' } });
+    changeField(screen.getByLabelText('Line 1 price'), { target: { value: '1000' } });
+    changeField(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
+    changeField(screen.getByLabelText('Bill currency'), { target: { value: 'USD' } });
+    changeField(screen.getByLabelText('Bill exchange rate'), { target: { value: '83.25' } });
     expect(screen.getByTestId('standalone-bill-import')).toHaveTextContent('A bill in USD: the prices are in USD, and no TDS is deducted.');
     // A bill in a foreign currency is an import by default (the server decides it the same way, so nothing is sent).
     expect(screen.getByLabelText('Supplier outside India (an import)')).toBeChecked();
@@ -158,11 +159,11 @@ describe('StandaloneBillForm', () => {
 
   it('marks a bill from a supplier outside India an import of services under reverse charge (slice 9.4)', () => {
     render(<StandaloneBillForm defaultShopId="s-1" />);
-    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
-    fireEvent.change(screen.getByLabelText('Line 1 description'), { target: { value: 'Design services' } });
-    fireEvent.change(screen.getByLabelText('Line 1 quantity'), { target: { value: '1' } });
-    fireEvent.change(screen.getByLabelText('Line 1 price'), { target: { value: '50000' } });
-    fireEvent.change(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
+    changeField(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    changeField(screen.getByLabelText('Line 1 description'), { target: { value: 'Design services' } });
+    changeField(screen.getByLabelText('Line 1 quantity'), { target: { value: '1' } });
+    changeField(screen.getByLabelText('Line 1 price'), { target: { value: '50000' } });
+    changeField(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
     const imported = screen.getByLabelText('Supplier outside India (an import)');
     expect(imported).not.toBeChecked();
     fireEvent.click(imported);

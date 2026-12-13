@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -17,8 +18,6 @@ import { useAuthStore } from '@/store/authStore';
  * tax work. They can also be set when a product is created or edited (the product form), so nothing has to be done here.
  * A product made without an HSN code is listed under "No HSN code": e-invoices and e-way bills refuse lines without one.
  */
-
-const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
 
 const SOURCE_LABELS: Record<GstRateSource, string> = {
   LINE: 'Set on the line',
@@ -80,17 +79,22 @@ function ProductTaxLine({ row, canEdit }: { row: ProductTaxRow; canEdit: boolean
         {hsnInvalid ? <span className="block text-xs text-destructive">4, 6 or 8 digits</span> : null}
       </td>
       <td className="px-3 py-2">
-        <select aria-label={`GST rate for ${row.productCode}`} className={selectClass} value={rate} disabled={!canEdit} onChange={(e) => setRate(e.target.value)}>
-          {[...new Set([...ALLOWED_GST_RATES, row.gstRate])].sort((a, b) => a - b).map((r) => (
-            <option key={r} value={String(r)}>{r}%</option>
-          ))}
-        </select>
+        <ChoiceSelect
+          aria-label={`GST rate for ${row.productCode}`}
+          disabled={!canEdit}
+          value={rate}
+          onValueChange={(next) => setRate(next)}
+          options={[...new Set([...ALLOWED_GST_RATES, row.gstRate])].sort((a, b) => a - b).map((r) => ({ value: String(r), label: `${r}%` }))}
+        />
       </td>
       <td className="px-3 py-2">
-        <select aria-label={`Tax preference for ${row.productCode}`} className={selectClass} value={preference} disabled={!canEdit} onChange={(e) => setPreference(e.target.value as TaxPreference)}>
-          <option value="TAXABLE">Taxable</option>
-          <option value="NON_TAXABLE">Non-taxable</option>
-        </select>
+        <ChoiceSelect
+          aria-label={`Tax preference for ${row.productCode}`}
+          disabled={!canEdit}
+          value={preference}
+          onValueChange={(next) => setPreference(next as TaxPreference)}
+          options={[{ value: 'TAXABLE', label: 'Taxable' }, { value: 'NON_TAXABLE', label: 'Non-taxable' }]}
+        />
       </td>
       <td className="px-3 py-2 text-xs">
         <span className="font-medium tabular-nums">{Number(row.effectiveGstRate)}%</span>
