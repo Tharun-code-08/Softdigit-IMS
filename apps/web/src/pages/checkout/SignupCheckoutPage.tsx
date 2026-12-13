@@ -103,6 +103,7 @@ function SignupCheckout({ plan, initialCoupon }: { plan: 'PRO' | 'PLUS'; initial
         coupon={coupon}
         onCoupon={setCoupon}
         details={form}
+        businessName={user?.workspaces?.find((w) => w.active)?.companyName}
         detailErrors={errors}
         onDetails={(next) => { setForm(next); setErrors({}); }}
         showEmail={false}

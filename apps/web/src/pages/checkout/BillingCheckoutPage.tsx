@@ -168,6 +168,7 @@ function BillingCheckout({ plan, subscription }: { plan: 'PRO' | 'PLUS'; subscri
         coupon={coupon}
         onCoupon={setCoupon}
         details={form}
+        businessName={user?.workspaces?.find((w) => w.active)?.companyName}
         detailErrors={errors}
         onDetails={(next, changed) => {
           setForm(next);

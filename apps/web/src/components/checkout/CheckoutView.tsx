@@ -83,6 +83,8 @@ export type CheckoutViewProps = {
   coupon: string;
   onCoupon: (code: string) => void;
   details: BillingDetailsForm;
+  /** The workspace's name: what the invoice says when no legal name is given. */
+  businessName?: string;
   detailErrors: BillingDetailsErrors;
   onDetails: (next: BillingDetailsForm, changed: keyof BillingDetailsForm) => void;
   showEmail: boolean;
@@ -150,7 +152,7 @@ export function CheckoutView(props: CheckoutViewProps) {
         <aside aria-label="Your order" className={`order-2 rounded-[10px] lg:rounded-b-none lg:border-b-0 ${card}`}>
           <div className="border-b border-border px-6 py-5">
             <p className="text-xs text-muted-foreground">Tax invoice will be made out to</p>
-            <p className="mt-0.5 break-words text-base font-bold">{details.legalName.trim() || 'Your business name'}</p>
+            <p className="mt-0.5 break-words text-base font-bold">{details.legalName.trim() || props.businessName || 'Your business name'}</p>
             <p className="text-xs tabular-nums text-muted-foreground">{[details.gstin ? `GSTIN ${cleanGstin(details.gstin)}` : 'No GSTIN added', state].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="space-y-3 px-6 py-5" aria-live="polite">
