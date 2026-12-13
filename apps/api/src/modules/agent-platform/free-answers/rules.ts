@@ -64,6 +64,8 @@ const RULES: IntentRule[] = [
   },
 ];
 
+export const isGreeting = (reply: string) => GREETINGS.includes(reply);
+
 /** The rule a message is nothing but, with its WhatsApp reply, or null. */
 export function matchRule(text: string): { name: RuleName; reply: OutboundReply } | null {
   const normalized = text.trim();

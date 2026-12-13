@@ -7,7 +7,12 @@ import { AiSettingsService } from '../settings/ai-settings.service';
 import { DataShortcutsService, matchShortcut } from './data-shortcuts.service';
 import { FreeAnswerLogService, type FreeAnswerChannel, type FreeAnswerTier } from './free-answer-log.service';
 import { matchHowTo } from './howto';
-import { IN_APP_CAPABILITIES_TEXT, MAIN_BUTTONS, matchRule } from './rules';
+import { IN_APP_CAPABILITIES_TEXT, isGreeting, matchRule } from './rules';
+
+export type FreeAnswer = OutboundReply & {
+  /** Filled from live data: WhatsApp gives it the buttons its topic gets when the AI answers. */
+  live?: boolean;
+};
 
 export type FreeAnswerInput = {
   channel: FreeAnswerChannel;
@@ -19,6 +24,11 @@ export type FreeAnswerInput = {
   /** The assistant's previous reply in this chat: "ok" after a question answers it, and is not a thank-you. */
   lastReply?: string | null;
 };
+
+/** Whether the assistant's last reply was waiting for an answer. A greeting's "what shall we check?" is not. */
+function asksSomething(reply: string | null | undefined): boolean {
+  return !!reply && reply.includes('?') && !isGreeting(reply);
+}
 
 /**
  * Answers that cost no model call, tried before anything is reserved from the person's allowance or counted against
@@ -38,7 +48,7 @@ export class FreeAnswerService {
     private readonly config: ConfigService,
   ) {}
 
-  async tryAnswer(input: FreeAnswerInput): Promise<OutboundReply | null> {
+  async tryAnswer(input: FreeAnswerInput): Promise<FreeAnswer | null> {
     try {
       const found = await this.find(input);
       if (!found) return null;
@@ -51,14 +61,14 @@ export class FreeAnswerService {
     }
   }
 
-  private async find(input: FreeAnswerInput): Promise<{ tier: FreeAnswerTier; key: string; reply: OutboundReply } | null> {
+  private async find(input: FreeAnswerInput): Promise<{ tier: FreeAnswerTier; key: string; reply: FreeAnswer } | null> {
     const { channel, text } = input;
     const enabled = String(this.config.get('FREE_ANSWERS_ENABLED') ?? 'true') !== 'false';
     const inApp = channel === 'ASSISTANT';
     if (inApp && !enabled) return null;
 
     const rule = matchRule(text);
-    if (rule && !(rule.name === 'thanks' && input.lastReply?.includes('?'))) {
+    if (rule && !(rule.name === 'thanks' && asksSomething(input.lastReply))) {
       const reply = !inApp
         ? rule.reply
         : { body: rule.name === 'help' ? IN_APP_CAPABILITIES_TEXT : rule.reply.body };
@@ -77,7 +87,7 @@ export class FreeAnswerService {
       if (!user) return null;
       const { featureFlags } = await this.settings.forCompany(input.companyId);
       const body = await this.shortcuts.answer(shortcut, user, featureFlags, inApp ? '**' : '*');
-      return body ? { tier: 'shortcut', key: shortcut, reply: inApp ? { body } : { body, buttons: MAIN_BUTTONS } } : null;
+      return body ? { tier: 'shortcut', key: shortcut, reply: inApp ? { body } : { body, live: true } } : null;
     }
 
     // Matched twice: the person is loaded only when the question is a known one.

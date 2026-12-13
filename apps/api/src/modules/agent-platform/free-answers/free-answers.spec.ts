@@ -94,11 +94,11 @@ function harness(overrides: { rows?: unknown[]; currency?: string } = {}) {
 }
 
 describe('FreeAnswerService', () => {
-  it('fills a tapped question from live data, with the WhatsApp buttons, and counts it without its text', async () => {
+  it('fills a tapped question from live data, and counts it without its text', async () => {
     const h = harness();
     const reply = await h.ask('low_stock');
     expect(reply?.body).toContain('Blue pen: 2 left (minimum 10)');
-    expect(reply?.buttons?.length).toBe(3);
+    expect(reply).toMatchObject({ live: true });
     expect(h.log.record).toHaveBeenCalledWith({ companyId: 'c1', userId: 'u1', channel: 'WHATSAPP', tier: 'shortcut', key: 'low_stock' });
   });
 
@@ -142,6 +142,7 @@ describe('FreeAnswerService', () => {
     const h = harness();
     await expect(h.ask('ok')).resolves.toEqual({ body: 'Anytime! 👍' });
     await expect(h.ask('ok', { lastReply: 'Shall I draft a purchase order for 20 boxes?' })).resolves.toBeNull();
+    await expect(h.ask('ok', { lastReply: (await h.ask('hi'))!.body })).resolves.toEqual({ body: 'Anytime! 👍' });
   });
 
   it('answers greetings and usage in the panel without WhatsApp words', async () => {

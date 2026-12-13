@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { UserChannelLink } from '@prisma/client';
 import type { OutboundReply, QuickReply } from '../../channels/channel-adapter.interface';
 import { ALLOWANCE_TZ } from './india-time';
@@ -33,7 +33,7 @@ export function resetDay(view: AllowanceView): string {
 export class UsageCommandService {
   constructor(
     private readonly allowance: UserAllowanceService,
-    @Optional() private readonly freeAnswers: FreeAnswerLogService | null = null,
+    @Optional() @Inject(FreeAnswerLogService) private readonly freeAnswers: FreeAnswerLogService | null = null,
   ) {}
 
   detect(text: string): boolean {

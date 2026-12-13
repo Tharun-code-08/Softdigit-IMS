@@ -78,7 +78,8 @@ export class PlatformAiService {
 
   /**
    * GET platform/ai/free-answers/summary. The saving is an estimate: each free answer is priced at what an average paid
-   * question (chat and WhatsApp) cost over the same days.
+   * question (chat and WhatsApp) cost over the same days. Photo and PDF readings are left out of that average: they
+   * cost far more than a typed question, and none of them could have been answered free.
    */
   freeAnswers(q: AiUsageQueryDto, now = new Date()) {
     const { from, to } = resolveRange(q, now);
@@ -88,7 +89,7 @@ export class PlatformAiService {
       const [byKind, paidTurns, paidCost] = await Promise.all([
         this.prisma.aiFreeAnswerLog.groupBy({ by: ['channel', 'tier', 'key'], where: period, _count: { _all: true } }),
         this.prisma.aiUsageLog.count({ where: { ...paid, round: 0, attempt: 1 } }),
-        this.prisma.aiUsageLog.aggregate({ where: paid, _sum: { costMicros: true } }),
+        this.prisma.aiUsageLog.aggregate({ where: { ...paid, documentCount: 0 }, _sum: { costMicros: true } }),
       ]);
       const answers = byKind.map((r) => ({ channel: r.channel, tier: r.tier, key: r.key, count: r._count._all })).sort((a, b) => b.count - a.count);
       const free = answers.reduce((n, r) => n + r.count, 0);

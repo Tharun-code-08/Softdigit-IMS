@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   ChannelLinkStatus,
   ChatChannel,
@@ -162,7 +162,7 @@ export class ConversationService {
     private readonly outbox: WhatsAppOutboxService,
     private readonly photos: WhatsAppPhotoService,
     private readonly listDrafts: ListDraftChatService,
-    @Optional() private readonly freeAnswers: FreeAnswerService | null = null,
+    @Optional() @Inject(FreeAnswerService) private readonly freeAnswers: FreeAnswerService | null = null,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -393,7 +393,7 @@ export class ConversationService {
           lastReply: matchRule(rawText)?.name === 'thanks' ? await this.lastReply(conversation.id) : null,
         })
       : this.intents.match(rawText);
-    if (free) return free;
+    if (free) return 'live' in free && free.live ? this.postProcessAiReply(free.body) : free;
 
     // 4. Translate button IDs to natural-language queries for the AI.
     const text = this.intents.resolveButtonId(rawText);

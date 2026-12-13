@@ -32,6 +32,8 @@ import { ChatHistory, ChatSkeleton, Composer, ConfirmDialog, DraftCard, Greeting
 
 export { FormattedReply, fromWhatsApp } from './assistant-parts';
 
+// The API answers these without using the AI (agent-platform/free-answers/data-shortcuts.service.ts and howto.ts):
+// change the wording there too. AiAssistant.test.tsx pins them.
 export const ASSISTANT_SUGGESTIONS = [
   'Which products are low on stock?',
   'How are sales this week?',
