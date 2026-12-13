@@ -1,5 +1,6 @@
 import { SubscriptionPlan } from '@prisma/client';
 import {
+  AI_ALLOWANCE_CENTS,
   LEGACY_TRIAL_DAYS,
   NEW_TRIAL_DAYS,
   PLAN_LIMITS,
@@ -36,9 +37,18 @@ export type CataloguePlan = {
   included: string[];
   /** What it leaves out, shown dimmed on the comparison. */
   notIncluded: string[];
+  /** One line under the name on the plan card; empty on the legacy catalogue. */
+  tagline: string;
+  /** The few lines a plan card shows under its limits. `lead` is printed stronger. */
+  highlights: CatalogueHighlight[];
   /** Setup and support promises; null on the legacy catalogue, which made none. */
   support: { setup: string; training: string; hours: string; firstReply: string; dataMigration: string } | null;
 };
+
+export type CatalogueHighlight = { text: string; included: boolean; lead?: boolean };
+
+/** A row of "Compare everything": one value each for Trial, Starter and Growth. 'yes' and 'no' are drawn as marks. */
+export type CatalogueComparisonRow = { label: string; values: [string, string, string] };
 
 export type Catalogue = {
   version: CatalogueVersion;
@@ -48,6 +58,8 @@ export type Catalogue = {
   /** GST added on top of the price, in percent; 0 when none is charged. */
   gstPercent: number;
   plans: CataloguePlan[];
+  /** Empty on the legacy catalogue. */
+  comparison: CatalogueComparisonRow[];
   enterprise: { name: string; summary: string; included: string[] };
 };
 
@@ -56,6 +68,40 @@ export const SUPPORT_HOURS = 'Monday to Saturday, 10 am to 7 pm, by email and Wh
 const TRIAL_CAP_TEXT = `Up to ${TRIAL_DOCUMENT_CAPS.invoices.limit} invoices, bills, payments, sales orders and purchase orders`;
 
 const n = (value: number | null) => (value === null ? 'Unlimited' : value.toLocaleString('en-IN'));
+
+/** The monthly AI allowance of one person on a plan, as the pages word it: "$5". */
+const aiCredits = (plan: SubscriptionPlan) => `$${(AI_ALLOWANCE_CENTS[plan] / 100).toLocaleString('en-US')}`;
+const aiLine = (plan: SubscriptionPlan) => `${aiCredits(plan)} of AI credits per user, every month`;
+
+const yes = (text: string, lead?: boolean): CatalogueHighlight => (lead ? { text, included: true, lead } : { text, included: true });
+const no = (text: string): CatalogueHighlight => ({ text, included: false });
+
+function comparison2027(): CatalogueComparisonRow[] {
+  const each = (label: string, value: (id: SubscriptionPlan) => string): CatalogueComparisonRow => ({
+    label,
+    values: [value(SubscriptionPlan.TRIAL), value(SubscriptionPlan.PRO), value(SubscriptionPlan.PLUS)],
+  });
+  return [
+    each('Users', (id) => n(PLAN_LIMITS[id].maxUsers)),
+    each('Shops', (id) => n(PLAN_LIMITS[id].maxWarehouses)),
+    each('Products', (id) => n(PLAN_LIMITS[id].maxSkus)),
+    { label: 'Invoices, bills, payments and orders', values: [`Up to ${TRIAL_DOCUMENT_CAPS.invoices.limit} each`, 'No cap', 'No cap'] },
+    each('AI credits per user, every month', aiCredits),
+    { label: 'Stock, purchasing, sales and invoicing', values: ['yes', 'yes', 'yes'] },
+    { label: 'Counter billing (POS), e-way bills and GSTR-2B', values: ['yes', 'yes', 'yes'] },
+    { label: 'Accounting, bank reconciliation, TDS, budgets and multi-currency', values: ['See only', 'yes', 'yes'] },
+    { label: 'Supplier contracts and portal, price lists, serial numbers', values: ['yes', 'yes', 'yes'] },
+    { label: 'Documents on WhatsApp and your own email address', values: ['no', 'yes', 'yes'] },
+    each('Integrations', (id) => n(PLAN_LIMITS[id].maxIntegrations)),
+    { label: 'Dispatch: pick lists and delivery notes', values: ['no', 'no', 'yes'] },
+    { label: 'E-invoicing', values: ['no', 'no', 'yes'] },
+    { label: 'Enterprise reports, form studio and extensions', values: ['no', 'no', 'yes'] },
+    { label: 'Backups', values: ['Manual', 'Manual', 'Scheduled and Google Drive'] },
+    { label: 'API keys, webhooks and audit logs', values: ['no', 'no', 'yes'] },
+    { label: 'Remote training sessions', values: ['no', '1', '2'] },
+    { label: 'First reply from support', values: ['no', '1 working day', '4 working hours'] },
+  ];
+}
 
 function limitLine(plan: SubscriptionPlan): string {
   const l = PLAN_LIMITS[plan];
@@ -80,9 +126,12 @@ function plans2027(): CataloguePlan[] {
         `${limitLine(SubscriptionPlan.TRIAL)}, ${trial.maxIntegrations} integration`,
         'Everything in Starter, except accounting, the workspace email address and documents on WhatsApp',
         TRIAL_CAP_TEXT,
+        aiLine(SubscriptionPlan.TRIAL),
         'Export your data at any time',
       ],
       notIncluded: ['Accounting (you can see it, not use it)', 'Dispatch, e-invoicing, API and audit logs'],
+      tagline: 'See it with your own products',
+      highlights: [yes(`Up to ${TRIAL_DOCUMENT_CAPS.invoices.limit} invoices and orders`), no('Accounting: look, not use'), yes('Export your data any time')],
       support: null,
     },
     {
@@ -102,8 +151,11 @@ function plans2027(): CataloguePlan[] {
         'Supplier contracts and portal, price lists, customer groups, serial numbers',
         'Report downloads and data export',
         'Your own email address on our domain and documents on WhatsApp from your own number',
+        aiLine(SubscriptionPlan.PRO),
       ],
       notIncluded: ['Dispatch, e-invoicing, API and audit logs', 'Scheduled backups'],
+      tagline: 'For one business, one team',
+      highlights: [yes('No cap on invoices and orders'), yes('Full accounting and counter billing'), yes('Bills to customers on WhatsApp'), yes(aiLine(SubscriptionPlan.PRO))],
       support: {
         setup: 'Setup guidance included',
         training: '1 remote training session',
@@ -129,8 +181,11 @@ function plans2027(): CataloguePlan[] {
         'Enterprise reports, form studio and extensions',
         'Scheduled and Google Drive backups',
         'API keys and webhooks, and audit logs',
+        aiLine(SubscriptionPlan.PLUS),
       ],
       notIncluded: [],
+      tagline: 'For several shops and dispatch',
+      highlights: [yes('Everything in Starter', true), yes(aiLine(SubscriptionPlan.PLUS)), yes('Dispatch and e-invoicing'), yes('First reply in 4 working hours')],
       support: {
         setup: 'Setup guidance included',
         training: '2 remote training sessions',
@@ -153,6 +208,8 @@ function plansLegacy(): CataloguePlan[] {
     limits: legacyLimits(id),
     included: [],
     notIncluded: [],
+    tagline: '',
+    highlights: [],
     support: null,
   });
   return [legacyPlan(SubscriptionPlan.TRIAL, null), legacyPlan(SubscriptionPlan.PRO, 'pro'), legacyPlan(SubscriptionPlan.PLUS, 'plus')];
@@ -185,6 +242,7 @@ export function buildCatalogue(version: CatalogueVersion, options: { gstPercent:
     billing: is2027 ? ['yearly'] : ['monthly', 'yearly'],
     gstPercent: is2027 ? options.gstPercent : 0,
     plans: is2027 ? plans2027() : plansLegacy(),
+    comparison: is2027 ? comparison2027() : [],
     enterprise: { name: ENTERPRISE.name, summary: ENTERPRISE.summary, included: [...ENTERPRISE.included] },
   };
 }

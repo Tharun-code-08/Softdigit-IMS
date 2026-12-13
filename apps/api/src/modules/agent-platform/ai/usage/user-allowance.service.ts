@@ -55,7 +55,7 @@ export type ReserveResult =
 /**
  * Each person's monthly AI allowance, across every channel (app, mobile, WhatsApp) and every company they belong to.
  * A company's allowance is its own default when a platform admin set one, otherwise its plan's (`planAllowanceCents`:
- * Trial 1, Pro 3, Plus 5 US dollars); a person with no company gets AI_USER_MONTHLY_COST_CENTS (USD 5 by default). A
+ * Trial 1, Pro (Starter) 5, Plus (Growth) 10 US dollars); a person with no company gets AI_USER_MONTHLY_COST_CENTS (USD 5 by default). A
  * platform admin can also give a person one-off top-ups for the month (see `allowanceLimit`). Spending is the sum of `cost_micros` on their usage rows
  * this month, India time, plus the turns being answered now. At 100% they are refused until the 1st.
  *
