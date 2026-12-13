@@ -173,6 +173,26 @@ export class AnswerCacheService {
     });
   }
 
+  /** Deletes what can no longer be served: entries of older prompts, and lapsed ones. Retired entries stay retired. */
+  async purge(promptVersion: string): Promise<number> {
+    const lapsed = (days: number): Prisma.AiAnswerCacheWhereInput => {
+      const before = new Date(Date.now() - days * DAY_MS);
+      return { updatedAt: { lt: before }, OR: [{ lastHitAt: null }, { lastHitAt: { lt: before } }] };
+    };
+    return TenantContext.runWithSystemAccess(async () => {
+      const gone = await this.prisma.aiAnswerCache.deleteMany({
+        where: {
+          OR: [
+            { promptVersion: { not: promptVersion } },
+            { status: { not: 'RETIRED' }, companyId: { not: null }, ...lapsed(COMPANY_DAYS) },
+            { status: { not: 'RETIRED' }, companyId: null, ...lapsed(SHARED_DAYS) },
+          ],
+        },
+      });
+      return gone.count;
+    });
+  }
+
   private async candidates(companyId: string, asked: Asked, promptVersion: string): Promise<AiAnswerCache[]> {
     const same = { language: asked.language, promptVersion };
     const [own, shared] = await Promise.all([

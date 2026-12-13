@@ -30,12 +30,22 @@ export class AnswerPromotionService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    this.timer = setInterval(() => void this.run().catch((err: Error) => this.logger.warn(`Sharing answers failed: ${err.message}`)), SWEEP_MS);
+    this.timer = setInterval(() => void this.sweep(), SWEEP_MS);
     this.timer.unref();
   }
 
   onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
+  }
+
+  /** Clearing out goes on whether or not sharing is switched on. */
+  private async sweep() {
+    try {
+      await this.cache.purge(IN_APP_PROMPT_VERSION);
+      await this.run();
+    } catch (err) {
+      this.logger.warn(`Sharing answers failed: ${(err as Error).message}`);
+    }
   }
 
   /** Returns how many answers were shared. */
