@@ -50,6 +50,7 @@ import { CouponsPage } from './pages/billing/CouponsPage';
 import { PricingSwitchoverPage } from './pages/billing/PricingSwitchoverPage';
 import { TenantEnterprisePage } from './pages/billing/TenantEnterprisePage';
 import { LeadsPage } from './pages/leads/LeadsPage';
+import { NumberRequestsPage } from './pages/number-requests/NumberRequestsPage';
 
 export function App() {
   return (
@@ -92,6 +93,7 @@ export function App() {
           <Route path="/coupons" element={<CouponsPage />} />
           <Route path="/pricing-switchover" element={<PricingSwitchoverPage />} />
           <Route path="/leads" element={<LeadsPage />} />
+          <Route path="/number-requests" element={<NumberRequestsPage />} />
           <Route path="/tenants/:companyId" element={<TenantLayout />}>
             <Route index element={<TenantDetailPage />} />
             <Route path="modules" element={<ModulesPage />} />

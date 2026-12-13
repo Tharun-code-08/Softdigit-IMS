@@ -12,6 +12,9 @@ import {
   phoneChangeHtml,
   phoneChangeSubject,
   phoneChangeText,
+  phoneShareHtml,
+  phoneShareSubject,
+  phoneShareText,
   signupCodeHtml,
   signupCodeSubject,
   signupCodeText,
@@ -196,6 +199,15 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     render: () => {
       const c = { userName: user, kind: 'changed' as const, phoneMasked: '+91 ••••• •9318', deviceName: 'Samsung Galaxy A54', when: '4 Dec 2026, 4:12 pm IST' };
       return { subject: phoneChangeSubject(c), text: phoneChangeText(c), html: phoneChangeHtml(c) };
+    },
+  },
+  {
+    id: 'security-phone-shared',
+    label: 'Mobile number approved for a second account',
+    kind: 'security',
+    render: () => {
+      const c = { userName: user, kind: 'approved' as const, phoneMasked: '+91 ••••• •9318' };
+      return { subject: phoneShareSubject(c), text: phoneShareText(c), html: phoneShareHtml(c) };
     },
   },
   {

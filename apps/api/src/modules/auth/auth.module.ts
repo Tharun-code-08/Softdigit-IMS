@@ -27,11 +27,15 @@ import { SecurityAlertsService } from './security-alerts.service';
 import { AccountEmailsService } from './account-emails.service';
 import { EmailChangeController } from './email-change.controller';
 import { EmailChangeService } from './email-change.service';
+import { PlatformAdminGuard } from '../platform/platform-admin.guard';
+import { PlatformNotificationsModule } from '../platform-notifications/platform-notifications.module';
+import { PhoneShareService } from './phone-share.service';
+import { PlatformPhoneRequestsController } from './platform-phone-requests.controller';
 
 @Module({
-  imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule],
-  controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController, EmailChangeController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService],
+  imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule, PlatformNotificationsModule],
+  controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController, EmailChangeController, PlatformPhoneRequestsController],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService, PhoneShareService, PlatformAdminGuard],
   exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService, AccountEmailsService],
 })
 export class AuthModule {}

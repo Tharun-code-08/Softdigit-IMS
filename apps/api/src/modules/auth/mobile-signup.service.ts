@@ -173,7 +173,7 @@ export class MobileSignupService {
     if (!row.emailVerifiedAt || !row.phone) throw new BadRequestException('Confirm your email and number first.');
     const challenge = await this.otp.verifyChallenge(phoneTicket, 'SIGN_UP', code);
     if (challenge.phoneE164 !== row.phone) throw new BadRequestException('This code has expired. Request a new one.');
-    const numberTaken = await this.system(() => this.prisma.user.findUnique({ where: { phoneE164: row.phone! }, select: { id: true } }));
+    const numberTaken = await this.system(() => this.prisma.user.findFirst({ where: { phoneE164: row.phone! }, select: { id: true } }));
     if (numberTaken) {
       await this.consume(row.id);
       throw new ConflictException({ statusCode: 409, code: 'NUMBER_HAS_ACCOUNT', message: NUMBER_HAS_ACCOUNT });

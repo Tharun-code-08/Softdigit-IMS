@@ -13,7 +13,7 @@ function userRow(overrides: Record<string, unknown> = {}) {
 
 function setup(user = userRow(), otpAvailable = true) {
   const prisma = {
-    user: { findUnique: jest.fn().mockResolvedValue(user), findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'DONE' }), update: jest.fn(), updateMany: jest.fn() },
+    user: { findUnique: jest.fn().mockResolvedValue(user), findFirst: jest.fn().mockResolvedValue(null), findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'DONE' }), update: jest.fn(), updateMany: jest.fn() },
     signupSurvey: { upsert: jest.fn() },
     // The workspace they already have (most recently used active membership): the fixture's
     // `shop.company`, which they own unless a test says otherwise.
@@ -139,6 +139,12 @@ describe('Welcome: free trial', () => {
     prisma.user.updateMany.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'x' }));
     await expect(service.verifyTrial(actor, verify, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
     expect(lifecycle.onTrialStarted).toHaveBeenCalled();
+  });
+  it('never puts a number another account holds on the account without approval', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findFirst.mockResolvedValue({ id: 'u2' });
+    await expect(service.verifyTrial(actor, verify, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
+    expect(prisma.user.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ phoneE164: '+919876543210' }) }));
   });
   it('when two accounts race for the same phone, the database claim refuses the second', async () => {
     const { service, prisma, lifecycle } = setup();

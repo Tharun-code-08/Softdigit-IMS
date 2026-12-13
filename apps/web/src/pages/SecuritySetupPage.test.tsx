@@ -71,6 +71,19 @@ describe('Two-step verification setup for owners and admins', () => {
     expect(screen.queryByRole('button', { name: 'Send on WhatsApp instead' })).not.toBeInTheDocument();
   });
 
+  it('shows a number waiting for approval as a note, not an error', async () => {
+    const message = 'This number is on another account. SoftdigitIMS has to approve using it on both, and we have sent the request. Try again once it is approved.';
+    vi.mocked(api.post).mockRejectedValueOnce({ response: { status: 409, data: { success: false, error: { code: 'NUMBER_NEEDS_APPROVAL', message } } } });
+    const user = setup();
+
+    await user.type(await screen.findByLabelText('Mobile number'), '98765 43210');
+    await user.click(screen.getByRole('button', { name: 'Send code' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('SoftdigitIMS has to approve');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('6-digit code')).not.toBeInTheDocument();
+  });
+
   it('offers the authenticator app as another method', async () => {
     vi.mocked(api.get)
       .mockResolvedValueOnce({ data: { data: { enabled: false, phone: null } } })

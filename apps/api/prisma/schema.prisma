@@ -1550,6 +1550,7 @@ model User {
   signupIntents        SignupIntent[]
   signupSurvey         SignupSurvey?
   phoneVerifications   PhoneVerification[]
+  phoneShareRequests   PhoneShareRequest[]
   trialClaim           TrialClaim?
   memberships          CompanyMembership[]
   shopAccess           UserShopAccess[]
@@ -1568,9 +1569,12 @@ model User {
   mfaEnrolledAt        DateTime?           @map("mfa_enrolled_at") @db.Timestamptz(6)
   mfaSecretEncrypted   String?             @map("mfa_secret_encrypted")
   passwordChangedAt    DateTime?           @map("password_changed_at") @db.Timestamptz(6)
-  /// The person's own verified mobile number (E.164), used to sign in to the phone app. One account per number.
-  phoneE164            String?             @unique @map("phone_e164") @db.VarChar(20)
+  /// The person's own verified mobile number (E.164), used to sign in to the phone app. One account per number, plus
+  /// one more a platform admin approved (PhoneShareRequest). Unique per phoneShared value, by partial index.
+  phoneE164            String?             @map("phone_e164") @db.VarChar(20)
   phoneVerifiedAt      DateTime?           @map("phone_verified_at") @db.Timestamptz(6)
+  /// The approved second account on a number: it gets sign-in codes there; signing in by number opens the first.
+  phoneShared          Boolean             @default(false) @map("phone_shared")
   /// Product-tip emails (email plan slice 7). Null = never chosen: the sign-up consent (UserConsent.marketingOptIn) decides.
   productTipsOptIn     Boolean?            @map("product_tips_opt_in")
   productTipsUpdatedAt DateTime?           @map("product_tips_updated_at") @db.Timestamptz(6)
@@ -1651,7 +1655,25 @@ model User {
   supportAssigned          SupportConversation[]  @relation("SupportAssignee")
 
   @@index([deletedAt])
+  @@index([phoneE164])
   @@map("users")
+}
+
+/// An account asking to use a mobile number another account has. A platform admin approves or rejects it.
+model PhoneShareRequest {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  phoneE164 String    @map("phone_e164") @db.VarChar(20)
+  /// PENDING, APPROVED or REJECTED.
+  status    String    @default("PENDING") @db.VarChar(10)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedAt DateTime? @map("decided_at") @db.Timestamptz(6)
+  decidedBy String?   @map("decided_by") @db.VarChar(320)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, phoneE164])
+  @@index([status, createdAt])
+  @@map("phone_share_requests")
 }
 
 /// First-run onboarding stages, in order. DONE is normal access.

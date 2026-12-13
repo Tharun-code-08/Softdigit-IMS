@@ -105,10 +105,10 @@ describe('Adding a mobile number (e2e)', () => {
     expect(message(await start('a', phone).expect(409))).toContain('already your number');
   });
 
-  it('one account per number: another account cannot add it, and cannot use someone else’s ticket', async () => {
+  it('a number on another account waits for approval, and nobody can use someone else’s ticket', async () => {
     if (!E2E_DB_ENABLED) return;
     const taken = (await prisma.user.findUniqueOrThrow({ where: { id: users.a.id } })).phoneE164!;
-    expect(message(await start('b', taken).expect(409))).toContain('used by another account');
+    expect(message(await start('b', taken).expect(409))).toContain('NUMBER_NEEDS_APPROVAL');
 
     // B starts a code for a free number; A cannot redeem B's ticket, and A's try costs B nothing.
     const phone = number();
@@ -138,20 +138,20 @@ describe('Adding a mobile number (e2e)', () => {
 
     expect(message(await remove().expect(409))).toContain('sign-in codes go to this number');
 
-    const moveToB = async () => {
-      await prisma.phoneVerification.deleteMany({ where: { userId: { in: ids } } });
-      const sent = data<{ ticket: string }>(await http().post('/api/v1/me/phone/change/start').set(stepUp('b')).send({ phone: held }).expect(201));
-      return http().post('/api/v1/me/phone/change/verify').set(asUser('b')).send({ ticket: sent.ticket, code: '000000' });
-    };
-    expect(message((await moveToB()))).toContain('another account');
+    // Another account can no longer take it over, with or without an authenticator app on the holder: it asks.
+    await prisma.phoneVerification.deleteMany({ where: { userId: { in: ids } } });
+    const changeB = () => http().post('/api/v1/me/phone/change/start').set(stepUp('b')).send({ phone: held });
+    expect(message(await changeB().expect(409))).toContain('NUMBER_NEEDS_APPROVAL');
     expect(await row('a')).toMatchObject({ phoneE164: held, mfaMethod: MfaMethod.SMS });
     expect((await row('b')).phoneE164).not.toBe(held);
 
-    // With an authenticator app too, the app takes over: the number can be moved or removed.
+    // With an authenticator app too, the app takes over when the number is removed, and then the number is free.
     await set('a', { mfaSecretEncrypted: 'set' });
-    expect((await moveToB()).status).toBe(201);
+    await remove().expect(200);
     expect(await row('a')).toMatchObject({ phoneE164: null, mfaEnabled: true, mfaMethod: MfaMethod.TOTP });
-    expect((await row('b')).phoneE164).toBe(held);
+    const sent = data<{ ticket: string }>(await changeB().expect(201));
+    await http().post('/api/v1/me/phone/change/verify').set(asUser('b')).send({ ticket: sent.ticket, code: '000000' }).expect(201);
+    expect(await row('b')).toMatchObject({ phoneE164: held, phoneShared: false });
 
     await set('a', { phoneE164: `+91${number()}`, phoneVerifiedAt: new Date(), mfaMethod: MfaMethod.SMS });
     await remove().expect(200);

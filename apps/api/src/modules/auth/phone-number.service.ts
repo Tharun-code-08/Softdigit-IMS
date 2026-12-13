@@ -8,6 +8,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { MailService } from '../../common/mail/mail.service';
 import { phoneChangeHtml, phoneChangeSubject, phoneChangeText, type PhoneChangeEmail } from '../../common/mail/phone-sign-in.template';
+import { PhoneShareService } from './phone-share.service';
 
 export const NUMBER_TAKEN = 'This number is used by another account.';
 
@@ -23,7 +24,6 @@ export function signInPhone(raw: string): string {
 const FACTOR = { mfaEnabled: true, mfaMethod: true, mfaSecretEncrypted: true } as const;
 
 export const NUMBER_HOLDS_TWO_STEP = 'Your sign-in codes go to this number. Change the number instead, or turn off two-step verification on the website first.';
-export const NUMBER_HOLDS_OTHER_TWO_STEP = 'This number receives another account’s sign-in codes, so it cannot be moved. Turn off two-step verification on that account first.';
 
 /**
  * Taking the number away from an account on mobile codes: its authenticator app becomes the main
@@ -31,7 +31,7 @@ export const NUMBER_HOLDS_OTHER_TWO_STEP = 'This number receives another account
  * the account asked for a code it cannot receive.
  */
 function withoutNumber(user: { mfaEnabled: boolean; mfaMethod: MfaMethod | null; mfaSecretEncrypted: string | null }, refusal: string) {
-  const data = { phoneE164: null, phoneVerifiedAt: null };
+  const data = { phoneE164: null, phoneShared: false, phoneVerifiedAt: null };
   if (!user.mfaEnabled || user.mfaMethod !== MfaMethod.SMS) return data;
   if (!user.mfaSecretEncrypted) throw new ConflictException(refusal);
   return { ...data, mfaMethod: MfaMethod.TOTP };
@@ -41,9 +41,8 @@ const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClie
 
 /**
  * The person's own mobile number (mobile roadmap A3): added once with an SMS code, then used to
- * sign in to the phone app. One account per number. Changing or removing it (A11) needs a step-up
- * pass from the phone app; a number another account has moves only after this person proves it
- * with an SMS code, and that account is told by email.
+ * sign in to the phone app. One account per number; a second one needs the platform admin's
+ * approval (PhoneShareService). Changing or removing it (A11) needs a step-up pass from the phone app.
  */
 type ChangeCtx = { ip?: string | null; userAgent?: string | null; deviceId?: string | null; deviceName?: string | null; requestId?: string };
 
@@ -51,7 +50,7 @@ type ChangeCtx = { ip?: string | null; userAgent?: string | null; deviceId?: str
 export class PhoneNumberService {
   private readonly logger = new Logger(PhoneNumberService.name);
 
-  constructor(private readonly prisma: PrismaService, private readonly otp: OtpService, private readonly audit: AuditService, private readonly mail: MailService) {}
+  constructor(private readonly prisma: PrismaService, private readonly otp: OtpService, private readonly audit: AuditService, private readonly mail: MailService, private readonly share: PhoneShareService) {}
 
   /** Best effort: a failed notice never undoes the change. */
   private async notify(to: { email: string; name: string }, content: Omit<PhoneChangeEmail, 'userName' | 'when'>) {
@@ -65,12 +64,13 @@ export class PhoneNumberService {
     return TenantContext.runWithSystemAccess(() => this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, email: true, name: true, phoneE164: true, ...FACTOR } }));
   }
 
-  /** Change the number (A11): a code to the new one. Another account's number may be proved and moved. */
+  /** Change the number (A11): a code to the new one. */
   async startChange(actor: RequestUser, rawPhone: string, requester: OtpRequester) {
     const phone = signInPhone(rawPhone);
     const user = await this.findUser(actor.id);
     if (!user.phoneE164) throw new ConflictException('Your account has no mobile number yet. Add one instead.');
     if (user.phoneE164 === phone) throw new ConflictException('This is already your number.');
+    await this.share.claim(actor.id, phone);
     const sent = await this.otp.startChallenge({ userId: actor.id, phoneE164: phone, purpose: 'LINK', requester });
     return { ticket: sent.ticket, phoneMasked: maskPhone(phone), expiresAt: sent.expiresAt.toISOString(), testMode: this.otp.isTestMode() };
   }
@@ -79,30 +79,30 @@ export class PhoneNumberService {
     const challenge = await this.otp.verifyChallenge(ticket, 'LINK', code, actor.id);
     const phone = challenge.phoneE164;
     const now = new Date();
-    const { before, movedFrom } = await TenantContext.runWithSystemAccess(() =>
-      this.prisma.$transaction(async (tx) => {
-        const me = await tx.user.findUniqueOrThrow({ where: { id: actor.id }, select: { phoneE164: true } });
-        if (!me.phoneE164) throw new ConflictException('Your account has no mobile number yet. Add one instead.');
-        if (me.phoneE164 === phone) throw new ConflictException('This is already your number.');
-        // The number is on another account: this person just proved they have it, so it moves.
-        const other = await tx.user.findFirst({ where: { phoneE164: phone, id: { not: actor.id } }, select: { id: true, email: true, name: true, ...FACTOR } });
-        if (other) await tx.user.update({ where: { id: other.id }, data: withoutNumber(other, NUMBER_HOLDS_OTHER_TWO_STEP) });
-        await tx.user.update({ where: { id: actor.id }, data: { phoneE164: phone, phoneVerifiedAt: now } });
-        return { before: me.phoneE164, movedFrom: other };
-      }),
-    );
+    const { phoneShared } = await this.share.claim(actor.id, phone);
+    let before: string;
+    try {
+      before = await TenantContext.runWithSystemAccess(() =>
+        this.prisma.$transaction(async (tx) => {
+          const me = await tx.user.findUniqueOrThrow({ where: { id: actor.id }, select: { phoneE164: true } });
+          if (!me.phoneE164) throw new ConflictException('Your account has no mobile number yet. Add one instead.');
+          if (me.phoneE164 === phone) throw new ConflictException('This is already your number.');
+          await tx.user.update({ where: { id: actor.id }, data: { phoneE164: phone, phoneShared, phoneVerifiedAt: now } });
+          return me.phoneE164;
+        }),
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException(NUMBER_TAKEN);
+      throw error;
+    }
     await this.audit.log({
       companyId: actor.companyId, userId: actor.id, action: AuditAction.UPDATE_USER,
       ipAddress: ctx.ip ?? null, userAgent: ctx.userAgent ?? null, deviceId: ctx.deviceId ?? null,
-      metadata: { change: 'phone_changed', from: maskPhone(before), to: maskPhone(phone), movedFromAnotherAccount: Boolean(movedFrom) },
+      metadata: { change: 'phone_changed', from: maskPhone(before), to: maskPhone(phone), sharedWithAnotherAccount: phoneShared },
       requestId: ctx.requestId,
     });
     const me = await this.account(actor.id);
     await this.notify(me, { kind: 'changed', phoneMasked: maskPhone(phone), deviceName: ctx.deviceName || 'a phone' });
-    if (movedFrom) {
-      this.logger.log(JSON.stringify({ event: 'PHONE_MOVED_BETWEEN_ACCOUNTS', from: movedFrom.id, to: actor.id }));
-      await this.notify(movedFrom, { kind: 'moved-away', phoneMasked: maskPhone(phone), deviceName: ctx.deviceName || 'a phone' });
-    }
     return { phone: maskPhone(phone), phoneVerifiedAt: now.toISOString() };
   }
 
@@ -142,8 +142,7 @@ export class PhoneNumberService {
     const user = await this.findUser(actor.id);
     if (user.phoneE164 === phone) throw new ConflictException('This is already your number.');
     if (user.phoneE164) throw new ConflictException('Your account already has a mobile number.');
-    const taken = await TenantContext.runWithSystemAccess(() => this.prisma.user.findUnique({ where: { phoneE164: phone }, select: { id: true } }));
-    if (taken) throw new ConflictException(NUMBER_TAKEN);
+    await this.share.claim(actor.id, phone);
     const sent = await this.otp.startChallenge({ userId: actor.id, phoneE164: phone, purpose: 'LINK', requester });
     return { ticket: sent.ticket, phoneMasked: maskPhone(phone), expiresAt: sent.expiresAt.toISOString(), testMode: this.otp.isTestMode() };
   }
@@ -151,10 +150,11 @@ export class PhoneNumberService {
   async verify(actor: RequestUser, ticket: string, code: string, ctx: { ip?: string | null; userAgent?: string | null; deviceId?: string | null; requestId?: string }) {
     const challenge = await this.otp.verifyChallenge(ticket, 'LINK', code, actor.id);
     const now = new Date();
+    const { phoneShared } = await this.share.claim(actor.id, challenge.phoneE164);
     let updated: { count: number };
     try {
       updated = await TenantContext.runWithSystemAccess(() =>
-        this.prisma.user.updateMany({ where: { id: actor.id, phoneE164: null }, data: { phoneE164: challenge.phoneE164, phoneVerifiedAt: now } }),
+        this.prisma.user.updateMany({ where: { id: actor.id, phoneE164: null }, data: { phoneE164: challenge.phoneE164, phoneShared, phoneVerifiedAt: now } }),
       );
     } catch (error) {
       if (isUniqueViolation(error)) throw new ConflictException(NUMBER_TAKEN);

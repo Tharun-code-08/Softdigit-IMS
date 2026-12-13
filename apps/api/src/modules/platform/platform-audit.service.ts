@@ -89,6 +89,8 @@ export type PlatformAuditAction =
   | 'platform_offline_payment_record'
   | 'platform_sales_lead_update'
   | 'platform_sales_lead_note'
+  | 'platform_phone_request_approve'
+  | 'platform_phone_request_reject'
   | 'platform_marketing_campaign_create'
   | 'platform_marketing_campaign_update'
   | 'platform_marketing_campaign_test'
