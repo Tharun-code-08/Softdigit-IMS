@@ -35,6 +35,9 @@ describe('Assistant allowance, platform admin (e2e)', () => {
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
     process.env.PLATFORM_ADMIN_EMAILS = ADMIN_EMAIL;
+    // The sums below are worked out against USD 3 (Starter) and USD 5 (Growth), whatever the plans give today.
+    process.env.AI_ALLOWANCE_CENTS_PRO = '300';
+    process.env.AI_ALLOWANCE_CENTS_PLUS = '500';
     app = await createE2eApp();
     prisma = app.get(PrismaService);
     adminToken = (await login(app)).accessToken;

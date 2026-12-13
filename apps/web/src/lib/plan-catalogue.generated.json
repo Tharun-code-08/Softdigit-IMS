@@ -24,11 +24,27 @@
         "2 users, 1 shop, 500 products, 1 integration",
         "Everything in Starter, except accounting, the workspace email address and documents on WhatsApp",
         "Up to 100 invoices, bills, payments, sales orders and purchase orders",
+        "$1 of AI credits per user, every month",
         "Export your data at any time"
       ],
       "notIncluded": [
         "Accounting (you can see it, not use it)",
         "Dispatch, e-invoicing, API and audit logs"
+      ],
+      "tagline": "See it with your own products",
+      "highlights": [
+        {
+          "text": "Up to 100 invoices and orders",
+          "included": true
+        },
+        {
+          "text": "Accounting: look, not use",
+          "included": false
+        },
+        {
+          "text": "Export your data any time",
+          "included": true
+        }
       ],
       "support": null
     },
@@ -53,11 +69,31 @@
         "Counter billing (POS), e-way bills, GSTR-2B, bank reconciliation and TDS",
         "Supplier contracts and portal, price lists, customer groups, serial numbers",
         "Report downloads and data export",
-        "Your own email address on our domain and documents on WhatsApp from your own number"
+        "Your own email address on our domain and documents on WhatsApp from your own number",
+        "$5 of AI credits per user, every month"
       ],
       "notIncluded": [
         "Dispatch, e-invoicing, API and audit logs",
         "Scheduled backups"
+      ],
+      "tagline": "For one business, one team",
+      "highlights": [
+        {
+          "text": "No cap on invoices and orders",
+          "included": true
+        },
+        {
+          "text": "Full accounting and counter billing",
+          "included": true
+        },
+        {
+          "text": "Bills to customers on WhatsApp",
+          "included": true
+        },
+        {
+          "text": "$5 of AI credits per user, every month",
+          "included": true
+        }
       ],
       "support": {
         "setup": "Setup guidance included",
@@ -88,9 +124,30 @@
         "E-invoicing",
         "Enterprise reports, form studio and extensions",
         "Scheduled and Google Drive backups",
-        "API keys and webhooks, and audit logs"
+        "API keys and webhooks, and audit logs",
+        "$10 of AI credits per user, every month"
       ],
       "notIncluded": [],
+      "tagline": "For several shops and dispatch",
+      "highlights": [
+        {
+          "text": "Everything in Starter",
+          "included": true,
+          "lead": true
+        },
+        {
+          "text": "$10 of AI credits per user, every month",
+          "included": true
+        },
+        {
+          "text": "Dispatch and e-invoicing",
+          "included": true
+        },
+        {
+          "text": "First reply in 4 working hours",
+          "included": true
+        }
+      ],
       "support": {
         "setup": "Setup guidance included",
         "training": "2 remote training sessions",
@@ -98,6 +155,152 @@
         "firstReply": "First reply within 4 working hours",
         "dataMigration": "Data migration as a paid service"
       }
+    }
+  ],
+  "comparison": [
+    {
+      "label": "Users",
+      "values": [
+        "2",
+        "3",
+        "6"
+      ]
+    },
+    {
+      "label": "Shops",
+      "values": [
+        "1",
+        "3",
+        "10"
+      ]
+    },
+    {
+      "label": "Products",
+      "values": [
+        "500",
+        "10,000",
+        "50,000"
+      ]
+    },
+    {
+      "label": "Invoices, bills, payments and orders",
+      "values": [
+        "Up to 100 each",
+        "No cap",
+        "No cap"
+      ]
+    },
+    {
+      "label": "AI credits per user, every month",
+      "values": [
+        "$1",
+        "$5",
+        "$10"
+      ]
+    },
+    {
+      "label": "Stock, purchasing, sales and invoicing",
+      "values": [
+        "yes",
+        "yes",
+        "yes"
+      ]
+    },
+    {
+      "label": "Counter billing (POS), e-way bills and GSTR-2B",
+      "values": [
+        "yes",
+        "yes",
+        "yes"
+      ]
+    },
+    {
+      "label": "Accounting, bank reconciliation, TDS, budgets and multi-currency",
+      "values": [
+        "See only",
+        "yes",
+        "yes"
+      ]
+    },
+    {
+      "label": "Supplier contracts and portal, price lists, serial numbers",
+      "values": [
+        "yes",
+        "yes",
+        "yes"
+      ]
+    },
+    {
+      "label": "Documents on WhatsApp and your own email address",
+      "values": [
+        "no",
+        "yes",
+        "yes"
+      ]
+    },
+    {
+      "label": "Integrations",
+      "values": [
+        "1",
+        "1",
+        "3"
+      ]
+    },
+    {
+      "label": "Dispatch: pick lists and delivery notes",
+      "values": [
+        "no",
+        "no",
+        "yes"
+      ]
+    },
+    {
+      "label": "E-invoicing",
+      "values": [
+        "no",
+        "no",
+        "yes"
+      ]
+    },
+    {
+      "label": "Enterprise reports, form studio and extensions",
+      "values": [
+        "no",
+        "no",
+        "yes"
+      ]
+    },
+    {
+      "label": "Backups",
+      "values": [
+        "Manual",
+        "Manual",
+        "Scheduled and Google Drive"
+      ]
+    },
+    {
+      "label": "API keys, webhooks and audit logs",
+      "values": [
+        "no",
+        "no",
+        "yes"
+      ]
+    },
+    {
+      "label": "Remote training sessions",
+      "values": [
+        "no",
+        "1",
+        "2"
+      ]
+    },
+    {
+      "label": "First reply from support",
+      "values": [
+        "no",
+        "1 working day",
+        "4 working hours"
+      ]
     }
   ],
   "enterprise": {

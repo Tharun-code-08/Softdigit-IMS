@@ -53,7 +53,7 @@ export const PLAN_LIMITS: Readonly<Record<SubscriptionPlan, PlanLimits>> = {
  * typed question (roughly 10 to 15 US cents against under one), so the numbers are sized in photo reads.
  * AI_ALLOWANCE_CENTS_TRIAL / _PRO / _PLUS override a plan's figure without a deploy.
  */
-export const AI_ALLOWANCE_CENTS: Readonly<Record<SubscriptionPlan, number>> = { TRIAL: 100, PRO: 300, PLUS: 500 };
+export const AI_ALLOWANCE_CENTS: Readonly<Record<SubscriptionPlan, number>> = { TRIAL: 100, PRO: 500, PLUS: 1000 };
 
 export function planAllowanceCents(plan: SubscriptionPlan, env: Record<string, string | number | undefined> = process.env): number {
   // Validated config hands numbers, the raw environment strings.
