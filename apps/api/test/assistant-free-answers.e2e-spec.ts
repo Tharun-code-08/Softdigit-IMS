@@ -81,6 +81,17 @@ describe('Assistant free answers (e2e)', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('answers a typed stock question from the one product it names', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const product = await asSystem(() => prisma.product.findFirstOrThrow({ where: { companyId: ctx.companyId }, select: { id: true } }));
+    await asSystem(() => prisma.product.update({ where: { id: product.id }, data: { description: 'Zebra marker' } }));
+    const turn = await ask(ctx, 'What is the stock of zebra marker?');
+    expect(turn.message).toMatchObject({ instant: true, text: expect.stringContaining('Zebra marker') });
+    expect((await ask(ctx, 'stock of zebra marker in Pune')).message?.text).toBe('From the model');
+    expect(calls).toHaveLength(1);
+  });
+
   it("answers from each company's own data, and keeps its counts from other companies", async () => {
     if (!E2E_DB_ENABLED) return;
     const a = await seedWorkflowMasterData(app);

@@ -7,6 +7,7 @@ import { AiSettingsService } from '../settings/ai-settings.service';
 import { DataShortcutsService, matchShortcut } from './data-shortcuts.service';
 import { FreeAnswerLogService, type FreeAnswerChannel, type FreeAnswerTier } from './free-answer-log.service';
 import { matchHowTo } from './howto';
+import { parseTextShortcut } from './text-shortcuts';
 import { IN_APP_CAPABILITIES_TEXT, isGreeting, matchRule } from './rules';
 
 export type FreeAnswer = OutboundReply & {
@@ -88,6 +89,15 @@ export class FreeAnswerService {
       const { featureFlags } = await this.settings.forCompany(input.companyId);
       const body = await this.shortcuts.answer(shortcut, user, featureFlags, inApp ? '**' : '*');
       return body ? { tier: 'shortcut', key: shortcut, reply: inApp ? { body } : { body, live: true } } : null;
+    }
+
+    const asked = parseTextShortcut(text);
+    if (asked) {
+      const user = await input.loadUser();
+      if (!user) return null;
+      const { featureFlags } = await this.settings.forCompany(input.companyId);
+      const body = await this.shortcuts.answerText(asked, user, featureFlags, inApp ? '**' : '*');
+      return body ? { tier: 'shortcut', key: asked.key, reply: inApp ? { body } : { body, live: true } } : null;
     }
 
     // Matched twice: the person is loaded only when the question is a known one.
