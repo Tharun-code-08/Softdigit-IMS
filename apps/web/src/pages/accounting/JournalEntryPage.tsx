@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -29,7 +30,7 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
 import { ENTRY_STATUS_CLASS, ENTRY_STATUS_LABEL } from './JournalEntriesPage';
-import { accountLabel, ENTRY_TYPES, JournalLinesEditor, journalSelectClass as selectClass, lineDraftsFrom, linesProblem, toLineInputs } from './JournalLinesEditor';
+import { accountLabel, ENTRY_TYPES, JournalLinesEditor, lineDraftsFrom, linesProblem, toLineInputs } from './JournalLinesEditor';
 
 const typeLabel = (type: JournalEntryType) => ENTRY_TYPES.find((t) => t.value === type)?.label ?? type;
 
@@ -191,13 +192,12 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
         <div className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-4">
           <label className="space-y-1 text-sm">
             <span className="text-xs font-medium text-muted-foreground">Type</span>
-            <select className={selectClass} value={draft.entryType} onChange={(e) => setDraft((d) => ({ ...d, entryType: e.target.value as JournalEntryType }))}>
-              {ENTRY_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Type"
+              value={draft.entryType}
+              onValueChange={(entryType) => setDraft((d) => ({ ...d, entryType: entryType as JournalEntryType }))}
+              options={ENTRY_TYPES}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-xs font-medium text-muted-foreground">Posting date</span>
@@ -223,14 +223,13 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
             <span className="text-xs font-medium text-muted-foreground">
               Approver — entries of {formatAmount(threshold!)} or more need someone else to approve
             </span>
-            <select aria-label="Approver" className={selectClass} value={approverId} onChange={(e) => setApproverId(e.target.value)}>
-              <option value="">Choose an approver…</option>
-              {(approvers ?? []).map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} ({humanizeEnum(a.role)})
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Approver"
+              emptyLabel="Choose an approver…"
+              value={approverId}
+              onValueChange={setApproverId}
+              options={(approvers ?? []).map((a) => ({ value: a.id, label: `${a.name} (${humanizeEnum(a.role)})` }))}
+            />
             {approvers && approvers.length === 0 ? <span className="block text-xs text-destructive">Nobody else can approve journal entries. Give someone the Accountant role.</span> : null}
           </label>
         ) : null}

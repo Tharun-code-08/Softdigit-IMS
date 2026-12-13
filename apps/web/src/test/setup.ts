@@ -18,3 +18,10 @@ vi.mock('@/hooks/use-tax-pricing', () => ({
   usePricesIncludeTax: () => false,
   useSetPricesIncludeTax: () => ({ mutate: vi.fn(), isPending: false }),
 }));
+
+// jsdom has none of these; the styled dropdowns (Radix Select) call them when they open.
+if (typeof Element !== 'undefined') {
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+  Element.prototype.scrollIntoView ??= () => undefined;
+}

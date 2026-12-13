@@ -1,12 +1,11 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { type GlAccount, useCreateGlAccount, useUpdateGlAccount } from '@/hooks/accounting/use-accounting-status';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { cn } from '@/lib/cn';
 import { humanizeEnum } from '@/lib/labels';
-import { journalSelectClass } from './JournalLinesEditor';
 
 type Root = GlAccount['rootType'];
 
@@ -75,14 +74,15 @@ export function NewAccountForm({ accounts, onDone }: { accounts: GlAccount[]; on
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Under the group</span>
-          <select aria-label="Group" className={cn(journalSelectClass, 'w-full sm:w-72')} value={parentId} onChange={(e) => onParent(e.target.value)}>
-            <option value="">Choose…</option>
-            {groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.code} {g.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Group"
+            className="w-full sm:w-72"
+            search="groups"
+            emptyLabel="Choose…"
+            value={parentId}
+            onValueChange={onParent}
+            options={groups.map((g) => ({ value: g.id, label: `${g.code} ${g.name}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Code</span>
@@ -95,13 +95,14 @@ export function NewAccountForm({ accounts, onDone }: { accounts: GlAccount[]; on
         {!isGroup && parent ? (
           <label className="space-y-1 text-sm">
             <span className={caption}>Type</span>
-            <select aria-label="Account type" className={cn(journalSelectClass, 'w-56')} value={accountType} onChange={(e) => setAccountType(e.target.value)}>
-              {TYPES_BY_ROOT[parent.rootType].map((t) => (
-                <option key={t || 'none'} value={t}>
-                  {accountTypeLabel(t)}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Account type"
+              className="w-56"
+              emptyLabel={TYPES_BY_ROOT[parent.rootType].includes('') ? accountTypeLabel('') : undefined}
+              value={accountType}
+              onValueChange={setAccountType}
+              options={TYPES_BY_ROOT[parent.rootType].filter(Boolean).map((t) => ({ value: t, label: accountTypeLabel(t) }))}
+            />
           </label>
         ) : null}
         <label className="flex items-center gap-2 pb-2 text-sm">
