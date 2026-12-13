@@ -1,4 +1,4 @@
-import { spokenText } from './text-to-speech.service';
+import { spokenLanguage, spokenText } from './text-to-speech.service';
 import { VoiceReplyService } from './voice-reply.service';
 
 describe('what a reply sounds like read aloud', () => {
@@ -50,5 +50,18 @@ describe('VoiceReplyService', () => {
     await expect(h.service.speakReplyTo(input, 20, 5)).resolves.toBe(false);
     expect(h.tts.speak).not.toHaveBeenCalled();
     expect(h.calls).toHaveLength(0);
+  });
+});
+
+describe('spokenLanguage', () => {
+  it('reads Hindi as Hindi, even with English words in it', () => {
+    expect(spokenLanguage('You have 39 bags of rice.')).toBe('en-IN');
+    expect(spokenLanguage('आपके पास चावल के 39 बैग हैं।')).toBe('hi-IN');
+    expect(spokenLanguage('आपके पास rice के 24 bags हैं।')).toBe('hi-IN');
+  });
+
+  it('does not speak a reply it could only partly read', () => {
+    expect(spokenLanguage('உங்களிடம் 39 மூட்டை அரிசி உள்ளது.')).toBeNull();
+    expect(spokenLanguage('Rice: 39 bags (அரிசி)')).toBeNull();
   });
 });
