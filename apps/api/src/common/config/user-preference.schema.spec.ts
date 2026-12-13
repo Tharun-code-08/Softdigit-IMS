@@ -4,6 +4,7 @@ import {
   applyMandatoryColumns,
   parseUserPreferences,
   parseRegionalPresentationPreferences,
+  parsePreferencesForScope,
 } from './user-preference.schema';
 
 describe('parseUserPreferences', () => {
@@ -86,5 +87,19 @@ describe('applyMandatoryColumns', () => {
     const prefs = { hiddenColumns: ['gstin'] };
     applyMandatoryColumns(prefs, new Set(['gstin']));
     expect(prefs.hiddenColumns).toEqual(['gstin']);
+  });
+});
+
+describe('parsePreferencesForScope', () => {
+  it('keeps what the person has been shown under the ui scope, and nothing else there', () => {
+    expect(parsePreferencesForScope('ui', { walkthroughSeen: true })).toEqual({ walkthroughSeen: true });
+    expect(() => parsePreferencesForScope('ui', { walkthroughSeen: 'yes' })).toThrow(InvalidPreferencesException);
+    expect(() => parsePreferencesForScope('ui', { pinned: ['x'] })).toThrow(InvalidPreferencesException);
+    expect(() => parsePreferencesForScope('invoices', { walkthroughSeen: true })).toThrow(InvalidPreferencesException);
+  });
+
+  // Stored rows are read back together for /me/config: one scope's shape must not fail the others.
+  it('reads a saved regional choice back with its own shape', () => {
+    expect(parsePreferencesForScope('regional', { locale: 'de-DE' })).toEqual({ locale: 'de-DE' });
   });
 });

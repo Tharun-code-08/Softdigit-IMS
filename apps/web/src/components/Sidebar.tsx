@@ -13,7 +13,6 @@ import { preloadRoute } from '@/lib/route-preload';
 import { trackNavOpen } from '@/lib/nav-analytics';
 import { useMeConfig } from '@/hooks/use-me-config';
 import { activeSidebarItem, sidebarItems } from '@/lib/simple-navigation';
-import { useWalkthroughStore } from '@/lib/walkthrough';
 import { useSidebarApp } from '@/lib/apps/sidebar-app';
 import { AppSidebarNav } from '@/components/navigation/AppSidebarNav';
 
@@ -48,10 +47,8 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
   const profileRef = useRef<HTMLDivElement>(null);
   const mini = collapsed && !isMobile;
   const hidden = isMobile && !mobileOpen;
-  // The mini sidebar keeps the everyday entries; People and More tools show when it is
-  // opened, and while the tour runs, since it points at each of them.
-  const tourOpen = useWalkthroughStore(s => s.open);
-  const items = sidebarItems(user, meConfig).filter(item => !mini || tourOpen || !MINI_HIDDEN.has(item.id));
+  // The mini sidebar keeps the everyday entries; People and More tools show when it is opened.
+  const items = sidebarItems(user, meConfig).filter(item => !mini || !MINI_HIDDEN.has(item.id));
   const activeItem = activeSidebarItem(location.pathname, location.search);
   // Accounting, Compliance, Reports and Admin pages show their own app's sidebar instead of the Inventory one.
   const sidebarApp = useSidebarApp();

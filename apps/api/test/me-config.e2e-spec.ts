@@ -129,6 +129,22 @@ describe('GET /me/config and PUT /me/preferences (e2e)', () => {
     await request(app.getHttpServer()).put('/api/v1/me/preferences/sidebar').send({}).expect(401);
   });
 
+  it('remembers the tour on the account, and a saved regional choice does not break the read', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const owner = authed(app, await token(a.ownerEmail));
+    expect((await getConfig(a.ownerEmail)).body.preferences.ui).toBeUndefined();
+
+    await owner.put('/api/v1/me/preferences/ui').send({ walkthroughSeen: true }).expect(200);
+    await owner.put('/api/v1/me/preferences/regional').send({ locale: 'de-DE' }).expect(200);
+
+    const { body } = await getConfig(a.ownerEmail);
+    expect(body.preferences.ui).toEqual({ walkthroughSeen: true });
+    expect(body.regional.locale).toBe('de-DE');
+    await owner.put('/api/v1/me/preferences/ui').send({ other: true }).expect(422);
+    // Only this person's: a colleague still gets the tour.
+    expect((await getConfig(viewerEmail)).body.preferences.ui).toBeUndefined();
+  });
+
   it("with no published config, the sidebar equals today's web sidebar for each user", async () => {
     if (!E2E_DB_ENABLED) return;
     const owner = await getConfig(a.ownerEmail);
