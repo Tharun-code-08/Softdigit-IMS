@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -24,7 +25,6 @@ import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
-import { journalSelectClass } from './JournalLinesEditor';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -275,13 +275,14 @@ function SettleForm({ row, onDone }: { row: InvoiceDiscounting; onDone: () => vo
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Repaid from</span>
-          <select aria-label="Repaid from" className={journalSelectClass} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-            {banks.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.code} {a.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Repaid from"
+            search="accounts"
+            value={accountId}
+            onValueChange={setAccountId}
+            // The account the money went into stays listed even if it can no longer be posted to.
+            options={(banks.some((a) => a.id === row.bankAccount.id) ? banks : [row.bankAccount, ...banks]).map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Further interest paid (optional)</span>
@@ -290,14 +291,14 @@ function SettleForm({ row, onDone }: { row: InvoiceDiscounting; onDone: () => vo
         {extra > 0 ? (
           <label className="space-y-1 text-sm">
             <span className={caption}>Interest goes to</span>
-            <select aria-label="Interest account" className={journalSelectClass} value={interestAccountId} onChange={(e) => setInterestAccountId(e.target.value)}>
-              <option value="">Bank Charges</option>
-              {expenses.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.code} {a.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Interest account"
+              search="accounts"
+              emptyLabel="Bank Charges"
+              value={interestAccountId}
+              onValueChange={setInterestAccountId}
+              options={expenses.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+            />
           </label>
         ) : null}
       </div>
@@ -431,17 +432,17 @@ function DiscountingEditor({ row, onDone }: { row: InvoiceDiscounting | null; on
       <div className="grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm">
           <span className={caption}>Shop</span>
-          <select aria-label="Shop" className={journalSelectClass} value={effectiveShop} disabled={Boolean(row)} onChange={(e) => {
-              setShopId(e.target.value);
+          <ChoiceSelect
+            aria-label="Shop"
+            emptyLabel="Choose…"
+            disabled={Boolean(row)}
+            value={effectiveShop}
+            onValueChange={(next) => {
+              setShopId(next);
               setPicked(new Set());
-            }}>
-            <option value="">Choose…</option>
-            {shops.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.shopName}
-              </option>
-            ))}
-          </select>
+            }}
+            options={shops.map((s) => ({ value: s.id, label: s.shopName }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Bank or financier</span>
@@ -517,36 +518,36 @@ function DiscountingEditor({ row, onDone }: { row: InvoiceDiscounting | null; on
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Comes into</span>
-          <select aria-label="Bank account" className={journalSelectClass} value={bankAccount} onChange={(e) => setBankAccountId(e.target.value)}>
-            <option value="">Choose…</option>
-            {banks.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.code} {a.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Bank account"
+            search="accounts"
+            emptyLabel="Choose…"
+            value={bankAccount}
+            onValueChange={setBankAccountId}
+            options={banks.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Owed on (loan account)</span>
-          <select aria-label="Loan account" className={journalSelectClass} value={loanAccount} onChange={(e) => setLoanAccountId(e.target.value)}>
-            <option value="">Choose…</option>
-            {liabilities.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.code} {a.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Loan account"
+            search="accounts"
+            emptyLabel="Choose…"
+            value={loanAccount}
+            onValueChange={setLoanAccountId}
+            options={liabilities.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Charges go to</span>
-          <select aria-label="Charges account" className={journalSelectClass} value={chargesAccountId} onChange={(e) => setChargesAccountId(e.target.value)}>
-            <option value="">Bank Charges</option>
-            {expenses.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.code} {a.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Charges account"
+            search="accounts"
+            emptyLabel="Bank Charges"
+            value={chargesAccountId}
+            onValueChange={setChargesAccountId}
+            options={expenses.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>Remarks (optional)</span>

@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -25,7 +26,6 @@ import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
-import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const STATUS_LABEL: Record<string, string> = { DRAFT: 'Draft', SUBMITTED: 'Paid', CANCELLED: 'Cancelled' };
@@ -306,14 +306,14 @@ function OrderDetail({ id, canPay }: { id: string; canPay: boolean }) {
             {needsApprover ? (
               <label className="space-y-1 text-sm">
                 <span className={caption}>Approver (payments of {formatAmount(threshold!)} or more)</span>
-                <select aria-label="Approver" className={cn(selectClass, 'w-56')} value={approverId} onChange={(e) => setApproverId(e.target.value)}>
-                  <option value="">Choose an approver…</option>
-                  {(approvers ?? []).map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
+                <ChoiceSelect
+                  aria-label="Approver"
+                  className="w-64"
+                  emptyLabel="Choose an approver…"
+                  value={approverId}
+                  onValueChange={setApproverId}
+                  options={(approvers ?? []).map((a) => ({ value: a.id, label: a.name }))}
+                />
               </label>
             ) : null}
             <Button onClick={onSubmit} disabled={submit.isPending || (needsApprover && !approverId)}>

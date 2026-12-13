@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -32,7 +33,6 @@ import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, masked, money } from './banking-format';
-import { selectClass } from './StatementTable';
 
 /** A form field: full width on a phone, its own width from sm up. */
 const field = 'w-full space-y-1 text-sm sm:w-auto';
@@ -175,7 +175,8 @@ function AddBankAccount({ accounts }: { accounts: BankAccount[] }) {
   const linked = new Set(accounts.map((a) => a.glAccountId));
   const free = ledgers.filter((l) => l.accountType === 'BANK' && !l.isGroup && l.isActive && !linked.has(l.id));
   const [form, setForm] = useState({ bankName: '', accountNumber: '', ifsc: '', branch: '', accountHolder: '', kind: 'CURRENT' as BankAccountKind, glAccountId: '' });
-  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [key]: e.target.value }));
+  const setValue = (key: keyof typeof form) => (value: string) => setForm((p) => ({ ...p, [key]: value }));
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setValue(key)(e.target.value);
   const add = () =>
     create.mutate(
       {
@@ -223,24 +224,25 @@ function AddBankAccount({ accounts }: { accounts: BankAccount[] }) {
         </label>
         <label className={field}>
           <span className={caption}>Type</span>
-          <select aria-label="Account type" className={cn(selectClass, 'sm:w-36')} value={form.kind} onChange={set('kind')}>
-            {BANK_ACCOUNT_KINDS.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Account type"
+            className="sm:w-40"
+            value={form.kind}
+            onValueChange={setValue('kind')}
+            options={BANK_ACCOUNT_KINDS.map((k) => ({ value: k.value, label: k.label }))}
+          />
         </label>
         <label className={field}>
           <span className={caption}>Ledger</span>
-          <select aria-label="Ledger" className={cn(selectClass, 'sm:w-72')} value={form.glAccountId} onChange={set('glAccountId')}>
-            <option value="">A new ledger under Bank Accounts</option>
-            {free.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.code} {l.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Ledger"
+            className="sm:w-72"
+            search="accounts"
+            emptyLabel="A new ledger under Bank Accounts"
+            value={form.glAccountId}
+            onValueChange={setValue('glAccountId')}
+            options={free.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+          />
         </label>
         <Button onClick={add} disabled={!form.bankName.trim() || form.accountNumber.trim().length < 6 || create.isPending}>
           Add bank account
@@ -334,14 +336,13 @@ function ImportStatement({ account }: { account: BankAccount }) {
             {STATEMENT_FIELDS.map((f) => (
               <label key={f.key} className="space-y-1 text-sm">
                 <span className={caption}>{f.label}</span>
-                <select aria-label={`Column for ${f.label}`} className={selectClass} value={mapping[f.key] ?? ''} onChange={(e) => setField(f.key, e.target.value)}>
-                  <option value="">—</option>
-                  {headers.map((h, i) => (
-                    <option key={`${i}-${h}`} value={i}>
-                      {h || `Column ${i + 1}`}
-                    </option>
-                  ))}
-                </select>
+                <ChoiceSelect
+                  aria-label={`Column for ${f.label}`}
+                  emptyLabel="—"
+                  value={String(mapping[f.key] ?? '')}
+                  onValueChange={(next) => setField(f.key, next)}
+                  options={headers.map((h, i) => ({ value: String(i), label: h || `Column ${i + 1}` }))}
+                />
               </label>
             ))}
             <label className="space-y-1 text-sm">
@@ -350,13 +351,12 @@ function ImportStatement({ account }: { account: BankAccount }) {
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Dates</span>
-              <select aria-label="Date order" className={selectClass} value={dateOrder} onChange={(e) => setDateOrder(e.target.value as DateOrder)}>
-                {DATE_ORDERS.map((d) => (
-                  <option key={d.value} value={d.value}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label="Date order"
+                value={dateOrder}
+                onValueChange={(next) => setDateOrder(next as DateOrder)}
+                options={DATE_ORDERS}
+              />
             </label>
           </div>
           <div className="overflow-x-auto">

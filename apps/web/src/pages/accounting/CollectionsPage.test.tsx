@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { choose } from '@/test/choose';
 import { CollectionsPage } from './CollectionsPage';
 
 const runMutate = vi.fn();
@@ -94,7 +95,7 @@ describe('CollectionsPage', () => {
   it('sends a payment request for part of an open invoice and cancels a waiting one', async () => {
     renderPage();
     const form = screen.getByTestId('payment-request-form');
-    fireEvent.change(within(form).getByLabelText('Invoice to request'), { target: { value: 'i1' } });
+    choose(within(form).getByLabelText('Invoice to request'), /INV-1/);
     fireEvent.change(within(form).getByLabelText('Amount to request'), { target: { value: '250' } });
     fireEvent.change(within(form).getByLabelText('Request message'), { target: { value: 'UPI: shop@okbank' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Send request' }));

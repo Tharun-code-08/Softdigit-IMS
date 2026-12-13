@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { choose } from '@/test/choose';
 import { allocateOldestFirst, allocationsFrom, type OutstandingDocument, type PaymentEntry } from '@/hooks/accounting/use-payment-entries';
 import { PaymentEntryNewPage } from './PaymentEntryNewPage';
 import { PaymentEntryPage } from './PaymentEntryPage';
@@ -88,7 +89,7 @@ describe('PaymentEntryNewPage', () => {
 
   it('allocates oldest first and records the receipt with the rest as an advance', async () => {
     renderNew();
-    fireEvent.change(screen.getByLabelText('Customer'), { target: { value: 'c-1' } });
+    choose(screen.getByLabelText('Customer'), 'Ravi Stores');
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '150' } });
     fireEvent.click(screen.getByRole('button', { name: 'Allocate oldest first' }));
     expect(screen.getByTestId('allocation-summary')).toHaveTextContent('Allocated 150.00 of 150.00');
@@ -117,11 +118,11 @@ describe('PaymentEntryNewPage', () => {
 
   it('asks for an approver at or above the approval limit, and blocks over-allocation', () => {
     renderNew();
-    fireEvent.change(screen.getByLabelText('Customer'), { target: { value: 'c-1' } });
+    choose(screen.getByLabelText('Customer'), 'Ravi Stores');
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '1200' } });
     const send = screen.getByRole('button', { name: 'Send for approval' });
     expect(send).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Approver'), { target: { value: 'u-2' } });
+    choose(screen.getByLabelText('Approver'), 'Asha (Accountant)');
     expect(send).toBeEnabled();
     fireEvent.change(screen.getByLabelText('Allocate to INV-1'), { target: { value: '101' } });
     expect(screen.getByText('An allocation is more than that document has open.')).toBeInTheDocument();
@@ -139,15 +140,15 @@ describe('PaymentEntryNewPage', () => {
         </Routes>
       </MemoryRouter>,
     );
-    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 's-1' } });
+    choose(screen.getByLabelText('Supplier'), 'Acme Supplies');
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '60000' } });
     // The supplier's own section applies to the whole 60,000 left as an advance.
     expect(tdsPreview).toHaveBeenLastCalledWith({ supplierId: 's-1', sectionId: 'sec-c', base: 60000, date: undefined });
     expect(screen.getByTestId('payment-tds-summary')).toHaveTextContent('TDS 1,200.00 on the 60,000.00 advance (194C at 2%) · the bank pays out 58,800.00');
 
-    fireEvent.change(screen.getByLabelText('TDS section'), { target: { value: 'none' } });
+    choose(screen.getByLabelText('TDS section'), 'No TDS on this payment');
     expect(screen.getByTestId('payment-tds-summary')).toHaveTextContent('No TDS deducted on this payment; the bank pays out 60,000.00.');
-    fireEvent.change(screen.getByLabelText('Approver'), { target: { value: 'u-2' } });
+    choose(screen.getByLabelText('Approver'), 'Asha (Accountant)');
     fireEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
     expect(createMutate).toHaveBeenCalledWith(expect.objectContaining({ paymentType: 'PAY', partyId: 's-1', amount: 60000, skipTds: true, tdsSectionId: undefined }), expect.anything());
   });

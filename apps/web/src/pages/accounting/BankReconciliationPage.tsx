@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Fragment, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -35,7 +36,6 @@ import { labelFor } from '@/lib/labels';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, masked, money } from './banking-format';
-import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -123,13 +123,14 @@ export function BankReconciliationPage() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className={caption}>Bank account</span>
-              <select aria-label="Bank account" className={cn(selectClass, 'w-full sm:w-80')} value={account.id} onChange={(e) => setParams({ account: e.target.value }, { replace: true })}>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.bankName} {masked(a.accountNumber)} · {a.glAccount.code} {a.glAccount.name}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label="Bank account"
+                className="w-full sm:w-96"
+                search="bank accounts"
+                value={account.id}
+                onValueChange={(next) => setParams({ account: next }, { replace: true })}
+                options={accounts.map((a) => ({ value: a.id, label: `${a.bankName} ${masked(a.accountNumber)} · ${a.glAccount.code} ${a.glAccount.name}` }))}
+              />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Statement on</span>
@@ -527,7 +528,8 @@ function RecordJournal({ line, account, onDone }: { line: ReconLine; account: Ba
   const threshold = status?.journalApprovalThreshold != null ? Number(status.journalApprovalThreshold) : null;
   const needsApproval = threshold !== null && Number(line.amount) >= threshold;
   const { data: approvers } = useJournalApprovers(needsApproval);
-  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [key]: e.target.value }));
+  const setValue = (key: keyof typeof form) => (value: string) => setForm((p) => ({ ...p, [key]: value }));
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setValue(key)(e.target.value);
   const onRecord = () =>
     record.mutate(
       { lineId: line.id, accountId: form.accountId, shopId: form.shopId || undefined, remarks: form.remarks.trim() || undefined, approverId: needsApproval ? form.approverId || undefined : undefined },
@@ -554,25 +556,26 @@ function RecordJournal({ line, account, onDone }: { line: ReconLine; account: Ba
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Account</span>
-          <select aria-label="Journal account" className={cn(selectClass, 'w-full sm:w-72')} value={form.accountId} onChange={set('accountId')}>
-            <option value="">Choose an account…</option>
-            {postable.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.code} {l.name}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Journal account"
+            className="w-full sm:w-72"
+            search="accounts"
+            emptyLabel="Choose an account…"
+            value={form.accountId}
+            onValueChange={setValue('accountId')}
+            options={postable.map((l) => ({ value: l.id, label: `${l.code} ${l.name}` }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Shop{needsShop ? '' : ' (optional)'}</span>
-          <select aria-label="Journal shop" className={cn(selectClass, 'w-48')} value={form.shopId} onChange={set('shopId')}>
-            <option value="">{needsShop ? 'Choose a shop…' : 'No shop'}</option>
-            {shops.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.shopName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            aria-label="Journal shop"
+            className="w-48"
+            emptyLabel={needsShop ? 'Choose a shop…' : 'No shop'}
+            value={form.shopId}
+            onValueChange={setValue('shopId')}
+            options={shops.map((s) => ({ value: s.id, label: s.shopName }))}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Remarks</span>
@@ -581,14 +584,14 @@ function RecordJournal({ line, account, onDone }: { line: ReconLine; account: Ba
         {needsApproval ? (
           <label className="space-y-1 text-sm">
             <span className={caption}>Approver</span>
-            <select aria-label="Journal approver" className={cn(selectClass, 'w-56')} value={form.approverId} onChange={set('approverId')}>
-              <option value="">Choose an approver…</option>
-              {(approvers ?? []).map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Journal approver"
+              className="w-56"
+              emptyLabel="Choose an approver…"
+              value={form.approverId}
+              onValueChange={setValue('approverId')}
+              options={(approvers ?? []).map((a) => ({ value: a.id, label: a.name }))}
+            />
           </label>
         ) : null}
         <Button size="sm" onClick={onRecord} disabled={!form.accountId || (needsShop && !form.shopId) || (needsApproval && !form.approverId) || record.isPending}>

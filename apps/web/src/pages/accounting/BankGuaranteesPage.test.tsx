@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { choose } from '@/test/choose';
 import { BankGuaranteesPage } from './BankGuaranteesPage';
 
 const render = () =>
@@ -73,7 +74,7 @@ describe('BankGuaranteesPage', () => {
     expect(screen.getByTestId('guarantee-g-hdfc')).toHaveTextContent('Performance guarantee');
     expect(screen.getByTestId('guarantee-g-sbi')).toHaveTextContent('Expired; claims until 14 Dec 2026');
     expect(registerHook).toHaveBeenCalledWith({ status: 'ACTIVE' });
-    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'GIVEN' } });
+    choose(screen.getByLabelText('Kind'), 'Given');
     fireEvent.click(screen.getByLabelText('Expiring within 30 days'));
     expect(registerHook).toHaveBeenLastCalledWith({ status: 'ACTIVE', kind: 'GIVEN', expiringWithinDays: 30 });
   });
@@ -83,9 +84,9 @@ describe('BankGuaranteesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Record a guarantee' }));
     const form = screen.getByTestId('guarantee-form');
     fireEvent.change(within(form).getByLabelText('Guarantee number'), { target: { value: 'BG/26/002' } });
-    fireEvent.change(within(form).getByLabelText('Guarantee bank account'), { target: { value: 'b-hdfc' } });
-    fireEvent.change(within(form).getByLabelText('Party kind'), { target: { value: 'CUSTOMER' } });
-    fireEvent.change(within(form).getByLabelText('Party'), { target: { value: 'c-1' } });
+    choose(within(form).getByLabelText('Guarantee bank account'), /HDFC Bank/);
+    choose(within(form).getByLabelText('Party kind'), 'A customer');
+    choose(within(form).getByLabelText('Party'), 'Acme Traders');
     expect(within(form).getByLabelText('Beneficiary')).toHaveValue('Acme Traders');
     fireEvent.change(within(form).getByLabelText('Guarantee amount'), { target: { value: '250000' } });
     fireEvent.change(within(form).getByLabelText('Issued on'), { target: { value: '2026-11-15' } });

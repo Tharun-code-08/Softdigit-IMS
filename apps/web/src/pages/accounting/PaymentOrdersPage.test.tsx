@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { choose } from '@/test/choose';
 import { PaymentOrdersPage } from './PaymentOrdersPage';
 
 const createMutate = vi.fn();
@@ -96,7 +97,7 @@ describe('PaymentOrdersPage', () => {
     expect(detail).toHaveTextContent('No bank details on file');
     const pay = within(detail).getByRole('button', { name: 'Pay (send for approval)' });
     expect(pay).toBeDisabled();
-    fireEvent.change(within(detail).getByLabelText('Approver'), { target: { value: 'u-2' } });
+    choose(within(detail).getByLabelText('Approver'), 'Approver Two');
     fireEvent.click(pay);
     expect(submitMutate).toHaveBeenCalledWith({ id: 'o1', approverId: 'u-2' }, expect.anything());
     fireEvent.click(within(detail).getByRole('button', { name: 'Cancel order' }));

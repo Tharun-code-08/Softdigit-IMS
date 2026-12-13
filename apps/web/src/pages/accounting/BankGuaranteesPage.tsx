@@ -1,3 +1,4 @@
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -26,7 +27,6 @@ import { formatMoney } from '@/lib/format-money';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, masked, money } from './banking-format';
-import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -110,21 +110,24 @@ export function BankGuaranteesPage() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className={caption}>Kind</span>
-              <select aria-label="Kind" className={cn(selectClass, 'w-36')} value={filters.kind ?? ''} onChange={(e) => setFilters((f) => ({ ...f, kind: (e.target.value || undefined) as GuaranteeKind | undefined }))}>
-                <option value="">Both</option>
-                <option value="GIVEN">Given</option>
-                <option value="RECEIVED">Received</option>
-              </select>
+              <ChoiceSelect
+                aria-label="Kind"
+                className="w-36"
+                emptyLabel="Both"
+                value={filters.kind ?? ''}
+                onValueChange={(next) => setFilters((f) => ({ ...f, kind: (next || undefined) as GuaranteeKind | undefined }))}
+                options={[{ value: 'GIVEN', label: 'Given' }, { value: 'RECEIVED', label: 'Received' }]}
+              />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Status</span>
-              <select aria-label="Status" className={cn(selectClass, 'w-36')} value={filters.status ?? 'ALL'} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value as GuaranteeStatus | 'ALL' }))}>
-                {STATUSES.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label="Status"
+                className="w-36"
+                value={filters.status ?? 'ALL'}
+                onValueChange={(next) => setFilters((f) => ({ ...f, status: next as GuaranteeStatus | 'ALL' }))}
+                options={STATUSES}
+              />
             </label>
             <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm">
               <input type="checkbox" className="h-4 w-4 accent-primary" checked={Boolean(filters.expiringWithinDays)} onChange={(e) => setFilters((f) => ({ ...f, expiringWithinDays: e.target.checked ? 30 : undefined }))} />
@@ -268,7 +271,8 @@ function GuaranteeForm({ guarantee, onDone }: { guarantee: BankGuarantee | null;
   const { data: customers = [] } = useCustomers(undefined, { fetchAll: true });
   const { data: suppliers = [] } = useSuppliers();
   const [d, setD] = useState<Draft>(() => draftFrom(guarantee));
-  const set = (key: keyof Draft) => (e: { target: { value: string } }) => setD((p) => ({ ...p, [key]: e.target.value }));
+  const setValue = (key: keyof Draft) => (value: string) => setD((p) => ({ ...p, [key]: value }));
+  const set = (key: keyof Draft) => (e: { target: { value: string } }) => setValue(key)(e.target.value);
   const parties = d.partyType === 'CUSTOMER' ? customers.map((c) => ({ id: c.id, name: c.customerName })) : d.partyType === 'SUPPLIER' ? suppliers.map((s) => ({ id: s.id, name: s.supplierName })) : [];
   const onParty = (partyId: string) => {
     const name = parties.find((p) => p.id === partyId)?.name ?? '';
@@ -334,10 +338,13 @@ function GuaranteeForm({ guarantee, onDone }: { guarantee: BankGuarantee | null;
       <div className="grid gap-3 md:grid-cols-4">
         <label className="space-y-1 text-sm">
           <span className={caption}>Kind</span>
-          <select aria-label="Guarantee kind" className={selectClass} value={d.kind} disabled={Boolean(guarantee)} onChange={set('kind')}>
-            <option value="GIVEN">Given (issued by your bank)</option>
-            <option value="RECEIVED">Received (in your favour)</option>
-          </select>
+          <ChoiceSelect
+            aria-label="Guarantee kind"
+            disabled={Boolean(guarantee)}
+            value={d.kind}
+            onValueChange={setValue('kind')}
+            options={[{ value: 'GIVEN', label: 'Given (issued by your bank)' }, { value: 'RECEIVED', label: 'Received (in your favour)' }]}
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Guarantee number</span>
@@ -346,14 +353,13 @@ function GuaranteeForm({ guarantee, onDone }: { guarantee: BankGuarantee | null;
         {d.kind === 'GIVEN' ? (
           <label className="space-y-1 text-sm">
             <span className={caption}>Your bank account</span>
-            <select aria-label="Guarantee bank account" className={selectClass} value={d.bankAccountId} onChange={set('bankAccountId')}>
-              <option value="">Another bank</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.bankName} {masked(a.accountNumber)}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Guarantee bank account"
+              emptyLabel="Another bank"
+              value={d.bankAccountId}
+              onValueChange={setValue('bankAccountId')}
+              options={accounts.map((a) => ({ value: a.id, label: `${a.bankName} ${masked(a.accountNumber)}` }))}
+            />
           </label>
         ) : null}
         <label className="space-y-1 text-sm">
@@ -366,23 +372,25 @@ function GuaranteeForm({ guarantee, onDone }: { guarantee: BankGuarantee | null;
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Concerns</span>
-          <select aria-label="Party kind" className={selectClass} value={d.partyType} onChange={(e) => setD((p) => ({ ...p, partyType: e.target.value as Draft['partyType'], partyId: '' }))}>
-            <option value="">No customer or supplier</option>
-            <option value="CUSTOMER">A customer</option>
-            <option value="SUPPLIER">A supplier</option>
-          </select>
+          <ChoiceSelect
+            aria-label="Party kind"
+            emptyLabel="No customer or supplier"
+            value={d.partyType}
+            onValueChange={(next) => setD((p) => ({ ...p, partyType: next as Draft['partyType'], partyId: '' }))}
+            options={[{ value: 'CUSTOMER', label: 'A customer' }, { value: 'SUPPLIER', label: 'A supplier' }]}
+          />
         </label>
         {d.partyType ? (
           <label className="space-y-1 text-sm">
             <span className={caption}>{d.partyType === 'CUSTOMER' ? 'Customer' : 'Supplier'}</span>
-            <select aria-label="Party" className={selectClass} value={d.partyId} onChange={(e) => onParty(e.target.value)}>
-              <option value="">Choose…</option>
-              {parties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              aria-label="Party"
+              search={d.partyType === 'SUPPLIER' ? 'suppliers' : 'customers'}
+              emptyLabel="Choose…"
+              value={d.partyId}
+              onValueChange={onParty}
+              options={parties.map((p) => ({ value: p.id, label: p.name }))}
+            />
           </label>
         ) : null}
         <label className="space-y-1 text-sm">

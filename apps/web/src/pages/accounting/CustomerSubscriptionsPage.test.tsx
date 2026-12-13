@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { choose } from '@/test/choose';
 import { type BillingPlan, type CustomerSubscription, type CustomerSubscriptionDetail, describeBilling } from '@/hooks/accounting/use-customer-subscriptions';
 import { CustomerSubscriptionsPage } from './CustomerSubscriptionsPage';
 
@@ -142,26 +143,32 @@ describe('CustomerSubscriptionsPage', () => {
     expect(save).toBeDisabled();
     expect(within(editor).getByTestId('subscription-problem')).toHaveTextContent('Choose the customer.');
     // Inactive customers and plans are not offered.
-    expect(within(editor).queryByRole('option', { name: /Old Customer/ })).not.toBeInTheDocument();
-    expect(within(editor).queryByRole('option', { name: /Legacy care/ })).not.toBeInTheDocument();
-    fireEvent.change(within(editor).getByLabelText('Customer'), { target: { value: 'c-1' } });
+    fireEvent.keyDown(within(editor).getByLabelText('Customer'), { key: 'Enter' });
+    expect(screen.queryByRole('option', { name: /Old Customer/ })).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    fireEvent.keyDown(within(editor).getByLabelText('Plan on line 1'), { key: 'Enter' });
+    expect(screen.queryByRole('option', { name: /Legacy care/ })).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    choose(within(editor).getByLabelText('Customer'), /Kaveri Mills/);
     expect(within(editor).getByLabelText('First day')).toHaveValue('2026-11-16');
     expect(within(editor).getByTestId('subscription-problem')).toHaveTextContent('Choose a plan on every line.');
-    fireEvent.change(within(editor).getByLabelText('Plan on line 1'), { target: { value: 'p-amc' } });
+    choose(within(editor).getByLabelText('Plan on line 1'), /^Maintenance/);
     fireEvent.change(within(editor).getByLabelText('Quantity on line 1'), { target: { value: '2' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Add a plan' }));
     // The second line is offered only the plans billed over the same period as the first.
     const second = within(editor).getByLabelText('Plan on line 2');
-    expect(within(second).queryByRole('option', { name: /Annual licence/ })).not.toBeInTheDocument();
-    fireEvent.change(second, { target: { value: 'p-desk' } });
+    fireEvent.keyDown(second, { key: 'Enter' });
+    expect(screen.queryByRole('option', { name: /Annual licence/ })).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    choose(second, /^Support desk/);
     fireEvent.change(within(editor).getByLabelText('Description on line 2'), { target: { value: 'Help desk' } });
     fireEvent.change(within(editor).getByLabelText('Price on line 2'), { target: { value: '200' } });
     expect(within(editor).getByTestId('subscription-total')).toHaveTextContent('2,200.00 a month, before GST');
     fireEvent.change(within(editor).getByLabelText('Last day'), { target: { value: '2026-11-01' } });
     expect(within(editor).getByTestId('subscription-problem')).toHaveTextContent('The last day is before the first day.');
     fireEvent.change(within(editor).getByLabelText('Last day'), { target: { value: '2027-11-15' } });
-    fireEvent.change(within(editor).getByLabelText('When each period is invoiced'), { target: { value: 'arrears' } });
-    fireEvent.change(within(editor).getByLabelText('Payment terms'), { target: { value: 't-30' } });
+    choose(within(editor).getByLabelText('When each period is invoiced'), 'Once it has ended (in arrears)');
+    choose(within(editor).getByLabelText('Payment terms'), 'Net 30');
     fireEvent.click(within(editor).getByLabelText(/Recognize the revenue over each period/));
     fireEvent.click(save);
     expect(mutates.save).toHaveBeenCalledWith(
@@ -243,7 +250,7 @@ describe('CustomerSubscriptionsPage', () => {
     expect(within(editor).getByTestId('plan-problem')).toHaveTextContent('Give the plan a name.');
     fireEvent.change(within(editor).getByLabelText('Plan name'), { target: { value: 'Water cans' } });
     fireEvent.change(within(editor).getByLabelText('Plan price'), { target: { value: '40' } });
-    fireEvent.change(within(editor).getByLabelText('Plan period'), { target: { value: 'DAILY' } });
+    choose(within(editor).getByLabelText('Plan period'), 'Every day');
     fireEvent.change(within(editor).getByLabelText('Plan GST rate'), { target: { value: '5' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Save plan' }));
     expect(mutates.savePlan).toHaveBeenCalledWith({ id: undefined, input: { name: 'Water cans', description: undefined, price: 40, frequency: 'DAILY', gstRate: 5, hsnCode: undefined, isActive: true } }, expect.anything());

@@ -129,7 +129,9 @@ describe('InvoiceDiscountingPage', () => {
     const live = screen.getByTestId('discounting-INVD-00001');
     fireEvent.click(within(live).getByRole('button', { name: 'Repaid' }));
     const form = within(live).getByTestId('settle-form');
-    expect(within(within(form).getByLabelText('Repaid from')).getAllByRole('option').map((o) => o.textContent)).toEqual(['1121 HDFC Bank']);
+    fireEvent.keyDown(within(form).getByLabelText('Repaid from'), { key: 'Enter' });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['1121 HDFC Bank']);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     fireEvent.change(within(form).getByLabelText('Repaid on'), { target: { value: '2026-11-01' } });
     expect(within(form).getByTestId('settle-problem')).toHaveTextContent('It cannot be repaid before the advance was received.');
     fireEvent.change(within(form).getByLabelText('Repaid on'), { target: { value: '2026-11-14' } });
@@ -157,7 +159,7 @@ describe('InvoiceDiscountingPage', () => {
     const editor = screen.getByTestId('discounting-editor');
     const save = within(editor).getByRole('button', { name: 'Save draft' });
     // The one shop is chosen; its open invoices are offered.
-    expect(within(editor).getByLabelText('Shop')).toHaveValue('shop-1');
+    expect(within(editor).getByLabelText('Shop')).toHaveTextContent('Main Shop');
     expect(within(editor).getByTestId('discounting-problem')).toHaveTextContent('Name the bank or financier.');
     fireEvent.change(within(editor).getByLabelText('Financier'), { target: { value: 'ICICI Bank' } });
     expect(within(editor).getByTestId('discounting-problem')).toHaveTextContent('Choose the invoices to pledge.');
@@ -172,7 +174,9 @@ describe('InvoiceDiscountingPage', () => {
     expect(within(editor).getByTestId('discounting-problem')).toHaveTextContent('The repayment date is before the advance.');
     fireEvent.change(within(editor).getByLabelText('Repayment date'), { target: { value: '2027-02-14' } });
     // The bank account (the only one) and Secured Loans are chosen; only loan accounts are offered for the loan.
-    expect(within(within(editor).getByLabelText('Loan account')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', '2201 Secured Loans', '2202 Unsecured Loans']);
+    fireEvent.keyDown(within(editor).getByLabelText('Loan account'), { key: 'Enter' });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', '2201 Secured Loans', '2202 Unsecured Loans']);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     expect(save).toBeEnabled();
     fireEvent.click(save);
     expect(mutates.save).toHaveBeenCalledWith(
