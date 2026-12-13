@@ -8,7 +8,7 @@ import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provid
 import { PlatformHealthService } from '../src/modules/agent-platform/ai/platform-health.service';
 import { AnswerCacheService } from '../src/modules/agent-platform/free-answers/answer-cache.service';
 import { AnswerPromotionService } from '../src/modules/agent-platform/free-answers/answer-promotion.service';
-import { FreeAnswerControlsService } from '../src/modules/agent-platform/free-answers/free-answer-controls.service';
+import { FREE_ANSWER_CONTROLS_KEY, FreeAnswerControlsService } from '../src/modules/agent-platform/free-answers/free-answer-controls.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
@@ -51,6 +51,11 @@ describe('Assistant free answers (e2e)', () => {
 
   afterAll(async () => {
     process.env.PLATFORM_ADMIN_EMAILS = previousAllowlist;
+    // The controls are platform-wide: a failed test must not leave free answers off for later suites.
+    if (app) {
+      await asSystem(() => prisma.systemSetting.deleteMany({ where: { key: FREE_ANSWER_CONTROLS_KEY } }));
+      app.get(FreeAnswerControlsService).clearCache();
+    }
     jest.restoreAllMocks();
     if (app) await app.close();
   });
@@ -200,6 +205,16 @@ describe('Assistant free answers (e2e)', () => {
     ok(await platform.post(`/api/v1/platform/ai/answer-cache/${entry!.id}/retire`).send(change));
     expect((await platform.post(`/api/v1/platform/ai/answer-cache/${randomUUID()}/retire`).send(change)).status).toBe(404);
     serving.mockRestore();
+    await asSystem(() => prisma.aiAnswerCache.deleteMany({}));
+  });
+
+  it('clears out lapsed entries and older prompts, and keeps retired ones', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const row = (promptVersion: string, status: string) => ({ question: 'q', questionHash: randomUUID(), language: 'en', promptVersion, answer: 'x', status });
+    await asSystem(() => prisma.aiAnswerCache.createMany({ data: [row('now', 'ACTIVE'), row('old', 'ACTIVE'), row('now', 'RETIRED'), row('now', 'CANDIDATE')] }));
+    await asSystem(() => prisma.$executeRaw`UPDATE ai_answer_cache SET updated_at = now() - interval '91 days' WHERE status <> 'ACTIVE'`);
+    expect(await app.get(AnswerCacheService).purge('now')).toBe(2);
+    expect((await asSystem(() => prisma.aiAnswerCache.findMany({ select: { status: true }, orderBy: { status: 'asc' } }))).map((r) => r.status)).toEqual(['ACTIVE', 'RETIRED']);
     await asSystem(() => prisma.aiAnswerCache.deleteMany({}));
   });
 });
