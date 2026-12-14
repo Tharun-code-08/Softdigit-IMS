@@ -63,4 +63,3 @@ Before deploying, check that no job or script deletes companies with issued invo
 
 - **Assumption.** Refunds made in Razorpay before this release were recorded by the `refund.processed` webhook. This page only adds what the webhook did not record, such as bank-transfer refunds.
 - **Limit.** The pass is held in the admin app's memory. Reloading the page asks for a code again.
-- **Known issue (not from this release).** The `platform-revenue` e2e suite fails when run twice in the same month on a shared database, because refunds left by earlier runs and demo data change its totals. It passes on a clean test database.
