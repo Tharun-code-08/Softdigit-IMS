@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { apiData } from '@/lib/api-data';
+import { fetchAllCursorPages } from '@/lib/fetch-cursor-pages';
 
 export type Supplier = {
   customFields?: Record<string, unknown> | null;
@@ -96,14 +97,20 @@ function normalizeSupplier(raw: unknown): Supplier {
   };
 }
 
-export function useSuppliers(search?: string, customFieldFilter?: string) {
+/** The first 100 suppliers, or every one with `fetchAll`, for a picker that searches what it has loaded. */
+export function useSuppliers(search?: string, customFieldFilter?: string, options?: { fetchAll?: boolean }) {
   const tenant = currentTenantKey();
+  const fetchAll = options?.fetchAll === true;
   return useQuery({
-    queryKey: [...keys.list(tenant, search), customFieldFilter ?? ''],
+    queryKey: [...keys.list(tenant, search), customFieldFilter ?? '', ...(fetchAll ? ['all-pages'] : [])],
     queryFn: async () => {
-      const res = await api.get('/suppliers', { params: { search, take: 100, cf: customFieldFilter } });
-      const payload = res.data as { data?: unknown };
-      const rows = Array.isArray(payload?.data) ? payload.data : [];
+      const params = { search, take: 100, cf: customFieldFilter };
+      let rows: unknown[];
+      if (fetchAll) rows = await fetchAllCursorPages<unknown>('/suppliers', params);
+      else {
+        const payload = (await api.get('/suppliers', { params })).data as { data?: unknown };
+        rows = Array.isArray(payload?.data) ? payload.data : [];
+      }
       // API returns newest-first; reverse so newest appears at the bottom of the table.
       return rows.map(normalizeSupplier).reverse();
     },

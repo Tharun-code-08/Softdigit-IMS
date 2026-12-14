@@ -29,7 +29,7 @@ export function TdsReportPage() {
   const filters = { from, to, sectionId, supplierId };
   const { data, isLoading, isError, error, refetch } = useTdsReport(filters);
   const { data: setup } = useTdsOverview({ quiet: true });
-  const { data: suppliers } = useSuppliers();
+  const { data: suppliers } = useSuppliers(undefined, undefined, { fetchAll: true });
 
   const download = () => downloadTdsReportCsv(filters).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download the report')));
 

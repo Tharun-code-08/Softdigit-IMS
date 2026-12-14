@@ -7,6 +7,7 @@ import { useModuleUsable } from '@/hooks/use-module-config';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { apiData } from '@/lib/api-data';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 
 /**
  * The payment method on the simple receipt and supplier-payment screens (apps plan S15). Once the books
@@ -17,8 +18,6 @@ import { apiData } from '@/lib/api-data';
 export type PaymentMode = { id: string; name: string; type: 'CASH' | 'BANK' | 'GENERAL'; account: { code: string; name: string } };
 type Side = 'payments' | 'supplier-payments';
 
-const selectClass =
-  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
 
 const METHOD_LABELS: Record<string, string> = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', BANK_TRANSFER: 'Bank transfer', CHEQUE: 'Cheque', NEFT: 'NEFT', RTGS: 'RTGS', IMPS: 'IMPS', OTHER: 'Other' };
 
@@ -62,13 +61,16 @@ export function PaymentMethodField({ side, value, onChange, placeholder }: { sid
   return (
     <div className="space-y-2">
       <Label htmlFor={`${side}-method`}>Paid through</Label>
-      <select id={`${side}-method`} className={selectClass} value={known ? modes.find((m) => m.name.toLowerCase() === value.trim().toLowerCase())!.name : value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Choose how it was paid</option>
-        {modes.map((m) => (
-          <option key={m.id} value={m.name}>{m.name} · {m.account.code} {m.account.name}</option>
-        ))}
-        {!known && value ? <option value={value}>{value} (not a mode of payment)</option> : null}
-      </select>
+      <ChoiceSelect
+        id={`${side}-method`}
+        value={known ? modes.find((m) => m.name.toLowerCase() === value.trim().toLowerCase())!.name : value}
+        onValueChange={onChange}
+        emptyLabel="Choose how it was paid"
+        options={[
+          ...modes.map((m) => ({ value: m.name, label: `${m.name} · ${m.account.code} ${m.account.name}` })),
+          ...(!known && value ? [{ value, label: `${value} (not a mode of payment)` }] : []),
+        ]}
+      />
     </div>
   );
 }

@@ -4,8 +4,8 @@ import { useCurrencies, useExchangeRates } from '@/hooks/accounting/use-exchange
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 
-const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
 
 type Money = string | number;
 
@@ -45,13 +45,14 @@ export function DocumentCurrencyFields({
     <div className="grid gap-3 md:grid-cols-2" data-testid={`${key}-currency`}>
       <div className="space-y-2">
         <Label htmlFor={`${key}-currency`}>Currency</Label>
-        <select id={`${key}-currency`} aria-label={`${noun} currency`} className={selectClass} value={chosen} onChange={(e) => onChange({ currency: e.target.value === base ? '' : e.target.value, rate: '' })}>
-          {fx.currencies.map((c) => (
-            <option key={c.code} value={c.code}>
-              {c.code} · {c.name}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelect
+          id={`${key}-currency`}
+          aria-label={`${noun} currency`}
+          search="currencies"
+          value={chosen}
+          onValueChange={(next) => onChange({ currency: next === base ? '' : next, rate: '' })}
+          options={fx.currencies.map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))}
+        />
       </div>
       {chosen !== base ? (
         <div className="space-y-2">

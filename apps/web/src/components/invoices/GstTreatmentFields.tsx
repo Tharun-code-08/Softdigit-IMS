@@ -1,9 +1,8 @@
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { COUNTRY_OPTIONS, INVOICE_TYPES, isExport, type GstInvoiceType } from '@/lib/gst-invoice-type';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 
-const selectClass =
-  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
 
 export type GstTreatment = {
   invoiceType: GstInvoiceType;
@@ -47,27 +46,26 @@ export function GstTreatmentFields({ value, onChange }: { value: GstTreatment; o
     <div className="space-y-3" data-testid="gst-treatment">
       <div className="w-[320px] max-w-full space-y-1">
         <Label htmlFor="invoice-gst-treatment">GST treatment</Label>
-        <select id="invoice-gst-treatment" className={selectClass} value={value.invoiceType} onChange={(e) => set({ invoiceType: e.target.value as GstInvoiceType })}>
-          {INVOICE_TYPES.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelect
+          id="invoice-gst-treatment"
+          value={value.invoiceType}
+          onValueChange={(next) => set({ invoiceType: next as GstInvoiceType })}
+          options={INVOICE_TYPES.map((t) => ({ value: t.value, label: t.label }))}
+        />
         <p className="text-xs text-muted-foreground">{chosen.hint}</p>
       </div>
       {isExport(value.invoiceType) ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label htmlFor="invoice-export-country">Country of destination</Label>
-            <select id="invoice-export-country" className={selectClass} value={value.exportCountry} onChange={(e) => set({ exportCountry: e.target.value })}>
-              <option value="">Choose…</option>
-              {COUNTRY_OPTIONS.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              id="invoice-export-country"
+              search="countries"
+              value={value.exportCountry}
+              onValueChange={(exportCountry) => set({ exportCountry })}
+              emptyLabel="Choose…"
+              options={COUNTRY_OPTIONS.map((c) => ({ value: c.code, label: c.name }))}
+            />
           </div>
           <div className="space-y-1">
             <Label htmlFor="invoice-export-port">Port code</Label>

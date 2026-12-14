@@ -20,8 +20,8 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { emptyInvoiceLine, invoiceLinesProblem, type InvoiceLineDraft, toInvoiceItems } from '@/lib/invoice-lines';
 import { Link } from 'react-router-dom';
 import { formatRegionalDate } from '@/lib/format-money';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 
-const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
 const money = (v: string | number) => Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function extractProducts(raw: unknown): Product[] {
@@ -130,7 +130,7 @@ export function CreditNotesPage() {
 }
 
 function NewCreditNote() {
-  const { data: customers = [] } = useCustomers();
+  const { data: customers = [] } = useCustomers(undefined, { fetchAll: true });
   const { data: invoices = [] } = useInvoices();
   const create = useCreateCreditNote();
   const [customerId, setCustomerId] = useState('');
@@ -179,33 +179,29 @@ function NewCreditNote() {
       <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-2" data-testid="new-credit-note">
         <div className="space-y-2">
           <Label htmlFor="cn-customer">Customer</Label>
-          <select
+          <ChoiceSelect
             id="cn-customer"
-            className={selectClass}
+            search="customers"
             value={customerId}
-            onChange={(e) => {
-              setCustomerId(e.target.value);
+            onValueChange={(next) => {
+              setCustomerId(next);
               chooseInvoice('');
             }}
-          >
-            <option value="">Choose…</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.customerName}
-              </option>
-            ))}
-          </select>
+            emptyLabel="Choose…"
+            options={customers.map((c) => ({ value: c.id, label: c.customerName }))}
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="cn-invoice">Against invoice (optional)</Label>
-          <select id="cn-invoice" className={selectClass} value={invoiceId} onChange={(e) => chooseInvoice(e.target.value)} disabled={!customerId}>
-            <option value="">No invoice: credit stays with the customer</option>
-            {customerInvoices.map((inv) => (
-              <option key={inv.id} value={inv.id}>
-                {inv.invoiceNumber} · {money(inv.totalValue)}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            id="cn-invoice"
+            search="invoices"
+            value={invoiceId}
+            onValueChange={chooseInvoice}
+            disabled={!customerId}
+            emptyLabel="No invoice: credit stays with the customer"
+            options={customerInvoices.map((inv) => ({ value: inv.id, label: `${inv.invoiceNumber} · ${money(inv.totalValue)}` }))}
+          />
         </div>
         <div className="space-y-2 md:col-span-2">
           <Label htmlFor="cn-reason">Reason</Label>

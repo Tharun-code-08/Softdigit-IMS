@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { StatementsPage } from './StatementsPage';
+import { changeField } from '@/test/choose';
 
 const get = vi.fn();
 const post = vi.fn();
@@ -63,7 +64,7 @@ describe('StatementsPage', () => {
     renderAt('/statements');
     expect(screen.getByText('Choose a customer to see their statement.')).toBeInTheDocument();
     expect(get).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Customer'), { target: { value: 'c-1' } });
+    changeField(screen.getByLabelText('Customer'), { target: { value: 'c-1' } });
     expect(screen.getByTestId('where')).toHaveTextContent('?customer=c-1');
     const statement = await screen.findByTestId('statement');
     expect(get).toHaveBeenCalledWith('/statements/customers/c-1', { params: { date_from: undefined, date_to: undefined } });
@@ -76,7 +77,7 @@ describe('StatementsPage', () => {
     renderAt('/statements?supplier=s-1&from=2026-04-01&to=2026-11-30');
     await screen.findByTestId('statement');
     expect(get).toHaveBeenCalledWith('/statements/suppliers/s-1', { params: { date_from: '2026-04-01', date_to: '2026-11-30' } });
-    expect(screen.getByLabelText('Supplier')).toHaveValue('s-1');
+    expect(screen.getByLabelText('Supplier')).toHaveAttribute('data-value', 's-1');
     // Collections email customers only.
     expect(screen.queryByRole('link', { name: 'Email statements' })).not.toBeInTheDocument();
   });
@@ -109,7 +110,7 @@ describe('StatementsPage', () => {
     renderAt('/statements?customer=c-1');
     await screen.findByTestId('statement');
     expect(screen.getByRole('link', { name: 'Email statements' })).toHaveAttribute('href', '/accounting/collections');
-    fireEvent.change(screen.getByLabelText('Statement of a'), { target: { value: 'supplier' } });
+    changeField(screen.getByLabelText('Statement of a'), { target: { value: 'supplier' } });
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('?kind=supplier'));
     expect(screen.getByText('Choose a supplier to see their statement.')).toBeInTheDocument();
   });

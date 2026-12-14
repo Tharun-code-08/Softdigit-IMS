@@ -15,6 +15,7 @@ import { useModuleUsable } from '@/hooks/use-module-config';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { apiData } from '@/lib/api-data';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 
 type Kind = 'customer' | 'supplier';
 
@@ -26,7 +27,6 @@ type Statement = {
   entries: StatementEntry[];
 };
 
-const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-3 text-sm';
 
 function shortDate(iso: string): string {
   const d = new Date(iso);
@@ -50,7 +50,7 @@ export function StatementsPage() {
   const [composeOpen, setComposeOpen] = useState(false);
 
   const customers = useCustomers(undefined, { fetchAll: true });
-  const suppliers = useSuppliers();
+  const suppliers = useSuppliers(undefined, undefined, { fetchAll: true });
   const parties =
     kind === 'customer'
       ? (customers.data ?? []).map((c) => ({ id: c.id, label: `${c.customerCode} · ${c.customerName}` }))
@@ -114,21 +114,23 @@ export function StatementsPage() {
         <CardContent className="grid gap-3 pt-6 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-2">
             <Label htmlFor="statement-kind">Statement of a</Label>
-            <select id="statement-kind" className={selectClass} value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
-              <option value="customer">Customer</option>
-              <option value="supplier">Supplier</option>
-            </select>
+            <ChoiceSelect
+              id="statement-kind"
+              value={kind}
+              onValueChange={(next) => setKind(next as Kind)}
+              options={[{ value: 'customer', label: 'Customer' }, { value: 'supplier', label: 'Supplier' }]}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="statement-party">{kind === 'customer' ? 'Customer' : 'Supplier'}</Label>
-            <select id="statement-party" className={selectClass} value={partyId} onChange={(e) => update({ [kind]: e.target.value })}>
-              <option value="">{(kind === 'customer' ? customers.isLoading : suppliers.isLoading) ? 'Loading…' : 'Choose…'}</option>
-              {parties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              id="statement-party"
+              search={kind === 'customer' ? 'customers' : 'suppliers'}
+              value={partyId}
+              onValueChange={(next) => update({ [kind]: next })}
+              emptyLabel={(kind === 'customer' ? customers.isLoading : suppliers.isLoading) ? 'Loading…' : 'Choose…'}
+              options={parties.map((p) => ({ value: p.id, label: p.label }))}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="statement-from">From</Label>

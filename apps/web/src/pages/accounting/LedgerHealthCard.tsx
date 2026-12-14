@@ -66,26 +66,28 @@ export function LedgerHealthCard({ canRun }: { canRun: boolean }) {
                 <div className="ml-6 text-muted-foreground">
                   <p>{check.detail}</p>
                   {check.differences.length ? (
-                    <table className="mt-1 text-xs">
-                      <thead>
-                        <tr className="text-left">
-                          <th className="pr-4 font-medium">Where</th>
-                          <th className="pr-4 text-right font-medium">Ledger</th>
-                          <th className="pr-4 text-right font-medium">Documents</th>
-                          <th className="text-right font-medium">Difference</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {check.differences.slice(0, 5).map((d) => (
-                          <tr key={d.label}>
-                            <td className="pr-4">{d.label}</td>
-                            <td className="pr-4 text-right tabular-nums">{d.ledger}</td>
-                            <td className="pr-4 text-right tabular-nums">{d.documents}</td>
-                            <td className="text-right tabular-nums">{d.difference}</td>
+                    <div className="overflow-x-auto">
+                      <table className="mt-1 text-xs">
+                        <thead>
+                          <tr className="text-left">
+                            <th className="pr-4 font-medium">Where</th>
+                            <th className="pr-4 text-right font-medium">Ledger</th>
+                            <th className="pr-4 text-right font-medium">Documents</th>
+                            <th className="text-right font-medium">Difference</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {check.differences.slice(0, 5).map((d) => (
+                            <tr key={d.label}>
+                              <td className="pr-4">{d.label}</td>
+                              <td className="pr-4 text-right tabular-nums">{d.ledger}</td>
+                              <td className="pr-4 text-right tabular-nums">{d.documents}</td>
+                              <td className="text-right tabular-nums">{d.difference}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   ) : null}
                 </div>
               ) : null}

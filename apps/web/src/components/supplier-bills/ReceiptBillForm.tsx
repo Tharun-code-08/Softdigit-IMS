@@ -14,8 +14,8 @@ import { useCreateSupplierBillFromGr, useReceiptBillPreview, type ReceiptBillLin
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatGrOption } from '@/lib/document-display';
 import { VALID_GST_SLABS } from '@/lib/sales-order-gst';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 
-const selectClass = 'h-8 w-full rounded-md border border-input bg-background px-2 text-sm';
 const money = (n: unknown) => Number(n ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** What the user changed on one receipt line: the supplier's price, a GST rate ('' = the line's own), blocked credit. */
@@ -215,14 +215,14 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
                           />
                         </td>
                         <td className="px-2 py-1">
-                          <select aria-label={`GST rate for ${name}`} className={selectClass} value={c.rate} onChange={(e) => choose(item.id, { rate: e.target.value })}>
-                            <option value="">Auto</option>
-                            {VALID_GST_SLABS.map((r) => (
-                              <option key={r} value={r}>
-                                {r}%
-                              </option>
-                            ))}
-                          </select>
+                          <ChoiceSelect
+                            aria-label={`GST rate for ${name}`}
+                            className="h-8 min-w-24"
+                            value={c.rate}
+                            onValueChange={(rate) => choose(item.id, { rate })}
+                            emptyLabel="Auto"
+                            options={VALID_GST_SLABS.map((r) => ({ value: String(r), label: `${r}%` }))}
+                          />
                           {c.rate === '' ? <p className="mt-0.5 text-xs text-muted-foreground">{rateNote(line, bill)}</p> : null}
                         </td>
                         <td className="px-2 py-1.5 text-right tabular-nums">{line ? money(line.taxableValue) : '—'}</td>

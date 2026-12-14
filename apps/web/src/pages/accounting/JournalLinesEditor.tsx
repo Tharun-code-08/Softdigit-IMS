@@ -108,7 +108,7 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
   // Dimensions in use, plus any an existing line still carries a value for.
   const dimensions = (allDimensions ?? []).filter((d) => d.isActive || lines.some((l) => l.dimensions[d.id]));
   const { data: customers } = useCustomers(undefined, { fetchAll: true });
-  const { data: suppliers } = useSuppliers();
+  const { data: suppliers } = useSuppliers(undefined, undefined, { fetchAll: true });
   const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const postable = useMemo(
     () => accounts.filter((a) => !a.isGroup && a.isActive && !a.isFrozen).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })),

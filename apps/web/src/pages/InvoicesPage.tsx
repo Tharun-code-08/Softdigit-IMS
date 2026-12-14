@@ -46,6 +46,7 @@ import { foreignPrefix } from '@/lib/fx-display';
 import { defaultPlaceOfSupply, supplyTypeForPlace } from '@/lib/gst-states';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
 import { formatRegionalDate } from '@/lib/format-money';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 
 const FIELD_LABELS: Record<string, string> = { dueDate: 'Due Date', remarks: 'Remarks' };
 /** "Walk-in customer" at the top of the customer picker: the buyer's name and mobile number are asked for below. */
@@ -122,7 +123,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
   const customFieldFilters = useCustomFieldFilters('invoices');
   const { data: invoices = [], isLoading: invoicesLoading } = useInvoices(customFieldFilters.param);
-  const { data: customers = [] } = useCustomers();
+  const { data: customers = [] } = useCustomers(undefined, { fetchAll: createOnly });
   const { data: salesOrders = [] } = useSalesOrders();
   const createInvoice = useCreateInvoice();
   const [form, setForm] = useState(emptyForm);
@@ -312,19 +313,14 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
           {debitNote ? (
             <div className="fr-lg">
               <Label htmlFor="debit-note-invoice">Against invoice</Label>
-              <select
+              <ChoiceSelect
                 id="debit-note-invoice"
-                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                search="invoices"
                 value={form.againstInvoiceId}
-                onChange={(e) => setForm((p) => ({ ...p, againstInvoiceId: e.target.value }))}
-              >
-                <option value="">{form.customerId ? 'Choose the invoice…' : 'Choose the customer first'}</option>
-                {chargeable.map((inv) => (
-                  <option key={inv.id} value={inv.id}>
-                    {inv.invoiceNumber}{inv.walkInName ? ` · ${inv.walkInName}` : ''} · {Number(inv.totalValue ?? 0).toFixed(2)}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(againstInvoiceId) => setForm((p) => ({ ...p, againstInvoiceId }))}
+                emptyLabel={form.customerId ? 'Choose the invoice…' : 'Choose the customer first'}
+                options={chargeable.map((inv) => ({ value: inv.id, label: `${inv.invoiceNumber}${inv.walkInName ? ` · ${inv.walkInName}` : ''} · ${Number(inv.totalValue ?? 0).toFixed(2)}` }))}
+              />
             </div>
           ) : (
           <div className="fr-lg">
@@ -368,19 +364,13 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             {terms.length ? (
               <div className="fr-md">
                 <Label htmlFor="invoice-terms">Payment terms</Label>
-                <select
+                <ChoiceSelect
                   id="invoice-terms"
-                  className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
                   value={form.paymentTermsTemplateId}
-                  onChange={(e) => setForm((p) => ({ ...p, paymentTermsTemplateId: e.target.value }))}
-                >
-                  <option value="">The customer&apos;s usual terms</option>
-                  {terms.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(paymentTermsTemplateId) => setForm((p) => ({ ...p, paymentTermsTemplateId }))}
+                  emptyLabel="The customer's usual terms"
+                  options={terms.map((t) => ({ value: t.id, label: t.name }))}
+                />
               </div>
             ) : null}
           </div>
@@ -391,18 +381,12 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             {shops.length > 1 && !linkedOrder ? (
               <div className="fr-md">
                 <Label htmlFor="invoice-walk-in-plant">Plant</Label>
-                <select
+                <ChoiceSelect
                   id="invoice-walk-in-plant"
-                  className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
                   value={walkInShopId}
-                  onChange={(e) => setForm((p) => ({ ...p, walkInShopId: e.target.value, againstInvoiceId: '', placeOfSupply: '' }))}
-                >
-                  {shops.map((shop) => (
-                    <option key={shop.id} value={shop.id}>
-                      {shop.shopName}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(next) => setForm((p) => ({ ...p, walkInShopId: next, againstInvoiceId: '', placeOfSupply: '' }))}
+                  options={shops.map((shop) => ({ value: shop.id, label: shop.shopName }))}
+                />
               </div>
             ) : null}
             {debitNote ? (
@@ -507,7 +491,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         <div className="w-full text-left">
           <CustomFieldsSection form={customFieldForm} />
         </div>
-        <div className="sticky bottom-0 z-10 flex justify-end border-t border-border bg-card/95 py-3 backdrop-blur">
+        <div className="action-bar sticky bottom-0 z-10 flex justify-end border-t border-border bg-card/95 py-3 backdrop-blur">
           <Button onClick={onCreate} disabled={createInvoice.isPending}>
             {createInvoice.isPending ? 'Creating…' : debitNote ? 'Create Debit Note' : 'Create Invoice'}
           </Button>

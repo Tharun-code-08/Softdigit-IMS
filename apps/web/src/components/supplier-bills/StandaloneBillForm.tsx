@@ -14,8 +14,8 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { billIsImport } from '@/lib/imports';
 import { ImportBillFields } from './ImportBillFields';
 import { VALID_GST_SLABS } from '@/lib/sales-order-gst';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 
-const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
 /**
  * itc: the line's input tax can be claimed (unticked for blocked credit, which is charged to its account).
  * serviceStart/serviceEnd: a service over a period, its cost deferred and recognized monthly (accounting 6.4b).
@@ -38,7 +38,7 @@ const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 
 
 /** A bill without a goods receipt: services, expenses or assets, each line charged to an account, with GST. */
 export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId?: string; onCreated?: () => void }) {
-  const { data: suppliers = [] } = useSuppliers();
+  const { data: suppliers = [] } = useSuppliers(undefined, undefined, { fetchAll: true });
   const { data: shops = [] } = useShops();
   const { data: accounts = [] } = useBillAccounts();
   const create = useCreateStandaloneSupplierBill();
@@ -123,25 +123,24 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
       <div className="grid gap-4 md:grid-cols-3">
         <div className="space-y-2">
           <Label htmlFor="sb-supplier">Supplier</Label>
-          <select id="sb-supplier" className={selectClass} value={head.supplierId} onChange={(e) => setHead((h) => ({ ...h, supplierId: e.target.value }))}>
-            <option value="">Choose…</option>
-            {suppliers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.supplierName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            id="sb-supplier"
+            search="suppliers"
+            value={head.supplierId}
+            onValueChange={(supplierId) => setHead((h) => ({ ...h, supplierId }))}
+            emptyLabel="Choose…"
+            options={suppliers.map((s) => ({ value: s.id, label: s.supplierName }))}
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="sb-shop">Shop</Label>
-          <select id="sb-shop" className={selectClass} value={head.shopId} onChange={(e) => setHead((h) => ({ ...h, shopId: e.target.value }))}>
-            <option value="">Your shop</option>
-            {shops.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.shopName}
-              </option>
-            ))}
-          </select>
+          <ChoiceSelect
+            id="sb-shop"
+            value={head.shopId}
+            onValueChange={(shopId) => setHead((h) => ({ ...h, shopId }))}
+            emptyLabel="Your shop"
+            options={shops.map((s) => ({ value: s.id, label: s.shopName }))}
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="sb-date">Bill date</Label>
@@ -222,14 +221,15 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
                   </td>
                   {needsAccounts ? (
                     <td className="px-2 py-1">
-                      <select aria-label={`Line ${i + 1} account`} className={selectClass} value={l.accountId} onChange={(e) => set(i, { accountId: e.target.value })}>
-                        <option value="">Choose…</option>
-                        {accounts.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.code} {a.name}
-                          </option>
-                        ))}
-                      </select>
+                      <ChoiceSelect
+                        aria-label={`Line ${i + 1} account`}
+                        className="h-9 min-w-44"
+                        search="accounts"
+                        value={l.accountId}
+                        onValueChange={(accountId) => set(i, { accountId })}
+                        emptyLabel="Choose…"
+                        options={accounts.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
+                      />
                     </td>
                   ) : null}
                   <td className="px-2 py-1">
@@ -239,25 +239,23 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
                     <Input aria-label={`Line ${i + 1} price`} inputMode="decimal" value={l.unitCost} onChange={(e) => set(i, { unitCost: e.target.value.replace(/[^0-9.]/g, '') })} />
                   </td>
                   <td className="px-2 py-1">
-                    <select
-                      aria-label={`Line ${i + 1} GST`}
+                    <div
                       title={
                         importOfGoods
                           ? 'No GST on goods from abroad: the IGST is paid at customs, on the bill of entry'
                           : "Auto: the HSN code's rate when the supplier has a GSTIN or the bill is reverse charge; otherwise none"
                       }
-                      className={selectClass}
-                      disabled={importOfGoods}
-                      value={importOfGoods ? '0' : l.gstRate}
-                      onChange={(e) => set(i, { gstRate: e.target.value })}
                     >
-                      <option value="">Auto</option>
-                      {VALID_GST_SLABS.map((r) => (
-                        <option key={r} value={r}>
-                          {r}%
-                        </option>
-                      ))}
-                    </select>
+                      <ChoiceSelect
+                        aria-label={`Line ${i + 1} GST`}
+                        className="h-9 min-w-24"
+                        disabled={importOfGoods}
+                        value={importOfGoods ? '0' : l.gstRate}
+                        onValueChange={(gstRate) => set(i, { gstRate })}
+                        emptyLabel="Auto"
+                        options={VALID_GST_SLABS.map((r) => ({ value: String(r), label: `${r}%` }))}
+                      />
+                    </div>
                   </td>
                   <td className="px-2 py-1">
                     <Input aria-label={`Line ${i + 1} HSN`} maxLength={20} value={l.hsnCode} onChange={(e) => set(i, { hsnCode: e.target.value })} />

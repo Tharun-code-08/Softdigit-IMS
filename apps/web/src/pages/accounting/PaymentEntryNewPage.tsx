@@ -52,7 +52,7 @@ export function PaymentEntryNewPage() {
   const [tdsChoice, setTdsChoice] = useState('');
 
   const customers = useCustomers(undefined, { fetchAll: true });
-  const { data: suppliers } = useSuppliers();
+  const { data: suppliers } = useSuppliers(undefined, undefined, { fetchAll: true });
   const { data: shops } = useShops();
   const accountsQuery = useGlAccounts();
   const accounts = accountsQuery.data;

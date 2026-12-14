@@ -670,30 +670,32 @@ function ReconciliationSection() {
             : 'The assets in use agree with the fixed asset and accumulated depreciation accounts.'}
         </p>
       </div>
-      <table className="w-full max-w-3xl text-sm" data-testid="asset-reconciliation">
-        <thead className="border-b border-border text-left text-xs text-muted-foreground">
-          <tr>
-            <th className={th}>Account</th>
-            <th className={th}>What</th>
-            <th className={cn(th, 'text-right')}>Register</th>
-            <th className={cn(th, 'text-right')}>Books</th>
-            <th className={cn(th, 'text-right')}>Difference</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={`${r.kind}-${r.account.id}`} className={cn('border-b border-border/60 last:border-0', Number(r.difference) !== 0 && 'text-destructive')}>
-              <td className={td}>
-                {r.account.code} {r.account.name}
-              </td>
-              <td className={td}>{r.kind === 'COST' ? 'Cost' : 'Depreciation'}</td>
-              <td className={cn(td, 'text-right tabular-nums')}>{money(r.register)}</td>
-              <td className={cn(td, 'text-right tabular-nums')}>{money(r.ledger)}</td>
-              <td className={cn(td, 'text-right tabular-nums')}>{money(r.difference)}</td>
+      <div className="overflow-x-auto">
+        <table className="w-full max-w-3xl text-sm" data-testid="asset-reconciliation">
+          <thead className="border-b border-border text-left text-xs text-muted-foreground">
+            <tr>
+              <th className={th}>Account</th>
+              <th className={th}>What</th>
+              <th className={cn(th, 'text-right')}>Register</th>
+              <th className={cn(th, 'text-right')}>Books</th>
+              <th className={cn(th, 'text-right')}>Difference</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={`${r.kind}-${r.account.id}`} className={cn('border-b border-border/60 last:border-0', Number(r.difference) !== 0 && 'text-destructive')}>
+                <td className={td}>
+                  {r.account.code} {r.account.name}
+                </td>
+                <td className={td}>{r.kind === 'COST' ? 'Cost' : 'Depreciation'}</td>
+                <td className={cn(td, 'text-right tabular-nums')}>{money(r.register)}</td>
+                <td className={cn(td, 'text-right tabular-nums')}>{money(r.ledger)}</td>
+                <td className={cn(td, 'text-right tabular-nums')}>{money(r.difference)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

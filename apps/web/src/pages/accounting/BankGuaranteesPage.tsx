@@ -269,7 +269,7 @@ function GuaranteeForm({ guarantee, onDone }: { guarantee: BankGuarantee | null;
   const update = useUpdateBankGuarantee();
   const { data: accounts = [] } = useBankAccounts();
   const { data: customers = [] } = useCustomers(undefined, { fetchAll: true });
-  const { data: suppliers = [] } = useSuppliers();
+  const { data: suppliers = [] } = useSuppliers(undefined, undefined, { fetchAll: true });
   const [d, setD] = useState<Draft>(() => draftFrom(guarantee));
   const setValue = (key: keyof Draft) => (value: string) => setD((p) => ({ ...p, [key]: value }));
   const set = (key: keyof Draft) => (e: { target: { value: string } }) => setValue(key)(e.target.value);

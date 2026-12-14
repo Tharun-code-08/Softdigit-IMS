@@ -8,6 +8,7 @@ import type { MeConfig } from '@/api/me-config';
 import { useAuthStore } from '@/store/authStore';
 import { InvoicesPage } from './InvoicesPage';
 import { pickProduct } from '@/test/product-picker';
+import { changeField } from '@/test/choose';
 
 // jsdom has no matchMedia; the breadcrumb bar uses it to pick a compact layout.
 beforeAll(() => {
@@ -173,7 +174,7 @@ describe('InvoicesPage with organisation field config', () => {
     renderCreate();
     await user.selectOptions(screen.getByLabelText('Select customer'), 'cu1');
     pickProduct(screen.getByLabelText('Line 1 product'), 'W-1');
-    await user.selectOptions(await screen.findByLabelText('Payment terms'), 't-30');
+    changeField(await screen.findByLabelText('Payment terms'), { target: { value: 't-30' } });
     await user.click(screen.getByRole('button', { name: 'Create Invoice' }));
     expect(mutateAsync).toHaveBeenLastCalledWith(expect.objectContaining({ paymentTermsTemplateId: 't-30', overrideCreditLimit: undefined }));
     expect(screen.getByRole('alert')).toHaveTextContent('over their credit limit of 2000.00');
@@ -190,7 +191,7 @@ describe('InvoicesPage with organisation field config', () => {
     await user.click(screen.getByRole('button', { name: /Debit note/ }));
     expect(screen.queryByLabelText('Select sales order')).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Select customer'), 'cu1');
-    await user.selectOptions(screen.getByLabelText('Against invoice'), 'inv-1');
+    changeField(screen.getByLabelText('Against invoice'), { target: { value: 'inv-1' } });
     pickProduct(screen.getByLabelText('Line 1 product'), 'W-1');
     await user.click(screen.getByRole('button', { name: 'Create Debit Note' }));
     expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: 'DEBIT_NOTE', againstInvoiceId: 'inv-1', customerId: 'cu1', items: [expect.objectContaining({ productId: 'p1' })] }));

@@ -10,7 +10,7 @@ How to read the **Cover** column:
 - **Unit**: a calculation rule with its own unit test.
 - **Open**: no test yet.
 
-Every case also has to pass three screen rules: no console error, no failed request, no sideways scroll at 1366 px and 1920 px.
+Every case also has to pass three screen rules: no console error, no failed request, no sideways scroll at 1920, 1366, 768 and 375 px.
 
 ## Results of 13 Dec 2026, before the fixes
 
@@ -234,13 +234,14 @@ company group, ledger health run, next fiscal year.
 
 | ID | Case | Expected | Cover |
 |----|------|----------|-------|
-| UI-01 | Dropdowns use the app's styled control | No plain browser dropdowns | Open (PR 2 and 3) |
-| UI-02 | Long lists (accounts, customers) are searchable | Type to filter | Open (PR 2 and 3) |
+| UI-01 | Dropdowns use the app's styled control, the sales and purchase pages in Accounting's menus included | No plain browser dropdowns | Browser (every page and opened form) |
+| UI-02 | Long lists (accounts, customers, suppliers) are searchable, past the first 100 too | Type to filter | Web (search); past 100 not tested |
 | UI-03 | Dropdown with keyboard only | Arrows, Enter, Escape work | Open (PR 2 and 3) |
 | UI-04 | Dropdown near the bottom of the screen or in a scrolling table | Not cut off | Open (PR 2 and 3) |
 | UI-05 | Every field has a visible label or accessible name | Yes | Browser |
 | UI-06 | Empty, loading and error states | All three present | Open |
 | UI-07 | Save buttons disabled while saving | No double submit | Browser (journal Post only) |
 | UI-08 | Destructive actions ask first | Confirm dialog | Browser (deleting a draft only) |
-| UI-09 | 1366, 1920 and tablet width | No overlap or cut text | Browser (sideways scroll) |
+| UI-09 | 1920, 1366, tablet (768) and phone (375) width | No sideways scroll, no control cut off | Browser |
+| UI-11 | The Ask AI button over a form's bottom bar | Does not cover "Create Invoice" | Browser |
 | UI-10 | Desktop app (Tauri) opens the same pages | Same behaviour | Open |

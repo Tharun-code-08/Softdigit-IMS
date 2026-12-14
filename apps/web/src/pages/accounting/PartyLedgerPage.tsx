@@ -21,7 +21,7 @@ export function PartyLedgerPage() {
   const [from, setFrom] = useState(() => params.get('from') ?? '');
   const [to, setTo] = useState(() => params.get('to') ?? '');
   const customers = useCustomers(undefined, { fetchAll: true });
-  const { data: suppliers } = useSuppliers();
+  const { data: suppliers } = useSuppliers(undefined, undefined, { fetchAll: true });
   const { data: ledger, isLoading, isError, error, refetch } = usePartyLedger({ partyType, partyId, from, to });
   const parties = partyType === 'CUSTOMER' ? (customers.data ?? []).map((c) => ({ id: c.id, name: c.customerName })) : (suppliers ?? []).map((s) => ({ id: s.id, name: s.supplierName }));
 
