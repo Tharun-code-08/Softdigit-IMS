@@ -49,14 +49,24 @@ describe('Control Center revenue figures (e2e)', () => {
           pricingVersion: 'rules-2027-v1', changeMode: 'now', periodStartsAt: new Date(now.getTime() - 30 * DAY), periodEndsAt: new Date(now.getTime() + 335 * DAY),
         },
       });
+      // A payment refunded in full this month, with no credit note: its cash counts once and its refund comes off in full,
+      // on top of the credit note above (a different invoice), not instead of it.
+      await prisma.subscriptionPayment.create({
+        data: {
+          companyId: ctx.companyId, plan: 'PRO', billingCycle: 'YEARLY', amountPaise: 1_180_000, netPaise: 1_000_000, taxPaise: 180_000, gstPercent: 18,
+          razorpayOrderId: `order_rev_${randomUUID()}`, status: 'refunded', consumedAt: now, verifiedAt: now, refundedPaise: 1_180_000, refundedAt: now,
+        },
+      });
     });
 
     const after = await billing.revenue(2, now);
     const d = (pick: (m: ReturnType<typeof monthOf>) => number) => pick(monthOf(after)) - pick(monthOf(before));
-    expect(d((m) => m.collectedPaise)).toBe(3_540_000);
-    expect(d((m) => m.gstPaise)).toBe(540_000);
-    expect(d((m) => m.revenuePaise)).toBe(3_000_000);
+    expect(d((m) => m.collectedPaise)).toBe(4_720_000);
+    expect(d((m) => m.gstPaise)).toBe(720_000);
+    expect(d((m) => m.revenuePaise)).toBe(4_000_000);
     expect(d((m) => m.creditNotePaise)).toBe(500_000);
+    expect(d((m) => m.refundedNetPaise)).toBe(1_000_000);
+    // ₹40,000 before GST, less the ₹5,000 credit note and the ₹10,000 refund: both count, whatever else happened this month.
     expect(d((m) => m.subscriptionRevenuePaise)).toBe(2_500_000);
 
     // A yearly payment of ₹30,000 before GST is ₹2,500 a month; 335 of its 365 days are still to run.
