@@ -267,15 +267,17 @@ describe('Platform config admin API (e2e)', () => {
     // Platform admin: any known flag, for any company; unknown flag 400, unknown company 404.
     const base = `/api/v1/platform/tenants/${companyId}/features`;
     expect(flag(unwrap((await admin().get(base).expect(200)).body), 'ai-advisor')).toMatchObject({ enabled: false, source: 'default' });
-    await admin().put(`${base}/ai-advisor`).send({ enabled: true }).expect(200);
+    // A switch says why (release 11).
+    await admin().put(`${base}/ai-advisor`).send({ enabled: true }).expect(400);
+    await admin().put(`${base}/ai-advisor`).send({ enabled: true, reason: 'Pilot shop', requestId: randomUUID() }).expect(200);
     expect(flag(unwrap((await admin().get(base).expect(200)).body), 'ai-advisor')).toMatchObject({ enabled: true, source: 'override' });
-    await admin().put(`${base}/made-up`).send({ enabled: true }).expect(400);
-    await admin().put(`${base}/ai-advisor`).send({ enabled: 'yes' }).expect(400);
-    await admin().put(`/api/v1/platform/tenants/${randomUUID()}/features/ai-advisor`).send({ enabled: true }).expect(404);
+    await admin().put(`${base}/made-up`).send({ enabled: true, reason: 'Pilot shop', requestId: randomUUID() }).expect(400);
+    await admin().put(`${base}/ai-advisor`).send({ enabled: 'yes', reason: 'Pilot shop', requestId: randomUUID() }).expect(400);
+    await admin().put(`/api/v1/platform/tenants/${randomUUID()}/features/ai-advisor`).send({ enabled: true, reason: 'Pilot shop', requestId: randomUUID() }).expect(404);
 
     // Concurrent writes leave exactly one row.
     await Promise.all(
-      Array.from({ length: 8 }, (_, i) => admin().put(`${base}/optimizer`).send({ enabled: i % 2 === 0 }).expect(200)),
+      Array.from({ length: 8 }, (_, i) => admin().put(`${base}/optimizer`).send({ enabled: i % 2 === 0, reason: 'Concurrency check', requestId: randomUUID() }).expect(200)),
     );
     expect(await flagRows(companyId, 'optimizer')).toBe(1);
     expect(await flagRows(companyId, 'ai-advisor')).toBe(1);

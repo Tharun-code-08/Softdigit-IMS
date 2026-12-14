@@ -121,7 +121,12 @@ export type LimitRow = {
   changes?: boolean;
 };
 export type RateInfo = { planDefault: Record<string, unknown> | null; override: Record<string, unknown> | null; effective: Record<string, unknown> | null; source: 'override' | 'plan' | 'none' };
-export type TenantLimits = { plan: string; planSource: string; resources: LimitRow[]; rate: RateInfo };
+/** When each limit setting last changed (null: never set). A save sends the one it read; a newer change refuses it. */
+export type LimitVersions = { quotas: string | null; rate: string | null; alerts: string | null };
+export type TenantLimits = { plan: string; planSource: string; resources: LimitRow[]; rate: RateInfo; versions?: LimitVersions };
+export type RatePolicy = { limit: number; windowSeconds: number };
+/** A limits save: the new value, why, one id per dialog, and the version that was read. */
+export type LimitsChange<T> = { value: T; reason: string; requestId: string; expectedVersion: string | null };
 
 export type WorkflowVersion = { version: number; status: string; publishedAt: string | null; createdAt: string; nodes: number };
 export type WorkflowVersions = { id: string; key: string; latestVersion: number; enabled: boolean; versions: WorkflowVersion[] };
@@ -221,6 +226,8 @@ export const configCenterApi = {
   setKilled: (feature: string, body: { killed: boolean } & Reasoned) => put<{ feature: string; killed: boolean; changed: boolean; replayed: boolean }>(`/platform/feature-flags/${seg(feature)}/kill`, body),
   limits: (companyId: string) => get<TenantLimits>(`/platform/tenant-usage/${seg(companyId)}/limits`),
   previewLimits: (companyId: string, policies: Record<string, QuotaPolicy>) => post<TenantLimits>(`/platform/tenant-usage/${seg(companyId)}/limits/preview`, policies),
+  saveQuotas: (companyId: string, body: LimitsChange<Record<string, QuotaPolicy>>) => put<{ policies: Record<string, QuotaPolicy>; version: string }>(`/platform/tenant-usage/${seg(companyId)}/quotas`, body),
+  saveRate: (companyId: string, body: LimitsChange<RatePolicy>) => put<{ policy: RatePolicy; version: string }>(`/platform/tenant-usage/${seg(companyId)}/rate-policy`, body),
   workflows: (companyId: string) => get<{ id: string; key: string; name: string; enabled: boolean; isSystem: boolean; latestVersion: number }[]>(`/platform/tenants/${seg(companyId)}/workflows`),
   workflowVersions: (companyId: string, id: string) => get<WorkflowVersions>(`/platform/tenants/${seg(companyId)}/workflows/${seg(id)}/versions`),
   rollback: (companyId: string, id: string, body: { version: number; expectedLatest: number; reason: string }) =>

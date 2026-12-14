@@ -338,7 +338,7 @@ describe('System Operations and Configuration Center (e2e)', () => {
     const savedKills = await asSystem(() => prisma.systemSetting.findUnique({ where: { key: FLAG_KILLS_KEY }, select: { value: true } }));
     const before = new Date();
     try {
-      ok(await api.put(`/api/v1/platform/tenants/${a.companyId}/features/optimizer`).send({ enabled: true }));
+      ok(await api.put(`/api/v1/platform/tenants/${a.companyId}/features/optimizer`).send({ enabled: true, reason: 'Pilot shop', requestId: randomUUID() }));
       expect(await flags.isEnabled(a.companyId, 'optimizer')).toBe(true);
       expect(await flags.isEnabled(b.companyId, 'optimizer')).toBe(false);
       const bList = ok<{ feature: string; enabled: boolean; source: string }[]>(await api.get(`/api/v1/platform/tenants/${b.companyId}/features`));

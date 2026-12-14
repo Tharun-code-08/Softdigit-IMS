@@ -23,6 +23,7 @@ export const workflowAdminApi = {
   },
   async list(companyId: string) { return unwrap<WorkflowRow[]>((await api.get(`${tenant(companyId)}/workflows`)).data); },
   async create(companyId: string, body: WorkflowGraph) { return unwrap<WorkflowRow>((await api.post(`${tenant(companyId)}/workflows`, body)).data); },
+  async update(companyId: string, id: string, body: WorkflowGraph) { return unwrap<WorkflowRow>((await api.put(`${tenant(companyId)}/workflows/${encodeURIComponent(id)}`, body)).data); },
   async enable(companyId: string, id: string) { return unwrap<WorkflowRow>((await api.post(`${tenant(companyId)}/workflows/${id}/enable`)).data); },
 };
 
@@ -35,6 +36,8 @@ export const policyAdminApi = {
 
 export const featureFlagAdminApi = {
   async list(companyId: string) { return unwrap<FeatureFlag[]>((await api.get(`${tenant(companyId)}/features`)).data); },
-  async set(companyId: string, feature: string, enabled: boolean) { return unwrap<FeatureFlag>((await api.put(`${tenant(companyId)}/features/${encodeURIComponent(feature)}`, { enabled })).data); },
+  async set(companyId: string, feature: string, enabled: boolean, reason: string, requestId: string) {
+    return unwrap<FeatureFlag & { replayed: boolean }>((await api.put(`${tenant(companyId)}/features/${encodeURIComponent(feature)}`, { enabled, reason, requestId })).data);
+  },
 };
 

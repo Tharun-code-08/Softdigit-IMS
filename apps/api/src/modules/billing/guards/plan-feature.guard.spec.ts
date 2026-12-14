@@ -69,7 +69,10 @@ function ctx(cls: new () => object, method: string, companyId: string | null = '
 }
 
 function setup(plan: SubscriptionPlan | null, documents = 0) {
-  const subscriptions = { currentPlan: jest.fn().mockResolvedValue(plan), trialDocumentCount: jest.fn().mockResolvedValue(documents) };
+  const subscriptions = {
+    currentPlan: jest.fn().mockResolvedValue(plan),
+    entitlements: jest.fn().mockResolvedValue({ plan, grants: new Set<string>() }),
+    trialDocumentCount: jest.fn().mockResolvedValue(documents) };
   return { guard: new PlanFeatureGuard(new Reflector(), subscriptions as unknown as SubscriptionService), subscriptions };
 }
 
@@ -102,7 +105,7 @@ describe('PlanFeatureGuard', () => {
     for (const method of ['GET', 'HEAD', 'OPTIONS']) {
       await expect(guard.canActivate(ctx(ContractsController, method))).resolves.toBe(true);
     }
-    expect(subscriptions.currentPlan).not.toHaveBeenCalled();
+    expect(subscriptions.entitlements).not.toHaveBeenCalled();
   });
 
   it('gates a route outside the module registry by the feature it names (#240)', async () => {
@@ -188,7 +191,7 @@ describe('PlanFeatureGuard', () => {
     await expect(guard.canActivate(ctx(OpenController, 'POST'))).resolves.toBe(true);
     await expect(guard.canActivate(ctx(ContractsController, 'POST', null))).resolves.toBe(true);
     await expect(guard.canActivate(ctx(ContractsController, 'POST', 'c1', 'rpc'))).resolves.toBe(true);
-    expect(subscriptions.currentPlan).not.toHaveBeenCalled();
+    expect(subscriptions.entitlements).not.toHaveBeenCalled();
   });
 
   it('lets an unknown company through (other guards and services handle it)', async () => {

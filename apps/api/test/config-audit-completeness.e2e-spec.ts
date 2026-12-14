@@ -164,7 +164,7 @@ describe('Platform config audit completeness (e2e)', () => {
 
     // Feature flags.
     await audited('PUT /platform/tenants/:companyId/features/:feature', 'platform_feature_flag_set', () =>
-      admin().put(`${base}/features/ai-advisor`).send({ enabled: true }));
+      admin().put(`${base}/features/ai-advisor`).send({ enabled: true, reason: 'Pilot shop', requestId: randomUUID() }));
 
     // Custom fields: create, update, archive, restore.
     const created = await audited('POST /platform/tenants/:companyId/draft/custom-fields', 'platform_custom_field_set', () =>

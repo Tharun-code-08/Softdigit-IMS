@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { apiErrorInfo, errorMessage } from '@/lib/api';
-import { policyAdminApi, workflowAdminApi } from '@/lib/workflow-admin-api';
+import { policyAdminApi, workflowAdminApi, type WorkflowRow } from '@/lib/workflow-admin-api';
 
 const roles = ['PURCHASE_MANAGER', 'ADMIN', 'OWNER'];
 function graphFor(steps: string[]) {
@@ -17,15 +17,40 @@ function graphFor(steps: string[]) {
     from = gate;
   });
   nodes.push({ key: 'approved', kind: 'TERMINAL', terminalReason: 'approved' }, { key: 'rejected', kind: 'TERMINAL', terminalReason: 'rejected' });
-  return { key: 'purchase-order-approval-chain', name: 'Purchase order approval chain', nodes, edges };
+  return { key: APPROVAL_CHAIN_KEY, name: 'Purchase order approval chain', nodes, edges };
 }
 
+export const APPROVAL_CHAIN_KEY = 'purchase-order-approval-chain';
+
+/** The approver roles of a saved chain, in order, read back from its graph. */
+export function savedLevels(row: WorkflowRow | undefined): string[] {
+  const nodes = (row?.document?.nodes ?? []) as { key?: string; action?: { type?: string; params?: { approverRole?: string } } }[];
+  return nodes
+    .filter((n) => n.action?.type === 'approval' && /^approval-\d+$/.test(n.key ?? ''))
+    .sort((a, b) => Number(a.key!.slice(9)) - Number(b.key!.slice(9)))
+    .map((n) => n.action?.params?.approverRole ?? '');
+}
+
+/**
+ * The purchase order approval chain. The first save creates the shop's workflow; every later save publishes a new
+ * version of that same workflow (before this, a second save tried to create it again and was refused).
+ */
 export function ApprovalChainPage() {
-  const { companyId = '' } = useParams(); const qc = useQueryClient(); const [count, setCount] = useState(2); const [saved, setSaved] = useState('');
+  const { companyId = '' } = useParams(); const qc = useQueryClient(); const [count, setCount] = useState<number | null>(null); const [saved, setSaved] = useState('');
   const catalog = useQuery({ queryKey: ['workflow-catalog', companyId], queryFn: () => workflowAdminApi.catalog(companyId) });
-  const mutation = useMutation({ mutationFn: () => workflowAdminApi.create(companyId, graphFor(Array.from({ length: count }, (_, i) => roles[i % roles.length]))), onSuccess: (row) => { setSaved(`Saved workflow ${row.key}`); qc.invalidateQueries({ queryKey: ['workflows', companyId] }); } });
+  const workflows = useQuery({ queryKey: ['workflows', companyId], queryFn: () => workflowAdminApi.list(companyId) });
+  const existing = workflows.data?.find((w) => w.key === APPROVAL_CHAIN_KEY && !w.isSystem);
+  const current = savedLevels(existing);
+  const levels = count ?? (current.length >= 2 ? current.length : 2);
+  const mutation = useMutation({
+    mutationFn: () => {
+      const graph = graphFor(Array.from({ length: levels }, (_, i) => roles[i % roles.length]));
+      return existing ? workflowAdminApi.update(companyId, existing.id, graph) : workflowAdminApi.create(companyId, graph);
+    },
+    onSuccess: (row) => { setSaved(`Saved: version ${row.latestVersion} of ${row.key}`); setCount(null); void qc.invalidateQueries({ queryKey: ['workflows', companyId] }); },
+  });
   const unsupported = catalog.data && !catalog.data.actions.some((x) => x.type === 'approval');
-  return <div className="space-y-4"><h2 className="text-xl font-semibold">Approval chain</h2><p className="text-sm text-slate-600">Build a compiler-validated approval graph for purchase orders.</p>{unsupported && <p className="rounded bg-amber-50 p-3 text-sm text-amber-800">The API has not registered the approval action for this tenant.</p>}<label className="block text-sm">Approval levels<select className="mt-1 block rounded border p-2" value={count} onChange={(e) => setCount(Number(e.target.value))}>{[2, 3, 4].map((n) => <option key={n}>{n}</option>)}</select></label><div className="rounded border bg-slate-50 p-3 text-sm">{Array.from({ length: count }, (_, i) => <div key={i}>Level {i + 1}: {roles[i % roles.length]}</div>)}</div><button disabled={Boolean(unsupported) || mutation.isPending} onClick={() => mutation.mutate()} className="rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-50">{mutation.isPending ? 'Saving…' : 'Save approval chain'}</button>{saved && <p className="text-sm text-green-700">{saved}</p>}{mutation.isError && <p role="alert" className="text-sm text-red-700">{errorMessage(mutation.error)} {apiErrorInfo(mutation.error).details ? 'Review the compiler details.' : ''}</p>}</div>;
+  return <div className="space-y-4"><h2 className="text-xl font-semibold">Approval chain</h2><p className="text-sm text-slate-600">Build a compiler-validated approval graph for purchase orders.</p>{unsupported && <p className="rounded bg-amber-50 p-3 text-sm text-amber-800">The API has not registered the approval action for this tenant.</p>}{existing && <p className="text-sm text-slate-700">In use: version {existing.latestVersion}, {current.length} levels{existing.enabled ? '' : ' (switched off: switch it on under Workflows before changing it)'}. Saving publishes a new version; running approvals finish on theirs.</p>}<label className="block text-sm">Approval levels<select className="mt-1 block rounded border p-2" value={levels} onChange={(e) => setCount(Number(e.target.value))}>{[2, 3, 4].map((n) => <option key={n}>{n}</option>)}</select></label><div className="rounded border bg-slate-50 p-3 text-sm">{Array.from({ length: levels }, (_, i) => <div key={i}>Level {i + 1}: {roles[i % roles.length]}</div>)}</div><button disabled={Boolean(unsupported) || mutation.isPending || workflows.isPending} onClick={() => mutation.mutate()} className="rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-50">{mutation.isPending ? 'Saving…' : existing ? 'Save new version' : 'Save approval chain'}</button>{saved && <p className="text-sm text-green-700">{saved}</p>}{mutation.isError && <p role="alert" className="text-sm text-red-700">{errorMessage(mutation.error)} {apiErrorInfo(mutation.error).details ? 'Review the compiler details.' : ''}</p>}</div>;
 }
 
 /** The policies in the order being edited; any the order doesn't name yet keep their server position at the end. */

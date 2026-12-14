@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { SubscriptionPlan } from '@prisma/client';
-import { planAllowsFeature } from '../plans/plan-config';
+import { entitledTo } from '../plans/feature-grants';
+import type { PlanFeature } from '../plans/plan-config';
 import type { ResolvedConfig } from './config-resolver.service';
 import { MODULE_KEYS, MODULE_REGISTRY, ModuleDefinition, ModuleKey, isModuleKey } from './module-registry';
 
@@ -23,11 +24,13 @@ export class ModuleRegistryService {
     config: Pick<ResolvedConfig, 'modules'>,
     plan: SubscriptionPlan,
     permissions: ReadonlySet<string>,
+    /** Features granted to this shop as a deal (PR 2); none means the plan alone decides. */
+    grants?: ReadonlySet<PlanFeature>,
   ): boolean {
     const mod = MODULE_REGISTRY[key];
     return (
       this.isEnabledInConfig(key, config) &&
-      (mod.planGate === null || planAllowsFeature(plan, mod.planGate)) &&
+      (mod.planGate === null || entitledTo(plan, mod.planGate, grants)) &&
       (mod.requiredPermission === null || permissions.has(mod.requiredPermission))
     );
   }
@@ -44,7 +47,8 @@ export class ModuleRegistryService {
     config: Pick<ResolvedConfig, 'modules'>,
     plan: SubscriptionPlan,
     permissions: ReadonlySet<string>,
+    grants?: ReadonlySet<PlanFeature>,
   ): ModuleKey[] {
-    return MODULE_KEYS.filter((key) => this.isUsable(key, config, plan, permissions));
+    return MODULE_KEYS.filter((key) => this.isUsable(key, config, plan, permissions, grants));
   }
 }

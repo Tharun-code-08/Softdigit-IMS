@@ -40,6 +40,8 @@ import { SystemHealthPage } from '@/pages/operations/SystemHealthPage';
 import { TracePage } from '@/pages/operations/TracePage';
 import { FeatureRegistryPage } from '@/pages/config/FeatureRegistryPage';
 import { TenantLimitsPage } from '@/pages/config/TenantLimitsPage';
+import { PlansPage } from '@/pages/billing/PlansPage';
+import { TenantPlanFeaturesPage } from '@/pages/billing/TenantPlanFeaturesPage';
 import { TenantWorkflowsPage } from '@/pages/config/TenantWorkflowsPage';
 import { DeliveriesPage, SuppressionsPage, WorkspaceMailPage } from '@/pages/communications/CommunicationsPages';
 import { AutomatedEmailsPage, CampaignPage, CampaignsPage, NewCampaignPage } from '@/pages/communications/MarketingPages';
@@ -92,6 +94,7 @@ export function App() {
           <Route path="/users/:userId" element={<UserDetailPage />} />
           <Route path="/support-access" element={<SupportAccessPage />} />
           <Route path="/support-access/:id" element={<SupportSessionPage />} />
+          <Route path="/plans" element={<PlansPage />} />
           <Route path="/coupons" element={<CouponsPage />} />
           <Route path="/pricing-switchover" element={<PricingSwitchoverPage />} />
           <Route path="/leads" element={<LeadsPage />} />
@@ -113,6 +116,7 @@ export function App() {
             <Route path="features" element={<FeatureFlagsPage />} />
             <Route path="ai-allowance" element={<AiAllowancePage />} />
             <Route path="billing" element={<TenantBillingPage />} />
+            <Route path="plan-features" element={<TenantPlanFeaturesPage />} />
             <Route path="enterprise" element={<TenantEnterprisePage />} />
             <Route path="lifecycle" element={<TenantLifecyclePage />} />
             <Route path="people" element={<UsersPage />} />
