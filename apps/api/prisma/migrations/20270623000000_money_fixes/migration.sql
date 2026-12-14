@@ -14,7 +14,7 @@ ALTER TABLE "subscription_invoices" ADD CONSTRAINT "subscription_invoices_compan
 
 -- 4. Every change of an Enterprise customer's terms, and whom the notice went to.
 CREATE TABLE "company_plan_override_history" (
-    "id" UUID NOT NULL DEFAULT gen_random_uuid(),
+    "id" UUID NOT NULL,
     "company_id" UUID NOT NULL,
     "change" TEXT NOT NULL,
     "before" JSONB,
