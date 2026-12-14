@@ -1,6 +1,8 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Put, UseGuards } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { assertPlatformStepUp } from '../../common/auth/platform-step-up';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { ParseWorkflowFeaturePipe } from '../../common/workflow-engine/ops/feature-flag.pipe';
@@ -11,6 +13,8 @@ import { FlagKillDto, TenantFlagChangeDto } from '../platform/platform-change.dt
 import { PlatformFeatureFlagsService } from './platform-feature-flags.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
+/** Switching prices (release 13): the flags that change what customers pay need a step-up pass. */
+export const PRICE_FLAGS: ReadonlySet<string> = new Set(['new-pricing']);
 
 /** Workflow feature flags per tenant. Any flag, including dark-launched ones, is set here. */
 @ApiTags('platform')
@@ -18,7 +22,7 @@ const uuid = new ParseUUIDPipe({ version: '4' });
 @UseGuards(PlatformAdminGuard)
 @Throttle({ global: { ttl: 60_000, limit: PLATFORM_CONFIG_RATE_LIMIT } })
 export class PlatformFeatureFlagsController {
-  constructor(private readonly flags: PlatformFeatureFlagsService) {}
+  constructor(private readonly flags: PlatformFeatureFlagsService, private readonly config: ConfigService) {}
 
   @Get(':companyId/features')
   @ApiOperation({ summary: "A tenant's workflow feature flags and where each value comes from" })
@@ -33,7 +37,9 @@ export class PlatformFeatureFlagsController {
     @Param('feature', ParseWorkflowFeaturePipe) feature: WorkflowFeature,
     @Body() dto: TenantFlagChangeDto,
     @CurrentUser() actor: RequestUser,
+    @Headers() headers: Record<string, unknown>,
   ) {
+    if (PRICE_FLAGS.has(feature)) assertPlatformStepUp(this.config, headers, actor.id);
     return this.flags.set(companyId, feature, dto.enabled, actor, { reason: dto.reason, requestId: dto.requestId });
   }
 }
@@ -44,7 +50,7 @@ export class PlatformFeatureFlagsController {
 @UseGuards(PlatformAdminGuard)
 @Throttle({ global: { ttl: 60_000, limit: PLATFORM_CONFIG_RATE_LIMIT } })
 export class PlatformFeatureRegistryController {
-  constructor(private readonly flags: PlatformFeatureFlagsService) {}
+  constructor(private readonly flags: PlatformFeatureFlagsService, private readonly config: ConfigService) {}
 
   @Get()
   @ApiOperation({ summary: 'Every flag: description, owner, dates, default, override counts, kill switch and stale reasons' })
@@ -54,7 +60,8 @@ export class PlatformFeatureRegistryController {
 
   @Put(':feature/kill')
   @ApiOperation({ summary: 'Turn a flag off for every tenant (or lift that), with a reason; audited' })
-  kill(@Param('feature') feature: string, @Body() dto: FlagKillDto, @CurrentUser() actor: RequestUser) {
+  kill(@Param('feature') feature: string, @Body() dto: FlagKillDto, @CurrentUser() actor: RequestUser, @Headers() headers: Record<string, unknown>) {
+    if (PRICE_FLAGS.has(feature)) assertPlatformStepUp(this.config, headers, actor.id);
     return this.flags.setKilled(actor, feature, dto.killed, dto.reason, dto.requestId);
   }
 }

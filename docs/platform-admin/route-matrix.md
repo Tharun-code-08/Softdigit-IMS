@@ -6,7 +6,7 @@ Every route below is behind `PlatformAdminGuard`: an allowlisted email (`PLATFOR
 
 Columns read the source with regular expressions (see the script): **Audit** and **System access** are per controller; **Used by** searches the front ends for the path and can miss dynamic paths.
 
-Total: 220 routes; used by the admin app: 211; by the web app only: 2; by neither: 7.
+Total: 231 routes; used by the admin app: 222; by the web app only: 2; by neither: 7.
 
 | Method | Path | Controller | Throttled | Audit | System access | Used by |
 |---|---|---|---|---|---|---|
@@ -25,6 +25,8 @@ Total: 220 routes; used by the admin app: 211; by the web app only: 2; by neithe
 | GET | `platform/audit` | PlatformOverviewController | yes | yes | yes | admin, web |
 | GET | `platform/audit/export` | PlatformOverviewController | yes | yes | yes | admin, web |
 | GET | `platform/audit/meta` | PlatformOverviewController | yes | yes | yes | admin |
+| GET | `platform/billing/invoice-register` | PlatformMoneyController | yes | yes | yes | admin |
+| GET | `platform/billing/invoice-register/export` | PlatformMoneyController | yes | yes | yes | admin |
 | GET | `platform/config/compatibility` | PlatformConfigCompatibilityController | yes | no | yes | none |
 | GET | `platform/coupons` | PlatformCouponsController | global only | yes | yes | admin |
 | POST | `platform/coupons` | PlatformCouponsController | global only | yes | yes | admin |
@@ -113,6 +115,9 @@ Total: 220 routes; used by the admin app: 211; by the web app only: 2; by neithe
 | GET | `platform/security/events` | PlatformSecurityController | yes | yes | yes | admin, web |
 | GET | `platform/security/retention` | PlatformSecurityController | yes | yes | yes | admin |
 | GET | `platform/security/summary` | PlatformSecurityController | yes | yes | yes | admin |
+| GET | `platform/step-up` | PlatformStepUpController | global only | no | yes | admin |
+| POST | `platform/step-up/email-code` | PlatformStepUpController | yes | no | yes | admin |
+| POST | `platform/step-up/verify` | PlatformStepUpController | yes | no | yes | admin |
 | POST | `platform/subscriptions/backfill-invoices` | PlatformSubscriptionsController | global only | yes | yes | admin |
 | GET | `platform/subscriptions/dashboard` | PlatformSubscriptionsController | global only | yes | yes | admin, web |
 | GET | `platform/support-sessions` | PlatformUsersController | yes | yes | yes | admin, web |
@@ -162,6 +167,11 @@ Total: 220 routes; used by the admin app: 211; by the web app only: 2; by neithe
 | GET | `platform/tenants/:companyId/billing` | PlatformLifecycleController | yes | yes | yes | admin, web |
 | GET | `platform/tenants/:companyId/billing/invoices/:invoiceId/pdf` | PlatformLifecycleController | yes | yes | yes | admin, web |
 | POST | `platform/tenants/:companyId/billing/offline-payment` | PlatformPlanOverrideController | yes | yes | yes | admin |
+| POST | `platform/tenants/:companyId/billing/payments/:paymentId/credit-notes` | PlatformMoneyController | yes | yes | yes | admin |
+| POST | `platform/tenants/:companyId/billing/payments/:paymentId/refund-preview` | PlatformMoneyController | yes | yes | yes | admin |
+| POST | `platform/tenants/:companyId/billing/payments/:paymentId/refunds` | PlatformMoneyController | yes | yes | yes | admin |
+| POST | `platform/tenants/:companyId/billing/period` | PlatformMoneyController | yes | yes | yes | admin, web |
+| POST | `platform/tenants/:companyId/billing/period/preview` | PlatformMoneyController | yes | yes | yes | admin |
 | GET | `platform/tenants/:companyId/draft/custom-fields` | PlatformCustomFieldsController | yes | yes | no | admin, web |
 | POST | `platform/tenants/:companyId/draft/custom-fields` | PlatformCustomFieldsController | yes | yes | no | admin, web |
 | PATCH | `platform/tenants/:companyId/draft/custom-fields/:id` | PlatformCustomFieldsController | yes | yes | no | admin, web |
@@ -189,6 +199,7 @@ Total: 220 routes; used by the admin app: 211; by the web app only: 2; by neithe
 | DELETE | `platform/tenants/:companyId/plan-override` | PlatformPlanOverrideController | yes | yes | yes | admin |
 | GET | `platform/tenants/:companyId/plan-override` | PlatformPlanOverrideController | yes | yes | yes | admin |
 | PUT | `platform/tenants/:companyId/plan-override` | PlatformPlanOverrideController | yes | yes | yes | admin |
+| GET | `platform/tenants/:companyId/plan-override/history` | PlatformPlanOverrideController | yes | yes | yes | admin |
 | GET | `platform/tenants/:companyId/policies` | PlatformPoliciesController | yes | yes | no | admin, web |
 | POST | `platform/tenants/:companyId/policies` | PlatformPoliciesController | yes | yes | no | admin, web |
 | DELETE | `platform/tenants/:companyId/policies/:id` | PlatformPoliciesController | yes | yes | no | admin, web |

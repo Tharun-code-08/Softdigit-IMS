@@ -5,6 +5,7 @@ import { OverviewPage } from './pages/overview/OverviewPage';
 import { HealthPage } from './pages/overview/HealthPage';
 import { PlatformAuditPage } from './pages/audit/PlatformAuditPage';
 import { RevenuePage } from './pages/billing/RevenuePage';
+import { InvoiceRegisterPage } from './pages/billing/InvoiceRegisterPage';
 import { TenantBillingPage } from './pages/billing/TenantBillingPage';
 import { TenantLifecyclePage } from './pages/billing/TenantLifecyclePage';
 import { Layout } from '@/components/Layout';
@@ -74,6 +75,7 @@ export function App() {
           <Route path="/incidents/:incidentId" element={<IncidentDetailPage />} />
           <Route path="/maintenance" element={<MaintenancePage />} />
           <Route path="/revenue" element={<RevenuePage />} />
+          <Route path="/invoice-register" element={<InvoiceRegisterPage />} />
           <Route path="/usage" element={<NoisyTenantsPage />} />
           <Route path="/emails" element={<EmailPreviewsPage />} />
           <Route path="/operations" element={<SystemHealthPage />} />

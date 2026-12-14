@@ -336,6 +336,8 @@ enum AuthChallengePurpose {
   STEP_UP
   /// Step-up fallback: a code sent to the account's email.
   STEP_UP_EMAIL
+  /// Control Center step-up (release 13): a code emailed to a platform admin before a money or account change.
+  PLATFORM_STEP_UP_EMAIL
 }
 
 enum EmailSenderType {
@@ -478,6 +480,7 @@ model Company {
   products                  Product[]
   subscriptionPayments      SubscriptionPayment[]
   planOverride              CompanyPlanOverride?
+  planOverrideHistory       CompanyPlanOverrideHistory[]
   featureGrants             CompanyFeatureGrant[]
   subscriptionInvoices      SubscriptionInvoice[]
   engagementSnapshots       CompanyEngagementSnapshot[]
@@ -1231,6 +1234,26 @@ model CompanyPlanOverride {
   @@map("company_plan_overrides")
 }
 
+/// Every change of an Enterprise customer's terms (release 13): what it was and became, why, who, and how many people
+/// the notice went to. Written only by platform admins; the workspace may read its own.
+model CompanyPlanOverrideHistory {
+  id             String   @id @default(uuid()) @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  /// set or clear
+  change         String
+  before         Json?
+  after          Json?
+  reason         String
+  changedByEmail String   @map("changed_by_email")
+  noticeSentTo   Int      @default(0) @map("notice_sent_to")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("company_plan_override_history")
+}
+
 /// A feature unlocked for one workspace as a deal, on top of its plan. Written only by platform admins, read under the
 /// company's own scope by the plan checks (common/plans/feature-grants.ts). A revoked or ended grant gives nothing.
 model CompanyFeatureGrant {
@@ -1358,9 +1381,12 @@ model SubscriptionInvoice {
   sellerGstin            String?          @map("seller_gstin")
   periodStartsAt         DateTime?        @map("period_starts_at") @db.Timestamptz(6)
   periodEndsAt           DateTime?        @map("period_ends_at") @db.Timestamptz(6)
+  /// CREDIT_NOTE: why it was issued (release 13).
+  reason                 String?
   createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  company  Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// Restrict (release 13): invoices are tax records, so a company with invoices cannot be deleted with them.
+  company  Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
   payments SubscriptionPayment[]
   relatedInvoice SubscriptionInvoice?  @relation("InvoiceCreditNotes", fields: [relatedInvoiceId], references: [id], onDelete: SetNull)
   creditNotes    SubscriptionInvoice[] @relation("InvoiceCreditNotes")

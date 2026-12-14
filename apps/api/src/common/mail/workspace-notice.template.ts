@@ -22,11 +22,15 @@ export type WorkspaceNotice =
   /** A Softdigit administrator changed the plan; `until` is when the paid or complimentary period ends. */
   | { type: 'plan_changed'; companyName: string; planName: string; billingCycle: string | null; until: string | null; complimentary: boolean }
   | { type: 'trial_extended'; companyName: string; days: number; trialEndsOn: string }
+  /** Release 13: a Softdigit administrator changed (or removed) the workspace's Enterprise terms. */
+  | { type: 'enterprise_terms_changed'; companyName: string; removed: boolean; terms: [string, string | null][] }
+  /** Release 13: a Softdigit administrator ended or shortened the paid period. */
+  | { type: 'paid_period_changed'; companyName: string; endsOn: string; endedNow: boolean }
   /** A backup, manual or scheduled, failed on its last attempt. Nothing about the cause is in the mail. */
   | { type: 'backup_failed'; companyName: string; scheduled: boolean; at: string };
 
 /** The notices that are about the plan and its billing, so the workspace's billing contact gets them too. */
-export const BILLING_NOTICE_TYPES: ReadonlySet<WorkspaceNotice['type']> = new Set(['account_suspended', 'account_reactivated', 'plan_changed', 'trial_extended']);
+export const BILLING_NOTICE_TYPES: ReadonlySet<WorkspaceNotice['type']> = new Set(['account_suspended', 'account_reactivated', 'plan_changed', 'trial_extended', 'enterprise_terms_changed', 'paid_period_changed']);
 
 export function describeWorkspaceNotice(notice: WorkspaceNotice, origin: string): NoticeEmail {
   const base = { kind: 'account' as const, subtitle: notice.companyName, greetingName: null };
@@ -178,6 +182,36 @@ export function describeWorkspaceNotice(notice: WorkspaceNotice, origin: string)
           'Choose a plan any time before then to keep your data and carry on without a break.',
         ],
         button: { label: 'Choose a plan', url: `${origin}/upgrade` },
+      };
+    case 'enterprise_terms_changed':
+      return {
+        ...billing,
+        subject: notice.removed ? 'Your SoftdigitIMS Enterprise terms have ended' : 'Your SoftdigitIMS Enterprise terms have changed',
+        title: notice.removed ? 'Enterprise terms ended' : 'Enterprise terms changed',
+        preheader: notice.removed ? `${notice.companyName} is back on its plan's own limits and price.` : `New terms for ${notice.companyName} are in effect.`,
+        paragraphs: notice.removed
+          ? [`Softdigit ended the Enterprise terms of ${notice.companyName}. The workspace now uses its plan's own limits and price.`, 'If you did not expect this, reply to this email and we will look into it with you.']
+          : [`Softdigit changed the Enterprise terms of ${notice.companyName}. They are in effect now.`, 'If you did not expect this, reply to this email and we will look into it with you.'],
+        details: [['Workspace', notice.companyName], ...notice.terms],
+        button: { label: 'Open billing', url: `${origin}/upgrade` },
+      };
+    case 'paid_period_changed':
+      return {
+        ...billing,
+        subject: notice.endedNow ? 'Your SoftdigitIMS paid period has ended' : 'Your SoftdigitIMS paid period now ends sooner',
+        title: notice.endedNow ? 'Paid period ended' : 'Paid period shortened',
+        preheader: notice.endedNow ? `The paid period of ${notice.companyName} ended on ${notice.endsOn}.` : `The paid period of ${notice.companyName} now ends on ${notice.endsOn}.`,
+        paragraphs: [
+          notice.endedNow
+            ? `Softdigit ended the paid period of ${notice.companyName} on ${notice.endsOn}. Your data is kept; choose a plan to carry on.`
+            : `Softdigit changed the end of the paid period of ${notice.companyName} to ${notice.endsOn}.`,
+          'Any refund that goes with this is sent separately, with its credit note. If you did not expect this, reply to this email.',
+        ],
+        details: [
+          ['Workspace', notice.companyName],
+          [notice.endedNow ? 'Ended' : 'Now ends', notice.endsOn],
+        ],
+        button: { label: 'Open billing', url: `${origin}/upgrade` },
       };
     case 'backup_failed':
       return {

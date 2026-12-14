@@ -66,13 +66,13 @@ describe('BillingRefundService.issueCreditNote', () => {
   it('splits the refund into price and GST as the payment was charged', async () => {
     const { service, invoices } = setup();
     await service.issueCreditNote({ paymentId: 'p1', refundedPaise: 1_770_000 });
-    expect(invoices.createCreditNote).toHaveBeenCalledWith({ original: expect.objectContaining({ id: 'i1' }), amountPaise: 1_500_000, taxPaise: 270_000 });
+    expect(invoices.createCreditNote).toHaveBeenCalledWith({ original: expect.objectContaining({ id: 'i1' }), amountPaise: 1_500_000, taxPaise: 270_000, reason: undefined }, undefined);
   });
 
   it('caps the credit at what was paid and refuses a payment with no invoice', async () => {
     const { service, invoices } = setup();
     await service.issueCreditNote({ paymentId: 'p1', refundedPaise: 99_999_999 });
-    expect(invoices.createCreditNote).toHaveBeenCalledWith(expect.objectContaining({ amountPaise: 3_000_000, taxPaise: 540_000 }));
+    expect(invoices.createCreditNote).toHaveBeenCalledWith(expect.objectContaining({ amountPaise: 3_000_000, taxPaise: 540_000 }), undefined);
     const none = setup({ payment: { id: 'p1', companyId: 'c1', invoiceId: null, amountPaise: 1, taxPaise: 0 } });
     await expect(none.service.issueCreditNote({ paymentId: 'p1', refundedPaise: 1 })).rejects.toThrow('no invoice');
   });

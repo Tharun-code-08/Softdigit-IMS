@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { PlatformStepUpGuard, RequirePlatformStepUp } from '@/common/auth/platform-step-up';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
@@ -46,6 +47,8 @@ export class PlatformUsersController {
 
   @Post('users/:userId/mfa/reset')
   @HttpCode(200)
+  @RequirePlatformStepUp()
+  @UseGuards(PlatformStepUpGuard)
   @Throttle({ global: { ttl: 60_000, limit: 20 } })
   @ApiOperation({ summary: 'Remove the authenticator and backup codes, end every session; enrolment is asked for at the next sign-in' })
   resetMfa(@CurrentUser() admin: RequestUser, @Param('userId', ParseUUIDPipe) userId: string, @Body() dto: ResetMfaDto) {

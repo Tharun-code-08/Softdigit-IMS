@@ -7,7 +7,8 @@ const MAX_ATTEMPTS = 5;
  * Deletes e2e test companies, with the rows that would otherwise block it.
  *
  * Metering (tenant_usage_*, tenant_quota_*, tenant_operations,
- * tenant_storage_objects) and support sessions reference companies with
+ * tenant_storage_objects), support sessions and, since release 13, SaaS
+ * invoices and credit notes (subscription_invoices) reference companies with
  * ON DELETE RESTRICT on purpose: in production they are billing and audit
  * evidence and must not disappear with a company. Every authenticated request a
  * test makes records usage for its tenant, partly from background workers, so a
@@ -42,6 +43,9 @@ export async function deleteTestCompanies(prisma: PrismaService, companyIds: rea
         await tx.tenantUsageSnapshot.deleteMany(byCompany);
         await tx.tenantStorageObject.deleteMany(byCompany);
         await tx.tenantOperation.deleteMany(byCompany);
+        // Tax records: kept when a real company goes, so tests remove them first (credit notes and payments only point
+        // at an invoice with ON DELETE SET NULL).
+        await tx.subscriptionInvoice.deleteMany(byCompany);
         await tx.company.deleteMany({ where: { id: { in: ids } } });
       });
       return;

@@ -6,8 +6,8 @@ import { RevenueFiguresService, type RevenueFigures } from '../platform/revenue-
 import { SubscriptionInvoiceService } from '../subscription-lifecycle/subscription-invoice.service';
 
 /**
- * Billing reads for the Control Center: one tenant's invoices and payments, and platform revenue by month. Read-only;
- * no refunds or retries (the payment provider integration supports neither).
+ * Billing reads for the Control Center: one tenant's invoices and payments, and platform revenue by month. Read only;
+ * refunds and credit notes are recorded through PlatformMoneyService.
  */
 @Injectable()
 export class PlatformBillingService {
@@ -17,21 +17,57 @@ export class PlatformBillingService {
     private readonly figures: RevenueFiguresService,
   ) {}
 
-  tenant(companyId: string) {
+  /**
+   * One tenant's invoices (with credit notes and what each credits), payments (with refunds, how they were paid and
+   * every status they went through) and the paid period, for the Control Center's billing page. Read only.
+   */
+  tenant(companyId: string, creditNotesEnabled = false) {
     return TenantContext.runWithSystemAccess(async () => {
-      const exists = await this.prisma.company.findUnique({ where: { id: companyId }, select: { id: true } });
-      if (!exists) throw new NotFoundException('That tenant does not exist.');
+      const company = await this.prisma.company.findUnique({
+        where: { id: companyId },
+        select: { id: true, subscriptionPlan: true, subscriptionStatus: true, billingCycle: true, subscriptionEndsAt: true, complimentary: true, pendingPlan: true },
+      });
+      if (!company) throw new NotFoundException('That tenant does not exist.');
       const [invoices, payments] = await Promise.all([
         // Read only: looking must not create invoices (the tenant's own billing page backfills).
-        this.invoices.listForCompany(companyId, { backfill: false }),
+        this.prisma.subscriptionInvoice.findMany({
+          where: { companyId },
+          orderBy: { issuedAt: 'desc' },
+          select: {
+            id: true, invoiceNumber: true, plan: true, billingCycle: true, amountPaise: true, taxPaise: true, totalPaise: true, currency: true,
+            documentType: true, issuedAt: true, reason: true, relatedInvoice: { select: { id: true, invoiceNumber: true } },
+          },
+        }),
         this.prisma.subscriptionPayment.findMany({
           where: { companyId },
           orderBy: { createdAt: 'desc' },
           take: 50,
-          select: { id: true, plan: true, billingCycle: true, amountPaise: true, currency: true, status: true, failureReason: true, renewalAttempt: true, razorpayPaymentId: true, invoiceId: true, createdAt: true, consumedAt: true },
+          select: {
+            id: true, plan: true, billingCycle: true, amountPaise: true, taxPaise: true, netPaise: true, gstPercent: true, currency: true, status: true,
+            failureReason: true, renewalAttempt: true, razorpayPaymentId: true, invoiceId: true, createdAt: true, consumedAt: true,
+            method: true, refundedPaise: true, refundedAt: true, statusHistory: true, periodStartsAt: true, periodEndsAt: true,
+          },
         }),
       ]);
-      return { invoices, payments };
+      const creditedByInvoice = new Map<string, number>();
+      for (const i of invoices) {
+        if (i.documentType === 'CREDIT_NOTE' && i.relatedInvoice) creditedByInvoice.set(i.relatedInvoice.id, (creditedByInvoice.get(i.relatedInvoice.id) ?? 0) + i.totalPaise);
+      }
+      return {
+        subscription: { ...company, subscriptionEndsAt: company.subscriptionEndsAt?.toISOString() ?? null },
+        creditNotesEnabled,
+        invoices: invoices.map(({ relatedInvoice, ...i }) => ({
+          ...i,
+          relatedInvoiceId: relatedInvoice?.id ?? null,
+          relatedInvoiceNumber: relatedInvoice?.invoiceNumber ?? null,
+          creditedPaise: i.documentType === 'INVOICE' ? (creditedByInvoice.get(i.id) ?? 0) : null,
+        })),
+        payments: payments.map((p) => ({
+          ...p,
+          statusHistory: Array.isArray(p.statusHistory) ? p.statusHistory : [],
+          creditedPaise: p.invoiceId ? (creditedByInvoice.get(p.invoiceId) ?? 0) : 0,
+        })),
+      };
     });
   }
 
