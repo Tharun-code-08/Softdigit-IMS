@@ -3120,6 +3120,9 @@ model DocumentEmailOutbox {
   deliveredAt        DateTime?            @map("delivered_at") @db.Timestamptz(6)
   /// How it went out: own_smtp, workspace (its Softdigit address) or relay ("<Shop> via SoftdigitIMS").
   senderMode         String?              @map("sender_mode") @db.VarChar(20)
+  fromEmail          String?              @map("from_email")
+  fromName           String?              @map("from_name") @db.VarChar(200)
+  replyTo            String?              @map("reply_to")
   cc                 String[]             @default([])
   bcc                String[]             @default([])
   /// Mail written in full when it was queued keeps its content here; document mail renders it when it is sent.
@@ -3141,6 +3144,7 @@ model DocumentEmailOutbox {
   @@index([status, nextRetryAt])
   @@index([providerMessageId])
   @@index([companyId, createdAt(sort: Desc)])
+  @@index([senderMode, createdAt(sort: Desc)])
   @@map("document_email_outbox")
 }
 
@@ -3159,8 +3163,13 @@ enum SystemEmailStatus {
 /// reached whom. Mail with a code or a link ("sensitive") keeps no body and a masked subject.
 model SystemEmailMessage {
   id                String            @id @default(uuid()) @db.Uuid
-  /// platform (to a person), internal (to the operators) or notice (about a workspace).
+  /// platform (to a person), internal (to the operators), notice (about a workspace) or business (a workspace's mail).
   kind              String            @db.VarChar(30)
+  /// What the mail is (common/mail/mail-policy.ts).
+  template          String?           @db.VarChar(60)
+  fromEmail         String?           @map("from_email")
+  fromName          String?           @map("from_name") @db.VarChar(200)
+  replyTo           String?           @map("reply_to")
   recipient         String
   subject           String
   sensitive         Boolean           @default(false)

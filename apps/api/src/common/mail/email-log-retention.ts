@@ -37,11 +37,17 @@ export async function purgeEmailLogs(
       const rows = await prisma.documentEmailOutbox.deleteMany({
         where: { status: { in: FINISHED_EMAIL }, createdAt: { lt: cutoffs.log } },
       });
+      // A workspace's own mail (an invitation, a reminder) loses its text as soon as its other business mail does.
+      const businessBodies = await prisma.systemEmailMessage.updateMany({
+        where: { kind: 'business', createdAt: { lt: cutoffs.body }, bodyHtml: { not: null } },
+        data: { bodyHtml: null },
+      });
       const system = await prisma.systemEmailMessage.deleteMany({ where: { createdAt: { lt: cutoffs.system } } });
-      if (cleared.count || rows.count || system.count) {
-        logger.log(`Retention: cleared ${cleared.count} email bodies, deleted ${rows.count} email log rows and ${system.count} system emails`);
+      const bodiesCleared = cleared.count + businessBodies.count;
+      if (bodiesCleared || rows.count || system.count) {
+        logger.log(`Retention: cleared ${bodiesCleared} email bodies, deleted ${rows.count} email log rows and ${system.count} system emails`);
       }
-      return { bodiesCleared: cleared.count, rowsDeleted: rows.count, systemDeleted: system.count };
+      return { bodiesCleared, rowsDeleted: rows.count, systemDeleted: system.count };
     });
   } catch (error) {
     logger.warn(`Email retention did not run: ${(error as Error).message}`);

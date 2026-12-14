@@ -47,3 +47,16 @@ export function describeMailFailure(error: unknown): MailFailure {
   if (error instanceof HttpException && error.getStatus() < 500) return { code: 'NO_SENDER', retry: false, message };
   return { code: 'TRANSIENT', retry: true, message };
 }
+
+/** How a failed business send was going out, so the log can say so too. */
+export type SendContext = { sentVia: string; fromEmail?: string; fromName?: string; replyTo?: string };
+
+const SEND_CONTEXT = Symbol('sendContext');
+
+export function attachSendContext(error: unknown, context: SendContext): void {
+  if (error && typeof error === 'object') Object.defineProperty(error, SEND_CONTEXT, { value: context, configurable: true });
+}
+
+export function sendContextOf(error: unknown): SendContext | undefined {
+  return error && typeof error === 'object' ? (error as { [SEND_CONTEXT]?: SendContext })[SEND_CONTEXT] : undefined;
+}

@@ -14,6 +14,7 @@ import type { DocumentEmailOutbox } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { RequestContextStore } from '../../common/context/request-context';
 import { describeMailFailure } from '../../common/mail/mail-failure';
+import { trackedByOutbox } from '../../common/mail/outbox-scope';
 import type { RequestUser } from '../../common/types/request-user';
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
 import { MailService } from '../../common/mail/mail.service';
@@ -785,13 +786,15 @@ export class DocumentEmailService {
           : [];
       // An address this workspace's mail already bounced to (or was reported by) is not tried again.
       const screened = await this.businessMail.screenRecipients(row.companyId, row.recipient, payload.overrides.cc, payload.overrides.bcc);
-      const delivery = await this.sendMailForPayload(
-        { ...payload, overrides: { ...payload.overrides, cc: screened.cc.length ? screened.cc : undefined, bcc: screened.bcc.length ? screened.bcc : undefined } } as DocumentEmailPayload,
-        row.companyId,
-        row.recipient,
-        pdfBuffer,
-        pdfFilename,
-        extraAttachments,
+      const delivery = await trackedByOutbox(() =>
+        this.sendMailForPayload(
+          { ...payload, overrides: { ...payload.overrides, cc: screened.cc.length ? screened.cc : undefined, bcc: screened.bcc.length ? screened.bcc : undefined } } as DocumentEmailPayload,
+          row.companyId,
+          row.recipient,
+          pdfBuffer,
+          pdfFilename,
+          extraAttachments,
+        ),
       );
 
       await this.prisma.documentEmailOutbox.update({
@@ -802,6 +805,9 @@ export class DocumentEmailService {
           messageId: delivery.messageId,
           providerMessageId: delivery.providerMessageId ?? null,
           senderMode: delivery.sentVia ?? null,
+          fromEmail: delivery.from,
+          fromName: delivery.fromName?.slice(0, 200) ?? null,
+          replyTo: delivery.replyTo,
           lastError: null,
           failureCode: null,
           nextRetryAt: null,
@@ -838,6 +844,8 @@ export class DocumentEmailService {
           lastError: failure.message.slice(0, 500),
         },
       });
+      // Which way it was going out, so a failed send on the platform address shows in the platform's log.
+      await this.businessMail.recordSender(outboxId, err, failure.code === 'SUPPRESSED' ? row.companyId : undefined);
       // A refusal does not pass with time: fail it now, with the reason, instead of retrying five times.
       if (!failure.retry) await this.businessMail.markFailed(outboxId, failure);
       if (userId) {

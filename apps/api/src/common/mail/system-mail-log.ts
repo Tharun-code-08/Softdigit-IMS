@@ -19,7 +19,7 @@ export function maskSubject(subject: string): string {
 }
 
 export type SystemMailLogEntry = {
-  /** platform (to a person), internal (to the operators) or notice (about a workspace). */
+  /** platform (to a person), internal (to the operators), notice (about a workspace) or business (a workspace's own mail on the platform address). */
   kind: string;
   to: string;
   subject: string;
@@ -27,6 +27,10 @@ export type SystemMailLogEntry = {
   /** Codes, reset links and security notices: logged without their body and with a masked subject. */
   sensitive: boolean;
   companyId?: string | null;
+  /** What the mail is (mail-policy.ts). */
+  template?: string;
+  /** Who it was from when the send failed; a sent mail's `delivery` says it itself. */
+  envelope?: { fromEmail?: string; fromName?: string; replyTo?: string };
   status: SystemEmailStatus;
   delivery?: EmailDeliveryResult;
   error?: unknown;
@@ -50,6 +54,10 @@ export async function recordSystemMessage(prisma: PrismaService | null, entry: S
           sensitive: entry.sensitive,
           bodyHtml: entry.sensitive ? null : entry.html.slice(0, MAX_BODY_CHARS),
           companyId: entry.companyId ?? null,
+          template: entry.template ?? null,
+          fromEmail: entry.delivery?.from ?? entry.envelope?.fromEmail ?? null,
+          fromName: (entry.delivery?.fromName ?? entry.envelope?.fromName)?.slice(0, 200) ?? null,
+          replyTo: entry.delivery?.replyTo ?? entry.envelope?.replyTo ?? null,
           status: entry.status,
           attempts: entry.attempts ?? 1,
           lastError: failure ? failure.message.slice(0, 500) : null,

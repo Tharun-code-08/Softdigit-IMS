@@ -197,7 +197,7 @@ describe('email preferences', () => {
       const config = { get: (key: string) => (key === 'MAIL_TRANSPORT' ? 'json' : undefined) };
       return new MailService(config as never, null, prisma as never);
     }
-    const msg = { to: 'Bounced@Example.com', subject: 's', text: 't', html: '<p>h</p>' };
+    const msg = { to: 'Bounced@Example.com', subject: 's', text: 't', html: '<p>h</p>', template: 'account_notice' as const };
 
     it('sends only security mail to a suppressed address', async () => {
       await expect(mailService(true).sendPlatformMail(msg)).rejects.toBeInstanceOf(SuppressedRecipientError);

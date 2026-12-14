@@ -17,7 +17,7 @@ const workspace: ResolvedWorkspaceAddressSender = {
   replyTo: 'owner@ramraj.test', senderEmail: 'ramraj@mail.softdigitconsulting.com', displayName: 'Ramraj Cotton', dailyCap: 200,
 };
 const relay: ResolvedRelaySender = { mode: 'platform_relay', companyId: 'co-1', fromName: 'Ramraj Cotton', replyTo: 'shop@ramraj.test', dailyCap: 25 };
-const message = { to: 'buyer@acme.test', subject: 'Quotation SQ-7', text: 'Hello', html: '<p>Hello</p>' };
+const message = { to: 'buyer@acme.test', subject: 'Quotation SQ-7', text: 'Hello', html: '<p>Hello</p>', template: 'account_notice' as const };
 
 let savedEnv: Record<string, string | undefined>;
 const transport = { verify: jest.fn(), sendMail: jest.fn() };

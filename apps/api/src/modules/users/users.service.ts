@@ -458,6 +458,8 @@ export class UsersService {
         bcc: prepared.bcc,
         fromName: companyName,
         platformReplyTo: inviter?.email,
+        // Its link accepts the invitation, so the platform's log keeps no text of it.
+        template: 'user_invite',
       });
     } catch (err) {
       throw new ServiceUnavailableException(

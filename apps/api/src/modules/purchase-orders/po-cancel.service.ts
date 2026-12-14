@@ -73,7 +73,7 @@ export class PoCancelService {
         callout: { text: 'If you did not ask to cancel this order, do not use the code and tell your administrator.', tone: 'warning' },
       });
       // A code: it goes to its recipient only, and still reaches someone whose other mail bounced.
-      await this.mail.sendPlatformMail({ sensitive: true, to: account.email, ...email });
+      await this.mail.sendPlatformMail({ template: 'po_cancel_code', sensitive: true, to: account.email, ...email });
     } catch (err) {
       this.logger.warn(`Failed to send PO cancel OTP: ${String(err)}`);
       throw new BadRequestException('Could not send cancellation code email. Try again.');

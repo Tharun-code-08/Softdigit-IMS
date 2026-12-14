@@ -54,6 +54,7 @@ export class EmailCustomerSender implements CustomerMessageSender {
         text,
         html,
         fromName: businessName,
+        template: 'dunning_reminder',
       });
       const from = sender.mode === 'platform_relay' ? 'the SoftdigitIMS address' : sender.fromEmail;
       return { sent: true, providerMessageId: result.messageId || null, detail: `email sent from ${from}` };

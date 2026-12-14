@@ -76,7 +76,7 @@ export class PlatformEmailPreviewsController {
       const email = preview.render();
       try {
         // Sample data only; still kept off the platform's BCC copy.
-        await this.mail.sendPlatformMail({ to, sensitive: true, subject: `[Preview] ${email.subject}`, text: email.text, html: email.html });
+        await this.mail.sendPlatformMail({ template: 'email_preview', to, sensitive: true, subject: `[Preview] ${email.subject}`, text: email.text, html: email.html });
         sent += 1;
       } catch {
         failed.push(preview.id);

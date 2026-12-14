@@ -18,6 +18,8 @@ import {
   SWEEP_IDLE_MS,
   backgroundRetryDelayMs,
 } from '../document-email/document-email.constants';
+import { trackedByOutbox } from '../../common/mail/outbox-scope';
+import { sendContextOf } from '../../common/mail/mail-failure';
 
 const p2002 = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
@@ -175,19 +177,54 @@ export class BusinessMailService {
    */
   async sendPrepared(row: DocumentEmailOutbox, attachments?: TransientAttachment[]): Promise<EmailDeliveryResult> {
     const payload = row.payloadJson as unknown as PreparedMailPayload;
-    const { cc, bcc } = await this.screenRecipients(row.companyId, row.recipient, row.cc, row.bcc);
-    const delivery = await this.mail.sendTenantMail(row.companyId, {
-      to: row.recipient,
-      cc: cc.length ? cc : undefined,
-      bcc: bcc.length ? bcc : undefined,
-      subject: row.subject ?? '',
-      text: row.bodyText ?? '',
-      html: row.bodyHtml ?? '',
-      fromName: payload?.fromName,
-      attachments,
-    });
+    let cc: string[];
+    let bcc: string[];
+    try {
+      ({ cc, bcc } = await this.screenRecipients(row.companyId, row.recipient, row.cc, row.bcc));
+    } catch (err) {
+      await this.recordSender(row.id, err, row.companyId);
+      throw err;
+    }
+    let delivery: EmailDeliveryResult;
+    try {
+      delivery = await trackedByOutbox(() =>
+        this.mail.sendTenantMail(row.companyId, {
+          to: row.recipient,
+          cc: cc.length ? cc : undefined,
+          bcc: bcc.length ? bcc : undefined,
+          subject: row.subject ?? '',
+          text: row.bodyText ?? '',
+          html: row.bodyHtml ?? '',
+          fromName: payload?.fromName,
+          attachments,
+        }),
+      );
+    } catch (err) {
+      await this.recordSender(row.id, err);
+      throw err;
+    }
     await this.recordSent(row, delivery);
     return delivery;
+  }
+
+  /**
+   * Says on a row which way a send that did not happen was going out, so that a failed or refused send
+   * on the platform address shows in the platform's no-reply log. A refusal before the send (a blocked
+   * address) does not know the sender, so it is looked up from the workspace's settings.
+   */
+  async recordSender(outboxId: string, error: unknown, companyId?: string): Promise<void> {
+    const context = sendContextOf(error);
+    try {
+      const sentVia = context?.sentVia ?? (companyId ? (await this.mail.describeBusinessSender(companyId))?.mode : undefined);
+      if (!sentVia) return;
+      await this.prisma.documentEmailOutbox.update({
+        where: { id: outboxId },
+        data: { senderMode: sentVia, fromEmail: context?.fromEmail, fromName: context?.fromName?.slice(0, 200), replyTo: context?.replyTo },
+      });
+    } catch (err) {
+      // Never hides why the send failed.
+      this.logger.warn(`Could not record how email ${outboxId} was going out: ${(err as Error).message}`);
+    }
   }
 
   /** Marks a row sent with what the provider answered, and writes the dedupe log when the mail asks for it. */
@@ -200,6 +237,9 @@ export class BusinessMailService {
         messageId: delivery.messageId,
         providerMessageId: delivery.providerMessageId ?? null,
         senderMode: delivery.sentVia ?? null,
+        fromEmail: delivery.from,
+        fromName: delivery.fromName?.slice(0, 200) ?? null,
+        replyTo: delivery.replyTo,
         lastError: null,
         failureCode: null,
         nextRetryAt: null,

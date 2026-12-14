@@ -16,7 +16,7 @@ jest.mock('nodemailer');
  */
 const SES = { SMTP_HOST: 'email-smtp.ap-south-1.amazonaws.com', SMTP_USER: 'AKIAEXAMPLEKEY', SMTP_PASS: 'secret' };
 const ENV_KEYS = ['MAIL_TRANSPORT', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM', 'MAIL_REPLY_TO', 'MAIL_BCC'];
-const message = { to: 'new.person@example.com', subject: 'Join us', text: 'Hello', html: '<p>Hello</p>' };
+const message = { to: 'new.person@example.com', subject: 'Join us', text: 'Hello', html: '<p>Hello</p>', template: 'account_notice' as const };
 const tenantSender = {
   senderId: 'sender-1', fromEmail: 'sales@acme.test', fromName: 'Acme Sales', replyTo: 'sales@acme.test',
   mode: 'tenant_smtp' as const, senderEmail: 'sales@acme.test', displayName: 'Acme Sales',

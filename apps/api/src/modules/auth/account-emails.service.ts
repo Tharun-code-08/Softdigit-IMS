@@ -122,7 +122,7 @@ export class AccountEmailsService {
 
   private async send(to: string, email: AccountEmail): Promise<void> {
     if (!this.mail.isConfigured()) return;
-    await this.mail.sendPlatformMail({ to, ...renderNoticeEmail(describeAccountEmail(email, resolvePublicWebOrigin(this.config))) });
+    await this.mail.sendPlatformMail({ template: 'account_notice', to, ...renderNoticeEmail(describeAccountEmail(email, resolvePublicWebOrigin(this.config))) });
   }
 
   private async safely(what: string, run: () => Promise<void>): Promise<void> {

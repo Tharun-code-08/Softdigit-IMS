@@ -586,7 +586,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
       },
     });
 
-    await this.mail.sendPlatformMail({ sensitive: true,
+    await this.mail.sendPlatformMail({ template: 'sender_verification_code', sensitive: true,
       to: sender.email,
       subject: senderVerificationOtpSubject(sender.company.companyName),
       text: senderVerificationOtpText({

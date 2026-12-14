@@ -153,7 +153,7 @@ export class PhoneShareService {
     if (!this.mail?.isConfigured()) return;
     const c: PhoneShareEmail = { ...content, userName: to.name };
     await this.mail
-      .sendPlatformMail({ sensitive: true, to: to.email, subject: phoneShareSubject(c), text: phoneShareText(c), html: phoneShareHtml(c) })
+      .sendPlatformMail({ template: 'phone_share', sensitive: true, to: to.email, subject: phoneShareSubject(c), text: phoneShareText(c), html: phoneShareHtml(c) })
       .catch(() => this.logger.warn('A number approval notice could not be sent.'));
   }
 }
