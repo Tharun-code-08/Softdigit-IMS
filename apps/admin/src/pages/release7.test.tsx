@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAV_GROUPS, TENANT_GROUPS } from '@/lib/navigation';
 import { commsApi, configCenterApi, opsApi, type FlagRegistry, type HealthNow, type QueueRow, type RulesView, type TenantLimits } from '@/lib/ops-api';
 import { adminLink } from '@/lib/safe-redirect';
+import { monitoringApi } from '@/lib/monitoring-api';
 import { api } from '@/lib/api';
 import { DeliveriesPage, SuppressionsPage, WorkspaceMailPage } from './communications/CommunicationsPages';
 import { FeatureRegistryPage } from './config/FeatureRegistryPage';
@@ -60,7 +61,7 @@ const rulesView: RulesView = {
 describe('Control Center release 7: navigation and links', () => {
   it('adds Operations, Configuration and Communications screens, and tenant Limits and Workflows', () => {
     const items = (label: string) => NAV_GROUPS.find((g) => g.label === label)?.items.map((i) => i.to);
-    expect(items('Operations')).toEqual(['/operations', '/operations/queues', '/operations/alerts', '/usage']);
+    expect(items('Operations')).toEqual(['/operations', '/operations/queues', '/operations/alerts', '/operations/schedules', '/operations/releases', '/usage']);
     expect(items('Configuration')).toEqual(['/feature-flags']);
     expect(items('Communications')).toEqual(['/communications/deliveries', '/communications/suppressions', '/communications/workspace-mail', '/communications/campaigns', '/communications/automated', '/emails']);
     const tenantPaths = TENANT_GROUPS.flatMap((g) => g.items.map((i) => i.path));
@@ -159,7 +160,11 @@ describe('Queues and jobs', () => {
 });
 
 describe('Alerts', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    // The On call section (release 12) on the same page.
+    vi.spyOn(monitoringApi, 'pager').mockResolvedValue({ settings: { emails: [], whatsappNumbers: [], repeatMinutes: 15 }, updatedAt: null, channels: { email: { ready: true }, whatsapp: { ready: false, template: null, why: null }, sms: { ready: false, why: '' } } });
+  });
 
   it('acknowledges an open alert with a note and links to the diagnostic screen', async () => {
     vi.spyOn(opsApi, 'rules').mockResolvedValue(rulesView);

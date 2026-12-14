@@ -23,7 +23,18 @@ export type RuleId =
   | 'queue_no_workers'
   | 'platform_denied_hour'
   | 'sign_in_failures_hour'
-  | 'support_overdue';
+  | 'support_overdue'
+  | 'payment_webhook_silence'
+  | 'payment_webhook_bad_signature'
+  | 'whatsapp_sender'
+  | 'whatsapp_template'
+  | 'sign_in_code_failures_hour'
+  | 'sign_in_code_cap_pct'
+  | 'push_failures_hour'
+  | 'site_down'
+  | 'cert_expiry_days'
+  | 'backup_age_hours'
+  | 'restore_drill_age_days';
 
 type RuleSpec = { label: string; unit: string; severity: 'WARNING' | 'CRITICAL'; threshold: number; min: number; max: number; below?: boolean; fixed?: boolean };
 
@@ -42,6 +53,18 @@ export const RULES: Record<RuleId, RuleSpec> = {
   platform_denied_hour: { label: 'Refused Control Center requests, last hour', unit: 'requests', severity: 'WARNING', threshold: 20, min: 1, max: 100_000 },
   sign_in_failures_hour: { label: 'Failed sign-ins across all accounts, last hour', unit: 'attempts', severity: 'WARNING', threshold: 100, min: 1, max: 1_000_000 },
   support_overdue: { label: 'Support chats waiting for a person past their first-response time', unit: 'chats', severity: 'WARNING', threshold: 3, min: 1, max: 10_000 },
+  // Release 12: checks of things outside the server.
+  payment_webhook_silence: { label: 'No payment webhook while payments are being started', unit: 'hours', severity: 'CRITICAL', threshold: 12, min: 1, max: 168 },
+  payment_webhook_bad_signature: { label: 'Payment webhooks with a bad signature, last hour', unit: 'webhooks', severity: 'WARNING', threshold: 3, min: 1, max: 10_000 },
+  whatsapp_sender: { label: 'The platform WhatsApp number is not connected or its quality is low', unit: 'check', severity: 'CRITICAL', threshold: 1, min: 1, max: 1, fixed: true },
+  whatsapp_template: { label: 'The WhatsApp sign-in code template is not approved', unit: 'check', severity: 'WARNING', threshold: 1, min: 1, max: 1, fixed: true },
+  sign_in_code_failures_hour: { label: 'Sign-in codes that could not be sent, last hour', unit: 'codes', severity: 'CRITICAL', threshold: 5, min: 1, max: 10_000 },
+  sign_in_code_cap_pct: { label: 'Text-message codes sent, share of the daily cap', unit: '%', severity: 'WARNING', threshold: 80, min: 10, max: 100 },
+  push_failures_hour: { label: 'Phone notifications refused, last hour (uninstalled apps not counted)', unit: 'notifications', severity: 'WARNING', threshold: 20, min: 1, max: 100_000 },
+  site_down: { label: 'A website (shop app, Control Center, site) does not answer', unit: 'site', severity: 'CRITICAL', threshold: 1, min: 1, max: 1, fixed: true },
+  cert_expiry_days: { label: 'A website certificate expires within', unit: 'days', severity: 'WARNING', threshold: 14, min: 1, max: 90, below: true },
+  backup_age_hours: { label: 'Last database backup older than', unit: 'hours', severity: 'CRITICAL', threshold: 26, min: 1, max: 720 },
+  restore_drill_age_days: { label: 'Last restore drill older than', unit: 'days', severity: 'WARNING', threshold: 35, min: 1, max: 365 },
 };
 
 export type AlertRules = {
@@ -100,6 +123,19 @@ export type CheckInput = {
   security?: { deniedLastHour: number; signInFailuresLastHour: number };
   /** Chats waiting for a person (web or mobile) whose first-response time has passed. Absent when it could not be read. */
   support?: { overdue: number };
+  /** The time of the check (tests pass one); now when absent. */
+  now?: Date;
+  /** Release 12: things outside the server. Each part is absent when it is not set up or could not be read. */
+  outside?: OutsideInput;
+};
+
+export type OutsideInput = {
+  payments?: { lastWebhookAt: Date | null; paymentsStarted: number; windowHours: number; badSignaturesLastHour: number };
+  whatsapp?: { sender: { status: string | null; quality: string | null } | null; template: { status: string | null } | null };
+  signInCodes?: { failedLastHour: number; sentLast24h: number; dailyCap: number };
+  push?: { failedLastHour: number };
+  sites?: { url: string; ok: boolean; detail: string; certDaysLeft: number | null }[];
+  backups?: { lastBackupAt: Date | null; lastRestoreDrillAt: Date | null };
 };
 
 /** The problems in one check, under the current rules. Pure, so the thresholds are easy to test. */
@@ -134,7 +170,61 @@ export function breaches(input: CheckInput, rules: AlertRules): Breach[] {
   if (sec && on('platform_denied_hour') && sec.deniedLastHour >= t('platform_denied_hour')) add('platform_denied_hour', null, 'Spike in refused Control Center requests', `${sec.deniedLastHour} refused in the last hour`, '/security');
   if (input.support && on('support_overdue') && input.support.overdue >= t('support_overdue')) add('support_overdue', null, 'Support chats are waiting too long for a person', `${input.support.overdue} past their first-response time`, '/support');
   if (sec && on('sign_in_failures_hour') && sec.signInFailuresLastHour >= t('sign_in_failures_hour')) add('sign_in_failures_hour', null, 'Spike in failed sign-ins', `${sec.signInFailuresLastHour} failed in the last hour`, '/security');
+  if (input.outside) outsideBreaches(input.outside, input.now ?? new Date(), on, t, add);
   return out;
+}
+
+const HOUR = 3_600_000;
+
+/** Release 12: payment webhooks, WhatsApp, sign-in codes, phone notifications, websites and backups. */
+function outsideBreaches(
+  o: OutsideInput,
+  now: Date,
+  on: (id: RuleId) => boolean,
+  t: (id: RuleId) => number,
+  add: (rule: RuleId, subject: string | null, title: string, observed: string, actionUrl: string) => void,
+) {
+  const p = o.payments;
+  if (p) {
+    const silentFor = p.lastWebhookAt ? (now.getTime() - p.lastWebhookAt.getTime()) / HOUR : Infinity;
+    // Silence matters only while payments are being started: a quiet day with no checkouts is not a problem.
+    if (on('payment_webhook_silence') && p.paymentsStarted > 0 && silentFor >= t('payment_webhook_silence')) {
+      add('payment_webhook_silence', null, 'Payment webhooks have stopped', `${p.paymentsStarted} payments started in ${p.windowHours} h; last webhook ${p.lastWebhookAt ? `${Math.floor(silentFor)} h ago` : 'not seen in 30 days'}`, '/revenue');
+    }
+    if (on('payment_webhook_bad_signature') && p.badSignaturesLastHour >= t('payment_webhook_bad_signature')) {
+      add('payment_webhook_bad_signature', null, 'Payment webhooks with a bad signature', `${p.badSignaturesLastHour} in the last hour: check RAZORPAY_WEBHOOK_SECRET`, '/revenue');
+    }
+  }
+  const w = o.whatsapp;
+  if (w?.sender && on('whatsapp_sender')) {
+    const status = (w.sender.status ?? '').toUpperCase();
+    const quality = (w.sender.quality ?? '').toUpperCase();
+    if ((status && status !== 'CONNECTED') || quality === 'RED') add('whatsapp_sender', null, 'Platform WhatsApp number needs attention', `status ${status || 'unknown'}, quality ${quality || 'unknown'}`, '/operations');
+  }
+  if (w?.template && on('whatsapp_template') && (w.template.status ?? '').toUpperCase() !== 'APPROVED') {
+    add('whatsapp_template', null, 'WhatsApp sign-in code template is not approved', `template status ${w.template.status ?? 'missing'}`, '/operations');
+  }
+  const c = o.signInCodes;
+  if (c) {
+    if (on('sign_in_code_failures_hour') && c.failedLastHour >= t('sign_in_code_failures_hour')) add('sign_in_code_failures_hour', null, 'Sign-in codes are not going out', `${c.failedLastHour} could not be sent in the last hour`, '/security');
+    const pct = c.dailyCap > 0 ? Math.round((c.sentLast24h / c.dailyCap) * 100) : 0;
+    if (on('sign_in_code_cap_pct') && c.dailyCap > 0 && pct >= t('sign_in_code_cap_pct')) add('sign_in_code_cap_pct', null, 'Text-message codes near the daily cap', `${c.sentLast24h} of ${c.dailyCap} in 24 h (${pct}%); at the cap, codes stop`, '/security');
+  }
+  if (o.push && on('push_failures_hour') && o.push.failedLastHour >= t('push_failures_hour')) add('push_failures_hour', null, 'Phone notifications are being refused', `${o.push.failedLastHour} refused in the last hour`, '/operations');
+  for (const site of o.sites ?? []) {
+    const host = site.url.replace(/^https?:\/\//, '').replace(/\/.*$/, '').slice(0, 70);
+    if (!site.ok && on('site_down')) add('site_down', host, `${host} is not answering`, site.detail, '/operations');
+    if (site.certDaysLeft !== null && on('cert_expiry_days') && site.certDaysLeft < t('cert_expiry_days')) {
+      add('cert_expiry_days', host, `Certificate for ${host} expires soon`, site.certDaysLeft <= 0 ? 'expired' : `${site.certDaysLeft} days left`, '/operations');
+    }
+  }
+  const b = o.backups;
+  if (b) {
+    const backupAge = b.lastBackupAt ? (now.getTime() - b.lastBackupAt.getTime()) / HOUR : Infinity;
+    if (on('backup_age_hours') && backupAge >= t('backup_age_hours')) add('backup_age_hours', null, 'Database backup is overdue', b.lastBackupAt ? `last backup ${Math.floor(backupAge)} h ago` : 'no backup recorded', '/operations/releases');
+    const drillAge = b.lastRestoreDrillAt ? (now.getTime() - b.lastRestoreDrillAt.getTime()) / (24 * HOUR) : Infinity;
+    if (on('restore_drill_age_days') && drillAge >= t('restore_drill_age_days')) add('restore_drill_age_days', null, 'Restore drill is overdue', b.lastRestoreDrillAt ? `last drill ${Math.floor(drillAge)} days ago` : 'no restore drill recorded', '/operations/releases');
+  }
 }
 
 export type EvaluateResult = { opened: string[]; reopened: string[]; updated: string[]; resolved: string[]; pending: string[]; notified: number };

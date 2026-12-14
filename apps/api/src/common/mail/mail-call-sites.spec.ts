@@ -20,6 +20,7 @@ const ORDINARY_NOTICES = new Set([
   'modules/email-senders/workspace-notices.service.ts', // a workspace's address paused or resumed, support access
   'modules/subscription-lifecycle/platform-lifecycle-mail.service.ts', // trial and billing messages, receipts
   'modules/platform-notifications/platform-notification.service.ts', // alerts to the platform's own administrators (kind: internal)
+  'modules/platform-notifications/ops-pager.service.ts', // critical-alert pages to the on-call list (kind: internal); the link only opens the Control Center
 ]);
 
 /** Files that may call `sendMail` directly. */

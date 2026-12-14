@@ -3,6 +3,7 @@ import {
   Headers,
   HttpCode,
   Logger,
+  Optional,
   Post,
   RawBodyRequest,
   Req,
@@ -14,6 +15,7 @@ import type { Request } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { PrismaService } from '../../prisma/prisma.service';
+import { OpsSignalsService } from '../../common/ops-signals/ops-signals.service';
 import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
 import { PlatformRevenueService } from '../platform-notifications/platform-revenue.service';
 import { DUNNING_CAMPAIGN_KEYS } from '../subscription-lifecycle/lifecycle-rules.constants';
@@ -57,6 +59,7 @@ export class BillingWebhookController {
     private readonly subscriptions: SubscriptionService,
     private readonly onboarding: OnboardingBillingService,
     private readonly refunds: BillingRefundService,
+    @Optional() private readonly signals?: OpsSignalsService,
   ) {}
 
   @Public()
@@ -71,8 +74,11 @@ export class BillingWebhookController {
     if (!req.rawBody) throw new UnauthorizedException('Missing raw webhook body');
     const rawBody = req.rawBody;
     if (!this.razorpay.verifyWebhookSignature(rawBody, signature ?? '')) {
+      // Counted for the "bad webhook signatures" check: a wrong secret after a key change shows up here.
+      this.signals?.note('payment_webhook_bad_signature');
       throw new UnauthorizedException('Invalid webhook signature');
     }
+    this.signals?.note('payment_webhook_ok');
 
     const payload = (typeof req.body === 'object' ? req.body : JSON.parse(rawBody.toString())) as RazorpayWebhookPayload;
     const event = payload.event ?? '';

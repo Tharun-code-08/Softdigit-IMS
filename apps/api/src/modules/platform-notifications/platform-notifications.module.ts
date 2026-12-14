@@ -18,6 +18,11 @@ import { PlatformHealthService } from './platform-health.service';
 import { PlatformNotificationController } from './platform-notification.controller';
 import { PlatformNotificationService } from './platform-notification.service';
 import { PlatformRevenueService } from './platform-revenue.service';
+import { OpsPagerService } from './ops-pager.service';
+import { OutsideChecksService } from './outside-checks.service';
+import { PlatformReleasesService } from './platform-releases.service';
+import { AppVersionsController } from './app-versions.controller';
+import { OtpModule } from '../../common/otp/otp.module';
 
 @Module({
   imports: [
@@ -26,9 +31,10 @@ import { PlatformRevenueService } from './platform-revenue.service';
     ObservabilityModule,
     CacheModule,
     StorageModule,
+    OtpModule,
     BullModule.registerQueue({ name: PLATFORM_CHECKS_QUEUE }),
   ],
-  controllers: [PlatformNotificationController],
+  controllers: [PlatformNotificationController, AppVersionsController],
   providers: [
     PlatformAdminGuard,
     RevenueFiguresService,
@@ -41,8 +47,11 @@ import { PlatformRevenueService } from './platform-revenue.service';
     OpsAlertsService,
     PlatformCheckProcessor,
     PlatformCheckScheduler,
+    OutsideChecksService,
+    OpsPagerService,
+    PlatformReleasesService,
   ],
-  exports: [PlatformNotificationService, PlatformRevenueService, PlatformHealthService, OpsHealthService, OpsQueuesService, OpsAlertsService],
+  exports: [PlatformNotificationService, PlatformRevenueService, PlatformHealthService, OpsHealthService, OpsQueuesService, OpsAlertsService, OutsideChecksService, OpsPagerService, PlatformReleasesService],
 })
 export class PlatformNotificationsModule implements OnModuleInit {
   constructor(private readonly scheduler: PlatformCheckScheduler) {}

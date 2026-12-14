@@ -137,7 +137,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'TenantUsageSnapshot', 'TenantUsageEvent', 'TenantUsageAggregate', 'TenantUsageReceipt', 'TenantUsageRollup', 'TenantUsageAlert',
     'TenantQuotaBudget', 'TenantQuotaReservation', 'TenantOperation', 'TenantStorageObject',
     'PlatformAuditLog', 'PlatformSecurityEvent', 'PlatformNotification', 'PlatformNotificationRead',
-    'PlatformHealthCheck', 'PlatformOpsAlert',
+    'PlatformHealthCheck', 'PlatformOpsAlert', 'PlatformRelease',
     'PlatformIncident', 'PlatformIncidentEvent', 'PlatformIncidentUpdate', 'PlatformIncidentReview', 'PlatformIncidentAction',
     'PlatformMaintenanceWindow',
     'SupportSession', 'SupportSessionAction', 'SupportConversation', 'SupportMessage', 'SupportNote', 'SupportEvent',

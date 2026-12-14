@@ -14,6 +14,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { CacheModule } from './common/cache/cache.module';
+import { OpsSignalsModule } from './common/ops-signals/ops-signals.module';
 import { REDIS_CLIENT } from './common/cache/redis.provider';
 import { ThrottlerRedisStorage } from './common/throttler/throttler-redis.storage';
 import type Redis from 'ioredis';
@@ -159,6 +160,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
 @Module({
   imports: [
     CacheModule,
+    OpsSignalsModule,
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: envFileCandidates.length > 0 ? envFileCandidates : ['.env'],

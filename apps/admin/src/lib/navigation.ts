@@ -15,6 +15,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/operations', label: 'System health' },
       { to: '/operations/queues', label: 'Queues and jobs' },
       { to: '/operations/alerts', label: 'Alerts' },
+      { to: '/operations/schedules', label: 'Schedules' },
+      { to: '/operations/releases', label: 'Releases & backups' },
       { to: '/usage', label: 'Operational usage' },
     ],
   },
