@@ -105,6 +105,24 @@ export class PlatformBillingService {
         FROM subscription_invoices
         WHERE document_type = 'CREDIT_NOTE' AND issued_at >= ${from}
         GROUP BY 1`;
+      // What comes off revenue: a refund and the credit note for the same invoice in a month are the same money, so per
+      // invoice the larger of the two counts; refunds and credit notes of different invoices (or with none) all count.
+      const deductions = await this.prisma.$queryRaw<Array<{ month: Date; net: bigint | number | string | null }>>`
+        WITH cn AS (
+          SELECT date_trunc('month', issued_at AT TIME ZONE 'UTC') AS month, related_invoice_id AS inv, SUM(amount_paise)::numeric AS net
+          FROM subscription_invoices
+          WHERE document_type = 'CREDIT_NOTE' AND issued_at >= ${from}
+          GROUP BY 1, 2
+        ), rf AS (
+          SELECT date_trunc('month', refunded_at AT TIME ZONE 'UTC') AS month, invoice_id AS inv,
+                 SUM(refunded_paise::numeric * COALESCE(net_paise, amount_paise - tax_paise) / NULLIF(amount_paise, 0)) AS net
+          FROM subscription_payments
+          WHERE refunded_at IS NOT NULL AND refunded_paise > 0 AND refunded_at >= ${from}
+          GROUP BY 1, 2
+        )
+        SELECT COALESCE(cn.month, rf.month) AS month, SUM(GREATEST(COALESCE(cn.net, 0), COALESCE(rf.net, 0))) AS net
+        FROM cn FULL OUTER JOIN rf ON cn.month = rf.month AND cn.inv = rf.inv
+        GROUP BY 1`;
       const slots = new Map<string, { month: string; collectedPaise: number; gstPaise: number; revenuePaise: number; creditNotePaise: number; subscriptionRevenuePaise: number; refundedPaise: number; refundedNetPaise: number; byPlan: Record<string, number>; paidCount: number; failedCount: number; refundedCount: number }>();
       for (let i = 0; i < months; i++) {
         const d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + i, 1));
@@ -115,7 +133,8 @@ export class PlatformBillingService {
         const slot = slots.get(new Date(r.month).toISOString().slice(0, 7));
         if (!slot) continue;
         const n = Number(r.n);
-        if (r.status === 'paid') {
+        // A payment refunded in full is marked 'refunded', but the cash came in that month; the refund comes off in its own month.
+        if (r.status === 'paid' || r.status === 'refunded') {
           slot.collectedPaise += Number(r.paise ?? 0);
           slot.gstPaise += Number(r.tax ?? 0);
           slot.revenuePaise += Number(r.net ?? 0);
@@ -134,7 +153,8 @@ export class PlatformBillingService {
         const slot = slots.get(new Date(c.month).toISOString().slice(0, 7));
         if (slot) slot.creditNotePaise += Number(c.net ?? 0);
       }
-      for (const slot of slots.values()) slot.subscriptionRevenuePaise = slot.revenuePaise - Math.max(slot.creditNotePaise, slot.refundedNetPaise);
+      const deducted = new Map(deductions.map((r) => [new Date(r.month).toISOString().slice(0, 7), Math.round(Number(r.net ?? 0))]));
+      for (const slot of slots.values()) slot.subscriptionRevenuePaise = slot.revenuePaise - (deducted.get(slot.month) ?? 0);
       const f = await this.figures.compute(now);
       const fromPayments = await this.paidFigures(now, f);
       return {
