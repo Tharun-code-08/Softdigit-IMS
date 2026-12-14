@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { LandedCostsPage } from './LandedCostsPage';
 import type { LandedCostVoucher } from '@/hooks/use-landed-costs';
+import { changeField } from '@/test/choose';
 
 const create = vi.fn();
 const post = vi.fn();
@@ -66,13 +67,13 @@ describe('LandedCostsPage (B3.4a)', () => {
     const form = screen.getByTestId('landed-cost-form');
     fireEvent.click(within(form).getByLabelText(/GR-1/));
     fireEvent.click(within(form).getByLabelText(/GR-2/));
-    fireEvent.change(within(form).getByLabelText('Spread the charges'), { target: { value: 'QUANTITY' } });
+    changeField(within(form).getByLabelText('Spread the charges'), { target: { value: 'QUANTITY' } });
     fireEvent.change(within(form).getByLabelText('Charge 1 description'), { target: { value: 'Freight' } });
     fireEvent.change(within(form).getByLabelText('Charge 1 amount'), { target: { value: '100' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add charge' }));
     fireEvent.change(within(form).getByLabelText('Charge 2 description'), { target: { value: 'Duty' } });
     fireEvent.change(within(form).getByLabelText('Charge 2 amount'), { target: { value: '25.5' } });
-    fireEvent.change(within(form).getByLabelText('Charge 2 account'), { target: { value: 'bank' } });
+    changeField(within(form).getByLabelText('Charge 2 account'), { target: { value: 'bank' } });
     expect(within(form).getByTestId('landed-cost-total')).toHaveTextContent('125.50');
     fireEvent.click(within(form).getByRole('button', { name: 'Save draft' }));
     expect(create).toHaveBeenCalledWith(

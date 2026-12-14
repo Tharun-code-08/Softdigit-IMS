@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { countryCodeFor, countryName } from '@/lib/gst-invoice-type';
 import { GstTreatmentFields, regularTreatment, treatmentPayload, treatmentProblem, type GstTreatment } from './GstTreatmentFields';
+import { changeField } from '@/test/choose';
 
 function Harness({ onChange }: { onChange: (t: GstTreatment) => void }) {
   const [value, setValue] = useState(regularTreatment());
@@ -22,13 +23,13 @@ describe('GST treatment on an invoice (slice 9.3)', () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);
     expect(screen.queryByLabelText('Country of destination')).toBeNull();
-    fireEvent.change(screen.getByLabelText('GST treatment'), { target: { value: 'EXPORT_UNDER_LUT' } });
+    changeField(screen.getByLabelText('GST treatment'), { target: { value: 'EXPORT_UNDER_LUT' } });
     expect(screen.getByText(/without IGST, under the GSTIN's letter of undertaking/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Country of destination'), { target: { value: 'AE' } });
+    changeField(screen.getByLabelText('Country of destination'), { target: { value: 'AE' } });
     fireEvent.change(screen.getByLabelText('Port code'), { target: { value: 'inmaa1' } });
     fireEvent.change(screen.getByLabelText('Shipping bill number'), { target: { value: '12-345' } });
     expect(onChange).toHaveBeenLastCalledWith({ invoiceType: 'EXPORT_UNDER_LUT', exportCountry: 'AE', exportPortCode: 'INMAA1', shippingBillNumber: '12345', shippingBillDate: '' });
-    fireEvent.change(screen.getByLabelText('GST treatment'), { target: { value: 'SEZ_WITH_TAX' } });
+    changeField(screen.getByLabelText('GST treatment'), { target: { value: 'SEZ_WITH_TAX' } });
     expect(screen.queryByLabelText('Country of destination')).toBeNull();
   });
 

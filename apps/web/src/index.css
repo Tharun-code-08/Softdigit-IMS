@@ -239,3 +239,8 @@
     }
   }
 }
+
+/* A form's bottom bar keeps its buttons clear of the Ask AI button in the corner, when there is one. */
+body:has([data-tour='ai-assistant']) .action-bar {
+  padding-right: 5rem;
+}

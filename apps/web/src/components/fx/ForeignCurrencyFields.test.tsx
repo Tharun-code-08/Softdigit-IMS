@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { foreignPrefix } from '@/lib/fx-display';
 import { BillCurrencyFields, InvoiceCurrencyFields, PaymentRateField, ReceiptRateField } from './ForeignCurrencyFields';
+import { changeField } from '@/test/choose';
 
 const access = { usable: true, canRead: true };
 const ratesHook = vi.fn();
@@ -34,9 +35,9 @@ describe('foreign-currency fields', () => {
   it('picks an invoice currency and, for a foreign one, its rate, with the company rate as the hint', () => {
     const onChange = vi.fn();
     const { rerender } = render(<InvoiceCurrencyFields currency="" rate="" onChange={onChange} />);
-    expect(screen.getByLabelText('Invoice currency')).toHaveValue('INR');
+    expect(screen.getByLabelText('Invoice currency')).toHaveAttribute('data-value', 'INR');
     expect(screen.queryByLabelText('Invoice exchange rate')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Invoice currency'), { target: { value: 'USD' } });
+    changeField(screen.getByLabelText('Invoice currency'), { target: { value: 'USD' } });
     expect(onChange).toHaveBeenCalledWith({ currency: 'USD', rate: '' });
     rerender(<InvoiceCurrencyFields currency="USD" rate="" onChange={onChange} />);
     const rate = screen.getByLabelText('Invoice exchange rate');
@@ -44,7 +45,7 @@ describe('foreign-currency fields', () => {
     fireEvent.change(rate, { target: { value: '83.5' } });
     expect(onChange).toHaveBeenLastCalledWith({ currency: 'USD', rate: '83.5' });
     // Back to the base currency: no currency sent.
-    fireEvent.change(screen.getByLabelText('Invoice currency'), { target: { value: 'INR' } });
+    changeField(screen.getByLabelText('Invoice currency'), { target: { value: 'INR' } });
     expect(onChange).toHaveBeenLastCalledWith({ currency: '', rate: '' });
     rerender(<InvoiceCurrencyFields currency="EUR" rate="" onChange={onChange} />);
     expect(screen.getByLabelText('Invoice exchange rate')).toHaveAttribute('placeholder', 'No company rate yet: enter one');
@@ -66,7 +67,7 @@ describe('foreign-currency fields', () => {
   it('picks a bill’s currency and rate, and asks a supplier payment’s rate only for a foreign-currency bill', () => {
     const onChange = vi.fn();
     render(<BillCurrencyFields currency="USD" rate="" onChange={onChange} />);
-    expect(screen.getByLabelText('Bill currency')).toHaveValue('USD');
+    expect(screen.getByLabelText('Bill currency')).toHaveAttribute('data-value', 'USD');
     expect(screen.getByTestId('bill-currency')).toHaveTextContent('the company’s rate on the bill date'.replace('’', "'"));
     fireEvent.change(screen.getByLabelText('Bill exchange rate'), { target: { value: '83.1' } });
     expect(onChange).toHaveBeenLastCalledWith({ currency: 'USD', rate: '83.1' });

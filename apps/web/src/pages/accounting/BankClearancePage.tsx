@@ -74,7 +74,7 @@ export function BankClearancePage() {
       ) : (
         <>
           <div className="flex flex-wrap items-end gap-3">
-            <label className="space-y-1 text-sm">
+            <label className="w-full space-y-1 text-sm sm:w-auto">
               <span className={caption}>Bank account</span>
               <ChoiceSelect
                 aria-label="Bank account"

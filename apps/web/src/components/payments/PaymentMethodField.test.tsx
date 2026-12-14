@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '@/api/client';
 import { PaymentEntryBanner, PaymentMethodField } from './PaymentMethodField';
+import { changeField, optionsOf } from '@/test/choose';
 
 vi.mock('@/api/client', () => ({ api: { get: vi.fn() } }));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => (key: string) => modules.includes(key) }));
@@ -35,20 +36,20 @@ const modes = [
 
 describe('PaymentMethodField (apps plan S15)', () => {
   it("offers the books' modes and sends the chosen mode's name", async () => {
-    const user = show(modes);
+    show(modes);
     const select = await screen.findByLabelText('Paid through');
-    expect(within(select).getByRole('option', { name: 'HDFC · 1121 HDFC Current Account' })).toBeInTheDocument();
-    await user.selectOptions(select, 'HDFC');
+    expect(optionsOf(select)).toContain('HDFC · 1121 HDFC Current Account');
+    changeField(select, { target: { value: 'HDFC' } });
     expect(last).toBe('HDFC');
     expect(api.get).toHaveBeenCalledWith('/supplier-payments/modes-of-payment');
   });
 
   it('keeps an older free-text method visible and matches a mode whatever its case', async () => {
     show(modes, 'cheque');
-    expect(await screen.findByRole('option', { name: 'cheque (not a mode of payment)' })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Paid through')).toHaveTextContent('cheque (not a mode of payment)');
     cleanup();
     show(modes, 'hdfc');
-    expect(await screen.findByLabelText('Paid through')).toHaveValue('HDFC');
+    expect(await screen.findByLabelText('Paid through')).toHaveAttribute('data-value', 'HDFC');
   });
 
   it('stays free text before the books are active', async () => {

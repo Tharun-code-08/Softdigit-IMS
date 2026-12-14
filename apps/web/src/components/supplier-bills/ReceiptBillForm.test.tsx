@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReceiptBillPreview } from '@/hooks/use-supplier-bills';
 import { ReceiptBillForm } from './ReceiptBillForm';
+import { changeField } from '@/test/choose';
 
 const mutateAsync = vi.fn().mockResolvedValue({ id: 'b-1' });
 const previewCalls: unknown[] = [];
@@ -139,7 +140,7 @@ describe('ReceiptBillForm', () => {
     render(<ReceiptBillForm shopId="s-1" />);
     fireEvent.change(screen.getByLabelText('Posted GR'), { target: { value: 'gr-1' } });
     fireEvent.change(screen.getByLabelText('Supplier price for Basmati rice 5 kg'), { target: { value: '31.5' } });
-    fireEvent.change(screen.getByLabelText('GST rate for Hatchback'), { target: { value: '12' } });
+    changeField(screen.getByLabelText('GST rate for Hatchback'), { target: { value: '12' } });
     fireEvent.click(screen.getByLabelText('Claim input tax on Hatchback'));
     fireEvent.click(screen.getByLabelText(/^Reverse charge/));
     const lines = [

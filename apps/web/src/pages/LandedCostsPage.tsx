@@ -24,8 +24,8 @@ import {
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasAnyPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 
-const fieldClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
 const money = (v: string | number | null | undefined) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(v ?? 0));
 const day = (v: string) => new Date(v).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const today = () => new Date().toISOString().slice(0, 10);
@@ -80,14 +80,14 @@ function VoucherForm({ initial, onDone }: { initial?: LandedCostVoucher; onDone:
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="space-y-1">
             <Label htmlFor="lc-shop">Shop</Label>
-            <select id="lc-shop" className={fieldClass} value={draft.shopId} disabled={!!initial} onChange={(e) => setDraft({ ...draft, shopId: e.target.value, receiptIds: [] })}>
-              <option value="">Choose a shop</option>
-              {shops.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.shopName}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              id="lc-shop"
+              value={draft.shopId}
+              disabled={!!initial}
+              onValueChange={(shopId) => setDraft({ ...draft, shopId, receiptIds: [] })}
+              emptyLabel="Choose a shop"
+              options={shops.map((s) => ({ value: s.id, label: s.shopName }))}
+            />
           </div>
           <div className="space-y-1">
             <Label htmlFor="lc-date">Date</Label>
@@ -95,13 +95,12 @@ function VoucherForm({ initial, onDone }: { initial?: LandedCostVoucher; onDone:
           </div>
           <div className="space-y-1">
             <Label htmlFor="lc-allocation">Spread the charges</Label>
-            <select id="lc-allocation" className={fieldClass} value={draft.allocation} onChange={(e) => setDraft({ ...draft, allocation: e.target.value as LandedCostAllocation })}>
-              {(Object.keys(ALLOCATION_LABEL) as LandedCostAllocation[]).map((a) => (
-                <option key={a} value={a}>
-                  {ALLOCATION_LABEL[a]}
-                </option>
-              ))}
-            </select>
+            <ChoiceSelect
+              id="lc-allocation"
+              value={draft.allocation}
+              onValueChange={(next) => setDraft({ ...draft, allocation: next as LandedCostAllocation })}
+              options={(Object.keys(ALLOCATION_LABEL) as LandedCostAllocation[]).map((a) => ({ value: a, label: ALLOCATION_LABEL[a] }))}
+            />
           </div>
         </div>
         <fieldset className="space-y-1">
@@ -132,14 +131,15 @@ function VoucherForm({ initial, onDone }: { initial?: LandedCostVoucher; onDone:
             <div key={i} className="grid grid-cols-12 items-center gap-2">
               <Input aria-label={`Charge ${i + 1} description`} className="col-span-12 sm:col-span-4" placeholder="Freight, duty, insurance…" value={c.description} onChange={(e) => setCharge(i, { description: e.target.value })} />
               <Input aria-label={`Charge ${i + 1} amount`} className="col-span-4 sm:col-span-2" type="number" inputMode="decimal" min="0" step="0.01" value={c.amount} onChange={(e) => setCharge(i, { amount: e.target.value })} />
-              <select aria-label={`Charge ${i + 1} account`} className={`${fieldClass} col-span-7 sm:col-span-5`} value={c.accountId} onChange={(e) => setCharge(i, { accountId: e.target.value })}>
-                <option value="">Expenses Included In Valuation</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.code} · {a.name}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelect
+                aria-label={`Charge ${i + 1} account`}
+                className="col-span-7 sm:col-span-5"
+                search="accounts"
+                value={c.accountId}
+                onValueChange={(accountId) => setCharge(i, { accountId })}
+                emptyLabel="Expenses Included In Valuation"
+                options={accounts.map((a) => ({ value: a.id, label: `${a.code} · ${a.name}` }))}
+              />
               <Button type="button" variant="ghost" size="sm" className="col-span-1" aria-label={`Remove charge ${i + 1}`} disabled={draft.charges.length <= 1} onClick={() => setDraft((d) => ({ ...d, charges: d.charges.filter((_, j) => j !== i) }))}>
                 ×
               </Button>

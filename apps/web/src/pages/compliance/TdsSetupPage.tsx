@@ -273,7 +273,7 @@ function Certificates({ data, canEdit }: { data: TdsOverview; canEdit: boolean }
 
 function NewCertificate({ sections }: { sections: TdsSection[] }) {
   const create = useCreateTdsCertificate();
-  const { data: suppliers = [] } = useSuppliers();
+  const { data: suppliers = [] } = useSuppliers(undefined, undefined, { fetchAll: true });
   const blank = { supplierId: '', sectionId: '', certificateNumber: '', rate: '', limitAmount: '', validFrom: '', validTo: '' };
   const [form, setForm] = useState(blank);
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));

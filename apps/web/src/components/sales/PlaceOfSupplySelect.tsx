@@ -1,6 +1,7 @@
 import { cn } from '@/lib/cn';
 import { formatPlaceOfSupply, PLACE_OF_SUPPLY_STATES } from '@/lib/gst-states';
 import { supplyTypeLabel, type GstSupplyType } from '@/lib/gst-supply-type';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 
 /**
  * Where the goods go (the GST place of supply) and the GST it means. Left on the first option it follows
@@ -30,19 +31,15 @@ export function PlaceOfSupplySelect({
       <label htmlFor={id} className="font-medium text-foreground">
         Place of supply
       </label>
-      <select
+      <ChoiceSelect
         id={id}
-        className="h-9 max-w-full rounded-md border border-input bg-background px-2 text-sm"
+        className="max-w-full sm:w-80"
+        search="states"
         value={automatic ? '' : (value ?? '')}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="">{automatic && value ? `${formatPlaceOfSupply(value)}, from the customer` : 'From the customer'}</option>
-        {PLACE_OF_SUPPLY_STATES.map((s) => (
-          <option key={s.code} value={s.code}>
-            {s.name} ({s.code})
-          </option>
-        ))}
-      </select>
+        onValueChange={onChange}
+        emptyLabel={automatic && value ? `${formatPlaceOfSupply(value)}, from the customer` : 'From the customer'}
+        options={PLACE_OF_SUPPLY_STATES.map((s) => ({ value: s.code, label: `${s.name} (${s.code})` }))}
+      />
       <span className="text-xs font-medium text-muted-foreground">{supplyTypeLabel(supplyType)}</span>
     </div>
   );

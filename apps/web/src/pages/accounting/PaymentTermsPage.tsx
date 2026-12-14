@@ -273,7 +273,7 @@ function PartyDefaults({ terms, canEdit }: { terms: PaymentTerms[]; canEdit: boo
   const [partyId, setPartyId] = useState('');
   const [templateId, setTemplateId] = useState('');
   const customers = useCustomers(undefined, { fetchAll: true });
-  const { data: suppliers } = useSuppliers();
+  const { data: suppliers } = useSuppliers(undefined, undefined, { fetchAll: true });
   const { data: assignments } = useTermsAssignments();
   const assign = useAssignTerms();
   const parties = partyType === 'CUSTOMER' ? (customers.data ?? []).map((c) => ({ id: c.id, name: c.customerName })) : (suppliers ?? []).map((s) => ({ id: s.id, name: s.supplierName }));
