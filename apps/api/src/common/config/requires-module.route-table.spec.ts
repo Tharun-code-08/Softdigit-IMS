@@ -30,6 +30,8 @@ const EXEMPT: Record<string, string> = {
   PlatformEmailPreviewsController: 'platform admin (email design previews)',
   PlatformEmailSuppressionsController: 'platform admin (platform mail suppression list)',
   PlatformEmailDeliveriesController: 'platform admin (email delivery log)',
+  PlatformNoReplyMailController: 'platform admin (no-reply mail log)',
+  PlatformMailPeopleController: 'platform admin (who the platform mails)',
   PlatformOpsController: 'platform admin (System Operations: health, queues, alerts)',
   PlatformSecurityController: 'platform admin (Security Center)',
   PlatformIncidentsController: 'platform admin (incidents)',

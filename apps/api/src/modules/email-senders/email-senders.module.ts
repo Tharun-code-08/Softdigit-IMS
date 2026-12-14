@@ -15,6 +15,9 @@ import { PlatformWorkspaceMailController } from './platform-workspace-mail.contr
 import { PlatformEmailPreviewsController } from './platform-email-previews.controller';
 import { PlatformAuditService } from '../platform/platform-audit.service';
 import { PlatformCommunicationsService } from './platform-communications.service';
+import { PlatformMailPeopleController, PlatformNoReplyMailController } from './platform-no-reply-mail.controller';
+import { PlatformMailPeopleService } from './platform-mail-people.service';
+import { PlatformNoReplyMailService } from './platform-no-reply-mail.service';
 import { PlatformEmailDeliveriesController } from './platform-email-deliveries.controller';
 import { PlatformEmailSuppressionsController } from './platform-email-suppressions.controller';
 import { SesEventsController } from './ses-events.controller';
@@ -29,7 +32,7 @@ import { AwsSesIdentityClient, SES_IDENTITY_CLIENT } from './ses-identity.client
 
 @Module({
   imports: [PrismaModule, CacheModule, forwardRef(() => MailModule), BullModule.registerQueue({ name: SENDER_DOMAIN_QUEUE })],
-  controllers: [EmailSenderController, EmailLogController, WorkspaceMailController, SesEventsController, PlatformWorkspaceMailController, PlatformEmailPreviewsController, PlatformEmailSuppressionsController, PlatformEmailDeliveriesController],
+  controllers: [EmailSenderController, EmailLogController, WorkspaceMailController, SesEventsController, PlatformWorkspaceMailController, PlatformEmailPreviewsController, PlatformEmailSuppressionsController, PlatformEmailDeliveriesController, PlatformNoReplyMailController, PlatformMailPeopleController],
   providers: [
     EmailSenderService,
     EmailLogService,
@@ -40,6 +43,8 @@ import { AwsSesIdentityClient, SES_IDENTITY_CLIENT } from './ses-identity.client
     PlatformAdminGuard,
     PlatformAuditService,
     PlatformCommunicationsService,
+    PlatformNoReplyMailService,
+    PlatformMailPeopleService,
     SenderDomainSesService,
     SenderDomainProcessor,
     SenderDomainScheduler,

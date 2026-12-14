@@ -1,3 +1,4 @@
+import { EMAIL_TEMPLATE_IDS } from '../../modules/email-notifications/email-notifications.constants';
 import { ConfigService } from '@nestjs/config';
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
@@ -111,5 +112,11 @@ describe('no mail leaves the platform address unseen', () => {
     expect(mailPolicy('supplier_portal_link').body).toBe('hidden');
     expect(mailPolicy('internal_alert_low_stock').body).toBe('keep');
     expect(mailPolicy('something_new').body).toBe('never');
+  });
+});
+
+describe('the workspace email templates', () => {
+  it('each have a policy, however their id is chosen at run time', () => {
+    expect(EMAIL_TEMPLATE_IDS.filter((id) => mailPolicy(id).type === 'other')).toEqual([]);
   });
 });

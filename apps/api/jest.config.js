@@ -28,7 +28,7 @@ module.exports = {
       },
     ],
   },
-  transformIgnorePatterns: ['/node_modules/(?!(@nestjs|@scure|@noble|otplib|@otplib|@apidevtools|puppeteer|puppeteer-core|chromium-bidi|@puppeteer)/)'],
+  transformIgnorePatterns: ['/node_modules/(?!(@nestjs|@scure|@noble|otplib|@otplib|@apidevtools|puppeteer|puppeteer-core|chromium-bidi|@puppeteer|sanitize-html|htmlparser2|domhandler|domutils|dom-serializer|domelementtype|entities)/)'],
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/**/*.module.ts',
