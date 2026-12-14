@@ -110,7 +110,7 @@ describe('personal data in config writes', () => {
   describe('ConfigAdminService.importDraft', () => {
     const build = () => {
       const publisher = { importDrafts: jest.fn() };
-      const admin = new ConfigAdminService({} as never, {} as never, publisher as never, {} as never, {} as never, {} as never, {} as never);
+      const admin = new ConfigAdminService({} as never, {} as never, publisher as never, {} as never, {} as never, {} as never, {} as never, {} as never);
       return { admin, publisher };
     };
     /** A valid export of an ordinary config, with one custom field, to inject data into. */

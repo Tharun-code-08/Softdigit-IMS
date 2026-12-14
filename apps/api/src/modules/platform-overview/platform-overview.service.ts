@@ -1,9 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AiUsagePurpose, AuditAction, MembershipStatus, SubscriptionPlan, SubscriptionStatus, SupportStatus } from '@prisma/client';
-import { mrrForCompany } from '@/common/plans/mrr';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { FeatureFlagsService } from '@/common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '@/prisma/prisma.service';
+import { RevenueFiguresService } from '../platform/revenue-figures.service';
 
 const DAY = 86_400_000;
 /** Below this many items a share or median is "not enough data" (docs/platform-admin/metrics.md). */
@@ -27,6 +27,7 @@ export class PlatformOverviewService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly flags: FeatureFlagsService,
+    private readonly figures: RevenueFiguresService,
   ) {}
 
   private sys<T>(fn: () => Promise<T>): Promise<T> {
@@ -163,6 +164,7 @@ export class PlatformOverviewService {
           select: { id: true, plan: true, amountPaise: true, status: true, createdAt: true },
         }),
       ]);
+      const revenue = (await this.figures.compute(now, companyId)).perShop.get(companyId);
       const lastSignInAt = signIns[0]?.createdAt ?? null;
       const shopCount = shops.reduce((sum, s) => sum + s._count._all, 0);
       const activeShops = shops.find((s) => s.isActive)?._count._all ?? 0;
@@ -201,7 +203,7 @@ export class PlatformOverviewService {
 
       return {
         generatedAt: now.toISOString(),
-        company: { ...company, mrrInr: company.subscriptionStatus === SubscriptionStatus.ACTIVE && company.isActive && !company.complimentary ? mrrForCompany(company.subscriptionPlan, company.billingCycle) : 0 },
+        company: { ...company, mrrInr: Math.round((revenue?.paidMrrPaise ?? 0) / 100), listPriceMrrInr: revenue?.listMrrInr ?? 0, mrrNotCounted: revenue?.notCounted ?? false },
         users: { active: members, signedIn30d: signedInUsers.length, lastSignInAt },
         recentSignIns: signIns.map((s) => ({ at: s.createdAt, userId: s.user?.id ?? null, name: s.user?.name ?? null })),
         shops: { total: shopCount, active: activeShops },

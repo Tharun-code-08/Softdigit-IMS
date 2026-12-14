@@ -8,7 +8,8 @@ import type { RequestUser } from '@/common/types/request-user';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
 import { PlatformAuditService } from '../platform/platform-audit.service';
 import { PlatformAuditReaderService } from './platform-audit-reader.service';
-import { OverviewRangeQueryDto, PlatformAuditQueryDto } from './platform-overview.dto';
+import { FunnelQueryDto, HealthQueryDto, OverviewRangeQueryDto, PlatformAuditQueryDto } from './platform-overview.dto';
+import { PlatformAttentionService } from './platform-attention.service';
 import { PlatformOverviewService } from './platform-overview.service';
 
 /**
@@ -25,7 +26,32 @@ export class PlatformOverviewController {
     private readonly overview: PlatformOverviewService,
     private readonly auditReader: PlatformAuditReaderService,
     private readonly platformAudit: PlatformAuditService,
+    private readonly attention: PlatformAttentionService,
   ) {}
+
+  @Get('overview/today')
+  @ApiOperation({ summary: "Today's list: trials ending, renewals due, failed payments, lead follow-ups, number requests, overdue chats, newly at-risk shops" })
+  today() {
+    return this.attention.today();
+  }
+
+  @Get('overview/health')
+  @ApiOperation({ summary: 'Shop health: at-risk, engaged or trial shops from the daily health check, each with its reason' })
+  health(@Query() q: HealthQueryDto) {
+    return this.attention.health(q.filter ?? 'at_risk');
+  }
+
+  @Get('overview/funnel')
+  @ApiOperation({ summary: 'Sign-up funnel by week; source and business size as totals only' })
+  funnel(@Query() q: FunnelQueryDto) {
+    return this.attention.funnel(q.weeks ?? 8);
+  }
+
+  @Get('tenants/:companyId/health')
+  @ApiOperation({ summary: "One shop's health panel: stage, setup checklist, failed jobs, usage against limits, renewal, coupon" })
+  shopHealth(@Param('companyId', ParseUUIDPipe) companyId: string) {
+    return this.attention.shopPanel(companyId);
+  }
 
   @Get('overview/tenants')
   @ApiOperation({ summary: 'Tenant counts: active, dormant, suspended, new, trials and trial conversion' })

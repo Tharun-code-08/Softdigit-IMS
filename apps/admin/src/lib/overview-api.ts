@@ -41,8 +41,69 @@ export type SubscriptionDashboard = {
     churnExpired: number;
     /** Plans granted without payment; not in paid tenants or MRR. Release 4. */
     complimentary?: number;
+    /** List-price MRR beside the paid figure (the shop's own price list, agreed Enterprise price, 0 if complimentary). */
+    listPriceMrrInr?: number;
+    /** Paid shops whose payments pre-date recorded paid periods: not in MRR, so the gap is shown. */
+    notCountedShops?: number;
   };
-  failedPayments: { id: string; companyName: string; plan: string; amountPaise: number; failureReason: string | null; createdAt: string }[];
+  failedPayments: { id: string; companyName: string; plan: string; amountPaise: number; failureReason: string | null; renewalAttempt?: number; createdAt: string }[];
+  upcomingRenewals?: { companyId: string; companyName: string; plan: string; renewsAt: string | null }[];
+  emailAnalytics?: { templateId: string; sent: number; clicks: number; opens: number }[];
+  lifecycleStages?: { companyName: string; stage: string; trialProgressPct: number; snapshotDate: string }[];
+};
+
+export type TodayList = {
+  generatedAt: string;
+  total: number;
+  trialsEnding: { companyId: string; companyName: string; trialEndsAt: string }[];
+  renewals: { companyId: string; companyName: string; plan: string; renewsAt: string; withinDays: 7 | 15 | 30 | null }[];
+  failedPayments: { id: string; companyId: string | null; companyName: string; plan: string; amountPaise: number; reason: string; at: string }[];
+  leadFollowUps: { id: string; businessName: string; name: string; status: string; followUpOn: string }[];
+  numberRequests: { id: string; phone: string; at: string }[];
+  overdueSupport: { id: string; subject: string | null; dueAt: string | null; companyId: string | null }[];
+  newlyAtRisk: { companyId: string; companyName: string; since: string; reason: string }[];
+};
+
+export type HealthFilter = 'at_risk' | 'engaged' | 'trial';
+export type ShopHealthList = {
+  generatedAt: string;
+  filter: HealthFilter;
+  counts: Record<HealthFilter, number>;
+  /** Date of the newest daily health check; null when it has never run. */
+  lastSnapshotAt: string | null;
+  rows: {
+    companyId: string;
+    companyName: string;
+    plan: string;
+    stage: string;
+    lastSignInAt: string | null;
+    daysSinceSignIn: number | null;
+    featuresUsed: string[];
+    trialProgressPct: number;
+    trialEndsAt: string | null;
+    reason: string;
+  }[];
+};
+
+export type ShopHealthPanel = {
+  generatedAt: string;
+  stage: string | null;
+  stageReason: string;
+  snapshotDate: string | null;
+  checklist: { key: string; done: boolean }[];
+  failedJobs7d: { total: number; byQueue: { queue: string; count: number }[] };
+  usage: { key: string; label: string; used: number; limit: number | null }[];
+  nextRenewal: string | null;
+  trialEndsAt: string | null;
+  coupon: { code: string; description: string | null; discountPaise: number; bonusMonths: number } | null;
+  revenue: { mrrInr: number; listPriceMrrInr: number; notCounted: boolean } | null;
+};
+
+export type SignupFunnel = {
+  generatedAt: string;
+  weeks: { week: string; signedUp: number; onboarded: number; addedProduct: number; movedStock: number; paid: number }[];
+  sources: { value: string; count: number }[];
+  businessSizes: { value: string; count: number }[];
 };
 
 export type QueueCounts = { waiting: number; active: number; failed: number; delayed: number };
@@ -75,6 +136,10 @@ export type TenantOverview = {
     subscriptionEndsAt: string | null;
     paidActivatedAt: string | null;
     mrrInr: number;
+    /** List price beside the paid figure; an older API omits these. */
+    listPriceMrrInr?: number;
+    /** No payment of this shop has a recorded paid period, so its paid MRR is unknown rather than 0. */
+    mrrNotCounted?: boolean;
   };
   users: { active: number; signedIn30d: number; lastSignInAt: string | null };
   recentSignIns: { at: string; userId: string | null; name: string | null }[];
@@ -131,6 +196,10 @@ export const overviewApi = {
   aiUsage: (days: OverviewRange) => get<AiUsageSummary>('/platform/ai-usage', { days }),
   subscriptions: () => get<SubscriptionDashboard>('/platform/subscriptions/dashboard'),
   health: () => get<HealthSnapshot>('/platform/health'),
+  today: () => get<TodayList>('/platform/overview/today'),
+  shopHealth: (filter: HealthFilter) => get<ShopHealthList>('/platform/overview/health', { filter }),
+  funnel: (weeks = 8) => get<SignupFunnel>('/platform/overview/funnel', { weeks }),
+  shopPanel: (companyId: string) => get<ShopHealthPanel>(`/platform/tenants/${encodeURIComponent(companyId)}/health`),
   tenant: (companyId: string) => get<TenantOverview>(`/platform/tenants/${companyId}/overview`),
   audit: (filters: AuditFilters, cursor?: string) => get<AuditPage>('/platform/audit', { ...clean(filters), ...(cursor ? { cursor } : {}) }),
   auditMeta: () => get<AuditMeta>('/platform/audit/meta'),

@@ -71,11 +71,28 @@ export type RevenueMonth = {
   byPlan: Record<string, number>;
   paidCount: number;
   failedCount: number;
+  /** Payments with money refunded in the month (by refund date). */
   refundedCount: number;
+  /** Refunded in the month, including GST; an older API omits it. */
+  refundedPaise?: number;
 };
 /** Read from what customers actually paid, before GST. */
-export type RevenueFromPayments = { mrrInr: number; arrInr: number; notYetEarnedPaise: number };
-export type Revenue = { generatedAt: string; months: RevenueMonth[]; mrrInr: number; arrInr: number; paidSubscribers: number; complimentary: number; fromPayments: RevenueFromPayments };
+export type RevenueFromPayments = { mrrInr: number; arrInr: number; notYetEarnedPaise: number; notCountedShops?: number };
+export type Revenue = {
+  generatedAt: string;
+  months: RevenueMonth[];
+  /** Money actually paid, before GST, spread over the paid period, minus refunds. */
+  mrrInr: number;
+  arrInr: number;
+  /** List price beside it; an older API omits these. */
+  listPriceMrrInr?: number;
+  listPriceArrInr?: number;
+  paidSubscribers: number;
+  /** Paid shops whose payments pre-date recorded periods, so they are not in MRR. */
+  notCountedShops?: number;
+  complimentary: number;
+  fromPayments: RevenueFromPayments;
+};
 
 const base = (companyId: string) => `/platform/tenants/${encodeURIComponent(companyId)}`;
 const post = async <T>(url: string, body: unknown) => unwrap<T>((await api.post(url, body)).data);

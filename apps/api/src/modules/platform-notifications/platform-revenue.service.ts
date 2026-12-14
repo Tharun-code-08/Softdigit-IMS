@@ -4,10 +4,9 @@ import {
   PlatformNotificationCategory,
   PlatformNotificationSeverity,
   SubscriptionPlan,
-  SubscriptionStatus,
 } from '@prisma/client';
-import { mrrForCompany } from '../../common/plans/mrr';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RevenueFiguresService } from '../platform/revenue-figures.service';
 import { PLATFORM_NOTIFICATION_KEYS } from './platform-notification.constants';
 import { PlatformNotificationService } from './platform-notification.service';
 
@@ -17,6 +16,7 @@ export class PlatformRevenueService {
     private readonly prisma: PrismaService,
     private readonly notifications: PlatformNotificationService,
     private readonly config: ConfigService,
+    private readonly figures: RevenueFiguresService,
   ) {}
 
   async onTrialStarted(args: { companyId: string; companyName: string }) {
@@ -185,21 +185,8 @@ export class PlatformRevenueService {
       .filter((v) => Number.isFinite(v) && v > 0)
       .sort((a, b) => a - b);
 
-    const paid = await this.prisma.company.findMany({
-      where: {
-        isActive: true,
-        subscriptionPlan: { in: [SubscriptionPlan.PLUS, SubscriptionPlan.PRO] },
-        subscriptionStatus: SubscriptionStatus.ACTIVE,
-        // Complimentary plans (granted by an admin) are not revenue.
-        complimentary: false,
-      },
-      select: { subscriptionPlan: true, billingCycle: true },
-    });
-
-    const mrr = paid.reduce(
-      (sum, c) => sum + mrrForCompany(c.subscriptionPlan, c.billingCycle),
-      0,
-    );
+    // The same figure the Overview and Revenue page show: money actually paid, before GST, minus refunds.
+    const { mrrInr: mrr } = await this.figures.compute();
 
     let dispatched = 0;
     for (const milestone of milestones) {

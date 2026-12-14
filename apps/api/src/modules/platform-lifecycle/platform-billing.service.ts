@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { SubscriptionPlan } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
-import { PlatformSubscriptionsService } from '../platform/platform-subscriptions.service';
+import { RevenueFiguresService, type RevenueFigures } from '../platform/revenue-figures.service';
 import { SubscriptionInvoiceService } from '../subscription-lifecycle/subscription-invoice.service';
 
 /**
@@ -14,7 +14,7 @@ export class PlatformBillingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly invoices: SubscriptionInvoiceService,
-    private readonly subscriptions: PlatformSubscriptionsService,
+    private readonly figures: RevenueFiguresService,
   ) {}
 
   tenant(companyId: string) {
@@ -56,16 +56,24 @@ export class PlatformBillingService {
         FROM subscription_payments
         WHERE COALESCE(consumed_at, created_at) >= ${from} AND status IN ('paid', 'failed', 'refunded')
         GROUP BY 1, 2, 3`;
+      // Refunds by the month they happened (refunded_at), from the amount refunded; the status column is not the source.
+      const refunds = await this.prisma.$queryRaw<Array<{ month: Date; paise: bigint | number | null; net: bigint | number | null; n: bigint | number }>>`
+        SELECT date_trunc('month', refunded_at AT TIME ZONE 'UTC') AS month, SUM(refunded_paise) AS paise,
+               SUM(refunded_paise::numeric * COALESCE(net_paise, amount_paise - tax_paise) / NULLIF(amount_paise, 0)) AS net,
+               COUNT(*) AS n
+        FROM subscription_payments
+        WHERE refunded_at IS NOT NULL AND refunded_paise > 0 AND refunded_at >= ${from}
+        GROUP BY 1`;
       const credits = await this.prisma.$queryRaw<Array<{ month: Date; net: bigint | number | null; tax: bigint | number | null }>>`
         SELECT date_trunc('month', issued_at AT TIME ZONE 'UTC') AS month, SUM(amount_paise) AS net, SUM(tax_paise) AS tax
         FROM subscription_invoices
         WHERE document_type = 'CREDIT_NOTE' AND issued_at >= ${from}
         GROUP BY 1`;
-      const slots = new Map<string, { month: string; collectedPaise: number; gstPaise: number; revenuePaise: number; creditNotePaise: number; subscriptionRevenuePaise: number; byPlan: Record<string, number>; paidCount: number; failedCount: number; refundedCount: number }>();
+      const slots = new Map<string, { month: string; collectedPaise: number; gstPaise: number; revenuePaise: number; creditNotePaise: number; subscriptionRevenuePaise: number; refundedPaise: number; refundedNetPaise: number; byPlan: Record<string, number>; paidCount: number; failedCount: number; refundedCount: number }>();
       for (let i = 0; i < months; i++) {
         const d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + i, 1));
         const month = d.toISOString().slice(0, 7);
-        slots.set(month, { month, collectedPaise: 0, gstPaise: 0, revenuePaise: 0, creditNotePaise: 0, subscriptionRevenuePaise: 0, byPlan: { PRO: 0, PLUS: 0 }, paidCount: 0, failedCount: 0, refundedCount: 0 });
+        slots.set(month, { month, collectedPaise: 0, gstPaise: 0, revenuePaise: 0, creditNotePaise: 0, subscriptionRevenuePaise: 0, refundedPaise: 0, refundedNetPaise: 0, byPlan: { PRO: 0, PLUS: 0 }, paidCount: 0, failedCount: 0, refundedCount: 0 });
       }
       for (const r of rows) {
         const slot = slots.get(new Date(r.month).toISOString().slice(0, 7));
@@ -78,22 +86,32 @@ export class PlatformBillingService {
           slot.byPlan[r.plan] = (slot.byPlan[r.plan] ?? 0) + Number(r.paise ?? 0);
           slot.paidCount += n;
         } else if (r.status === 'failed') slot.failedCount += n;
-        else slot.refundedCount += n;
+      }
+      for (const r of refunds) {
+        const slot = slots.get(new Date(r.month).toISOString().slice(0, 7));
+        if (!slot) continue;
+        slot.refundedCount += Number(r.n);
+        slot.refundedPaise += Number(r.paise ?? 0);
+        slot.refundedNetPaise += Math.round(Number(r.net ?? 0));
       }
       for (const c of credits) {
         const slot = slots.get(new Date(c.month).toISOString().slice(0, 7));
         if (slot) slot.creditNotePaise += Number(c.net ?? 0);
       }
-      for (const slot of slots.values()) slot.subscriptionRevenuePaise = slot.revenuePaise - slot.creditNotePaise;
-      const fromPayments = await this.fromPayments(now);
-      const { kpis } = await this.subscriptions.getDashboard();
+      for (const slot of slots.values()) slot.subscriptionRevenuePaise = slot.revenuePaise - Math.max(slot.creditNotePaise, slot.refundedNetPaise);
+      const f = await this.figures.compute(now);
+      const fromPayments = await this.paidFigures(now, f);
       return {
         generatedAt: now.toISOString(),
         months: [...slots.values()],
-        mrrInr: kpis.mrrInr,
-        arrInr: kpis.arrInr,
-        paidSubscribers: kpis.paidSubscribers,
-        complimentary: kpis.complimentary,
+        // Main figures: money actually paid, before GST, minus refunds. List price sits beside them.
+        mrrInr: f.mrrInr,
+        arrInr: f.arrInr,
+        listPriceMrrInr: f.listPriceMrrInr,
+        listPriceArrInr: f.listPriceArrInr,
+        paidSubscribers: f.paidShops,
+        notCountedShops: f.notCountedShops,
+        complimentary: await this.prisma.company.count({ where: { isActive: true, complimentary: true, subscriptionStatus: 'ACTIVE', subscriptionPlan: { not: 'TRIAL' } } }),
         fromPayments,
       };
     });
@@ -102,25 +120,17 @@ export class PlatformBillingService {
   /**
    * Figures read from what customers actually paid, before GST. MRR: each payment whose period is running counts its
    * price before GST and before any upgrade credit, spread over its billing cycle (12 months for a yearly payment);
-   * bonus months do not lower it. Not yet earned: the part of every paid period still to run, at the price paid. A
-   * payment made before periods were recorded has neither, so it adds nothing to these two figures.
+   * bonus months do not lower it; refunds do (the refunded share of the price). Not yet earned: the part of every paid
+   * period still to run, at the price paid less refunds. A payment made before periods were recorded has neither, and
+   * its shop is counted in notCountedShops so the gap is shown, never silent.
    */
-  private async fromPayments(now: Date) {
-    const [row] = await this.prisma.$queryRaw<Array<{ mrr: number | null; deferred: number | null }>>`
-      SELECT
-        SUM((COALESCE(net_paise, amount_paise - tax_paise) + credit_paise)::numeric
-            / CASE WHEN billing_cycle = 'YEARLY' THEN 12 ELSE 1 END)
-          FILTER (WHERE period_starts_at <= ${now} AND period_ends_at > ${now})::float8 AS mrr,
-        SUM(COALESCE(net_paise, amount_paise - tax_paise)::numeric
+  private async paidFigures(now: Date, f: RevenueFigures) {
+    const [row] = await this.prisma.$queryRaw<Array<{ deferred: number | null }>>`
+      SELECT SUM((COALESCE(net_paise, amount_paise - tax_paise)::numeric - refunded_paise::numeric * COALESCE(net_paise, amount_paise - tax_paise) / NULLIF(amount_paise, 0))
             * EXTRACT(EPOCH FROM (period_ends_at - GREATEST(${now}::timestamptz, period_starts_at)))
             / NULLIF(EXTRACT(EPOCH FROM (period_ends_at - period_starts_at)), 0))::float8 AS deferred
       FROM subscription_payments
       WHERE status = 'paid' AND consumed_at IS NOT NULL AND period_starts_at IS NOT NULL AND period_ends_at > ${now}`;
-    const mrrPaise = Math.round(row?.mrr ?? 0);
-    return {
-      mrrInr: Math.round(mrrPaise / 100),
-      arrInr: Math.round((mrrPaise * 12) / 100),
-      notYetEarnedPaise: Math.round(row?.deferred ?? 0),
-    };
+    return { mrrInr: f.mrrInr, arrInr: f.arrInr, notCountedShops: f.notCountedShops, notYetEarnedPaise: Math.round(row?.deferred ?? 0) };
   }
 }

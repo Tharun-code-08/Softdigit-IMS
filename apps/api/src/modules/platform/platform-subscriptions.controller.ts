@@ -31,11 +31,8 @@ export class PlatformSubscriptionsController {
   @Get('dashboard')
   @ApiOperation({ summary: 'Platform super-admin subscription conversion dashboard' })
   async dashboard(@CurrentUser() user: RequestUser) {
-    await this.platformAudit.logPlatformAction({
-      userId: user.id,
-      adminEmail: user.email,
-      action: 'platform_dashboard_view',
-    });
+    // The Overview refreshes this every minute: one audit row an hour per admin is enough.
+    await this.platformAudit.logViewAtMostEvery({ userId: user.id, adminEmail: user.email, action: 'platform_dashboard_view' });
     return this.platform.getDashboard();
   }
 
