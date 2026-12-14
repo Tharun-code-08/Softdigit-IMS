@@ -92,6 +92,19 @@ body { background: hsl(var(--background)); }
 .simple-menu-button { display:flex; align-items:center; justify-content:center; width:40px; height:40px; flex-shrink:0; border-radius:999px; color:hsl(var(--foreground)); transition:background 160ms; }
 .simple-menu-button:hover { background:hsl(var(--accent)); }
 .simple-menu-button:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:1px; }
+/* The two-headed arrow folds the sidebar to mini and back; it turns a quarter as it does. */
+.simple-sidebar-toggle { margin-left:auto; color:hsl(var(--muted-foreground)); }
+.simple-sidebar-toggle:hover { color:hsl(var(--foreground)); }
+.simple-sidebar.is-mini .simple-sidebar-toggle { margin-left:0; }
+.simple-sidebar-toggle svg { transition:transform 200ms ease-out; }
+.simple-sidebar.is-mini .simple-sidebar-toggle svg { transform:rotate(90deg); }
+/* The sidebar's right edge: drag to resize, double-click to reset. */
+.simple-sidebar-resize { position:absolute; top:0; bottom:0; right:-4px; z-index:2; width:8px; cursor:col-resize; touch-action:none; outline:none; }
+.simple-sidebar-resize::after { content:''; position:absolute; top:0; bottom:0; left:3px; width:2px; background:transparent; transition:background 150ms; }
+.simple-sidebar-resize:hover::after, .simple-sidebar-resize.is-dragging::after { background:hsl(var(--primary) / .45); }
+.simple-sidebar-resize:focus-visible::after { background:hsl(var(--ring)); }
+body.sidebar-resizing { cursor:col-resize; user-select:none; }
+body.sidebar-resizing .simple-sidebar, body.sidebar-resizing .workspace-content { transition:none; }
 .simple-nav-link > span, .simple-footer-link > span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .simple-sidebar.is-mini .simple-main-nav { padding:4px 4px 8px; }
 .simple-nav-link.mini, .simple-footer-link.mini { flex-direction:column; justify-content:center; gap:5px; padding:12px 2px 9px; border-radius:10px; text-align:center; }

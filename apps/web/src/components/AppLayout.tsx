@@ -45,6 +45,7 @@ import { setExportAllowed } from '@/lib/export-gate';
 import { subscriptionPricingVersion } from '@/lib/plans';
 import { planAllows } from '@/components/FeatureGate';
 import { formatRegionalDateTime } from '@/lib/format-money';
+import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MINI_WIDTH, readSidebarWidth, saveSidebarWidth } from '@/lib/sidebar-size';
 
 /** Below this width the sidebar starts collapsed to icons, so tablets keep room for content. */
 const COMPACT_SIDEBAR_QUERY = '(max-width: 1023px)';
@@ -112,6 +113,12 @@ export function AppLayout({ children, active }: AppLayoutProps) {
   const changeSidebarCollapsed = useCallback((mini: boolean) => {
     saveSidebarChoice(mini);
     setSidebarCollapsed(mini);
+  }, []);
+  // Width of the full sidebar, dragged from its edge and kept on this device.
+  const [sidebarWidth, setSidebarWidth] = useState(() => (typeof window !== 'undefined' ? readSidebarWidth() : SIDEBAR_DEFAULT_WIDTH));
+  const changeSidebarWidth = useCallback((width: number, done: boolean) => {
+    setSidebarWidth(width);
+    if (done) saveSidebarWidth(width);
   }, []);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -228,16 +235,16 @@ export function AppLayout({ children, active }: AppLayoutProps) {
       <Sidebar
         collapsed={sidebarCollapsed}
         onCollapsedChange={changeSidebarCollapsed}
+        width={sidebarWidth}
+        onWidthChange={changeSidebarWidth}
         isMobile={isMobile}
         mobileOpen={mobileSidebarOpen}
         onMobileOpenChange={setMobileSidebarOpen}
       />
 
       <div
-        className={cn(
-          'flex min-h-screen min-w-0 flex-1 flex-col transition-[margin] duration-200 ease-out',
-          !isMobile && (sidebarCollapsed ? 'md:ml-[72px]' : 'md:ml-[240px]'),
-        )}
+        className="workspace-content flex min-h-screen min-w-0 flex-1 flex-col transition-[margin] duration-200 ease-out"
+        style={isMobile ? undefined : { marginLeft: sidebarCollapsed ? SIDEBAR_MINI_WIDTH : sidebarWidth }}
       >
         <header className="workspace-topbar sticky top-0 z-30 border-b border-border bg-card">
           <div className="flex h-16 items-center gap-2 px-4 sm:gap-3 sm:px-6">

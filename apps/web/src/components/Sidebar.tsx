@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { uploadAssetUrl } from '@/lib/upload-url';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronUp, Settings, HelpCircle, Menu } from '@/components/ui/icons';
+import { ChevronUp, Settings, HelpCircle, Menu, MoveDiagonal } from '@/components/ui/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { resetClientSessionState } from '@/lib/reset-session-state';
@@ -15,6 +15,8 @@ import { useMeConfig } from '@/hooks/use-me-config';
 import { activeSidebarItem, sidebarItems } from '@/lib/simple-navigation';
 import { useSidebarApp } from '@/lib/apps/sidebar-app';
 import { AppSidebarNav } from '@/components/navigation/AppSidebarNav';
+import { SidebarResizeHandle } from '@/components/navigation/SidebarResizeHandle';
+import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MINI_WIDTH } from '@/lib/sidebar-size';
 
 /** Entries left out of the mini sidebar. */
 const MINI_HIDDEN = new Set(['people', 'more']);
@@ -22,6 +24,8 @@ const MINI_HIDDEN = new Set(['people', 'more']);
 type SidebarProps = {
   /** Desktop: true shows the mini sidebar (icon with a short name under it), false the full one. */
   collapsed: boolean; onCollapsedChange: (collapsed: boolean) => void;
+  /** Desktop: width of the full sidebar in pixels; `done` is true when a drag or key press ends. */
+  width?: number; onWidthChange?: (width: number, done: boolean) => void;
   isMobile?: boolean; mobileOpen?: boolean; onMobileOpenChange?: (open: boolean) => void;
 };
 
@@ -31,11 +35,12 @@ type SidebarProps = {
  * open are left out. Every other page is one click away under More tools or the
  * header launcher.
  *
- * Like YouTube on desktop: the menu button at the top switches between the full sidebar
- * (icon and name side by side) and the mini one (icon with its name in small type under
- * it). It never hides. Phones get the full sidebar as a slide-in drawer.
+ * On desktop the two-headed arrow at the top switches between the full sidebar (icon and
+ * name side by side) and the mini one (icon with its name in small type under it), and the
+ * right edge drags to any width. It never hides. Phones get the full sidebar as a slide-in
+ * drawer, closed from its menu button.
  */
-export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobileOpen = false, onMobileOpenChange }: SidebarProps) {
+export function Sidebar({ collapsed, onCollapsedChange, width = SIDEBAR_DEFAULT_WIDTH, onWidthChange, isMobile = false, mobileOpen = false, onMobileOpenChange }: SidebarProps) {
   const nav = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -103,21 +108,32 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
       data-sidebar-mode={isMobile ? 'drawer' : mini ? 'mini' : 'full'}
       className={cn('sidebar simple-sidebar no-print fixed inset-y-0 left-0 z-50 flex flex-col border-r border-border bg-card transition-[width,transform] duration-200 ease-out',
         mini && 'is-mini',
-        isMobile ? ['w-[280px] max-w-[85vw] md:hidden', mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full']
-          : mini ? 'w-[72px]' : 'w-[240px]')}>
+        isMobile && ['w-[280px] max-w-[85vw] md:hidden', mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'])}
+      style={isMobile ? undefined : { width: mini ? SIDEBAR_MINI_WIDTH : width }}>
       <div className="simple-sidebar-brand">
-        <button
+        {isMobile ? <button
           type="button"
           className="simple-menu-button"
-          onClick={() => isMobile ? onMobileOpenChange?.(false) : onCollapsedChange(!collapsed)}
-          aria-label={isMobile ? 'Close navigation' : mini ? 'Expand sidebar' : 'Collapse sidebar'}
-          aria-expanded={isMobile ? mobileOpen : !mini}
-          title={isMobile ? 'Close navigation' : mini ? 'Expand sidebar' : 'Collapse sidebar'}
+          onClick={() => onMobileOpenChange?.(false)}
+          aria-label="Close navigation"
+          aria-expanded={mobileOpen}
+          title="Close navigation"
           data-testid="sidebar-menu-button"
         >
           <Menu size={20} aria-hidden="true" />
-        </button>
-        {!mini && <><BrandLogo size={28} iconOnly /><span className="truncate text-sm font-semibold">SoftdigitIMS</span></>}
+        </button> : null}
+        {!mini && <><BrandLogo size={28} iconOnly /><span className="min-w-0 flex-1 truncate text-sm font-semibold">SoftdigitIMS</span></>}
+        {!isMobile && <button
+          type="button"
+          className="simple-menu-button simple-sidebar-toggle"
+          onClick={() => onCollapsedChange(!collapsed)}
+          aria-label={mini ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!mini}
+          title={mini ? 'Expand sidebar' : 'Collapse sidebar'}
+          data-testid="sidebar-menu-button"
+        >
+          <MoveDiagonal size={19} aria-hidden="true" />
+        </button>}
       </div>
       {otherApp ? <AppSidebarNav app={otherApp} mini={mini} onLinkClick={linkClick} /> : <nav className="simple-main-nav" aria-label="Main navigation">
         {items.map(item => {
@@ -143,6 +159,7 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
         </button>
         {profileOpen && <div className="absolute bottom-full left-2 z-50 mb-2 w-64 max-w-[85vw] rounded-xl border border-border bg-popover py-1 shadow-lg"><ProfileMenuLinks variant="sidebar" onNavigate={open} onLogout={logout} onClose={() => { setProfileOpen(false); onMobileOpenChange?.(false); }} /></div>}
       </div>
+      {!isMobile && onWidthChange && <SidebarResizeHandle mini={mini} width={width} onCollapsedChange={onCollapsedChange} onWidthChange={onWidthChange} />}
     </aside>
   </>;
 }

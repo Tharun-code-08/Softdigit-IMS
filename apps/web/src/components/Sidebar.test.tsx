@@ -51,6 +51,7 @@ const activeLabel = () => within(mainNav()).queryAllByRole('link').find((b) => b
 describe('simple sidebar', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    document.body.classList.remove('sidebar-resizing');
     state.role = 'OWNER';
     state.permissions = [];
     state.config = config(MODULE_BY_SEGMENT_VALUES);
@@ -235,6 +236,90 @@ describe('simple sidebar', () => {
     expect(onCollapsedChange).toHaveBeenLastCalledWith(false);
   });
 
+  it('uses the two-headed arrow for the switch, turned a quarter in mini', () => {
+    const { container, unmount } = renderAt('/products', <Sidebar collapsed={false} onCollapsedChange={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveClass('simple-sidebar-toggle');
+    expect(container.querySelector('aside')).toHaveStyle({ width: '240px' });
+    unmount();
+    const mini = renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
+    expect(mini.container.querySelector('aside')).toHaveClass('is-mini');
+    expect(mini.container.querySelector('aside')).toHaveStyle({ width: '72px' });
+  });
+
+  it('takes the width it is given', () => {
+    const { container } = renderAt('/products', <Sidebar collapsed={false} width={312} onWidthChange={vi.fn()} onCollapsedChange={vi.fn()} />);
+    expect(container.querySelector('aside')).toHaveStyle({ width: '312px' });
+  });
+
+  it('drags the right edge to a new width and saves it on release', () => {
+    const onWidthChange = vi.fn();
+    renderAt('/products', <Sidebar collapsed={false} width={280} onWidthChange={onWidthChange} onCollapsedChange={vi.fn()} />);
+    const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 280 });
+    expect(document.body).toHaveClass('sidebar-resizing');
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 300 });
+    expect(onWidthChange).toHaveBeenLastCalledWith(300, false);
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 900 });
+    expect(onWidthChange).toHaveBeenLastCalledWith(360, false);
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    // The parent has not re-rendered in this test, so the saved width is the one it was given.
+    expect(onWidthChange).toHaveBeenLastCalledWith(280, true);
+    expect(document.body).not.toHaveClass('sidebar-resizing');
+  });
+
+  it('folds to mini when the edge is pulled far left, keeping the width from before the drag', () => {
+    const onWidthChange = vi.fn();
+    const onCollapsedChange = vi.fn();
+    const client = new QueryClient();
+    const tree = (collapsed: boolean, width: number) => <QueryClientProvider client={client}><MemoryRouter initialEntries={['/products']}>
+      <Sidebar collapsed={collapsed} width={width} onWidthChange={onWidthChange} onCollapsedChange={onCollapsedChange} />
+    </MemoryRouter></QueryClientProvider>;
+    const { rerender } = render(tree(false, 316));
+    const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 316 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 150 });
+    expect(onWidthChange).toHaveBeenLastCalledWith(200, false);
+    rerender(tree(false, 200));
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 90 });
+    expect(onCollapsedChange).toHaveBeenLastCalledWith(true);
+    rerender(tree(true, 200));
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(onWidthChange).toHaveBeenLastCalledWith(316, true);
+  });
+
+  it('opens a mini sidebar when its edge is dragged out', () => {
+    const onWidthChange = vi.fn();
+    const onCollapsedChange = vi.fn();
+    renderAt('/products', <Sidebar collapsed width={280} onWidthChange={onWidthChange} onCollapsedChange={onCollapsedChange} />);
+    const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
+    expect(handle).toHaveAttribute('aria-valuetext', 'Collapsed');
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 72 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 120 });
+    expect(onCollapsedChange).not.toHaveBeenCalled();
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 220 });
+    expect(onCollapsedChange).toHaveBeenLastCalledWith(false);
+    expect(onWidthChange).toHaveBeenLastCalledWith(220, false);
+  });
+
+  it('resizes from the keyboard and resets on double-click', () => {
+    const onWidthChange = vi.fn();
+    const onCollapsedChange = vi.fn();
+    const { unmount } = renderAt('/products', <Sidebar collapsed={false} width={240} onWidthChange={onWidthChange} onCollapsedChange={onCollapsedChange} />);
+    const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
+    expect(handle).toHaveAttribute('aria-valuenow', '240');
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(onWidthChange).toHaveBeenLastCalledWith(256, true);
+    fireEvent.keyDown(handle, { key: 'End' });
+    expect(onWidthChange).toHaveBeenLastCalledWith(360, true);
+    fireEvent.doubleClick(handle);
+    expect(onWidthChange).toHaveBeenLastCalledWith(240, true);
+    unmount();
+
+    renderAt('/products', <Sidebar collapsed={false} width={200} onWidthChange={onWidthChange} onCollapsedChange={onCollapsedChange} />);
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize sidebar' }), { key: 'ArrowLeft' });
+    expect(onCollapsedChange).toHaveBeenLastCalledWith(true);
+  });
+
   it('never hides on desktop: no pin, no hover rail', () => {
     const { container } = renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
     const aside = container.querySelector('aside')!;
@@ -250,6 +335,9 @@ describe('simple sidebar', () => {
     expect(container.querySelector('.simple-nav-link.mini')).toBeNull();
     fireEvent.click(screen.getByTestId('sidebar-menu-button'));
     expect(onMobileOpenChange).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole('button', { name: /Collapse sidebar|Expand sidebar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).not.toBeInTheDocument();
+    expect(container.querySelector('aside')).not.toHaveAttribute('style');
   });
 });
 
