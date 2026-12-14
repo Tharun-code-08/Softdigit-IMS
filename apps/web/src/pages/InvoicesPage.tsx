@@ -123,7 +123,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
   const customFieldFilters = useCustomFieldFilters('invoices');
   const { data: invoices = [], isLoading: invoicesLoading } = useInvoices(customFieldFilters.param);
-  const { data: customers = [] } = useCustomers(undefined, { fetchAll: true });
+  const { data: customers = [] } = useCustomers(undefined, { fetchAll: createOnly });
   const { data: salesOrders = [] } = useSalesOrders();
   const createInvoice = useCreateInvoice();
   const [form, setForm] = useState(emptyForm);
