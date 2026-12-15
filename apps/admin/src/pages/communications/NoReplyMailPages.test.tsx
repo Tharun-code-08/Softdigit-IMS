@@ -47,6 +47,7 @@ const page = (items: NoReplyMail[], over: Partial<Page> = {}): Page => ({
   to: '2026-12-06T00:00:00Z',
   retentionDays: 400,
   bodyDays: 90,
+  logDays: { documents: 400, other: 180 },
   byStatus: { QUEUED: 1, SENT: 3, DELIVERED: 10, FAILED: 1, SUPPRESSED: 1, BOUNCED: 2, COMPLAINED: 0 },
   items,
   nextCursor: null,
@@ -113,6 +114,7 @@ describe('No-reply mail', () => {
     expect(within(screen.getByText('Sent').parentElement as HTMLElement).getByText('15')).toBeTruthy();
     expect(within(screen.getByText('Failed, bounced or complained').parentElement as HTMLElement).getByText('4')).toBeTruthy();
     expect(screen.getByText(/cleared 90 days after sending/)).toBeTruthy();
+    expect(screen.getByText(/Document emails \(quotations, invoices and other documents\) are kept 400 days; all other mail 180 days/)).toBeTruthy();
 
     const first = list.mock.calls[0][0];
     expect(first.from).toMatch(/Z$/);
@@ -234,7 +236,7 @@ describe('People', () => {
       customerOf: [{ id: CO, name: 'Acme Traders' }],
       supplierOf: [],
       suppression: { global: null, workspaces: [{ companyId: CO, companyName: 'Acme Traders', reason: 'BOUNCE', detail: '550 user unknown', since: '2026-12-05T10:01:00Z' }] },
-      history: { retentionDays: 400, byStatus: page([]).byStatus, items: [mail({ recipient: 'buyer@shop.example' })], nextCursor: null },
+      history: { retentionDays: 400, logDays: { documents: 400, other: 180 }, byStatus: page([]).byStatus, items: [mail({ recipient: 'buyer@shop.example' })], nextCursor: null },
     };
     const load = vi.spyOn(commsApi, 'mailPerson').mockResolvedValue(person);
     vi.spyOn(commsApi, 'noReplyMailDetail').mockResolvedValue(detail());

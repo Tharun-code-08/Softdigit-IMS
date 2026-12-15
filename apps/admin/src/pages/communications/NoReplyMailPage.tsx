@@ -136,7 +136,7 @@ export function NoReplyMailPage() {
         />
       )}
       <Pager hasPrevious={pages.hasPrevious} hasNext={!!d?.nextCursor} busy={list.isFetching} onPrevious={pages.previous} onNext={() => pages.next(d?.nextCursor)} />
-      <StorageNote bodyDays={d?.bodyDays} retentionDays={d?.retentionDays} />
+      <StorageNote bodyDays={d?.bodyDays} logDays={d?.logDays} />
       {open && <MailDetailDialog source={open.source} id={open.id} onClose={() => setOpen(null)} />}
     </div>
   );

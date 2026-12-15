@@ -301,11 +301,11 @@ export function PersonPage() {
               </ul>
             )}
           </Section>
-          <Section title="No-reply mail received" description={`The last ${p.history.retentionDays} days, newest first.`}>
+          <Section title="No-reply mail received" description="Newest first, as far back as the logs keep it.">
             <NoReplyMailTable caption="No-reply mail received" loading={false} items={p.history.items} hideRecipient onOpen={(m) => setOpen({ source: m.source, id: m.id })} />
             <Pager hasPrevious={pages.hasPrevious} hasNext={!!p.history.nextCursor} busy={person.isFetching} onPrevious={pages.previous} onNext={() => pages.next(p.history.nextCursor)} />
           </Section>
-          <StorageNote />
+          <StorageNote logDays={p.history.logDays} />
         </>
       )}
       {open && <MailDetailDialog source={open.source} id={open.id} onClose={() => setOpen(null)} />}

@@ -233,6 +233,8 @@ describe('PlatformNoReplyMailService.list', () => {
     expect(Date.now() - new Date(old.from).getTime()).toBeLessThanOrEqual(400 * 86_400_000 + 5_000);
     expect(old.retentionDays).toBe(400);
     expect(old.bodyDays).toBe(90);
+    // Document emails are kept 400 days, the platform's own and other workspace mail 180.
+    expect(old.logDays).toEqual({ documents: 400, other: 180 });
   });
 
   it('returns full addresses, workspace names, the unified status and a cursor when there is more', async () => {

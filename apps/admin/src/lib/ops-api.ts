@@ -219,6 +219,8 @@ export type NoReplyMail = {
   documentNumber: string | null;
   entityType: string | null;
 };
+/** How long each log keeps a row: document emails (quotations, invoices, ...) and all other mail. */
+export type MailLogDays = { documents: number; other: number };
 export type NoReplyMailPage = {
   from: string;
   to: string;
@@ -226,6 +228,7 @@ export type NoReplyMailPage = {
   retentionDays: number;
   /** After this many days the text of a workspace's email is cleared. */
   bodyDays: number;
+  logDays: MailLogDays;
   byStatus: Record<NoReplyStatus, number>;
   items: NoReplyMail[];
   nextCursor: string | null;
@@ -289,7 +292,7 @@ export type MailPerson = {
     global: { reason: string; detail: string | null; since: string } | null;
     workspaces: Array<{ companyId: string; companyName: string | null; reason: string; detail: string | null; since: string }>;
   };
-  history: { retentionDays: number; byStatus: Record<NoReplyStatus, number>; items: NoReplyMail[]; nextCursor: string | null };
+  history: { retentionDays: number; logDays: MailLogDays; byStatus: Record<NoReplyStatus, number>; items: NoReplyMail[]; nextCursor: string | null };
 };
 
 const get = async <T>(url: string, params?: Record<string, unknown>) => unwrap<T>((await api.get(url, params ? { params } : undefined)).data);

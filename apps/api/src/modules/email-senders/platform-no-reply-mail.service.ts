@@ -219,10 +219,18 @@ export class PlatformNoReplyMailService {
     return TenantContext.runWithSystemAccess(work);
   }
 
-  /** The longest either log keeps a row: a range starting earlier finds nothing more. */
+  /**
+   * How long rows and text are kept. `days` is the longest either log keeps a row: a range starting earlier finds
+   * nothing more. `logDays` tells the two apart: document emails (the outbox) are kept longer than the rest (the
+   * system email log, which also holds workspace mail with no outbox row: invitations, payment reminders).
+   */
   private retention() {
     const cfg = retentionConfig(this.config);
-    return { days: Math.max(cfg.systemEmailDays, cfg.emailLogDays), bodyDays: cfg.emailBodyDays };
+    return {
+      days: Math.max(cfg.systemEmailDays, cfg.emailLogDays),
+      bodyDays: cfg.emailBodyDays,
+      logDays: { documents: cfg.emailLogDays, other: cfg.systemEmailDays },
+    };
   }
 
   private filters(params: NoReplyMailQuery, now = new Date()): { filters: Filters; retentionDays: number } {
@@ -377,7 +385,8 @@ export class PlatformNoReplyMailService {
         tenantCopy: false,
       });
     }
-    return { from: filters.since.toISOString(), to: filters.until.toISOString(), retentionDays, bodyDays: this.retention().bodyDays, ...result };
+    const { bodyDays, logDays } = this.retention();
+    return { from: filters.since.toISOString(), to: filters.until.toISOString(), retentionDays, bodyDays, logDays, ...result };
   }
 
   /** The text to show, or why none is shown. Unknown templates and missing templates show nothing. */
@@ -666,7 +675,7 @@ export class PlatformNoReplyMailService {
     const entries = await this.sys(() =>
       this.prisma.$queryRaw<PersonEntry[]>(Prisma.sql`WITH ${this.entriesSql()} SELECT e.key, e.email, e.name, e.source, e.company_id::text AS company_id FROM entries e WHERE e.key = ${key} ORDER BY e.rank`),
     );
-    const { days } = this.retention();
+    const { days, logDays } = this.retention();
     const now = new Date();
     const history = await this.page({ since: new Date(now.getTime() - days * DAY_MS), until: now, exact: key }, params);
     if (!entries.length && !history.items.length) throw new NotFoundException('No one with that address is known, and no no-reply mail went to it.');
@@ -728,7 +737,7 @@ export class PlatformNoReplyMailService {
         global: globalBlock ? { reason: globalBlock.reason, detail: globalBlock.detail, since: globalBlock.createdAt } : null,
         workspaces: workspaceBlocks.map((b) => ({ companyId: b.companyId, companyName: names.get(b.companyId) ?? null, reason: b.reason, detail: b.detail, since: b.createdAt })),
       },
-      history: { retentionDays: days, ...history },
+      history: { retentionDays: days, logDays, ...history },
     };
   }
 }

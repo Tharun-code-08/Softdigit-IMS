@@ -158,6 +158,16 @@ The webhook is a public URL. It acts only on messages for the topic in `SES_EVEN
 
 Send a test email to `bounce@simulator.amazonses.com` from the email log, then look at the log: the row turns to "Not delivered". `complaint@simulator.amazonses.com` gives "Marked as spam", `success@simulator.amazonses.com` gives "Delivered".
 
+### In the Control Center
+
+**Communications > No-reply mail** lists every email sent from `no-reply@`: the platform's own and workspaces' mail sent as "<Company> via SoftdigitIMS". Each row has the full recipient address, the type, the workspace and the status these events report (queued, sent, delivered, failed, blocked address, bounced, reported as spam). Opening one shows the sender, Reply-To, the timeline and, where it may be kept, the text: links are removed, outside images are not loaded, and it is shown in a sandboxed frame.
+
+The text is never kept for codes, sign-in and reset links, security alerts, backups and team invitations. Quotations, RFQ invitations and supplier portal links carry a link that signs the recipient in, so their text is kept for the workspace but not shown in the Control Center. A workspace's email text is cleared after `EMAIL_BODY_RETENTION_DAYS` (90 days by default). Document emails (quotations, invoices and other documents) are kept for `EMAIL_LOG_RETENTION_DAYS` (400 days by default); all other mail, the platform's own and workspace mail such as invitations and payment reminders, for `SYSTEM_EMAIL_RETENTION_DAYS` (180 days by default).
+
+**Communications > People** lists every address `no-reply@` reaches: user accounts, billing contacts, customers and suppliers that have been sent mail, blocked addresses and other recipients, with their tips and news choices, blocks, last email and 30-day count. A person's page shows every no-reply email they received.
+
+Opening an email, opening a person and searching by a whole address are recorded in the platform audit trail.
+
 ### Automatic pause
 
 | Rule | Value |

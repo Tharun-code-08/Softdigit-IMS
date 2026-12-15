@@ -6,7 +6,7 @@ import { buttonClass } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/Dialog';
 import { InlineError } from '@/components/ui/InlineError';
 import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
-import { commsApi, when, type NoReplyMail, type NoReplyMailDetail, type NoReplySource, type NoReplyStatus, type NoReplyType } from '@/lib/ops-api';
+import { commsApi, when, type MailLogDays, type NoReplyMail, type NoReplyMailDetail, type NoReplySource, type NoReplyStatus, type NoReplyType } from '@/lib/ops-api';
 
 export const DELIVERY_TONE: Record<string, StatusTone> = { DELIVERED: 'success', SENT: 'info', PENDING_PDF: 'neutral', PENDING_SEND: 'neutral', QUEUED: 'neutral', FAILED: 'danger', BOUNCED: 'danger', COMPLAINED: 'danger', SUPPRESSED: 'warning' };
 export const SENT_VIA: Record<string, string> = { relay: 'via SoftdigitIMS', workspace: 'workspace address', own_smtp: 'own mail server', own_domain: 'own domain' };
@@ -298,13 +298,13 @@ export function NoReplyMailTable({ items, loading, caption, onOpen, onWorkspace,
 }
 
 /** What is never kept, and when text goes: shown under both lists. */
-export function StorageNote({ bodyDays, retentionDays }: { bodyDays?: number; retentionDays?: number }) {
+export function StorageNote({ bodyDays, logDays }: { bodyDays?: number; logDays?: MailLogDays }) {
   return (
     <p className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
       Codes, sign-in and reset links, security alerts, backups and team invitations are logged without their text. Quotations, RFQ invitations and supplier portal links carry a link that signs the recipient in, so their text is not shown here. Links in any email
       shown here are removed, and outside images are not loaded.
       {bodyDays ? ` The text of a workspace's email is cleared ${bodyDays} days after sending.` : ''}
-      {retentionDays ? ` Rows are kept up to ${retentionDays} days.` : ''}
+      {logDays ? ` Document emails (quotations, invoices and other documents) are kept ${logDays.documents} days; all other mail ${logDays.other} days.` : ''}
     </p>
   );
 }
