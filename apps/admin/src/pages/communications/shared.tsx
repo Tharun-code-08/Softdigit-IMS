@@ -99,6 +99,9 @@ export function SearchForm({ label, placeholder, initial, onSearch, hint }: { la
   );
 }
 
+/** Failure codes the status badge already says (blocked address, reported as spam): not repeated under it. */
+const REPEATS_STATUS: Record<string, true> = { SUPPRESSED: true, COMPLAINT: true };
+
 export function FailureNote({ code, error }: { code?: string | null; error: string | null }) {
   if (!code && !error) return <>–</>;
   return (
@@ -280,7 +283,7 @@ export function NoReplyMailTable({ items, loading, caption, onOpen, onWorkspace,
           </td>
           <td className={td}>
             <NoReplyStatusBadge status={r.status} />
-            {r.failureCode && <span className="block text-xs text-slate-500">{FAILURE[r.failureCode] ?? r.failureCode.toLowerCase()}</span>}
+            {r.failureCode && !REPEATS_STATUS[r.failureCode] && <span className="block text-xs text-slate-500">{FAILURE[r.failureCode] ?? r.failureCode.toLowerCase()}</span>}
           </td>
           <td className={td}>
             <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => onOpen(r)} aria-label={`Open the email to ${r.recipient}: ${r.subject ?? 'no subject'}`}>

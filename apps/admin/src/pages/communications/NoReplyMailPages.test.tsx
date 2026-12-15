@@ -100,12 +100,15 @@ describe('No-reply mail', () => {
   beforeEach(() => vi.restoreAllMocks());
 
   it('lists mail with full addresses and the tiles, and filters by type, status and workspace', async () => {
-    const list = vi.spyOn(commsApi, 'noReplyMail').mockResolvedValue(page([mail(), mail({ source: 'business', id: 'b1', type: 'business', template: 'invoice_created', recipient: 'buyer@shop.example', status: 'QUEUED', failureCode: null, documentNumber: 'INV-7', entityType: 'invoice' })]));
+    const list = vi.spyOn(commsApi, 'noReplyMail').mockResolvedValue(page([mail(), mail({ source: 'business', id: 'b1', type: 'business', template: 'invoice_created', recipient: 'buyer@shop.example', status: 'QUEUED', failureCode: null, documentNumber: 'INV-7', entityType: 'invoice' }), mail({ id: 's2', template: 'account_notice', recipient: 'gone@closed.example', status: 'SUPPRESSED', failureCode: 'SUPPRESSED' })]));
     wrap(<NoReplyMailPage />);
     expect(await screen.findByText('Payables@Customer.example')).toBeTruthy();
     expect(screen.getByText('buyer@shop.example')).toBeTruthy();
     expect(screen.getByText('Payment reminder (dunning)')).toBeTruthy();
     expect(screen.getByText('invoice INV-7')).toBeTruthy();
+    // The reason is shown under the status unless it only repeats it.
+    expect(within(screen.getByRole('table')).getByText('rejected')).toBeTruthy();
+    expect(within(screen.getByRole('table')).getAllByText('blocked address')).toHaveLength(1);
     // Sent counts what the provider accepted: sent, delivered, bounced, complained.
     expect(within(screen.getByText('Sent').parentElement as HTMLElement).getByText('15')).toBeTruthy();
     expect(within(screen.getByText('Failed, bounced or complained').parentElement as HTMLElement).getByText('4')).toBeTruthy();
