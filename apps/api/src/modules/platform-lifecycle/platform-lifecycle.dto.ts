@@ -191,3 +191,66 @@ export class PricingSwitchoverDto extends LifecycleBase {
   @ApiPropertyOptional({ description: 'Default true: report what would change and change nothing' })
   @IsOptional() @IsBoolean() dryRun?: boolean;
 }
+
+/** Release 13: an amount on one payment, in paise (a refund or credit note preview). */
+export class RefundPreviewDto {
+  @ApiProperty({ description: 'Amount in paise, GST included' })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(2_000_000_000)
+  amountPaise!: number;
+}
+
+/** Records a refund made in Razorpay or by bank transfer. The Control Center never moves money. */
+export class RecordRefundDto extends LifecycleBase {
+  @ApiProperty({ description: 'Amount refunded in paise, GST included' })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(2_000_000_000)
+  amountPaise!: number;
+
+  @ApiProperty({ description: 'The Razorpay refund id (rfnd_…) for a card or UPI payment; the bank reference for a bank transfer' })
+  @IsString()
+  @MinLength(3)
+  @MaxLength(64)
+  reference!: string;
+
+  @ApiProperty({ description: 'The day the refund was made (YYYY-MM-DD, India time)' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  refundedOn!: string;
+}
+
+/** Issues a credit note against a payment's invoice. */
+export class IssueCreditNoteDto extends LifecycleBase {
+  @ApiProperty({ description: 'Amount to credit in paise, GST included' })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(2_000_000_000)
+  amountPaise!: number;
+}
+
+/** Ends (a date today or earlier) or shortens the paid period. */
+export class PeriodPreviewDto {
+  @ApiProperty({ description: 'The new end of the paid period; today or earlier ends it now' })
+  @IsDateString()
+  endsAt!: string;
+}
+
+export class ChangePeriodDto extends LifecycleBase {
+  @ApiProperty({ description: 'The new end of the paid period; today or earlier ends it now' })
+  @IsDateString()
+  endsAt!: string;
+
+  @ApiProperty({ description: 'The paid-until date the preview showed; refused if it changed since' })
+  @IsDateString()
+  expectedEndsAt!: string;
+}
+
+export class RegisterQueryDto {
+  @ApiProperty({ description: 'The month, YYYY-MM (India time)' })
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+  month!: string;
+}

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { moneyApi, type TermsChange } from '@/lib/money-api';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { buttonClass } from '@/components/ui/button';
@@ -203,6 +204,58 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+const TERM_LABELS: [string, string][] = [
+  ['label', 'Label'],
+  ['maxUsers', 'Users'],
+  ['maxShops', 'Plants'],
+  ['maxSkus', 'Products'],
+  ['maxIntegrations', 'Integrations'],
+  ['agreedYearlyPaise', 'Yearly price'],
+  ['notes', 'Notes'],
+];
+
+function termValue(key: string, value: unknown): string {
+  if (value === null || value === undefined || value === '') return key === 'label' || key === 'notes' ? '—' : 'as the plan';
+  if (key === 'agreedYearlyPaise') return paise(Number(value));
+  return typeof value === 'number' ? number(value) : String(value);
+}
+
+/** What changed in one terms change: "Users 40 → 60". */
+function termsDiff(change: TermsChange): string {
+  if (change.change === 'clear') return 'Enterprise record removed';
+  const before = change.before ?? {};
+  const after = change.after ?? {};
+  const parts = TERM_LABELS.filter(([k]) => (before[k] ?? null) !== (after[k] ?? null)).map(([k, label]) =>
+    change.before ? `${label} ${termValue(k, before[k])} → ${termValue(k, after[k])}` : `${label} ${termValue(k, after[k])}`,
+  );
+  return (change.before ? '' : 'Set up: ') + (parts.join('; ') || 'No change to the terms');
+}
+
+/** Release 13: every change of the terms, why, who, and how many people at the workspace were told. */
+function TermsHistory({ companyId }: { companyId: string }) {
+  const history = useQuery({ queryKey: ['tenant', companyId, 'plan-override-history'], queryFn: () => moneyApi.termsHistory(companyId) });
+  const columns: Column<TermsChange>[] = [
+    { key: 'when', header: 'When', className: 'whitespace-nowrap text-slate-600', cell: (c) => day(c.createdAt) },
+    { key: 'what', header: 'Change', cell: (c) => termsDiff(c) },
+    { key: 'why', header: 'Reason', className: 'text-slate-600', cell: (c) => c.reason },
+    { key: 'who', header: 'By', className: 'text-slate-600', cell: (c) => c.changedByEmail },
+    { key: 'told', header: 'Notice', className: 'text-slate-600', cell: (c) => (c.noticeSentTo > 0 ? `Sent to ${c.noticeSentTo}` : 'Not sent') },
+  ];
+  return (
+    <DataTable
+      caption="Terms history"
+      showCaption
+      columns={columns}
+      rows={history.data}
+      rowKey={(c) => c.id}
+      loading={history.isPending}
+      error={history.error}
+      onRetry={() => void history.refetch()}
+      empty="No changes yet. Each change of the terms is kept here, and the workspace is told."
+    />
+  );
+}
+
 /** One tenant's Enterprise record: its own limits, label and agreed price on top of Growth, and bank transfers. */
 export function TenantEnterprisePage() {
   const { companyId = '' } = useParams();
@@ -303,6 +356,8 @@ export function TenantEnterprisePage() {
           </dl>
         </div>
       )}
+
+      <TermsHistory companyId={companyId} />
 
       {dialog === 'edit' && <EditDialog companyId={companyId} override={override} onClose={() => setDialog(null)} />}
       {dialog === 'remove' && <RemoveDialog companyId={companyId} onClose={() => setDialog(null)} />}

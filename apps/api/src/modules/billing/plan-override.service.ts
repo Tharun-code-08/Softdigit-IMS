@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { SubscriptionPlan } from '@prisma/client';
+import { Prisma, SubscriptionPlan } from '@prisma/client';
 import { limitsFor } from '../../common/plans/plan-override';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -80,5 +80,26 @@ export class PlanOverrideService {
       this.subscriptions.clearWriteBlockCache(companyId);
       return { before, changed: true };
     });
+  }
+
+  /** Release 13: keeps one change of the Enterprise terms, and how many people the notice went to. */
+  recordHistory(args: { companyId: string; change: 'set' | 'clear'; before: Record<string, unknown> | null; after: Record<string, unknown> | null; reason: string; changedByEmail: string; noticeSentTo: number }) {
+    return this.sys(() =>
+      this.prisma.companyPlanOverrideHistory.create({
+        data: {
+          companyId: args.companyId,
+          change: args.change,
+          before: (args.before ?? Prisma.DbNull) as Prisma.InputJsonValue,
+          after: (args.after ?? Prisma.DbNull) as Prisma.InputJsonValue,
+          reason: args.reason,
+          changedByEmail: args.changedByEmail,
+          noticeSentTo: args.noticeSentTo,
+        },
+      }),
+    );
+  }
+
+  history(companyId: string) {
+    return this.sys(() => this.prisma.companyPlanOverrideHistory.findMany({ where: { companyId }, orderBy: { createdAt: 'desc' }, take: 100 }));
   }
 }

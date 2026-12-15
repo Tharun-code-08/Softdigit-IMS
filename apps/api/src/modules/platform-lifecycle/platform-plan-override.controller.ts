@@ -8,6 +8,7 @@ import { OfflinePaymentService } from '../billing/offline-payment.service';
 import { PlanOverrideService } from '../billing/plan-override.service';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
 import { PlatformAuditService } from '../platform/platform-audit.service';
+import { EnterpriseTermsService } from './enterprise-terms.service';
 import { ClearPlanOverrideDto, RecordOfflinePaymentDto, SetPlanOverrideDto } from './platform-lifecycle.dto';
 
 /**
@@ -24,12 +25,19 @@ export class PlatformPlanOverrideController {
     private readonly overrides: PlanOverrideService,
     private readonly offline: OfflinePaymentService,
     private readonly platformAudit: PlatformAuditService,
+    private readonly terms: EnterpriseTermsService,
   ) {}
 
   @Get('plan-override')
   @ApiOperation({ summary: "A tenant's Enterprise record, the limits in force and what it uses against them" })
   summary(@Param('companyId', ParseUUIDPipe) companyId: string) {
     return this.overrides.summary(companyId);
+  }
+
+  @Get('plan-override/history')
+  @ApiOperation({ summary: 'Every change of the Enterprise terms: before, after, reason, who, and how many people were told' })
+  history(@Param('companyId', ParseUUIDPipe) companyId: string) {
+    return this.terms.history(companyId);
   }
 
   @Put('plan-override')
@@ -50,6 +58,8 @@ export class PlatformPlanOverrideController {
         oldValues: (before ?? undefined) as unknown as Record<string, unknown> | undefined,
         extra: { override: after },
       });
+      // Release 13: kept in the terms history, and the workspace is told.
+      await this.terms.record({ companyId, change: 'set', before, after, reason: dto.reason, adminEmail: admin.email });
     }
     return { ...(await this.overrides.summary(companyId)), changed };
   }
@@ -72,6 +82,7 @@ export class PlatformPlanOverrideController {
         auditAction: AuditAction.DELETE,
         oldValues: before as unknown as Record<string, unknown>,
       });
+      await this.terms.record({ companyId, change: 'clear', before, after: null, reason: dto.reason, adminEmail: admin.email });
     }
     return { ...(await this.overrides.summary(companyId)), changed };
   }

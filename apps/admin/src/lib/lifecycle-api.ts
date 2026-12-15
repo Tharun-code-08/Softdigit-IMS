@@ -1,4 +1,5 @@
 import { api, unwrap } from './api';
+import type { BillingInvoice, BillingPayment, TenantBillingFull } from './money-api';
 import type { SubscriptionPlan } from './platform-api';
 
 /** Control Center release 4: tenant lifecycle actions, admins-only notes, billing reads and revenue. */
@@ -39,22 +40,16 @@ export type LifecycleHistory = {
   milestones: { at: string; label: string }[];
 };
 
+/**
+ * One tenant's billing. Release 13 adds refunds, how each payment was made, its status history, credit notes and the
+ * paid period; those fields are optional so an older API still renders.
+ */
 export type TenantBilling = {
-  invoices: { id: string; invoiceNumber: string; plan: string; billingCycle: string | null; totalPaise: number; currency: string; issuedAt: string }[];
-  payments: {
-    id: string;
-    plan: string;
-    billingCycle: string | null;
-    amountPaise: number;
-    currency: string;
-    status: string;
-    failureReason: string | null;
-    renewalAttempt: number | null;
-    razorpayPaymentId: string | null;
-    invoiceId: string | null;
-    createdAt: string;
-    consumedAt: string | null;
-  }[];
+  subscription?: TenantBillingFull['subscription'];
+  creditNotesEnabled?: boolean;
+  invoices: (Pick<BillingInvoice, 'id' | 'invoiceNumber' | 'plan' | 'billingCycle' | 'totalPaise' | 'currency' | 'issuedAt'> & Partial<BillingInvoice>)[];
+  payments: (Pick<BillingPayment, 'id' | 'plan' | 'billingCycle' | 'amountPaise' | 'currency' | 'status' | 'failureReason' | 'renewalAttempt' | 'razorpayPaymentId' | 'invoiceId' | 'createdAt' | 'consumedAt'> &
+    Partial<BillingPayment>)[];
 };
 
 export type RevenueMonth = {

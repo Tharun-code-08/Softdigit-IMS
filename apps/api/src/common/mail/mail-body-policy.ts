@@ -27,6 +27,7 @@ export const MAIL_BODY_POLICY = {
   phone_sign_in_notice: 'never',
   signup_code: 'never',
   step_up_code: 'never',
+  platform_step_up_code: 'never', // the Control Center's own confirmation code for a platform admin
   po_cancel_code: 'never',
   security_alert: 'never',
   whatsapp_link_notice: 'never',

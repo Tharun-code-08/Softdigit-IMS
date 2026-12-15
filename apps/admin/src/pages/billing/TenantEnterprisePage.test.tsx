@@ -3,10 +3,11 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AxiosError, AxiosHeaders } from 'axios';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { gstOn, paiseToRupeesText, planName, rupeesToPaise, type PlanOverride, type PlanOverrideSummary } from '@/lib/enterprise-api';
 import { lifecycleApi } from '@/lib/lifecycle-api';
+import { moneyApi } from '@/lib/money-api';
 import { TenantBillingPage } from './TenantBillingPage';
 import { TenantEnterprisePage } from './TenantEnterprisePage';
 
@@ -58,6 +59,9 @@ function renderAt(element: React.ReactNode, path: string) {
 }
 const renderPage = () => renderAt(<TenantEnterprisePage />, `/tenants/${CO}/enterprise`);
 
+beforeEach(() => {
+  vi.spyOn(moneyApi, 'termsHistory').mockResolvedValue([]);
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe('Enterprise helpers', () => {

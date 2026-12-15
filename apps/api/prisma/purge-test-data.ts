@@ -55,6 +55,8 @@ async function purgeBusinessData(prisma: PrismaClient) {
   await prisma.jobFailure.deleteMany();
   await prisma.auditLog.deleteMany();
   await prisma.fxRate.deleteMany();
+  // SaaS invoices and credit notes keep a company from being deleted (ON DELETE RESTRICT, release 13): they go first.
+  await prisma.subscriptionInvoice.deleteMany();
   await prisma.company.deleteMany();
 
   const keepShops = await prisma.shop.findMany({

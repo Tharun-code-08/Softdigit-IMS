@@ -41,6 +41,8 @@ const EXEMPT: Record<string, string> = {
   PlatformFeatureGrantsController: 'platform admin (plans and per-shop feature grants)',
   PlatformMonitoringController: 'platform admin (on-call paging, schedules, releases and backups)',
   AppVersionsController: 'public (minimum app versions, read before sign-in)',
+  PlatformMoneyController: 'platform admin (refunds, credit notes, paid period, invoice register)',
+  PlatformStepUpController: 'platform admin (step-up codes before money and account changes)',
   PlatformLeadsController: 'platform admin (sales leads)',
   PlatformPhoneRequestsController: 'platform admin (a mobile number on a second account)',
   PlatformMarketingController: 'platform admin (marketing campaigns)',

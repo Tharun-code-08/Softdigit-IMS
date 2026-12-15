@@ -4,7 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformRevenueService } from '../platform-notifications/platform-revenue.service';
 import { SubscriptionInvoiceService } from '../subscription-lifecycle/subscription-invoice.service';
 import { OnboardingBillingService } from './onboarding-billing.service';
-import { appendPaymentStatus } from './payment-history';
+import { appendPaymentStatus, historyEntry } from './payment-history';
 
 export type RefundOutcome = 'recorded' | 'duplicate' | 'unknown_payment';
 
@@ -73,18 +73,34 @@ export class BillingRefundService {
   }
 
   /**
+   * Records, inside the caller's transaction, a refund made outside SoftdigitIMS (release 13: the Control Center records
+   * refunds, it never moves money). Every refund is a line of its own in the status history, even a second part-refund.
+   */
+  async recordManualRefund(tx: Prisma.TransactionClient, args: { paymentId: string; refundedPaise: number; refundedAt: Date; amountPaise: number; reference: string; status: 'refunded' | 'partially_refunded' }) {
+    const entry = JSON.stringify({ ...historyEntry(args.status, 'control-center'), amountPaise: args.amountPaise, reference: args.reference });
+    await tx.subscriptionPayment.update({ where: { id: args.paymentId }, data: { refundedPaise: args.refundedPaise, refundedAt: args.refundedAt } });
+    await tx.$executeRaw`UPDATE subscription_payments SET status_history = status_history || ${entry}::jsonb WHERE id = ${args.paymentId}::uuid`;
+  }
+
+  /** The running payment's period ends with a shortened paid period, so revenue not yet earned stays right. */
+  async endPaymentPeriod(tx: Prisma.TransactionClient, paymentId: string, endsAt: Date) {
+    await tx.subscriptionPayment.update({ where: { id: paymentId }, data: { periodEndsAt: endsAt } });
+  }
+
+  /**
    * Issues a credit note for a refund of a payment's invoice: the refunded amount, split into the price before GST and
    * the GST in the proportions of the payment. One credit note per call; the platform admin chooses the amount.
    */
-  async issueCreditNote(args: { paymentId: string; refundedPaise: number }) {
-    const payment = await this.prisma.subscriptionPayment.findUnique({ where: { id: args.paymentId } });
+  async issueCreditNote(args: { paymentId: string; refundedPaise: number; reason?: string | null }, db?: Prisma.TransactionClient) {
+    const read = db ?? this.prisma;
+    const payment = await read.subscriptionPayment.findUnique({ where: { id: args.paymentId } });
     if (!payment?.companyId || !payment.invoiceId) throw new Error('This payment has no invoice to credit.');
     const total = payment.amountPaise;
     const refunded = Math.min(Math.max(0, Math.round(args.refundedPaise)), total);
     if (refunded <= 0) throw new Error('Nothing to credit.');
     // The GST share of a refund follows the payment: net and tax in the same proportion as when it was charged.
     const taxPaise = total === 0 ? 0 : Math.round((payment.taxPaise * refunded) / total);
-    const original = await this.prisma.subscriptionInvoice.findUniqueOrThrow({ where: { id: payment.invoiceId } });
-    return this.invoices.createCreditNote({ original, amountPaise: refunded - taxPaise, taxPaise });
+    const original = await read.subscriptionInvoice.findUniqueOrThrow({ where: { id: payment.invoiceId } });
+    return this.invoices.createCreditNote({ original, amountPaise: refunded - taxPaise, taxPaise, reason: args.reason }, db);
   }
 }

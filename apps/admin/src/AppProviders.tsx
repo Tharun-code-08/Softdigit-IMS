@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { StepUpHost } from '@/components/StepUpDialog';
 import { ToastProvider } from '@/components/ui/Toast';
 import { useApplyTheme } from '@/lib/theme';
 
@@ -25,6 +26,8 @@ export function AppProviders({ client, children }: { client: QueryClient; childr
       <ToastProvider>
         <ThemeSync />
         {children}
+        {/* Release 13: asks for a code when a money or account change needs one. */}
+        <StepUpHost />
       </ToastProvider>
     </QueryClientProvider>
   );

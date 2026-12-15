@@ -18,6 +18,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { OtpModule } from '@/common/otp/otp.module';
 import { StepUpController } from './step-up.controller';
 import { StepUpService } from './step-up.service';
+import { PlatformStepUpService } from './platform-step-up.service';
 import { PhoneNumberController } from './phone-number.controller';
 import { PhoneNumberService } from './phone-number.service';
 import { PhoneSignInService } from './phone-sign-in.service';
@@ -35,7 +36,7 @@ import { PlatformPhoneRequestsController } from './platform-phone-requests.contr
 @Module({
   imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule, PlatformNotificationsModule],
   controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController, EmailChangeController, PlatformPhoneRequestsController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService, PhoneShareService, PlatformAdminGuard],
-  exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService, AccountEmailsService],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService, PlatformStepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService, PhoneShareService, PlatformAdminGuard],
+  exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService, AccountEmailsService, PlatformStepUpService],
 })
 export class AuthModule {}

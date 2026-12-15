@@ -46,6 +46,7 @@ const TEMPLATE_LABEL: Record<string, string> = {
   password_reset_link: 'Password reset link',
   signup_code: 'Sign-up code',
   step_up_code: 'Confirmation code',
+  platform_step_up_code: 'Control Center code',
   phone_sign_in_code: 'Sign-in code',
   email_change_code: 'Email change code',
   email_change_link: 'Email change link',

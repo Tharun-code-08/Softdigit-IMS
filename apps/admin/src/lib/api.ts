@@ -1,18 +1,30 @@
-import axios, { AxiosError } from 'axios';
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { useSession } from './session';
+import { STEP_UP_HEADER, STEP_UP_REQUIRED, useStepUp } from './step-up';
 
 export const api = axios.create({ baseURL: '/api/v1' });
 
 api.interceptors.request.use((config) => {
   const token = useSession.getState().accessToken;
   if (token) config.headers.set('Authorization', `Bearer ${token}`);
+  // A step-up pass still good for this sign-in goes with every request; only the changes that need one read it.
+  const pass = useStepUp.getState().current(token);
+  if (pass) config.headers.set(STEP_UP_HEADER, pass);
   return config;
 });
 
 api.interceptors.response.use(
   (response) => response,
-  (error: AxiosError) => {
+  async (error: AxiosError) => {
     const status = error.response?.status;
+    // A money or account change needs a fresh code: ask for it, then send the same request once more.
+    const config = error.config as (InternalAxiosRequestConfig & { stepUpRetried?: boolean }) | undefined;
+    if (status === 403 && config && !config.stepUpRetried && (error.response?.data as { error?: { code?: string } } | undefined)?.error?.code === STEP_UP_REQUIRED) {
+      const pass = await useStepUp.getState().request();
+      config.stepUpRetried = true;
+      config.headers.set(STEP_UP_HEADER, pass.token);
+      return api.request(config);
+    }
     const isAuthCall = Boolean(error.config?.url?.startsWith('/auth/'));
     // Expired or revoked token: drop the session so the router sends the admin to login, which says why.
     if (status === 401 && !isAuthCall) useSession.getState().expire();
@@ -47,6 +59,8 @@ export function apiErrorInfo(error: unknown): ApiErrorInfo {
 
 /** The API's error envelope is `{ success: false, error: { code, message, details } }`. */
 export function errorMessage(error: unknown): string {
+  // The admin closed the code dialog: say plainly that nothing happened.
+  if (error instanceof Error && error.name === 'StepUpCancelled') return error.message;
   if (axios.isAxiosError(error)) {
     const body = error.response?.data as { error?: { message?: string } } | undefined;
     if (body?.error?.message) return body.error.message;

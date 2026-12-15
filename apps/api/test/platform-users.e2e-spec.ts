@@ -7,6 +7,7 @@ import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
+import { authedWithStepUp } from './helpers/platform-step-up';
 import { seedWorkflowMasterData, WORKFLOW_OWNER_PASSWORD } from './helpers/workflow-fixture';
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@retailims.com';
@@ -43,7 +44,8 @@ describe('Platform users and support access (e2e)', () => {
     if (app) await app.close();
   });
 
-  const admin = async () => authed(app, (await login(app)).accessToken);
+  // Resetting two-step needs a step-up pass (release 13); the step-up itself is covered in platform-money.e2e-spec.ts.
+  const admin = async () => authedWithStepUp(app, (await login(app)).accessToken);
   const reason = 'Asked by the customer on the phone, ticket 5120';
   const code = (res: request.Response) => (res.body?.code ?? res.body?.error?.code ?? JSON.stringify(res.body)) as string;
   const trail = (entityId: string, platformAction: string) => asSystem(() => prisma.platformAuditLog.findMany({ where: { entityId, platformAction } }));
