@@ -105,7 +105,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     // Sign-up, subscription, onboarding
     'SignupIntent', 'SignupVerification', 'SignupSurvey', 'TrialClaim',
     'SubscriptionPayment', 'SubscriptionInvoice', 'SubscriptionInvoiceCounter', 'SubscriptionCoupon',
-    'CompanyPlanOverride',
+    'CompanyPlanOverride', 'CompanyFeatureGrant',
     'CompanyEngagementSnapshot', 'LifecycleCampaignEnrollment',
     'TenantOnboarding', 'TenantOnboardingTask', 'TenantTemplateInstallation',
     // Settings and configuration

@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { MODULE_KEYS, MODULE_REGISTRY, ModuleKey, isModuleKey } from '../../common/config/module-registry';
 import { ModuleRegistryService } from '../../common/config/module-registry.service';
 import { UserPreferenceService } from '../../common/config/user-preference.service';
-import { planAllowsFeature } from '../../common/plans/plan-config';
+import { entitledTo, loadGrantedFeatures } from '../../common/plans/feature-grants';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { buildMeta, prismaCursorArgs } from '../../common/utils/pagination';
@@ -324,10 +324,11 @@ export class ConfigAdminService {
         },
       });
       // The plan still blocks these at runtime; the admin should know before publishing.
+      const grants = await loadGrantedFeatures(this.prisma, companyId);
       const planLocked = draft.modules
         .filter((row) => {
           const gate = MODULE_REGISTRY[row.moduleKey as ModuleKey].planGate;
-          return row.enabled && gate !== null && !planAllowsFeature(company.subscriptionPlan, gate);
+          return row.enabled && gate !== null && !entitledTo(company.subscriptionPlan, gate, grants);
         })
         .map((row) => row.moduleKey);
       return { mode: draft.mode, planLocked, preview };
@@ -407,7 +408,7 @@ export class ConfigAdminService {
           id: user.id,
           email: user.email,
           role: user.role.name,
-          usableModules: this.registry.usableModules(config, company.subscriptionPlan, permissions),
+          usableModules: this.registry.usableModules(config, company.subscriptionPlan, permissions, await loadGrantedFeatures(this.prisma, companyId)),
           preferences: await this.preferences.get(user.id),
         },
       };

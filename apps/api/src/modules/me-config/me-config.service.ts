@@ -19,6 +19,7 @@ import type { CustomFieldSnapshot } from '../../common/config/custom-fields';
 import { ModuleRegistryService } from '../../common/config/module-registry.service';
 import { UserPreferenceService } from '../../common/config/user-preference.service';
 import type { UserPreferences } from '../../common/config/user-preference.schema';
+import { entitledTo, grantedFeatures } from '../../common/plans/feature-grants';
 import { planAllowsFeature } from '../../common/plans/plan-config';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -81,9 +82,11 @@ export class MeConfigService {
     const companyId = requireTenantCompanyId();
     const company = await this.prisma.company.findUnique({
       where: { id: companyId },
-      select: { subscriptionPlan: true, regionalSettings: true },
+      select: { subscriptionPlan: true, regionalSettings: true, featureGrants: { where: { revokedAt: null }, select: { feature: true, endsAt: true, revokedAt: true } } },
     });
     if (!company) throw new NotFoundException('Company not found');
+    // The phone reads this: a feature granted to this shop is usable and unlocked, so no screen keeps saying "Upgrade".
+    const grants = grantedFeatures(company.featureGrants);
 
     const [config, preferences, regionalOverride, extensionLinks] = await Promise.all([
       this.resolver.resolve({ shopId: user.shopId }),
@@ -102,12 +105,12 @@ export class MeConfigService {
       const resolved = config.modules[key];
       const roleAllows = !mod.requireOrgAdmin || isOrgAdmin;
       const enabled = resolved.enabled && mod.dependsOn.every((dep) => config.modules[dep].enabled);
-      const usable = roleAllows && this.registry.isUsable(key, config, company.subscriptionPlan, permissions);
+      const usable = roleAllows && this.registry.isUsable(key, config, company.subscriptionPlan, permissions, grants);
       const blockedBy: ModuleBlock | null = usable
         ? null
         : !enabled
           ? 'config'
-          : mod.planGate && !planAllowsFeature(company.subscriptionPlan, mod.planGate)
+          : mod.planGate && !entitledTo(company.subscriptionPlan, mod.planGate, grants)
             ? 'plan'
             : !roleAllows
               ? 'role'
@@ -147,7 +150,7 @@ export class MeConfigService {
               label: modules[key].label,
               path: mod.sidebarPath,
               icon: mod.sidebarIcon,
-              locked: mod.planGate !== null && !planAllowsFeature(company.subscriptionPlan, mod.planGate),
+              locked: mod.planGate !== null && !entitledTo(company.subscriptionPlan, mod.planGate, grants),
             };
           },
         ),

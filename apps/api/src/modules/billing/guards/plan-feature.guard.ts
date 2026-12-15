@@ -2,7 +2,8 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@
 import { Reflector } from '@nestjs/core';
 import { MODULE_REGISTRY, type ModuleKey } from '../../../common/config/module-registry';
 import { REQUIRES_MODULE_KEY } from '../../../common/config/requires-module.decorator';
-import { planAllowsFeature, planNeededFor, TRIAL_DOCUMENT_CAPS, type PlanFeature, type TrialDocumentKind } from '../../../common/plans/plan-config';
+import { entitledTo } from '../../../common/plans/feature-grants';
+import { planNeededFor, TRIAL_DOCUMENT_CAPS, type PlanFeature, type TrialDocumentKind } from '../../../common/plans/plan-config';
 import type { RequestUser } from '../../../common/types/request-user';
 import { REQUIRES_PLAN_FEATURE_KEY, type PlanFeatureRequirement } from '../decorators/requires-plan-feature.decorator';
 import { TRIAL_DOCUMENT_CAP_KEY } from '../decorators/trial-document-cap.decorator';
@@ -62,7 +63,7 @@ export class PlanFeatureGuard implements CanActivate {
     const companyId = req.user?.companyId;
     if (!companyId) return true;
 
-    const plan = await this.subscriptions.currentPlan(companyId);
+    const { plan, grants } = await this.subscriptions.entitlements(companyId);
     // The trial's document caps (TRIAL_DOCUMENT_CAPS); paid plans have none.
     if (cap && plan === 'TRIAL') {
       const { limit, label } = TRIAL_DOCUMENT_CAPS[cap];
@@ -74,7 +75,7 @@ export class PlanFeatureGuard implements CanActivate {
         });
       }
     }
-    if (feature && plan && !planAllowsFeature(plan, feature)) {
+    if (feature && plan && !entitledTo(plan, feature, grants)) {
       // Named after what is enforced: the explicit feature, else the module.
       const label = !explicit && key ? MODULE_REGISTRY[key].label : (FEATURE_LABELS[feature] ?? feature);
       throw new ForbiddenException({

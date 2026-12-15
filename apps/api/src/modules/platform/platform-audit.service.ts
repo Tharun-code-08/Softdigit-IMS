@@ -87,6 +87,8 @@ export type PlatformAuditAction =
   | 'platform_coupon_update'
   | 'platform_plan_override_set'
   | 'platform_plan_override_clear'
+  | 'platform_feature_grant'
+  | 'platform_feature_grant_revoke'
   | 'platform_pricing_switchover'
   | 'platform_offline_payment_record'
   | 'platform_sales_lead_update'

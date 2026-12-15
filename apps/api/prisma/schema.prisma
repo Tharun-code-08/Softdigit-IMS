@@ -478,6 +478,7 @@ model Company {
   products                  Product[]
   subscriptionPayments      SubscriptionPayment[]
   planOverride              CompanyPlanOverride?
+  featureGrants             CompanyFeatureGrant[]
   subscriptionInvoices      SubscriptionInvoice[]
   engagementSnapshots       CompanyEngagementSnapshot[]
   lifecycleCampaigns        LifecycleCampaignEnrollment[]
@@ -1228,6 +1229,28 @@ model CompanyPlanOverride {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@map("company_plan_overrides")
+}
+
+/// A feature unlocked for one workspace as a deal, on top of its plan. Written only by platform admins, read under the
+/// company's own scope by the plan checks (common/plans/feature-grants.ts). A revoked or ended grant gives nothing.
+model CompanyFeatureGrant {
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @map("company_id") @db.Uuid
+  /// A PlanFeature key, such as einvoicing.
+  feature        String
+  reason         String
+  /// Optional end; null = until revoked.
+  endsAt         DateTime? @map("ends_at") @db.Timestamptz(6)
+  grantedByEmail String    @map("granted_by_email")
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedByEmail String?   @map("revoked_by_email")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, feature])
+  @@map("company_feature_grants")
 }
 
 /// A request from the "Talk to us" form (Enterprise, demo, contact page). Platform data: only system access reads it.

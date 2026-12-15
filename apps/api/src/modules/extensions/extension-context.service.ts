@@ -4,7 +4,7 @@ import { releaseInfo } from '../../common/config/config-compatibility';
 import { ConfigResolverService, requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import { MODULE_KEYS, MODULE_REGISTRY, MODULE_REGISTRY_VERSION } from '../../common/config/module-registry';
 import { ModuleRegistryService } from '../../common/config/module-registry.service';
-import { planAllowsFeature } from '../../common/plans/plan-config';
+import { entitledTo, loadGrantedFeatures } from '../../common/plans/feature-grants';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { ExtensionManifest } from './manifest/extension-manifest.schema';
 import {
@@ -50,16 +50,17 @@ export class ExtensionContextService {
    */
   async moduleAvailability(): Promise<ModuleAvailability> {
     const companyId = this.companyId();
-    const [config, company] = await Promise.all([
+    const [config, company, grants] = await Promise.all([
       this.resolver.resolve(),
       this.prisma.company.findUnique({ where: { id: companyId }, select: { subscriptionPlan: true } }),
+      loadGrantedFeatures(this.prisma, companyId),
     ]);
     if (!company) throw new NotFoundException('Company not found');
     const out: ModuleAvailability = {};
     for (const key of MODULE_KEYS) {
       const mod = MODULE_REGISTRY[key];
       if (!this.registry.isEnabledInConfig(key, config)) out[key] = { enabled: false, reason: 'disabled in the published configuration' };
-      else if (mod.planGate && !planAllowsFeature(company.subscriptionPlan, mod.planGate)) out[key] = { enabled: false, reason: 'not included in the subscription plan' };
+      else if (mod.planGate && !entitledTo(company.subscriptionPlan, mod.planGate, grants)) out[key] = { enabled: false, reason: 'not included in the subscription plan' };
       else out[key] = { enabled: true };
     }
     return out;

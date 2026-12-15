@@ -7,7 +7,7 @@ import { compileSnapshot, ConfigVersionConflictException, diffSnapshots, type Dr
 import { BUSINESS_TEMPLATES, templateImport, type BusinessTemplate } from '../../common/config/config-transfer';
 import { MODULE_REGISTRY, isModuleKey, type ModuleKey } from '../../common/config/module-registry';
 import { ModuleRegistryService } from '../../common/config/module-registry.service';
-import { planAllowsFeature } from '../../common/plans/plan-config';
+import { entitledTo, loadGrantedFeatures } from '../../common/plans/feature-grants';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -62,10 +62,11 @@ export class TenantConfigService {
   /** Modules with their draft and live state, and the compiled draft preview. */
   async overview(user: RequestUser) {
     const companyId = requireCompanyId(user);
-    const [rows, preview, company] = await Promise.all([
+    const [rows, preview, company, grants] = await Promise.all([
       this.drafts.list(companyId),
       this.publisher.compileDraft(companyId),
       this.prisma.company.findUnique({ where: { id: companyId }, select: { subscriptionPlan: true } }),
+      loadGrantedFeatures(this.prisma, companyId),
     ]);
     const { snapshot } = await this.activeSnapshot(companyId);
     return {
@@ -82,7 +83,7 @@ export class TenantConfigService {
           alwaysEnabled: mod.alwaysEnabled,
           dependsOn: mod.dependsOn,
           planGate: mod.planGate,
-          planLocked: mod.planGate !== null && !planAllowsFeature(company!.subscriptionPlan, mod.planGate),
+          planLocked: mod.planGate !== null && !entitledTo(company!.subscriptionPlan, mod.planGate, grants),
           liveEnabled: snapshot ? snapshot.company[mod.key]?.enabled ?? mod.defaultEnabled : mod.defaultEnabled,
           draftEnabled: preview.snapshot.company[mod.key]?.enabled ?? mod.defaultEnabled,
           draft: draft ? { id: draft.id, enabled: draft.enabled, revision: draft.revision, updatedAt: draft.updatedAt } : null,
@@ -119,9 +120,10 @@ export class TenantConfigService {
   /** Every template with what it contains and its state for this tenant. */
   async templates(user: RequestUser) {
     const companyId = requireCompanyId(user);
-    const [installs, company, quota] = await Promise.all([
+    const [installs, company, grants, quota] = await Promise.all([
       this.prisma.tenantTemplateInstallation.findMany({ where: { companyId }, orderBy: { installedAt: 'desc' } }),
       this.prisma.company.findUnique({ where: { id: companyId }, select: { subscriptionPlan: true } }),
+      loadGrantedFeatures(this.prisma, companyId),
       this.quotas.limits(companyId),
     ]);
     return {
@@ -135,7 +137,7 @@ export class TenantConfigService {
           ...t.metadata,
           modules: t.configuration.modules,
           supportedModules: enabled.map((k) => ({ key: k, label: isModuleKey(k) ? MODULE_REGISTRY[k].label : k })),
-          planLockedModules: enabled.filter((k) => isModuleKey(k) && MODULE_REGISTRY[k].planGate !== null && !planAllowsFeature(company!.subscriptionPlan, MODULE_REGISTRY[k].planGate!)),
+          planLockedModules: enabled.filter((k) => isModuleKey(k) && MODULE_REGISTRY[k].planGate !== null && !entitledTo(company!.subscriptionPlan, MODULE_REGISTRY[k].planGate!, grants)),
           catalog: t.catalog ?? null,
           installation: latest
             ? { id: latest.id, version: latest.templateVersion, status: latest.status, installedAt: latest.installedAt, publishedAt: latest.publishedAt, upgradeAvailable: latest.templateVersion < t.version }
@@ -155,11 +157,12 @@ export class TenantConfigService {
     const companyId = requireCompanyId(user);
     const template = this.template(key);
     const incoming = templateImport(template).modules;
-    const [rows, shops, fields, company, seriesRows] = await Promise.all([
+    const [rows, shops, fields, company, grants, seriesRows] = await Promise.all([
       this.prisma.tenantModuleConfig.findMany({ where: { companyId }, select: { shopId: true, moduleKey: true, enabled: true, config: true, revision: true } }),
       this.prisma.shop.findMany({ where: { companyId }, select: { id: true } }),
       this.prisma.customFieldDefinition.findMany({ where: { companyId, archivedAt: null } }),
       this.prisma.company.findUnique({ where: { id: companyId }, select: { subscriptionPlan: true } }),
+      loadGrantedFeatures(this.prisma, companyId),
       this.prisma.documentSeriesConfig.findMany({ where: { companyId, shopId: null }, select: { docType: true, prefix: true, restartPeriod: true, padWidth: true } }),
     ]);
     const { version, snapshot } = await this.activeSnapshot(companyId);
@@ -192,7 +195,7 @@ export class TenantConfigService {
       conflicts,
       changes: diffSnapshots(snapshot, compiled.snapshot),
       issues: compiled.issues,
-      planLockedModules: enabled.filter((k) => isModuleKey(k) && MODULE_REGISTRY[k].planGate !== null && !planAllowsFeature(company!.subscriptionPlan, MODULE_REGISTRY[k].planGate!)),
+      planLockedModules: enabled.filter((k) => isModuleKey(k) && MODULE_REGISTRY[k].planGate !== null && !entitledTo(company!.subscriptionPlan, MODULE_REGISTRY[k].planGate!, grants)),
       requiredModules: template.catalog?.requiredModules ?? [],
       numbering,
     };

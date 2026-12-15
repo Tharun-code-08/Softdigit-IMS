@@ -18,6 +18,6 @@ describe('navigation: leads and Enterprise', () => {
 
   it('lists a tenant Enterprise page with billing and lifecycle', () => {
     const group = TENANT_GROUPS.find((g) => g.label === 'Billing & lifecycle');
-    expect(group?.items.map((i) => i.path)).toEqual(['billing', 'enterprise', 'lifecycle']);
+    expect(group?.items.map((i) => i.path)).toEqual(['billing', 'plan-features', 'enterprise', 'lifecycle']);
   });
 });

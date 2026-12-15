@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAV_GROUPS, TENANT_GROUPS } from '@/lib/navigation';
 import { commsApi, configCenterApi, opsApi, type FlagRegistry, type HealthNow, type QueueRow, type RulesView, type TenantLimits } from '@/lib/ops-api';
 import { adminLink } from '@/lib/safe-redirect';
+import { api } from '@/lib/api';
 import { DeliveriesPage, SuppressionsPage, WorkspaceMailPage } from './communications/CommunicationsPages';
 import { FeatureRegistryPage } from './config/FeatureRegistryPage';
 import { TenantLimitsPage } from './config/TenantLimitsPage';
@@ -324,8 +325,10 @@ describe('Tenant limits and workflow versions', () => {
     rate: { planDefault: { limit: 600, windowSeconds: 60 }, override: null, effective: { limit: 600, windowSeconds: 60 }, source: 'plan' },
   };
 
-  it('shows each limit with its source and use, and previews a change without saving it', async () => {
-    vi.spyOn(configCenterApi, 'limits').mockResolvedValue(limits);
+  it('shows each limit with its source and use, previews a change, then saves it with a reason and the version read', async () => {
+    vi.spyOn(configCenterApi, 'limits').mockResolvedValue({ ...limits, versions: { quotas: '2027-06-01T00:00:00.000Z', rate: null, alerts: null } });
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: { rules: {}, version: null } } });
+    const save = vi.spyOn(configCenterApi, 'saveQuotas').mockResolvedValue({ policies: {}, version: '2027-06-02T00:00:00.000Z' });
     const preview = vi.spyOn(configCenterApi, 'previewLimits').mockResolvedValue({
       ...limits,
       resources: [{ ...limits.resources[0], proposed: { limit: 5, period: 'lifetime', mode: 'hard', warningPercent: 80 }, overAfter: true, blocksAfter: true, changes: true }],
@@ -337,6 +340,15 @@ describe('Tenant limits and workflow versions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
     await waitFor(() => expect(preview).toHaveBeenCalledWith(CO, { user_seats: { limit: 5, period: 'lifetime', mode: 'hard', warningPercent: 80 } }));
     expect(await screen.findByText(/new work would be refused/)).toBeTruthy();
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save…' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/refused at once/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Shop shrank' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save limits' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(CO, { value: { user_seats: { limit: 5, period: 'lifetime', mode: 'hard', warningPercent: 80 } }, reason: 'Shop shrank', requestId: expect.any(String), expectedVersion: '2027-06-01T00:00:00.000Z' }),
+    );
   });
 
   it('restores an older workflow version against the version on screen', async () => {

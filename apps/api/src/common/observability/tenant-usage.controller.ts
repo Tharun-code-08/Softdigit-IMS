@@ -12,6 +12,8 @@ import { TenantActivityService } from './tenant-activity.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../modules/audit/audit.service';
 import { AuditAction } from '@prisma/client';
+import { runOnce } from '../../modules/platform/platform-once';
+import { assertLimitUnchanged, LIMIT_SETTING_KEYS, limitVersion, parseLimitsChange, type LimitSetting, type LimitsChange } from './limits-change';
 
 @AuthenticatedOnly('Usage summaries are further limited to tenant administrators by TenantUsageService')
 @Controller('tenant-usage')
@@ -43,8 +45,28 @@ export class TenantUsageController {
 export class OperatorUsageController {
   constructor(private readonly usage: TenantUsageService, private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly operational: OperationalAlertsService, private readonly activity: TenantActivityService, private readonly platformAudit: PlatformAuditService) {}
   /** Writes also go to the platform trail (the tenant copy is the logRequired row above each change). */
-  private platformTrail(user: RequestUser, companyId: string, setting: string, newValues?: unknown) {
-    return this.platformAudit.logPlatformAction({ userId: user.id, adminEmail: user.email, companyId, action: 'platform_tenant_usage_set', entityType: setting, entityId: companyId, auditAction: AuditAction.UPDATE, extra: newValues === undefined ? undefined : { [setting]: newValues as Record<string, unknown> }, tenantCopy: false });
+  private platformTrail(user: RequestUser, companyId: string, setting: string, newValues?: unknown, reason?: string) {
+    return this.platformAudit.logPlatformAction({ userId: user.id, adminEmail: user.email, companyId, action: 'platform_tenant_usage_set', entityType: setting, entityId: companyId, auditAction: AuditAction.UPDATE, extra: newValues === undefined ? undefined : { [setting]: newValues as Record<string, unknown> }, reason, tenantCopy: false });
+  }
+  /**
+   * One limits save (quota, rate or alert rules): refused when the setting changed since the operator read it, run
+   * once per request id, then written to both trails with the reason. `extra` runs in the same transaction.
+   */
+  private async saveLimit<T>(user: RequestUser, companyId: string, setting: LimitSetting, entityType: string, change: LimitsChange<T>, extra?: (tx: Parameters<Parameters<typeof runOnce>[2]>[0]) => Promise<void>) {
+    await this.requireTenant(companyId);
+    const key = LIMIT_SETTING_KEYS[setting];
+    const result = await runOnce(this.prisma, { scope: `platform_limits_${setting}`, requestId: change.requestId, payload: { companyId, value: change.value, reason: change.reason, expectedVersion: change.expectedVersion }, adminId: user.id }, async (tx) => {
+      await assertLimitUnchanged(tx, companyId, setting, change.expectedVersion);
+      const value = JSON.stringify(change.value);
+      const row = await tx.companySetting.upsert({ where: { companyId_key: { companyId, key } }, create: { companyId, key, value }, update: { value }, select: { updatedAt: true } });
+      if (extra) await extra(tx);
+      return { version: row.updatedAt.toISOString() };
+    });
+    if (!result.replayed) {
+      await this.audit.logRequired({ companyId, userId: user.id, action: AuditAction.UPDATE, entityType, newValues: { value: change.value as never, reason: change.reason } });
+      await this.platformTrail(user, companyId, entityType, change.value, change.reason);
+    }
+    return result.value;
   }
   private async requireTenant(companyId: string) {
     const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { id: true, subscriptionPlan: true } });
@@ -68,19 +90,15 @@ export class OperatorUsageController {
     return TenantContext.runWithSystemAccess(async () => {
       const company = await this.requireTenant(companyId);
       await this.auditTenantAccess({ companyId, userId: user.id, action: AuditAction.EXPORT_REPORT, entityType: 'OPERATOR_RATE_POLICY_VIEW' });
-      return { policy: await this.usage.effectiveRate(companyId, company.subscriptionPlan) };
+      return { policy: await this.usage.effectiveRate(companyId, company.subscriptionPlan), version: await limitVersion(this.prisma, companyId, 'rate') };
     });
   }
   @Put(':companyId/rate-policy')
   updateRatePolicy(@CurrentUser() user: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string, @Body() body: unknown) {
-    const policy = ratePolicySchema.safeParse(body);
-    if (!policy.success) throw new BadRequestException('Invalid rate policy');
+    const change = parseLimitsChange(body, ratePolicySchema, 'Invalid rate policy');
     return TenantContext.runWithSystemAccess(async () => {
-      await this.requireTenant(companyId);
-      await this.auditTenantAccess({ companyId, userId: user.id, action: AuditAction.UPDATE, entityType: 'TENANT_RATE_OVERRIDE', newValues: policy.data });
-      await this.prisma.companySetting.upsert({ where: { companyId_key: { companyId, key: 'tenant-rate-overrides-v1' } }, create: { companyId, key: 'tenant-rate-overrides-v1', value: JSON.stringify(policy.data) }, update: { value: JSON.stringify(policy.data) } });
-      await this.platformTrail(user, companyId, 'TENANT_RATE_OVERRIDE', policy.data);
-      return { policy: policy.data };
+      const saved = await this.saveLimit(user, companyId, 'rate', 'TENANT_RATE_OVERRIDE', change);
+      return { policy: change.value, version: saved.version };
     });
   }
   @Get(':companyId/activity')
@@ -108,22 +126,17 @@ export class OperatorUsageController {
   alertPolicy(@CurrentUser() user: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string) {
     return TenantContext.runWithSystemAccess(async () => {
       await this.auditTenantAccess({ companyId, userId: user.id, action: AuditAction.EXPORT_REPORT, entityType: 'OPERATOR_USAGE_ALERT_POLICY_VIEW' });
-      return this.operational.policy(companyId);
+      return { ...(await this.operational.policy(companyId)), version: await limitVersion(this.prisma, companyId, 'alerts') };
     });
   }
   @Put(':companyId/alert-policy')
   updateAlertPolicy(@CurrentUser() user: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string, @Body() body: unknown) {
-    const parsed = operationalPoliciesSchema.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('Invalid operational alert policy');
+    const change = parseLimitsChange(body, operationalPoliciesSchema, 'Invalid operational alert policy');
     return TenantContext.runWithSystemAccess(async () => {
-      await this.requireTenant(companyId);
-      await this.auditTenantAccess({ companyId, userId: user.id, action: AuditAction.UPDATE, entityType: 'TENANT_OPERATIONAL_ALERT_POLICY', newValues: parsed.data });
-      await this.prisma.$transaction(async (tx) => {
-        await tx.companySetting.upsert({ where: { companyId_key: { companyId, key: 'tenant-operational-alerts-v1' } }, create: { companyId, key: 'tenant-operational-alerts-v1', value: JSON.stringify(parsed.data) }, update: { value: JSON.stringify(parsed.data) } });
+      const saved = await this.saveLimit(user, companyId, 'alerts', 'TENANT_OPERATIONAL_ALERT_POLICY', change, async (tx) => {
         await tx.tenantUsageAlert.updateMany({ where: { companyId, category: 'operational', fingerprint: { startsWith: 'operational:' }, status: { not: 'RESOLVED' } }, data: { status: 'RESOLVED', resolvedAt: new Date() } });
       });
-      await this.platformTrail(user, companyId, 'TENANT_OPERATIONAL_ALERT_POLICY', parsed.data);
-      return this.operational.policy(companyId);
+      return { ...(await this.operational.policy(companyId)), version: saved.version };
     });
   }
   @Get()
@@ -174,7 +187,8 @@ export class OperatorUsageController {
   limits(@CurrentUser() user: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string) {
     return TenantContext.runWithSystemAccess(async () => {
       await this.auditTenantAccess({ companyId, userId: user.id, action: AuditAction.EXPORT_REPORT, entityType: 'OPERATOR_LIMITS_VIEW' });
-      return this.usage.limits(companyId);
+      const [limits, quotas, rate, alerts] = await Promise.all([this.usage.limits(companyId), limitVersion(this.prisma, companyId, 'quotas'), limitVersion(this.prisma, companyId, 'rate'), limitVersion(this.prisma, companyId, 'alerts')]);
+      return { ...limits, versions: { quotas, rate, alerts } };
     });
   }
   /** What a replacement override set would change, without saving it (release 7). */
@@ -189,15 +203,10 @@ export class OperatorUsageController {
   }
   @Put(':companyId/quotas')
   overrides(@CurrentUser() user: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string, @Body() body: unknown) {
-    const parsed = policiesSchema.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('Invalid quota policy');
-    const policies = parsed.data;
+    const change = parseLimitsChange(body, policiesSchema, 'Invalid quota policy');
     return TenantContext.runWithSystemAccess(async () => {
-      await this.requireTenant(companyId);
-      await this.auditTenantAccess({ companyId, userId: user.id, action: AuditAction.UPDATE, entityType: 'TENANT_QUOTA_OVERRIDE', newValues: policies });
-      await this.prisma.companySetting.upsert({ where: { companyId_key: { companyId, key: 'tenant-quota-overrides-v1' } }, create: { companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify(policies) }, update: { value: JSON.stringify(policies) } });
-      await this.platformTrail(user, companyId, 'TENANT_QUOTA_OVERRIDE', policies);
-      return { policies };
+      const saved = await this.saveLimit(user, companyId, 'quotas', 'TENANT_QUOTA_OVERRIDE', change);
+      return { policies: change.value, version: saved.version };
     });
   }
 }

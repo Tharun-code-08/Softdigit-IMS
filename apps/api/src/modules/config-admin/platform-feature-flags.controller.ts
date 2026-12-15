@@ -3,11 +3,11 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { parseEnabled, ParseWorkflowFeaturePipe } from '../../common/workflow-engine/ops/feature-flag.pipe';
+import { ParseWorkflowFeaturePipe } from '../../common/workflow-engine/ops/feature-flag.pipe';
 import type { WorkflowFeature } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
 import { PLATFORM_CONFIG_RATE_LIMIT } from './config-admin.controller';
-import { FlagKillDto } from '../platform/platform-change.dto';
+import { FlagKillDto, TenantFlagChangeDto } from '../platform/platform-change.dto';
 import { PlatformFeatureFlagsService } from './platform-feature-flags.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
@@ -27,14 +27,14 @@ export class PlatformFeatureFlagsController {
   }
 
   @Put(':companyId/features/:feature')
-  @ApiOperation({ summary: 'Set a workflow feature flag override for a tenant' })
+  @ApiOperation({ summary: 'Set a workflow feature flag override for a tenant, with a reason; once per request id' })
   set(
     @Param('companyId', uuid) companyId: string,
     @Param('feature', ParseWorkflowFeaturePipe) feature: WorkflowFeature,
-    @Body() body: { enabled: boolean },
+    @Body() dto: TenantFlagChangeDto,
     @CurrentUser() actor: RequestUser,
   ) {
-    return this.flags.set(companyId, feature, parseEnabled(body), actor);
+    return this.flags.set(companyId, feature, dto.enabled, actor, { reason: dto.reason, requestId: dto.requestId });
   }
 }
 
