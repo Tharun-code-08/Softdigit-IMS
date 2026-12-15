@@ -24,6 +24,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Communications',
     items: [
       { to: '/communications/no-reply', label: 'No-reply mail' },
+      { to: '/communications/people', label: 'People' },
       { to: '/communications/deliveries', label: 'Deliveries' },
       { to: '/communications/suppressions', label: 'Suppressions' },
       { to: '/communications/workspace-mail', label: 'Workspace mail' },

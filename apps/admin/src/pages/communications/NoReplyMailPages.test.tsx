@@ -3,8 +3,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAV_GROUPS } from '@/lib/navigation';
-import { commsApi, type NoReplyMail, type NoReplyMailDetail, type NoReplyMailPage as Page } from '@/lib/ops-api';
+import { commsApi, type MailPerson, type NoReplyMail, type NoReplyMailDetail, type NoReplyMailPage as Page } from '@/lib/ops-api';
 import { dayBoundary, NoReplyMailPage } from './NoReplyMailPage';
+import { PeoplePage, PersonPage } from './PeoplePage';
 import { mailFrameDocument } from './shared';
 
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
@@ -86,9 +87,12 @@ const detail = (over: Partial<NoReplyMailDetail> = {}): NoReplyMailDetail => ({
 });
 
 describe('navigation', () => {
-  it('lists No-reply mail first under Communications', () => {
+  it('lists No-reply mail and People first under Communications', () => {
     const items = NAV_GROUPS.find((g) => g.label === 'Communications')?.items ?? [];
-    expect(items.slice(0, 1)).toEqual([{ to: '/communications/no-reply', label: 'No-reply mail' }]);
+    expect(items.slice(0, 2)).toEqual([
+      { to: '/communications/no-reply', label: 'No-reply mail' },
+      { to: '/communications/people', label: 'People' },
+    ]);
   });
 });
 
@@ -187,5 +191,55 @@ describe('the frame document', () => {
     expect(new Date(dayBoundary('2026-12-05', false) as string).getDate()).toBe(5);
     expect(new Date(dayBoundary('2026-12-05', true) as string).getDate()).toBe(6);
     expect(dayBoundary('', false)).toBeUndefined();
+  });
+});
+
+describe('People', () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it('lists each address with its sources, choices, blocks and recent mail, and filters by source', async () => {
+    const list = vi.spyOn(commsApi, 'mailPeople').mockResolvedValue({
+      items: [
+        { email: 'Asha@Acme.example', name: 'Asha', sources: ['user'], workspaces: [{ id: CO, name: 'Acme Traders' }], workspaceCount: 3, tips: true, news: false, suppressed: { global: null, workspaces: 0 }, lastEmailAt: '2026-12-05T10:00:00Z', last30Days: 4 },
+        { email: 'buyer@shop.example', name: 'Bright Retail', sources: ['customer'], workspaces: [{ id: CO, name: 'Acme Traders' }], workspaceCount: 1, tips: null, news: null, suppressed: { global: 'COMPLAINT', workspaces: 1 }, lastEmailAt: null, last30Days: 0 },
+      ],
+      nextCursor: 'next',
+    });
+    wrap(<PeoplePage />);
+    expect(await screen.findByRole('link', { name: 'Asha@Acme.example' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Asha@Acme.example' }).getAttribute('href')).toBe('/communications/people/Asha%40Acme.example');
+    const table = screen.getByRole('table');
+    expect(within(table).getByText('User account')).toBeTruthy();
+    expect(within(table).getByText('and 2 more')).toBeTruthy();
+    expect(within(table).getByText('complaint')).toBeTruthy();
+    expect(within(table).getByText('1 workspace')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'customer' } });
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'customer' })));
+    // The pager waits for the refetch to finish before it moves on.
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'customer', cursor: 'next' })));
+  });
+
+  it("opens a person's history, and an email from it", async () => {
+    const person: MailPerson = {
+      email: 'buyer@shop.example',
+      name: 'Bright Retail',
+      sources: ['customer', 'suppressed'],
+      user: null,
+      billingContactFor: [],
+      customerOf: [{ id: CO, name: 'Acme Traders' }],
+      supplierOf: [],
+      suppression: { global: null, workspaces: [{ companyId: CO, companyName: 'Acme Traders', reason: 'BOUNCE', detail: '550 user unknown', since: '2026-12-05T10:01:00Z' }] },
+      history: { retentionDays: 400, byStatus: page([]).byStatus, items: [mail({ recipient: 'buyer@shop.example' })], nextCursor: null },
+    };
+    const load = vi.spyOn(commsApi, 'mailPerson').mockResolvedValue(person);
+    vi.spyOn(commsApi, 'noReplyMailDetail').mockResolvedValue(detail());
+    wrap(<PersonPage />, '/communications/people/buyer%40shop.example', '/communications/people/:email');
+    expect(await screen.findByText('Customer of')).toBeTruthy();
+    expect(load).toHaveBeenCalledWith('buyer@shop.example', undefined);
+    expect(screen.getByText('550 user unknown')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Open the email/ }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 });

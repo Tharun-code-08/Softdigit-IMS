@@ -44,6 +44,7 @@ import { TenantWorkflowsPage } from '@/pages/config/TenantWorkflowsPage';
 import { DeliveriesPage, SuppressionsPage, WorkspaceMailPage } from '@/pages/communications/CommunicationsPages';
 import { AutomatedEmailsPage, CampaignPage, CampaignsPage, NewCampaignPage } from '@/pages/communications/MarketingPages';
 import { NoReplyMailPage } from '@/pages/communications/NoReplyMailPage';
+import { PeoplePage, PersonPage } from '@/pages/communications/PeoplePage';
 import { SupportAccessPage } from '@/pages/support-access/SupportAccessPage';
 import { SupportSessionPage } from '@/pages/support-access/SupportSessionPage';
 import { UserDetailPage } from '@/pages/users/UserDetailPage';
@@ -79,6 +80,8 @@ export function App() {
           <Route path="/operations/trace" element={<TracePage />} />
           <Route path="/feature-flags" element={<FeatureRegistryPage />} />
           <Route path="/communications/no-reply" element={<NoReplyMailPage />} />
+          <Route path="/communications/people" element={<PeoplePage />} />
+          <Route path="/communications/people/:email" element={<PersonPage />} />
           <Route path="/communications/deliveries" element={<DeliveriesPage />} />
           <Route path="/communications/suppressions" element={<SuppressionsPage />} />
           <Route path="/communications/workspace-mail" element={<WorkspaceMailPage />} />
