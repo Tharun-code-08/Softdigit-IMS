@@ -407,7 +407,7 @@ describe('Serial numbers (e2e)', () => {
     expect((await byName('L-2'))!.status).toBe('SCRAPPED');
 
     // A transfer drafted without serials (as from a material request) is posted with them.
-    expect((await receipt(ctx, 1, ['M-1'])).post.status).toBeLessThan(300);
+    ok((await receipt(ctx, 1, ['M-1'])).post);
     const tag = uniqueCode('SM');
     const shopB = ok<{ id: string }>(
       await api.post('/api/v1/shops').send({ shopNumber: `B-${tag}`.slice(0, 20), shopName: `Serial B2 ${tag}`, address: 'B Street', contactPerson: 'B lead', mobile: '+919000000002', email: `serial-b2-${tag.toLowerCase()}@e2e.local` }),
