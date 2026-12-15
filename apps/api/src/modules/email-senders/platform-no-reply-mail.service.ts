@@ -377,7 +377,7 @@ export class PlatformNoReplyMailService {
         tenantCopy: false,
       });
     }
-    return { from: filters.since.toISOString(), to: filters.until.toISOString(), retentionDays, ...result };
+    return { from: filters.since.toISOString(), to: filters.until.toISOString(), retentionDays, bodyDays: this.retention().bodyDays, ...result };
   }
 
   /** The text to show, or why none is shown. Unknown templates and missing templates show nothing. */
@@ -387,7 +387,20 @@ export class PlatformNoReplyMailService {
     if (policy === 'workspace-only') return { html: null, note: 'sign-in-link' };
     if (policy !== 'store') return { html: null, note: 'not-stored' };
     if (!html) return { html: null, note: 'cleared' };
-    return { html: sanitizeMailForOperators(html, { imageOrigins: [emailLogoUrl(), resolvePublicWebOrigin(this.config)] }), note: 'shown' };
+    return { html: sanitizeMailForOperators(html, { imageOrigins: this.imageOrigins() }), note: 'shown' };
+  }
+
+  /** Where images in a shown email may come from: the web app, where the email logo is served. */
+  private imageOrigins(): string[] {
+    const origins = [emailLogoUrl(), resolvePublicWebOrigin(this.config)].map((url) => {
+      try {
+        const parsed = new URL(url);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.origin : null;
+      } catch {
+        return null;
+      }
+    });
+    return [...new Set(origins.filter((o): o is string => !!o))];
   }
 
   /** GET /platform/no-reply-mail/:source/:id: one email with what it held, as far as it may be shown. Audited. */
@@ -413,7 +426,8 @@ export class PlatformNoReplyMailService {
     return {
       ...rest,
       companyName: mail.companyId ? (names.get(mail.companyId) ?? null) : null,
-      body: body.html ? { html: body.html } : null,
+      // The page shows the text in a sandboxed frame whose content policy allows images from these origins only.
+      body: body.html ? { html: body.html, imageOrigins: this.imageOrigins() } : null,
       bodyNote: { code: body.note, text: bodyNoteText(body.note, bodyDays) },
     };
   }

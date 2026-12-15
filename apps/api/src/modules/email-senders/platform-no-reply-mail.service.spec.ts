@@ -148,6 +148,7 @@ describe('PlatformNoReplyMailService.detail', () => {
     expect(mail.body?.html).toContain('Hello');
     expect(mail.body?.html).toContain('Manage email');
     expect(mail.body?.html).not.toMatch(/<script|href=|token=t1/);
+    expect(mail.body?.imageOrigins).toEqual(['https://app.softdigitconsulting.com']);
     expect(mail.from).toEqual({ email: 'no-reply@softdigitconsulting.com', name: 'SoftdigitIMS' });
     expect(mail.replyTo).toBe('support@softdigitconsulting.com');
     expect(mail.timeline.map((e) => e.event)).toEqual(['created', 'sent', 'delivered']);
@@ -231,6 +232,7 @@ describe('PlatformNoReplyMailService.list', () => {
     // The longest log keeps 400 days by default.
     expect(Date.now() - new Date(old.from).getTime()).toBeLessThanOrEqual(400 * 86_400_000 + 5_000);
     expect(old.retentionDays).toBe(400);
+    expect(old.bodyDays).toBe(90);
   });
 
   it('returns full addresses, workspace names, the unified status and a cursor when there is more', async () => {
