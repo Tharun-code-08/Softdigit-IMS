@@ -20,9 +20,16 @@ export type TenantSummary = {
   subscriptionEndsAt?: string | null;
   suspendedAt?: string | null;
   complimentary?: boolean;
+  /** Shops list extras; an older API omits them. Latest sign-in, active members, MRR actually paid, list price. */
+  lastActivityAt?: string | null;
+  seats?: number;
+  mrrInr?: number;
+  listPriceMrrInr?: number;
+  /** Stage from the latest daily health check (AT_RISK, ENGAGED, TRIAL, ...). */
+  healthStage?: string | null;
 };
 
-export type TenantState = 'working' | 'suspended' | 'inactive' | 'complimentary';
+export type TenantState = 'working' | 'suspended' | 'inactive' | 'complimentary' | 'at_risk';
 export type TenantSort = 'created' | 'name' | 'trial_end' | 'paid_until';
 export type TenantFilters = { plan?: SubscriptionPlan; status?: string; state?: TenantState; sort?: TenantSort; trialEndingDays?: number };
 
@@ -86,6 +93,13 @@ function toLoginResult(body: LoginBody): LoginResult {
 }
 
 export const authApi = {
+  /**
+   * Ends the server session (revokes the refresh token sent as the same-site cookie), not just the screen. Best effort:
+   * the caller clears the local session whatever happens, so a network error never leaves the admin signed in here.
+   */
+  async logout(): Promise<void> {
+    await api.post('/auth/logout');
+  },
   async login(email: string, password: string): Promise<LoginResult> {
     const res = await api.post('/auth/login', { email, password });
     return toLoginResult(unwrap<LoginBody>(res.data));

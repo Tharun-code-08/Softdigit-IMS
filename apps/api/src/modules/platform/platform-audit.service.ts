@@ -148,6 +148,20 @@ export class PlatformAuditService {
     for (const companyId of args.copyCompanyIds ?? [args.companyId ?? null]) await this.writeTenantCopy(args, companyId, meta);
   }
 
+  /**
+   * A view that a page refreshes on a timer (the Overview reads the dashboard every minute): recorded at most once per
+   * `windowMs` per admin, so the trail keeps who looked without a row a minute. Platform trail only.
+   */
+  async logViewAtMostEvery(args: { userId: string; adminEmail: string; action: PlatformAuditAction; windowMs?: number }, now = new Date()): Promise<boolean> {
+    const since = new Date(now.getTime() - (args.windowMs ?? 3_600_000));
+    const recent = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.platformAuditLog.findFirst({ where: { userId: args.userId, platformAction: args.action, createdAt: { gte: since } }, select: { id: true } }),
+    ).catch(() => null);
+    if (recent) return false;
+    await this.logPlatformAction({ userId: args.userId, adminEmail: args.adminEmail, action: args.action, tenantCopy: false });
+    return true;
+  }
+
   private async writeTenantCopy(args: Parameters<PlatformAuditService['logPlatformAction']>[0], companyId: string | null, meta: ReturnType<typeof auditRequestMetadata>) {
     await this.audit.log({
       userId: args.userId,

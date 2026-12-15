@@ -1,5 +1,6 @@
+import { RevenueFiguresService } from '../platform/revenue-figures.service';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, SubscriptionPlan, SubscriptionStatus, TenantModuleConfig } from '@prisma/client';
+import { AuditAction, LifecycleStage, MembershipStatus, Prisma, SubscriptionPlan, SubscriptionStatus, TenantModuleConfig } from '@prisma/client';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { ConfigDraftService, DraftRevisionConflictException } from '../../common/config/config-draft.service';
 import { ConfigPublishService } from '../../common/config/config-publish.service';
@@ -74,6 +75,7 @@ export class ConfigAdminService {
     private readonly registry: ModuleRegistryService,
     private readonly preferences: UserPreferenceService,
     private readonly platformAudit: PlatformAuditService,
+    private readonly revenue: RevenueFiguresService,
   ) {}
 
   assertModuleKey(key: string): ModuleKey {
@@ -93,6 +95,8 @@ export class ConfigAdminService {
       ...(query.state === 'suspended' ? { suspendedAt: { not: null } } : {}),
       ...(query.state === 'inactive' ? { isActive: false } : {}),
       ...(query.state === 'complimentary' ? { complimentary: true } : {}),
+      // The daily health job writes one snapshot per shop per day; at risk = the latest (today's or yesterday's) says so.
+      ...(query.state === 'at_risk' ? { isActive: true, engagementSnapshots: { some: { lifecycleStage: LifecycleStage.AT_RISK, snapshotDate: { gte: new Date(now.getTime() - 2 * 86_400_000) } } } } : {}),
       ...(query.trialEndingDays ? { subscriptionPlan: SubscriptionPlan.TRIAL, trialEndsAt: { gt: now, lte: new Date(now.getTime() + query.trialEndingDays * 86_400_000) } } : {}),
     };
     // Date sorts list only rows that have the date, so cursor paging never meets a NULL in the sort key.
@@ -132,9 +136,36 @@ export class ConfigAdminService {
       }),
     );
     const { items, meta } = buildMeta(rows, take - 1);
+    const extra = await this.listExtras(items.map((c) => c.id), now);
     return {
-      items: items.map(({ configVersions, ...company }) => ({ ...company, activeConfig: configVersions[0] ?? null })),
+      items: items.map(({ configVersions, ...company }) => ({ ...company, activeConfig: configVersions[0] ?? null, ...extra(company.id) })),
       meta,
+    };
+  }
+
+  /** Last activity (latest sign-in), seats in use and MRR (money actually paid) for one page of the shops list. */
+  private async listExtras(ids: string[], now: Date) {
+    if (ids.length === 0) return () => ({ lastActivityAt: null, seats: 0, mrrInr: 0, listPriceMrrInr: 0, healthStage: null });
+    const [signIns, seats, snapshots, figures] = await TenantContext.runWithSystemAccess(() =>
+      Promise.all([
+        this.prisma.auditLog.groupBy({ by: ['companyId'], where: { companyId: { in: ids }, action: AuditAction.LOGIN }, _max: { createdAt: true } }),
+        this.prisma.companyMembership.groupBy({ by: ['companyId'], where: { companyId: { in: ids }, status: MembershipStatus.ACTIVE }, _count: { _all: true } }),
+        this.prisma.companyEngagementSnapshot.findMany({ where: { companyId: { in: ids } }, distinct: ['companyId'], orderBy: [{ companyId: 'asc' }, { snapshotDate: 'desc' }], select: { companyId: true, lifecycleStage: true } }),
+        this.revenue.compute(now, ids),
+      ]),
+    );
+    const last = new Map(signIns.map((r) => [r.companyId, r._max.createdAt]));
+    const seat = new Map(seats.map((r) => [r.companyId, r._count._all]));
+    const stage = new Map(snapshots.map((r) => [r.companyId, r.lifecycleStage]));
+    return (id: string) => {
+      const r = figures.perShop.get(id);
+      return {
+        lastActivityAt: last.get(id) ?? null,
+        seats: seat.get(id) ?? 0,
+        mrrInr: r ? Math.round(r.paidMrrPaise / 100) : 0,
+        listPriceMrrInr: r?.listMrrInr ?? 0,
+        healthStage: stage.get(id) ?? null,
+      };
     };
   }
 

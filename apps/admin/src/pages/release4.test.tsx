@@ -11,6 +11,7 @@ import { TenantBillingPage } from './billing/TenantBillingPage';
 import { TenantLifecyclePage } from './billing/TenantLifecyclePage';
 import { TenantsPage } from './TenantsPage';
 
+import { overviewApi } from '@/lib/overview-api';
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 const tenant = { id: CO, companyCode: 'ACME', companyName: 'Acme Traders', subscriptionPlan: 'PLUS' as const, suspendedAt: null };
 
@@ -195,9 +196,18 @@ describe('billing and lifecycle pages', () => {
       ],
       mrrInr: 15874,
       arrInr: 190488,
+      listPriceMrrInr: 17000,
+      listPriceArrInr: 204000,
       paidSubscribers: 26,
+      notCountedShops: 2,
       complimentary: 3,
-      fromPayments: { mrrInr: 2500, arrInr: 30000, notYetEarnedPaise: 2753425 },
+      fromPayments: { mrrInr: 15874, arrInr: 190488, notYetEarnedPaise: 2753425, notCountedShops: 2 },
+    });
+    vi.spyOn(overviewApi, 'subscriptions').mockResolvedValue({
+      kpis: { totalTrials: 0, activeTrials: 0, expiringTrials: 0, paidSubscribers: 26, conversions30d: 0, conversionRate30d: 0, mrrInr: 15874, arrInr: 190488, churnExpired: 0 },
+      failedPayments: [{ id: 'p1', companyName: 'Acme Traders', plan: 'PRO', amountPaise: 354000, failureReason: 'Card declined', renewalAttempt: 1, createdAt: '2026-12-03T00:00:00Z' }],
+      upcomingRenewals: [{ companyId: CO, companyName: 'Bharat Stores', plan: 'PLUS', renewsAt: '2026-12-20T00:00:00Z' }],
+      emailAnalytics: [{ templateId: 'platform_trial_ending', sent: 4, opens: 2, clicks: 1 }],
     });
     const backfill = vi.spyOn(lifecycleApi, 'backfillInvoices').mockResolvedValue({ companies: 26, invoices: 2 });
     wrap(<RevenuePage />);
@@ -207,7 +217,14 @@ describe('billing and lifecycle pages', () => {
     expect(screen.getByText('Complimentary').nextSibling).toHaveTextContent('3');
     // GST is shown apart from revenue; credit notes come off the revenue; MRR from payments is its own figure.
     expect(screen.getByText('GST collected, 12 months').nextSibling).toHaveTextContent('INR 610');
-    expect(screen.getByText('MRR from payments').nextSibling).toHaveTextContent('INR 2,500');
+    // MRR is the money actually paid; the list price sits beside it, and paid shops not counted are named.
+    expect(screen.getByText('MRR (paid)').nextSibling).toHaveTextContent('INR 15,874');
+    expect(screen.getByText('MRR at list price').nextSibling).toHaveTextContent('INR 17,000');
+    expect(screen.getByText(/2 paid shops not counted in MRR/)).toBeInTheDocument();
+    // Moved from the web app's old platform page.
+    expect(await screen.findByText('Bharat Stores')).toBeInTheDocument();
+    expect(screen.getByText(/Card declined · renewal attempt 1/)).toBeInTheDocument();
+    expect(screen.getByText('trial ending')).toBeInTheDocument();
     expect(screen.getByText('Paid, not yet earned')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Backfill invoices…' }));

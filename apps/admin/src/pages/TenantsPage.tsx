@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useCursorPages } from '@/components/ui/useCursorPages';
 import { planLabel } from '@/lib/enterprise-api';
 import { day } from '@/lib/lifecycle-api';
+import { ago, inr } from '@/lib/overview-api';
 import { platformApi, type SubscriptionPlan, type TenantFilters, type TenantPage, type TenantSort, type TenantState } from '@/lib/platform-api';
 
 type Tenant = TenantPage['items'][number];
@@ -75,6 +76,25 @@ const columns: Column<Tenant>[] = [
     },
   },
   {
+    key: 'activity',
+    header: 'Last activity',
+    className: 'text-slate-600',
+    cell: (tenant) => (tenant.lastActivityAt === undefined ? '—' : <span title={tenant.lastActivityAt ?? undefined}>{ago(tenant.lastActivityAt)}</span>),
+  },
+  { key: 'seats', header: 'Seats', className: 'text-right tabular-nums text-slate-600', cell: (tenant) => tenant.seats ?? '—' },
+  {
+    key: 'mrr',
+    header: 'MRR',
+    className: 'text-right tabular-nums',
+    cell: (tenant) =>
+      tenant.mrrInr === undefined ? '—' : (
+        <span title={tenant.listPriceMrrInr !== undefined ? `List price ${inr(tenant.listPriceMrrInr)}` : undefined}>
+          {tenant.mrrInr ? inr(tenant.mrrInr) : '–'}
+          {tenant.healthStage === 'AT_RISK' && <div className="text-xs font-medium text-amber-800">at risk</div>}
+        </span>
+      ),
+  },
+  {
     key: 'config',
     header: 'Config',
     className: 'text-slate-600',
@@ -90,6 +110,7 @@ const STATES: { value: TenantState; label: string }[] = [
   { value: 'suspended', label: 'Suspended by SoftDigit' },
   { value: 'inactive', label: 'Deleted' },
   { value: 'complimentary', label: 'Complimentary' },
+  { value: 'at_risk', label: 'At risk' },
 ];
 const SORTS: { value: TenantSort; label: string }[] = [
   { value: 'created', label: 'Newest first' },

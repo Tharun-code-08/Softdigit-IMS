@@ -57,3 +57,22 @@ export class PlatformAuditQueryDto {
   @Max(100)
   take?: number;
 }
+
+export const HEALTH_FILTERS = ['at_risk', 'engaged', 'trial'] as const;
+
+export class HealthQueryDto {
+  @ApiPropertyOptional({ enum: HEALTH_FILTERS, default: 'at_risk' })
+  @IsOptional()
+  @IsIn(HEALTH_FILTERS)
+  filter?: (typeof HEALTH_FILTERS)[number];
+}
+
+export class FunnelQueryDto {
+  @ApiPropertyOptional({ minimum: 2, maximum: 26, default: 8, description: 'Weeks of sign-ups, newest last' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2)
+  @Max(26)
+  weeks?: number;
+}

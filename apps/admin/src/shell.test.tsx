@@ -11,7 +11,7 @@ import { overviewApi } from './lib/overview-api';
 import { aiAllowanceApi, configApi, notificationsApi, platformApi, type TenantDetail, type TenantPage } from './lib/platform-api';
 import { useSession } from './lib/session';
 import { useTheme } from './lib/theme';
-import { quietTenantOverview } from './test/fixtures';
+import { quietTenantOverview, quietShopPanel } from './test/fixtures';
 import { mockShellCalls } from './test/shell-calls';
 
 const admin = { id: 'u1', name: 'Admin', email: 'admin@example.com', isPlatformAdmin: true };
@@ -89,6 +89,7 @@ describe('admin shell', () => {
   it('finds a tenant from the top bar and opens it with the keyboard', async () => {
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(detail);
     vi.spyOn(overviewApi, 'tenant').mockResolvedValue(quietTenantOverview());
+    vi.spyOn(overviewApi, 'shopPanel').mockResolvedValue(quietShopPanel());
     renderAt('/usage');
     const box = screen.getByRole('combobox', { name: 'Find a tenant' });
     fireEvent.keyDown(window, { key: '/' });

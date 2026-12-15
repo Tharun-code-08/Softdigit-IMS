@@ -65,6 +65,18 @@ const health = {
   httpErrorsDelta5m: 0,
 };
 
+const today = {
+  generatedAt: '2026-12-04T10:00:00.000Z',
+  total: 2,
+  trialsEnding: [{ companyId: CO, companyName: 'Acme Traders', trialEndsAt: '2026-12-08T00:00:00.000Z' }],
+  renewals: [],
+  failedPayments: [{ id: 'p1', companyId: CO, companyName: 'Acme Traders', plan: 'PRO', amountPaise: 354000, reason: 'Card declined', at: '2026-12-03T00:00:00.000Z' }],
+  leadFollowUps: [],
+  numberRequests: [],
+  overdueSupport: [],
+  newlyAtRisk: [],
+};
+
 describe('Overview', () => {
   beforeEach(() => vi.restoreAllMocks());
 
@@ -79,9 +91,15 @@ describe('Overview', () => {
       if (url === '/platform/ai-usage') return ok(ai);
       if (url === '/platform/support/counts') return ok(counts);
       if (url === '/platform/health') return ok(health);
+      if (url === '/platform/overview/today') return ok(today);
       throw new Error(`unexpected ${url}`);
     });
     renderAt('/overview');
+
+    const todayCard = await screen.findByRole('article', { name: 'Today' });
+    expect(await within(todayCard).findByText('Card declined')).toBeTruthy();
+    expect(within(todayCard).getByRole('region', { name: 'Trials ending in 7 days' })).toBeTruthy();
+    expect(within(todayCard).queryByRole('region', { name: 'Lead follow-ups overdue' })).toBeNull();
 
     const tenantsCard = await screen.findByRole('article', { name: 'Tenants' });
     expect(await within(tenantsCard).findByText('7')).toBeTruthy();
@@ -155,12 +173,30 @@ const overview = (extra: Partial<TenantOverview> = {}): TenantOverview => ({
   ...extra,
 });
 
+const panel = {
+  generatedAt: '2026-12-04T10:00:00.000Z',
+  stage: 'AT_RISK',
+  stageReason: '20 days since sign-in; 2 features used',
+  snapshotDate: '2026-12-04',
+  checklist: [
+    { key: 'login', done: true },
+    { key: 'product_created', done: false },
+  ],
+  failedJobs7d: { total: 3, byQueue: [{ queue: 'email', count: 3 }] },
+  usage: [{ key: 'users', label: 'Users', used: 3, limit: 3 }],
+  nextRenewal: '2027-01-01T00:00:00.000Z',
+  trialEndsAt: null,
+  coupon: { code: 'DIWALI', description: null, discountPaise: 0, bonusMonths: 1 },
+  revenue: { mrrInr: 2500, listPriceMrrInr: 2500, notCounted: false },
+};
+
 describe('Tenant 360', () => {
   beforeEach(() => vi.restoreAllMocks());
 
   it('shows each signal on its own, the lifecycle, people, AI, support, payments, actions and timeline', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
       if (url.endsWith('/overview')) return ok(overview());
+      if (url.endsWith('/health')) return ok(panel);
       return ok({ id: CO, companyName: 'Acme Traders', companyCode: 'ACME', shops: [{ id: 's1', shopName: 'Main', shopNumber: 'HQ-1', isActive: true }], activeConfig: null, draftCount: 0 });
     });
     renderAt(`/tenants/${CO}`);
@@ -175,11 +211,29 @@ describe('Tenant 360', () => {
     expect(within(screen.getByRole('region', { name: 'Recent admin actions' })).getByRole('link', { name: 'Audit trail' })).toHaveAttribute('href', `/audit?companyId=${CO}`);
     expect(screen.getByText('Asha Rao')).toBeTruthy();
     expect(await screen.findByText('Main')).toBeTruthy();
+    // The health panel: stage with its reason, checklist, usage at the limit, failed jobs and the coupon.
+    const health = await screen.findByRole('region', { name: 'Health' });
+    expect(within(health).getByText(/20 days since sign-in/)).toBeTruthy();
+    expect(within(health).getByText('3 / 3')).toBeTruthy();
+    expect(within(health).getByText('DIWALI')).toBeTruthy();
+    expect(within(health).getByText('email: 3')).toBeTruthy();
+  });
+
+  it('says a paid shop is not counted rather than showing MRR 0', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url.endsWith('/overview')) return ok(overview({ company: { ...overview().company, mrrInr: 0, listPriceMrrInr: 349, mrrNotCounted: true } }));
+      if (url.endsWith('/health')) return ok(panel);
+      return ok({ id: CO, companyName: 'Acme Traders', shops: [], activeConfig: null, draftCount: 0 });
+    });
+    renderAt(`/tenants/${CO}`);
+    expect(await screen.findByText('Not counted')).toBeTruthy();
+    expect(screen.getByText('List price INR 349')).toBeTruthy();
   });
 
   it('keeps the plants list when the overview fails, and offers a retry', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
       if (url.endsWith('/overview')) throw new Error('Network Error');
+      if (url.endsWith('/health')) return ok(panel);
       return ok({ id: CO, companyName: 'Acme Traders', shops: [{ id: 's1', shopName: 'Main', shopNumber: 'HQ-1', isActive: true }], activeConfig: null, draftCount: 0 });
     });
     renderAt(`/tenants/${CO}`);

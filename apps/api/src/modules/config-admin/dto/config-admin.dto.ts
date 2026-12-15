@@ -2,7 +2,7 @@ import { SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
-export const TENANT_STATES = ['working', 'suspended', 'inactive', 'complimentary'] as const;
+export const TENANT_STATES = ['working', 'suspended', 'inactive', 'complimentary', 'at_risk'] as const;
 export const TENANT_SORTS = ['created', 'name', 'trial_end', 'paid_until'] as const;
 
 export class SetDraftModuleDto {
@@ -66,7 +66,7 @@ export class ListTenantsQueryDto {
   @IsIn(Object.values(SubscriptionStatus))
   status?: SubscriptionStatus;
 
-  /** working: open to its users; suspended: by a platform admin; inactive: deleted; complimentary: plan granted free. */
+  /** working: open to its users; suspended: by a platform admin; inactive: deleted; complimentary: plan granted free; at_risk: the daily health check marked it at risk. */
   @IsOptional()
   @IsIn(TENANT_STATES)
   state?: (typeof TENANT_STATES)[number];

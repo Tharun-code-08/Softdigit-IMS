@@ -6,7 +6,7 @@ import { InlineError } from '@/components/ui/InlineError';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { planLabel } from '@/lib/enterprise-api';
-import { ago, inr, overviewApi, usd, type Signal, type TenantOverview } from '@/lib/overview-api';
+import { ago, inr, overviewApi, usd, type ShopHealthPanel, type Signal, type TenantOverview } from '@/lib/overview-api';
 import { platformApi } from '@/lib/platform-api';
 
 const SIGNAL_TONE: Record<Signal['tone'], StatusTone> = { danger: 'danger', warning: 'warning', info: 'info' };
@@ -21,6 +21,7 @@ export function TenantDetailPage() {
   const { companyId = '' } = useParams();
   const tenant = useQuery({ queryKey: ['tenant', companyId], queryFn: () => platformApi.getTenant(companyId) });
   const overview = useQuery({ queryKey: ['tenant', companyId, 'overview'], queryFn: () => overviewApi.tenant(companyId) });
+  const health = useQuery({ queryKey: ['tenant', companyId, 'health'], queryFn: () => overviewApi.shopPanel(companyId) });
 
   return (
     <div className="space-y-6">
@@ -35,6 +36,12 @@ export function TenantDetailPage() {
       ) : (
         <Overview data={overview.data} companyId={companyId} />
       )}
+
+      {health.isError ? (
+        <InlineError error={health.error} onRetry={() => void health.refetch()} />
+      ) : health.data ? (
+        <HealthPanel data={health.data} />
+      ) : null}
 
       {tenant.data && (
         <Panel title={`Plants (${tenant.data.shops.length})`}>
@@ -85,8 +92,10 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
         <Stat label="Subscription">
           <StatusBadge status={company.subscriptionStatus} />
         </Stat>
-        <Stat label="MRR" hint="Counted for active paid plans">
-          {inr(company.mrrInr)}
+        <Stat label="MRR" hint="Money actually paid, before GST, spread over the paid period, minus refunds">
+          {company.mrrNotCounted ? 'Not counted' : inr(company.mrrInr)}
+          {company.listPriceMrrInr !== undefined && <span className="block text-xs font-normal text-slate-500">List price {inr(company.listPriceMrrInr)}</span>}
+          {company.mrrNotCounted && <span className="block text-xs font-normal text-amber-800">Paid before paid periods were recorded</span>}
         </Stat>
         <Stat label="Published config">{data.config ? `v${data.config.version} · ${date(data.config.publishedAt)}` : 'Registry defaults'}</Stat>
       </dl>
@@ -232,6 +241,57 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
       </div>
       <p className="text-xs text-slate-500">Read {new Date(data.generatedAt).toLocaleTimeString()}.</p>
     </>
+  );
+}
+
+const STEP_LABEL: Record<string, string> = {
+  login: 'Signed in',
+  product_created: 'Added a product',
+  gr_posted: 'Received stock',
+  gi_posted: 'Issued stock',
+  report_viewed: 'Opened a report',
+  user_invited: 'Invited a colleague',
+  dashboard_viewed: 'Opened the dashboard',
+};
+
+/** Stage and reason, setup checklist, failed jobs in 7 days, usage against limits, next renewal and coupon. */
+function HealthPanel({ data }: { data: ShopHealthPanel }) {
+  return (
+    <Panel title="Health" action={<Link to="/health">All shops</Link>}>
+      <p className="text-sm">
+        <span className="font-medium">{data.stage ? data.stage.replace(/_/g, ' ').toLowerCase() : 'Not checked yet'}</span>
+        <span className="text-slate-500"> · {data.stageReason}</span>
+        {data.snapshotDate && <span className="text-xs text-slate-500"> (check of {data.snapshotDate})</span>}
+      </p>
+      <div className="mt-3 grid gap-4 md:grid-cols-3">
+        <div>
+          <h3 className="mb-1 text-xs uppercase tracking-wide text-slate-500">Setup</h3>
+          <ul className="space-y-0.5 text-sm">
+            {data.checklist.map((c) => (
+              <li key={c.key} className={c.done ? 'text-slate-900' : 'text-slate-400'}>
+                <span aria-hidden="true">{c.done ? '✓' : '○'}</span> {STEP_LABEL[c.key] ?? c.key}
+                <span className="sr-only">{c.done ? ' done' : ' not yet'}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h3 className="mb-1 text-xs uppercase tracking-wide text-slate-500">Usage against limits</h3>
+          <Rows rows={data.usage.map((u) => [u.label, <span key={u.key} className={u.limit !== null && u.used >= u.limit ? 'font-medium text-amber-800' : undefined}>{u.used.toLocaleString()} / {u.limit === null ? 'no limit' : u.limit.toLocaleString()}</span>])} />
+        </div>
+        <div>
+          <h3 className="mb-1 text-xs uppercase tracking-wide text-slate-500">Billing and jobs</h3>
+          <Rows
+            rows={[
+              data.trialEndsAt ? ['Trial ends', date(data.trialEndsAt)] : ['Next renewal', date(data.nextRenewal)],
+              ['Coupon', data.coupon ? data.coupon.code : '–'],
+              ['Failed jobs, 7 days', <span key="jobs" className={data.failedJobs7d.total ? 'font-medium text-red-700' : undefined}>{data.failedJobs7d.total}</span>],
+            ]}
+          />
+          {data.failedJobs7d.byQueue.length > 0 && <p className="mt-1 text-xs text-slate-500">{data.failedJobs7d.byQueue.map((q) => `${q.queue}: ${q.count}`).join(', ')}</p>}
+        </div>
+      </div>
+    </Panel>
   );
 }
 

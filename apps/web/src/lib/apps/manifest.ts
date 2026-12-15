@@ -359,7 +359,7 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'usage', label: 'Usage', hint: 'What your plan includes and what you use', path: '/settings/usage', module: 'settings', permission: 'settings:read' },
           { id: 'upgrade', label: 'Upgrade', hint: 'Plans and billing', path: '/upgrade', module: 'upgrade', permission: 'billing:manage' },
           { id: 'support-access', label: 'Support access', hint: 'Let support staff see your workspace', path: '/settings/support-access', module: 'settings', permission: 'security:manage' },
-          { id: 'platform-admin', label: 'Platform admin', hint: 'Manage platform subscriptions and health', path: '/platform/subscriptions', requirePlatformAdmin: true },
+          { id: 'platform-admin', label: 'Platform admin', hint: 'Opens the Control Center (revenue, renewals, failed payments)', path: '/platform/subscriptions', requirePlatformAdmin: true },
         ],
       },
     ],

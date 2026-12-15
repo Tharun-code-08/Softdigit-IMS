@@ -1,3 +1,4 @@
+import { RevenueFiguresService } from '../platform/revenue-figures.service';
 import { BullModule } from '@nestjs/bullmq';
 import { Module, OnModuleInit } from '@nestjs/common';
 import { CacheModule } from '../../common/cache/cache.module';
@@ -30,6 +31,7 @@ import { PlatformRevenueService } from './platform-revenue.service';
   controllers: [PlatformNotificationController],
   providers: [
     PlatformAdminGuard,
+    RevenueFiguresService,
     PlatformAuditService,
     PlatformNotificationService,
     PlatformRevenueService,

@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineError } from '@/components/ui/InlineError';
@@ -9,7 +9,8 @@ import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { planLabel } from '@/lib/enterprise-api';
 import { lifecycleApi, paise, type RevenueMonth } from '@/lib/lifecycle-api';
-import { inr } from '@/lib/overview-api';
+import { Link } from 'react-router-dom';
+import { inr, overviewApi, type SubscriptionDashboard } from '@/lib/overview-api';
 
 const RANGES = [6, 12, 24] as const;
 const monthLabel = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -37,6 +38,7 @@ export function RevenuePage() {
   const [confirming, setConfirming] = useState(false);
   const toast = useToast();
   const revenue = useQuery({ queryKey: ['revenue', months], queryFn: () => lifecycleApi.revenue(months) });
+  const dashboard = useQuery({ queryKey: ['overview', 'subscriptions'], queryFn: overviewApi.subscriptions });
   const backfill = useMutation({
     mutationFn: (reason: string) => lifecycleApi.backfillInvoices(reason),
     onSuccess: (r) => {
@@ -52,7 +54,7 @@ export function RevenuePage() {
     <section className="space-y-5">
       <PageHeader
         title="Revenue"
-        description="Payments collected per calendar month (UTC), by plan. Cash collected includes GST, which is not revenue; subscription revenue is the price before GST less credit notes. MRR and ARR are list prices of paying tenants; complimentary plans are not revenue."
+        description="Payments collected per calendar month (UTC), by plan. Cash collected includes GST, which is not revenue; subscription revenue is the price before GST less credit notes or refunds. MRR and ARR are the money actually paid, before GST, spread over the paid period, minus refunds; list price is shown beside them. Complimentary plans are not revenue."
         actions={
           <>
             <label className="text-sm">
@@ -80,15 +82,15 @@ export function RevenuePage() {
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {(
               [
-                ['MRR', inr(d.mrrInr)],
-                ['ARR', inr(d.arrInr)],
+                ['MRR (paid)', inr(d.mrrInr)],
+                ['ARR (paid)', inr(d.arrInr)],
+                ['MRR at list price', d.listPriceMrrInr === undefined ? '–' : inr(d.listPriceMrrInr)],
                 ['Paying tenants', d.paidSubscribers.toLocaleString()],
                 ['Complimentary', d.complimentary.toLocaleString()],
                 [`Collected, ${months} months`, paise(total)],
                 [`GST collected, ${months} months`, paise(sum((m) => m.gstPaise))],
                 [`Subscription revenue, ${months} months`, paise(sum((m) => m.subscriptionRevenuePaise))],
-                ['MRR from payments', inr(d.fromPayments.mrrInr)],
-                ['ARR from payments', inr(d.fromPayments.arrInr)],
+                [`Refunded, ${months} months`, paise(sum((m) => m.refundedPaise ?? 0))],
                 ['Paid, not yet earned', paise(d.fromPayments.notYetEarnedPaise)],
               ] as const
             ).map(([label, value]) => (
@@ -98,6 +100,11 @@ export function RevenuePage() {
               </div>
             ))}
           </dl>
+          {!!d.notCountedShops && (
+            <p role="note" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {d.notCountedShops} paid shop{d.notCountedShops === 1 ? '' : 's'} not counted in MRR: their payments were made before paid periods were recorded. Their list price is still in the list-price figure.
+            </p>
+          )}
           <Bars months={d.months} />
           <p className="text-xs text-slate-500">
             <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-sky-600" aria-hidden="true" />
@@ -141,6 +148,7 @@ export function RevenuePage() {
           </div>
         </>
       )}
+      <MovedPanels query={dashboard} />
       {confirming && (
         <ConfirmDialog
           title="Backfill invoices"
@@ -155,5 +163,74 @@ export function RevenuePage() {
         </ConfirmDialog>
       )}
     </section>
+  );
+}
+
+/** Renewals, failed payments and lifecycle emails: moved here from the web app's old platform page. */
+function MovedPanels({ query }: { query: UseQueryResult<SubscriptionDashboard> }) {
+  if (query.isError) return <InlineError error={query.error} onRetry={() => void query.refetch()} />;
+  const d = query.data;
+  if (!d) return <Skeleton className="h-32 w-full" />;
+  return (
+    <div className="grid gap-4 lg:grid-cols-3">
+      <section aria-labelledby="renewals-h" className="rounded-md border border-slate-200 bg-white p-3">
+        <h2 id="renewals-h" className="mb-2 text-sm font-medium text-slate-900">Renewals in the next 30 days</h2>
+        {!d.upcomingRenewals?.length ? (
+          <p className="text-sm text-slate-500">None.</p>
+        ) : (
+          <ul className="space-y-1 text-sm">
+            {d.upcomingRenewals.map((r) => (
+              <li key={r.companyId} className="flex justify-between gap-2">
+                <Link className="truncate underline-offset-2 hover:underline" to={`/tenants/${r.companyId}/billing`}>{r.companyName}</Link>
+                <span className="shrink-0 text-slate-500">{planLabel(r.plan)} · {r.renewsAt ? new Date(r.renewsAt).toLocaleDateString() : '–'}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section aria-labelledby="failed-h" className="rounded-md border border-slate-200 bg-white p-3">
+        <h2 id="failed-h" className="mb-2 text-sm font-medium text-slate-900">Failed payments</h2>
+        {d.failedPayments.length === 0 ? (
+          <p className="text-sm text-slate-500">None.</p>
+        ) : (
+          <ul className="space-y-1.5 text-sm">
+            {d.failedPayments.map((p) => (
+              <li key={p.id}>
+                <span className="font-medium">{p.companyName}</span> · {paise(p.amountPaise)}
+                <span className="block text-xs text-red-700">{p.failureReason ?? 'No reason given'}{p.renewalAttempt ? ` · renewal attempt ${p.renewalAttempt}` : ''} · {new Date(p.createdAt).toLocaleDateString()}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section aria-labelledby="mail-h" className="rounded-md border border-slate-200 bg-white p-3">
+        <h2 id="mail-h" className="mb-2 text-sm font-medium text-slate-900">Lifecycle emails</h2>
+        {!d.emailAnalytics?.length ? (
+          <p className="text-sm text-slate-500">None sent yet.</p>
+        ) : (
+          <table className="w-full text-sm">
+            <caption className="sr-only">Lifecycle emails sent, opened and clicked</caption>
+            <thead className="text-xs text-slate-500">
+              <tr>
+                <th scope="col" className="text-left font-medium">Email</th>
+                <th scope="col" className="text-right font-medium">Sent</th>
+                <th scope="col" className="text-right font-medium">Opens</th>
+                <th scope="col" className="text-right font-medium">Clicks</th>
+              </tr>
+            </thead>
+            <tbody className="tabular-nums">
+              {d.emailAnalytics.map((e) => (
+                <tr key={e.templateId} className="border-t border-slate-100">
+                  <th scope="row" className="truncate py-0.5 text-left font-normal">{e.templateId.replace(/^platform_/, '').replace(/_/g, ' ')}</th>
+                  <td className="text-right">{e.sent}</td>
+                  <td className="text-right">{e.opens}</td>
+                  <td className="text-right">{e.clicks}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
   );
 }

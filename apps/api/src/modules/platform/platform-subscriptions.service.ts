@@ -1,12 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
-import { mrrForCompany } from '../../common/plans/mrr';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RevenueFiguresService } from './revenue-figures.service';
 
 @Injectable()
 export class PlatformSubscriptionsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly figures: RevenueFiguresService,
+  ) {}
 
   /** Reads every tenant, so it must not run in the requesting admin's own RLS scope. */
   getDashboard() {
@@ -84,7 +87,8 @@ export class PlatformSubscriptionsService {
     const conversionRate =
       trialStarts30d > 0 ? Math.min(100, Math.round((100 * conversions) / trialStarts30d)) : 0;
 
-    const mrr = paid.reduce((sum, c) => sum + mrrForCompany(c.subscriptionPlan, c.billingCycle), 0);
+    // Money actually paid (docs/platform-admin/metrics.md, "MRR"); list price beside it.
+    const figures = await this.figures.compute(now);
 
     const upcomingRenewals = paid
       .filter(
@@ -128,8 +132,10 @@ export class PlatformSubscriptionsService {
         paidSubscribers: paid.length,
         conversions30d: conversions,
         conversionRate30d: conversionRate,
-        mrrInr: mrr,
-        arrInr: mrr * 12,
+        mrrInr: figures.mrrInr,
+        arrInr: figures.arrInr,
+        listPriceMrrInr: figures.listPriceMrrInr,
+        notCountedShops: figures.notCountedShops,
         churnExpired,
         complimentary,
       },

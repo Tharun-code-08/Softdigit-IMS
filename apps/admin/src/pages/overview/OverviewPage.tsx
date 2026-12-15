@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { buttonClass } from '@/components/ui/button';
 import { OVERVIEW_RANGES, overviewApi, inr, usd, type OverviewRange } from '@/lib/overview-api';
 import { supportApi } from '@/lib/support-api';
+import { TodayList } from './TodayList';
 
 /** Counts refresh every minute while the tab is visible; health is read on demand because each view is audited. */
 const REFRESH_MS = 60_000;
@@ -26,6 +27,7 @@ export function OverviewPage() {
   const ai = useQuery({ queryKey: ['overview', 'ai', days], queryFn: () => overviewApi.aiUsage(days), refetchInterval: REFRESH_MS });
   const support = useQuery({ queryKey: ['support', 'counts'], queryFn: supportApi.counts, refetchInterval: REFRESH_MS });
   const health = useQuery({ queryKey: ['overview', 'health'], queryFn: overviewApi.health, staleTime: 5 * 60_000 });
+  const today = useQuery({ queryKey: ['overview', 'today'], queryFn: overviewApi.today, refetchInterval: REFRESH_MS });
 
   return (
     <section className="space-y-5">
@@ -49,18 +51,28 @@ export function OverviewPage() {
         }
       />
 
+      <Card title="Today" source="Trials, renewals, payments, leads, number requests, support and shop health" range="Needs attention now" query={today} link={{ to: '/health', label: 'Shop health' }}>
+        {(d) => <TodayList data={d} />}
+      </Card>
+
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-        <Card title="Revenue" source="Subscriptions" range="Now (paid plans)" query={revenue} link={{ to: '/revenue', label: 'Revenue' }}>
+        <Card title="Revenue" source="Payments received" range="Now (paid plans)" query={revenue} link={{ to: '/revenue', label: 'Revenue' }}>
           {(d) => (
             <>
               <Figures
                 items={[
-                  ['MRR', inr(d.kpis.mrrInr)],
+                  ['MRR', inr(d.kpis.mrrInr), 'Money actually paid, before GST, spread over the paid period, minus refunds'],
                   ['ARR', inr(d.kpis.arrInr)],
+                  ...(d.kpis.listPriceMrrInr !== undefined ? [['MRR at list price', inr(d.kpis.listPriceMrrInr), "Each shop's own price list; agreed Enterprise price; complimentary at 0"] as [string, string, string]] : []),
                   ['Paid tenants', d.kpis.paidSubscribers, d.kpis.complimentary ? `Plus ${d.kpis.complimentary} complimentary, not counted` : undefined],
                   ['Expired (churn)', d.kpis.churnExpired],
                 ]}
               />
+              {!!d.kpis.notCountedShops && (
+                <p className="mt-3 text-xs font-medium text-amber-800">
+                  {d.kpis.notCountedShops} paid shop{d.kpis.notCountedShops === 1 ? '' : 's'} not counted: paid before paid periods were recorded.
+                </p>
+              )}
               <p className="mt-3 text-xs text-slate-500">
                 {d.failedPayments.length === 0 ? 'No failed payments.' : `${d.failedPayments.length} recent failed payment${d.failedPayments.length === 1 ? '' : 's'}.`}
               </p>

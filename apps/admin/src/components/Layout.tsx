@@ -10,6 +10,7 @@ import { NAV_GROUPS } from '@/lib/navigation';
 
 const NESTED_PARENTS = new Set(NAV_GROUPS.flatMap((g) => g.items).filter((a, _i, all) => all.some((b) => b.to.startsWith(`${a.to}/`))).map((a) => a.to));
 import { useSession } from '@/lib/session';
+import { authApi } from '@/lib/platform-api';
 import { SupportAccessBanner } from './SupportAccessBanner';
 
 function SideNav({ onNavigate }: { onNavigate?: () => void }) {
@@ -65,7 +66,9 @@ export function Layout() {
     return () => window.removeEventListener('keydown', onKey);
   }, [drawer]);
 
-  const signOut = () => {
+  const signOut = async () => {
+    // End the server session first (while the token is still held), then the screen; a failure still signs out here.
+    await authApi.logout().catch(() => undefined);
     clear();
     queryClient.clear();
     navigate('/login', { replace: true });

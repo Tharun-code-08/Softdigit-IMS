@@ -43,15 +43,17 @@ export class SubscriptionLifecycleProcessor extends WorkerHost {
     } catch (err) {
       this.logger.error(`Plan switch run failed: ${(err as Error).message}`);
     }
+    const today = new Date();
+    // Shop health and trial expiry are not email: they must run even where mail is not set up, or the Health page
+    // goes stale and trials never end.
+    await this.engagement.runDailySnapshot(today);
+    const expiredTrialIds = await this.engagement.expireTrialsPastEnd(today);
+
     if (!this.mail.isConfigured()) {
-      this.logger.warn('Lifecycle job skipped: SMTP not configured');
-      return { sent: 0, skipped: 'SMTP not configured' };
+      this.logger.warn(`Lifecycle emails skipped: SMTP not configured (health recorded, ${expiredTrialIds.length} trial(s) ended)`);
+      return { sent: 0, skipped: 'SMTP not configured', trialsEnded: expiredTrialIds.length };
     }
 
-    const today = new Date();
-    await this.engagement.runDailySnapshot(today);
-
-    const expiredTrialIds = await this.engagement.expireTrialsPastEnd(today);
     // One failing company or email must not stop the rest of the run.
     let failed = 0;
     for (const companyId of expiredTrialIds) {

@@ -1,4 +1,4 @@
-import type { TenantOverview } from '@/lib/overview-api';
+import type { ShopHealthPanel, TenantOverview } from '@/lib/overview-api';
 
 /**
  * What the tenant page's overview panel loads, for a quiet tenant: nothing to warn about. For tests that open a tenant
@@ -33,5 +33,22 @@ export function quietTenantOverview(companyId = 'c1'): TenantOverview {
     platformActions: [],
     signals: [],
     timeline: [],
+  };
+}
+
+/** A shop health panel with nothing to report. */
+export function quietShopPanel(): ShopHealthPanel {
+  return {
+    generatedAt: '2026-12-04T10:00:00.000Z',
+    stage: 'ENGAGED',
+    stageReason: '6 sign-ins in 30 days; 4 features used',
+    snapshotDate: '2026-12-04',
+    checklist: [],
+    failedJobs7d: { total: 0, byQueue: [] },
+    usage: [],
+    nextRenewal: null,
+    trialEndsAt: null,
+    coupon: null,
+    revenue: null,
   };
 }

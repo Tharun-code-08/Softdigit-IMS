@@ -8,7 +8,7 @@ import { App } from './App';
 import { overviewApi } from './lib/overview-api';
 import { authApi, platformApi, type TenantDetail, type TenantPage } from './lib/platform-api';
 import { useSession } from './lib/session';
-import { quietTenantOverview } from './test/fixtures';
+import { quietTenantOverview, quietShopPanel } from './test/fixtures';
 import { mockShellCalls } from './test/shell-calls';
 
 const admin = { id: 'u1', name: 'Admin', email: 'admin@example.com', isPlatformAdmin: true };
@@ -100,6 +100,7 @@ describe('admin app', () => {
     vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(tenantDetail);
     vi.spyOn(overviewApi, 'tenant').mockResolvedValue(quietTenantOverview());
+    vi.spyOn(overviewApi, 'shopPanel').mockResolvedValue(quietShopPanel());
     const user = userEvent.setup();
     const visited: string[] = [];
     renderAt('/tenants/c1', visited);
@@ -121,6 +122,7 @@ describe('admin app', () => {
     vi.spyOn(platformApi, 'listTenants').mockResolvedValue(tenantPage);
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(tenantDetail);
     vi.spyOn(overviewApi, 'tenant').mockResolvedValue(quietTenantOverview());
+    vi.spyOn(overviewApi, 'shopPanel').mockResolvedValue(quietShopPanel());
     const user = userEvent.setup();
     renderAt('/tenants');
 
