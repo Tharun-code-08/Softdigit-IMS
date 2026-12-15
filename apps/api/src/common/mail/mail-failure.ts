@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
+import type { SentVia } from '../../modules/email-senders/email-sender.constants';
 
 /**
  * Why an email was not sent, in one word. Stored on the email log (`failure_code`) so a cause that
@@ -46,4 +47,23 @@ export function describeMailFailure(error: unknown): MailFailure {
   // The workspace's own mail server is not set up or not usable (a 4xx from the sender settings): waiting will not fix it.
   if (error instanceof HttpException && error.getStatus() < 500) return { code: 'NO_SENDER', retry: false, message };
   return { code: 'TRANSIENT', retry: true, message };
+}
+
+/** Who a workspace mail was being sent as when it failed: the outbox records it, so a failed relay send is still listed. */
+export type MailSenderInfo = { sentVia: SentVia; fromEmail: string; fromName: string; replyTo: string };
+
+const MAIL_SENDER = Symbol('mailSender');
+
+/** Marks a send failure with the sender it was going out as, and returns the same error (anything else is returned unchanged). */
+export function withMailSender<E>(error: E, sender: MailSenderInfo): E {
+  if (error !== null && typeof error === 'object' && !Object.prototype.hasOwnProperty.call(error, MAIL_SENDER)) {
+    Object.defineProperty(error, MAIL_SENDER, { value: sender, enumerable: false });
+  }
+  return error;
+}
+
+/** The sender a failed send was going out as, when the mail service knew it. */
+export function mailSenderOf(error: unknown): MailSenderInfo | undefined {
+  if (error === null || typeof error !== 'object') return undefined;
+  return (error as { [MAIL_SENDER]?: MailSenderInfo })[MAIL_SENDER];
 }

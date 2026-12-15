@@ -259,10 +259,10 @@ describe('delivery tracking', () => {
     await business.service.sendTenantMail('co-1', message);
     expect(headers()).toEqual({ 'X-SES-CONFIGURATION-SET': 'softdigit-business', 'X-SES-MESSAGE-TAGS': 'kind=workspace, company=co-1' });
     transport.sendMail.mockClear();
-    await build(both).service.sendPlatformMail(message);
+    await build(both).service.sendPlatformMail({ ...message, template: 'account_notice' });
     expect(headers()).toEqual({ 'X-SES-CONFIGURATION-SET': 'softdigit-events', 'X-SES-MESSAGE-TAGS': 'kind=platform' });
     transport.sendMail.mockClear();
-    await build(both).service.sendPlatformMail({ ...message, kind: 'internal' });
+    await build(both).service.sendPlatformMail({ ...message, template: 'operator_alert', kind: 'internal' });
     expect(headers()).toEqual({ 'X-SES-CONFIGURATION-SET': 'softdigit-events', 'X-SES-MESSAGE-TAGS': 'kind=internal' });
   });
 
@@ -274,7 +274,7 @@ describe('delivery tracking', () => {
 
   it('tags the platform\'s own mail as such', async () => {
     const { service } = build(tracked);
-    await service.sendPlatformMail(message);
+    await service.sendPlatformMail({ ...message, template: 'account_notice' });
     expect(headers()).toEqual({ 'X-SES-CONFIGURATION-SET': 'softdigit-events', 'X-SES-MESSAGE-TAGS': 'kind=platform' });
   });
 

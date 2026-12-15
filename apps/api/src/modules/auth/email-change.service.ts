@@ -83,7 +83,7 @@ export class EmailChangeService {
     const code = String(randomInt(100_000, 1_000_000));
     const pending: Pending = { userId, newEmail, codeHash: sha256(`${ticket}:${code}`), attempts: 0 };
     await this.redis.set(this.ticketKey(ticket), JSON.stringify(pending), 'EX', EMAIL_CHANGE_CODE_MINUTES * 60);
-    await this.mail.sendPlatformMail({
+    await this.mail.sendPlatformMail({ template: 'email_change_code',
       to: user.email,
       sensitive: true,
       ...renderNoticeEmail(emailChangeCodeEmail({ name: user.name, code, newEmail, expiresMinutes: EMAIL_CHANGE_CODE_MINUTES })),
@@ -118,7 +118,7 @@ export class EmailChangeService {
     const confirming: Confirming = { userId, oldEmail: user.email, newEmail: pending.newEmail };
     await this.redis.set(this.linkKey(token), JSON.stringify(confirming), 'EX', EMAIL_CHANGE_LINK_MINUTES * 60);
     const url = `${resolvePublicWebOrigin(this.config)}/confirm-email-change?token=${encodeURIComponent(token)}`;
-    await this.mail.sendPlatformMail({
+    await this.mail.sendPlatformMail({ template: 'email_change_link',
       to: pending.newEmail,
       sensitive: true,
       ...renderNoticeEmail(emailChangeLinkEmail({ name: user.name, url, oldEmail: user.email, expiresMinutes: EMAIL_CHANGE_LINK_MINUTES })),

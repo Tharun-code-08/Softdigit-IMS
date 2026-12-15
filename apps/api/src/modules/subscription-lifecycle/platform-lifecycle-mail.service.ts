@@ -143,7 +143,7 @@ export class PlatformLifecycleMailService {
 
     for (const to of pending) {
       try {
-        await this.mail.sendPlatformMail({ to, ...message, headers: to === args.recipient ? headers : undefined });
+        await this.mail.sendPlatformMail({ template: 'lifecycle_campaign', to, ...message, headers: to === args.recipient ? headers : undefined });
       } catch (err) {
         // The owner's mail is the one that counts. A failed copy to the billing contact is logged and left.
         if (to === args.recipient) throw err;
@@ -209,7 +209,7 @@ export class PlatformLifecycleMailService {
         : undefined,
     };
     try {
-      await this.mail.sendPlatformMail({ to: args.recipient, ...message });
+      await this.mail.sendPlatformMail({ template: 'subscription_receipt', to: args.recipient, ...message });
     } catch (err) {
       // Free the claim so a later report of the same payment can try again.
       await this.prisma.idempotencyKey.deleteMany({ where: { key: claimKey } }).catch(() => undefined);
@@ -219,7 +219,7 @@ export class PlatformLifecycleMailService {
     // The workspace's billing contact gets the same receipt and invoice. Its failure never undoes the owner's.
     const billing = await this.billingContact(args.companyId);
     if (billing && billing !== args.recipient.trim().toLowerCase()) {
-      await this.mail.sendPlatformMail({ to: billing, ...message }).catch((err: unknown) => {
+      await this.mail.sendPlatformMail({ template: 'subscription_receipt', to: billing, ...message }).catch((err: unknown) => {
         this.logger.warn(`Receipt copy to the billing contact of company ${args.companyId} was not sent: ${(err as Error).message}`);
       });
     }

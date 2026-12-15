@@ -140,7 +140,7 @@ export class BackupProcessor extends WorkerHost {
         }
         const approxSizeKb = Math.max(1, Math.round(buffer.length / 1024));
         // A backup holds the workspace's data: it goes to its recipient only (sensitive), as platform mail.
-        await this.mail.sendPlatformMail({
+        await this.mail.sendPlatformMail({ template: 'backup_delivery',
           sensitive: true,
           to: recipient,
           subject: backupDeliverySubject({

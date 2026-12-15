@@ -7,7 +7,7 @@ ALTER TABLE "system_email_messages"
   ADD COLUMN "from_email" TEXT,
   ADD COLUMN "from_name" TEXT,
   ADD COLUMN "reply_to" TEXT,
-  -- Which mail it was (password-reset-otp, user-invite, dunning, ...): decides whether its text may be kept.
+  -- Which mail it was (password_reset_otp, user_invite, dunning, ...): decides whether its text may be kept.
   ADD COLUMN "template" VARCHAR(80);
 
 ALTER TABLE "document_email_outbox"

@@ -5,7 +5,7 @@ import type { DocumentEmailOutbox } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { MailService } from '../../common/mail/mail.service';
 import type { EmailDeliveryResult } from '../../common/mail/mail.service';
-import { MailRefusedError, describeMailFailure } from '../../common/mail/mail-failure';
+import { MailRefusedError, describeMailFailure, mailSenderOf } from '../../common/mail/mail-failure';
 import type { MailFailure, MailFailureCode } from '../../common/mail/mail-failure';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { SentVia } from '../email-senders/email-sender.constants';
@@ -20,6 +20,20 @@ import {
 } from '../document-email/document-email.constants';
 
 const p2002 = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+
+/** The outbox columns that say how a mail went out (sender mode, From, Reply-To), from what the mail service answered. */
+export function sentSenderColumns(delivery: EmailDeliveryResult) {
+  return { senderMode: delivery.sentVia ?? null, fromEmail: delivery.from || null, fromName: delivery.fromName ?? null, replyTo: delivery.replyTo || null };
+}
+
+/**
+ * The same columns for a send that failed, when the mail service knew who it was going out as (a failed relay send is
+ * then still listed as the platform address's mail); nothing when it failed before a sender was chosen.
+ */
+export function failedSenderColumns(error: unknown) {
+  const sender = mailSenderOf(error);
+  return sender ? { senderMode: sender.sentVia, fromEmail: sender.fromEmail, fromName: sender.fromName, replyTo: sender.replyTo } : {};
+}
 
 export type TransientAttachment = { filename: string; content: Buffer | string; contentType?: string };
 
@@ -176,18 +190,38 @@ export class BusinessMailService {
   async sendPrepared(row: DocumentEmailOutbox, attachments?: TransientAttachment[]): Promise<EmailDeliveryResult> {
     const payload = row.payloadJson as unknown as PreparedMailPayload;
     const { cc, bcc } = await this.screenRecipients(row.companyId, row.recipient, row.cc, row.bcc);
-    const delivery = await this.mail.sendTenantMail(row.companyId, {
-      to: row.recipient,
-      cc: cc.length ? cc : undefined,
-      bcc: bcc.length ? bcc : undefined,
-      subject: row.subject ?? '',
-      text: row.bodyText ?? '',
-      html: row.bodyHtml ?? '',
-      fromName: payload?.fromName,
-      attachments,
-    });
+    let delivery: EmailDeliveryResult;
+    try {
+      delivery = await this.mail.sendTenantMail(
+        row.companyId,
+        {
+          to: row.recipient,
+          cc: cc.length ? cc : undefined,
+          bcc: bcc.length ? bcc : undefined,
+          subject: row.subject ?? '',
+          text: row.bodyText ?? '',
+          html: row.bodyHtml ?? '',
+          fromName: payload?.fromName,
+          attachments,
+        },
+        // This row is the log: the mail service writes no system row for it.
+        { outboxLogged: true },
+      );
+    } catch (err) {
+      await this.recordSender(row.id, err);
+      throw err;
+    }
     await this.recordSent(row, delivery);
     return delivery;
+  }
+
+  /** Notes on a row who a failed send was going out as, so a failed relay send still shows as the platform address's mail. */
+  async recordSender(outboxId: string, error: unknown): Promise<void> {
+    const columns = failedSenderColumns(error);
+    if (!('senderMode' in columns)) return;
+    await this.prisma.documentEmailOutbox
+      .updateMany({ where: { id: outboxId }, data: columns })
+      .catch((err) => this.logger.warn(`Could not note the sender of email ${outboxId}: ${String(err)}`));
   }
 
   /** Marks a row sent with what the provider answered, and writes the dedupe log when the mail asks for it. */
@@ -199,7 +233,7 @@ export class BusinessMailService {
         sentAt: new Date(),
         messageId: delivery.messageId,
         providerMessageId: delivery.providerMessageId ?? null,
-        senderMode: delivery.sentVia ?? null,
+        ...sentSenderColumns(delivery),
         lastError: null,
         failureCode: null,
         nextRetryAt: null,

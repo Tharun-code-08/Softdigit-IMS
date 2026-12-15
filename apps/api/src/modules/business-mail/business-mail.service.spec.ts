@@ -1,5 +1,5 @@
 import { DocumentEmailStatus } from '@prisma/client';
-import { MailRefusedError } from '../../common/mail/mail-failure';
+import { MailRefusedError, withMailSender } from '../../common/mail/mail-failure';
 import { BusinessMailService } from './business-mail.service';
 import { FakeOutbox } from './fake-outbox.testing';
 
@@ -33,10 +33,33 @@ describe('BusinessMailService.deliver', () => {
     const { service, outbox, mail } = setup();
     const result = await service.deliver(input());
     expect(result).toMatchObject({ sent: true, queued: false, status: 'sent', sentVia: 'relay' });
-    expect(mail.sendTenantMail).toHaveBeenCalledWith(COMPANY, expect.objectContaining({ to: 'buyer@acme.test', subject: 'Quote request', fromName: 'Ramraj Cotton' }));
+    // The outbox row is the log, so the mail service is told not to write a system row as well.
+    expect(mail.sendTenantMail).toHaveBeenCalledWith(COMPANY, expect.objectContaining({ to: 'buyer@acme.test', subject: 'Quote request', fromName: 'Ramraj Cotton' }), { outboxLogged: true });
     expect(outbox.get(result.outboxId)).toMatchObject({
       status: DocumentEmailStatus.SENT, recipient: 'buyer@acme.test', senderMode: 'relay', providerMessageId: 'ses-1', subject: 'Quote request', bodyHtml: '<p>Hi</p>', processingAt: null, failureCode: null,
     });
+  });
+
+  it('records From and Reply-To of a sent mail', async () => {
+    const sendTenantMail = jest.fn().mockResolvedValue({ messageId: '<m1@x>', sentVia: 'relay', from: 'no-reply@softdigitconsulting.com', fromName: 'Ramraj Cotton via SoftdigitIMS', replyTo: 'shop@ramraj.test' });
+    const { service, outbox } = setup({ sendTenantMail });
+    const result = await service.deliver(input({ templateId: 'payment_request' }));
+    expect(outbox.get(result.outboxId)).toMatchObject({ senderMode: 'relay', fromEmail: 'no-reply@softdigitconsulting.com', fromName: 'Ramraj Cotton via SoftdigitIMS', replyTo: 'shop@ramraj.test' });
+  });
+
+  it('records the sender of a failed relay send too, so the Control Center still lists it as no-reply mail', async () => {
+    const refused = withMailSender(new MailRefusedError('CAP_REACHED', 'Daily limit reached'), { sentVia: 'relay', fromEmail: 'no-reply@softdigitconsulting.com', fromName: 'Ramraj Cotton via SoftdigitIMS', replyTo: 'shop@ramraj.test' });
+    const { service, outbox } = setup({ sendTenantMail: jest.fn().mockRejectedValue(refused) });
+    const result = await service.deliver(input({ templateId: 'payment_request' }));
+    expect(result).toMatchObject({ sent: false, status: 'failed', failureCode: 'CAP_REACHED' });
+    expect(outbox.get(result.outboxId)).toMatchObject({ status: DocumentEmailStatus.FAILED, senderMode: 'relay', fromEmail: 'no-reply@softdigitconsulting.com' });
+  });
+
+  it('records no sender when the send failed before one was chosen', async () => {
+    const { service, outbox } = setup({ sendTenantMail: jest.fn().mockRejectedValue(new MailRefusedError('PAUSED', 'Paused')) });
+    const result = await service.deliver(input({ templateId: 'payment_request' }));
+    expect(outbox.get(result.outboxId)).toMatchObject({ status: DocumentEmailStatus.FAILED, failureCode: 'PAUSED' });
+    expect(outbox.get(result.outboxId)?.senderMode ?? null).toBeNull();
   });
 
   it('sends once for one idempotency key and answers the second call with the first one outcome', async () => {

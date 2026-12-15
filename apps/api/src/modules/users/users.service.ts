@@ -458,7 +458,7 @@ export class UsersService {
         bcc: prepared.bcc,
         fromName: companyName,
         platformReplyTo: inviter?.email,
-      });
+      }, { template: 'user_invite' });
     } catch (err) {
       throw new ServiceUnavailableException(
         (err as Error).message || 'Email delivery is not configured. Please check SMTP settings.',

@@ -15,7 +15,8 @@ import type { ResolvedBusinessSender, SenderSmtpConfig, SentVia } from '../../mo
 import { DEFAULT_PLATFORM_FROM, isMailboxAddress } from './platform-sender';
 import { EMAIL_BRAND } from './design/brand';
 import { isSuppressed } from './email-suppression';
-import { MailRefusedError, SuppressedRecipientError } from './mail-failure';
+import { MailRefusedError, SuppressedRecipientError, withMailSender, type MailSenderInfo } from './mail-failure';
+import type { MailTemplateId } from './mail-body-policy';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PLATFORM_MAIL_ATTEMPTS, PLATFORM_MAIL_BACKOFF_MS, PLATFORM_MAIL_QUEUE } from './platform-mail.constants';
 import { recordSystemMessage } from './system-mail-log';
@@ -91,6 +92,22 @@ export type PlatformMailArgs = {
   kind?: 'platform' | 'internal';
   /** The workspace the mail is about, for the log (not sent anywhere). */
   companyId?: string | null;
+  /** Which mail it is, for the log: decides whether its text is kept (mail-body-policy.ts). Not sent anywhere. */
+  template: MailTemplateId;
+};
+
+/**
+ * How a workspace's mail from the platform address ("<Shop> via SoftdigitIMS") is logged. By default the send writes a
+ * row to the system email log, failed and refused attempts included, so a new caller is never missing from it.
+ */
+export type RelayLogOptions = {
+  /**
+   * The caller's outbox row already records this send (BusinessMailService and document email only): no system row is
+   * written, so nothing is logged twice. mail-call-sites.spec.ts keeps this flag to those files.
+   */
+  outboxLogged?: true;
+  /** Which mail it is, for the system row: decides whether its text is kept (mail-body-policy.ts). */
+  template?: MailTemplateId;
 };
 
 /** One campaign email to one person (mail plan 3.1). Only the Control Center's campaign sender builds these. */
@@ -151,6 +168,8 @@ export type EmailDeliveryResult = {
   providerMessageId?: string;
   to: string;
   from: string;
+  /** The display name the message went out with. */
+  fromName?: string;
   replyTo: string;
   bcc?: string;
 };
@@ -426,7 +445,7 @@ export class MailService implements OnModuleInit {
       `Email sent to=${args.to} from=${from} replyTo=${replyTo}${bcc ? ` bcc=${bcc}` : ''} messageId=${messageId}${providerMessageId ? ` providerMessageId=${providerMessageId}` : ''}`,
     );
 
-    return { messageId, providerMessageId, to: args.to, from, replyTo, bcc };
+    return { messageId, providerMessageId, to: args.to, from, fromName: displayName, replyTo, bcc };
   }
 
   /**
@@ -498,21 +517,32 @@ export class MailService implements OnModuleInit {
 
   /** The send itself, without the log (the queue worker logs once, when the mail has ended). */
   async deliverPlatformMail(args: PlatformMailArgs): Promise<EmailDeliveryResult> {
-    const { sensitive, kind, companyId: _companyId, ...rest } = args;
+    const { sensitive, kind, companyId: _companyId, template: _template, ...rest } = args;
     void _companyId;
+    void _template;
     // Email plan slice 7: an address that bounced or complained gets only security mail.
     if (!sensitive && this.prisma && (await isSuppressed(this.prisma, args.to).catch(() => false))) {
       this.logger.log(`Platform email not sent: ${args.to} is on the suppression list`);
       throw new SuppressedRecipientError(args.to);
     }
+    const sender = this.platformSender(args);
     return this.sendMail({
       ...rest,
       ...(sensitive ? { platformBcc: false } : {}),
-      fromName: args.fromName ?? 'SoftdigitIMS',
-      fromEmail: this.getFromAddress(),
-      replyTo: args.replyTo ?? this.getReplyToAddress(),
+      fromName: sender.name,
+      fromEmail: sender.email,
+      replyTo: sender.replyTo,
       tags: { kind: kind ?? 'platform' },
     });
+  }
+
+  /** Who a platform mail says it is from and where replies go. */
+  private platformSender(args: Pick<PlatformMailArgs, 'fromName' | 'replyTo'>): { email: string; name: string; replyTo: string } {
+    return {
+      email: this.getFromAddress(),
+      name: cleanDisplayName(args.fromName ?? 'SoftdigitIMS') || 'SoftdigitIMS',
+      replyTo: args.replyTo ?? this.getReplyToAddress(),
+    };
   }
 
   /**
@@ -549,18 +579,24 @@ export class MailService implements OnModuleInit {
     });
   }
 
-  /** Writes a platform mail to the system email log (sensitive mail without its body, with a masked subject). */
+  /**
+   * Writes a platform mail to the system email log with the kind its caller gave (a workspace notice when it is about
+   * a workspace and gave none) and its template. Sensitive mail, and any template that may not keep text, is logged
+   * without its body; sensitive mail also with a masked subject.
+   */
   async logPlatformMail(
     args: PlatformMailArgs,
     outcome: { status: 'SENT' | 'FAILED' | 'SUPPRESSED'; delivery?: EmailDeliveryResult; error?: unknown; attempts?: number },
   ): Promise<void> {
     await recordSystemMessage(this.prisma, {
-      kind: args.companyId ? 'notice' : (args.kind ?? 'platform'),
+      kind: args.kind ?? (args.companyId ? 'notice' : 'platform'),
+      template: args.template,
       to: args.to,
       subject: args.subject,
       html: args.html,
       sensitive: Boolean(args.sensitive),
       companyId: args.companyId,
+      from: this.platformSender(args),
       ...outcome,
     });
   }
@@ -608,6 +644,7 @@ export class MailService implements OnModuleInit {
       fromName?: string;
       attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
     },
+    log?: RelayLogOptions,
   ): Promise<EmailDeliveryResult> {
     if (!this.emailSenders) {
       if (this.useJsonTransport()) return this.sendMail({ ...args, transport: await this.getTransporter() });
@@ -618,14 +655,15 @@ export class MailService implements OnModuleInit {
       // The capture sink stands in for the workspace's own mail server.
       return { ...(await this.sendMail({ ...args, transport: await this.getTransporter() })), sentVia: sentViaOf(sender.mode) };
     }
-    return this.sendWithSender(sender, args);
+    return this.sendWithSender(sender, args, log);
   }
 
   /**
    * Sends workspace mail the way `sender` says: over the workspace's own mail server, or from
    * its Softdigit address or its own verified domain through the platform's mail provider. The
    * second kind is counted against the workspace's daily cap (every recipient counts), and a failed
-   * send gives its count back.
+   * send gives its count back. A failure carries the sender it was going out as (mailSenderOf), so
+   * the caller's log can say how it was sent even when it was not.
    */
   async sendWithSender(
     sender: ResolvedBusinessSender,
@@ -639,6 +677,40 @@ export class MailService implements OnModuleInit {
       fromName?: string;
       attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
     },
+    log?: RelayLogOptions,
+  ): Promise<EmailDeliveryResult> {
+    const info = this.senderInfo(sender, args.fromName);
+    try {
+      return await this.sendAs(sender, args, info, log);
+    } catch (err) {
+      throw withMailSender(err, info);
+    }
+  }
+
+  /** The From and Reply-To a workspace mail goes out with for this sender. */
+  private senderInfo(sender: ResolvedBusinessSender, fromName: string | undefined): MailSenderInfo {
+    if (sender.mode === 'platform_relay') {
+      const name = cleanDisplayName(fromName ?? sender.fromName) || 'SoftdigitIMS';
+      return {
+        sentVia: 'relay',
+        fromEmail: this.getFromAddress(),
+        fromName: `${name} via SoftdigitIMS`,
+        replyTo: isMailboxAddress(sender.replyTo) ? sender.replyTo : this.getReplyToAddress(),
+      };
+    }
+    return {
+      sentVia: sentViaOf(sender.mode),
+      fromEmail: sender.fromEmail,
+      fromName: cleanDisplayName(fromName ?? sender.fromName) || 'SoftdigitIMS',
+      replyTo: sender.mode === 'tenant_smtp' ? (sender.replyTo ?? sender.fromEmail) : sender.replyTo,
+    };
+  }
+
+  private async sendAs(
+    sender: ResolvedBusinessSender,
+    args: Parameters<MailService['sendWithSender']>[1],
+    info: MailSenderInfo,
+    log: RelayLogOptions | undefined,
   ): Promise<EmailDeliveryResult> {
     if (sender.mode === 'tenant_smtp') {
       const sent = await this.sendViaSmtp(sender.smtp, {
@@ -654,7 +726,7 @@ export class MailService implements OnModuleInit {
     const recipients = envelopeRecipients(args.to, args.cc, args.bcc).length;
 
     if (sender.mode === 'platform_relay') {
-      return this.sendViaRelay(sender, args, recipients);
+      return this.sendViaRelay(sender, args, recipients, info, log);
     }
 
     await this.emailSenders?.reserveWorkspaceMail(sender, recipients);
@@ -680,41 +752,67 @@ export class MailService implements OnModuleInit {
    * the business. Counted against the workspace's relay cap, never copied to MAIL_BCC, and tagged
    * as the workspace's mail so a customer's bounce counts toward the workspace's own health, not
    * the platform's suppression list. An address that is known not to exist is not tried again.
+   *
+   * Every attempt, sent or not, is written to the system email log unless the caller's outbox row
+   * records it (`log.outboxLogged`).
    */
   private async sendViaRelay(
     sender: Extract<ResolvedBusinessSender, { mode: 'platform_relay' }>,
-    args: {
-      to: string;
-      cc?: string | string[];
-      bcc?: string | string[];
-      subject: string;
-      text: string;
-      html: string;
-      fromName?: string;
-      attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
-    },
+    args: Parameters<MailService['sendWithSender']>[1],
     recipients: number,
+    info: MailSenderInfo,
+    log: RelayLogOptions | undefined,
   ): Promise<EmailDeliveryResult> {
-    if (!this.isConfigured()) throw new MailRefusedError('NO_SENDER', NO_VERIFIED_SENDER_MESSAGE);
-    if (this.prisma && (await isSuppressed(this.prisma, args.to, ['BOUNCE']).catch(() => false))) {
-      throw new SuppressedRecipientError(args.to);
-    }
-    await this.emailSenders?.reserveRelay(sender, recipients);
+    let delivery: EmailDeliveryResult;
     try {
-      const name = cleanDisplayName(args.fromName ?? sender.fromName) || 'SoftdigitIMS';
-      const sent = await this.sendMail({
-        ...args,
-        fromName: `${name} via SoftdigitIMS`,
-        fromEmail: this.getFromAddress(),
-        replyTo: isMailboxAddress(sender.replyTo) ? sender.replyTo : this.getReplyToAddress(),
-        platformBcc: false,
-        tags: { kind: 'business', company: sender.companyId },
-      });
-      return { ...sent, sentVia: sentViaOf(sender.mode) };
+      if (!this.isConfigured()) throw new MailRefusedError('NO_SENDER', NO_VERIFIED_SENDER_MESSAGE);
+      if (this.prisma && (await isSuppressed(this.prisma, args.to, ['BOUNCE']).catch(() => false))) {
+        throw new SuppressedRecipientError(args.to);
+      }
+      await this.emailSenders?.reserveRelay(sender, recipients);
+      try {
+        const sent = await this.sendMail({
+          ...args,
+          fromName: info.fromName,
+          fromEmail: info.fromEmail,
+          replyTo: info.replyTo,
+          platformBcc: false,
+          tags: { kind: 'business', company: sender.companyId },
+        });
+        delivery = { ...sent, sentVia: sentViaOf(sender.mode) };
+      } catch (err) {
+        await this.emailSenders?.releaseRelay(sender, recipients);
+        throw err;
+      }
     } catch (err) {
-      await this.emailSenders?.releaseRelay(sender, recipients);
+      if (!log?.outboxLogged) {
+        await this.logRelayMail(sender, args, info, log, { status: err instanceof SuppressedRecipientError ? 'SUPPRESSED' : 'FAILED', error: err });
+      }
       throw err;
     }
+    if (!log?.outboxLogged) await this.logRelayMail(sender, args, info, log, { status: 'SENT', delivery });
+    return delivery;
+  }
+
+  /** A relay send that no outbox row records, in the system email log as the workspace's mail (kind business). */
+  private async logRelayMail(
+    sender: Extract<ResolvedBusinessSender, { mode: 'platform_relay' }>,
+    args: Parameters<MailService['sendWithSender']>[1],
+    info: MailSenderInfo,
+    log: RelayLogOptions | undefined,
+    outcome: { status: 'SENT' | 'FAILED' | 'SUPPRESSED'; delivery?: EmailDeliveryResult; error?: unknown },
+  ): Promise<void> {
+    await recordSystemMessage(this.prisma, {
+      kind: 'business',
+      template: log?.template ?? null,
+      to: args.to,
+      subject: args.subject,
+      html: args.html,
+      sensitive: false,
+      companyId: sender.companyId,
+      from: { email: info.fromEmail, name: info.fromName, replyTo: info.replyTo },
+      ...outcome,
+    });
   }
 
   /**
@@ -738,10 +836,11 @@ export class MailService implements OnModuleInit {
       platformReplyTo?: string;
       attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
     },
+    log?: Omit<RelayLogOptions, 'outboxLogged'>,
   ): Promise<EmailDeliveryResult> {
     const { platformReplyTo, ...mail } = args;
     if (!this.emailSenders) {
-      if (this.useJsonTransport()) return this.sendTenantMail(companyId, mail);
+      if (this.useJsonTransport()) return this.sendTenantMail(companyId, mail, log);
       throw new MailRefusedError('NO_SENDER', NO_VERIFIED_SENDER_MESSAGE);
     }
     // The workspace's own sender, else the platform address under the workspace's name. On the
@@ -750,7 +849,7 @@ export class MailService implements OnModuleInit {
     if (sender.mode === 'platform_relay' && isMailboxAddress(platformReplyTo)) {
       sender = { ...sender, replyTo: platformReplyTo as string };
     }
-    return this.sendWithSender(sender, mail);
+    return this.sendWithSender(sender, mail, log);
   }
 
   /**
@@ -945,7 +1044,7 @@ export class MailService implements OnModuleInit {
           });
           continue;
         }
-        const delivery = await this.sendTenantMail(args.companyId, mailArgs);
+        const delivery = await this.sendTenantMail(args.companyId, mailArgs, { template: 'rfq_invite' });
         results.push({
           supplierId: recipient.supplierId,
           supplierName: recipient.supplierName,
@@ -1034,6 +1133,8 @@ export class MailService implements OnModuleInit {
     content: SalesQuotationEmailContent;
     overrides?: { subject: string; text: string; html: string; cc?: string[]; bcc?: string[] };
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    /** How a send from the platform address is logged (document email passes outboxLogged: its row records it). */
+    log?: RelayLogOptions;
   }): Promise<EmailDeliveryResult> {
     const baseText = args.overrides?.text ?? salesQuotationText(args.content);
     const baseHtml = args.overrides?.html ?? salesQuotationHtml(args.content);
@@ -1050,7 +1151,7 @@ export class MailService implements OnModuleInit {
       bcc: args.overrides?.bcc,
       fromName: args.content.companyName,
       attachments: args.attachments,
-    });
+    }, args.log);
   }
 
   async sendPurchaseOrderToSupplier(args: {
@@ -1059,6 +1160,8 @@ export class MailService implements OnModuleInit {
     content: PurchaseOrderEmailContent;
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
     overrides?: { subject: string; text: string; html: string; cc?: string[]; bcc?: string[] };
+    /** How a send from the platform address is logged (document email passes outboxLogged: its row records it). */
+    log?: RelayLogOptions;
   }): Promise<EmailDeliveryResult> {
     return this.sendTenantMail(args.companyId, {
       to: args.to,
@@ -1069,7 +1172,7 @@ export class MailService implements OnModuleInit {
       bcc: args.overrides?.bcc,
       fromName: args.content.companyName,
       attachments: args.attachments,
-    });
+    }, args.log);
   }
 
   async sendSupplierReturnNotice(args: {
@@ -1079,6 +1182,8 @@ export class MailService implements OnModuleInit {
     content: ReturnNoticeEmailContent;
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
     overrides?: { subject: string; text: string; html: string; cc?: string[]; bcc?: string[] };
+    /** How a send from the platform address is logged (document email passes outboxLogged: its row records it). */
+    log?: RelayLogOptions;
   }): Promise<EmailDeliveryResult> {
     return this.sendTenantMail(args.companyId, {
       to: args.to,
@@ -1089,7 +1194,7 @@ export class MailService implements OnModuleInit {
       bcc: args.overrides?.bcc,
       fromName: args.content.companyName,
       attachments: args.attachments,
-    });
+    }, args.log);
   }
 
   async sendPasswordResetOtp(args: {
@@ -1118,6 +1223,7 @@ export class MailService implements OnModuleInit {
       html: passwordResetOtpHtml(content),
       fromName: 'SoftdigitIMS',
       sensitive: true,
+      template: 'password_reset_otp',
     });
   }
 
@@ -1147,6 +1253,7 @@ export class MailService implements OnModuleInit {
       html: passwordResetLinkHtml(content),
       fromName: 'SoftdigitIMS',
       sensitive: true,
+      template: 'password_reset_link',
     });
   }
 
@@ -1156,6 +1263,8 @@ export class MailService implements OnModuleInit {
     content: import('./transactional-email.templates').InvoiceCreatedEmailContent;
     overrides?: { subject: string; text: string; html: string; cc?: string[]; bcc?: string[] };
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    /** How a send from the platform address is logged (document email passes outboxLogged: its row records it). */
+    log?: RelayLogOptions;
   }): Promise<EmailDeliveryResult> {
     const {
       invoiceCreatedHtml,
@@ -1171,7 +1280,7 @@ export class MailService implements OnModuleInit {
       bcc: args.overrides?.bcc,
       fromName: args.content.companyName,
       attachments: args.attachments,
-    });
+    }, args.log);
   }
 
   async sendPaymentReceived(args: {
@@ -1180,6 +1289,8 @@ export class MailService implements OnModuleInit {
     content: import('./transactional-email.templates').PaymentReceivedEmailContent;
     overrides?: { subject: string; text: string; html: string; cc?: string[]; bcc?: string[] };
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    /** How a send from the platform address is logged (document email passes outboxLogged: its row records it). */
+    log?: RelayLogOptions;
   }): Promise<EmailDeliveryResult> {
     const {
       paymentReceivedHtml,
@@ -1195,7 +1306,7 @@ export class MailService implements OnModuleInit {
       bcc: args.overrides?.bcc,
       fromName: args.content.companyName,
       attachments: args.attachments,
-    });
+    }, args.log);
   }
 
   async sendSalesOrderToCustomer(args: {
@@ -1204,6 +1315,8 @@ export class MailService implements OnModuleInit {
     content: import('./transactional-email.templates').SalesOrderCustomerEmailContent;
     overrides?: { subject: string; text: string; html: string; cc?: string[]; bcc?: string[] };
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    /** How a send from the platform address is logged (document email passes outboxLogged: its row records it). */
+    log?: RelayLogOptions;
   }): Promise<EmailDeliveryResult> {
     const {
       salesOrderCustomerHtml,
@@ -1219,7 +1332,7 @@ export class MailService implements OnModuleInit {
       bcc: args.overrides?.bcc,
       fromName: args.content.companyName,
       attachments: args.attachments,
-    });
+    }, args.log);
   }
 
   async sendSupplierBillIssued(args: {
@@ -1228,6 +1341,8 @@ export class MailService implements OnModuleInit {
     content: import('./transactional-email.templates').SupplierBillIssuedEmailContent;
     overrides?: { subject: string; text: string; html: string; cc?: string[]; bcc?: string[] };
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    /** How a send from the platform address is logged (document email passes outboxLogged: its row records it). */
+    log?: RelayLogOptions;
   }): Promise<EmailDeliveryResult> {
     const {
       supplierBillIssuedHtml,
@@ -1243,7 +1358,7 @@ export class MailService implements OnModuleInit {
       bcc: args.overrides?.bcc,
       fromName: args.content.companyName,
       attachments: args.attachments,
-    });
+    }, args.log);
   }
 
   async sendGoodsReceiptToSupplier(args: {
@@ -1252,6 +1367,8 @@ export class MailService implements OnModuleInit {
     content: import('./transactional-email.templates').GoodsReceiptSupplierEmailContent;
     overrides?: { subject: string; text: string; html: string; cc?: string[]; bcc?: string[] };
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    /** How a send from the platform address is logged (document email passes outboxLogged: its row records it). */
+    log?: RelayLogOptions;
   }): Promise<EmailDeliveryResult> {
     const {
       goodsReceiptSupplierHtml,
@@ -1267,7 +1384,7 @@ export class MailService implements OnModuleInit {
       bcc: args.overrides?.bcc,
       fromName: args.content.companyName,
       attachments: args.attachments,
-    });
+    }, args.log);
   }
 
   async sendSupplierPaymentRecorded(args: {
@@ -1276,6 +1393,8 @@ export class MailService implements OnModuleInit {
     content: import('./transactional-email.templates').SupplierPaymentRecordedEmailContent;
     overrides?: { subject: string; text: string; html: string; cc?: string[]; bcc?: string[] };
     attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+    /** How a send from the platform address is logged (document email passes outboxLogged: its row records it). */
+    log?: RelayLogOptions;
   }): Promise<EmailDeliveryResult> {
     const {
       supplierPaymentRecordedHtml,
@@ -1291,7 +1410,7 @@ export class MailService implements OnModuleInit {
       bcc: args.overrides?.bcc,
       fromName: args.content.companyName,
       attachments: args.attachments,
-    });
+    }, args.log);
   }
 
   async sendSupplierDeletionConfirm(args: {
@@ -1323,6 +1442,7 @@ export class MailService implements OnModuleInit {
       html: supplierDeletionHtml(content),
       // The confirmation link deletes a supplier: it goes to the administrator only.
       sensitive: true,
+      template: 'supplier_deletion_confirm',
     }).then(() => undefined);
   }
 }

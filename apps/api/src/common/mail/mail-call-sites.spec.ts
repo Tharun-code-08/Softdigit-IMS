@@ -9,8 +9,11 @@ import { join, relative, sep } from 'path';
  *    it still reaches an address whose other mail bounced). Every call site says so, or is on the short
  *    list below of ordinary notices that were reviewed and may be copied.
  *  - Nothing outside the mail service sends with `sendMail` directly: it skips the suppression list, the
- *    kind tag the delivery events are routed by, and the sender rules. The one exception is the copy of
- *    a customer's reply forwarded to the workspace owner.
+ *    kind tag the delivery events are routed by, the sender rules and the mail log. The one exception is
+ *    the copy of a customer's reply forwarded to the workspace owner.
+ *  - A workspace's mail from the platform address is written to the system email log unless the caller's
+ *    outbox row records it (`outboxLogged`). Only the two outbox writers may say so: anywhere else the flag
+ *    would hide a send from the Control Center.
  */
 const SRC = join(__dirname, '..', '..');
 
@@ -20,6 +23,14 @@ const ORDINARY_NOTICES = new Set([
   'modules/email-senders/workspace-notices.service.ts', // a workspace's address paused or resumed, support access
   'modules/subscription-lifecycle/platform-lifecycle-mail.service.ts', // trial and billing messages, receipts
   'modules/platform-notifications/platform-notification.service.ts', // alerts to the platform's own administrators (kind: internal)
+  'modules/platform-leads/sales-leads.service.ts', // "we have your request" to someone who filled in the Talk-to-us form: no code, no link
+]);
+
+/** Files that may pass `outboxLogged` (their outbox row is the log), besides the mail service that defines it. */
+const MAY_SKIP_RELAY_LOG = new Set([
+  'common/mail/mail.service.ts',
+  'modules/business-mail/business-mail.service.ts', // sendPrepared: every prepared mail has its outbox row
+  'modules/document-email/document-email.service.ts', // sendMailForPayload: every document mail has its outbox row
 ]);
 
 /** Files that may call `sendMail` directly. */
@@ -87,11 +98,32 @@ describe('platform mail call sites', () => {
 });
 
 describe('direct sendMail calls', () => {
+  // `mail` then `.sendMail(`, with any spacing or line break between them (a chained call split over lines counts).
+  const DIRECT = /\b(?:mail|this)\s*\.\s*sendMail\s*\(/;
+
   it('stay inside the mail service and the forwarded copy of a reply', () => {
     const callers = files
-      .filter(({ text }) => /\bmail\.sendMail\(|\bthis\.sendMail\(/.test(text))
+      .filter(({ text }) => DIRECT.test(text))
       .map(({ rel }) => rel)
       .filter((rel) => !MAY_CALL_SEND_MAIL.has(rel) && rel !== 'common/integrations/smtp/smtp-client.ts');
     expect(callers).toEqual([]);
+  });
+
+  it('are found when the call is split over lines', () => {
+    expect(DIRECT.test('await this.mail\n        .sendMail({ to })')).toBe(true);
+    expect(DIRECT.test('transport.sendMail({ to })')).toBe(false);
+  });
+});
+
+describe('the relay log skip flag (outboxLogged)', () => {
+  it('appears only in the files whose outbox row records the send', () => {
+    const users = files.filter(({ text }) => /\boutboxLogged\b/.test(text)).map(({ rel }) => rel);
+    expect(users.filter((rel) => !MAY_SKIP_RELAY_LOG.has(rel))).toEqual([]);
+  });
+
+  it('is really used by both outbox writers, so the list cannot grow stale', () => {
+    for (const rel of MAY_SKIP_RELAY_LOG) {
+      expect(files.find((f) => f.rel === rel)?.text).toMatch(/\boutboxLogged\b/);
+    }
   });
 });

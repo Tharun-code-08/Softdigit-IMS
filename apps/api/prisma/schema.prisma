@@ -3171,7 +3171,7 @@ model SystemEmailMessage {
   subject           String
   sensitive         Boolean           @default(false)
   bodyHtml          String?           @map("body_html")
-  /// Which mail it was (password-reset-otp, user-invite, dunning, ...): see mail-body-policy.ts.
+  /// Which mail it was (password_reset_otp, user_invite, dunning, ...): see mail-body-policy.ts.
   template          String?           @db.VarChar(80)
   /// The From and Reply-To the message went out with (null on rows written before they were recorded).
   fromEmail         String?           @map("from_email")

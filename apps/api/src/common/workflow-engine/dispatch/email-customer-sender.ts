@@ -48,13 +48,14 @@ export class EmailCustomerSender implements CustomerMessageSender {
     const businessName = sender.fromName;
     const { subject, text, html } = this.renderDunning(request, businessName);
     try {
+      // From the platform address this is logged as the workspace's mail (template dunning); no outbox row records it.
       const result = await this.mail.sendWithSender(sender, {
         to: request.address,
         subject,
         text,
         html,
         fromName: businessName,
-      });
+      }, { template: 'dunning' });
       const from = sender.mode === 'platform_relay' ? 'the SoftdigitIMS address' : sender.fromEmail;
       return { sent: true, providerMessageId: result.messageId || null, detail: `email sent from ${from}` };
     } catch (err) {

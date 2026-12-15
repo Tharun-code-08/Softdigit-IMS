@@ -9,7 +9,8 @@ import type { ConfigService } from '@nestjs/config';
  *   evidence must be kept is a legal and business decision, so the product does not choose one.
  * - Email logs: what a workspace emailed its customers keeps its text for 90 days (EMAIL_BODY_RETENTION_DAYS), then
  *   only who, what kind and how it went; those rows are deleted after 400 days (EMAIL_LOG_RETENTION_DAYS). The
- *   platform's own mail (system_email_messages) is deleted after 180 days (SYSTEM_EMAIL_RETENTION_DAYS). The email
+ *   platform's own mail (system_email_messages) is deleted after 180 days (SYSTEM_EMAIL_RETENTION_DAYS); a workspace's
+ *   mail that log holds (kind business: invitations, dunning) loses its text after the same 90 days. The email
  *   log is not the invoice record: the document itself is kept as its own law requires.
  */
 export const JOB_FAILURE_RETENTION_DEFAULT_DAYS = 30;

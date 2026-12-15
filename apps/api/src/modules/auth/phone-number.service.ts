@@ -56,7 +56,7 @@ export class PhoneNumberService {
   private async notify(to: { email: string; name: string }, content: Omit<PhoneChangeEmail, 'userName' | 'when'>) {
     if (!this.mail.isConfigured()) return;
     const c: PhoneChangeEmail = { ...content, userName: to.name, when: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) };
-    await this.mail.sendPlatformMail({ sensitive: true, to: to.email, subject: phoneChangeSubject(c), text: phoneChangeText(c), html: phoneChangeHtml(c) })
+    await this.mail.sendPlatformMail({ template: 'phone_change_code', sensitive: true, to: to.email, subject: phoneChangeSubject(c), text: phoneChangeText(c), html: phoneChangeHtml(c) })
       .catch(() => this.logger.warn('The number change notice could not be sent.'));
   }
 
