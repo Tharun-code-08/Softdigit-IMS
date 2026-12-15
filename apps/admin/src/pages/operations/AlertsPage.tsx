@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { OnCallSection } from '@/components/OnCallSection';
 import { EmptyRow, ReasonedAction, Section, Table, td, tdNum, th, thNum } from '@/components/OpsBits';
 import { buttonClass } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -236,6 +237,8 @@ export function AlertsPage() {
           </Table>
         )}
       </Section>
+
+      <OnCallSection />
 
       {ack && (
         <AcknowledgeDialog

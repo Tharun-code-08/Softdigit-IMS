@@ -24,6 +24,7 @@ const ORDINARY_NOTICES = new Set([
   'modules/subscription-lifecycle/platform-lifecycle-mail.service.ts', // trial and billing messages, receipts
   'modules/platform-notifications/platform-notification.service.ts', // alerts to the platform's own administrators (kind: internal)
   'modules/platform-leads/sales-leads.service.ts', // "we have your request" to someone who filled in the Talk-to-us form: no code, no link
+  'modules/platform-notifications/ops-pager.service.ts', // critical-alert pages to the on-call list (kind: internal); the link only opens the Control Center
 ]);
 
 /** Files that may pass `outboxLogged` (their outbox row is the log), besides the mail service that defines it. */

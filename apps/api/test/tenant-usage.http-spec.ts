@@ -91,8 +91,15 @@ describe('E20 actual authenticated HTTP and Redis integration', () => {
     expect(summary.body.data.usage.every((row: { companyId: string }) => row.companyId === tenant.companyId)).toBe(true);
     const operator = await fixture(true);
     await authed(app, operator.token).get(`/api/v1/platform/tenant-usage/${tenant.companyId}`).expect(200);
-    await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/alert-policy`).send({ api_errors_percent: { threshold: 101 } }).expect(400);
-    await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/alert-policy`).send({ api_errors_percent: { threshold: 50, minimumSamples: 10, severity: 'CRITICAL' } }).expect(200);
+    await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/alert-policy`).send({ value: { api_errors_percent: { threshold: 101 } }, reason: 'Noisy shop', requestId: randomUUID(), expectedVersion: null }).expect(400);
+    await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/alert-policy`).send({ api_errors_percent: { threshold: 50, minimumSamples: 10, severity: 'CRITICAL' } }).expect(400);
+    const alertChange = { value: { api_errors_percent: { threshold: 50, minimumSamples: 10, severity: 'CRITICAL' } }, reason: 'Shop asked for error alerts', requestId: randomUUID(), expectedVersion: null };
+    const saved = await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/alert-policy`).send(alertChange).expect(200);
+    // The same dialog sent twice saves once; a save from a stale read is refused.
+    await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/alert-policy`).send(alertChange).expect(200);
+    const stale = await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/alert-policy`).send({ ...alertChange, requestId: randomUUID(), reason: 'Second admin' }).expect(409);
+    expect(stale.body.error.code).toBe('LIMITS_CHANGED_SINCE_READ');
+    expect(typeof saved.body.data.version).toBe('string');
     expect(await db.auditLog.count({ where: { companyId: tenant.companyId, userId: operator.userId, entityType: 'TENANT_OPERATIONAL_ALERT_POLICY' } })).toBe(1);
     await authed(app, operator.token).get(`/api/v1/platform/tenant-usage/${randomUUID()}`).expect(404);
     for (const endpoint of ['activity', 'storage', 'operations', 'history']) {
@@ -100,7 +107,7 @@ describe('E20 actual authenticated HTTP and Redis integration', () => {
       const allowed = await authed(app, tenant.token).get(`/api/v1/tenant-usage/${endpoint}?companyId=${other.companyId}`).expect(endpoint === 'operations' || endpoint === 'history' ? 400 : 200);
       if (allowed.status === 200) expect(JSON.stringify(allowed.body.data)).not.toContain(other.companyId);
     }
-    await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/rate-policy`).send({ limit: 1, windowSeconds: 1 }).expect(200);
+    await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/rate-policy`).send({ value: { limit: 1, windowSeconds: 1 }, reason: 'Rate test', requestId: randomUUID(), expectedVersion: null }).expect(200);
     await authed(app, tenant.token).get('/api/v1/auth/me').expect(200);
     const rateDenied = await authed(app, tenant.token).get('/api/v1/auth/me').expect(429);
     expect(rateDenied.body.error.code).toBe('TENANT_RATE_LIMITED');

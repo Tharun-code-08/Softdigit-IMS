@@ -76,6 +76,36 @@ export class PlatformWhatsApp {
     }
   }
 
+  /** The platform number's connection status and quality rating, as Meta reports them (release 12 check). */
+  async senderStatus(): Promise<{ status: string | null; quality: string | null }> {
+    const row = await this.call('GET', `${this.get('WHATSAPP_PHONE_NUMBER_ID')}?fields=status,quality_rating`);
+    return { status: typeof row.status === 'string' ? row.status : null, quality: typeof row.quality_rating === 'string' ? row.quality_rating : null };
+  }
+
+  /** The sign-in code template's review status; null status when it does not exist. Needs WHATSAPP_PLATFORM_WABA_ID. */
+  async loginTemplateStatus(): Promise<{ status: string | null } | null> {
+    const waba = this.get('WHATSAPP_PLATFORM_WABA_ID');
+    if (!waba) return null;
+    const row = await this.call('GET', `${waba}/message_templates?name=${LOGIN_CODE_TEMPLATE}&fields=name,status`);
+    const list = Array.isArray(row.data) ? (row.data as { name?: string; status?: string }[]) : [];
+    return { status: list.find((t) => t.name === LOGIN_CODE_TEMPLATE)?.status ?? null };
+  }
+
+  /**
+   * An alert to an on-call number as an approved utility template (release 12). The template is set with
+   * PLATFORM_ALERT_WHATSAPP_TEMPLATE and takes two body parameters: the alert title and what was observed.
+   */
+  async sendAlert(phoneE164: string, template: string, language: string, title: string, observed: string): Promise<void> {
+    if (!this.configured()) throw new WhatsAppCodeError('WhatsApp is not set up');
+    await this.call('POST', `${this.get('WHATSAPP_PHONE_NUMBER_ID')}/messages`, {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: phoneE164.replace(/^\+/, ''),
+      type: 'template',
+      template: { name: template, language: { code: language }, components: [{ type: 'body', parameters: [{ type: 'text', text: title.slice(0, 200) }, { type: 'text', text: observed.slice(0, 200) }] }] },
+    });
+  }
+
   /**
    * Sends a sign-in code (E.164 with "+") as the authentication template. When Meta says the
    * template does not exist and WHATSAPP_PLATFORM_WABA_ID is set, it is created and the send is

@@ -1,5 +1,6 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { OpsSignalsService } from '../../../common/ops-signals/ops-signals.service';
 import { ConfigService } from '@nestjs/config';
 import { Job, Queue } from 'bullmq';
 import { MOBILE_APP_CLIENT } from '../../../common/auth/app-session';
@@ -92,6 +93,7 @@ export class PushProcessor extends WorkerHost {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    @Optional() private readonly signals?: OpsSignalsService,
   ) {
     super();
   }
@@ -139,6 +141,9 @@ export class PushProcessor extends WorkerHost {
         if (r.gone) gone.add(r.token);
       }
     }
+    // For the push check: refusals other than an uninstalled app (a dead token is normal churn).
+    this.signals?.note('push_sent', outcome.sent);
+    this.signals?.note('push_failed', outcome.failed - [...results].filter((r) => !r.ok && r.gone).length);
     if (gone.size) {
       const cleared = await this.prisma.deviceRegistration.updateMany({ where: { pushToken: { in: [...gone] } }, data: { pushToken: null } });
       outcome.removed = cleared.count;

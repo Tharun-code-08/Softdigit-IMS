@@ -38,6 +38,7 @@ export const MAIL_BODY_POLICY = {
   lifecycle_campaign: 'store',
   subscription_receipt: 'store',
   operator_alert: 'store',
+  ops_page: 'store', // a critical alert paged to the on-call list; its one link only opens the Control Center
   sales_lead_ack: 'store',
 
   // A workspace's mail from the platform address with no outbox row ("<Shop> via SoftdigitIMS").

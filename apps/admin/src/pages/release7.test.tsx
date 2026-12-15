@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAV_GROUPS, TENANT_GROUPS } from '@/lib/navigation';
 import { commsApi, configCenterApi, opsApi, type FlagRegistry, type HealthNow, type QueueRow, type RulesView, type TenantLimits } from '@/lib/ops-api';
 import { adminLink } from '@/lib/safe-redirect';
+import { monitoringApi } from '@/lib/monitoring-api';
+import { api } from '@/lib/api';
 import { DeliveriesPage, SuppressionsPage, WorkspaceMailPage } from './communications/CommunicationsPages';
 import { FeatureRegistryPage } from './config/FeatureRegistryPage';
 import { TenantLimitsPage } from './config/TenantLimitsPage';
@@ -59,7 +61,7 @@ const rulesView: RulesView = {
 describe('Control Center release 7: navigation and links', () => {
   it('adds Operations, Configuration and Communications screens, and tenant Limits and Workflows', () => {
     const items = (label: string) => NAV_GROUPS.find((g) => g.label === label)?.items.map((i) => i.to);
-    expect(items('Operations')).toEqual(['/operations', '/operations/queues', '/operations/alerts', '/usage']);
+    expect(items('Operations')).toEqual(['/operations', '/operations/queues', '/operations/alerts', '/operations/schedules', '/operations/releases', '/usage']);
     expect(items('Configuration')).toEqual(['/feature-flags']);
     expect(items('Communications')).toEqual(['/communications/no-reply', '/communications/people', '/communications/deliveries', '/communications/suppressions', '/communications/workspace-mail', '/communications/campaigns', '/communications/automated', '/emails']);
     const tenantPaths = TENANT_GROUPS.flatMap((g) => g.items.map((i) => i.path));
@@ -158,7 +160,11 @@ describe('Queues and jobs', () => {
 });
 
 describe('Alerts', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    // The On call section (release 12) on the same page.
+    vi.spyOn(monitoringApi, 'pager').mockResolvedValue({ settings: { emails: [], whatsappNumbers: [], repeatMinutes: 15 }, updatedAt: null, channels: { email: { ready: true }, whatsapp: { ready: false, template: null, why: null }, sms: { ready: false, why: '' } } });
+  });
 
   it('acknowledges an open alert with a note and links to the diagnostic screen', async () => {
     vi.spyOn(opsApi, 'rules').mockResolvedValue(rulesView);
@@ -324,8 +330,10 @@ describe('Tenant limits and workflow versions', () => {
     rate: { planDefault: { limit: 600, windowSeconds: 60 }, override: null, effective: { limit: 600, windowSeconds: 60 }, source: 'plan' },
   };
 
-  it('shows each limit with its source and use, and previews a change without saving it', async () => {
-    vi.spyOn(configCenterApi, 'limits').mockResolvedValue(limits);
+  it('shows each limit with its source and use, previews a change, then saves it with a reason and the version read', async () => {
+    vi.spyOn(configCenterApi, 'limits').mockResolvedValue({ ...limits, versions: { quotas: '2027-06-01T00:00:00.000Z', rate: null, alerts: null } });
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: { rules: {}, version: null } } });
+    const save = vi.spyOn(configCenterApi, 'saveQuotas').mockResolvedValue({ policies: {}, version: '2027-06-02T00:00:00.000Z' });
     const preview = vi.spyOn(configCenterApi, 'previewLimits').mockResolvedValue({
       ...limits,
       resources: [{ ...limits.resources[0], proposed: { limit: 5, period: 'lifetime', mode: 'hard', warningPercent: 80 }, overAfter: true, blocksAfter: true, changes: true }],
@@ -337,6 +345,15 @@ describe('Tenant limits and workflow versions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
     await waitFor(() => expect(preview).toHaveBeenCalledWith(CO, { user_seats: { limit: 5, period: 'lifetime', mode: 'hard', warningPercent: 80 } }));
     expect(await screen.findByText(/new work would be refused/)).toBeTruthy();
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save…' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/refused at once/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Shop shrank' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save limits' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(CO, { value: { user_seats: { limit: 5, period: 'lifetime', mode: 'hard', warningPercent: 80 } }, reason: 'Shop shrank', requestId: expect.any(String), expectedVersion: '2027-06-01T00:00:00.000Z' }),
+    );
   });
 
   it('restores an older workflow version against the version on screen', async () => {

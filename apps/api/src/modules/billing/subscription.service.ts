@@ -23,6 +23,8 @@ import {
   type TrialDocumentKind,
 } from '../../common/plans/plan-config';
 import { countActiveSkus, limitsFor, loadLimitOverride, type LimitOverride } from '../../common/plans/plan-override';
+import { entitledTo, grantedFeatures, type FeatureGrantRow } from '../../common/plans/feature-grants';
+import type { PlanFeature } from '../../common/plans/plan-config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { memberOf } from '../../common/auth/company-members';
@@ -100,7 +102,8 @@ export class SubscriptionService {
       select: { lifecycleStage: true, trialProgressPct: true },
     });
 
-    const base = this.toSnapshot(company, await loadLimitOverride(this.prisma, companyId));
+    const { grants } = await this.entitlements(companyId);
+    const base = this.toSnapshot(company, await loadLimitOverride(this.prisma, companyId), grants);
     return {
       ...base,
       lifecycleStage: snapshot?.lifecycleStage ?? null,
@@ -115,7 +118,7 @@ export class SubscriptionService {
     trialStartsAt: Date | null;
     trialEndsAt: Date | null;
     subscriptionEndsAt: Date | null;
-  }, override?: LimitOverride | null): SubscriptionSnapshot {
+  }, override?: LimitOverride | null, grants?: ReadonlySet<PlanFeature>): SubscriptionSnapshot {
     const now = Date.now();
     const trialEnds = company.trialEndsAt?.getTime() ?? null;
     const isTrial = company.subscriptionPlan === SubscriptionPlan.TRIAL;
@@ -128,11 +131,12 @@ export class SubscriptionService {
 
     const limits = limitsFor(company.subscriptionPlan, override);
     const entitled = isSubscriptionEntitled(company, now);
-    const allows = (feature: Parameters<typeof planAllowsFeature>[1]) => entitled && planAllowsFeature(company.subscriptionPlan, feature);
+    // Web and desktop read these flags (FeatureGate planAllows), so a feature granted to this shop shows as open there too.
+    const allows = (feature: PlanFeature) => entitled && entitledTo(company.subscriptionPlan, feature, grants);
     // Taking your data out stays open when a plan or trial has ended (the workspace is read-only, not locked): manual
     // backups and report downloads follow the plan's tier alone. The write guard already lets /backups and /export through.
-    const keepsWhenEnded = (feature: Parameters<typeof planAllowsFeature>[1]) =>
-      company.subscriptionStatus !== SubscriptionStatus.SUSPENDED && planAllowsFeature(company.subscriptionPlan, feature);
+    const keepsWhenEnded = (feature: PlanFeature) =>
+      company.subscriptionStatus !== SubscriptionStatus.SUSPENDED && entitledTo(company.subscriptionPlan, feature, grants);
 
     return {
       plan: company.subscriptionPlan,
@@ -238,22 +242,38 @@ export class SubscriptionService {
     this.planCache.delete(companyId);
   }
 
-  private readonly planCache = new Map<string, { at: number; plan: SubscriptionPlan | null }>();
+  private readonly planCache = new Map<string, { at: number; plan: SubscriptionPlan | null; grants: FeatureGrantRow[] }>();
 
   /**
-   * The company's plan, cached for 60s like writeBlockReason. Called from
-   * PlanFeatureGuard before the tenant context exists, so the lookup runs in the
-   * company's own context. Null when the company does not exist.
+   * The company's plan and its feature grants, cached together for 60s like writeBlockReason (one lookup, so grants
+   * add no query per request). Called from PlanFeatureGuard before the tenant context exists, so the lookup runs in
+   * the company's own context. Grants are filtered by their end date when read, so one that ends mid-cache closes on
+   * time. A grant change calls clearWriteBlockCache. Plan is null when the company does not exist.
    */
+  async entitlements(companyId: string): Promise<{ plan: SubscriptionPlan | null; grants: ReadonlySet<PlanFeature> }> {
+    let cached = this.planCache.get(companyId);
+    if (!cached || Date.now() - cached.at >= 60_000) {
+      const company = await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () =>
+        await this.prisma.company.findUnique({
+          where: { id: companyId },
+          select: { subscriptionPlan: true, featureGrants: { where: { revokedAt: null }, select: { feature: true, endsAt: true, revokedAt: true } } },
+        }),
+      );
+      cached = { at: Date.now(), plan: company?.subscriptionPlan ?? null, grants: company?.featureGrants ?? [] };
+      this.planCache.set(companyId, cached);
+    }
+    return { plan: cached.plan, grants: grantedFeatures(cached.grants) };
+  }
+
+  /** The company's plan (see entitlements). */
   async currentPlan(companyId: string): Promise<SubscriptionPlan | null> {
-    const cached = this.planCache.get(companyId);
-    if (cached && Date.now() - cached.at < 60_000) return cached.plan;
-    const company = await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () =>
-      await this.prisma.company.findUnique({ where: { id: companyId }, select: { subscriptionPlan: true } }),
-    );
-    const plan = company?.subscriptionPlan ?? null;
-    this.planCache.set(companyId, { at: Date.now(), plan });
-    return plan;
+    return (await this.entitlements(companyId)).plan;
+  }
+
+  /** Whether the company's plan, or a grant to it, includes `feature`. The tier check only; the subscription state is separate. */
+  async isEntitled(companyId: string, feature: PlanFeature): Promise<boolean> {
+    const { plan, grants } = await this.entitlements(companyId);
+    return plan !== null && entitledTo(plan, feature, grants);
   }
 
   /**
@@ -333,7 +353,7 @@ export class SubscriptionService {
     await this.assertActiveSubscription(companyId);
     const company = await this.prisma.company.findUnique({ where: { id: companyId } });
     if (!company) throw new NotFoundException('Company not found');
-    if (!planAllowsFeature(company.subscriptionPlan, feature)) {
+    if (!entitledTo(company.subscriptionPlan, feature, (await this.entitlements(companyId)).grants)) {
       throw new ForbiddenException(
         `This feature requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`,
       );
@@ -348,7 +368,7 @@ export class SubscriptionService {
     const company = await this.prisma.company.findUnique({ where: { id: companyId } });
     if (!company) throw new NotFoundException('Company not found');
     if (company.subscriptionStatus === SubscriptionStatus.SUSPENDED) throw new ForbiddenException('Subscription is suspended. Contact support.');
-    if (!planAllowsFeature(company.subscriptionPlan, feature)) {
+    if (!entitledTo(company.subscriptionPlan, feature, (await this.entitlements(companyId)).grants)) {
       throw new ForbiddenException(`This feature requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`);
     }
   }

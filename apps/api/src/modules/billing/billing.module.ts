@@ -1,3 +1,4 @@
+import { FeatureGrantService } from './feature-grant.service';
 import { Module, forwardRef } from '@nestjs/common';
 import { PublicPlansController } from './public-plans.controller';
 import { BillingController } from './billing.controller';
@@ -17,7 +18,7 @@ import { BillingRefundService } from './billing-refund.service';
 @Module({
   imports: [forwardRef(() => SubscriptionLifecycleModule), PlatformNotificationsModule, CouponsModule, WorkflowEngineModule],
   controllers: [BillingController, BillingWebhookController, PublicPlansController],
-  providers: [RazorpayService, SubscriptionService, OnboardingBillingService, BillingQuoteService, BillingRefundService, PlanOverrideService, OfflinePaymentService],
-  exports: [RazorpayService, SubscriptionService, OnboardingBillingService, BillingQuoteService, BillingRefundService, PlanOverrideService, OfflinePaymentService],
+  providers: [RazorpayService, SubscriptionService, OnboardingBillingService, BillingQuoteService, BillingRefundService, PlanOverrideService, OfflinePaymentService, FeatureGrantService],
+  exports: [RazorpayService, SubscriptionService, OnboardingBillingService, BillingQuoteService, BillingRefundService, PlanOverrideService, OfflinePaymentService, FeatureGrantService],
 })
 export class BillingModule {}

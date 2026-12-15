@@ -57,6 +57,7 @@ const TEMPLATE_LABEL: Record<string, string> = {
   subscription_receipt: 'Subscription receipt',
   lifecycle_campaign: 'Lifecycle email',
   operator_alert: 'Operator alert',
+  ops_page: 'On-call page',
   sales_lead_ack: 'Sales enquiry reply',
   dunning: 'Payment reminder (dunning)',
   invoice_created: 'Invoice',

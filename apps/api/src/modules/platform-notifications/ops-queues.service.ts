@@ -103,6 +103,49 @@ export class OpsQueuesService {
     }
   }
 
+  /**
+   * Every repeating job (release 12 Schedules page): its queue, when it runs, when it next runs, and how its last
+   * run went (from the recent finished jobs BullMQ keeps). A schedule whose last run failed, or that has not run for
+   * twice its interval, is marked late.
+   */
+  async schedules(now = Date.now()) {
+    const rows = await Promise.all(
+      this.names().map(async (queueName) => {
+        const queue = this.registry.get(queueName);
+        if (!queue) return [];
+        try {
+          const [schedulers, finished] = await Promise.all([queue.getJobSchedulers(0, 99, true), queue.getJobs(['completed', 'failed'], 0, 199, false)]);
+          return Promise.all(
+            schedulers.map(async (s) => {
+              const runs = finished.filter((j) => j && (j.repeatJobKey === s.key || j.name === s.name)).sort((a, b) => (b.finishedOn ?? 0) - (a.finishedOn ?? 0));
+              const last = runs[0];
+              const lastState = last ? ((await last.getState().catch(() => 'unknown')) as string) : null;
+              const every = s.every ? Number(s.every) : null;
+              const lastAt = last?.finishedOn ?? null;
+              const late = lastState === 'failed' || (every !== null && lastAt !== null && now - lastAt > 2 * every);
+              return {
+                queue: queueName,
+                key: s.key,
+                name: s.name,
+                pattern: s.pattern ?? null,
+                everyMs: every,
+                tz: s.tz ?? null,
+                nextRunAt: s.next ? new Date(s.next).toISOString() : null,
+                lastRunAt: lastAt ? new Date(lastAt).toISOString() : null,
+                lastState,
+                lastError: lastState === 'failed' ? (last?.failedReason ?? '').slice(0, 200) || null : null,
+                late,
+              };
+            }),
+          );
+        } catch {
+          return [{ queue: queueName, key: '', name: '', pattern: null, everyMs: null, tz: null, nextRunAt: null, lastRunAt: null, lastState: null, lastError: 'Could not read this queue.', late: false }];
+        }
+      }),
+    );
+    return { at: new Date(now).toISOString(), schedules: rows.flat().sort((a, b) => a.queue.localeCompare(b.queue) || a.name.localeCompare(b.name)) };
+  }
+
   async overview() {
     const now = Date.now();
     const rows = await Promise.all(this.names().map((name) => this.row(name, now)));

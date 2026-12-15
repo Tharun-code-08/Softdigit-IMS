@@ -11,6 +11,7 @@ import { SYSTEM_ACCESS_KEY } from '../decorators/system-access.decorator';
  * public route, or a change of access, must be added here on purpose.
  */
 const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
+  'AppVersionsController.minimum': 'none',
   'AuthController.clearFunctionalCookies': 'none',
   'AuthController.inviteAccept': 'system',
   'AuthController.invitePreview': 'system',

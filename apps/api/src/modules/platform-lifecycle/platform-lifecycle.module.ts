@@ -1,3 +1,4 @@
+import { PlatformFeatureGrantsController } from './platform-feature-grants.controller';
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '@/prisma/prisma.module';
 import { AuthModule } from '../auth/auth.module';
@@ -14,7 +15,7 @@ import { PlatformLifecycleService } from './platform-lifecycle.service';
 
 @Module({
   imports: [PrismaModule, AuthModule, BillingModule, PlatformModule, SubscriptionLifecycleModule, EmailSendersModule],
-  controllers: [PlatformLifecycleController, PlatformPlanOverrideController, PlatformPricingSwitchoverController],
+  controllers: [PlatformFeatureGrantsController, PlatformLifecycleController, PlatformPlanOverrideController, PlatformPricingSwitchoverController],
   providers: [PlatformLifecycleService, PlatformBillingService, PricingSwitchoverService],
 })
 export class PlatformLifecycleModule {}

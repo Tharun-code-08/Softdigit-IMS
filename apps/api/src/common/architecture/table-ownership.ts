@@ -105,7 +105,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     // Sign-up, subscription, onboarding
     'SignupIntent', 'SignupVerification', 'SignupSurvey', 'TrialClaim',
     'SubscriptionPayment', 'SubscriptionInvoice', 'SubscriptionInvoiceCounter', 'SubscriptionCoupon',
-    'CompanyPlanOverride',
+    'CompanyPlanOverride', 'CompanyFeatureGrant',
     'CompanyEngagementSnapshot', 'LifecycleCampaignEnrollment',
     'TenantOnboarding', 'TenantOnboardingTask', 'TenantTemplateInstallation',
     // Settings and configuration
@@ -137,7 +137,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'TenantUsageSnapshot', 'TenantUsageEvent', 'TenantUsageAggregate', 'TenantUsageReceipt', 'TenantUsageRollup', 'TenantUsageAlert',
     'TenantQuotaBudget', 'TenantQuotaReservation', 'TenantOperation', 'TenantStorageObject',
     'PlatformAuditLog', 'PlatformSecurityEvent', 'PlatformNotification', 'PlatformNotificationRead',
-    'PlatformHealthCheck', 'PlatformOpsAlert',
+    'PlatformHealthCheck', 'PlatformOpsAlert', 'PlatformRelease',
     'PlatformIncident', 'PlatformIncidentEvent', 'PlatformIncidentUpdate', 'PlatformIncidentReview', 'PlatformIncidentAction',
     'PlatformMaintenanceWindow',
     'SupportSession', 'SupportSessionAction', 'SupportConversation', 'SupportMessage', 'SupportNote', 'SupportEvent',

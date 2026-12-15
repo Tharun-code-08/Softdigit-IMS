@@ -402,10 +402,11 @@ describe('Platform tenant lifecycle and billing (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);
     const api = await admin();
-    const res = await api.put(`/api/v1/platform/tenant-usage/${ctx.companyId}/rate-policy`).send({ limit: 500, windowSeconds: 60 });
+    const res = await api.put(`/api/v1/platform/tenant-usage/${ctx.companyId}/rate-policy`).send({ value: { limit: 500, windowSeconds: 60 }, reason: 'Heavy importer this month', requestId: randomUUID(), expectedVersion: null });
     expect(res.status).toBeLessThan(300);
     const rows = await trail(ctx.companyId, 'platform_tenant_usage_set');
     expect(rows).toHaveLength(1);
     expect(rows[0].entityType).toBe('TENANT_RATE_OVERRIDE');
+    expect(rows[0].reason).toBe('Heavy importer this month');
   });
 });

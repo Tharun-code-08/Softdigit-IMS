@@ -1,4 +1,5 @@
-import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { OpsSignalsService } from '../ops-signals/ops-signals.service';
 import { ConfigService } from '@nestjs/config';
 import type { PhoneVerificationPurpose } from '@prisma/client';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
@@ -71,7 +72,7 @@ export class OtpService {
   private readonly whatsapp: PlatformWhatsApp;
   private readonly codeKey: Buffer;
 
-  constructor(private readonly prisma: PrismaService, config: ConfigService) {
+  constructor(private readonly prisma: PrismaService, config: ConfigService, @Optional() private readonly signals?: OpsSignalsService) {
     this.whatsapp = new PlatformWhatsApp(config);
     this.codeKey = createHash('sha256').update(`otp-code:${config.get<string>('JWT_SECRET') ?? ''}`).digest();
     const name = config.get<string>('OTP_PROVIDER')?.trim().toLowerCase();
@@ -102,11 +103,19 @@ export class OtpService {
   /** Sends through the provider; a send that fails is a plain "try again", and nothing is stored. */
   private async deliver(provider: OtpProvider, phoneE164: string, purpose: PhoneVerificationPurpose) {
     try {
-      return await provider.send(phoneE164, purpose);
+      const sent = await provider.send(phoneE164, purpose);
+      this.signals?.note('sign_in_code_sent');
+      return sent;
     } catch (error) {
+      this.signals?.note('sign_in_code_failed');
       if (error instanceof SmsSendError) throw new ServiceUnavailableException(NOT_SENT);
       throw error;
     }
+  }
+
+  /** The daily text-message cap in force, for the check that warns before it is reached. */
+  get dailyTextCap(): number {
+    return this.dailyCap;
   }
 
   /** All codes sent in the last 24 hours, whatever their purpose, stay under the daily cap. */
@@ -115,6 +124,7 @@ export class OtpService {
     const sent = await this.prisma.phoneVerification.count({ where: { sentAt: { gt: new Date(now - 86_400_000) }, provider: { not: PLACEHOLDER_PROVIDER } } });
     if (sent >= this.dailyCap) {
       this.logger.warn(`Daily text-message cap reached (${this.dailyCap}); codes are paused.`);
+      this.signals?.note('sign_in_code_cap_reached');
       throw new ServiceUnavailableException('Codes by text message are paused for now. Try again later, or sign in another way.');
     }
   }

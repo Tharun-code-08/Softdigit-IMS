@@ -30,9 +30,18 @@ export class PlatformFeatureFlagsService {
     return this.inTenant(companyId, () => this.flags.list(companyId));
   }
 
-  set(companyId: string, feature: WorkflowFeature, enabled: boolean, actor: RequestUser) {
+  /**
+   * One shop's flag, with why (release 11). Runs once per request id, so a double click or a retry sets it and
+   * writes the trail once; setting a flag to a value is itself repeatable, so a retry after a failure is safe.
+   */
+  async set(companyId: string, feature: WorkflowFeature, enabled: boolean, actor: RequestUser, change: { reason: string; requestId: string }) {
+    await this.inTenant(companyId, async () => undefined);
+    const outcome = await runOnce(this.prisma, { scope: 'platform-flag-tenant', requestId: change.requestId, payload: { companyId, feature, enabled, reason: change.reason }, adminId: actor.id }, () =>
+      this.inTenant(companyId, () => this.flags.setEnabled(companyId, feature, enabled)),
+    );
+    const result = outcome.value;
+    if (outcome.replayed) return { ...result, replayed: true };
     return this.inTenant(companyId, async () => {
-      const result = await this.flags.setEnabled(companyId, feature, enabled);
       await this.platformAudit.logPlatformAction({
         userId: actor.id,
         adminEmail: actor.email,
@@ -44,8 +53,9 @@ export class PlatformFeatureFlagsService {
         // previous is null when the tenant had no override; say what was in effect then.
         oldValues: { enabled: result.previous, effective: result.previousEffective, source: result.previousSource },
         extra: { feature, enabled },
+        reason: change.reason,
       });
-      return result;
+      return { ...result, replayed: false };
     });
   }
 

@@ -127,6 +127,21 @@ export class SetPlanOverrideDto extends LifecycleBase {
 
 export class ClearPlanOverrideDto extends LifecycleBase {}
 
+/** Unlock one feature for one shop. */
+export class GrantFeatureDto extends LifecycleBase {
+  @ApiProperty({ description: 'A plan feature key, such as einvoicing' })
+  @IsString()
+  @Matches(/^[a-z_]{2,40}$/)
+  feature!: string;
+
+  @ApiPropertyOptional({ description: 'When the grant ends (ISO date-time); left out = until revoked' })
+  @IsOptional()
+  @IsDateString()
+  endsAt?: string;
+}
+
+export class RevokeFeatureDto extends LifecycleBase {}
+
 class OfflineBillingDetailsDto {
   @IsOptional() @IsString() @MaxLength(150) legalName?: string;
   @IsOptional() @IsString() @MaxLength(15) gstin?: string;
