@@ -79,6 +79,12 @@ export function templateLabel(template: string | null): string {
   return TEMPLATE_LABEL[template] ?? template.replace(/_/g, ' ');
 }
 
+/** The template's name under its type, or null when it only repeats the type ("Workspace notice · Workspace notice"). */
+export function templateNote(type: NoReplyType, template: string | null): string | null {
+  const label = templateLabel(template);
+  return label.toLowerCase() === NO_REPLY_TYPE_LABEL[type].toLowerCase() ? null : label;
+}
+
 export function SearchForm({ label, placeholder, initial, onSearch, hint }: { label: string; placeholder: string; initial: string; onSearch: (q: string) => void; hint?: ReactNode }) {
   const [value, setValue] = useState(initial);
   return (
@@ -132,7 +138,7 @@ export function mailFrameDocument(html: string, imageOrigins: string[]): string 
     '<!doctype html><html><head><meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
     '<meta name="referrer" content="no-referrer">',
-    '<style>body{margin:0;padding:12px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#0f172a;word-wrap:break-word}.link-removed{text-decoration:underline;color:#334155}.image-removed{color:#64748b;font-style:italic}</style>',
+    '<style>body{margin:0;padding:12px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#0f172a;word-wrap:break-word}.link-removed{color:inherit;text-decoration:none;cursor:default}.link-removed::after{content:" (link removed)";color:#64748b;font-style:italic;font-size:.85em;font-weight:normal}.image-removed{color:#64748b;font-style:italic}</style>',
     `</head><body>${html}</body></html>`,
   ].join('');
 }
@@ -165,7 +171,7 @@ export function MailDetailDialog({ source, id, onClose }: { source: NoReplySourc
   });
   const m = detail.data;
   return (
-    <Dialog title={m ? (m.subject ?? '(no subject)') : 'Email'} description={m ? `${NO_REPLY_TYPE_LABEL[m.type]} · ${templateLabel(m.template)}` : undefined} onClose={onClose} size="lg">
+    <Dialog title={m ? (m.subject ?? '(no subject)') : 'Email'} description={m ? [NO_REPLY_TYPE_LABEL[m.type], templateNote(m.type, m.template)].filter(Boolean).join(' · ') : undefined} onClose={onClose} size="lg">
       {detail.isPending && <p className="text-sm text-slate-500">Loading…</p>}
       {detail.isError && <InlineError error={detail.error} onRetry={() => void detail.refetch()} />}
       {m && (
@@ -235,6 +241,16 @@ export function MailDetailDialog({ source, id, onClose }: { source: NoReplySourc
 }
 
 /** Rows of no-reply mail; "Open" shows one in the detail dialog. */
+function MailType({ type, template }: { type: NoReplyType; template: string | null }) {
+  const note = templateNote(type, template);
+  return (
+    <>
+      {NO_REPLY_TYPE_LABEL[type]}
+      {note && <span className="block text-xs text-slate-500">{note}</span>}
+    </>
+  );
+}
+
 export function NoReplyMailTable({ items, loading, caption, onOpen, onWorkspace, hideRecipient = false }: { items: NoReplyMail[]; loading: boolean; caption: string; onOpen: (mail: NoReplyMail) => void; onWorkspace?: (mail: NoReplyMail) => void; hideRecipient?: boolean }) {
   const cols = hideRecipient ? 6 : 7;
   return (
@@ -260,8 +276,7 @@ export function NoReplyMailTable({ items, loading, caption, onOpen, onWorkspace,
         <tr key={`${r.source}:${r.id}`}>
           <td className={`${td} whitespace-nowrap`}>{when(r.createdAt)}</td>
           <td className={td}>
-            {NO_REPLY_TYPE_LABEL[r.type]}
-            <span className="block text-xs text-slate-500">{templateLabel(r.template)}</span>
+            <MailType type={r.type} template={r.template} />
           </td>
           {!hideRecipient && <td className={`${td} font-mono text-xs`}>{r.recipient}</td>}
           <td className={`${td} max-w-xs`}>

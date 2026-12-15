@@ -6,7 +6,7 @@ import { NAV_GROUPS } from '@/lib/navigation';
 import { commsApi, type MailPerson, type NoReplyMail, type NoReplyMailDetail, type NoReplyMailPage as Page } from '@/lib/ops-api';
 import { dayBoundary, NoReplyMailPage } from './NoReplyMailPage';
 import { PeoplePage, PersonPage } from './PeoplePage';
-import { mailFrameDocument } from './shared';
+import { mailFrameDocument, templateNote } from './shared';
 
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 const ID = '0b5a3c2e-1111-4111-8111-111111111111';
@@ -183,6 +183,13 @@ describe('No-reply mail', () => {
 });
 
 describe('the frame document', () => {
+  it('shows a removed link as plain text with a marker, never underlined', () => {
+    const doc = mailFrameDocument('<p><span class="link-removed">Pay now</span></p>', []);
+    expect(doc).toContain('.link-removed{color:inherit;text-decoration:none');
+    expect(doc).toContain('content:" (link removed)"');
+    expect(doc).not.toMatch(/\.link-removed\{[^}]*underline/);
+  });
+
   it('allows images from data: and the given origins only, and nothing that runs or loads', () => {
     const doc = mailFrameDocument('<p>Hi</p>', ['https://app.softdigitconsulting.com', 'javascript:alert(1)', 'https://evil.example/path']);
     expect(doc).toContain("img-src data: https://app.softdigitconsulting.com;");
@@ -196,6 +203,14 @@ describe('the frame document', () => {
     expect(new Date(dayBoundary('2026-12-05', false) as string).getDate()).toBe(5);
     expect(new Date(dayBoundary('2026-12-05', true) as string).getDate()).toBe(6);
     expect(dayBoundary('', false)).toBeUndefined();
+  });
+});
+
+describe('template names', () => {
+  it('are left out when they only repeat the type', () => {
+    expect(templateNote('notice', 'workspace_notice')).toBeNull();
+    expect(templateNote('business', 'dunning')).toBe('Payment reminder (dunning)');
+    expect(templateNote('account', null)).toBe('Not recorded');
   });
 });
 
