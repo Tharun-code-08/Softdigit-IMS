@@ -17,6 +17,8 @@ import { PlatformAuditService } from '../platform/platform-audit.service';
 import { PlatformCommunicationsService } from './platform-communications.service';
 import { PlatformEmailDeliveriesController } from './platform-email-deliveries.controller';
 import { PlatformEmailSuppressionsController } from './platform-email-suppressions.controller';
+import { PlatformNoReplyMailController } from './platform-no-reply-mail.controller';
+import { PlatformNoReplyMailService } from './platform-no-reply-mail.service';
 import { SesEventsController } from './ses-events.controller';
 import { SesEventsService } from './ses-events.service';
 import { SnsGateService } from './sns-gate.service';
@@ -29,7 +31,7 @@ import { AwsSesIdentityClient, SES_IDENTITY_CLIENT } from './ses-identity.client
 
 @Module({
   imports: [PrismaModule, CacheModule, forwardRef(() => MailModule), BullModule.registerQueue({ name: SENDER_DOMAIN_QUEUE })],
-  controllers: [EmailSenderController, EmailLogController, WorkspaceMailController, SesEventsController, PlatformWorkspaceMailController, PlatformEmailPreviewsController, PlatformEmailSuppressionsController, PlatformEmailDeliveriesController],
+  controllers: [EmailSenderController, EmailLogController, WorkspaceMailController, SesEventsController, PlatformWorkspaceMailController, PlatformEmailPreviewsController, PlatformEmailSuppressionsController, PlatformEmailDeliveriesController, PlatformNoReplyMailController],
   providers: [
     EmailSenderService,
     EmailLogService,
@@ -40,6 +42,7 @@ import { AwsSesIdentityClient, SES_IDENTITY_CLIENT } from './ses-identity.client
     PlatformAdminGuard,
     PlatformAuditService,
     PlatformCommunicationsService,
+    PlatformNoReplyMailService,
     SenderDomainSesService,
     SenderDomainProcessor,
     SenderDomainScheduler,

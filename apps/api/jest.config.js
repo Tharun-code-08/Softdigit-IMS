@@ -28,7 +28,8 @@ module.exports = {
       },
     ],
   },
-  transformIgnorePatterns: ['/node_modules/(?!(@nestjs|@scure|@noble|otplib|@otplib|@apidevtools|puppeteer|puppeteer-core|chromium-bidi|@puppeteer)/)'],
+  // sanitize-html's parser (htmlparser2 and its dom* / entities packages) is ESM only too; Node 22 loads it natively.
+  transformIgnorePatterns: ['/node_modules/(?!(@nestjs|@scure|@noble|otplib|@otplib|@apidevtools|puppeteer|puppeteer-core|chromium-bidi|@puppeteer|sanitize-html|htmlparser2|domhandler|domutils|dom-serializer|domelementtype|entities)/)'],
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/**/*.module.ts',

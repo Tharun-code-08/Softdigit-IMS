@@ -32,7 +32,8 @@ export async function purgeEmailLogs(
         where: {
           status: { in: FINISHED_EMAIL },
           createdAt: { lt: cutoffs.body },
-          OR: [{ bodyHtml: { not: null } }, { bodyText: { not: null } }],
+          // Document mail (invoices, orders, statements) keeps its text only in the payload's overrides.
+          OR: [{ bodyHtml: { not: null } }, { bodyText: { not: null } }, { NOT: { payloadJson: { equals: {} } } }],
         },
         data: { bodyHtml: null, bodyText: null, payloadJson: {} },
       });
