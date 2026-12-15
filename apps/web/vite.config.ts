@@ -117,7 +117,7 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: mode === 'desktop' ? 'dist-desktop' : 'dist',
     emptyOutDir: true,
-    sourcemap: true,
+    sourcemap: 'hidden', // maps are built for debugging but not linked from the shipped files
     rolldownOptions: {
       output: {
         // Vite 8 bundles with Rolldown, whose manualChunks shim no longer

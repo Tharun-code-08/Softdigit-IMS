@@ -203,6 +203,21 @@ describe('AllExceptionsFilter', () => {
     }
   });
 
+  it('never sends error details in production, even with APP_DEBUG=true', () => {
+    const nodeEnv = process.env.NODE_ENV;
+    process.env.APP_DEBUG = 'true';
+    process.env.NODE_ENV = 'production';
+    try {
+      const { host, json } = fakeHost();
+      filter.catch(new Error('database password is hunter2'), host);
+      expect(json.mock.calls[0][0].error.message).toBe('An unexpected error occurred');
+      expect(json.mock.calls[0][0].error.details).toBeUndefined();
+    } finally {
+      delete process.env.APP_DEBUG;
+      process.env.NODE_ENV = nodeEnv;
+    }
+  });
+
   it('logs unexpected Prisma errors instead of answering silently', () => {
     const err = new Prisma.PrismaClientKnownRequestError('boom', { code: 'P2010', clientVersion: 't' });
     const { host, status, json } = fakeHost();

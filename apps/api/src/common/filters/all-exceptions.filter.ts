@@ -425,9 +425,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       });
     }
 
+    // Error details and stack lines are for local debugging only: never sent to clients in production.
     const debugEnabled =
-      String(process.env.APP_DEBUG ?? '').toLowerCase() === 'true' ||
-      process.env.APP_DEBUG === '1';
+      process.env.NODE_ENV !== 'production' &&
+      (String(process.env.APP_DEBUG ?? '').toLowerCase() === 'true' || process.env.APP_DEBUG === '1');
     const meta = {
       requestId,
       method: request.method,

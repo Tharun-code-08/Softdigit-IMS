@@ -17,7 +17,7 @@ export default defineConfig({
     // One React for the app and its libraries: the root's, shared with apps/web.
     dedupe: ['react', 'react-dom'],
   },
-  build: { outDir: 'dist', emptyOutDir: true, sourcemap: true },
+  build: { outDir: 'dist', emptyOutDir: true, sourcemap: 'hidden' },
   test: {
     environment: 'jsdom',
     globals: true,
