@@ -181,11 +181,33 @@ describe('MastersIndiaProvider', () => {
       expect(r.cancelledAt).toEqual(new Date('2023-09-15T14:40:00+05:30'));
     });
 
-    it('says plainly that Part B, extension and transporter changes are not available yet', async () => {
-      const { p } = provider();
-      await expect(p.updateEwayBillTransporter(session, '1', 'X')).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
-      await expect(p.extendEwayBill(session, '1', {} as never)).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
-      await expect(p.updateEwayBillVehicle(session, '1', {} as never)).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
+    it('updates Part B with the vehicle, place, state name and reason words', async () => {
+      const { p, calls } = provider({ body: { results: { message: { vehUpdDate: '15/09/2023 02:45:00 PM', validUpto: '24/09/2023 11:59:00 PM', error: false }, status: 'Success', code: 200 } } });
+      const r = await p.updateEwayBillVehicle(session, '321009218808', { vehicleNo: 'KA01AB1234', fromPlace: 'Noida', fromState: 9, reasonCode: '1', reasonRem: 'tyre', transMode: '1' });
+      expect(calls[0].url).toBe('https://sandb-api.edoc.mastersindia.co/api/v1/updateVehicleNumber/');
+      expect(calls[0].body).toMatchObject({ userGstin: '33GSPTN1882G1Z3', eway_bill_number: 321009218808, vehicle_number: 'KA01AB1234', state_of_consignor: 'UTTAR PRADESH', reason_code_for_vehicle_updation: 'Due to Break Down', mode_of_transport: 1 });
+      expect(r).toEqual({ ewayBillNo: '321009218808', validUpto: new Date('2023-09-24T23:59:00+05:30'), updatedAt: new Date('2023-09-15T14:45:00+05:30') });
+    });
+
+    it('extends the validity and returns the new date', async () => {
+      const { p, calls } = provider({ body: { results: { message: { ewayBillNo: '331009219156', updatedDate: '20/09/2023 07:07:00 PM', validUpto: '21/09/2023 11:59:00 PM', error: false }, status: 'Success', code: 200 } } });
+      const r = await p.extendEwayBill(session, '331009219156', { fromPlace: 'Dehradun', fromState: 5, fromPincode: 248001, remainingDistance: 20, transMode: '5', extnRsnCode: '1', extnRemarks: 'Flood', consignmentStatus: 'T', transitType: 'W' });
+      expect(calls[0].url).toBe('https://sandb-api.edoc.mastersindia.co/api/v1/ewayBillValidityExtend/');
+      expect(calls[0].body).toMatchObject({ eway_bill_number: 331009219156, state_of_consignor: 'UTTARAKHAND', extend_validity_reason: 'Natural Calamity', consignment_status: 'T', transit_type: 'W', from_pincode: 248001 });
+      expect(r.validUpto).toEqual(new Date('2023-09-21T23:59:00+05:30'));
+    });
+
+    it('hands the e-way bill to another transporter', async () => {
+      const { p, calls } = provider({ body: { results: { message: { ewayBillNo: '321009218808', transporterId: '27GSPMH1881G1ZH', transUpdateDate: '15/09/2023 03:05:00 PM', error: false }, status: 'Success', code: 200 } } });
+      const r = await p.updateEwayBillTransporter(session, '321009218808', '27GSPMH1881G1ZH');
+      expect(calls[0].url).toBe('https://sandb-api.edoc.mastersindia.co/api/v1/transporterIdUpdate/');
+      expect(calls[0].body).toMatchObject({ eway_bill_number: 321009218808, transporter_id: '27GSPMH1881G1ZH' });
+      expect(r).toEqual({ ewayBillNo: '321009218808', transporterId: '27GSPMH1881G1ZH', updatedAt: new Date('2023-09-15T15:05:00+05:30') });
+    });
+
+    it('reads a refusal on Part B like any other', async () => {
+      const { p } = provider({ body: { results: { message: '362: Transporter document date cannot be earlier than the invoice date', status: 'No Content', code: 204, nic_code: '362' } } });
+      await expect(p.updateEwayBillVehicle(session, '1', { fromPlace: 'X', fromState: 9, reasonCode: '3', reasonRem: '', transMode: '1' })).rejects.toMatchObject({ code: '362', retryable: false });
     });
   });
 

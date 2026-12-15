@@ -145,6 +145,10 @@ const EWB_SUB_SUPPLY: Record<string, string> = {
 const EWB_DOC: Record<EwayBillPayload['docType'], string> = { INV: 'Tax Invoice', BIL: 'Bill of Supply', CHL: 'Delivery Challan', CNT: 'Credit Note', BOE: 'Bill of Entry', OTH: 'Others' };
 const EWB_MODE: Record<EwayBillPayload['transMode'], string> = { '1': 'Road', '2': 'Rail', '3': 'Air', '4': 'Ship' };
 const EWB_VEHICLE: Record<'R' | 'O', string> = { R: 'Regular', O: 'Over Dimensional Cargo' };
+/** Why the vehicle changed, as the e-way bill system words it (verify against the sandbox). */
+const EWB_VEHICLE_REASON_TEXT: Record<string, string> = { '1': 'Due to Break Down', '2': 'Due to Transhipment', '3': 'Others (Pls. Specify)', '4': 'First Time' };
+/** Why the validity is extended (verify against the sandbox). */
+const EWB_EXTENSION_REASON_TEXT: Record<string, string> = { '1': 'Natural Calamity', '2': 'Law and Order Situation', '4': 'Transshipment', '5': 'Accident', '99': 'Others' };
 const EWB_CANCEL: Record<string, string> = { '1': 'Duplicate', '2': 'Order Cancelled', '3': 'Data Entry mistake', '4': 'Others' };
 
 export function toMastersIndiaEwayBill(userGstin: string, p: EwayBillPayload): Record<string, unknown> {
@@ -305,22 +309,67 @@ export class MastersIndiaProvider implements GstPortalProvider {
     return { ewayBillNo: String(m.ewayBillNo ?? ewayBillNo), cancelledAt: parseEwayTimestamp(m.cancelDate) ?? new Date() };
   }
 
-  // Part B, validity extension and handing over to another transporter use endpoints whose documentation has not been
-  // read and tested against the sandbox yet; refused plainly until then.
-  async updateEwayBillVehicle(_session: GspSession, _ewayBillNo: string, _update: EwayVehicleUpdate): Promise<{ ewayBillNo: string; validUpto: Date | null; updatedAt: Date }> {
-    throw this.notYet('Updating the vehicle');
+  async updateEwayBillVehicle(session: GspSession, ewayBillNo: string, update: EwayVehicleUpdate): Promise<{ ewayBillNo: string; validUpto: Date | null; updatedAt: Date }> {
+    const { message } = this.results(
+      await this.call('eway', '/api/v1/updateVehicleNumber/', {
+        method: 'POST',
+        session,
+        body: {
+          userGstin: session.gstin,
+          eway_bill_number: Number(ewayBillNo),
+          vehicle_number: update.vehicleNo ?? '',
+          vehicle_type: 'r',
+          place_of_consignor: update.fromPlace,
+          state_of_consignor: stateName(update.fromState),
+          reason_code_for_vehicle_updation: EWB_VEHICLE_REASON_TEXT[update.reasonCode] ?? update.reasonCode,
+          reason_for_vehicle_updation: update.reasonRem,
+          transporter_document_number: update.transDocNo ?? '',
+          transporter_document_date: update.transDocDate ?? '',
+          mode_of_transport: Number(update.transMode),
+          data_source: 'erp',
+        },
+      }),
+    );
+    const m = message as { vehUpdDate?: string; validUpto?: string };
+    return { ewayBillNo, validUpto: parseEwayTimestamp(m.validUpto), updatedAt: parseEwayTimestamp(m.vehUpdDate) ?? new Date() };
   }
 
-  async extendEwayBill(_session: GspSession, _ewayBillNo: string, _extension: EwayExtension): Promise<{ ewayBillNo: string; validUpto: Date; updatedAt: Date }> {
-    throw this.notYet('Extending the validity');
+  async extendEwayBill(session: GspSession, ewayBillNo: string, extension: EwayExtension): Promise<{ ewayBillNo: string; validUpto: Date; updatedAt: Date }> {
+    const { message } = this.results(
+      await this.call('eway', '/api/v1/ewayBillValidityExtend/', {
+        method: 'POST',
+        session,
+        body: {
+          userGstin: session.gstin,
+          eway_bill_number: Number(ewayBillNo),
+          vehicle_number: extension.vehicleNo ?? '',
+          place_of_consignor: extension.fromPlace,
+          state_of_consignor: stateName(extension.fromState),
+          remaining_distance: extension.remainingDistance,
+          transporter_document_number: extension.transDocNo ?? '',
+          transporter_document_date: extension.transDocDate ?? '',
+          mode_of_transport: extension.transMode,
+          extend_validity_reason: EWB_EXTENSION_REASON_TEXT[extension.extnRsnCode] ?? extension.extnRsnCode,
+          extend_remarks: extension.extnRemarks,
+          consignment_status: extension.consignmentStatus,
+          from_pincode: extension.fromPincode,
+          ...(extension.transitType ? { transit_type: extension.transitType } : {}),
+          address_line1: extension.fromPlace,
+        },
+      }),
+    );
+    const m = message as { updatedDate?: string; validUpto?: string };
+    const validUpto = parseEwayTimestamp(m.validUpto);
+    if (!validUpto) throw new GspError('BAD_RESPONSE', 'Masters India returned no new validity for the e-way bill');
+    return { ewayBillNo, validUpto, updatedAt: parseEwayTimestamp(m.updatedDate) ?? new Date() };
   }
 
-  async updateEwayBillTransporter(_session: GspSession, _ewayBillNo: string, _transporterId: string): Promise<{ ewayBillNo: string; transporterId: string; updatedAt: Date }> {
-    throw this.notYet('Changing the transporter');
-  }
-
-  private notYet(what: string): GspError {
-    return new GspError('NOT_SUPPORTED', `${what} is not available through Masters India yet`);
+  async updateEwayBillTransporter(session: GspSession, ewayBillNo: string, transporterId: string): Promise<{ ewayBillNo: string; transporterId: string; updatedAt: Date }> {
+    const { message } = this.results(
+      await this.call('eway', '/api/v1/transporterIdUpdate/', { method: 'POST', session, body: { userGstin: session.gstin, eway_bill_number: Number(ewayBillNo), transporter_id: transporterId, transporter_name: '' } }),
+    );
+    const m = message as { transporterId?: string; transUpdateDate?: string };
+    return { ewayBillNo, transporterId: m.transporterId ?? transporterId, updatedAt: parseEwayTimestamp(m.transUpdateDate) ?? new Date() };
   }
 
   async lookupGstin(session: GspSession, gstin: string): Promise<GstinDetails> {
