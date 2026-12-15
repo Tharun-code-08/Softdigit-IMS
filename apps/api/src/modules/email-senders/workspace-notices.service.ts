@@ -43,9 +43,10 @@ export class WorkspaceNoticesService {
     private readonly config: ConfigService,
   ) {}
 
-  async notify(companyId: string, notice: NoticeWithoutCompany): Promise<void> {
+  async notify(companyId: string, notice: NoticeWithoutCompany): Promise<number> {
+    let queued = 0;
     try {
-      if (!this.mail.isConfigured()) return;
+      if (!this.mail.isConfigured()) return 0;
       const { company, recipients } = await TenantContext.runWithSystemAccess(async () => ({
         company: await this.prisma.company.findUnique({ where: { id: companyId }, select: { companyName: true, billingDetails: true } }),
         recipients: await this.prisma.user.findMany({
@@ -54,7 +55,7 @@ export class WorkspaceNoticesService {
           take: 20,
         }),
       }));
-      if (!company) return;
+      if (!company) return 0;
       const rendered = renderNoticeEmail(
         describeWorkspaceNotice({ ...notice, companyName: company.companyName } as WorkspaceNotice, resolvePublicWebOrigin(this.config)),
       );
@@ -65,6 +66,7 @@ export class WorkspaceNoticesService {
         try {
           // Queued: a provider outage delays a notice instead of losing it.
           await this.mail.sendPlatformMailLater({ to, ...rendered, companyId });
+          queued += 1;
         } catch (error) {
           this.logger.warn(`Workspace notice ${notice.type} to one recipient was not sent: ${(error as Error).message}`);
         }
@@ -72,5 +74,6 @@ export class WorkspaceNoticesService {
     } catch (error) {
       this.logger.warn(`Workspace notice ${notice.type} for company ${companyId} was not sent: ${(error as Error).message}`);
     }
+    return queued;
   }
 }

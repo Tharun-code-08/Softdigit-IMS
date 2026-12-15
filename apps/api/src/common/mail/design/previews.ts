@@ -796,6 +796,18 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     days: 7,
     trialEndsOn: '18 Dec 2026',
   }),
+  workspaceNotice('workspace-enterprise-terms-changed', 'Enterprise terms changed by Softdigit (to owners, admins and billing contact)', {
+    type: 'enterprise_terms_changed',
+    companyName: company,
+    removed: false,
+    terms: [['Shown as', 'Enterprise'], ['Users', '40'], ['Plants', '6'], ['Products', 'As the plan'], ['Integrations', '5'], ['Agreed yearly price', 'INR 1,20,000 + GST']],
+  }),
+  workspaceNotice('workspace-paid-period-changed', 'Paid period ended or shortened by Softdigit (to owners, admins and billing contact)', {
+    type: 'paid_period_changed',
+    companyName: company,
+    endsOn: '31 Dec 2026',
+    endedNow: false,
+  }),
   workspaceNotice('workspace-backup-failed', 'Backup failed (to owners and admins)', {
     type: 'backup_failed',
     companyName: company,

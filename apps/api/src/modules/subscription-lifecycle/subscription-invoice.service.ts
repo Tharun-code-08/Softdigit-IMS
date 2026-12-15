@@ -122,7 +122,7 @@ export class SubscriptionInvoiceService {
    * A credit note for a refund: its own number (SCN series), pointing at the invoice it reduces, with the GST of the
    * refund split the same way as on the invoice. The credit notes of an invoice never add up to more than the invoice.
    */
-  async createCreditNote(args: { original: SubscriptionInvoice; amountPaise: number; taxPaise: number; issuedAt?: Date }) {
+  async createCreditNote(args: { original: SubscriptionInvoice; amountPaise: number; taxPaise: number; issuedAt?: Date; reason?: string | null }, db?: Prisma.TransactionClient) {
     const { original } = args;
     const issuedAt = args.issuedAt ?? new Date();
     const totalPaise = args.amountPaise + args.taxPaise;
@@ -131,7 +131,8 @@ export class SubscriptionInvoiceService {
     const snapshot = original.billingAddressSnapshot as { stateCode?: string } | null;
     const split = splitGst(args.taxPaise, isIntraStateSupply(seller.stateCode, snapshot?.stateCode ?? original.placeOfSupply));
 
-    return this.prisma.$transaction(async (tx) => {
+    // Inside the caller's transaction when given one (the Control Center's run-once), else in its own.
+    const work = async (tx: Prisma.TransactionClient) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sinv-credit:${original.id}`}::text))`;
       const credited = await tx.subscriptionInvoice.aggregate({
         where: { relatedInvoiceId: original.id, documentType: 'CREDIT_NOTE' },
@@ -163,10 +164,12 @@ export class SubscriptionInvoiceService {
           billingAddressSnapshot: original.billingAddressSnapshot ?? undefined,
           periodStartsAt: original.periodStartsAt,
           periodEndsAt: original.periodEndsAt,
+          reason: args.reason?.trim() || null,
           issuedAt,
         },
       });
-    });
+    };
+    return db ? work(db) : this.prisma.$transaction(work);
   }
 
   /** Create invoices for paid subscription payments (and legacy paid plans) missing invoice rows. */

@@ -1,8 +1,10 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { AuditAction } from '@prisma/client';
 import type { Response } from 'express';
+import { PlatformStepUpGuard, RequirePlatformStepUp } from '@/common/auth/platform-step-up';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
@@ -10,6 +12,7 @@ import { PlatformAuditService } from '../platform/platform-audit.service';
 import { PlatformBillingService } from './platform-billing.service';
 import { ChangePlanDto, ExtendTrialDto, NoteDto, PreviewDto, ReactivateDto, RevenueQueryDto, SuspendDto } from './platform-lifecycle.dto';
 import { PlatformLifecycleService } from './platform-lifecycle.service';
+import { creditNotesEnabled } from './platform-money.service';
 
 /**
  * Organisation lifecycle and billing in the Control Center. Every change needs a reason and a per-dialog requestId,
@@ -25,6 +28,7 @@ export class PlatformLifecycleController {
     private readonly lifecycle: PlatformLifecycleService,
     private readonly billing: PlatformBillingService,
     private readonly platformAudit: PlatformAuditService,
+    private readonly config: ConfigService,
   ) {}
 
   @Post('tenants/:companyId/lifecycle/preview')
@@ -36,6 +40,8 @@ export class PlatformLifecycleController {
 
   @Post('tenants/:companyId/suspend')
   @HttpCode(200)
+  @RequirePlatformStepUp()
+  @UseGuards(PlatformStepUpGuard)
   @Throttle({ global: { ttl: 60_000, limit: 20 } })
   @ApiOperation({ summary: 'Suspend a tenant: no one can sign in or use it; open sessions end' })
   suspend(@CurrentUser() admin: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string, @Body() dto: SuspendDto) {
@@ -81,7 +87,7 @@ export class PlatformLifecycleController {
   @Get('tenants/:companyId/billing')
   @ApiOperation({ summary: "A tenant's invoices and payments (read only; creates no invoices)" })
   tenantBilling(@Param('companyId', ParseUUIDPipe) companyId: string) {
-    return this.billing.tenant(companyId);
+    return this.billing.tenant(companyId, creditNotesEnabled(this.config));
   }
 
   @Get('tenants/:companyId/billing/invoices/:invoiceId/pdf')

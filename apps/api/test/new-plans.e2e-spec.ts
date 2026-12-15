@@ -10,6 +10,7 @@ import { SubscriptionService } from '../src/modules/billing/subscription.service
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login } from './helpers/e2e-http';
+import { authedWithStepUp } from './helpers/platform-step-up';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@retailims.com';
@@ -44,6 +45,7 @@ describe('New plans and pricing (e2e)', () => {
     if (app) await app.close();
   });
 
+  const confirmedAdmin = async () => authedWithStepUp(app, (await login(app)).accessToken);
   const admin = async () => authed(app, (await login(app)).accessToken);
   const setCompany = async (id: string, data: Parameters<PrismaService['company']['update']>[0]['data']) => {
     await asSystem(() => prisma.company.update({ where: { id }, data }));
@@ -128,8 +130,13 @@ describe('New plans and pricing (e2e)', () => {
       prisma.subscriptionPayment.create({ data: { companyId: paid.companyId, plan: 'PLUS', billingCycle: 'MONTHLY', amountPaise: 59_900, razorpayOrderId: `order_open_${randomUUID()}`, status: 'created', pricingVersion: LEGACY_PRICING_VERSION } }),
     );
 
-    const run = () =>
-      api.post('/api/v1/platform/pricing-switchover').send({ reason, requestId: randomUUID(), noticeOn, dryRun: false, steps: ['extend_ending_periods', 'extend_running_trials', 'cancel_open_checkouts'] });
+    const runBody = () => ({ reason, requestId: randomUUID(), noticeOn, dryRun: false, steps: ['extend_ending_periods', 'extend_running_trials', 'cancel_open_checkouts'] });
+    // A real run switches prices: without a step-up pass it is refused and changes nothing (release 13).
+    const unconfirmed = await api.post('/api/v1/platform/pricing-switchover').send(runBody());
+    expect(unconfirmed.status).toBe(403);
+    expect(unconfirmed.body.error.code).toBe('PLATFORM_STEP_UP_REQUIRED');
+    const confirmed = await confirmedAdmin();
+    const run = () => confirmed.post('/api/v1/platform/pricing-switchover').send(runBody());
     const first = await run();
     expect(first.status).toBe(200);
     const get = (id: string) => asSystem(() => prisma.company.findUniqueOrThrow({ where: { id } }));

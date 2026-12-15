@@ -63,15 +63,30 @@ describe('WorkspaceNoticesService', () => {
     expect((describeWorkspaceNotice(notices[4], origin).paragraphs ?? []).join(' ')).toContain('manual backup');
   });
 
-  it('never rejects, and one failed recipient does not stop the others', async () => {
+  it('tells the workspace about Enterprise terms and paid-period changes, without internal notes', () => {
+    const origin = 'https://app.example.com';
+    const changed = describeWorkspaceNotice({ type: 'enterprise_terms_changed', companyName: 'Kaveri', removed: false, terms: [['Users', '40'], ['Agreed yearly price', 'INR 1,20,000 + GST']] }, origin);
+    expect(changed.subject).toContain('Enterprise terms have changed');
+    expect(changed.details).toEqual(expect.arrayContaining([['Users', '40']]));
+    const removed = describeWorkspaceNotice({ type: 'enterprise_terms_changed', companyName: 'Kaveri', removed: true, terms: [] }, origin);
+    expect(removed.subject).toContain('ended');
+    const ended = describeWorkspaceNotice({ type: 'paid_period_changed', companyName: 'Kaveri', endsOn: '14 Dec 2026', endedNow: true }, origin);
+    expect(ended.title).toBe('Paid period ended');
+    expect((ended.paragraphs ?? []).join(' ')).toContain('14 Dec 2026');
+    const shorter = describeWorkspaceNotice({ type: 'paid_period_changed', companyName: 'Kaveri', endsOn: '31 Dec 2026', endedNow: false }, origin);
+    expect(shorter.title).toBe('Paid period shortened');
+  });
+
+  it('never rejects, one failed recipient does not stop the others, and it says how many were queued', async () => {
     const { service, mail } = setup();
     mail.sendPlatformMailLater.mockRejectedValueOnce(new Error('SES down'));
-    await expect(service.notify('co-1', { type: 'mail_resumed', address: null })).resolves.toBeUndefined();
+    // Two recipients, one refused by the provider: one queued.
+    await expect(service.notify('co-1', { type: 'mail_resumed', address: null })).resolves.toBe(1);
     expect(mail.sendPlatformMailLater).toHaveBeenCalledTimes(2);
 
     const broken = setup();
     broken.prisma.company.findUnique.mockRejectedValueOnce(new Error('db down'));
-    await expect(broken.service.notify('co-1', { type: 'mail_resumed', address: null })).resolves.toBeUndefined();
+    await expect(broken.service.notify('co-1', { type: 'mail_resumed', address: null })).resolves.toBe(0);
   });
 
   it('formats times in IST', () => {

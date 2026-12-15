@@ -9,20 +9,63 @@ import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { planLabel } from '@/lib/enterprise-api';
 import { day, lifecycleApi, paise, saveFile, type TenantBilling } from '@/lib/lifecycle-api';
+import type { BillingPayment, StatusLine } from '@/lib/money-api';
 import { BankTransferDialog } from './BankTransferDialog';
+import { PeriodDialog } from './PeriodDialog';
+import { RefundDialog } from './RefundDialog';
 
 type Invoice = TenantBilling['invoices'][number];
 type Payment = TenantBilling['payments'][number];
 
-const PAYMENT_TONE: Record<string, 'success' | 'danger' | 'warning' | 'neutral'> = { paid: 'success', failed: 'danger', refunded: 'warning' };
+const PAYMENT_TONE: Record<string, 'success' | 'danger' | 'warning' | 'neutral'> = { paid: 'success', failed: 'danger', refunded: 'warning', partially_refunded: 'warning' };
+const STATUS_WORDS: Record<string, string> = { partially_refunded: 'part refunded', created: 'checkout opened' };
+const SOURCE_WORDS: Record<string, string> = { 'razorpay-webhook': 'Razorpay', 'control-center': 'Control Center', offline: 'bank transfer', browser: 'checkout' };
+const words = (status: string) => STATUS_WORDS[status] ?? status.replace(/_/g, ' ');
 
-/** One tenant's invoices and payments. Read only: looking never creates an invoice. */
+/** What the payment's status reads as, with refunds: "paid", "part refunded", "refunded". */
+function paymentState(p: Payment): string {
+  const refunded = p.refundedPaise ?? 0;
+  if (p.status === 'paid' && refunded >= p.amountPaise && refunded > 0) return 'refunded';
+  if (p.status === 'paid' && refunded > 0) return 'partially_refunded';
+  return p.status;
+}
+
+function History({ lines }: { lines: StatusLine[] }) {
+  if (lines.length === 0) return <span className="text-slate-400">—</span>;
+  return (
+    <details className="max-w-[15rem] text-xs">
+      <summary className="cursor-pointer text-slate-700">
+        {lines.length} step{lines.length === 1 ? '' : 's'}
+      </summary>
+      <ol className="mt-1 space-y-0.5 text-slate-600">
+        {lines.map((line, i) => (
+          <li key={`${line.at}-${i}`}>
+            {new Date(line.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: {words(line.status)}
+            {line.amountPaise ? ` ${paise(line.amountPaise)}` : ''} · {SOURCE_WORDS[line.source] ?? line.source}
+            {line.reference ? <span className="font-mono"> · {line.reference}</span> : null}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+/**
+ * One tenant's invoices and payments (release 13: refunds, how each was paid, every status it went through, credit
+ * notes, and the paid period). Looking never creates an invoice. Refunds are recorded here after they are made in
+ * Razorpay or by bank transfer; the Control Center never sends money.
+ */
 export function TenantBillingPage() {
   const { companyId = '' } = useParams();
   const toast = useToast();
   const [downloading, setDownloading] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  const [refunding, setRefunding] = useState<Payment | null>(null);
+  const [period, setPeriod] = useState(false);
   const billing = useQuery({ queryKey: ['tenant', companyId, 'billing'], queryFn: () => lifecycleApi.billing(companyId) });
+  const sub = billing.data?.subscription;
+  const creditNotesEnabled = billing.data?.creditNotesEnabled ?? false;
+  const periodRunning = Boolean(sub && sub.subscriptionPlan !== 'TRIAL' && sub.subscriptionStatus === 'ACTIVE' && sub.subscriptionEndsAt && new Date(sub.subscriptionEndsAt).getTime() > Date.now());
 
   const download = async (invoice: Invoice) => {
     setDownloading(invoice.id);
@@ -37,10 +80,25 @@ export function TenantBillingPage() {
   };
 
   const invoiceColumns: Column<Invoice>[] = [
-    { key: 'number', header: 'Invoice', cell: (i) => <span className="font-mono text-xs">{i.invoiceNumber}</span> },
+    {
+      key: 'number',
+      header: 'Number',
+      cell: (i) => (
+        <span>
+          <span className="font-mono text-xs">{i.invoiceNumber}</span>
+          {i.documentType === 'CREDIT_NOTE' && (
+            <span className="block text-xs text-slate-500">
+              Credit note{i.relatedInvoiceNumber ? ` against ${i.relatedInvoiceNumber}` : ''}
+              {i.reason ? ` · ${i.reason}` : ''}
+            </span>
+          )}
+        </span>
+      ),
+    },
     { key: 'issued', header: 'Issued', className: 'text-slate-600', cell: (i) => day(i.issuedAt) },
     { key: 'plan', header: 'Plan', cell: (i) => `${planLabel(i.plan)}${i.billingCycle ? ` · ${i.billingCycle.toLowerCase()}` : ''}` },
-    { key: 'total', header: 'Total', className: 'text-right tabular-nums', cell: (i) => paise(i.totalPaise) },
+    { key: 'total', header: 'Total', className: 'text-right tabular-nums', cell: (i) => (i.documentType === 'CREDIT_NOTE' ? `− ${paise(i.totalPaise)}` : paise(i.totalPaise)) },
+    { key: 'credited', header: 'Credited', className: 'text-right tabular-nums text-slate-600', cell: (i) => (i.creditedPaise ? paise(i.creditedPaise) : '—') },
     {
       key: 'pdf',
       header: <span className="sr-only">Download</span>,
@@ -54,11 +112,41 @@ export function TenantBillingPage() {
   ];
 
   const paymentColumns: Column<Payment>[] = [
-    { key: 'when', header: 'Date', className: 'text-slate-600', cell: (p) => day(p.consumedAt ?? p.createdAt) },
+    { key: 'when', header: 'Date', className: 'whitespace-nowrap text-slate-600', cell: (p) => day(p.consumedAt ?? p.createdAt) },
     { key: 'plan', header: 'Plan', cell: (p) => `${planLabel(p.plan)}${p.billingCycle ? ` · ${p.billingCycle.toLowerCase()}` : ''}${p.renewalAttempt ? ` · renewal try ${p.renewalAttempt}` : ''}` },
-    { key: 'amount', header: 'Amount', className: 'text-right tabular-nums', cell: (p) => paise(p.amountPaise) },
-    { key: 'status', header: 'Status', cell: (p) => <StatusBadge status={p.status.toUpperCase()} tone={PAYMENT_TONE[p.status] ?? 'neutral'} label={p.status} /> },
-    { key: 'detail', header: 'Detail', className: 'text-slate-600', cell: (p) => p.failureReason ?? (p.razorpayPaymentId ? <span className="font-mono text-xs">{p.razorpayPaymentId}</span> : '—') },
+    {
+      key: 'method',
+      header: 'Paid by',
+      className: 'text-slate-600',
+      cell: (p) => (
+        <span>
+          {p.method === 'offline' ? 'Bank transfer' : p.method === 'razorpay' ? 'Razorpay' : (p.method ?? '—')}
+          {p.failureReason ? <span className="block text-xs text-red-700">{p.failureReason}</span> : p.razorpayPaymentId ? <span className="block font-mono text-xs text-slate-500">{p.razorpayPaymentId}</span> : null}
+        </span>
+      ),
+    },
+    { key: 'amount', header: 'Amount', className: 'whitespace-nowrap text-right tabular-nums', cell: (p) => paise(p.amountPaise) },
+    { key: 'refunded', header: 'Refunded', className: 'whitespace-nowrap text-right tabular-nums text-slate-600', cell: (p) => (p.refundedPaise ? paise(p.refundedPaise) : '—') },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (p) => {
+        const state = paymentState(p);
+        return <StatusBadge status={state.toUpperCase()} tone={PAYMENT_TONE[state] ?? 'neutral'} label={words(state)} />;
+      },
+    },
+    { key: 'history', header: 'History', cell: (p) => <History lines={p.statusHistory ?? []} /> },
+    {
+      key: 'actions',
+      header: <span className="sr-only">Actions</span>,
+      className: 'text-right',
+      cell: (p) =>
+        p.status === 'paid' && p.method ? (
+          <button type="button" className="whitespace-nowrap text-sm text-slate-700 underline" onClick={() => setRefunding(p)} aria-label={`Refund or credit the payment of ${paise(p.amountPaise)} on ${day(p.consumedAt ?? p.createdAt)}`}>
+            Refund…
+          </button>
+        ) : null,
+    },
   ];
 
   return (
@@ -66,17 +154,33 @@ export function TenantBillingPage() {
       <PageHeader
         level={2}
         title="Billing"
-        description="Invoices and payments for this tenant. Refunds and retries are made in Razorpay, not here."
+        description="Invoices, credit notes and payments for this tenant. Refunds are made in Razorpay or by bank transfer, then recorded here; the Control Center never sends money."
         actions={
-          <button type="button" onClick={() => setRecording(true)} className={buttonClass('secondary')}>
-            Record bank transfer
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {periodRunning && (
+              <button type="button" onClick={() => setPeriod(true)} className={buttonClass('secondary')}>
+                End or shorten paid period…
+              </button>
+            )}
+            <button type="button" onClick={() => setRecording(true)} className={buttonClass('secondary')}>
+              Record bank transfer
+            </button>
+          </div>
         }
       />
+      {sub && (
+        <p className="text-sm text-slate-700">
+          {planLabel(sub.subscriptionPlan)} · {sub.subscriptionStatus.toLowerCase()}
+          {sub.subscriptionEndsAt ? ` · paid until ${day(sub.subscriptionEndsAt)}` : ''}
+          {sub.complimentary ? ' · complimentary' : ''}
+          {sub.pendingPlan ? ` · ${planLabel(sub.pendingPlan)} starts after it` : ''}
+          {!creditNotesEnabled && <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-900">Credit notes off until the CA approves</span>}
+        </p>
+      )}
       <div>
-        <h3 className="mb-2 text-sm font-semibold text-slate-900">Invoices</h3>
+        <h3 className="mb-2 text-sm font-semibold text-slate-900">Invoices and credit notes</h3>
         <DataTable
-          caption="Invoices"
+          caption="Invoices and credit notes"
           columns={invoiceColumns}
           rows={billing.data?.invoices}
           rowKey={(i) => i.id}
@@ -101,6 +205,8 @@ export function TenantBillingPage() {
         />
       </div>
       {recording && <BankTransferDialog companyId={companyId} onClose={() => setRecording(false)} />}
+      {refunding && <RefundDialog companyId={companyId} payment={refunding as BillingPayment} creditNotesEnabled={creditNotesEnabled} onClose={() => setRefunding(null)} />}
+      {period && sub?.subscriptionEndsAt && <PeriodDialog companyId={companyId} endsAt={sub.subscriptionEndsAt} onClose={() => setPeriod(false)} />}
     </section>
   );
 }

@@ -211,3 +211,35 @@ export function phoneShareHtml(c: PhoneShareEmail): string {
       <p style="margin:0;color:#64748b;">If you did not expect this, contact SoftdigitIMS support.</p>`,
   });
 }
+
+/** The code emailed to a platform admin to confirm a money or account change in the Control Center (release 13). */
+export type PlatformStepUpCodeEmail = { userName: string; code: string; expiresMinutes: number };
+
+export function platformStepUpCodeSubject(): string {
+  return 'Your Control Center confirmation code - SoftdigitIMS';
+}
+
+export function platformStepUpCodeText(c: PlatformStepUpCodeEmail): string {
+  return [
+    `Hello ${c.userName},`,
+    '',
+    `Your code to confirm a change in the SoftdigitIMS Control Center is ${c.code}.`,
+    `It works for ${c.expiresMinutes} minutes, once.`,
+    '',
+    'If you did not ask for it, someone is signed in to the Control Center as you: change your password and end your sessions now.',
+  ].join('\n');
+}
+
+export function platformStepUpCodeHtml(c: PlatformStepUpCodeEmail): string {
+  return wrapBusinessEmailHtml({
+    kind: 'security',
+    title: 'Confirm it’s you',
+    subtitle: 'Control Center',
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Hello ${escapeHtml(c.userName)},</p>
+      <p style="margin:0 0 12px;">Your code to confirm a change in the SoftdigitIMS Control Center is:</p>
+      <p style="margin:0 0 12px;font-size:28px;font-weight:700;letter-spacing:6px;">${escapeHtml(c.code)}</p>
+      <p style="margin:0 0 12px;">It works for ${c.expiresMinutes} minutes, once.</p>
+      <p style="margin:0;color:#64748b;">If you did not ask for it, someone is signed in to the Control Center as you: change your password and end your sessions now.</p>`,
+  });
+}

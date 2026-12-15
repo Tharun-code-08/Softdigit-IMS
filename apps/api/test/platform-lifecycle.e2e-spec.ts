@@ -11,6 +11,7 @@ import { SubscriptionService } from '../src/modules/billing/subscription.service
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
+import { authedWithStepUp } from './helpers/platform-step-up';
 import { seedWorkflowMasterData, WORKFLOW_OWNER_PASSWORD, type WorkflowContext } from './helpers/workflow-fixture';
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@retailims.com';
@@ -50,7 +51,8 @@ describe('Platform tenant lifecycle and billing (e2e)', () => {
   });
 
   const adminToken = async () => (await login(app)).accessToken;
-  const admin = async () => authed(app, await adminToken());
+  // Suspending needs a step-up pass (release 13); the step-up itself is covered in platform-money.e2e-spec.ts.
+  const admin = async () => authedWithStepUp(app, await adminToken());
   const reason = 'Customer asked by email, ticket 4411';
   const code = (res: request.Response) => (res.body?.code ?? res.body?.error?.code ?? JSON.stringify(res.body)) as string;
   const expectSuspended = (res: request.Response) => {
@@ -260,7 +262,7 @@ describe('Platform tenant lifecycle and billing (e2e)', () => {
     const token = await adminToken();
     const me = unwrap<{ companyId: string }>((await authed(app, token).get('/api/v1/auth/me').expect(200)).body);
     const own = await company(me.companyId);
-    const res = await authed(app, token).post(`/api/v1/platform/tenants/${me.companyId}/suspend`).send({ reason, requestId: randomUUID(), confirmCode: own.companyCode });
+    const res = await authedWithStepUp(app, token).post(`/api/v1/platform/tenants/${me.companyId}/suspend`).send({ reason, requestId: randomUUID(), confirmCode: own.companyCode });
     expect(res.status).toBe(409);
     expect(code(res)).toContain('TENANT_HAS_PLATFORM_ADMIN');
     expect((await company(me.companyId)).suspendedAt).toBeNull();
