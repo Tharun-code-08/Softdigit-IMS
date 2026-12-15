@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { einvoiceReadiness } from './gst-portal.service';
 import { GspProviderRegistry, mockProviderAllowed } from './gsp-providers';
+import { MastersIndiaProvider } from './masters-india.provider';
 import { MockGstPortalProvider } from './mock-gst-portal.provider';
 
 const ready = {
@@ -41,8 +42,12 @@ describe('GST portal providers', () => {
   });
 
   it('finds a provider by its key and refuses one not on offer', () => {
-    const registry = new GspProviderRegistry(new MockGstPortalProvider());
-    expect(registry.available()).toEqual([{ name: 'MOCK', label: 'Mock portal (test IRNs, not valid for GST)', testOnly: true }]);
+    const registry = new GspProviderRegistry(new MockGstPortalProvider(), new MastersIndiaProvider());
+    expect(registry.available()).toEqual([
+      { name: 'MOCK', label: 'Mock portal (test IRNs, not valid for GST)', testOnly: true },
+      { name: 'MASTERS_INDIA', label: 'Masters India', testOnly: false },
+    ]);
+    expect(registry.isTestOnly('MASTERS_INDIA')).toBe(false);
     expect(registry.get('MOCK').name).toBe('MOCK');
     expect(registry.isTestOnly('MOCK')).toBe(true);
     expect(() => registry.get('NIC')).toThrow(BadRequestException);
