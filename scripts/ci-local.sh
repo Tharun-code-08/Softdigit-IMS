@@ -28,7 +28,11 @@ export REDIS_PORT="${REDIS_PORT:-6379}"
 export EXPORT_STORAGE_DIR="${EXPORT_STORAGE_DIR:-./storage/exports}"
 export MAIL_TRANSPORT="${MAIL_TRANSPORT:-json}"
 # Throwaway backup key ring, as in integration-tests.yml. Not a real secret.
-export BACKUP_ENCRYPTION_KEYS="${BACKUP_ENCRYPTION_KEYS:-{\"ci\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\"}}"
+# The default is set with a test, not "${VAR:-{...}}": bash ends that expansion at the first "}",
+# so with the variable already set the value got a stray "}" and JSON.parse failed.
+if [ -z "${BACKUP_ENCRYPTION_KEYS:-}" ]; then
+  export BACKUP_ENCRYPTION_KEYS='{"ci":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="}'
+fi
 export BACKUP_ENCRYPTION_ACTIVE_KEY="${BACKUP_ENCRYPTION_ACTIVE_KEY:-ci}"
 
 : "${DATABASE_URL:?set DATABASE_URL to the non-superuser app role}"
