@@ -40,6 +40,8 @@ export const envValidationSchema = Joi.object({
   ENABLE_SWAGGER: Joi.boolean().truthy('true', '1').falsy('false', '0').default(false),
   // The mock GST portal provider issues test IRNs: offered outside production, and in production only when set.
   GSP_ALLOW_MOCK: Joi.boolean().truthy('true', '1', 'yes').falsy('false', '0', 'no').default(false),
+  /** Which Masters India environment the GSP adapter calls: its sandbox (default) or production. */
+  MASTERSINDIA_ENV: Joi.string().valid('sandbox', 'production').default('sandbox'),
 
   // SMTP for the product's own mail (password reset, welcome, billing, alerts, invitations
   // from workspaces without a sender). Amazon SES, Zoho or any SMTP provider.
