@@ -221,6 +221,19 @@ describe('PlatformNoReplyMailService.list', () => {
     expect(audit.logPlatformAction).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a query parameter given more than once, whatever it is', async () => {
+    const { service, prisma } = make();
+    // Express turns ?type=a&type=b into an array: refused before it reaches a check or the database.
+    for (const key of ['type', 'status', 'companyId', 'from', 'to', 'q', 'template', 'cursor', 'limit'] as const) {
+      await expect(service.list(admin, { [key]: ['security', 'account'] })).rejects.toThrow(`Give "${key}" once, as text.`);
+    }
+    await expect(service.list(admin, { q: { $ne: '' } })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.people({ source: ['user', 'billing'] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.people({ q: ['a', 'b'] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.person(admin, 'a@user.test', { cursor: ['x', 'y'] })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
   it('refuses unknown filters and keeps the range inside what the logs keep', async () => {
     const { service } = make();
     await expect(service.list(admin, { status: 'OPENED' })).rejects.toBeInstanceOf(BadRequestException);

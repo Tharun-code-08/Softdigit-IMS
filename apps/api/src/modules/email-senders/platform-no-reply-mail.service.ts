@@ -129,8 +129,33 @@ const SYSTEM_STATUS = Prisma.sql`CASE WHEN s.status::text = 'FAILED' AND s.failu
 const OUTBOX_STATUS = Prisma.sql`CASE WHEN o.status::text IN ('PENDING_PDF', 'PENDING_SEND') THEN 'QUEUED' WHEN o.status::text = 'FAILED' AND o.failure_code = 'SUPPRESSED' THEN 'SUPPRESSED' ELSE o.status::text END`;
 const OUTBOX_SUBJECT = Prisma.sql`COALESCE(o.subject, o.payload_json #>> '{overrides,subject}')`;
 
-function pick<T extends string>(value: string | undefined, allowed: readonly T[], what: string): T | undefined {
+/** What a query string gives a route: Express turns a repeated parameter (?type=a&type=b) into an array. */
+export type RawQuery<K extends string> = Partial<Record<K, unknown>>;
+
+/**
+ * Each query parameter as one string. A repeated or nested one is refused, never coerced: `["a","b"]` would pass a
+ * `.includes` check as "a,b" or reach `.trim()` and fail as a 500. A number (an in-process caller's limit) is
+ * written out.
+ */
+export function singleValues<K extends string>(raw: RawQuery<K>): Partial<Record<K, string>> {
+  const out: Partial<Record<K, string>> = {};
+  for (const key of Object.keys(raw) as K[]) {
+    const value = raw[key];
+    if (value === undefined) continue;
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      out[key] = String(value);
+    } else if (typeof value === 'string') {
+      out[key] = value;
+    } else {
+      throw new BadRequestException(`Give "${key}" once, as text.`);
+    }
+  }
+  return out;
+}
+
+function pick<T extends string>(value: unknown, allowed: readonly T[], what: string): T | undefined {
   if (value === undefined || value === '') return undefined;
+  if (typeof value !== 'string') throw new BadRequestException(`Give "${what}" once, as text.`);
   if (!(allowed as readonly string[]).includes(value)) throw new BadRequestException(`Unknown ${what} "${value.slice(0, 40)}".`);
   return value as T;
 }
@@ -368,7 +393,8 @@ export class PlatformNoReplyMailService {
   }
 
   /** GET /platform/no-reply-mail: both logs, newest first, filtered; full addresses. */
-  async list(admin: RequestUser, params: NoReplyMailQuery) {
+  async list(admin: RequestUser, raw: RawQuery<keyof NoReplyMailQuery>) {
+    const params: NoReplyMailQuery = singleValues(raw);
     const { filters, retentionDays } = this.filters(params);
     const result = await this.page(filters, params);
     // Looking one person up by address is recorded once per search, not per page.
@@ -603,7 +629,8 @@ export class PlatformNoReplyMailService {
   }
 
   /** GET /platform/mail-people: one row per address, in address order. */
-  async people(params: { q?: string; source?: string; companyId?: string; cursor?: string; limit?: string | number }) {
+  async people(raw: RawQuery<'q' | 'source' | 'companyId' | 'cursor' | 'limit'>) {
+    const params = singleValues(raw);
     const limit = Math.min(Math.max(Math.trunc(Number(params.limit)) || DEFAULT_PAGE, 1), MAX_PAGE);
     const source = pick(params.source, PERSON_SOURCES, 'source');
     const companyId = params.companyId?.trim() || undefined;
@@ -669,7 +696,9 @@ export class PlatformNoReplyMailService {
   }
 
   /** GET /platform/mail-people/:email: who the address is, what blocks it, and the no-reply mail it received. Audited. */
-  async person(admin: RequestUser, email: string, params: { cursor?: string; limit?: string | number } = {}) {
+  async person(admin: RequestUser, email: string, raw: RawQuery<'cursor' | 'limit'> = {}) {
+    const params = singleValues(raw);
+    if (typeof email !== 'string') throw new BadRequestException('That is not an email address.');
     const key = normaliseAddress(email ?? '');
     if (!ADDRESS.test(key) || key.length > 320) throw new BadRequestException('That is not an email address.');
     const entries = await this.sys(() =>

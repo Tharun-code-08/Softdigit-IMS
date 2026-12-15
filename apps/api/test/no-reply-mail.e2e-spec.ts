@@ -277,6 +277,10 @@ describe('No-reply mail and People in the Control Center (e2e)', () => {
     expect(inB.items.map((i) => i.id)).toEqual([system[1].id]);
     expect(inB.byStatus).toMatchObject({ SENT: 1, QUEUED: 1, SUPPRESSED: 1 });
     expect((await api.get('/api/v1/platform/no-reply-mail').query({ cursor: 'forged' })).status).toBe(400);
+    // A repeated parameter arrives as an array: a 400, not a 500 or a coerced "a,b".
+    expect((await api.get('/api/v1/platform/no-reply-mail?type=security&type=account')).status).toBe(400);
+    expect((await api.get('/api/v1/platform/no-reply-mail?q=a&q=b')).status).toBe(400);
+    expect((await api.get('/api/v1/platform/mail-people?source=user&source=billing')).status).toBe(400);
   });
 
   it('lists people from accounts, billing contacts and blocks, and customers only once they received no-reply mail', async () => {
