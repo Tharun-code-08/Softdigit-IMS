@@ -66,7 +66,7 @@ export class SecurityAlertsService {
       if (!user || !to) return;
       if (!(await this.firstInWindow(kind, userId, ctx.deviceKey ?? extra.to ?? null))) return;
       const email = renderNoticeEmail(this.describe(kind, user.name, ctx, extra));
-      await this.mail.sendPlatformMail({ to, sensitive: true, ...email });
+      await this.mail.sendPlatformMail({ template: 'security_alert', to, sensitive: true, ...email });
     } catch (error) {
       this.logger.warn(`Security alert ${kind} for user ${userId} was not sent: ${(error as Error).message}`);
     }

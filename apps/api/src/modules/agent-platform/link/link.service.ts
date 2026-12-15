@@ -532,7 +532,7 @@ export class LinkService {
       ],
       callout: { text: "If this wasn't you, remove the number straight away in Settings › WhatsApp › Linked WhatsApp numbers and change your password.", tone: 'warning' },
     });
-    await this.mail.sendPlatformMail({ sensitive: true, to: user.email, ...email });
+    await this.mail.sendPlatformMail({ template: 'whatsapp_link_notice', sensitive: true, to: user.email, ...email });
   }
 
   /** "V1-ABCD2345" — versioned so a future format change stays redeemable. */

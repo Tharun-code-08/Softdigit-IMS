@@ -21,7 +21,7 @@ function setup(env: Record<string, string> = { MAIL_TRANSPORT: 'json' }, opts: {
   return { service, prisma, queue, created };
 }
 
-const mail = { to: 'Person@Example.com', subject: 'Welcome to SoftdigitIMS', text: 'hi', html: '<p>hi</p>' };
+const mail = { to: 'Person@Example.com', subject: 'Welcome to SoftdigitIMS', text: 'hi', html: '<p>hi</p>', template: 'account_notice' as const };
 
 describe('maskSubject', () => {
   it('hides any run of four digits or more, and keeps the rest', () => {

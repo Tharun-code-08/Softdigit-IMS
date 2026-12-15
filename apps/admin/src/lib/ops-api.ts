@@ -197,6 +197,104 @@ export type WorkspaceAddress = {
   last7Days: { sent: number; delivered: number; bounced: number; complained: number };
 };
 
+/** Where a no-reply email is logged: the platform's system log, or a workspace's outbox row sent from the platform address. */
+export type NoReplySource = 'system' | 'business';
+/** security: codes, links, security alerts, backups. account: to a person. notice: about a workspace. internal: to operators. business: a workspace's mail. */
+export type NoReplyType = 'security' | 'account' | 'notice' | 'internal' | 'business';
+export type NoReplyStatus = 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED' | 'SUPPRESSED' | 'BOUNCED' | 'COMPLAINED';
+export type NoReplyMail = {
+  source: NoReplySource;
+  id: string;
+  createdAt: string;
+  type: NoReplyType;
+  template: string | null;
+  recipient: string;
+  subject: string | null;
+  companyId: string | null;
+  companyName: string | null;
+  status: NoReplyStatus;
+  failureCode: string | null;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  documentNumber: string | null;
+  entityType: string | null;
+};
+/** How long each log keeps a row: document emails (quotations, invoices, ...) and all other mail. */
+export type MailLogDays = { documents: number; other: number };
+export type NoReplyMailPage = {
+  from: string;
+  to: string;
+  /** The longest either log keeps a row; a range cannot start earlier. */
+  retentionDays: number;
+  /** After this many days the text of a workspace's email is cleared. */
+  bodyDays: number;
+  logDays: MailLogDays;
+  byStatus: Record<NoReplyStatus, number>;
+  items: NoReplyMail[];
+  nextCursor: string | null;
+};
+export type NoReplyMailQuery = { type?: string; status?: string; companyId?: string; from?: string; to?: string; q?: string; template?: string; cursor?: string; limit?: number };
+/** Why the text of an email is or is not shown. */
+export type MailBodyNote = 'shown' | 'security' | 'not-stored' | 'sign-in-link' | 'cleared';
+export type NoReplyMailDetail = {
+  source: NoReplySource;
+  id: string;
+  type: NoReplyType;
+  template: string | null;
+  status: NoReplyStatus;
+  failureCode: string | null;
+  /** The provider's error with credentials and addresses removed. */
+  failureReason: string | null;
+  attempts: number;
+  createdAt: string;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  updatedAt: string;
+  from: { email: string; name: string | null } | null;
+  replyTo: string | null;
+  to: string;
+  cc: string[];
+  bcc: string[];
+  subject: string | null;
+  companyId: string | null;
+  companyName: string | null;
+  document: { type: string; id: string | null; number: string | null } | null;
+  attachments: string[];
+  timeline: Array<{ at: string; event: string; label: string }>;
+  /** Cleaned on the server (no scripts, link targets or outside images); shown in a sandboxed frame. */
+  body: { html: string; imageOrigins: string[] } | null;
+  bodyNote: { code: MailBodyNote; text: string };
+};
+export type MailPersonSource = 'user' | 'billing' | 'customer' | 'supplier' | 'suppressed' | 'recipient';
+export type MailPersonRow = {
+  email: string;
+  name: string | null;
+  sources: MailPersonSource[];
+  workspaces: Array<{ id: string; name: string | null }>;
+  workspaceCount: number;
+  /** A user account's choices; null for anyone without an account. */
+  tips: boolean | null;
+  news: boolean | null;
+  suppressed: { global: string | null; workspaces: number };
+  lastEmailAt: string | null;
+  last30Days: number;
+};
+export type MailPeoplePage = { items: MailPersonRow[]; nextCursor: string | null };
+export type MailPerson = {
+  email: string;
+  name: string | null;
+  sources: MailPersonSource[];
+  user: { id: string; name: string; active: boolean; tips: boolean; news: boolean; workspaces: Array<{ id: string; name: string | null; status: string }> } | null;
+  billingContactFor: Array<{ id: string; name: string | null } | null>;
+  customerOf: Array<{ id: string; name: string | null } | null>;
+  supplierOf: Array<{ id: string; name: string | null } | null>;
+  suppression: {
+    global: { reason: string; detail: string | null; since: string } | null;
+    workspaces: Array<{ companyId: string; companyName: string | null; reason: string; detail: string | null; since: string }>;
+  };
+  history: { retentionDays: number; logDays: MailLogDays; byStatus: Record<NoReplyStatus, number>; items: NoReplyMail[]; nextCursor: string | null };
+};
+
 const get = async <T>(url: string, params?: Record<string, unknown>) => unwrap<T>((await api.get(url, params ? { params } : undefined)).data);
 const post = async <T>(url: string, body?: unknown) => unwrap<T>((await api.post(url, body)).data);
 const put = async <T>(url: string, body: unknown) => unwrap<T>((await api.put(url, body)).data);
@@ -242,6 +340,12 @@ export const commsApi = {
   workspaceMail: () => get<WorkspaceAddress[]>('/platform/workspace-mail'),
   pauseMail: (companyId: string, body: Reasoned) => post<{ status: string; replayed: boolean }>(`/platform/workspace-mail/${seg(companyId)}/pause`, body),
   resumeMail: (companyId: string, body: Reasoned) => post<{ status: string; replayed: boolean }>(`/platform/workspace-mail/${seg(companyId)}/resume`, body),
+  noReplyMail: (params: NoReplyMailQuery) => get<NoReplyMailPage>('/platform/no-reply-mail', params),
+  /** Opening an email is recorded in the platform audit trail. */
+  noReplyMailDetail: (source: NoReplySource, id: string) => get<NoReplyMailDetail>(`/platform/no-reply-mail/${seg(source)}/${seg(id)}`),
+  mailPeople: (params: { q?: string; source?: string; companyId?: string; cursor?: string }) => get<MailPeoplePage>('/platform/mail-people', params),
+  /** Opening a person is recorded in the platform audit trail (on the first page of their history). */
+  mailPerson: (email: string, cursor?: string) => get<MailPerson>(`/platform/mail-people/${seg(email)}`, cursor ? { cursor } : undefined),
 };
 
 /** Component status as a badge tone; the text always names the status too. */

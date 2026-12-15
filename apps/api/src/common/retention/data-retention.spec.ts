@@ -74,7 +74,7 @@ describe('data retention (release 9 follow-up)', () => {
         jobFailure: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
         auditLog: { deleteMany: jest.fn().mockResolvedValue({ count: 5 }) },
         documentEmailOutbox: { updateMany: jest.fn().mockResolvedValue({ count: 7 }), deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
-        systemEmailMessage: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
+        systemEmailMessage: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
       };
       return { prisma, service: new DataRetentionService(prisma as never, cfg(values) as never) };
     };
@@ -83,7 +83,7 @@ describe('data retention (release 9 follow-up)', () => {
 
     it('deletes old job failures and leaves audit logs alone by default', async () => {
       const { prisma, service } = make();
-      expect(await service.runIfDue(now)).toEqual({ jobFailures: 3, auditLogs: null, email: { bodiesCleared: 7, rowsDeleted: 2, systemDeleted: 4 } });
+      expect(await service.runIfDue(now)).toEqual({ jobFailures: 3, auditLogs: null, email: { bodiesCleared: 7, rowsDeleted: 2, systemBodiesCleared: 1, systemDeleted: 4 } });
       expect(prisma.jobFailure.deleteMany).toHaveBeenCalledWith({ where: { failedAt: { lt: cutoff(now, 30) } } });
       expect(prisma.auditLog.deleteMany).not.toHaveBeenCalled();
     });
@@ -101,11 +101,22 @@ describe('data retention (release 9 follow-up)', () => {
       expect(clear.where.status.in).toEqual(['SENT', 'DELIVERED', 'FAILED', 'BOUNCED', 'COMPLAINED']);
       expect(clear.where.createdAt).toEqual({ lt: cutoff(now, 90) });
       expect(clear.data).toEqual({ bodyHtml: null, bodyText: null, payloadJson: {} });
+      // Document mail has no body columns: its text is in the payload, which is cleared too.
+      expect(clear.where.OR).toContainEqual({ NOT: { payloadJson: { equals: {} } } });
       const drop = prisma.documentEmailOutbox.deleteMany.mock.calls[0][0];
       expect(drop.where.status.in).not.toContain('PENDING_SEND');
       expect(drop.where.status.in).not.toContain('PENDING_PDF');
       expect(drop.where.createdAt).toEqual({ lt: cutoff(now, 400) });
       expect(prisma.systemEmailMessage.deleteMany).toHaveBeenCalledWith({ where: { createdAt: { lt: cutoff(now, 180) } } });
+    });
+
+    it("clears the text of a workspace's mail in the system log at the business-email age, and only that kind", async () => {
+      const { prisma, service } = make();
+      await service.runIfDue(now);
+      expect(prisma.systemEmailMessage.updateMany).toHaveBeenCalledWith({
+        where: { kind: 'business', createdAt: { lt: cutoff(now, 90) }, bodyHtml: { not: null } },
+        data: { bodyHtml: null },
+      });
     });
 
     it('still deletes job failures when the email retention fails', async () => {

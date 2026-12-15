@@ -75,6 +75,12 @@ export type PlatformAuditAction =
   | 'platform_workspace_mail_pause'
   | 'platform_workspace_mail_resume'
   | 'platform_email_preview_send'
+  /** Opened one email sent from no-reply@ (Communications, No-reply mail). */
+  | 'platform_no_reply_mail_view'
+  /** Searched the no-reply mail log for one exact address. */
+  | 'platform_no_reply_mail_search'
+  /** Opened one person's mail history (Communications, People). */
+  | 'platform_mail_person_view'
   | 'platform_feature_flag_kill'
   | 'platform_workflow_rollback'
   | 'platform_request_failed'

@@ -88,8 +88,9 @@ export class SalesLeadsService {
 
     if (this.mail?.isConfigured()) {
       const email_ = renderLeadAcknowledgement({ name: lead.name, businessName: lead.businessName, topic: SOURCE_TOPIC[lead.source] ?? 'SoftdigitIMS' });
+      // Platform mail like any other: logged, and not sent to an address that bounced or complained.
       await this.mail
-        .sendMail({ to: lead.email, ...email_, fromName: 'SoftdigitIMS' })
+        .sendPlatformMail({ template: 'sales_lead_ack', to: lead.email, ...email_, fromName: 'SoftdigitIMS' })
         .catch((err) => this.logger.warn(`Lead acknowledgement failed: ${String(err)}`));
     }
     return { ok: true };

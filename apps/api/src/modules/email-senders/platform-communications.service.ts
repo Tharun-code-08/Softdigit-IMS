@@ -34,7 +34,7 @@ export function removalRule(reason: string): { removable: boolean; why: string }
 }
 
 /** Text an admin may read from a provider error: credentials and addresses removed. */
-function safeProviderError(message: string | null): string | null {
+export function safeProviderError(message: string | null): string | null {
   if (!message) return null;
   return message
     .replace(/\b(bearer|basic)\s+\S+/gi, '$1 [REDACTED]')

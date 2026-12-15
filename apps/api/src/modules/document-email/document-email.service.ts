@@ -32,7 +32,7 @@ import { auditRequestMetadata } from '../../common/utils/audit-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ReturnImageStorageService } from '../../common/upload/return-image-storage.service';
-import { BusinessMailService } from '../business-mail/business-mail.service';
+import { BusinessMailService, failedSenderColumns, sentSenderColumns } from '../business-mail/business-mail.service';
 import type { PreparedMailPayload } from '../business-mail/business-mail.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import type { SentVia } from '../email-senders/email-sender.constants';
@@ -801,7 +801,7 @@ export class DocumentEmailService {
           sentAt: new Date(),
           messageId: delivery.messageId,
           providerMessageId: delivery.providerMessageId ?? null,
-          senderMode: delivery.sentVia ?? null,
+          ...sentSenderColumns(delivery),
           lastError: null,
           failureCode: null,
           nextRetryAt: null,
@@ -836,6 +836,8 @@ export class DocumentEmailService {
         data: {
           status: DocumentEmailStatus.PENDING_SEND,
           lastError: failure.message.slice(0, 500),
+          // Who it was going out as, so a failed send from the platform address is still listed as one.
+          ...failedSenderColumns(err),
         },
       });
       // A refusal does not pass with time: fail it now, with the reason, instead of retrying five times.
@@ -945,6 +947,8 @@ export class DocumentEmailService {
     extraAttachments: Array<{ filename: string; content: Buffer; contentType?: string }> = [],
   ) {
     const attachments = [{ filename: pdfFilename, content: pdfBuffer }, ...extraAttachments];
+    // The outbox row is this mail's log: the mail service writes no system row for it.
+    const log = { outboxLogged: true } as const;
     switch (payload.kind) {
       case 'purchase-order':
         return this.mail.sendPurchaseOrderToSupplier({
@@ -953,6 +957,7 @@ export class DocumentEmailService {
           content: payload.content,
           attachments,
           overrides: payload.overrides,
+          log,
         });
       case 'invoice':
         return this.mail.sendInvoiceCreated({
@@ -961,6 +966,7 @@ export class DocumentEmailService {
           content: payload.content,
           attachments,
           overrides: payload.overrides,
+          log,
         });
       case 'payment':
         return this.mail.sendPaymentReceived({
@@ -969,6 +975,7 @@ export class DocumentEmailService {
           content: payload.content,
           attachments,
           overrides: payload.overrides,
+          log,
         });
       case 'sales-order':
         return this.mail.sendSalesOrderToCustomer({
@@ -977,6 +984,7 @@ export class DocumentEmailService {
           content: payload.content,
           attachments,
           overrides: payload.overrides,
+          log,
         });
       case 'supplier-bill':
         return this.mail.sendSupplierBillIssued({
@@ -985,6 +993,7 @@ export class DocumentEmailService {
           content: payload.content,
           attachments,
           overrides: payload.overrides,
+          log,
         });
       case 'supplier-payment':
         return this.mail.sendSupplierPaymentRecorded({
@@ -993,6 +1002,7 @@ export class DocumentEmailService {
           content: payload.content,
           attachments,
           overrides: payload.overrides,
+          log,
         });
       case 'goods-receipt':
         return this.mail.sendGoodsReceiptToSupplier({
@@ -1001,6 +1011,7 @@ export class DocumentEmailService {
           content: payload.content,
           attachments,
           overrides: payload.overrides,
+          log,
         });
       case 'sales-quotation':
         return this.mail.sendSalesQuotationToCustomer({
@@ -1009,6 +1020,7 @@ export class DocumentEmailService {
           content: payload.content,
           attachments,
           overrides: payload.overrides,
+          log,
         });
       case 'goods-return':
         return this.mail.sendSupplierReturnNotice({
@@ -1018,6 +1030,7 @@ export class DocumentEmailService {
           content: payload.content,
           attachments,
           overrides: payload.overrides,
+          log,
         });
       default:
         throw new BadRequestException(`Unsupported email payload kind: ${(payload as { kind?: string }).kind}`);

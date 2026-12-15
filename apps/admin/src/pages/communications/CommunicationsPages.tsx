@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { EmptyRow, ReasonedAction, Table, td, tdNum, th, thNum } from '@/components/OpsBits';
 import { buttonClass } from '@/components/ui/button';
@@ -7,46 +7,14 @@ import { Pager } from '@/components/ui/DataTable';
 import { InlineError } from '@/components/ui/InlineError';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatTile } from '@/components/ui/StatTile';
-import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
 import { planLabel } from '@/lib/enterprise-api';
 import { commsApi, when, type Deliveries, type Delivery, type Suppression, type SystemDeliveries, type SystemDelivery, type WorkspaceAddress } from '@/lib/ops-api';
+import { DELIVERY_TONE, FailureNote, SearchForm, SENT_VIA } from './shared';
 
-const DELIVERY_TONE: Record<string, StatusTone> = { DELIVERED: 'success', SENT: 'info', PENDING_PDF: 'neutral', PENDING_SEND: 'neutral', QUEUED: 'neutral', FAILED: 'danger', BOUNCED: 'danger', COMPLAINED: 'danger', SUPPRESSED: 'warning' };
 const STATUSES = ['PENDING_PDF', 'PENDING_SEND', 'SENT', 'DELIVERED', 'FAILED', 'BOUNCED', 'COMPLAINED'];
 const SYSTEM_STATUSES = ['QUEUED', 'SENT', 'DELIVERED', 'FAILED', 'BOUNCED', 'COMPLAINED', 'SUPPRESSED'];
-const SENT_VIA: Record<string, string> = { relay: 'via SoftdigitIMS', workspace: 'workspace address', own_smtp: 'own mail server', own_domain: 'own domain' };
-const FAILURE: Record<string, string> = {
-  NO_SENDER: 'no sender',
-  PAUSED: 'paused',
-  CAP_REACHED: 'daily limit',
-  SUPPRESSED: 'blocked address',
-  PDF_FAILED: 'no PDF',
-  PROVIDER_REJECTED: 'rejected',
-  TRANSIENT: 'mail server down',
-  STUCK: 'stopped',
-};
-
-function SearchForm({ label, placeholder, initial, onSearch }: { label: string; placeholder: string; initial: string; onSearch: (q: string) => void }) {
-  const [value, setValue] = useState(initial);
-  return (
-    <form
-      className="flex flex-wrap items-end gap-2"
-      onSubmit={(e: FormEvent) => {
-        e.preventDefault();
-        onSearch(value.trim());
-      }}
-    >
-      <label className="text-sm">
-        <span className="block text-slate-700">{label}</span>
-        <input type="search" value={value} onChange={(e) => setValue(e.target.value)} placeholder={placeholder} className="mt-1 w-72 max-w-full rounded-md border border-slate-300 bg-white px-3 py-1.5" />
-      </label>
-      <button type="submit" className={buttonClass('secondary')}>
-        Search
-      </button>
-    </form>
-  );
-}
 
 type DeliveryScope = 'business' | 'system';
 const SCOPES: { id: DeliveryScope; label: string; description: string }[] = [
@@ -132,16 +100,6 @@ export function DeliveriesPage() {
       )}
       <Pager hasPrevious={cursors.length > 0} hasNext={!!d?.nextCursor} busy={list.isFetching} onPrevious={() => setCursors((c) => c.slice(0, -1))} onNext={() => d?.nextCursor && setCursors((c) => [...c, d.nextCursor!])} />
     </div>
-  );
-}
-
-function FailureNote({ code, error }: { code?: string | null; error: string | null }) {
-  if (!code && !error) return <>–</>;
-  return (
-    <>
-      {code && <span className="mr-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">{FAILURE[code] ?? code.toLowerCase()}</span>}
-      {error}
-    </>
   );
 }
 

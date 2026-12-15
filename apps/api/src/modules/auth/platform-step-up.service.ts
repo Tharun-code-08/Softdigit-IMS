@@ -97,7 +97,7 @@ export class PlatformStepUpService {
     if (this.mail.isConfigured()) {
       const content = { userName: account.name, code, expiresMinutes: PLATFORM_EMAIL_CODE_TTL_MS / 60_000 };
       try {
-        await this.mail.sendPlatformMail({ sensitive: true, to: account.email, subject: platformStepUpCodeSubject(), text: platformStepUpCodeText(content), html: platformStepUpCodeHtml(content) });
+        await this.mail.sendPlatformMail({ template: 'platform_step_up_code', sensitive: true, to: account.email, subject: platformStepUpCodeSubject(), text: platformStepUpCodeText(content), html: platformStepUpCodeHtml(content) });
       } catch {
         if (!testCode) throw new ServiceUnavailableException('We could not email a code right now. Use your authenticator app.');
       }

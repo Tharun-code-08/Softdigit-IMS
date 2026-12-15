@@ -56,7 +56,7 @@ describe('SupplierPortalService', () => {
     const res = await service.requestLink({ email: 'SALES@acme.test' });
     expect(res.ok).toBe(true);
     expect(mail.buildRfqInviteContent).toHaveBeenCalledWith(expect.objectContaining({ rfqId: 'rfq-1', supplierId: 'sup-1' }));
-    expect(mail.sendTenantMail).toHaveBeenCalledWith('c1', expect.objectContaining({ to: 'sales@acme.test' }));
+    expect(mail.sendTenantMail).toHaveBeenCalledWith('c1', expect.objectContaining({ to: 'sales@acme.test' }), { outboxLogged: true });
   });
 
   it('logs each link email, and asking again within the quarter of an hour does not mail again', async () => {

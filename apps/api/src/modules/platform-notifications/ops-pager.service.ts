@@ -132,7 +132,7 @@ export class OpsPagerService {
       try {
         if (!this.mail) throw new Error('Mail is not set up');
         const text = `${title}\n\n${observed}\n\n${link ? `Open: ${link}\n\n` : ''}Acknowledge it in the Control Center to stop the repeats.`;
-        await this.mail.sendPlatformMail({ to, subject: title.slice(0, 180), text, fromName: 'SoftdigitIMS Platform', kind: 'internal', html: `<p><strong>${escapeHtml(title)}</strong></p><p>${escapeHtml(observed)}</p>${link ? `<p><a href="${escapeHtml(link)}">Open the Control Center</a></p>` : ''}<p>Acknowledge it in the Control Center to stop the repeats.</p>` });
+        await this.mail.sendPlatformMail({ template: 'ops_page', to, subject: title.slice(0, 180), text, fromName: 'SoftdigitIMS Platform', kind: 'internal', html: `<p><strong>${escapeHtml(title)}</strong></p><p>${escapeHtml(observed)}</p>${link ? `<p><a href="${escapeHtml(link)}">Open the Control Center</a></p>` : ''}<p>Acknowledge it in the Control Center to stop the repeats.</p>` });
         results.push({ channel: 'email', to, ok: true });
       } catch (error) {
         results.push({ channel: 'email', to, ok: false, error: (error as Error).message.slice(0, 200) });

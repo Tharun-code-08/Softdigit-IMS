@@ -65,7 +65,7 @@ export class WorkspaceNoticesService {
       for (const to of addresses) {
         try {
           // Queued: a provider outage delays a notice instead of losing it.
-          await this.mail.sendPlatformMailLater({ to, ...rendered, companyId });
+          await this.mail.sendPlatformMailLater({ template: 'workspace_notice', to, ...rendered, companyId });
           queued += 1;
         } catch (error) {
           this.logger.warn(`Workspace notice ${notice.type} to one recipient was not sent: ${(error as Error).message}`);

@@ -293,7 +293,7 @@ describe('DocumentEmailService: a document made while the request runs (a credit
     mail.sendTenantMail.mockResolvedValue(sent());
     const result = await service.sendRenderedDocument(user, args());
     expect(result).toMatchObject({ sent: true, pdfAttached: true, attachment: 'CN-1.pdf', sentVia: 'relay', to: 'buyer@acme.test' });
-    expect(mail.sendTenantMail).toHaveBeenCalledWith(COMPANY, expect.objectContaining({ to: 'buyer@acme.test', subject: 'Credit note CN-1', fromName: 'Acme', attachments: [expect.objectContaining({ filename: 'CN-1.pdf' })] }));
+    expect(mail.sendTenantMail).toHaveBeenCalledWith(COMPANY, expect.objectContaining({ to: 'buyer@acme.test', subject: 'Credit note CN-1', fromName: 'Acme', attachments: [expect.objectContaining({ filename: 'CN-1.pdf' })] }), { outboxLogged: true });
     expect(outbox.rows[0]).toMatchObject({ entityType: 'credit-note', entityId: INVOICE, status: DocumentEmailStatus.SENT, recipient: 'buyer@acme.test' });
   });
 
