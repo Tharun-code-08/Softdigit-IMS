@@ -99,7 +99,8 @@ describe('Invitations for existing accounts (e2e)', () => {
       .set('X-CSRF-Token', owner.csrf)
       .send({ email: personEmail, roleId: sales.id, shopId: b.shopId });
     expect(res.status).toBe(201);
-    expect(sent).toHaveBeenCalledWith(b.companyId, expect.objectContaining({ to: personEmail, platformReplyTo: b.ownerEmail }));
+    // Logged under its template, which keeps the invitation's text out of the log.
+    expect(sent).toHaveBeenCalledWith(b.companyId, expect.objectContaining({ to: personEmail, platformReplyTo: b.ownerEmail }), { template: 'user_invite' });
   });
 
   it('the preview says an account exists', async () => {
