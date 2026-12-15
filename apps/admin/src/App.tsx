@@ -38,6 +38,8 @@ import { AlertsPage } from '@/pages/operations/AlertsPage';
 import { QueuesPage } from '@/pages/operations/QueuesPage';
 import { SystemHealthPage } from '@/pages/operations/SystemHealthPage';
 import { TracePage } from '@/pages/operations/TracePage';
+import { SchedulesPage } from '@/pages/operations/SchedulesPage';
+import { ReleasesPage } from '@/pages/operations/ReleasesPage';
 import { FeatureRegistryPage } from '@/pages/config/FeatureRegistryPage';
 import { TenantLimitsPage } from '@/pages/config/TenantLimitsPage';
 import { PlansPage } from '@/pages/billing/PlansPage';
@@ -78,6 +80,8 @@ export function App() {
           <Route path="/operations/queues" element={<QueuesPage />} />
           <Route path="/operations/alerts" element={<AlertsPage />} />
           <Route path="/operations/trace" element={<TracePage />} />
+          <Route path="/operations/schedules" element={<SchedulesPage />} />
+          <Route path="/operations/releases" element={<ReleasesPage />} />
           <Route path="/feature-flags" element={<FeatureRegistryPage />} />
           <Route path="/communications/deliveries" element={<DeliveriesPage />} />
           <Route path="/communications/suppressions" element={<SuppressionsPage />} />

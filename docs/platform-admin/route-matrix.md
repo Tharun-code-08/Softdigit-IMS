@@ -6,7 +6,7 @@ Every route below is behind `PlatformAdminGuard`: an allowlisted email (`PLATFOR
 
 Columns read the source with regular expressions (see the script): **Audit** and **System access** are per controller; **Used by** searches the front ends for the path and can miss dynamic paths.
 
-Total: 213 routes; used by the admin app: 204; by the web app only: 2; by neither: 7.
+Total: 220 routes; used by the admin app: 211; by the web app only: 2; by neither: 7.
 
 | Method | Path | Controller | Throttled | Audit | System access | Used by |
 |---|---|---|---|---|---|---|
@@ -85,12 +85,19 @@ Total: 213 routes; used by the admin app: 204; by the web app only: 2; by neithe
 | GET | `platform/ops/health/history` | PlatformOpsController | yes | yes | yes | admin |
 | GET | `platform/ops/job-failures` | PlatformOpsController | yes | yes | yes | admin |
 | GET | `platform/ops/job-failures/:id` | PlatformOpsController | yes | yes | yes | admin |
+| PUT | `platform/ops/min-versions` | PlatformMonitoringController | yes | yes | no | admin |
+| GET | `platform/ops/pager` | PlatformMonitoringController | yes | yes | no | admin |
+| PUT | `platform/ops/pager` | PlatformMonitoringController | yes | yes | no | admin |
+| POST | `platform/ops/pager/test` | PlatformMonitoringController | yes | yes | no | admin |
 | GET | `platform/ops/queues` | PlatformOpsController | yes | yes | yes | admin |
 | GET | `platform/ops/queues/:name/failed` | PlatformOpsController | yes | yes | yes | admin |
 | POST | `platform/ops/queues/:name/jobs/:jobId/retry` | PlatformOpsController | yes | yes | yes | admin, web |
 | POST | `platform/ops/queues/:name/pause` | PlatformOpsController | yes | yes | yes | admin |
 | POST | `platform/ops/queues/:name/resume` | PlatformOpsController | yes | yes | yes | admin |
+| GET | `platform/ops/releases` | PlatformMonitoringController | yes | yes | no | admin |
+| POST | `platform/ops/releases` | PlatformMonitoringController | yes | yes | no | admin |
 | GET | `platform/ops/resources` | PlatformOpsController | yes | yes | yes | admin |
+| GET | `platform/ops/schedules` | PlatformMonitoringController | yes | yes | no | admin |
 | GET | `platform/ops/trace/:requestId` | PlatformOpsController | yes | yes | yes | admin |
 | GET | `platform/overview/funnel` | PlatformOverviewController | yes | yes | yes | admin |
 | GET | `platform/overview/health` | PlatformOverviewController | yes | yes | yes | admin, web |

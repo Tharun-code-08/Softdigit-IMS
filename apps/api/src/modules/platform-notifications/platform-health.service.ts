@@ -14,6 +14,8 @@ import { MetricsService } from '../../common/observability/metrics.service';
 import { OpsAlertsService } from './ops-alerts.service';
 import { OpsHealthService } from './ops-health.service';
 import { OpsQueuesService } from './ops-queues.service';
+import { OpsPagerService } from './ops-pager.service';
+import { OutsideChecksService } from './outside-checks.service';
 
 const MONITORED_QUEUES = [
   'exports',
@@ -39,6 +41,8 @@ export class PlatformHealthService {
     private readonly opsAlerts: OpsAlertsService,
     @Optional() private readonly securityEvents?: SecurityEventsService,
     @Optional() private readonly retention?: DataRetentionService,
+    @Optional() private readonly outside?: OutsideChecksService,
+    @Optional() private readonly pager?: OpsPagerService,
   ) {}
 
   /**
@@ -161,10 +165,22 @@ export class PlatformHealthService {
     await this.opsHealth.record(health.components, new Date(health.checkedAt));
     const security = await this.securityCounts();
     const support = await this.supportCounts();
-    const alerts = await this.opsAlerts.evaluate({ components: health.components, snapshot, queues: queues.queues, ...(security ? { security } : {}), ...(support ? { support } : {}) });
+    // Release 12: payment webhooks, WhatsApp, sign-in codes, push, websites and backups. A reading that fails is left out.
+    const outside = await this.outside?.collect().catch((error: Error) => {
+      this.logger.warn(`Outside checks not read: ${error.message}`);
+      return undefined;
+    });
+    const alerts = await this.opsAlerts.evaluate({ components: health.components, snapshot, queues: queues.queues, ...(security ? { security } : {}), ...(support ? { support } : {}), ...(outside ? { outside } : {}) });
+    // Critical alerts nobody has acknowledged page the on-call contacts, again every few minutes, except in maintenance.
+    const paging = await this.pager?.run().catch((error: Error) => {
+      this.logger.warn(`Paging failed: ${error.message}`);
+      return undefined;
+    });
+    // Last: the outside monitor hears from us only when the whole check ran.
+    await this.outside?.pingHeartbeat();
     await this.securityEvents?.prune().catch((error: Error) => this.logger.warn(`Security event retention failed: ${error.message}`));
     await this.retention?.runIfDue();
-    return { dispatched: alerts.notified, alerts, snapshot };
+    return { dispatched: alerts.notified, alerts, snapshot, paging };
   }
 
   /** Support chats waiting for a person whose first-response deadline has passed (the queue both apps feed). */

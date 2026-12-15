@@ -67,3 +67,60 @@ export class AlertsQueryDto {
   @IsIn(['live', 'resolved', 'all'])
   status?: 'live' | 'resolved' | 'all';
 }
+
+/** Release 12: who is paged for a critical alert and how often it repeats. */
+export class PagerSettingsDto extends ReasonedChangeDto {
+  @ApiProperty({ type: [String], description: 'Up to 5 email addresses' })
+  @IsString({ each: true })
+  @MaxLength(254, { each: true })
+  emails!: string[];
+
+  @ApiProperty({ type: [String], description: 'Up to 5 WhatsApp numbers with country code, like +919876543210' })
+  @IsString({ each: true })
+  @Matches(/^\+[1-9]\d{7,14}$/, { each: true })
+  whatsappNumbers!: string[];
+
+  @ApiProperty({ minimum: 5, maximum: 240 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(5)
+  @Max(240)
+  repeatMinutes!: number;
+}
+
+/** A release recorded by hand: a phone or desktop release, or a server deploy that sets no APP_VERSION. */
+export class AddReleaseDto extends ReasonedChangeDto {
+  @ApiProperty({ example: '2.4.0' })
+  @IsString()
+  @Matches(/^[A-Za-z0-9._+-]{1,80}$/)
+  version!: string;
+
+  @ApiPropertyOptional({ example: 'a1b2c3d' })
+  @IsOptional()
+  @Matches(/^[0-9a-f]{7,40}$/)
+  commitSha?: string;
+
+  @ApiProperty({ maxLength: 1000 })
+  @IsString()
+  @MinLength(3)
+  @MaxLength(1000)
+  notes!: string;
+}
+
+/** The lowest app versions still served; empty for no minimum. */
+export class MinVersionsDto extends ReasonedChangeDto {
+  @ApiPropertyOptional({ example: '2.4.0' })
+  @IsOptional()
+  @IsString()
+  android?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  ios?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  desktop?: string | null;
+}
