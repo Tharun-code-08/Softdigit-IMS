@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsInt, IsObject, IsOptional, IsString, Min } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
@@ -8,6 +8,7 @@ import { RequirePermission } from '@/common/decorators/require-permission.decora
 import type { RequestUser } from '@/common/types/request-user';
 import { AiSettingsService } from './ai-settings.service';
 import { PlatformHealthService } from '../ai/platform-health.service';
+import { activityDays, WhatsAppActivityService } from '../insights/whatsapp-activity.service';
 
 class UpdateAiSettingsDto {
   @ApiPropertyOptional({ example: 'deepseek' })
@@ -72,6 +73,7 @@ export class AiSettingsController {
   constructor(
     private readonly settings: AiSettingsService,
     private readonly health: PlatformHealthService,
+    private readonly activity: WhatsAppActivityService,
   ) {}
 
   @RequirePermission('api:manage')
@@ -105,6 +107,14 @@ export class AiSettingsController {
   async promptHistory(@CurrentUser() user: RequestUser) {
     if (!user.companyId) return [];
     return this.settings.promptHistory(user.companyId);
+  }
+
+  @RequirePermission('api:manage')
+  @Get('whatsapp-activity')
+  @ApiOperation({ summary: 'What the WhatsApp forms, drafts and messages did for this company, and what failed (counts only)' })
+  async whatsappActivity(@CurrentUser() user: RequestUser, @Query('days') days?: string) {
+    if (!user.companyId) return null;
+    return this.activity.summary(user.companyId, activityDays(days));
   }
 
   @RequirePermission('api:manage')

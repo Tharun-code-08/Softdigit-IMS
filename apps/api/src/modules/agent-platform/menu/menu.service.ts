@@ -17,6 +17,9 @@ import { DocumentFinderService, documentCaption, rowDescription, type FoundDocum
 import { KIND_LABEL, isFindableKind, parseDocumentRequest, type DocumentRequest, type FindableKind } from './document-request';
 import { BACK_ROW, MENUS, MODULE_OF_KIND, editPickId, menuId, parseMenuId, pickId, receivePickId, rowId, type MenuKey, type MenuRow, type Need, type ParsedId } from './menu-definition';
 import { parseEditProductRequest, type EditProductRequest } from './product-request';
+import { parseActivityRequest } from './activity-request';
+import { activityText } from '../insights/whatsapp-activity.format';
+import { ACTIVITY_MAX_DAYS, WhatsAppActivityService } from '../insights/whatsapp-activity.service';
 import { parseReceiveRequest, type ReceiveRequest } from './receive-request';
 import { parseSalesRequest, type SalesRequest } from './sales-request';
 import { SalesMenuService, type SalesViewer } from './sales-menu.service';
@@ -61,11 +64,12 @@ export class MenuService {
     private readonly receipts: GoodsReceiptWriteToolsService,
     private readonly sales: SalesMenuService,
     private readonly transfers: StockTransferWriteToolsService,
+    private readonly activity: WhatsAppActivityService,
   ) {}
 
   /** Whether the text is one of the menu's ids or a clear request for a document. No lookups. */
   static recognises(text: string): boolean {
-    return parseMenuId(text) !== null || parseDocumentRequest(text) !== null || parseEditProductRequest(text) !== null || parseReceiveRequest(text) !== null || parseSalesRequest(text) !== null;
+    return parseMenuId(text) !== null || parseDocumentRequest(text) !== null || parseEditProductRequest(text) !== null || parseReceiveRequest(text) !== null || parseSalesRequest(text) !== null || parseActivityRequest(text) !== null;
   }
 
   /** `conversationId` is the chat the answer is for: a form opened from the menu finds its way back to it. */
@@ -75,7 +79,8 @@ export class MenuService {
     const edit = id || request ? null : parseEditProductRequest(text);
     const receive = id || request || edit ? null : parseReceiveRequest(text);
     const salesAsk = id || request || edit || receive ? null : parseSalesRequest(text);
-    if (!id && !request && !edit && !receive && !salesAsk) return null;
+    const activityAsk = id || request || edit || receive || salesAsk ? null : parseActivityRequest(text);
+    if (!id && !request && !edit && !receive && !salesAsk && !activityAsk) return null;
     // A typed "edit product ..." is the menu's only when the edit form can be offered; otherwise the assistant takes it, as before.
     if (edit && (!conversationId || !this.editProductForm.isAvailable())) return null;
     // Likewise "receive PO 42": the menu's only when the receive form can be offered.
@@ -88,6 +93,7 @@ export class MenuService {
     try {
       if (edit) return await this.editProduct(link, viewer, edit, conversationId!);
       if (receive) return { reply: await this.receiveGoods(link, viewer, receive, conversationId!) };
+      if (activityAsk) return { reply: await this.whatsappActivity(viewer, activityAsk.days) };
       if (salesAsk) return { reply: await this.salesRequest(link, viewer, salesAsk, conversationId) };
       if (id?.type === 'confirm') return { reply: await this.sales.draftConfirm(this.salesViewer(link, viewer, conversationId), id.id) };
       if (id?.type === 'invoice') return { reply: await this.sales.draftInvoice(this.salesViewer(link, viewer, conversationId), id.id) };
@@ -232,6 +238,15 @@ export class MenuService {
     if (!conversationId) return { body: 'I can’t open that form here. Type *edit product* and its name in the chat.' };
     const form = await this.editProductForm.open(link, viewer.user, conversationId, productId);
     return form ?? { body: 'I can’t open the edit form right now. You can tell me the change instead, for example *change the selling price of basmati rice to 470*.' };
+  }
+
+  // ── How the WhatsApp paths are doing ───────────────────────────────────
+
+  /** "whatsapp activity": counts of what the forms and drafts did and what failed, for an administrator (the same permission as the AI settings). */
+  private async whatsappActivity(viewer: Viewer, days?: number): Promise<OutboundReply> {
+    if (!this.holds(viewer.user, 'api:manage') || !viewer.user.companyId) return { body: 'Only an administrator can see WhatsApp activity.' };
+    const span = Math.min(Math.max(days ?? 7, 1), ACTIVITY_MAX_DAYS);
+    return { body: activityText(await this.activity.summary(viewer.user.companyId, span)) };
   }
 
   // ── Posting a stock transfer ───────────────────────────────────────────

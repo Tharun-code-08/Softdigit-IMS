@@ -128,6 +128,7 @@ import { SalesOrderAnswerHandler } from './flows/sales-order-answer.handler';
 import { SalesOrderFormService } from './flows/sales-order-form.service';
 import { FlowSessionCleanupService, FlowSessionService } from './flows/flow-session.service';
 import { DocumentFinderService } from './menu/document-finder.service';
+import { WhatsAppActivityService } from './insights/whatsapp-activity.service';
 import { MenuService } from './menu/menu.service';
 import { SalesMenuService } from './menu/sales-menu.service';
 import { LinkTokenCleanupService } from './link/link-token-cleanup.service';
@@ -279,6 +280,7 @@ import { SummarizationService } from './ai/summarization.service';
     ListDraftChatService,
     MenuService,
     SalesMenuService,
+    WhatsAppActivityService,
     DocumentFinderService,
     FlowSessionService,
     FlowSessionCleanupService,

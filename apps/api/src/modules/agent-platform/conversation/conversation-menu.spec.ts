@@ -65,6 +65,23 @@ describe('ConversationService: the menu', () => {
     expect(h.menus.handle).not.toHaveBeenCalled();
   });
 
+  it('a report that is a typed question (sales this month, top sellers) is answered while a draft waits, and the draft keeps waiting', async () => {
+    for (const text of ['sales this month', 'yesterday sales', 'top selling this month', 'top selling products']) {
+      const h = build({ pending: { taskNumber: 5 }, handle: jest.fn().mockResolvedValue({ rewrite: text }), freeAnswer: { body: '📈 report', live: true } });
+      const out = await h.reply('a:reports.month');
+      expect(out).toMatchObject({ body: '📈 report' });
+      expect(h.freeAnswers.tryAnswer).toHaveBeenCalledWith(expect.objectContaining({ text }));
+      expect(h.tasks.findPending).not.toHaveBeenCalled();
+      expect(h.taskFlow.pendingReminder).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a row that only carries on as a request to the assistant is still a reply to the waiting draft', async () => {
+    const h = build({ pending: { taskNumber: 5 }, handle: jest.fn().mockResolvedValue({ rewrite: 'I want to create a purchase order.' }) });
+    await h.reply('a:purchase.create');
+    expect(h.tasks.findPending).toHaveBeenCalled();
+  });
+
   it('a report row is answered as if typed, and is answered even while a draft is waiting, which keeps waiting', async () => {
     const h = build({ pending: { taskNumber: 5 }, handle: jest.fn().mockResolvedValue({ rewrite: 'snapshot' }), freeAnswer: { body: '📊 Snapshot', live: true } });
     const out = await h.reply('a:reports.snapshot');

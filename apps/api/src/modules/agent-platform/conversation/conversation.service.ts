@@ -18,6 +18,7 @@ import { IntentService, MAIN_BUTTONS } from '../intent/intent.service';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { matchRule } from '../free-answers/rules';
 import { matchShortcut } from '../free-answers/data-shortcuts.service';
+import { parseTextShortcut } from '../free-answers/text-shortcuts';
 import { MenuService } from '../menu/menu.service';
 import { FlowAnswerService, SESSION_PROBLEM_REPLY } from '../flows/flow-answer.service';
 import { FlowSessionService } from '../flows/flow-session.service';
@@ -421,7 +422,8 @@ export class ConversationService {
       }
     }
     // A read-only report tapped from the menu is not a reply to the waiting draft: it is answered, and the draft keeps waiting.
-    const readOnlyTap = menuTap && matchShortcut(rawText) !== null;
+    // (Both the fixed report buttons and the typed ones, such as "sales this month" and "top selling this month".)
+    const readOnlyTap = menuTap && (matchShortcut(rawText) !== null || parseTextShortcut(rawText) !== null);
 
     // 2. Task pending — approve/cancel takes priority.
     const pending = readOnlyTap ? null : await this.tasks.findPending(conversation.id);

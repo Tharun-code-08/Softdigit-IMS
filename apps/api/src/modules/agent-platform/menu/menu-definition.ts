@@ -171,10 +171,13 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
     rows: [
       { key: 'snapshot', title: 'Business snapshot', description: 'Orders, revenue, low stock, overdue', action: { type: 'say', text: 'snapshot' }, needs: { tool: 'sales_overview' } },
       { key: 'revenue', title: 'Today’s sales', description: 'Revenue and number of orders', action: { type: 'say', text: 'revenue' }, needs: { tool: 'sales_overview' } },
+      { key: 'yesterday', title: 'Yesterday’s sales', description: 'Revenue and number of orders', action: { type: 'say', text: 'yesterday sales' }, needs: { tool: 'sales_overview' } },
       { key: 'week', title: 'Sales this week', description: 'Monday to today', action: { type: 'say', text: 'how are sales this week' }, needs: { tool: 'sales_overview' } },
+      { key: 'month', title: 'Sales this month', description: 'First of the month to today', action: { type: 'say', text: 'sales this month' }, needs: { tool: 'sales_overview' } },
+      { key: 'topmonth', title: 'Top sellers', description: 'What sold most this month', action: { type: 'say', text: 'top selling this month' }, needs: { tool: 'top_selling' } },
       { key: 'low', title: 'Low stock', description: 'Products at or below minimum', action: { type: 'say', text: 'low_stock' }, needs: { tool: 'low_stock' } },
       { key: 'overdue', title: 'Overdue payments', description: 'Who owes you the most', action: { type: 'say', text: 'overdue' }, needs: { tool: 'list_invoices' } },
-      { key: 'unpaid', title: 'Unpaid invoices', description: 'Everything not yet paid', action: { type: 'say', text: 'unpaid' }, needs: { tool: 'list_invoices' } },
+      { key: 'unpaid', title: 'Unpaid invoices', description: 'Everything not yet paid', action: { type: 'say', text: 'unpaid invoices' }, needs: { tool: 'list_invoices' } },
     ],
   },
 };

@@ -31,6 +31,7 @@ function build(options: { tools?: string[]; role?: string; permissions?: string[
   };
   const receipts = { draftPostGoodsReceipt: jest.fn().mockResolvedValue(options.post === undefined ? { task_number: 31, summary: '📦 *Post goods receipt GR-00007*' } : options.post) };
   const transfers = { draftPostStockTransfer: jest.fn().mockResolvedValue(options.postTransfer === undefined ? { task_number: 51, summary: '🔄 *Post stock transfer ST-00001*' } : options.postTransfer) };
+  const activity = { summary: jest.fn().mockResolvedValue({ days: 7, since: '2026-12-09T00:00:00.000Z', forms: [{ key: 'purchase_order', label: 'Purchase order', opened: 4, submitted: 3, expired: 1, cancelled: 0, stillOpen: 0 }], drafts: [], failedDrafts: [], messages: [], failedMessages: [] }) };
   const reply = (body: string) => jest.fn().mockResolvedValue({ body });
   const sales = {
     invoiceOrders: options.sales?.invoiceOrders ?? reply('invoice orders'),
@@ -40,8 +41,8 @@ function build(options: { tools?: string[]; role?: string; permissions?: string[
     statusOf: options.sales?.statusOf ?? reply('status'),
     paymentStatusByNumber: options.sales?.paymentStatusByNumber ?? reply('status by number'),
   };
-  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, forms as never, editProductForm as never, products as never, receiveForm as never, receipts as never, sales as never, transfers as never);
-  return { service, links, settings, registry, pdfs, modules, finder, forms, editProductForm, products, receiveForm, receipts, sales, transfers };
+  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, forms as never, editProductForm as never, products as never, receiveForm as never, receipts as never, sales as never, transfers as never, activity as never);
+  return { service, links, settings, registry, pdfs, modules, finder, forms, editProductForm, products, receiveForm, receipts, sales, transfers, activity };
 }
 
 const rowsOf = (outcome: Awaited<ReturnType<MenuService['handle']>>) => {
@@ -585,3 +586,36 @@ describe('MenuService: inventory and returns', () => {
     expect(rowsOf(await no.service.handle(link, 'm:receipts')).map((r) => r.id)).not.toContain('a:receipts.return');
   });
 });
+
+describe('MenuService: WhatsApp activity', () => {
+  it('an administrator gets the counts, for the company, for a week unless they say otherwise', async () => {
+    const h = build();
+    const out = await h.service.handle(link, 'whatsapp activity', 'conv-9');
+    expect(h.activity.summary).toHaveBeenCalledWith('c1', 7);
+    expect(out).toMatchObject({ reply: { body: expect.stringContaining('WhatsApp activity, last 7 days') } });
+    await h.service.handle(link, 'whatsapp activity 30 days');
+    expect(h.activity.summary).toHaveBeenLastCalledWith('c1', 30);
+    await h.service.handle(link, 'whatsapp activity 99 days');
+    expect(h.activity.summary).toHaveBeenLastCalledWith('c1', 90);
+    await h.service.handle(link, 'whatsapp activity 1 day');
+    expect(h.activity.summary).toHaveBeenLastCalledWith('c1', 1);
+  });
+
+  it('anyone without the settings permission is told, and nothing is read', async () => {
+    const h = build({ role: 'SHOP_USER', permissions: ['shop:write'] });
+    await expect(h.service.handle(link, 'whatsapp activity')).resolves.toEqual({ reply: { body: 'Only an administrator can see WhatsApp activity.' } });
+    expect(h.activity.summary).not.toHaveBeenCalled();
+    const allowed = build({ role: 'SHOP_USER', permissions: ['api:manage'] });
+    await allowed.service.handle(link, 'whatsapp activity');
+    expect(allowed.activity.summary).toHaveBeenCalled();
+  });
+
+  it('is recognised only as the whole message, and a failure is a line', async () => {
+    expect(MenuService.recognises('whatsapp activity')).toBe(true);
+    expect(MenuService.recognises('how do I use whatsapp?')).toBe(false);
+    const h = build();
+    h.activity.summary.mockRejectedValue(new Error('database is down'));
+    await expect(h.service.handle(link, 'whatsapp activity')).resolves.toEqual({ reply: { body: expect.stringContaining('could not do that right now') } });
+  });
+});
+

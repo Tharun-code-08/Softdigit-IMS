@@ -2,7 +2,7 @@
 
 Written 2026-12-16. Scope set by the user the same day: Softdigit IMS must be operable end to end from WhatsApp (products, purchase orders, goods receipts, supplier bills, sales orders, invoices, document retrieval, inventory, reports), with no "continue on the website" step for those tasks. This document is the design step that comes before building any single form. It supersedes the phase list in the 2026-12-16 chat; it builds on `docs/whatsapp-flow-plan.md` and `docs/chat-actions.md`.
 
-Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. Phase 5 (goods receipt form, the receipt's PDF, and posting to stock as a second approval) is built, section 18; supplier bill intake and reconciliation are not. Phase 6 (sales order form, its PDF, stock on the draft) is built, section 19. Phase 7 (confirm an order, invoice it or invoice a customer directly, the invoice's PDF, payment status) is built, section 20. Phase 8 (stock transfer and its posting, write-off, stock count, customer and supplier returns) is built, section 21. None of the forms has been run against Meta or a phone.
+Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. Phase 5 (goods receipt form, the receipt's PDF, and posting to stock as a second approval) is built, section 18; supplier bill intake and reconciliation are not. Phase 6 (sales order form, its PDF, stock on the draft) is built, section 19. Phase 7 (confirm an order, invoice it or invoice a customer directly, the invoice's PDF, payment status) is built, section 20. Phase 8 (stock transfer and its posting, write-off, stock count, customer and supplier returns) is built, section 21. Phase 9 (reports polish, WhatsApp activity view) is built, section 22, which also checks the programme against section 12. None of the forms has been run against Meta or a phone.
 
 ## 1. What exists (checked in the code, not assumed)
 
@@ -163,7 +163,7 @@ Sizes are relative (S, M, L), not time. Each phase ends with its end-to-end test
 | 6 | Sales order form, the SO's PDF after Approve, and what is in stock shown on the draft. **Built**, section 19. "Live" means read when the draft is made, not while the form is open (that would need an endpoint) | M | yes (a fifth Flow) |
 | 7 | Confirm a sales order; invoice from a sales order or direct; the invoice's PDF after Approve; payment status and history (read only). **Built**, section 20. Payments are not recorded from WhatsApp | M | yes (a sixth Flow) |
 | 8 | Inventory forms: stock transfer (with a separate Post), write-off, stock count, customer return, supplier return. **Built**, section 21 | M | yes (five more Flows) |
-| 9 | Reports menu polish; usage and failure dashboards for the new paths | S | no |
+| 9 | Reports menu polish; usage and failure view for the new paths. **Built**, section 22: an API endpoint and a typed "whatsapp activity" reply for administrators. There is no web dashboard page | S | no |
 
 Why retrieval moved up: the PDF renderers and access checks already exist, so "send me invoice 42" is a small step that gives owners value before any form exists, and it builds the document-send capability the later phases need.
 
@@ -447,3 +447,47 @@ Not done, and known limits:
 - **Goods issue and material requests** are not on a form (the assistant's `create_goods_issue` remains available in chat).
 - **No batch or expiry on a count or transfer line.**
 - Same open risks as sections 15 to 20: the Flow JSON has not met Meta's validator, phone behaviour is unverified, and the joins (warehouse and party lookups, drafting) are tested with the database faked, including round trips through the real session service, not against a real database. Meta setup remains the last step.
+
+## 22. Phase 9 as built (2026-12-16): reports, and a view of how the WhatsApp paths are doing
+
+**Reports.** The Reports menu now has nine rows: snapshot, today, **yesterday**, this week, **this month**, **top sellers this month**, low stock, overdue, unpaid. Every row is answered from live data with no model call. Writing the test that proves that found two real defects, both fixed:
+
+1. **The "Unpaid invoices" row sent the word `unpaid`, which no shortcut knows**, so tapping it went to the AI: slower, costing an AI call, and free to answer differently each time. It now sends `unpaid invoices`.
+2. **A report tapped while a draft was waiting was treated as a reply to the draft** if it was one of the typed-question reports (sales this month, top sellers, and the existing Sales menu's top sellers). Only the fixed button reports were recognised as read-only, so the person got the task reminder instead of the report. Typed-question reports are now answered and the draft keeps waiting, as the fixed ones already did.
+
+`menu-reports.spec.ts` keeps both from coming back: every Reports row, and every non-drafting `say` row in any menu, must be a question the shortcuts answer.
+
+**A view of the new paths.** An administrator (the permission that guards the AI settings, `api:manage`) can see, for a period of 1 to 90 days (a week by default):
+
+- **Forms:** per form, how many were opened and submitted, and how many were not finished (expired or cancelled; a form past its time that nobody answered counts as expired). This is where a form people abandon shows up.
+- **Drafts:** per kind, how many were made, approved, failed, cancelled, still waiting.
+- **What failed:** the most frequent reasons drafts failed and messages were not delivered, one line each, with phone numbers and long ids hidden, and the kind of message (text, buttons, lists, PDF documents, forms).
+
+Two ways in: `GET /agent-platform/settings/whatsapp-activity?days=30`, and typing **whatsapp activity** (or `whatsapp activity 30 days`) in WhatsApp, which answers with a short summary and a "Needs a look" block. Counts only: no message text, no names, no payloads are read. Scoped to the caller's company and to WhatsApp conversations, and a person without the permission is told so rather than shown nothing.
+
+**What is not built:** a **web page** for it (the endpoint returns the figures a page would draw); alerts when a form's completion rate drops or failures spike; per-person breakdowns (deliberately not: this is about the paths, not the people); cost per form (the AI usage figures that exist are per person and per model). I have not checked whether matching a typed list can call a model: the matcher has a "second look" for close names, so a form's cost is not assumed to be zero.
+
+### Where the programme stands against section 12
+
+Everything below is **built and tested in code, and none of it has been run against Meta, a phone or a real database**. That is the honest line between "implemented" and "works for a shop owner today".
+
+| Definition of done | Status |
+|---|---|
+| Create a product | Built (Add Product form, Edit Product form) |
+| Create a PO and get its PDF | Built (PO form; PDF after Approve) |
+| Receive goods against it (draft, then post) | Built (receive form; Post to stock as a second approval) |
+| Upload the supplier bill **and see discrepancies** | **Not built.** The photo-to-supplier-bill draft exists as before; matching it against the order and the receipt is not done (section 18) |
+| Create a sales order | Built (form; stock shown on the draft) |
+| Generate an invoice and get the PDF | Built (confirm, invoice from the order or direct, PDF after Approve) |
+| Retrieve any earlier document | Built (menu, typed requests, PDF in chat) |
+| Check stock and reports | Built (shortcuts, nine report rows) |
+| Inventory: transfer, write-off, count, returns | Built (section 21) |
+| Payments | App-only by decision; payment **status** is readable from WhatsApp |
+| The exceptions in section 7 named in the product | Partly: the forms and drafts say what they do not do where it matters (an invoice is issued on Approve, a write-off posts at once); there is no single place that lists them to a user |
+
+**What stands between this and a pilot, in order:**
+
+1. **Meta setup** (the step you put last): publish the eleven Flows (`npm run whatsapp:flows`), set their ids, and try each form on a phone in draft mode (`WHATSAPP_FLOWS_MODE=draft`). Meta's validator may reject JSON that passed the documented-limits check, and real phones may lay a screen out differently from what the JSON suggests. Expect a round of fixes here.
+2. **Run the joins against a real database** (an integration run with seeded data): every form's customer, supplier, warehouse, order and stock lookups are tested with the database faked.
+3. **Supplier bill reconciliation**, the one definition-of-done item not built.
+4. **Smaller known gaps**, each listed in its phase section: serial-numbered products on transfers, direct invoices with product lines and GST, per-line discount and tax on orders, and a delivery date on sales orders.
