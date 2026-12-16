@@ -34,7 +34,9 @@ export type MenuAction =
   /** Opens a WhatsApp form (Flow). When it cannot be offered (not set up, not allowed, module off) it carries on as `fallback` typed. */
   | { type: 'form'; form: string; fallback: string }
   /** Lists the purchase orders that still have goods to receive (one is opened at once); the pick opens the receive form. Carries on as `fallback` typed when the form cannot be offered. */
-  | { type: 'receive'; fallback: string };
+  | { type: 'receive'; fallback: string }
+  /** The steps after a sales order: lists the draft orders to confirm, or the confirmed ones that are ready to invoice. */
+  | { type: 'sales'; step: 'confirm' | 'invoice' };
 
 export type MenuRow = { key: string; title: string; description: string; action: MenuAction; needs?: Need };
 
@@ -54,6 +56,7 @@ const find = (kind: FindableKind, mode: FindMode): MenuAction => ({ type: 'find'
 const read = (kind: FindableKind): Need => ({ read: kind });
 
 const CHECK_STOCK = 'Type the product name, code or barcode, for example *stock of sugar*.';
+const PAYMENT_STATUS = 'Type it the way you’d say it, for example:\n• *payment status of invoice 42*\n• *has invoice 42 been paid?*';
 const BILL_PHOTO = 'Send a photo or PDF of the bill and I’ll read it into a draft for you to check and approve.';
 
 export const MENUS: Record<MenuKey, MenuDefinition> = {
@@ -111,6 +114,7 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
     button: 'Choose',
     rows: [
       { key: 'create', title: 'Create a sales order', description: 'A short form with lists to pick from', action: { type: 'form', form: 'sales_order', fallback: 'I want to create a sales order.' }, needs: { tool: 'create_sales_order' } },
+      { key: 'confirm', title: 'Confirm an order', description: 'Make a draft order firm', action: { type: 'sales', step: 'confirm' }, needs: { tool: 'confirm_sales_order' } },
       { key: 'last', title: 'Last sales order', description: 'Get its PDF', action: find('sales-order', 'last'), needs: read('sales-order') },
       { key: 'recent', title: 'Recent sales orders', description: 'Pick one to get its PDF', action: find('sales-order', 'recent'), needs: read('sales-order') },
       { key: 'top', title: 'Top sellers', description: 'What sells best', action: { type: 'say', text: 'top selling products' }, needs: { tool: 'top_selling' } },
@@ -121,7 +125,9 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
     body: 'Invoices: what would you like to do?',
     button: 'Choose',
     rows: [
-      { key: 'create', title: 'Create an invoice', description: 'I’ll ask for the details', action: { type: 'say', text: 'I want to create an invoice.' }, needs: { tool: 'create_invoice' } },
+      { key: 'fromso', title: 'Invoice a sales order', description: 'Pick a confirmed order', action: { type: 'sales', step: 'invoice' }, needs: { tool: 'create_invoice' } },
+      { key: 'create', title: 'Invoice a customer', description: 'A short form: customer and total', action: { type: 'form', form: 'invoice', fallback: 'I want to create an invoice.' }, needs: { tool: 'create_invoice' } },
+      { key: 'status', title: 'Payment status', description: 'What is paid and due on an invoice', action: { type: 'tell', text: PAYMENT_STATUS }, needs: { read: 'invoice' } },
       { key: 'last', title: 'Last invoice', description: 'Get its PDF', action: find('invoice', 'last'), needs: read('invoice') },
       { key: 'recent', title: 'Recent invoices', description: 'Pick one to get its PDF', action: find('invoice', 'recent'), needs: read('invoice') },
       { key: 'outstanding', title: 'Outstanding invoices', description: 'Unpaid, oldest first', action: find('invoice', 'outstanding'), needs: read('invoice') },
@@ -180,6 +186,12 @@ export const pickId = (kind: FindableKind, id: string): string => `d:${kind}:${i
 export const editPickId = (productId: string): string => `e:${productId}`;
 /** A purchase order picked from the list of orders with goods to receive. */
 export const receivePickId = (poId: string): string => `r:${poId}`;
+/** The "Confirm order" button under a sales order saved as a draft: the order's id, never anything else. */
+export const confirmOrderId = (soId: string): string => `c:${soId}`;
+/** A confirmed sales order picked to invoice (from the list, or the button under a confirmed order). */
+export const invoiceOrderId = (soId: string): string => `i:${soId}`;
+/** An invoice picked to see its payment status. */
+export const paymentStatusId = (invoiceId: string): string => `s:${invoiceId}`;
 /** The "Post to stock" button under an approved goods receipt: the receipt's id, never anything else. */
 export const postReceiptId = (grId: string): string => `g:${grId}`;
 
@@ -189,13 +201,16 @@ const PICK_ID = /^d:([a-z-]+):([0-9a-f-]{36})$/i;
 const EDIT_PICK_ID = /^e:([0-9a-f-]{36})$/i;
 const RECEIVE_PICK_ID = /^r:([0-9a-f-]{36})$/i;
 const POST_ID = /^g:([0-9a-f-]{36})$/i;
+const CONFIRM_ID = /^c:([0-9a-f-]{36})$/i;
+const INVOICE_ID = /^i:([0-9a-f-]{36})$/i;
+const STATUS_ID = /^s:([0-9a-f-]{36})$/i;
 
 export function isMenuKey(value: string): value is MenuKey {
   return Object.hasOwn(MENUS, value);
 }
 
 /** What a tapped id is, or null when it is none of ours. */
-export type ParsedId = { type: 'menu'; key: MenuKey } | { type: 'row'; menu: MenuKey; row: MenuRow } | { type: 'pick'; kind: string; id: string } | { type: 'edit'; id: string } | { type: 'receive'; id: string } | { type: 'post'; id: string };
+export type ParsedId = { type: 'menu'; key: MenuKey } | { type: 'row'; menu: MenuKey; row: MenuRow } | { type: 'pick'; kind: string; id: string } | { type: 'edit'; id: string } | { type: 'receive'; id: string } | { type: 'post'; id: string } | { type: 'confirm'; id: string } | { type: 'invoice'; id: string } | { type: 'status'; id: string };
 
 export function parseMenuId(text: string): ParsedId | null {
   const t = text.trim();
@@ -214,5 +229,11 @@ export function parseMenuId(text: string): ParsedId | null {
   const receive = RECEIVE_PICK_ID.exec(t);
   if (receive) return { type: 'receive', id: receive[1]! };
   const post = POST_ID.exec(t);
-  return post ? { type: 'post', id: post[1]! } : null;
+  if (post) return { type: 'post', id: post[1]! };
+  const confirm = CONFIRM_ID.exec(t);
+  if (confirm) return { type: 'confirm', id: confirm[1]! };
+  const invoice = INVOICE_ID.exec(t);
+  if (invoice) return { type: 'invoice', id: invoice[1]! };
+  const status = STATUS_ID.exec(t);
+  return status ? { type: 'status', id: status[1]! } : null;
 }

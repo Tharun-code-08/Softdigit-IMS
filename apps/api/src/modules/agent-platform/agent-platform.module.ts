@@ -112,6 +112,8 @@ import { EditProductAnswerHandler } from './flows/edit-product-answer.handler';
 import { EditProductFormService } from './flows/edit-product-form.service';
 import { FlowAnswerService } from './flows/flow-answer.service';
 import { FlowFormRegistry } from './flows/flow-form';
+import { InvoiceAnswerHandler } from './flows/invoice-answer.handler';
+import { InvoiceFormService } from './flows/invoice-form.service';
 import { PurchaseOrderAnswerHandler } from './flows/purchase-order-answer.handler';
 import { ReceiveGoodsAnswerHandler } from './flows/receive-goods-answer.handler';
 import { ReceiveGoodsFormService } from './flows/receive-goods-form.service';
@@ -121,6 +123,7 @@ import { SalesOrderFormService } from './flows/sales-order-form.service';
 import { FlowSessionCleanupService, FlowSessionService } from './flows/flow-session.service';
 import { DocumentFinderService } from './menu/document-finder.service';
 import { MenuService } from './menu/menu.service';
+import { SalesMenuService } from './menu/sales-menu.service';
 import { LinkTokenCleanupService } from './link/link-token-cleanup.service';
 import { CacheModule } from '@/common/cache/cache.module';
 import { AiSettingsService } from './settings/ai-settings.service';
@@ -269,6 +272,7 @@ import { SummarizationService } from './ai/summarization.service';
     NoteDocumentsService,
     ListDraftChatService,
     MenuService,
+    SalesMenuService,
     DocumentFinderService,
     FlowSessionService,
     FlowSessionCleanupService,
@@ -278,6 +282,8 @@ import { SummarizationService } from './ai/summarization.service';
     EditProductAnswerHandler,
     PurchaseOrderFormService,
     PurchaseOrderAnswerHandler,
+    InvoiceFormService,
+    InvoiceAnswerHandler,
     SalesOrderFormService,
     SalesOrderAnswerHandler,
     ReceiveGoodsFormService,

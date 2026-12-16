@@ -2,7 +2,7 @@
 
 Written 2026-12-16. Scope set by the user the same day: Softdigit IMS must be operable end to end from WhatsApp (products, purchase orders, goods receipts, supplier bills, sales orders, invoices, document retrieval, inventory, reports), with no "continue on the website" step for those tasks. This document is the design step that comes before building any single form. It supersedes the phase list in the 2026-12-16 chat; it builds on `docs/whatsapp-flow-plan.md` and `docs/chat-actions.md`.
 
-Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. Phase 5 (goods receipt form, the receipt's PDF, and posting to stock as a second approval) is built, section 18; supplier bill intake and reconciliation are not. Phase 6 (sales order form, its PDF, stock on the draft) is built, section 19. None of the forms has been run against Meta or a phone.
+Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. Phase 5 (goods receipt form, the receipt's PDF, and posting to stock as a second approval) is built, section 18; supplier bill intake and reconciliation are not. Phase 6 (sales order form, its PDF, stock on the draft) is built, section 19. Phase 7 (confirm an order, invoice it or invoice a customer directly, the invoice's PDF, payment status) is built, section 20. None of the forms has been run against Meta or a phone.
 
 ## 1. What exists (checked in the code, not assumed)
 
@@ -161,7 +161,7 @@ Sizes are relative (S, M, L), not time. Each phase ends with its end-to-end test
 | 4 | Purchase order form and the PO's PDF in chat after Approve. **Built**, section 17: header as dropdowns, items as one line-per-item text box (a Meta form has no repeating rows, and live product search needs an endpoint). Sending the PO to the supplier stays a later, separate step | M | yes (a third Flow) |
 | 5 | Goods receipt form, the receipt's PDF after Approve, and a separate "Post to stock" approval. **Built**, section 18. Supplier bill intake and PO / GR reconciliation are **not built** (the existing photo to supplier-bill draft is unchanged) | L | yes (a fourth Flow) |
 | 6 | Sales order form, the SO's PDF after Approve, and what is in stock shown on the draft. **Built**, section 19. "Live" means read when the draft is made, not while the form is open (that would need an endpoint) | M | yes (a fifth Flow) |
-| 7 | Invoice from SO or direct; PDF in chat; payment status and history (read only) | M | yes |
+| 7 | Confirm a sales order; invoice from a sales order or direct; the invoice's PDF after Approve; payment status and history (read only). **Built**, section 20. Payments are not recorded from WhatsApp | M | yes (a sixth Flow) |
 | 8 | Inventory forms (transfer, write-off, count, returns) | M | yes |
 | 9 | Reports menu polish; usage and failure dashboards for the new paths | S | no |
 
@@ -379,3 +379,37 @@ Not done, and known limits:
 - Only the first 199 customers (alphabetical) can be picked from the list; others are reached by typing the name under "Other", which finds an existing customer in the person's own warehouse. A customer in a different warehouse than the person's own cannot be reached that way. A company with many customers per shop will want the endpoint-powered search, a later step.
 - The stock note is the warehouse's balance, not "available to promise": it does not subtract quantities promised on other open sales orders.
 - Same open risks as sections 15 to 18: the Flow JSON has not met Meta's validator, phone behaviour is unverified, and the joins (customer lookup, drafting, stock read) are tested with the database faked, including a round trip through the real session service, not against a real database. Meta setup remains the last step.
+
+## 20. Phase 7 as built (2026-12-16): confirm, invoice, payment status
+
+**One step was missing from the plan, and is added.** A sales order made from WhatsApp is saved as a draft, and the invoice service refuses to invoice a draft. Without a way to confirm the order inside WhatsApp, "sales order, then invoice, all from WhatsApp" would have ended with "confirm it in the app". So Phase 7 starts with confirming.
+
+What a person experiences:
+
+1. **Confirm.** After a sales order is approved (section 19), the PDF arrives with a **Confirm order** button. It drafts the confirmation with its own **Approve**: confirming makes the order firm, holds its stock when the dispatch module is on (and is refused if stock is short), and may send the customer a copy if order emails or WhatsApp are enabled. The draft says so. A typed *confirm SO 42* or Sales Orders, **Confirm an order**, does the same from a list of drafts.
+2. **Invoice a sales order.** After a confirmation, the order's PDF arrives with an **Invoice it** button. Also Invoices, **Invoice a sales order** (a list of confirmed orders with nothing invoiced), or *invoice SO 42*. The draft is the assistant's own invoice draft: the order's customer, lines, tax and total come from the order; the draft states that approving **issues** the invoice and may email the customer. A due date is not asked: the server takes it from the customer's payment terms.
+3. **Invoice a customer directly.** Invoices, **Invoice a customer**, opens a short form (sixth Flow): customer, total, optional due date (`31/12/2026`) and remarks. This is an invoice for a total only, with **no lines and no GST breakup**, which is what the system itself makes when it is given neither lines nor an order. Invoicing goods properly goes through a sales order. The form's text says this.
+4. **After Approve** the invoice is issued, its **PDF** follows the confirmation.
+5. **Payment status (read only).** Invoices, **Payment status**, or typed: *payment status of invoice 42*, *has invoice 42 been paid?*, *invoice 42 payments*. The reply: the status, total, paid, credited and due, the due date with how many days overdue, and the latest five payments (date, amount, mode, reference, receipt number). Reversed receipts are left out. Several matching invoices are offered to pick from.
+
+**Payments are not recorded from WhatsApp.** That stays in the app, as decided: recording money is the step a mistyped message must not be able to take.
+
+What is looked up again, and what is never trusted:
+
+- Every id on a button or list row (`c:`, `i:`, `s:`) is a UUID, parsed strictly, and the record is found again in the person's own shops. An order that stopped being ready (invoiced, cancelled, delivered on delivery notes) is said in a line, not drafted.
+- The list of invoiceable orders applies the invoice service's own rules up front (confirmed, fulfilled or closed; no live invoice; no posted delivery note), and the service checks them again when the invoice is made, inside a transaction that locks the order.
+- The customer in the invoice form is read again by id as an active customer of a shop the person may act in; the invoice goes to that customer's warehouse; an id the form did not offer is refused.
+- Permissions and modules are checked at every step and again at Approve: confirming and invoicing need the same permissions as in the app (`shop:write`), reading a payment status needs read access to invoices and the module on.
+- A typed number must be the **same number** (ignoring zeros and the prefix): "42" finds SO-00042 and never SO-00142. This is stricter than the lookups that only send a PDF, because here a loose match could start a write; the same tightening was applied to the receive-goods lookup.
+- Retries are safe: confirming and invoicing run through the same idempotent task executor as every other approval; the invoice's key is derived from the task.
+
+New pieces: `confirm_sales_order` tool (its own approval, same service call as the app's Confirm button); `InvoiceWriteToolsService.draftInvoiceFromForm` and customer names in the invoice draft; `SalesMenuService` (the list, the draft and the status read, in one place); `sales-request.ts` (typed requests); `invoice.flow.ts`, `invoice-answer.ts`, `invoice-form.service.ts`, `invoice-answer.handler.ts`; `tasks/task-documents.ts` now carries a **next step** per document (post a receipt, confirm an order, invoice it) with its own prompt, and maps invoices to their PDF. Setting `WHATSAPP_FLOW_INVOICE_ID`; `npm run whatsapp:flows` creates six Flows.
+
+Not done, and known limits:
+
+- **Invoices with product lines and GST for a customer without a sales order.** Needs a draft kind for it (an invoice from a typed list); today that path is: sales order, confirm, invoice.
+- **Partial invoicing** of an order, and **orders delivered on delivery notes** (invoiced note by note): the list leaves those orders out and says so; do them in the app.
+- **Credit limit, e-invoice (IRN) and e-way bill** are the invoice service's own: a refusal at Approve (a credit limit, for example) comes back as the executor's failure message.
+- Sending the invoice to the customer is the system's existing automatic email, when enabled. WhatsApp delivery of the invoice to the customer is not built (the person gets the PDF; section 7 explains the 24-hour window and templates).
+- Payment status shows the latest five payments, for one invoice. A customer-level statement ("what does Kumar owe?") is still the assistant's report.
+- Same open risks as sections 15 to 19: the Flow JSON has not met Meta's validator, phone behaviour is unverified, and the joins (order list, customer lookup, status read) are tested with the database faked, not against a real database. Meta setup remains the last step.

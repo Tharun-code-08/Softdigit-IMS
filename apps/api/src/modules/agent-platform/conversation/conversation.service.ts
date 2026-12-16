@@ -432,7 +432,7 @@ export class ConversationService {
         const made = decision.result === undefined ? null : documentOfTask(pending.type, decision.result);
         const attachment = made ? { attachment: { kind: made.kind, id: made.id, filename: made.filename, caption: made.caption } } : {};
         // A goods receipt saved as a draft comes with a button to post it to stock (its own approval, not this one).
-        if (made?.followUp) return { body: decision.reply, buttons: [{ id: made.followUp.id, title: made.followUp.title }], prompt: 'Put these goods into stock now?', ...attachment };
+        if (made?.followUp) return { body: decision.reply, buttons: [{ id: made.followUp.id, title: made.followUp.title }], prompt: made.followUp.prompt, ...attachment };
         return { body: decision.reply, ...attachment };
       }
     }

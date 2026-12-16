@@ -122,6 +122,11 @@ export class InvoiceWriteToolsService implements OnModuleInit {
     });
   }
 
+  /** The draft of an invoice, for the WhatsApp forms and menu: the same draft the assistant's tool makes. */
+  draftInvoiceFromForm(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+    return this.draftInvoice(ctx, input);
+  }
+
   private async draftInvoice(
     ctx: AgentToolContext,
     input: Record<string, unknown>,
@@ -273,8 +278,15 @@ export class InvoiceWriteToolsService implements OnModuleInit {
     input: Record<string, unknown>,
   ): Promise<CustomerRow | { clarify: string; candidates?: unknown[] }> {
     if (typeof input.customer_id === 'string' && input.customer_id.trim()) {
-      // InvoicesService.create re-validates that the customer belongs to the shop.
-      return { id: input.customer_id.trim() };
+      const id = input.customer_id.trim();
+      // The name for the summary, read as this person; InvoicesService.create re-validates that the customer belongs to the shop.
+      try {
+        const known = (await this.customers.get(user, id)) as unknown as CustomerRow | null;
+        if (known?.id) return { id, customerName: known.customerName, customerCode: known.customerCode, shopId: known.shopId };
+      } catch {
+        // Not found or not allowed: the invoice service says so at approval, and the draft carries the id.
+      }
+      return { id };
     }
     const query = String(input.customer_query ?? '').trim();
     if (!query) {

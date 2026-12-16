@@ -9,8 +9,13 @@ describe('documentOfTask', () => {
 
   it('a sales order made either way is its PDF, named by its number', () => {
     for (const type of ['reading.so', 'sales.create_so']) {
-      expect(documentOfTask(type, { id: 'so-1', soNumber: 'SO-00007', totalValue: 5000 })).toEqual({ kind: 'sales-order', id: 'so-1', filename: 'Sales order SO-00007.pdf', caption: 'Sales order SO-00007' });
+      expect(documentOfTask(type, { id: 'so-1', soNumber: 'SO-00007', totalValue: 5000, status: 'DRAFT' })).toEqual({ kind: 'sales-order', id: 'so-1', filename: 'Sales order SO-00007.pdf', caption: 'Sales order SO-00007', followUp: { id: 'c:so-1', title: '✔ Confirm order', prompt: 'Confirm the order now?' } });
     }
+    // Confirmed already (or any other state): no Confirm button; an invoice is offered only for a confirmed order.
+    expect(documentOfTask('sales.create_so', { id: 'so-1', soNumber: 'SO-7', status: 'CONFIRMED' })).not.toHaveProperty('followUp');
+    expect(documentOfTask('sales.confirm_so', { id: 'so-1', soNumber: 'SO-7', status: 'CONFIRMED' })).toMatchObject({ kind: 'sales-order', followUp: { id: 'i:so-1', title: '🧾 Invoice it' } });
+    expect(documentOfTask('sales.confirm_so', { id: 'so-1', soNumber: 'SO-7' })).not.toHaveProperty('followUp');
+    expect(documentOfTask('sales.confirm_so', { id: 'so-1', soNumber: 'SO-7', status: 'CANCELLED' })).not.toHaveProperty('followUp');
   });
 
   it('without a number it is still the document, with a plain name', () => {
@@ -34,7 +39,7 @@ describe('documentOfTask', () => {
         id: '3f0c2a5e-1111-4222-8333-444455556666',
         filename: 'Goods receipt GR-00007.pdf',
         caption: 'Goods receipt GR-00007',
-        followUp: { id: 'g:3f0c2a5e-1111-4222-8333-444455556666', title: '📦 Post to stock' },
+        followUp: { id: 'g:3f0c2a5e-1111-4222-8333-444455556666', title: '📦 Post to stock', prompt: 'Put these goods into stock now?' },
       });
     }
   });
@@ -43,5 +48,9 @@ describe('documentOfTask', () => {
     expect(documentOfTask('purchase.receive_po', { id: 'gr-1', grNumber: 'GR-1', status: 'POSTED' })).not.toHaveProperty('followUp');
     expect(documentOfTask('purchase.post_gr', { id: 'gr-1', grNumber: 'GR-1', status: 'POSTED' })).toMatchObject({ kind: 'goods-receipt', filename: 'Goods receipt GR-1.pdf' });
     expect(documentOfTask('purchase.post_gr', { id: 'gr-1', grNumber: 'GR-1', status: 'POSTED' })).not.toHaveProperty('followUp');
+  });
+
+  it('an issued invoice is its PDF, named by its number, with no next step', () => {
+    expect(documentOfTask('sales.create_invoice', { id: 'inv-1', invoiceNumber: 'INV-00042', totalValue: 450, status: 'ISSUED' })).toEqual({ kind: 'invoice', id: 'inv-1', filename: 'Invoice INV-00042.pdf', caption: 'Invoice INV-00042' });
   });
 });

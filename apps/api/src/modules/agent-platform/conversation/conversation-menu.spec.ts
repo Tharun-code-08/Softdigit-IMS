@@ -144,12 +144,29 @@ describe('ConversationService: an approval that made a purchase order sends its 
     expect(await h.reply('approve')).toMatchObject({ attachment: { kind: 'purchase-order', id: 'po-2' } });
   });
 
-  it('a sales order, made from the form or by the assistant, comes with its PDF', async () => {
+  it('a sales order, made from the form or by the assistant, comes with its PDF and a Confirm order button, a separate approval', async () => {
+    const SO = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e91';
     for (const type of ['reading.so', 'sales.create_so']) {
       const h = build({ pending: pendingTask(type) });
-      h.taskFlow.decide.mockResolvedValue({ reply: '✅ Sales order *SO-00007* created as a draft.', result: { id: 'so-1', soNumber: 'SO-00007' } });
-      await expect(h.reply('approve #61')).resolves.toEqual({ body: '✅ Sales order *SO-00007* created as a draft.', attachment: { kind: 'sales-order', id: 'so-1', filename: 'Sales order SO-00007.pdf', caption: 'Sales order SO-00007' } });
+      h.taskFlow.decide.mockResolvedValue({ reply: '✅ Sales order *SO-00007* created as a draft.', result: { id: SO, soNumber: 'SO-00007', status: 'DRAFT' } });
+      await expect(h.reply('approve #61')).resolves.toEqual({
+        body: '✅ Sales order *SO-00007* created as a draft.',
+        buttons: [{ id: `c:${SO}`, title: '✔ Confirm order' }],
+        prompt: 'Confirm the order now?',
+        attachment: { kind: 'sales-order', id: SO, filename: 'Sales order SO-00007.pdf', caption: 'Sales order SO-00007' },
+      });
     }
+  });
+
+  it('a confirmed order comes with its PDF and an Invoice it button; an invoice with its PDF and nothing more', async () => {
+    const SO = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e91';
+    const confirmed = build({ pending: pendingTask('sales.confirm_so') });
+    confirmed.taskFlow.decide.mockResolvedValue({ reply: '✅ Sales order *SO-00007* confirmed.', result: { id: SO, soNumber: 'SO-00007', status: 'CONFIRMED' } });
+    await expect(confirmed.reply('approve')).resolves.toMatchObject({ buttons: [{ id: `i:${SO}`, title: '🧾 Invoice it' }], prompt: 'Invoice this order now?', attachment: { kind: 'sales-order', id: SO } });
+    const invoice = build({ pending: pendingTask('sales.create_invoice') });
+    invoice.taskFlow.decide.mockResolvedValue({ reply: '✅ Invoice *INV-00042* issued.', result: { id: 'inv-1', invoiceNumber: 'INV-00042', status: 'ISSUED' } });
+    const reply = await invoice.reply('approve');
+    expect(reply).toEqual({ body: '✅ Invoice *INV-00042* issued.', attachment: { kind: 'invoice', id: 'inv-1', filename: 'Invoice INV-00042.pdf', caption: 'Invoice INV-00042' } });
   });
 
   it('a goods receipt just saved as a draft comes with its PDF and a Post to stock button, a separate approval', async () => {

@@ -4,11 +4,11 @@ import type { FoundDocument } from './document-finder.service';
 const link = { id: 'link1', companyId: 'c1', userId: 'u1' } as never;
 const ID = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f';
 
-const ALL_TOOLS = ['post_goods_receipt', 'check_stock', 'create_product', 'update_product', 'low_stock', 'create_purchase_order', 'reorder_advice', 'create_goods_receipt', 'create_sales_order', 'top_selling', 'create_invoice', 'list_invoices', 'create_stock_transfer', 'write_off_stock', 'sales_overview'];
+const ALL_TOOLS = ['confirm_sales_order', 'post_goods_receipt', 'check_stock', 'create_product', 'update_product', 'low_stock', 'create_purchase_order', 'reorder_advice', 'create_goods_receipt', 'create_sales_order', 'top_selling', 'create_invoice', 'list_invoices', 'create_stock_transfer', 'write_off_stock', 'sales_overview'];
 
 const invoiceDoc = (over: Partial<FoundDocument> = {}): FoundDocument => ({ kind: 'invoice', id: ID, number: 'INV-00042', party: 'Kumar Stores', total: 12400, due: 5000, date: new Date('2026-12-10T00:00:00Z'), status: 'ISSUED', ...over });
 
-function build(options: { tools?: string[]; role?: string; permissions?: string[]; canRead?: (kind: string) => boolean; moduleOn?: boolean; user?: unknown; form?: unknown; edit?: { available?: boolean; mayEdit?: boolean; form?: unknown }; found?: unknown[]; receive?: { available?: boolean; mayReceive?: boolean; form?: unknown; orders?: unknown[] }; post?: unknown } = {}) {
+function build(options: { tools?: string[]; role?: string; permissions?: string[]; canRead?: (kind: string) => boolean; moduleOn?: boolean; user?: unknown; form?: unknown; edit?: { available?: boolean; mayEdit?: boolean; form?: unknown }; found?: unknown[]; sales?: Partial<Record<'invoiceOrders' | 'draftInvoice' | 'draftConfirm' | 'confirmOrders' | 'statusOf' | 'paymentStatusByNumber', unknown>>; receive?: { available?: boolean; mayReceive?: boolean; form?: unknown; orders?: unknown[] }; post?: unknown } = {}) {
   const user = options.user === undefined ? { id: 'u1', role: options.role ?? 'OWNER', companyId: 'c1', shopId: 's1', permissions: options.permissions ?? [] } : options.user;
   const links = { buildRequestUser: jest.fn().mockResolvedValue(user) };
   const settings = { forCompany: jest.fn().mockResolvedValue({ featureFlags: { stock: true, sales: true, purchase: true } }) };
@@ -30,8 +30,17 @@ function build(options: { tools?: string[]; role?: string; permissions?: string[
     findReceivable: jest.fn().mockResolvedValue(options.receive?.orders ?? []),
   };
   const receipts = { draftPostGoodsReceipt: jest.fn().mockResolvedValue(options.post === undefined ? { task_number: 31, summary: '📦 *Post goods receipt GR-00007*' } : options.post) };
-  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, forms as never, editProductForm as never, products as never, receiveForm as never, receipts as never);
-  return { service, links, settings, registry, pdfs, modules, finder, forms, editProductForm, products, receiveForm, receipts };
+  const reply = (body: string) => jest.fn().mockResolvedValue({ body });
+  const sales = {
+    invoiceOrders: options.sales?.invoiceOrders ?? reply('invoice orders'),
+    draftInvoice: options.sales?.draftInvoice ?? reply('invoice draft'),
+    draftConfirm: options.sales?.draftConfirm ?? reply('confirm draft'),
+    confirmOrders: options.sales?.confirmOrders ?? reply('confirm orders'),
+    statusOf: options.sales?.statusOf ?? reply('status'),
+    paymentStatusByNumber: options.sales?.paymentStatusByNumber ?? reply('status by number'),
+  };
+  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, forms as never, editProductForm as never, products as never, receiveForm as never, receipts as never, sales as never);
+  return { service, links, settings, registry, pdfs, modules, finder, forms, editProductForm, products, receiveForm, receipts, sales };
 }
 
 const rowsOf = (outcome: Awaited<ReturnType<MenuService['handle']>>) => {
@@ -41,7 +50,7 @@ const rowsOf = (outcome: Awaited<ReturnType<MenuService['handle']>>) => {
 
 describe('MenuService.recognises', () => {
   it('is true for our ids and clear document requests, with no lookups', () => {
-    for (const text of ['m:main', 'a:reports.snapshot', `d:invoice:${ID}`, `e:${ID}`, 'send invoice 42', 'get the last PO', 'edit product basmati rice', `r:${ID}`, `g:${ID}`, 'receive PO 42', 'receive goods']) expect(MenuService.recognises(text)).toBe(true);
+    for (const text of ['m:main', 'a:reports.snapshot', `d:invoice:${ID}`, `e:${ID}`, 'send invoice 42', 'get the last PO', 'edit product basmati rice', `r:${ID}`, `g:${ID}`, 'receive PO 42', 'receive goods', `c:${ID}`, `i:${ID}`, `s:${ID}`, 'invoice SO 42', 'confirm SO 42', 'payment status of invoice 42']) expect(MenuService.recognises(text)).toBe(true);
     for (const text of ['hi', 'stock of sugar', 'how many invoices are overdue?', 'approve #3', 'snapshot', 'change the price of sugar to 50', 'edit #4', 'I want to receive goods against a purchase order.', 'r:123']) expect(MenuService.recognises(text)).toBe(false);
   });
 });
@@ -87,7 +96,7 @@ describe('MenuService: submenus and rows', () => {
   it('opens a section with its rows and a way back', async () => {
     const h = build();
     const rows = rowsOf(await h.service.handle(link, 'm:invoices'));
-    expect(rows.map((r) => r.id)).toEqual(['a:invoices.create', 'a:invoices.last', 'a:invoices.recent', 'a:invoices.outstanding', 'a:invoices.overdue', 'm:main']);
+    expect(rows.map((r) => r.id)).toEqual(['a:invoices.fromso', 'a:invoices.create', 'a:invoices.status', 'a:invoices.last', 'a:invoices.recent', 'a:invoices.outstanding', 'a:invoices.overdue', 'm:main']);
   });
 
   it('never goes past 10 rows with the way back', async () => {
@@ -456,5 +465,69 @@ describe('MenuService: the sales order form', () => {
     expect(rowsOf(await no.service.handle(link, 'm:sales')).map((r) => r.id)).not.toContain('a:sales.create');
     await expect(no.service.handle(link, 'a:sales.create', 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('nothing in this part') } });
     expect(no.forms.open).not.toHaveBeenCalled();
+  });
+});
+
+describe('MenuService: after a sales order', () => {
+  const SO = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e91';
+  const viewerOf = () => expect.objectContaining({ link, user: expect.objectContaining({ id: 'u1' }), tools: expect.any(Set), conversationId: 'conv-9' });
+
+  it('the buttons under an order and a list pick go to the right step, with the id they carry', async () => {
+    const h = build();
+    await expect(h.service.handle(link, `c:${SO}`, 'conv-9')).resolves.toEqual({ reply: { body: 'confirm draft' } });
+    await expect(h.service.handle(link, `i:${SO}`, 'conv-9')).resolves.toEqual({ reply: { body: 'invoice draft' } });
+    await expect(h.service.handle(link, `s:${SO}`, 'conv-9')).resolves.toEqual({ reply: { body: 'status' } });
+    expect(h.sales.draftConfirm).toHaveBeenCalledWith(viewerOf(), SO);
+    expect(h.sales.draftInvoice).toHaveBeenCalledWith(viewerOf(), SO);
+    expect(h.sales.statusOf).toHaveBeenCalledWith(viewerOf(), SO);
+  });
+
+  it('typed requests go to the same steps: invoice, confirm, payment status', async () => {
+    const h = build();
+    await expect(h.service.handle(link, 'invoice SO 42', 'conv-9')).resolves.toEqual({ reply: { body: 'invoice orders' } });
+    expect(h.sales.invoiceOrders).toHaveBeenCalledWith(viewerOf(), '42');
+    await h.service.handle(link, 'invoice a sales order', 'conv-9');
+    expect(h.sales.invoiceOrders).toHaveBeenLastCalledWith(viewerOf(), undefined);
+    await expect(h.service.handle(link, 'confirm SO 7', 'conv-9')).resolves.toEqual({ reply: { body: 'confirm orders' } });
+    expect(h.sales.confirmOrders).toHaveBeenCalledWith(viewerOf(), '7');
+    await expect(h.service.handle(link, 'has invoice 42 been paid?', 'conv-9')).resolves.toEqual({ reply: { body: 'status by number' } });
+    expect(h.sales.paymentStatusByNumber).toHaveBeenCalledWith(viewerOf(), '42');
+  });
+
+  it('without a chat to draft in, a typed invoice or confirm is left to the assistant; a payment status only reads, so it is answered', async () => {
+    const h = build();
+    await expect(h.service.handle(link, 'invoice SO 42')).resolves.toBeNull();
+    await expect(h.service.handle(link, 'confirm SO 42')).resolves.toBeNull();
+    await expect(h.service.handle(link, 'payment status of invoice 42')).resolves.toEqual({ reply: { body: 'status by number' } });
+    expect(h.sales.invoiceOrders).not.toHaveBeenCalled();
+  });
+
+  it('the Sales Orders menu offers Confirm an order, and the Invoices menu offers the order, customer and status rows, each to the right people', async () => {
+    const h = build();
+    expect(rowsOf(await h.service.handle(link, 'm:sales')).map((r) => r.id)).toContain('a:sales.confirm');
+    const invoiceRows = rowsOf(await h.service.handle(link, 'm:invoices')).map((r) => r.id);
+    expect(invoiceRows).toEqual(expect.arrayContaining(['a:invoices.fromso', 'a:invoices.create', 'a:invoices.status']));
+    const no = build({ role: 'VIEWER', tools: ['check_stock'], canRead: () => false });
+    expect(rowsOf(await no.service.handle(link, 'm:sales')).map((r) => r.id)).not.toContain('a:sales.confirm');
+    expect(rowsOf(await no.service.handle(link, 'm:invoices')).map((r) => r.id)).toEqual(['m:main']);
+  });
+
+  it('the rows run: confirm and invoice go to their lists, Invoice a customer opens the form by key or carries on in chat, and status explains how to ask', async () => {
+    const h = build();
+    await expect(h.service.handle(link, 'a:sales.confirm', 'conv-9')).resolves.toEqual({ reply: { body: 'confirm orders' } });
+    expect(h.sales.confirmOrders).toHaveBeenCalledWith(viewerOf());
+    await expect(h.service.handle(link, 'a:invoices.fromso', 'conv-9')).resolves.toEqual({ reply: { body: 'invoice orders' } });
+    expect(h.sales.invoiceOrders).toHaveBeenCalledWith(viewerOf());
+    await h.service.handle(link, 'a:invoices.create', 'conv-9');
+    expect(h.forms.open).toHaveBeenCalledWith('invoice', { link, user: expect.objectContaining({ id: 'u1' }), conversationId: 'conv-9' });
+    await expect(build({ form: null }).service.handle(link, 'a:invoices.create', 'conv-9')).resolves.toEqual({ rewrite: 'I want to create an invoice.' });
+    await expect(h.service.handle(link, 'a:invoices.status', 'conv-9')).resolves.toMatchObject({ reply: { body: expect.stringContaining('payment status of invoice 42') } });
+    await expect(h.service.handle(link, 'a:sales.confirm')).resolves.toEqual({ reply: { body: expect.stringContaining('can’t do that here') } });
+  });
+
+  it('a stale tap is checked again: someone who lost the permission is told, and the step is not run', async () => {
+    const no = build({ role: 'VIEWER', tools: ['check_stock'], canRead: () => false });
+    await expect(no.service.handle(link, 'a:sales.confirm', 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('nothing in this part') } });
+    expect(no.sales.confirmOrders).not.toHaveBeenCalled();
   });
 });

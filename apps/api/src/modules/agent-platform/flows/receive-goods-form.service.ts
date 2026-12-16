@@ -157,8 +157,8 @@ export class ReceiveGoodsFormService {
     });
     found = found.filter((p) => p.linesLeft > 0);
     if (query) {
-      const ranked = found.map((p) => ({ p, rank: numberRank(p.poNumber, query) })).filter((r) => r.rank < 3);
-      const best = Math.min(...ranked.map((r) => r.rank), 3);
+      const ranked = found.map((p) => ({ p, rank: numberRank(p.poNumber, query) })).filter((r) => r.rank < 2);
+      const best = Math.min(...ranked.map((r) => r.rank), 2);
       found = ranked.filter((r) => r.rank === best).map((r) => r.p);
     }
     return found.sort((a, b) => (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0)).slice(0, 10);

@@ -14,9 +14,11 @@ import { EditProductFormService } from '../flows/edit-product-form.service';
 import { ProductsService } from '@/modules/products/products.service';
 import { DocumentFinderService, documentCaption, rowDescription, type FoundDocument } from './document-finder.service';
 import { KIND_LABEL, isFindableKind, parseDocumentRequest, type DocumentRequest, type FindableKind } from './document-request';
-import { BACK_ROW, MENUS, MODULE_OF_KIND, editPickId, menuId, parseMenuId, pickId, receivePickId, rowId, type MenuKey, type MenuRow, type Need } from './menu-definition';
+import { BACK_ROW, MENUS, MODULE_OF_KIND, editPickId, menuId, parseMenuId, pickId, receivePickId, rowId, type MenuKey, type MenuRow, type Need, type ParsedId } from './menu-definition';
 import { parseEditProductRequest, type EditProductRequest } from './product-request';
 import { parseReceiveRequest, type ReceiveRequest } from './receive-request';
+import { parseSalesRequest, type SalesRequest } from './sales-request';
+import { SalesMenuService, type SalesViewer } from './sales-menu.service';
 
 /** What the menu made of a message: a reply to send, text to carry on with as if it had been typed, or nothing (not ours). */
 export type MenuOutcome = { reply: OutboundReply } | { rewrite: string } | null;
@@ -56,11 +58,12 @@ export class MenuService {
     private readonly products: ProductsService,
     private readonly receiveForm: ReceiveGoodsFormService,
     private readonly receipts: GoodsReceiptWriteToolsService,
+    private readonly sales: SalesMenuService,
   ) {}
 
   /** Whether the text is one of the menu's ids or a clear request for a document. No lookups. */
   static recognises(text: string): boolean {
-    return parseMenuId(text) !== null || parseDocumentRequest(text) !== null || parseEditProductRequest(text) !== null || parseReceiveRequest(text) !== null;
+    return parseMenuId(text) !== null || parseDocumentRequest(text) !== null || parseEditProductRequest(text) !== null || parseReceiveRequest(text) !== null || parseSalesRequest(text) !== null;
   }
 
   /** `conversationId` is the chat the answer is for: a form opened from the menu finds its way back to it. */
@@ -69,24 +72,31 @@ export class MenuService {
     const request = id ? null : parseDocumentRequest(text);
     const edit = id || request ? null : parseEditProductRequest(text);
     const receive = id || request || edit ? null : parseReceiveRequest(text);
-    if (!id && !request && !edit && !receive) return null;
+    const salesAsk = id || request || edit || receive ? null : parseSalesRequest(text);
+    if (!id && !request && !edit && !receive && !salesAsk) return null;
     // A typed "edit product ..." is the menu's only when the edit form can be offered; otherwise the assistant takes it, as before.
     if (edit && (!conversationId || !this.editProductForm.isAvailable())) return null;
     // Likewise "receive PO 42": the menu's only when the receive form can be offered.
     if (receive && (!conversationId || !this.receiveForm.isAvailable())) return null;
+    // "invoice SO 42" and "confirm SO 42" make a draft in this chat, so they need one; a payment status only reads.
+    if (salesAsk && salesAsk.type !== 'payment-status' && !conversationId) return null;
 
     const viewer = await this.viewer(link);
     if (!viewer) return { reply: { body: INACTIVE } };
     try {
       if (edit) return await this.editProduct(link, viewer, edit, conversationId!);
       if (receive) return { reply: await this.receiveGoods(link, viewer, receive, conversationId!) };
+      if (salesAsk) return { reply: await this.salesRequest(link, viewer, salesAsk, conversationId) };
+      if (id?.type === 'confirm') return { reply: await this.sales.draftConfirm(this.salesViewer(link, viewer, conversationId), id.id) };
+      if (id?.type === 'invoice') return { reply: await this.sales.draftInvoice(this.salesViewer(link, viewer, conversationId), id.id) };
+      if (id?.type === 'status') return { reply: await this.sales.statusOf(this.salesViewer(link, viewer, conversationId), id.id) };
       if (id?.type === 'receive') return { reply: await this.openReceive(link, viewer, id.id, conversationId) };
       if (id?.type === 'post') return { reply: await this.postReceipt(link, viewer, id.id, conversationId) };
       if (id?.type === 'edit') return { reply: await this.openEdit(link, viewer, id.id, conversationId) };
       if (request) return { reply: await this.find(link, viewer, request) };
       if (id!.type === 'menu') return { reply: await this.open(link, viewer, id!.key) };
       if (id!.type === 'pick') return { reply: await this.pick(link, viewer, id!.kind, id!.id) };
-      return await this.run(link, viewer, id!.row, conversationId);
+      return await this.run(link, viewer, (id as Extract<ParsedId, { type: 'row' }>).row, conversationId);
     } catch (err) {
       this.logger.error(`Menu could not answer for link ${link.id}: ${err instanceof Error ? err.message : String(err)}`);
       return { reply: { body: '⚠️ Sorry, I could not do that right now. Please try again in a moment.' } };
@@ -180,6 +190,11 @@ export class MenuService {
         // The receive form when it can be offered; otherwise the assistant asks in chat, as it did before forms existed.
         if (!conversationId || !this.receiveForm.isAvailable() || !(await this.receiveForm.mayReceive(viewer.user))) return { rewrite: action.fallback };
         return { reply: await this.receiveGoods(link, viewer, {}, conversationId) };
+      case 'sales': {
+        if (!conversationId) return { reply: { body: 'I can’t do that here. Type *invoice SO* or *confirm SO* and its number in the chat.' } };
+        const who = this.salesViewer(link, viewer, conversationId);
+        return { reply: action.step === 'confirm' ? await this.sales.confirmOrders(who) : await this.sales.invoiceOrders(who) };
+      }
       case 'find':
         return { reply: await this.find(link, viewer, { kind: action.kind, latest: action.mode === 'last', outstanding: action.mode === 'outstanding' }) };
     }
@@ -214,6 +229,24 @@ export class MenuService {
     if (!conversationId) return { body: 'I can’t open that form here. Type *edit product* and its name in the chat.' };
     const form = await this.editProductForm.open(link, viewer.user, conversationId, productId);
     return form ?? { body: 'I can’t open the edit form right now. You can tell me the change instead, for example *change the selling price of basmati rice to 470*.' };
+  }
+
+  // ── After a sales order ────────────────────────────────────────────────
+
+  private salesViewer(link: UserChannelLink, viewer: Viewer, conversationId?: string): SalesViewer {
+    return { link, user: viewer.user, tools: viewer.tools, conversationId };
+  }
+
+  private async salesRequest(link: UserChannelLink, viewer: Viewer, request: SalesRequest, conversationId?: string): Promise<OutboundReply> {
+    const who = this.salesViewer(link, viewer, conversationId);
+    switch (request.type) {
+      case 'invoice-order':
+        return this.sales.invoiceOrders(who, request.number);
+      case 'confirm-order':
+        return this.sales.confirmOrders(who, request.number);
+      case 'payment-status':
+        return this.sales.paymentStatusByNumber(who, request.number);
+    }
   }
 
   // ── Receiving goods ────────────────────────────────────────────────────
