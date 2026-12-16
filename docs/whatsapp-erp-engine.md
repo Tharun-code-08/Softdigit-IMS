@@ -2,7 +2,7 @@
 
 Written 2026-12-16. Scope set by the user the same day: Softdigit IMS must be operable end to end from WhatsApp (products, purchase orders, goods receipts, supplier bills, sales orders, invoices, document retrieval, inventory, reports), with no "continue on the website" step for those tasks. This document is the design step that comes before building any single form. It supersedes the phase list in the 2026-12-16 chat; it builds on `docs/whatsapp-flow-plan.md` and `docs/chat-actions.md`.
 
-Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done and pushed (`f061be7`). Nothing below is built yet.
+Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, see section 14. Forms and the Flow framework (Phase 2 on) are not built yet.
 
 ## 1. What exists (checked in the code, not assumed)
 
@@ -149,7 +149,7 @@ Sizes are relative (S, M, L), not time. Each phase ends with its end-to-end test
 | Phase | Deliverable | Size | Needs Meta setup |
 |---|---|---|---|
 | 0 | Tool-call text never sent; storage-location wording. **Done**, `f061be7` | S | no |
-| 1 | Engine core, no forms: adapter `sendList` and `sendDocument`; outbox types; list-pick handling; permission-aware main menu; deterministic report items; **document retrieval as PDF in chat** (`find_document`, `send_document`); 24-hour window tracking | M | no |
+| 1 | Engine core, no forms: adapter `sendList` and `sendDocument`; outbox types; list-pick handling; permission-aware main menu; deterministic report items; **document retrieval as PDF in chat**; 24-hour window tracking. **Done**, section 14 | M | no |
 | 2 | Flow framework: session table and migration; encrypted endpoint and health check; option sources; publish script and CI check of limits; `nfm_reply` handling; **Add Product** form as the first form | L | yes |
 | 3 | `DocumentDraftSpec` and the reading-draft adapter; extra line and header fields; edit-existing-product form | M | no |
 | 4 | Purchase order form (items loop) and PDF in chat; supplier send as a later, separate step | M | yes |
@@ -179,3 +179,31 @@ A shop owner, from WhatsApp only: creates a product; creates a PO and gets its P
 3. PO to supplier: PDF to the person first (recommended), supplier send as a later phase.
 4. Meta: allow `developers.facebook.com` here so section 8 can be verified, and confirm Flows are enabled on the platform number, before Phase 2.
 5. Order: Phase 1 first (retrieval and menu, no Meta setup), then Phase 2.
+
+## 14. Phase 1 as built (2026-12-16)
+
+What a person can do now, with no AI call and no Meta Flow setup:
+
+- Say hi, help or menu: the greeting (or help text) arrives with a WhatsApp list of the eight sections. A row opens a submenu of at most nine actions plus a way back. Rows appear only when the account can use them (assistant tool permission, a permission, or the right to read that document kind with its module switched on), and a tapped row is checked again, so an old menu cannot give back what was taken away.
+- Reports rows (snapshot, today's sales, sales this week, low stock, overdue, unpaid) reuse the existing free answers. They are answered even while a draft is waiting, and the draft keeps waiting.
+- Documents as PDF: "Last invoice", "Outstanding invoices" (oldest due first, with the total owed), recent lists, or typed "send invoice 42", "send the last PO", "send the sales order for Kumar Stores". One match is sent; several are offered as a list. Kinds: purchase order, goods receipt, supplier bill, sales order, invoice, payment receipt.
+- A bare number matches by figure ("42" is INV-00042, not INV-00142). A bare "bill" is not understood (invoice or supplier bill?). "send invoice to Kumar" is not a request (recipient, not customer): it goes to the assistant.
+
+How it is built:
+
+- `channels/channel-adapter.interface.ts`: `ListChoice`, `DocumentReply`, and `OutboundReply.list` / `.document`.
+- `whatsapp.adapter.ts`: `sendList` (Meta's limits applied) and `sendDocument` (upload to the number's media store, then a `document` message).
+- `whatsapp-outbox.service.ts` and `conversation.processor.ts`: `send-list` and `send-document` jobs. A document stores only which record it is: the PDF is made when it is sent, as the linked person (`DocumentPdfService.renderPdf`, which checks access), so nothing is stored and access is checked at that moment. A person who may not open it, or a record that is gone, gets a one-line reason, and the job is not retried.
+- `conversation/whatsapp-window.ts`: Meta's 24-hour window rule, now shared by the notification job and the new sends.
+- Webhook: `list_reply` is delivered like a button tap. Ids are `m:` (menu), `a:` (row), `d:` (document pick); none can be the documents engine's `wi:` ids.
+- `menu/`: `menu-definition.ts` (the menu as data, checked by a spec against Meta's limits), `document-request.ts` (typed requests, number matching), `document-finder.service.ts` (shop-scoped lookups, never reads document contents), `menu.service.ts`.
+- `conversation.service.ts`: the menu is tried after the AI-off check and the alert and usage commands, before waiting-draft handling. Menu ids and document requests are never taken as the caption of photos waiting to be read.
+
+Where Phase 1 differs from section 10, and what is still open:
+
+1. **No AI tool `send_document` yet.** Typed requests and the menu cover retrieval without a model call. A tool would let the assistant act on looser wording ("can you send Kumar's last bill"); it adds to every turn's prompt, so it waits until the forms exist.
+2. **"Create" rows hand over to the assistant.** "Create a PO / sales order / invoice", "Add a product", "Receive goods", "Transfer stock" and "Write off stock" carry on as the typed sentence, so the assistant still asks questions in chat. They are replaced by forms in Phases 2 to 8. While a draft is waiting, such a row shows the waiting draft instead of starting a second one.
+3. **Menu taps are stored in the chat history as their ids** (`m:reports`), as button taps already were. Showing the row's title in the web history is a small follow-up.
+4. **Not exercised against Meta.** The adapter calls are tested with Meta stubbed; a real phone test is still needed (a list with 10 rows, a PDF document message, the document caption). Meta's list and document limits come from search snippets of Meta's docs, not from Meta's own pages (section 8).
+5. **Sending needs the 24-hour window.** It always is open when a person has just asked, but a scheduled or web-triggered send of a list or document would fail clearly (not retried) when it is closed.
+

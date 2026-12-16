@@ -87,6 +87,7 @@ import { AssistantChatsController } from './assistant/assistant-chats.controller
 import { AssistantChatsService } from './assistant/assistant-chats.service';
 import { AssistantTurnService } from './assistant/assistant-turn.service';
 import { DataImportModule } from '../data-import/data-import.module';
+import { CommonPdfModule } from '../../common/pdf/common-pdf.module';
 import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConversationProcessor } from './conversation/conversation.processor';
@@ -105,6 +106,8 @@ import { AnswerPromotionService } from './free-answers/answer-promotion.service'
 import { FreeAnswerControlsService } from './free-answers/free-answer-controls.service';
 import { LinkController } from './link/link.controller';
 import { LinkService } from './link/link.service';
+import { DocumentFinderService } from './menu/document-finder.service';
+import { MenuService } from './menu/menu.service';
 import { LinkTokenCleanupService } from './link/link-token-cleanup.service';
 import { CacheModule } from '@/common/cache/cache.module';
 import { AiSettingsService } from './settings/ai-settings.service';
@@ -165,6 +168,7 @@ import { SummarizationService } from './ai/summarization.service';
     BillingModule,
     DamagedStockModule,
     GoodsIssuesModule,
+    CommonPdfModule,
   ],
   controllers: [
     WhatsAppWebhookController,
@@ -251,6 +255,8 @@ import { SummarizationService } from './ai/summarization.service';
     ReadingProgressService,
     NoteDocumentsService,
     ListDraftChatService,
+    MenuService,
+    DocumentFinderService,
     PlatformAiAllowanceService,
     PlatformAuditService,
     AiOrchestratorService,

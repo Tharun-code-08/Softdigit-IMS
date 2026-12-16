@@ -25,6 +25,7 @@ import { NotificationPrefsService } from './notification-prefs.service';
 import { dailySummaryText, lowStockText, overdueText, pick } from './notification-messages';
 import { businessDate } from '../ai/tools/business-date';
 import { runJobAsCompany } from '../../../common/tenant/job-tenant';
+import { isWindowOpen } from '../conversation/whatsapp-window';
 
 type TemplateParam = { type: 'text'; text: string };
 type TemplateComponent = { type: string; parameters?: TemplateParam[] };
@@ -33,9 +34,6 @@ type NotificationPayload =
   | { kind: 'text'; body: string }
   /** `text` is sent instead of the template when the person has written to us recently enough (Meta's 24 hours). */
   | { kind: 'template'; name: string; components: TemplateComponent[]; text: string };
-
-/** A little under Meta's 24 hours, so a message queued at the edge is not refused. */
-const FREE_TEXT_WINDOW_MS = 23 * 60 * 60 * 1000;
 
 /** Meta refuses a template value with a line break, a tab or a run of spaces (#132018). */
 function p(text: string): TemplateParam {
@@ -311,18 +309,8 @@ export class NotificationProcessor extends WorkerHost {
     return listed.length ? listed : ['daily_business_summary'];
   }
 
-  private async wroteRecently(linkId: string): Promise<boolean> {
-    const last = await this.prisma.message.findFirst({
-      where: {
-        direction: MessageDirection.IN,
-        conversation: { userChannelLinkId: linkId },
-        createdAt: { gte: new Date(Date.now() - FREE_TEXT_WINDOW_MS) },
-        // A message typed on the website (stored with a "web:" id) does not open Meta's window: only a WhatsApp one does.
-        OR: [{ waMessageId: null }, { NOT: { waMessageId: { startsWith: 'web:' } } }],
-      },
-      select: { id: true },
-    });
-    return Boolean(last);
+  private wroteRecently(linkId: string): Promise<boolean> {
+    return isWindowOpen(this.prisma, linkId);
   }
 
   private async sendToLink(link: UserChannelLink, payload: NotificationPayload, scheduled: NotificationJob['type']): Promise<void> {

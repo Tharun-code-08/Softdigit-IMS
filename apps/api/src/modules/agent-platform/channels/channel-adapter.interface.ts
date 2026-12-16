@@ -1,4 +1,5 @@
 import type { ChatChannel } from '@prisma/client';
+import type { DocumentPdfKind } from '@/common/pdf/document-pdf.types';
 
 export type OutboundText = {
   /** Destination identity on the channel (WhatsApp: E.164 digits, no "+"). */
@@ -17,6 +18,42 @@ export type OutboundInteractive = {
   buttons: [QuickReply, ...QuickReply[]];
 };
 
+/** One row of a WhatsApp list message (title 24 characters, description 72, id 200). */
+export type ListRow = { id: string; title: string; description?: string };
+
+/** A list message: one button that opens up to 10 rows (in all sections). */
+export type OutboundList = {
+  to: string;
+  body: string;
+  /** The button that opens the list (20 characters). */
+  buttonText: string;
+  rows: ListRow[];
+  /** Heading above the rows inside the list (24 characters). */
+  sectionTitle?: string;
+};
+
+/** What a list reply carries; the recipient is the conversation's. */
+export type ListChoice = {
+  buttonText: string;
+  rows: ListRow[];
+  sectionTitle?: string;
+  /** The short question shown with the list when `body` is too long for one (the body is then sent as text first). */
+  prompt?: string;
+};
+
+/** A file sent as a WhatsApp document message (the PDF of a record). */
+export type OutboundDocument = {
+  to: string;
+  buffer: Buffer;
+  filename: string;
+  mimeType: string;
+  /** Shown under the file (1024 characters). */
+  caption?: string;
+};
+
+/** A record's PDF, rendered when it is sent (as the person it is sent to), never stored with the message. */
+export type DocumentReply = { kind: DocumentPdfKind; id: string; filename?: string };
+
 /** Caller-facing reply shape: plain text or text + quick-reply buttons. */
 export type OutboundReply = (
   | { body: string; buttons?: undefined }
@@ -29,6 +66,10 @@ export type OutboundReply = (
 ) & {
   /** Saved with the message (what the assistant read from a photo, kept for later turns). */
   payload?: Record<string, unknown>;
+  /** Sent as a list message instead of plain text. */
+  list?: ListChoice;
+  /** Sent as the PDF of this record; `body` is its caption. */
+  document?: DocumentReply;
 };
 
 export type SendResult = {

@@ -313,6 +313,16 @@ export class DocumentPdfService {
 
 
 
+  /** Whether this person may read documents of this kind at all (the rule `assertCanRead` applies), without throwing. */
+  canRead(user: RequestUser, kind: DocumentPdfKind): boolean {
+    try {
+      this.assertCanRead(user, kind);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async assertDocumentAccess(user: RequestUser, kind: DocumentPdfKind, id: string): Promise<void> {
 
     if (!isDocumentPdfKind(kind)) {

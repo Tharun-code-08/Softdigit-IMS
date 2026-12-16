@@ -183,12 +183,12 @@ export class WhatsAppWebhookController {
               });
             } else if (
               message.type === 'interactive' &&
-              message.interactive?.type === 'button_reply'
+              (message.interactive?.type === 'button_reply' || message.interactive?.type === 'list_reply')
             ) {
-              // Button tap: use the machine-readable ID as inbound text so the
-              // conversation layer can translate it to a natural-language query
+              // Button tap or a row picked from a list: use the machine-readable ID as inbound text so the
+              // conversation layer can translate it to a natural-language query, open a menu or a document,
               // or route it to the approval flow (id="approve"/"cancel").
-              const buttonId = message.interactive.button_reply?.id?.trim();
+              const buttonId = (message.interactive.type === 'list_reply' ? message.interactive.list_reply?.id : message.interactive.button_reply?.id)?.trim();
               if (buttonId) {
                 await this.conversations.handleInboundText({
                   waMessageId: message.id ?? '',

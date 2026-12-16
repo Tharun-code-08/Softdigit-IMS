@@ -1,0 +1,203 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { RoleName, type UserChannelLink } from '@prisma/client';
+import { ModuleAccessService } from '@/common/config/module-access.service';
+import { DocumentPdfService } from '@/common/pdf/document-pdf.service';
+import type { RequestUser } from '@/common/types/request-user';
+import type { ListRow, OutboundReply } from '../channels/channel-adapter.interface';
+import { ToolRegistry } from '../ai/tools/tool-registry';
+import { LinkService } from '../link/link.service';
+import { AiSettingsService } from '../settings/ai-settings.service';
+import { DocumentFinderService, documentCaption, rowDescription, type FoundDocument } from './document-finder.service';
+import { KIND_LABEL, isFindableKind, parseDocumentRequest, type DocumentRequest, type FindableKind } from './document-request';
+import { BACK_ROW, MENUS, MODULE_OF_KIND, menuId, parseMenuId, pickId, rowId, type MenuKey, type MenuRow, type Need } from './menu-definition';
+
+/** What the menu made of a message: a reply to send, text to carry on with as if it had been typed, or nothing (not ours). */
+export type MenuOutcome = { reply: OutboundReply } | { rewrite: string } | null;
+
+/** Who is asking, and what their account may use: looked up once per tap. */
+type Viewer = { user: RequestUser; tools: Set<string> };
+
+const INACTIVE = 'Your ERP account linked to this number is no longer active. Please contact your administrator.';
+const NOTHING_HERE = 'There is nothing in this part that your account can use. Ask your administrator if you need access.';
+const NO_ACCESS = (what: string) => `Your account may not open ${what}. Ask your administrator if you need access.`;
+
+/** A list holds 10 rows: nine documents and the way back. */
+const LIST_ROWS = 9;
+
+const rupees = (v: number) => `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
+
+/**
+ * The WhatsApp menu and document retrieval, with no assistant call: a tapped menu row opens a submenu, runs a report,
+ * or sends a document; a typed "send invoice 42" does the same. A person sees only the rows their account can use, and
+ * a tapped row is checked again (a stale menu cannot give back what was taken away). Anything that is not clearly the
+ * menu's returns null and goes on to the assistant as before.
+ */
+@Injectable()
+export class MenuService {
+  private readonly logger = new Logger(MenuService.name);
+
+  constructor(
+    private readonly links: LinkService,
+    private readonly settings: AiSettingsService,
+    private readonly registry: ToolRegistry,
+    private readonly pdfs: DocumentPdfService,
+    private readonly modules: ModuleAccessService,
+    private readonly finder: DocumentFinderService,
+  ) {}
+
+  /** Whether the text is one of the menu's ids or a clear request for a document. No lookups. */
+  static recognises(text: string): boolean {
+    return parseMenuId(text) !== null || parseDocumentRequest(text) !== null;
+  }
+
+  async handle(link: UserChannelLink, text: string): Promise<MenuOutcome> {
+    const id = parseMenuId(text);
+    const request = id ? null : parseDocumentRequest(text);
+    if (!id && !request) return null;
+
+    const viewer = await this.viewer(link);
+    if (!viewer) return { reply: { body: INACTIVE } };
+    try {
+      if (request) return { reply: await this.find(link, viewer, request) };
+      if (id!.type === 'menu') return { reply: await this.open(link, viewer, id!.key) };
+      if (id!.type === 'pick') return { reply: await this.pick(link, viewer, id!.kind, id!.id) };
+      return await this.run(link, viewer, id!.row);
+    } catch (err) {
+      this.logger.error(`Menu could not answer for link ${link.id}: ${err instanceof Error ? err.message : String(err)}`);
+      return { reply: { body: '⚠️ Sorry, I could not do that right now. Please try again in a moment.' } };
+    }
+  }
+
+  /** The main menu as a list message, with `body` above it (a greeting, or the help text). Null when the account cannot be found. */
+  async mainMenu(link: UserChannelLink, body?: string): Promise<OutboundReply | null> {
+    const viewer = await this.viewer(link);
+    if (!viewer) return null;
+    return this.open(link, viewer, 'main', body);
+  }
+
+  // ── Menus ──────────────────────────────────────────────────────────────
+
+  private async open(link: UserChannelLink, viewer: Viewer, key: MenuKey, body?: string): Promise<OutboundReply> {
+    const menu = MENUS[key];
+    const rows: ListRow[] = [];
+    for (const row of menu.rows) {
+      if (!(await this.shows(link, viewer, row))) continue;
+      rows.push({ id: row.action.type === 'menu' ? menuId(row.action.key) : rowId(key, row.key), title: row.title, description: row.description });
+    }
+    if (rows.length === 0) return { body: NOTHING_HERE, ...(key !== 'main' ? { list: { buttonText: 'Main menu', rows: [BACK_ROW] } } : {}) };
+    // A list holds 10 rows in all: the way back takes one.
+    const withBack = key === 'main' ? rows.slice(0, 10) : [...rows.slice(0, LIST_ROWS), { ...BACK_ROW }];
+    return { body: body ?? menu.body, list: { buttonText: menu.button, rows: withBack, sectionTitle: menu.title, prompt: menu.body } };
+  }
+
+  /** A main-menu row is shown when something inside it is; any other row when the account has what it needs. */
+  private async shows(link: UserChannelLink, viewer: Viewer, row: MenuRow): Promise<boolean> {
+    if (row.action.type === 'menu') {
+      for (const inner of MENUS[row.action.key].rows) if (await this.shows(link, viewer, inner)) return true;
+      return false;
+    }
+    return this.allowed(link, viewer, row.needs);
+  }
+
+  private async allowed(link: UserChannelLink, viewer: Viewer, needs?: Need): Promise<boolean> {
+    if (!needs) return true;
+    if (needs.tool && !viewer.tools.has(needs.tool)) return false;
+    if (needs.permission && !this.holds(viewer.user, needs.permission)) return false;
+    if (needs.read) {
+      // One kind, or any of several.
+      const kinds = typeof needs.read === 'string' ? [needs.read] : needs.read;
+      let any = false;
+      for (const kind of kinds) {
+        if (await this.mayRead(link, viewer, kind)) {
+          any = true;
+          break;
+        }
+      }
+      if (!any) return false;
+    }
+    return true;
+  }
+
+  private holds(user: RequestUser, permission: string): boolean {
+    return user.role === RoleName.OWNER || user.role === RoleName.ADMIN || user.permissions.includes(permission);
+  }
+
+  /** The person may read this kind, and its module is switched on for their workspace. */
+  private async mayRead(link: UserChannelLink, viewer: Viewer, kind: FindableKind): Promise<boolean> {
+    if (!this.pdfs.canRead(viewer.user, kind)) return false;
+    try {
+      return await this.modules.isEnabled(link.companyId, viewer.user.shopId ?? null, MODULE_OF_KIND[kind]);
+    } catch (err) {
+      this.logger.warn(`Could not read the module switch for ${kind}: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+  }
+
+  // ── Running a row ──────────────────────────────────────────────────────
+
+  private async run(link: UserChannelLink, viewer: Viewer, row: MenuRow): Promise<MenuOutcome> {
+    // The row may have been tapped from an old menu: what it needs is checked now.
+    if (!(await this.shows(link, viewer, row))) return { reply: { body: NOTHING_HERE } };
+    const action = row.action;
+    switch (action.type) {
+      case 'menu':
+        return { reply: await this.open(link, viewer, action.key) };
+      case 'say':
+        return { rewrite: action.text };
+      case 'tell':
+        return { reply: { body: action.text, list: { buttonText: 'Back', rows: [{ ...BACK_ROW }], prompt: 'Type it, or go back to the menu.' } } };
+      case 'find':
+        return { reply: await this.find(link, viewer, { kind: action.kind, latest: action.mode === 'last', outstanding: action.mode === 'outstanding' }) };
+    }
+  }
+
+  // ── Documents ──────────────────────────────────────────────────────────
+
+  /** Finds what was asked for: one document is sent as a PDF, several are offered to pick from. */
+  private async find(link: UserChannelLink, viewer: Viewer, request: DocumentRequest): Promise<OutboundReply> {
+    const label = KIND_LABEL[request.kind].toLowerCase();
+    if (!(await this.mayRead(link, viewer, request.kind))) return { body: NO_ACCESS(`${label}s`) };
+
+    const found = await this.finder.find(viewer.user, request, request.latest ? 1 : LIST_ROWS);
+    if (found.items.length === 0) return { body: `I couldn’t find ${this.described(request)}.` };
+
+    // The newest one, or the one number asked for: sent straight away.
+    if (request.latest || (request.number && found.items.length === 1)) return this.send(found.items[0]!);
+
+    const rows: ListRow[] = found.items.map((d) => ({ id: pickId(d.kind, d.id), title: d.number, description: rowDescription(d, request.outstanding) }));
+    const head = request.outstanding && found.dueTotal !== undefined ? `${plural(found.total, 'outstanding invoice')}, ${rupees(found.dueTotal)} due.` : `${plural(found.total, label)} found.`;
+    const shown = found.total > found.items.length ? ` Showing the ${request.outstanding ? 'oldest' : 'latest'} ${found.items.length}.` : '';
+    return { body: `${head}${shown}\nPick one and I’ll send it as a PDF.`, list: { buttonText: 'Pick one', rows: [...rows, { ...BACK_ROW }], sectionTitle: KIND_LABEL[request.kind], prompt: 'Which one do you need?' } };
+  }
+
+  /** A row picked from a list of documents: it must be in the person's shops, and is sent as a PDF. */
+  private async pick(link: UserChannelLink, viewer: Viewer, kind: string, id: string): Promise<OutboundReply> {
+    if (!isFindableKind(kind)) return { body: 'That document is no longer on the list. Open the menu and try again.' };
+    if (!(await this.mayRead(link, viewer, kind))) return { body: NO_ACCESS(`${KIND_LABEL[kind].toLowerCase()}s`) };
+    const document = await this.finder.byId(viewer.user, kind, id);
+    return document ? this.send(document) : { body: 'I couldn’t find that document any more.' };
+  }
+
+  /** The reply that makes the outbox send the PDF: the file is made when it is sent, as this person. */
+  private send(document: FoundDocument): OutboundReply {
+    return { body: documentCaption(document), document: { kind: document.kind, id: document.id, filename: `${KIND_LABEL[document.kind]} ${document.number}.pdf` } };
+  }
+
+  /** What was looked for, in words: "invoice number 42 for Kumar", "any goods receipts". */
+  private described(request: DocumentRequest): string {
+    if (request.outstanding) return 'any outstanding invoices';
+    const kind = KIND_LABEL[request.kind].toLowerCase();
+    const bits = [request.number ? `number ${request.number}` : null, request.party ? `for ${request.party}` : null].filter(Boolean);
+    return bits.length ? `${kind} ${bits.join(' ')}` : `any ${kind}s`;
+  }
+
+  // ── Who is asking ──────────────────────────────────────────────────────
+
+  private async viewer(link: UserChannelLink): Promise<Viewer | null> {
+    const user = await this.links.buildRequestUser(link);
+    if (!user) return null;
+    const { featureFlags } = await this.settings.forCompany(link.companyId);
+    return { user, tools: new Set(this.registry.listFor(user, featureFlags).map((t) => t.name)) };
+  }
+}

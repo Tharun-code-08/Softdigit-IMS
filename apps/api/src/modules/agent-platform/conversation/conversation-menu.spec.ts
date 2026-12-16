@@ -1,0 +1,122 @@
+import { ChannelLinkStatus } from '@prisma/client';
+import { ConversationService } from './conversation.service';
+
+const link = { id: 'link-1', companyId: 'c1', userId: 'u1', status: ChannelLinkStatus.ACTIVE, phoneNumber: '919800000001' };
+const conversation = { id: 'conv-1', userChannelLinkId: 'link-1' };
+
+type Handle = jest.Mock<Promise<unknown>, [unknown, string]>;
+
+function build(options: { pending?: unknown; freeAnswer?: unknown; handle?: Handle } = {}) {
+  const orchestrator = { switchedOff: jest.fn().mockResolvedValue(false), respond: jest.fn().mockResolvedValue('AI answer'), busy: jest.fn().mockResolvedValue(false) };
+  const tasks = { findPending: jest.fn().mockResolvedValue(options.pending ?? null) };
+  const taskFlow = { handleDecision: jest.fn().mockResolvedValue(null), pendingReminder: jest.fn().mockReturnValue('Task #5 needs your approval') };
+  const intents = { match: jest.fn().mockReturnValue(null), resolveButtonId: jest.fn((t: string) => t) };
+  const freeAnswers = { tryAnswer: jest.fn().mockResolvedValue(options.freeAnswer ?? null) };
+  const menus = { handle: options.handle ?? (jest.fn().mockResolvedValue(null) as Handle), mainMenu: jest.fn().mockResolvedValue({ body: 'menu body', list: { buttonText: 'Open menu', rows: [{ id: 'm:products', title: 'Products' }] } }) };
+  const listDrafts = { handle: jest.fn().mockResolvedValue(null) };
+  const service = new ConversationService(
+    { message: { findFirst: jest.fn() } } as never,
+    { buildRequestUser: jest.fn() } as never,
+    intents as never,
+    orchestrator as never,
+    tasks as never,
+    taskFlow as never,
+    { detect: () => null } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { detect: () => false } as never,
+    {} as never,
+    { hasWaitingPhotos: jest.fn() } as never,
+    listDrafts as never,
+    freeAnswers as never,
+    menus as never,
+  );
+  const reply = (text: string) => (service as unknown as { buildReply: (...a: unknown[]) => Promise<Record<string, unknown>> }).buildReply(link, conversation, text, 'msg-1');
+  return { service, reply, orchestrator, tasks, taskFlow, freeAnswers, menus, listDrafts };
+}
+
+describe('ConversationService: the menu', () => {
+  it('answers a menu tap with the list, before any waiting draft, free answer or AI call', async () => {
+    const list = { body: 'What would you like to do?', list: { buttonText: 'Open menu', rows: [{ id: 'm:invoices', title: 'Invoices' }] } };
+    const h = build({ pending: { taskNumber: 5 }, handle: jest.fn().mockResolvedValue({ reply: list }) });
+    await expect(h.reply('m:main')).resolves.toBe(list);
+    expect(h.tasks.findPending).not.toHaveBeenCalled();
+    expect(h.freeAnswers.tryAnswer).not.toHaveBeenCalled();
+    expect(h.orchestrator.respond).not.toHaveBeenCalled();
+  });
+
+  it('sends a document the same way: the reply carries it', async () => {
+    const doc = { body: 'Invoice INV-42', document: { kind: 'invoice', id: 'i1' } };
+    const h = build({ handle: jest.fn().mockResolvedValue({ reply: doc }) });
+    await expect(h.reply('send invoice 42')).resolves.toBe(doc);
+    expect(h.orchestrator.respond).not.toHaveBeenCalled();
+  });
+
+  it('is not asked about ordinary messages', async () => {
+    const h = build({ freeAnswer: { body: 'Hi!' } });
+    await h.reply('stock of sugar');
+    expect(h.menus.handle).not.toHaveBeenCalled();
+  });
+
+  it('a report row is answered as if typed, and is answered even while a draft is waiting, which keeps waiting', async () => {
+    const h = build({ pending: { taskNumber: 5 }, handle: jest.fn().mockResolvedValue({ rewrite: 'snapshot' }), freeAnswer: { body: '📊 Snapshot', live: true } });
+    const out = await h.reply('a:reports.snapshot');
+    expect(out).toMatchObject({ body: '📊 Snapshot' });
+    expect(h.freeAnswers.tryAnswer).toHaveBeenCalledWith(expect.objectContaining({ text: 'snapshot' }));
+    expect(h.tasks.findPending).not.toHaveBeenCalled();
+    expect(h.taskFlow.pendingReminder).not.toHaveBeenCalled();
+  });
+
+  it('a "create" row carries on as the typed sentence and goes to the assistant', async () => {
+    const h = build({ handle: jest.fn().mockResolvedValue({ rewrite: 'I want to create a purchase order.' }) });
+    const out = await h.reply('a:purchase.create');
+    expect(h.orchestrator.respond).toHaveBeenCalledWith(link, conversation, 'I want to create a purchase order.', 'msg-1');
+    expect(out).toMatchObject({ body: 'AI answer' });
+  });
+
+  it('a "create" row does not start a second draft over one that is waiting', async () => {
+    const h = build({ pending: { taskNumber: 5 }, handle: jest.fn().mockResolvedValue({ rewrite: 'I want to create a purchase order.' }) });
+    const out = await h.reply('a:purchase.create');
+    expect(out).toMatchObject({ body: 'Task #5 needs your approval' });
+    expect(h.orchestrator.respond).not.toHaveBeenCalled();
+  });
+
+  it('a greeting opens the menu, under the greeting’s own words', async () => {
+    const h = build({ freeAnswer: { body: '👋 Hi! What shall we check today?', buttons: [{ id: 'snapshot', title: 'Snapshot' }] } });
+    const out = await h.reply('hi');
+    expect(h.menus.mainMenu).toHaveBeenCalledWith(link, '👋 Hi! What shall we check today?');
+    expect(out).toMatchObject({ body: 'menu body', list: { buttonText: 'Open menu' } });
+  });
+
+  it('"help" and "menu" open it too', async () => {
+    for (const word of ['help', 'menu']) {
+      const h = build({ freeAnswer: { body: 'Here’s what I can do' } });
+      await h.reply(word);
+      expect(h.menus.mainMenu).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('a "thanks" is not turned into a menu', async () => {
+    const h = build({ freeAnswer: { body: 'Anytime! 👍' } });
+    await expect(h.reply('thanks')).resolves.toEqual({ body: 'Anytime! 👍' });
+    expect(h.menus.mainMenu).not.toHaveBeenCalled();
+  });
+
+  it('keeps the greeting as it was when the menu cannot be made', async () => {
+    const h = build({ freeAnswer: { body: '👋 Hi!', buttons: [{ id: 'snapshot', title: 'Snapshot' }] } });
+    h.menus.mainMenu.mockResolvedValue(null);
+    await expect(h.reply('hello')).resolves.toMatchObject({ body: '👋 Hi!', buttons: [{ id: 'snapshot' }] });
+  });
+});
+
+describe('ConversationService: words after a photo', () => {
+  it('a menu id or a document request is not the caption of photos waiting to be read', () => {
+    const { service } = build();
+    const isNote = (text: string) => (service as unknown as { isNoteText: (t: string) => boolean }).isNoteText(text);
+    expect(isNote('m:reports')).toBe(false);
+    expect(isNote('a:products.add')).toBe(false);
+    expect(isNote('send invoice 42')).toBe(false);
+    expect(isNote('make a PO')).toBe(true);
+  });
+});

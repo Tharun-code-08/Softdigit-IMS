@@ -42,4 +42,27 @@ describe('WhatsAppWebhookController.receive', () => {
     expect(conversations.handleInboundText).toHaveBeenCalled();
     expect(inbound.handleChange).not.toHaveBeenCalled();
   });
+  it('delivers a row picked from a list like a button tap: its id is the text', async () => {
+    const { run, conversations } = call({
+      metadata: { phone_number_id: '111' },
+      messages: [{ id: 'wamid.1', from: '91', type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: 'menu:reports', title: 'Reports' } } }],
+    });
+    await run();
+    expect(conversations.handleInboundText).toHaveBeenCalledWith(expect.objectContaining({ waMessageId: 'wamid.1', from: '91', text: 'menu:reports' }));
+  });
+
+  it('still delivers a button tap by its id', async () => {
+    const { run, conversations } = call({
+      metadata: { phone_number_id: '111' },
+      messages: [{ id: 'wamid.2', from: '91', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'approve #4', title: 'Approve' } } }],
+    });
+    await run();
+    expect(conversations.handleInboundText).toHaveBeenCalledWith(expect.objectContaining({ text: 'approve #4' }));
+  });
+
+  it('ignores a list pick with no id', async () => {
+    const { run, conversations } = call({ metadata: { phone_number_id: '111' }, messages: [{ from: '91', type: 'interactive', interactive: { type: 'list_reply', list_reply: {} } }] });
+    await run();
+    expect(conversations.handleInboundText).not.toHaveBeenCalled();
+  });
 });

@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { ChatMessageStatus, MessageDirection, type Conversation, type Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { PrismaService } from '@/prisma/prisma.service';
-import type { OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
+import type { DocumentReply, ListChoice, OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
 
 export type WhatsAppSendJob = { messageId: string };
 
@@ -55,6 +55,14 @@ export class WhatsAppOutboxService {
 
   async queueReply(conversation: Conversation, reply: OutboundReply): Promise<void> {
     const payload = reply.payload;
+    if (reply.document) {
+      await this.document(conversation, reply, payload);
+      return;
+    }
+    if (reply.list?.rows.length) {
+      await this.list(conversation, reply.body, reply.list, payload);
+      return;
+    }
     if (!reply.buttons?.length) {
       const parts = splitMessage(reply.body);
       for (const [index, part] of parts.entries()) await this.text(conversation, part, index === 0 ? payload : undefined);
@@ -71,6 +79,58 @@ export class WhatsAppOutboxService {
 
   async queueText(conversation: Conversation, body: string): Promise<void> {
     await this.queueReply(conversation, { body });
+  }
+
+  /** A list message; a body too long for one goes as text first, then the list with a short question. */
+  private async list(conversation: Conversation, body: string, list: ListChoice, payload?: Record<string, unknown>): Promise<void> {
+    const rows = list.rows.slice(0, 10);
+    const shown = { buttonText: list.buttonText, rows, ...(list.sectionTitle ? { sectionTitle: list.sectionTitle } : {}) };
+    if (body.length <= BUTTON_BODY_LIMIT) {
+      await this.listRow(conversation, body, shown, payload);
+      return;
+    }
+    const parts = splitMessage(body);
+    for (const [index, part] of parts.entries()) await this.text(conversation, part, index === 0 ? payload : undefined);
+    await this.listRow(conversation, list.prompt ?? DEFAULT_PROMPT, shown);
+  }
+
+  private async listRow(conversation: Conversation, body: string, list: Omit<ListChoice, 'prompt'>, payload?: Record<string, unknown>): Promise<void> {
+    const message = await this.prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        direction: MessageDirection.OUT,
+        type: 'interactive-list',
+        body,
+        payload: { ...(payload ?? {}), list } as unknown as Prisma.InputJsonValue,
+        status: ChatMessageStatus.QUEUED,
+      },
+    });
+    await this.queue.add('send-list', { messageId: message.id });
+  }
+
+  /**
+   * The PDF of a record. Only which record is stored: the file is made when it is sent, as the person it goes to, so it
+   * is never kept and access is checked at that moment. A caption that is too long goes as text first.
+   */
+  private async document(conversation: Conversation, reply: OutboundReply, payload?: Record<string, unknown>): Promise<void> {
+    const document = reply.document as DocumentReply;
+    let caption = reply.body.trim();
+    if (caption.length > BUTTON_BODY_LIMIT) {
+      const parts = splitMessage(caption);
+      for (const [index, part] of parts.entries()) await this.text(conversation, part, index === 0 ? payload : undefined);
+      caption = '';
+    }
+    const message = await this.prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        direction: MessageDirection.OUT,
+        type: 'document',
+        body: caption || null,
+        payload: { ...(caption ? payload ?? {} : {}), document } as unknown as Prisma.InputJsonValue,
+        status: ChatMessageStatus.QUEUED,
+      },
+    });
+    await this.queue.add('send-document', { messageId: message.id });
   }
 
   private async text(conversation: Conversation, body: string, payload?: Record<string, unknown>): Promise<void> {

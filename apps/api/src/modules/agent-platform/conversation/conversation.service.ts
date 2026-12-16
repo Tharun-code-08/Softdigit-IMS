@@ -17,6 +17,8 @@ import type { OutboundReply, QuickReply } from '../channels/channel-adapter.inte
 import { IntentService, MAIN_BUTTONS } from '../intent/intent.service';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { matchRule } from '../free-answers/rules';
+import { matchShortcut } from '../free-answers/data-shortcuts.service';
+import { MenuService } from '../menu/menu.service';
 import { LinkService } from '../link/link.service';
 import { NotificationCommandService } from '../notifications/notification-command.service';
 import { UsageCommandService } from '../ai/usage/usage-command.service';
@@ -163,6 +165,7 @@ export class ConversationService {
     private readonly photos: WhatsAppPhotoService,
     private readonly listDrafts: ListDraftChatService,
     @Optional() @Inject(FreeAnswerService) private readonly freeAnswers: FreeAnswerService | null = null,
+    @Optional() @Inject(MenuService) private readonly menus: MenuService | null = null,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -340,9 +343,10 @@ export class ConversationService {
   private async buildReply(
     link: UserChannelLink,
     conversation: Conversation,
-    rawText: string,
+    typedText: string,
     inboundMessageId: string,
   ): Promise<OutboundReply> {
+    let rawText = typedText;
     // 1. Notification preference commands — must execute before intent/AI.
     const notifCommand = this.notifCommands.detect(rawText);
     if (notifCommand) return this.notifCommands.execute(link, notifCommand);
@@ -351,8 +355,23 @@ export class ConversationService {
     // 1b. "usage" / "limit": what is left of the month's AI allowance. No AI call, so it answers even at 100%.
     if (this.usageCommand.detect(rawText)) return this.usageCommand.reply(link);
 
+    // 1c. The menu and document retrieval, with no AI call: a tapped menu row or list pick, or "send invoice 42". A row that
+    // is a report or a request to draft carries on below as if the person had typed it. Taps are answered even while a draft
+    // is waiting, so the menu can always be used to get around.
+    let menuTap = false;
+    if (this.menus && MenuService.recognises(rawText)) {
+      const outcome = await this.menus.handle(link, rawText);
+      if (outcome && 'reply' in outcome) return outcome.reply;
+      if (outcome && 'rewrite' in outcome) {
+        rawText = outcome.rewrite;
+        menuTap = true;
+      }
+    }
+    // A read-only report tapped from the menu is not a reply to the waiting draft: it is answered, and the draft keeps waiting.
+    const readOnlyTap = menuTap && matchShortcut(rawText) !== null;
+
     // 2. Task pending — approve/cancel takes priority.
-    const pending = await this.tasks.findPending(conversation.id);
+    const pending = readOnlyTap ? null : await this.tasks.findPending(conversation.id);
     if (pending) {
       const decision = await this.taskFlow.handleDecision(link, pending, rawText);
       if (decision) return { body: decision };
@@ -394,7 +413,15 @@ export class ConversationService {
           lastReply: matchRule(rawText)?.name === 'thanks' ? await this.lastReply(conversation.id) : null,
         })
       : this.intents.match(rawText);
-    if (free) return 'live' in free && free.live ? this.postProcessAiReply(free.body) : free;
+    if (free) {
+      // A greeting or "help" opens the menu: the same words above it, the eight sections to choose from.
+      const rule = matchRule(rawText)?.name;
+      if (this.menus && (rule === 'greeting' || rule === 'help')) {
+        const menu = await this.menus.mainMenu(link, free.body);
+        if (menu) return menu;
+      }
+      return 'live' in free && free.live ? this.postProcessAiReply(free.body) : free;
+    }
 
     // 4. Translate button IDs to natural-language queries for the AI.
     const text = this.intents.resolveButtonId(rawText);
@@ -451,7 +478,7 @@ export class ConversationService {
   /** Words that may be the caption of photos just sent: not an approval, a button, or a command with its own answer. */
   private isNoteText(text: string): boolean {
     const t = text.trim();
-    if (!t || parseDecision(t) !== null || parseChoice(t)) return false;
+    if (!t || parseDecision(t) !== null || parseChoice(t) || MenuService.recognises(t)) return false;
     if (/^(edit|retry)\b/i.test(t)) return false;
     return !this.usageCommand.detect(t) && !this.notifCommands.detect(t);
   }
