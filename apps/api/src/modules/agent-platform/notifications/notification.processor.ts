@@ -42,6 +42,20 @@ function p(text: string): TemplateParam {
   return { type: 'text', text: String(text).replace(/\s+/g, ' ').trim().slice(0, 900) };
 }
 
+/**
+ * Meta refuses a template whose header, wording plus value, runs past 60 characters (#132005 "Translated text too
+ * long"). The longest approved summary header is "{{1}}: your day in numbers 📊" (docs/whatsapp-templates.md), which
+ * leaves about 36 for the value, so a longer company or person name is shortened to 32 with an ellipsis.
+ */
+const HEADER_VALUE_MAX = 32;
+
+function headerParam(text: string): TemplateParam {
+  const { text: clean } = p(text);
+  const chars = Array.from(clean);
+  if (chars.length <= HEADER_VALUE_MAX) return { type: 'text', text: clean };
+  return { type: 'text', text: `${chars.slice(0, HEADER_VALUE_MAX - 1).join('').trimEnd()}…` };
+}
+
 /** "Fri, 11 Dec" for the business day "2026-12-11". */
 function dayLabel(day: string): string {
   return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -177,7 +191,7 @@ export class NotificationProcessor extends WorkerHost {
       components: [
         {
           type: 'header',
-          parameters: [p(companyName)],
+          parameters: [headerParam(companyName)],
         },
         {
           type: 'body',
@@ -252,7 +266,7 @@ export class NotificationProcessor extends WorkerHost {
       components: [
         {
           type: 'header',
-          parameters: [p(userName)],
+          parameters: [headerParam(userName)],
         },
         {
           type: 'body',
