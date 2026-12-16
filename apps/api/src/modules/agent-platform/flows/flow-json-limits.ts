@@ -85,6 +85,8 @@ export function checkFlowJson(flow: unknown): FlowViolation[] {
       const type = String(component.type);
       const label = component.label;
       if ((type === 'TextInput' || type === 'TextArea' || type === 'Dropdown') && typeof label === 'string' && label.length > FLOW_LIMITS.label) out.push({ path, message: `label "${label}" is ${label.length} characters; at most ${FLOW_LIMITS.label}` });
+      // WhatsApp adds "(Optional)" to every field that is not required, so a label that says it too reads "Brand (optional) (Optional)".
+      if (component.required !== true && typeof label === 'string' && /\boptional\b/i.test(label)) out.push({ path, message: `label "${label}" says optional; WhatsApp adds "(Optional)" itself` });
       if (type === 'Footer' && typeof label === 'string' && label.length > FLOW_LIMITS.footerLabel) out.push({ path, message: `footer label is ${label.length} characters; at most ${FLOW_LIMITS.footerLabel}` });
       if ((type === 'TextHeading' || type === 'TextSubheading') && typeof component.text === 'string' && component.text.length > FLOW_LIMITS.heading) out.push({ path, message: `heading is ${component.text.length} characters; at most ${FLOW_LIMITS.heading}` });
       const helper = component['helper-text'];

@@ -57,7 +57,7 @@ export const PURCHASE_ORDER_FLOW_JSON = {
           textInput('New supplier name', 'supplier_name', 'init_supplier_name', { required: false, 'input-type': 'text', 'max-chars': 120, 'helper-text': 'Only if the supplier is not in the list' }),
           dropdown('Warehouse', 'warehouse', 'warehouses', 'init_warehouse', { required: true }),
           textArea('Items', 'items', 'init_items', { required: true, 'max-length': ITEMS_MAX_CHARS, 'helper-text': 'One per line: name, quantity, rate. Example: Rice 5kg, 10, 380' }),
-          textInput('Remarks (optional)', 'remarks', 'init_remarks', { required: false, 'input-type': 'text', 'max-chars': 120 }),
+          textInput('Remarks', 'remarks', 'init_remarks', { required: false, 'input-type': 'text', 'max-chars': 120 }),
           completeFooter('Review order', PURCHASE_ORDER_FIELDS),
         ],
       },

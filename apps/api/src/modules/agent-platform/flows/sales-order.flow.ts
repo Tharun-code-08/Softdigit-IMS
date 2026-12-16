@@ -53,7 +53,7 @@ export const SALES_ORDER_FLOW_JSON = {
           dropdown('Customer', 'customer', 'customers', 'init_customer', { required: true }),
           textInput('New customer name', 'customer_name', 'init_customer_name', { required: false, 'input-type': 'text', 'max-chars': 120, 'helper-text': 'Only if the customer is not in the list' }),
           textArea('Items', 'items', 'init_items', { required: true, 'max-length': SALES_ITEMS_MAX_CHARS, 'helper-text': 'One per line: name, quantity, price (optional). Example: Rice 5kg, 10, 450' }),
-          textInput('Remarks (optional)', 'remarks', 'init_remarks', { required: false, 'input-type': 'text', 'max-chars': 120 }),
+          textInput('Remarks', 'remarks', 'init_remarks', { required: false, 'input-type': 'text', 'max-chars': 120 }),
           completeFooter('Review order', SALES_ORDER_FIELDS),
         ],
       },

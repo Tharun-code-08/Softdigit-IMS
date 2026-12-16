@@ -66,6 +66,16 @@ describe('checkFlowJson catches what Meta documents as a limit', () => {
     expect(messages(flow)).not.toContain('max-chars must be a number');
   });
 
+  it('a label that says optional on a field WhatsApp already marks "(Optional)"', () => {
+    const flow = clone();
+    const children = flow.screens[0].layout.children;
+    const brand = children.find((c: { name?: string }) => c.name === 'brand');
+    brand.label = 'Brand (optional)';
+    expect(messages(flow)).toContain('label "Brand (optional)" says optional; WhatsApp adds "(Optional)" itself');
+    brand.required = true;
+    expect(messages(flow).join(' | ')).not.toMatch(/says optional/);
+  });
+
   it('a label over 20 characters, a footer over 35, a heading over 80', () => {
     const flow = clone();
     const children = flow.screens[0].layout.children;

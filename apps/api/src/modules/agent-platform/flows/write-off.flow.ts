@@ -56,7 +56,7 @@ export const WRITE_OFF_FLOW_JSON = {
           textInput('Product', 'product', 'init_product', { required: true, 'input-type': 'text', 'max-chars': 120, 'helper-text': 'Its name or code, exactly as in your products' }),
           textInput('Quantity', 'quantity', 'init_quantity', { required: true, 'input-type': 'number' }),
           dropdown('Reason', 'reason', 'reasons', 'init_reason', { required: true }),
-          textInput('Remarks (optional)', 'remarks', 'init_remarks', { required: false, 'input-type': 'text', 'max-chars': 120 }),
+          textInput('Remarks', 'remarks', 'init_remarks', { required: false, 'input-type': 'text', 'max-chars': 120 }),
           completeFooter('Review write-off', WRITE_OFF_FIELDS),
         ],
       },
