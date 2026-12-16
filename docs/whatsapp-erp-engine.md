@@ -1,0 +1,181 @@
+# WhatsApp ERP: the shared workflow engine and its transaction model
+
+Written 2026-12-16. Scope set by the user the same day: Softdigit IMS must be operable end to end from WhatsApp (products, purchase orders, goods receipts, supplier bills, sales orders, invoices, document retrieval, inventory, reports), with no "continue on the website" step for those tasks. This document is the design step that comes before building any single form. It supersedes the phase list in the 2026-12-16 chat; it builds on `docs/whatsapp-flow-plan.md` and `docs/chat-actions.md`.
+
+Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done and pushed (`f061be7`). Nothing below is built yet.
+
+## 1. What exists (checked in the code, not assumed)
+
+| Piece | Where | What it already gives us |
+|---|---|---|
+| Transaction state machine | `AgentTask` / `AgentTaskStep` (`schema.prisma`), `tasks/task-flow.service.ts`, `task-executor.service.ts` | `DRAFT` -> `WAITING_APPROVAL` -> `RUNNING` -> `COMPLETED` / `FAILED` / `CANCELLED`; approve moves the task to `RUNNING` exactly once; permission re-checked at approval; expiry; blockers stop approval; per-step idempotency; `retry` after a partial failure |
+| Versioned, editable drafts | `reading/reading-draft.ts`, `reading-draft.service.ts` | Pure-code drafts with a `version`, named edit operations, `blockers`, a summary, a web review table. Covers 11 actions: purchase order, sales order, quotation, add products, stock count, opening stock, price change, customer return, delivery note, supplier return, supplier bill. Typed or spoken lists use the same code |
+| Selections the draft needs | `DraftAsk` (`reading-draft.ts:20`) | Approver, linked document, storage location, reason: question, options, chosen value. Today only shown as "(not chosen)" text |
+| One-shot write tools | `ai/tools/write/*` | create/update/remove product, supplier, customer, PO, SO, invoice, goods receipt, receive PO, goods issue, write-off, stock transfer. These drafts are a payload, not versioned and not editable by operations |
+| Read tools | `ai/tools/read/read-tools.service.ts` | stock, product search, barcode, low stock, sales overview, top selling, reorder advice, warehouses, suppliers, customers, list POs / SOs / invoices |
+| PDF rendering | `common/pdf/document-pdf.service.ts` | Purchase order, invoice, sales order, supplier bill, supplier payment, payment receipt, goods receipt, goods issue, goods return. Each has a per-user variant that checks access (`assertDocumentAccess`) |
+| Sending a document on WhatsApp | `whatsapp-business/document-whatsapp.service.ts` | PDF plus approved template, on the workspace's own number, for customer documents only (invoice, receipt, sales order, quotation). Queued, retried, every attempt recorded |
+| Inbound handling | `channels/whatsapp/whatsapp-webhook.controller.ts` | Text, button taps, photos, files, voice notes. Downloads media safely. Documents engine (`whatsapp-intake`) claims list/button replies with its own id format |
+| Send queue | `conversation/whatsapp-outbox.service.ts` | Text and reply-button messages, split to WhatsApp limits |
+| Money is app-only | `stepUp: true` on payment tools, `TASK_REPLIES.approveInApp` | A WhatsApp tap never approves a payment |
+| Spreadsheet import | `conversation.service.ts` (`Ready to add`) | Bulk product import from an uploaded file already works |
+
+## 2. What is missing
+
+1. **Sending**: the platform-number adapter has no list message, no Flow message, and no document send (upload to Meta's media endpoint, then a `document` message). The outbox has two message types.
+2. **Receiving**: the assistant's webhook ignores list picks and submitted forms (`nfm_reply`).
+3. **Forms**: nothing hosts Meta's encrypted Flow data endpoint; no session ties a form to a person and a draft.
+4. **One draft model**: only the 11 reading actions can be edited by structured operations. Goods receipt, invoice, single product, stock transfer, goods issue are one-shot payloads. A form submit needs "apply these values to that draft at that version".
+5. **Missing fields** on the reading draft for the new workflows: per line batch, expiry, discount, received / damaged / short quantities; per document payment terms, delivery date and delivery details.
+6. **Menu**: only a quick-reply set exists. No permission-aware main menu.
+7. **Retrieval**: nothing turns "last PO" or "invoice for Kumar" into one record and sends its PDF.
+8. **Reconciliation**: nothing compares a supplier bill with its PO and goods receipt.
+
+## 3. The engine: five layers, one rule
+
+Rule: **forms and menus only fill, show and send drafts; every record is still created by the same service the web page calls, after an approve.** The form never writes records.
+
+```
+ WhatsApp                    Engine                                   Existing
+ -----------------------------------------------------------------------------------
+ Menu / list / button   ->   1 Interaction   (what to show next)
+ Flow form / photo      ->   2 Session       (who, which draft, which version, expiry)
+ voice / text           ->   3 Draft         (DocumentDraftSpec: build, edit, blockers, summary)
+                             4 Execution     ->  TaskFlowService.approveAs -> executor -> ERP services
+ PDF in chat            <-   5 Delivery      <-  DocumentPdfService (per-user, access-checked)
+```
+
+1. **Interaction.** A deterministic router. The main menu is a WhatsApp list message: your eight sections fit (a list holds 10 rows; a row title is 24 characters). A row opens a second list (Products -> Add, Edit, Search) or a form. Only rows the person may use are shown (permission and `ModuleAccessService.assertEnabled`; chat does not pass through route guards, see `chat-actions.md`). This path calls no AI model, so it costs no AI allowance. The AI stays for reading photos and voice and for free questions.
+2. **Session.** One row per open form (section 4). It is the only proof of who is filling a form.
+3. **Draft.** A `DocumentDraftSpec` interface (section 5). The 11 reading actions are wrapped as one adapter, not rewritten. New specs for goods receipt, invoice, single product, transfer.
+4. **Execution.** Unchanged: `AgentTask`, approve, executor, verifier.
+5. **Delivery.** `sendDocument` on the adapter. The PDF is rendered by the existing per-user renderer after an access check. The AI model never touches the bytes: it may only propose `send_document { kind, id }`, which the server validates.
+
+## 4. Transaction state model
+
+Two small machines that point at each other. The first already exists.
+
+**AgentTask (unchanged)**: `DRAFT -> WAITING_APPROVAL -> RUNNING -> COMPLETED | FAILED | CANCELLED`, expiry 48 hours for list drafts.
+
+**WhatsAppFlowSession (new table)**: `OPEN -> SUBMITTED | EXPIRED | CANCELLED`
+
+| Column | Purpose |
+|---|---|
+| `id` | Primary key |
+| `tokenHash` (unique) | SHA-256 of the random `flow_token`. The token itself goes only to Meta and the phone, never stored |
+| `companyId`, `userId`, `linkId`, `conversationId` | Who the form belongs to. Never read from the form |
+| `flowKey` | Form and version, e.g. `add_product@1` |
+| `taskId`, `draftVersion` | The draft being filled and the version the form was opened on |
+| `screen`, `cart` (json) | Screen position and the running item list of a multi-item form. A convenience copy: the draft is the truth |
+| `status`, `expiresAt`, `submittedAt` | Lifecycle. Expiry about 30 minutes; index on `(status, expiresAt)` for cleanup |
+
+Rules:
+
+- **Single use**: submit is `UPDATE ... SET status='SUBMITTED' WHERE id=? AND status='OPEN'`; zero rows means a duplicate delivery, which is ignored.
+- **Stale form**: the submit applies its values with `drafts.edit(user, task, edits, draftVersion)`. A newer draft version raises the existing `ConflictException`, answered "That form is out of date, open it again". No overwrite.
+- **Identity**: the endpoint finds the session by `tokenHash`, loads the linked user with `LinkService.buildRequestUser`, and runs every option lookup and every edit as that user, inside their shop scope. A company id or record id sent by the form is never trusted: each chosen id is re-checked to belong to the person's company and accessible shop (otherwise an edited request could pick another company's supplier, an IDOR).
+- **Submit saves the draft and shows the summary with Approve / Cancel.** It does not approve. One approval path, one audit trail.
+
+**Multi-item documents (PO, GR, SO, invoice).** Meta forms have no repeating table of rows. The pattern: the session keeps the draft; each "Add item" screen exchange reads and writes the draft's lines and returns the running summary ("3 items, Rs 12,400") with buttons "Add another" and "Done". Product choice is search-and-select (type part of a name, the endpoint returns the top matches), never the whole catalog, because a dropdown holds 200 options. Beyond about 30 lines a person should use a photo, voice or spreadsheet instead; the review table on the website stays available but is never required.
+
+## 5. The draft interface
+
+```ts
+interface DocumentDraftSpec<D> {
+  kind: string;                                   // 'goods_receipt', 'invoice', ...
+  build(user, seed): Promise<D>;                  // from the AI's reading, a form, or a menu choice
+  applyEdits(draft: D, edits: DraftEdit[]): D;    // pure; raises version; throws DraftEditError
+  blockers(draft: D): DraftBlocker[];             // what stops approval, in words
+  summary(draft: D): string;                      // exactly what the person approves
+  toRunnerPayload(draft: D): unknown;             // validated by the same DTO the page uses (validateAsDto)
+  options(user, source: OptionSource, q?): Promise<Option[]>;   // dropdown data, always as that user
+}
+```
+
+The existing reading draft is the first implementation (adapter). Goods receipt, invoice, single product and transfer are added one per phase. Recommendation: do **not** generalise `ReadingDraft` itself (about 1,450 lines with its own tests); put the interface above it.
+
+## 6. Each workflow against the code
+
+| Workflow | Exists | To build |
+|---|---|---|
+| Product add / edit / search | `create_product`, `update_product`, `search_products`, `barcode_lookup`, spreadsheet import | Product spec; Add and Edit forms; storage location dependent on warehouse. Photo upload: attach to a product (needs a product-image home, to check) |
+| Purchase order | Reading draft `purchase_order` (typed, spoken, photo); `create_purchase_order`; PO PDF | Items loop form; delivery date header; "send PDF" in chat |
+| Goods receipt | `create_goods_receipt`, `receive_purchase_order`, GR PDF | GR spec with received / damaged / short, batch, expiry. **A GR is created as DRAFT and stock moves only on `post`** (`goods-receipts.service.ts:534`). Recommendation: a second, separate "Post receipt" card in WhatsApp, with its own permission check, since posting moves stock |
+| Supplier bill intake | Reading draft `supplier_bill`, bill PDF | Match against PO and GR and list discrepancies (new logic); attach the original file to the bill (storage and retention to decide) |
+| Sales order | Reading draft `sales_order`; `create_sales_order`; SO PDF | Items loop with live stock per line; discount; delivery details |
+| Invoice | `create_invoice`; invoice PDF; customer WhatsApp sending already exists on the shop's number | From SO or direct; payment terms; PDF into the chat |
+| Retrieval | `list_purchase_orders`, `list_sales_orders`, `list_invoices`; PDFs | `find_document`: resolves kind + number / customer / date / latest to one record the person may see, then `send_document` |
+| Inventory | transfer, write-off, goods issue, stock count, returns | Transfer and write-off specs; count and returns already reading drafts |
+| Reports | `sales_overview`, `top_selling`, `low_stock`, `reorder_advice` | Deterministic report buttons from the menu (no AI call) |
+
+## 7. Where "everything inside WhatsApp" has a real limit
+
+These need a decision, not an assumption.
+
+1. **Payments (customer and supplier) stay app-only.** A WhatsApp tap on an unlocked or shared phone is the weakest control for moving money; the code deliberately refuses it (`stepUp`). Reading payment status and history from WhatsApp is fine. A transaction PIN inside a form could be designed later; it is a security design of its own.
+2. **Sending a PO to the supplier.** `DocumentWhatsAppService` serves customer documents only, on a workspace's own number (Pro and Plus), through Meta-approved templates, and outside the 24-hour window only a template may be sent. A supplier PO is a new document kind with a new template per workspace. Step one is cheaper and works on every plan: send the PO PDF to the person in their chat, within the window they just opened, for them to forward. Step two is the direct supplier send.
+3. **Onboarding and administration** (linking a phone, users and roles, accounting setup, plan, Meta template and number setup) stay on the website. The scope is operations, not administration.
+4. **Document size and the 24-hour window.** Everything the person asks for is inside the window they just opened, so PDFs can be sent as plain document messages. Scheduled sends outside it need templates (existing rule).
+
+## 8. Meta's side: what is verified and what is not
+
+The session's network blocks `developers.facebook.com`, so Meta's own pages could not be read. Everything here is from search snippets or from memory and must be confirmed before Phase 2.
+
+| Claim | Basis |
+|---|---|
+| List message: 10 rows in all, 24-character titles, 72-character descriptions | Search snippets quoting Meta's docs |
+| Flow dropdown: 200 options (100 with images); data endpoint must answer in 10 seconds | Third-party and Meta best-practice snippets |
+| 50 components per screen; PhotoPicker and DocumentPicker; Flows on WhatsApp Web from December 2025 | Stated in the user's pasted plan; not independently verified |
+| Flow requests are RSA-OAEP + AES-GCM encrypted; the response uses the flipped IV; a health-check ("ping") action must be answered | From memory of Meta's docs; verify |
+| Media picked in a Flow arrives as encrypted CDN links needing decryption and a hash check | From memory; verify. This is extra work for bill photos |
+| Current pricing for Flow and document messages | Not checked |
+
+Action for the user: allow `developers.facebook.com` in the session's network settings so these can be verified, and confirm Flows are enabled for the platform number.
+
+## 9. Security rules for the whole programme
+
+- Random, single-use, expiring session tokens; hash at rest; bound to company, user, conversation, draft version.
+- Every option list and edit runs as the linked user; ids from the form are re-verified; no company id from the client.
+- Permissions, module switches and plan limits are re-checked at approval (existing), including `payload.requires`.
+- Text typed into a form is data. It is validated like any typed field and never passed to the AI as an instruction. Text read from a photo stays content, never instructions (existing rule).
+- The Flow private key lives in the secret vault or environment, never in the repository; its public key is registered with Meta.
+- Uploaded bills: type and size checked, stored against the company and the transaction, deleted with the draft or its retention rule.
+- Audit: every approved draft already writes the audit log; forms add a "filled via WhatsApp form" note to the draft, visible in web chat history.
+
+## 10. Roadmap (reordered by what the code showed)
+
+Sizes are relative (S, M, L), not time. Each phase ends with its end-to-end tests before the next starts.
+
+| Phase | Deliverable | Size | Needs Meta setup |
+|---|---|---|---|
+| 0 | Tool-call text never sent; storage-location wording. **Done**, `f061be7` | S | no |
+| 1 | Engine core, no forms: adapter `sendList` and `sendDocument`; outbox types; list-pick handling; permission-aware main menu; deterministic report items; **document retrieval as PDF in chat** (`find_document`, `send_document`); 24-hour window tracking | M | no |
+| 2 | Flow framework: session table and migration; encrypted endpoint and health check; option sources; publish script and CI check of limits; `nfm_reply` handling; **Add Product** form as the first form | L | yes |
+| 3 | `DocumentDraftSpec` and the reading-draft adapter; extra line and header fields; edit-existing-product form | M | no |
+| 4 | Purchase order form (items loop) and PDF in chat; supplier send as a later, separate step | M | yes |
+| 5 | Goods receipt form and separate "Post receipt"; supplier bill intake and PO / GR reconciliation | L | yes |
+| 6 | Sales order form with live stock | M | yes |
+| 7 | Invoice from SO or direct; PDF in chat; payment status and history (read only) | M | yes |
+| 8 | Inventory forms (transfer, write-off, count, returns) | M | yes |
+| 9 | Reports menu polish; usage and failure dashboards for the new paths | S | no |
+
+Why retrieval moved up: the PDF renderers and access checks already exist, so "send me invoice 42" is a small step that gives owners value before any form exists, and it builds the document-send capability the later phases need.
+
+## 11. Tests
+
+- Unit: each draft spec (build, edits, blockers, summary, runner payload); session lifecycle (single use, expiry, stale version); option sources respect the user's shop scope; menu shows only permitted rows.
+- Security: a person cannot open, submit or list options for another person's or company's session; a replayed submit is ignored; an expired or wrong token is refused; the endpoint rejects an unsigned or un-decryptable body.
+- End to end against a real database (Meta stubbed): the full cycle in section 12, per phase as it lands, through the same approve path as today.
+- A real phone test by the user after each release, with a short script (Android, iOS, WhatsApp Web).
+
+## 12. Definition of done
+
+A shop owner, from WhatsApp only: creates a product; creates a PO and gets its PDF; receives goods against it (draft, then post); uploads the supplier bill and sees discrepancies; creates a sales order; generates an invoice and gets the PDF; retrieves any earlier document; checks stock and reports. The exceptions in section 7 are named in the product, not hidden.
+
+## 13. Decisions needed from the user
+
+1. Payments: keep them app-only for now (recommended) or design an in-WhatsApp second factor.
+2. Goods receipt: allow "Post receipt" in WhatsApp as a second, separate approval (recommended).
+3. PO to supplier: PDF to the person first (recommended), supplier send as a later phase.
+4. Meta: allow `developers.facebook.com` here so section 8 can be verified, and confirm Flows are enabled on the platform number, before Phase 2.
+5. Order: Phase 1 first (retrieval and menu, no Meta setup), then Phase 2.
