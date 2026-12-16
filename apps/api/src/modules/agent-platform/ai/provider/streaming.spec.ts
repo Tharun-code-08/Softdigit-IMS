@@ -1,6 +1,7 @@
 import { EventEmitter } from 'events';
 import { StreamGuard, MAX_REPLY_CHARS } from '../../assistant/assistant-guard';
 import { IN_APP_PROMPT_CANARY, IN_APP_PROMPT_MARKERS } from '../ai-orchestrator.service';
+import { TOOL_MARKUP_STARTS } from './tool-markup';
 import { isAbort, turnAborted, type AiCallUsage, type AiConversationRequest, type AiProvider } from './ai-provider.interface';
 import { runClaudeConversation, type ClaudeMessages } from './claude-messages';
 import { DeepSeekProvider } from './deepseek.provider';
@@ -51,6 +52,14 @@ describe('StreamGuard', () => {
     for (const chunk of chunks) guard.push(chunk);
     return { shown: shown.join(''), guard };
   };
+
+  it('holds back a tool call written as text, even when it arrives in pieces, and shows the text before it', () => {
+    const shown: string[] = [];
+    const guard = new StreamGuard(IN_APP_PROMPT_CANARY, [...IN_APP_PROMPT_MARKERS, ...TOOL_MARKUP_STARTS], (d) => shown.push(d), true);
+    for (const chunk of ['Let me check. ', '<', '｜DSML', '｜function_calls>', '<｜DSML｜invoke name="x">']) guard.push(chunk);
+    expect(shown.join('')).toBe('Let me check. ');
+    expect(shown.join('')).not.toMatch(/DSML|function_calls|</);
+  });
 
   it('passes ordinary text on as it arrives', () => {
     const { shown, guard } = run(['You have 3 low-stock items. ', 'Sugar, tea and rice are below their reorder level.']);
@@ -252,6 +261,18 @@ describe('DeepSeek (OpenAI-compatible) streaming', () => {
     expect(deltas).toEqual(['Sugar ', 'is low.']);
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ stream: true, stream_options: { include_usage: true } });
     expect(calls).toEqual([expect.objectContaining({ inputTokens: 50, outputTokens: 4, estimated: false })]);
+  });
+
+  it('asks again, and resets what was streamed, when the reply is a tool call written as text', async () => {
+    const fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(sse(['data: {"choices":[{"delta":{"content":"Let me check:\\n\\n< | DSML | function_calls"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n']))
+      .mockResolvedValueOnce(sse(['data: {"choices":[{"delta":{"content":"Main and Back Store."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n']));
+    const onReset = jest.fn();
+    const result = await make('deepseek').runConversation(request({ model: 'deepseek-chat', onText: () => undefined, onReset }));
+    expect(result.text).toBe('Main and Back Store.');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(onReset).toHaveBeenCalledTimes(1);
   });
 
   it('estimates usage where the endpoint is not asked for it', async () => {

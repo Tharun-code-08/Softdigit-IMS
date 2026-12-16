@@ -179,4 +179,42 @@ describe('DeepSeekProvider', () => {
     expect(result.toolCallCount).toBe(2);
     expect(result.text).toBe('still working');
   });
+  describe('a reply that wrote a tool call as text', () => {
+    const leaked = 'Let me check what warehouses are available:\n\n< | DSML | function_calls';
+
+    it('is never returned: the model is asked once more, with a note, and the good answer is used', async () => {
+      const provider = buildProvider();
+      fetchMock
+        .mockResolvedValueOnce(chatResponse({ content: leaked }))
+        .mockResolvedValueOnce(chatResponse({ content: 'Your warehouses are Main and Back Store.' }));
+      const request = baseRequest();
+      const result = await provider.runConversation(request);
+
+      expect(result.text).toBe('Your warehouses are Main and Back Store.');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      // The bad reply is not kept in the conversation; a note says what went wrong.
+      const second = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { messages: Array<{ role: string; content: string }> };
+      expect(second.messages.some((m) => m.content.includes('DSML'))).toBe(false);
+      expect(second.messages.at(-1)).toEqual({ role: 'system', content: expect.stringMatching(/tool call as text/i) });
+      expect(request.executeTool).not.toHaveBeenCalled();
+    });
+
+    it('throws when it happens again before any tool ran, so the backup provider can take the turn', async () => {
+      const provider = buildProvider();
+      fetchMock.mockResolvedValue(chatResponse({ content: leaked }));
+      await expect(provider.runConversation(baseRequest())).rejects.toThrow(/tool call as text twice/);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('after a tool has run, keeps that work and returns no text instead of the markup', async () => {
+      const provider = buildProvider();
+      fetchMock
+        .mockResolvedValueOnce(chatResponse({ toolCalls: [{ id: 'c1', name: 'check_stock', args: '{"query":"pen"}' }] }))
+        .mockResolvedValue(chatResponse({ content: leaked }));
+      const result = await provider.runConversation(baseRequest());
+      expect(result.text).toBe('');
+      expect(result.stopReason).toBe('tool_markup');
+      expect(result.toolCallCount).toBe(1);
+    });
+  });
 });

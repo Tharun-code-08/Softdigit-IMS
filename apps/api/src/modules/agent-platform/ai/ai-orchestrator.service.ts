@@ -34,6 +34,7 @@ import { ReadingTurnService } from '../reading/reading-turn.service';
 import { ReadingDraftService } from '../reading/reading-draft.service';
 import { choiceId, photoIntent } from '../reading/photo-intent';
 import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
+import { TOOL_MARKUP_STARTS, hasToolCallMarkup } from './provider/tool-markup';
 
 export const REPLIES = {
   notConfigured:
@@ -522,7 +523,7 @@ export class AiOrchestratorService {
         durationMs: Date.now() - startedAt,
         timedOut: false,
       });
-      const body = await this.withDraftSummary(conversation.id, startedAt, result.text || REPLIES.empty);
+      const body = await this.withDraftSummary(conversation.id, startedAt, this.sendable(result.text, conversation.id) || REPLIES.empty);
       const drafted = await this.pendingTaskNumber(conversation.id);
       return { body, action: drafted ? { kind: 'draft', taskNumber: drafted, blocked: false } : none, readings, failed: false };
     } catch (err) {
@@ -536,6 +537,16 @@ export class AiOrchestratorService {
       // The queued job tries again: a reading already made is reused, so only the missing step is repeated.
       throw err;
     }
+  }
+
+  /**
+   * The model's reply as it may be sent: empty when it still carries a tool call written as text (any provider; the
+   * DeepSeek provider already asks again once), so the caller's own words are sent instead and the markup never is.
+   */
+  private sendable(text: string, where: string): string {
+    if (!hasToolCallMarkup(text)) return text;
+    this.logger.warn(`Withheld an assistant reply that wrote a tool call as text (${where})`);
+    return '';
   }
 
   private async pendingTaskNumber(conversationId: string): Promise<number | null> {
@@ -620,7 +631,7 @@ export class AiOrchestratorService {
         timedOut: false,
       });
 
-      return await this.withDraftSummary(conversation.id, turnStartedAt, result.text || REPLIES.empty);
+      return await this.withDraftSummary(conversation.id, turnStartedAt, this.sendable(result.text, conversation.id) || REPLIES.empty);
     } catch (err) {
       if (err instanceof TurnBudgetExceeded) {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt });
@@ -733,7 +744,8 @@ export class AiOrchestratorService {
     stream?: InAppStream,
   ): Promise<InAppReply> {
     const meter = this.startMeter({ companyId, userId: user.id, conversationId: conversationId ?? null, turnId, model, promptVersion: IN_APP_PROMPT_VERSION }, hold);
-    const guard = stream ? new StreamGuard(IN_APP_PROMPT_CANARY, IN_APP_PROMPT_MARKERS, stream.onText, stream.progressive && provider.supportsStreaming === true) : null;
+    // Tool calls written as text are held back like the prompt's markers: the provider asks again, and they are never shown.
+    const guard = stream ? new StreamGuard(IN_APP_PROMPT_CANARY, [...IN_APP_PROMPT_MARKERS, ...TOOL_MARKUP_STARTS], stream.onText, stream.progressive && provider.supportsStreaming === true) : null;
     const voidText = () => {
       guard?.reset();
       stream?.onReset();
@@ -828,11 +840,12 @@ Today's date: ${businessToday()}.`,
         this.logger.warn(`Withheld an assistant reply that quoted its instructions (user ${user.id}, company ${companyId})`);
         return { status: 'blocked', reply: GUARD_REFUSAL };
       }
+      const text = this.sendable(result.text, conversationId ?? `company ${companyId}`);
       // Only a question that stood alone and read nothing may be remembered: earlier turns and tool results carry data.
-      if (!history.length && !attachments.length && result.toolCallCount === 0 && result.stopReason === 'end_turn' && result.text) {
-        void this.answerCache?.consider({ companyId, question: userMessage, answer: capReply(result.text), promptVersion: IN_APP_PROMPT_VERSION });
+      if (!history.length && !attachments.length && result.toolCallCount === 0 && result.stopReason === 'end_turn' && text) {
+        void this.answerCache?.consider({ companyId, question: userMessage, answer: capReply(text), promptVersion: IN_APP_PROMPT_VERSION });
       }
-      return { status: 'ok', reply: capReply(result.text) || REPLIES.empty, ...(readings.length ? { readings } : {}) };
+      return { status: 'ok', reply: capReply(text) || REPLIES.empty, ...(readings.length ? { readings } : {}) };
     } catch (err) {
       if (err instanceof TurnBudgetExceeded) {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt });

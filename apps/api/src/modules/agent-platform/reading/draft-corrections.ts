@@ -100,9 +100,14 @@ const RULES: Rule[] = [
     const m = /^(?:(?:sales\s+)?order|(?:goods\s+)?receipt|against)\s*(?:is|=|:|no\.?|number|#)?\s*([A-Za-z]{0,8}[-/]?\d[\w/-]*)$/i.exec(t);
     return m ? [{ op: 'header', field: 'document', value: m[1]! }] : null;
   },
+  // "location Main", "storage Main", "storage location is Main", "update storage to Main", "change the location to
+  // Main", "store it in Main", "keep them in Main", "move them to Main"
   (t) => {
-    const m = /^(?:location|store(?:\s+it)?\s+(?:in|at))\s*(?:is|=|:)?\s*(.{1,40})$/i.exec(t);
-    return m ? [{ op: 'header', field: 'location', value: m[1]!.trim() }] : null;
+    const m =
+      /^(?:(?:please\s+)?(?:update|change|set|make|switch)\s+(?:the\s+)?)?(?:storage\s+location|store\s+location|storage|location)\s*(?:to|as|is|=|:|->|→)?\s*(?:the\s+)?(.{1,40})$/i.exec(t) ??
+      /^(?:store|keep|put|move)\s+(?:(?:it|them|these|those|all(?:\s+of\s+them)?)\s+)?(?:in|at|to|into)\s+(?:the\s+)?(.{1,40})$/i.exec(t);
+    const value = m?.[1]?.trim().replace(/[.!]+$/, '');
+    return value ? [{ op: 'header', field: 'location', value }] : null;
   },
   // "record opening stock" on a product list
   (t, action) => {

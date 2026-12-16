@@ -259,6 +259,20 @@ describe('AiOrchestratorService.respond', () => {
       REPLIES.empty,
     );
   });
+
+  it('never sends a reply that wrote a tool call as text (the "< | DSML | function_calls" reply)', async () => {
+    const leaked =
+      'Looking at the create_product tool parameters, I see there is a "shop_id" parameter.\n\nLet me check what warehouses are available:\n\n< | DSML | function_calls';
+    const h = buildHarness({ providerResult: { text: leaked, toolCallCount: 0, toolRounds: 0 } });
+    const reply = await h.service.respond(link, conversation, 'update storage to main');
+    expect(reply).toBe(REPLIES.empty);
+    expect(reply).not.toMatch(/DSML|function_calls|create_product|shop_id/);
+  });
+
+  it('still sends an ordinary reply that merely mentions a function', async () => {
+    const h = buildHarness({ providerResult: { text: 'Your function_calls report is ready: 3 items.' } });
+    await expect(h.service.respond(link, conversation, 'report')).resolves.toBe('Your function_calls report is ready: 3 items.');
+  });
 });
 
 describe('AiOrchestratorService.respondInApp drafting (AI-1)', () => {
