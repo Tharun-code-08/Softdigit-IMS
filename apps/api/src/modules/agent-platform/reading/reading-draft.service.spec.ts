@@ -57,6 +57,7 @@ function build(lines: MatchedLine[] = [line(1, { english: 'Sugar', match: { prod
     shop: { findFirst: jest.fn().mockResolvedValue({ id: 'shop-1', shopNumber: 'S1', shopName: 'Main shop' }) },
   };
   const products = {
+    stockOnHand: jest.fn(async (_shop: string, ids: string[]) => new Map(ids.map((id) => [id, 8]))),
     bulkUpsert: jest.fn(async (_u: unknown, dto: { rows: Array<{ description: string }> }) => ({ results: dto.rows.map((r, i) => ({ productId: `new-${i + 1}`, productCode: `GEN-${i + 1}`, status: 'created', description: r.description })) })),
   };
   const purchaseOrders = { create: jest.fn().mockResolvedValue({ id: 'po1', poNumber: 'PO-1', totalValue: 1400 }) };
@@ -128,6 +129,41 @@ describe('ReadingDraftService: making a draft from a reading', () => {
   it('does not let someone without sales permission draft an order', async () => {
     const h = build();
     await expect(h.service.createFromReading({ ...user, permissions: ['purchase_order:create'] } as RequestUser, 'c1', 'conv-1', 7, 'sales_order', {})).rejects.toThrow('may not');
+  });
+
+  it('a sales order draft says what the warehouse has, and a stock figure that cannot be read is left unsaid, not guessed', async () => {
+    const sale = (lines: MatchedLine[]) => ({ ...matched(lines), kind: 'SALES_ORDER' as const, party: { name: 'Selvi', phone: null, gstin: null, role: 'customer' as const }, supplier: null });
+    const sugar = line(1, { english: 'Sugar', quantity: 10, match: { productId: 'p-sugar', label: 'Sugar 50kg', code: null, uom: 'kg', score: 1, method: 'name', suggestions: [] } });
+    const h = build([sugar]);
+    h.store.findByNumber.mockResolvedValue({ id: 'r1', number: 7, userId: 'u1', matched: sale([sugar]) });
+    const seller = { ...user, permissions: [...user.permissions, 'shop:write'] } as RequestUser;
+    const task = await h.service.createFromReading(seller, 'c1', 'conv-1', 7, 'sales_order', {});
+    expect(h.products.stockOnHand).toHaveBeenCalledWith('shop-1', ['p-sugar']);
+    expect(task.summary).toContain('⚠️ only 8 in stock');
+    // The same list as a purchase order says nothing about stock, and reads none.
+    h.products.stockOnHand.mockClear();
+    h.store.findByNumber.mockResolvedValue({ id: 'r1', number: 7, userId: 'u1', matched: matched([sugar]) });
+    const po = await h.service.createFromReading(user, 'c1', 'conv-1', 7, 'purchase_order', {});
+    expect(h.products.stockOnHand).not.toHaveBeenCalled();
+    expect(po.summary).not.toContain('in stock');
+    // A failure reading stock does not stop the draft.
+    h.store.findByNumber.mockResolvedValue({ id: 'r1', number: 7, userId: 'u1', matched: sale([sugar]) });
+    h.products.stockOnHand.mockRejectedValue(new Error('database is down'));
+    const unsaid = await h.service.createFromReading(seller, 'c1', 'conv-1', 7, 'sales_order', {});
+    expect(unsaid.summary).toContain('Sales order draft');
+    expect(unsaid.summary).not.toContain('in stock');
+  });
+
+  it('a customer the caller has already checked is on file in the draft, instead of "new"', async () => {
+    const sugar = line(1, { english: 'Sugar', quantity: 1, match: { productId: 'p-sugar', label: 'Sugar 50kg', code: null, uom: 'kg', score: 1, method: 'name', suggestions: [] } });
+    const h = build([sugar]);
+    h.store.findByNumber.mockResolvedValue({ id: 'r1', number: 7, userId: 'u1', matched: { ...matched([sugar]), kind: 'SALES_ORDER', supplier: null } });
+    const seller = { ...user, permissions: [...user.permissions, 'shop:write'] } as RequestUser;
+    const known = await h.service.createFromReading(seller, 'c1', 'conv-1', 7, 'sales_order', { customer: 'Kumar Stores', customerId: 'cust-9' });
+    expect((known.payload as unknown as ReadingDraft).customer).toMatchObject({ id: 'cust-9', name: 'Kumar Stores' });
+    expect(known.summary).toContain('Kumar Stores (on file)');
+    const typed = await h.service.createFromReading(seller, 'c1', 'conv-1', 7, 'sales_order', { customer: 'New Buyer' });
+    expect(typed.summary).toContain('New Buyer (new: added when you approve)');
   });
 
   it('builds the PO draft in code from the stored reading: the model gives only the number', async () => {

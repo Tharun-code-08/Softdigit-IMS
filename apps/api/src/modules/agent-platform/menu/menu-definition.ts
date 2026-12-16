@@ -110,7 +110,7 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
     body: 'Sales orders: what would you like to do?',
     button: 'Choose',
     rows: [
-      { key: 'create', title: 'Create a sales order', description: 'I’ll ask for the details', action: { type: 'say', text: 'I want to create a sales order.' }, needs: { tool: 'create_sales_order' } },
+      { key: 'create', title: 'Create a sales order', description: 'A short form with lists to pick from', action: { type: 'form', form: 'sales_order', fallback: 'I want to create a sales order.' }, needs: { tool: 'create_sales_order' } },
       { key: 'last', title: 'Last sales order', description: 'Get its PDF', action: find('sales-order', 'last'), needs: read('sales-order') },
       { key: 'recent', title: 'Recent sales orders', description: 'Pick one to get its PDF', action: find('sales-order', 'recent'), needs: read('sales-order') },
       { key: 'top', title: 'Top sellers', description: 'What sells best', action: { type: 'say', text: 'top selling products' }, needs: { tool: 'top_selling' } },

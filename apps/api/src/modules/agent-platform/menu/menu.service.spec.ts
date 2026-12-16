@@ -439,3 +439,22 @@ describe('MenuService: posting a goods receipt to stock', () => {
     expect(fresh.receipts.draftPostGoodsReceipt).not.toHaveBeenCalled();
   });
 });
+
+describe('MenuService: the sales order form', () => {
+  it('Create a sales order opens the form by key, as this person, and carries on in chat when it cannot', async () => {
+    const h = build();
+    expect(rowsOf(await h.service.handle(link, 'm:sales')).map((r) => r.id)).toContain('a:sales.create');
+    await h.service.handle(link, 'a:sales.create', 'conv-9');
+    expect(h.forms.open).toHaveBeenCalledWith('sales_order', { link, user: expect.objectContaining({ id: 'u1' }), conversationId: 'conv-9' });
+    const closed = build({ form: null });
+    await expect(closed.service.handle(link, 'a:sales.create', 'conv-9')).resolves.toEqual({ rewrite: 'I want to create a sales order.' });
+    await expect(build().service.handle(link, 'a:sales.create')).resolves.toEqual({ rewrite: 'I want to create a sales order.' });
+  });
+
+  it('is offered only to someone the assistant would let create sales orders, and a stale tap is checked again', async () => {
+    const no = build({ role: 'VIEWER', tools: ['check_stock'], canRead: () => false });
+    expect(rowsOf(await no.service.handle(link, 'm:sales')).map((r) => r.id)).not.toContain('a:sales.create');
+    await expect(no.service.handle(link, 'a:sales.create', 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('nothing in this part') } });
+    expect(no.forms.open).not.toHaveBeenCalled();
+  });
+});

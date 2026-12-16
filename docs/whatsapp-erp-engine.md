@@ -2,7 +2,7 @@
 
 Written 2026-12-16. Scope set by the user the same day: Softdigit IMS must be operable end to end from WhatsApp (products, purchase orders, goods receipts, supplier bills, sales orders, invoices, document retrieval, inventory, reports), with no "continue on the website" step for those tasks. This document is the design step that comes before building any single form. It supersedes the phase list in the 2026-12-16 chat; it builds on `docs/whatsapp-flow-plan.md` and `docs/chat-actions.md`.
 
-Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. Phase 5 (goods receipt form, the receipt's PDF, and posting to stock as a second approval) is built, section 18; supplier bill intake and reconciliation are not. None of the forms has been run against Meta or a phone.
+Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. Phase 5 (goods receipt form, the receipt's PDF, and posting to stock as a second approval) is built, section 18; supplier bill intake and reconciliation are not. Phase 6 (sales order form, its PDF, stock on the draft) is built, section 19. None of the forms has been run against Meta or a phone.
 
 ## 1. What exists (checked in the code, not assumed)
 
@@ -160,7 +160,7 @@ Sizes are relative (S, M, L), not time. Each phase ends with its end-to-end test
 | 3 | Form framework extracted from Add Product (registry, handlers); **Edit Product** form with product search. **Built**, section 16. The `DocumentDraftSpec` over reading drafts and the extra line and header fields moved to Phase 4, where the purchase-order form consumes them | M | yes (a second Flow) |
 | 4 | Purchase order form and the PO's PDF in chat after Approve. **Built**, section 17: header as dropdowns, items as one line-per-item text box (a Meta form has no repeating rows, and live product search needs an endpoint). Sending the PO to the supplier stays a later, separate step | M | yes (a third Flow) |
 | 5 | Goods receipt form, the receipt's PDF after Approve, and a separate "Post to stock" approval. **Built**, section 18. Supplier bill intake and PO / GR reconciliation are **not built** (the existing photo to supplier-bill draft is unchanged) | L | yes (a fourth Flow) |
-| 6 | Sales order form with live stock | M | yes |
+| 6 | Sales order form, the SO's PDF after Approve, and what is in stock shown on the draft. **Built**, section 19. "Live" means read when the draft is made, not while the form is open (that would need an endpoint) | M | yes (a fifth Flow) |
 | 7 | Invoice from SO or direct; PDF in chat; payment status and history (read only) | M | yes |
 | 8 | Inventory forms (transfer, write-off, count, returns) | M | yes |
 | 9 | Reports menu polish; usage and failure dashboards for the new paths | S | no |
@@ -348,3 +348,34 @@ Not done, and known limits:
 - Receiving without a purchase order from the form: the assistant's free-text path still exists, the form is order-based.
 - Roughly 10 to 12 order lines fit the 400 characters the form opens with (names are cut to 30). Lines that do not fit are not lost: the confirmation says how many stay on the order for the next receipt.
 - The matcher joins (order read, location lookup, task creation) are covered by tests with the database faked, including a round trip through the real session service storing the context as JSON. They have not been exercised against a real database, and the Flow JSON has not met Meta's validator or a phone. Meta setup remains the last step.
+
+## 19. Phase 6 as built (2026-12-16): the sales order form, its PDF, and stock on the draft
+
+**"Live stock", said plainly.** The plan asked for a sales order form with live stock. Meta's forms cannot look up stock while the person types: that needs an encrypted data endpoint, which these forms deliberately avoid. What is built instead: the stock of each line is read **when the draft is made** and shown in the chat draft, before Approve, with a warning when the order asks for more than the warehouse has (`10 × Sugar 50kg — ⚠️ only 8 in stock`). It is read again when a line's product is changed in the chat; a quantity change re-compares against the figure already read. A figure that cannot be read is left unsaid, never guessed. It is a note, not a blocker: an order may be taken ahead of stock, and a sales order does not move stock (the invoice or goods issue does). If a hard check at order time is wanted, that is a policy decision for you, not a technical one.
+
+What a person experiences, once the fifth Flow is published and `WHATSAPP_FLOW_SALES_ORDER_ID` is set:
+
+1. Menu, Sales Orders, **Create a sales order** opens a short form: the customer (a dropdown of the company's customers in the shops the person may act in, with "Other" and a box for one not listed), the items (one per line: `Rice 5kg, 10, 450`; the price is optional and defaults to the product's selling price), and optional remarks.
+2. **Review order** returns the form. The chat shows the sales order draft with **Approve**, **Edit** and **Cancel**: lines matched to the company's products, the customer marked "on file" or "new: added when you approve", the stock note per line.
+3. After **Approve**, the confirmation arrives, then the **PDF of the sales order**, made when it is sent, as that person, with their access checked then.
+4. A wrong value lists every problem and opens the form again with the other answers kept, the items exactly as typed. If the Flow is not set up, the person may not create sales orders, the module is off, or there is no customer to pick and nowhere to add one, "Create a sales order" asks in chat as before.
+
+**No warehouse field, on purpose.** In this system a customer belongs to one shop, and the order is raised in that shop (the sales order service refuses another). So the form has no warehouse to get wrong: the order goes to the chosen customer's warehouse. When the person has several warehouses, the dropdown shows which one each customer is in (`Kumar Stores · Shop floor`; titles are cut at 30 characters, so very long names lose the warehouse). A customer typed under "Other" is added to the person's own warehouse, or their only one; a person with several and no home warehouse is not offered "Other" (they pick from the list, or add the customer in the app).
+
+What the form never trusts, and what is looked up again:
+
+- The customer is read again by id when the form is answered: active, in a shop this person may act in, in their company. The name on the draft is the stored one, never what the form carried. A name typed next to a customer chosen from the list is ignored.
+- A typed name is looked up (case-insensitively) in that warehouse first: an existing customer is used, not duplicated. Otherwise the draft adds one on approval, by the existing rule.
+- A customer id the form did not offer is refused even if it exists.
+- The permission to create sales orders and the module are checked again when the form is answered.
+- Items go through the same strict, shared path as the purchase order form (`item-lines.ts`, the typed reading, the same drafting code), so the review, the chat edits ("3 qty 20") and the "not in your products" handling are identical. A sales order only sells products already in the warehouse's catalogue: a line that matches nothing is said, and is left out or fixed in the chat, never created as a new product.
+
+New pieces: `sales-order.flow.ts`, `sales-order-answer.ts`, `sales-order-form.service.ts`, `sales-order-answer.handler.ts`; `ReadingDraftService.createFromReading` takes an optional `customerId` (so a known customer is "on file"), and annotates sales order lines with `inStock`; `tasks/task-documents.ts` maps `reading.so` and `sales.create_so` to the sales order PDF. Setting `WHATSAPP_FLOW_SALES_ORDER_ID`; `npm run whatsapp:flows` creates five Flows.
+
+Not done, and known limits:
+
+- A delivery date. The reading-draft path creates the order without one (the assistant's own `create_sales_order` tool accepts it); the form has no such field.
+- Per-line discounts, tax overrides, payment terms: not on the form. The order takes the product's own prices and the customer's terms from the system.
+- Only the first 199 customers (alphabetical) can be picked from the list; others are reached by typing the name under "Other", which finds an existing customer in the person's own warehouse. A customer in a different warehouse than the person's own cannot be reached that way. A company with many customers per shop will want the endpoint-powered search, a later step.
+- The stock note is the warehouse's balance, not "available to promise": it does not subtract quantities promised on other open sales orders.
+- Same open risks as sections 15 to 18: the Flow JSON has not met Meta's validator, phone behaviour is unverified, and the joins (customer lookup, drafting, stock read) are tested with the database faked, including a round trip through the real session service, not against a real database. Meta setup remains the last step.

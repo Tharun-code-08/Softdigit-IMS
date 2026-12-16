@@ -65,6 +65,8 @@ export type DraftLine = {
   problem?: string | null;
   /** What it is now: the stock on hand (opening stock) or the selling price (price change). */
   was?: number | null;
+  /** A sales order's line: what the warehouse has now, read when the draft is made and again after every change. Said, never a blocker: an order may be taken ahead of stock. */
+  inStock?: number | null;
   /** A new product's selling price. */
   sellingPrice: number | null;
   removed: boolean;
@@ -327,6 +329,14 @@ export function draftTotal(draft: ReadingDraft): number {
 const DRAFT_TITLE: Record<DraftAction, string> = { purchase_order: 'Purchase order', add_products: 'New products', sales_order: 'Sales order', quotation: 'Quotation', stocktake: 'Stock count', opening_stock: 'Opening stock', price_change: 'Price change', customer_return: 'Customer return', delivery_note: 'Delivery note', supplier_return: 'Supplier return', supplier_bill: 'Supplier bill' };
 const APPROVE_WORDS: Record<DraftAction, string> = { purchase_order: 'create this PO', add_products: 'add these products', sales_order: 'create this sales order', quotation: 'create this quotation', stocktake: 'record this count and send it for approval', opening_stock: 'replace the stock of these products with these figures', price_change: 'change these selling prices', customer_return: 'create this customer return', delivery_note: 'create this delivery note', supplier_return: 'create this supplier return', supplier_bill: 'record this supplier bill' };
 
+/** What the warehouse has for a sales order's line: how much, and a warning when the order asks for more. Nothing for any other document. */
+function stockNote(draft: ReadingDraft, line: DraftLine): string {
+  if (draft.action !== 'sales_order' || !line.productId || line.inStock === undefined || line.inStock === null) return '';
+  const have = Math.round(line.inStock * 10_000) / 10_000;
+  if (line.quantity !== null && line.quantity > have) return have > 0 ? ` ⚠️ only ${have} in stock` : ' ⚠️ none in stock';
+  return ` (in stock: ${have})`;
+}
+
 /** The draft as the person approves it: short, with every line and what still has to be fixed. */
 export function draftSummary(draft: ReadingDraft): string {
   const out: string[] = [];
@@ -361,7 +371,7 @@ export function draftSummary(draft: ReadingDraft): string {
     } else if (po) {
       const money = line.quantity !== null && line.rate !== null ? ` × ${rupees(line.rate)} = ${rupees(line.quantity * line.rate)}` : line.rate !== null ? ` × ${rupees(line.rate)}` : '';
       const state = line.isNew ? ' (new product)' : line.productId ? '' : ' (not in your products)';
-      out.push(`${line.index}. ${line.label ?? line.name}${state} — ${qtyText(line)}${money}${line.rateFromCatalog ? ' (your price)' : ''}`);
+      out.push(`${line.index}. ${line.label ?? line.name}${state} — ${qtyText(line)}${money}${line.rateFromCatalog ? ' (your price)' : ''}${stockNote(draft, line)}`);
     } else if (line.productId && !line.isNew) {
       out.push(`${line.index}. ${line.label ?? line.name} — already in your products, left as it is`);
     } else {

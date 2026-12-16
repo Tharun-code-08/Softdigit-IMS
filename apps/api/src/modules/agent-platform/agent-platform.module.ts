@@ -116,6 +116,8 @@ import { PurchaseOrderAnswerHandler } from './flows/purchase-order-answer.handle
 import { ReceiveGoodsAnswerHandler } from './flows/receive-goods-answer.handler';
 import { ReceiveGoodsFormService } from './flows/receive-goods-form.service';
 import { PurchaseOrderFormService } from './flows/purchase-order-form.service';
+import { SalesOrderAnswerHandler } from './flows/sales-order-answer.handler';
+import { SalesOrderFormService } from './flows/sales-order-form.service';
 import { FlowSessionCleanupService, FlowSessionService } from './flows/flow-session.service';
 import { DocumentFinderService } from './menu/document-finder.service';
 import { MenuService } from './menu/menu.service';
@@ -276,6 +278,8 @@ import { SummarizationService } from './ai/summarization.service';
     EditProductAnswerHandler,
     PurchaseOrderFormService,
     PurchaseOrderAnswerHandler,
+    SalesOrderFormService,
+    SalesOrderAnswerHandler,
     ReceiveGoodsFormService,
     ReceiveGoodsAnswerHandler,
     FlowFormRegistry,

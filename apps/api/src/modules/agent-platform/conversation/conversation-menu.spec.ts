@@ -144,6 +144,14 @@ describe('ConversationService: an approval that made a purchase order sends its 
     expect(await h.reply('approve')).toMatchObject({ attachment: { kind: 'purchase-order', id: 'po-2' } });
   });
 
+  it('a sales order, made from the form or by the assistant, comes with its PDF', async () => {
+    for (const type of ['reading.so', 'sales.create_so']) {
+      const h = build({ pending: pendingTask(type) });
+      h.taskFlow.decide.mockResolvedValue({ reply: '✅ Sales order *SO-00007* created as a draft.', result: { id: 'so-1', soNumber: 'SO-00007' } });
+      await expect(h.reply('approve #61')).resolves.toEqual({ body: '✅ Sales order *SO-00007* created as a draft.', attachment: { kind: 'sales-order', id: 'so-1', filename: 'Sales order SO-00007.pdf', caption: 'Sales order SO-00007' } });
+    }
+  });
+
   it('a goods receipt just saved as a draft comes with its PDF and a Post to stock button, a separate approval', async () => {
     const GR = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e81';
     for (const type of ['purchase.receive_po', 'purchase.create_gr']) {

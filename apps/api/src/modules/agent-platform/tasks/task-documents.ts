@@ -19,6 +19,9 @@ export type TaskDocument = {
 const BY_TASK_TYPE: Record<string, { kind: DocumentPdfKind; label: string; number: string; postable?: boolean }> = {
   'reading.po': { kind: 'purchase-order', label: 'Purchase order', number: 'poNumber' },
   'purchase.create_po': { kind: 'purchase-order', label: 'Purchase order', number: 'poNumber' },
+  // A sales order made either way (a typed or photographed list, or the assistant's own draft) ends in `{ id, soNumber }`.
+  'reading.so': { kind: 'sales-order', label: 'Sales order', number: 'soNumber' },
+  'sales.create_so': { kind: 'sales-order', label: 'Sales order', number: 'soNumber' },
   // A goods receipt is made as a draft (from the form, or by asking the assistant); posting it is its own approval, offered as a button.
   'purchase.receive_po': { kind: 'goods-receipt', label: 'Goods receipt', number: 'grNumber', postable: true },
   'purchase.create_gr': { kind: 'goods-receipt', label: 'Goods receipt', number: 'grNumber', postable: true },

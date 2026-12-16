@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
 import type { BulkProductUpsertDto } from '@/modules/products/dto/bulk-product-upsert.dto';
 import type { AgentTask } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
@@ -109,6 +109,8 @@ export function isReadingDraft(payload: unknown): payload is ReadingDraft {
  */
 @Injectable()
 export class ReadingDraftService implements OnModuleInit {
+  private readonly logger = new Logger(ReadingDraftService.name);
+
   constructor(
     private readonly registry: ToolRegistry,
     private readonly executor: TaskExecutorService,
@@ -577,6 +579,8 @@ export class ReadingDraftService implements OnModuleInit {
 
   /** Fills in what only the database knows about each line's product: what it is now, and why it cannot be changed here. */
   private async annotate(draft: ReadingDraft): Promise<void> {
+    // A sales order says what the warehouse has; nothing more is checked for orders and quotations.
+    if (draft.action === 'sales_order') await this.annotateStock(draft);
     // Everything that changes or sends only products already in the shop (orders and quotations check nothing more).
     if (!ownProductsOnly(draft.action) || isSale(draft.action)) return;
     const ids = draft.lines.map((l) => l.productId).filter((id): id is string => Boolean(id));
@@ -600,6 +604,21 @@ export class ReadingDraftService implements OnModuleInit {
       line.problem = problem;
       line.was = !product ? null : draft.action === 'price_change' ? Number(product.sellingPrice) : draft.action === 'opening_stock' ? (onHand.get(product.id) ?? null) : null;
     }
+  }
+
+  /** What this warehouse has of each product on a sales order, for the summary to say. A product it cannot read is left unsaid, not guessed. */
+  private async annotateStock(draft: ReadingDraft): Promise<void> {
+    const ids = [...new Set(draft.lines.filter((l) => !l.removed).map((l) => l.productId).filter((id): id is string => Boolean(id)))];
+    if (!ids.length) return;
+    let onHand: Map<string, number>;
+    try {
+      onHand = await this.products.stockOnHand(draft.shop.id, ids);
+    } catch (err) {
+      this.logger.warn(`Could not read stock for a sales order draft: ${err instanceof Error ? err.message : String(err)}`);
+      for (const line of draft.lines) line.inStock = null;
+      return;
+    }
+    for (const line of draft.lines) line.inStock = line.productId ? (onHand.get(line.productId) ?? null) : null;
   }
 
   /** A purchase order's supplier: found by name, or marked to be added with the order when the person may add one. */
@@ -690,7 +709,7 @@ export class ReadingDraftService implements OnModuleInit {
     conversationId: string,
     number: number,
     action: DraftAction,
-    options: { supplier?: string; customer?: string; addNewProducts?: boolean; shopId?: string; remarks?: string; priceIs?: 'selling' | 'purchase' },
+    options: { supplier?: string; customer?: string; /** The customer is this record (checked by the caller): the draft says it is on file instead of "new". */ customerId?: string; addNewProducts?: boolean; shopId?: string; remarks?: string; priceIs?: 'selling' | 'purchase' },
   ): Promise<AgentTaskWithSteps> {
     const reading = await this.store.findByNumber(companyId, number);
     // Only the person who sent the photo drafts from it.
@@ -722,6 +741,7 @@ export class ReadingDraftService implements OnModuleInit {
       remarks: options.remarks ?? null,
       priceIs: options.priceIs,
     });
+    if (options.customerId && draft.customer) draft.customer = { ...draft.customer, id: options.customerId };
     if (reading.imageCount === 0) draft.typed = true;
     if (action === 'add_products' && !canCreateProducts) throw new Error('This person may not add products');
     const writes = user.permissions.includes('shop:write') || (action === 'supplier_bill' && user.permissions.includes('billing:write'));
