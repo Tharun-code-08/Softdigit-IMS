@@ -6,7 +6,7 @@ describe.each(LIST_DOC_FLOW_KEYS)('the %s flow', (kind) => {
   const spec = LIST_DOCS[kind];
   const json = listDocFlowJson(kind);
   const screen = json.screens[0]!;
-  const children = screen.layout.children as Array<{ type: string; name?: string; required?: boolean; 'max-length'?: string; 'helper-text'?: string; 'on-click-action'?: { name: string; payload: Record<string, string> } }>;
+  const children = screen.layout.children as Array<{ type: string; name?: string; required?: boolean; 'max-length'?: number; 'helper-text'?: string; 'on-click-action'?: { name: string; payload: Record<string, string> } }>;
 
   it('keeps to Meta’s documented limits, endpoint-free, on the shared Flow JSON version', () => {
     expect(checkFlowJson(json)).toEqual([]);
@@ -25,7 +25,7 @@ describe.each(LIST_DOC_FLOW_KEYS)('the %s flow', (kind) => {
     expect(Boolean(by.customer)).toBe(spec.party === 'customer');
     expect(Boolean(by.supplier)).toBe(spec.party === 'supplier');
     expect(Boolean(by.warehouse)).toBe(spec.warehouse);
-    expect(by.items).toMatchObject({ type: 'TextArea', required: true, 'max-length': String(LIST_ITEMS_MAX_CHARS) });
+    expect(by.items).toMatchObject({ type: 'TextArea', required: true, 'max-length': LIST_ITEMS_MAX_CHARS });
     expect(by.items!['helper-text']).toBe(spec.itemsHelper);
     expect(by.remarks).toMatchObject({ required: false });
     for (const dropdown of ['customer', 'supplier', 'warehouse']) if (by[dropdown]) expect(by[dropdown]).toMatchObject({ type: 'Dropdown', required: true });

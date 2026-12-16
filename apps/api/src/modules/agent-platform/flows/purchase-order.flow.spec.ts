@@ -4,7 +4,7 @@ import { ITEMS_MAX_CHARS, OTHER_SUPPLIER, PURCHASE_ORDER_FIELDS, PURCHASE_ORDER_
 
 describe('the purchase order flow', () => {
   const screen = PURCHASE_ORDER_FLOW_JSON.screens[0]!;
-  const children = screen.layout.children as Array<{ type: string; name?: string; label?: string; required?: boolean; 'max-length'?: string; 'helper-text'?: string; 'on-click-action'?: { name: string; payload: Record<string, string> } }>;
+  const children = screen.layout.children as Array<{ type: string; name?: string; label?: string; required?: boolean; 'max-length'?: number; 'helper-text'?: string; 'on-click-action'?: { name: string; payload: Record<string, string> } }>;
 
   it('keeps to Meta’s documented limits and declares everything it uses', () => {
     expect(checkFlowJson(PURCHASE_ORDER_FLOW_JSON)).toEqual([]);
@@ -28,7 +28,7 @@ describe('the purchase order flow', () => {
     const by = Object.fromEntries(children.filter((c) => c.name).map((c) => [c.name!, c]));
     expect(by.supplier).toMatchObject({ type: 'Dropdown', required: true });
     expect(by.warehouse).toMatchObject({ type: 'Dropdown', required: true });
-    expect(by.items).toMatchObject({ type: 'TextArea', required: true, 'max-length': String(ITEMS_MAX_CHARS) });
+    expect(by.items).toMatchObject({ type: 'TextArea', required: true, 'max-length': ITEMS_MAX_CHARS });
     expect(by.items!['helper-text']).toMatch(/name, quantity, rate/);
     expect(by.supplier_name).toMatchObject({ type: 'TextInput', required: false });
     expect(by.remarks).toMatchObject({ type: 'TextInput', required: false });

@@ -4,7 +4,7 @@ import { STOCK_TRANSFER_FIELDS, STOCK_TRANSFER_FLOW_JSON, STOCK_TRANSFER_SCREEN,
 
 describe('the stock transfer flow', () => {
   const screen = STOCK_TRANSFER_FLOW_JSON.screens[0]!;
-  const children = screen.layout.children as Array<{ type: string; name?: string; required?: boolean; 'max-length'?: string; 'helper-text'?: string; 'data-source'?: string; 'on-click-action'?: { name: string; payload: Record<string, string> } }>;
+  const children = screen.layout.children as Array<{ type: string; name?: string; required?: boolean; 'max-length'?: number; 'helper-text'?: string; 'data-source'?: string; 'on-click-action'?: { name: string; payload: Record<string, string> } }>;
 
   it('keeps to Meta’s documented limits and is endpoint-free on the shared Flow JSON version', () => {
     expect(checkFlowJson(STOCK_TRANSFER_FLOW_JSON)).toEqual([]);
@@ -23,7 +23,7 @@ describe('the stock transfer flow', () => {
     expect(by.from_warehouse).toMatchObject({ type: 'Dropdown', required: true });
     expect(by.to_warehouse).toMatchObject({ type: 'Dropdown', required: true });
     expect(by.from_warehouse!['data-source']).toBe(by.to_warehouse!['data-source']);
-    expect(by.items).toMatchObject({ type: 'TextArea', required: true, 'max-length': String(TRANSFER_ITEMS_MAX_CHARS) });
+    expect(by.items).toMatchObject({ type: 'TextArea', required: true, 'max-length': TRANSFER_ITEMS_MAX_CHARS });
     expect(by.items!['helper-text']).toMatch(/name, quantity/);
     expect(by.notes).toMatchObject({ required: false });
   });

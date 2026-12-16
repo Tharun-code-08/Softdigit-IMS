@@ -4,7 +4,7 @@ import { RECEIVE_GOODS_FIELDS, RECEIVE_GOODS_FLOW_JSON, RECEIVE_GOODS_SCREEN } f
 
 describe('the receive goods flow', () => {
   const screen = RECEIVE_GOODS_FLOW_JSON.screens[0]!;
-  const children = screen.layout.children as Array<{ type: string; name?: string; text?: string; required?: unknown; visible?: unknown; 'max-length'?: string; 'on-click-action'?: { name: string; payload: Record<string, string> } }>;
+  const children = screen.layout.children as Array<{ type: string; name?: string; text?: string; required?: unknown; visible?: unknown; 'max-length'?: number; 'on-click-action'?: { name: string; payload: Record<string, string> } }>;
 
   it('keeps to Meta’s documented limits and declares everything it uses', () => {
     expect(checkFlowJson(RECEIVE_GOODS_FLOW_JSON)).toEqual([]);
@@ -36,7 +36,7 @@ describe('the receive goods flow', () => {
   it('the storage location is shown and required only when there is a choice; the items box is required and asks for no more than 600 characters', () => {
     const storage = children.find((c) => c.name === 'storage_location')!;
     expect(storage).toMatchObject({ type: 'Dropdown', required: '${data.storage_required}', visible: '${data.storage_visible}' });
-    expect(children.find((c) => c.name === 'items')).toMatchObject({ type: 'TextArea', required: true, 'max-length': '600' });
+    expect(children.find((c) => c.name === 'items')).toMatchObject({ type: 'TextArea', required: true, 'max-length': 600 });
   });
 
   it('has no date, price or serial field: the draft takes the receipt date from the day and the prices from the order', () => {

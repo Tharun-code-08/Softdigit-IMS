@@ -57,6 +57,15 @@ describe('the Add product flow keeps to Meta’s documented limits', () => {
 describe('checkFlowJson catches what Meta documents as a limit', () => {
   const messages = (flow: unknown) => checkFlowJson(flow).map((v) => v.message);
 
+  it('a length limit written as text, which Meta refused on upload', () => {
+    const flow = clone();
+    const field = flow.screens[0].layout.children.find((c: { name?: string }) => c.name === 'name');
+    field['max-chars'] = '120';
+    expect(messages(flow)).toContain('max-chars must be a number');
+    field['max-chars'] = '${data.limit}';
+    expect(messages(flow)).not.toContain('max-chars must be a number');
+  });
+
   it('a label over 20 characters, a footer over 35, a heading over 80', () => {
     const flow = clone();
     const children = flow.screens[0].layout.children;
