@@ -45,7 +45,7 @@ export const STOCK_TRANSFER_FLOW_JSON = {
           dropdown('From warehouse', 'from_warehouse', 'warehouses', 'init_from', { required: true }),
           dropdown('To warehouse', 'to_warehouse', 'warehouses', 'init_to', { required: true }),
           textArea('Items', 'items', 'init_items', { required: true, 'max-length': TRANSFER_ITEMS_MAX_CHARS, 'helper-text': 'One per line: name, quantity. Example: Rice 5kg, 20' }),
-          textInput('Notes (optional)', 'notes', 'init_notes', { required: false, 'input-type': 'text', 'max-chars': 120 }),
+          textInput('Notes', 'notes', 'init_notes', { required: false, 'input-type': 'text', 'max-chars': 120 }),
           completeFooter('Review transfer', STOCK_TRANSFER_FIELDS),
         ],
       },

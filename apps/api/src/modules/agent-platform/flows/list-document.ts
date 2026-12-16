@@ -116,7 +116,7 @@ export function listDocFlowJson(kind: ListDocKind) {
             ...(spec.party ? [dropdown(PARTY_LABEL[spec.party], spec.party, 'parties', 'init_party', { required: true })] : []),
             ...(spec.warehouse ? [dropdown('Warehouse', 'warehouse', 'warehouses', 'init_warehouse', { required: true })] : []),
             textArea('Items', 'items', 'init_items', { required: true, 'max-length': LIST_ITEMS_MAX_CHARS, 'helper-text': spec.itemsHelper }),
-            textInput('Remarks (optional)', 'remarks', 'init_remarks', { required: false, 'input-type': 'text', 'max-chars': 120 }),
+            textInput('Remarks', 'remarks', 'init_remarks', { required: false, 'input-type': 'text', 'max-chars': 120 }),
             completeFooter(spec.footer, fields),
           ],
         },

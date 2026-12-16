@@ -56,7 +56,7 @@ export const RECEIVE_GOODS_FLOW_JSON = {
           dropdown('Storage location', 'storage_location', 'storage_locations', 'init_storage', { required: '${data.storage_required}', visible: '${data.storage_visible}' }),
           textArea('Received', 'items', 'init_items', { required: true, 'max-length': 600, 'helper-text': 'n) name, quantity, batch, expiry. 0 = not received' }),
           textInput('Supplier bill no.', 'supplier_ref', 'init_supplier_ref', { required: false, 'input-type': 'text', 'max-chars': 60, 'helper-text': 'The supplier’s bill or challan number, if any' }),
-          textInput('Remarks (optional)', 'remarks', 'init_remarks', { required: false, 'input-type': 'text', 'max-chars': 120 }),
+          textInput('Remarks', 'remarks', 'init_remarks', { required: false, 'input-type': 'text', 'max-chars': 120 }),
           completeFooter('Review receipt', RECEIVE_GOODS_FIELDS),
         ],
       },
