@@ -8,7 +8,7 @@ const ALL_TOOLS = ['check_stock', 'create_product', 'low_stock', 'create_purchas
 
 const invoiceDoc = (over: Partial<FoundDocument> = {}): FoundDocument => ({ kind: 'invoice', id: ID, number: 'INV-00042', party: 'Kumar Stores', total: 12400, due: 5000, date: new Date('2026-12-10T00:00:00Z'), status: 'ISSUED', ...over });
 
-function build(options: { tools?: string[]; role?: string; permissions?: string[]; canRead?: (kind: string) => boolean; moduleOn?: boolean; user?: unknown } = {}) {
+function build(options: { tools?: string[]; role?: string; permissions?: string[]; canRead?: (kind: string) => boolean; moduleOn?: boolean; user?: unknown; form?: unknown } = {}) {
   const user = options.user === undefined ? { id: 'u1', role: options.role ?? 'OWNER', companyId: 'c1', shopId: 's1', permissions: options.permissions ?? [] } : options.user;
   const links = { buildRequestUser: jest.fn().mockResolvedValue(user) };
   const settings = { forCompany: jest.fn().mockResolvedValue({ featureFlags: { stock: true, sales: true, purchase: true } }) };
@@ -16,8 +16,9 @@ function build(options: { tools?: string[]; role?: string; permissions?: string[
   const pdfs = { canRead: jest.fn((_u: unknown, kind: string) => (options.canRead ? options.canRead(kind) : true)) };
   const modules = { isEnabled: jest.fn().mockResolvedValue(options.moduleOn ?? true) };
   const finder = { find: jest.fn().mockResolvedValue({ items: [invoiceDoc()], total: 1 }), byId: jest.fn().mockResolvedValue(invoiceDoc()) };
-  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never);
-  return { service, links, settings, registry, pdfs, modules, finder };
+  const addProductForm = { open: jest.fn().mockResolvedValue(options.form === undefined ? { body: 'form body', flow: { flowKey: 'add_product', flowId: '1', token: 't', cta: 'Add product', screen: 'ADD_PRODUCT', data: { a: 1 } } } : options.form) };
+  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, addProductForm as never);
+  return { service, links, settings, registry, pdfs, modules, finder, addProductForm };
 }
 
 const rowsOf = (outcome: Awaited<ReturnType<MenuService['handle']>>) => {
@@ -87,6 +88,30 @@ describe('MenuService: submenus and rows', () => {
     const h = build();
     await expect(h.service.handle(link, 'a:reports.snapshot')).resolves.toEqual({ rewrite: 'snapshot' });
     await expect(h.service.handle(link, 'a:purchase.create')).resolves.toEqual({ rewrite: 'I want to create a purchase order.' });
+  });
+
+  it('"Add a product" opens the form in this chat, as this person', async () => {
+    const h = build();
+    const out = await h.service.handle(link, 'a:products.add', 'conv-9');
+    expect(out).toMatchObject({ reply: { body: 'form body', flow: { flowKey: 'add_product', cta: 'Add product' } } });
+    expect(h.addProductForm.open).toHaveBeenCalledWith(link, expect.objectContaining({ id: 'u1' }), 'conv-9');
+  });
+
+  it('"Add a product" carries on in chat, as before, when the form cannot be offered (not set up, not allowed, module off)', async () => {
+    const h = build({ form: null });
+    await expect(h.service.handle(link, 'a:products.add', 'conv-9')).resolves.toEqual({ rewrite: 'I want to add a new product.' });
+  });
+
+  it('"Add a product" without a chat to answer in carries on in chat too', async () => {
+    const h = build();
+    await expect(h.service.handle(link, 'a:products.add')).resolves.toEqual({ rewrite: 'I want to add a new product.' });
+    expect(h.addProductForm.open).not.toHaveBeenCalled();
+  });
+
+  it('"Add a product" is still hidden from someone who may not add products', async () => {
+    const h = build({ role: 'VIEWER', tools: ['check_stock'] });
+    await expect(h.service.handle(link, 'a:products.add', 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('nothing in this part') } });
+    expect(h.addProductForm.open).not.toHaveBeenCalled();
   });
 
   it('a row that only needs words says what to type, with a way back', async () => {

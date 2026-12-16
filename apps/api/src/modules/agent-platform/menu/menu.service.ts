@@ -7,6 +7,7 @@ import type { ListRow, OutboundReply } from '../channels/channel-adapter.interfa
 import { ToolRegistry } from '../ai/tools/tool-registry';
 import { LinkService } from '../link/link.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
+import { AddProductFormService } from '../flows/add-product-form.service';
 import { DocumentFinderService, documentCaption, rowDescription, type FoundDocument } from './document-finder.service';
 import { KIND_LABEL, isFindableKind, parseDocumentRequest, type DocumentRequest, type FindableKind } from './document-request';
 import { BACK_ROW, MENUS, MODULE_OF_KIND, menuId, parseMenuId, pickId, rowId, type MenuKey, type MenuRow, type Need } from './menu-definition';
@@ -44,6 +45,7 @@ export class MenuService {
     private readonly pdfs: DocumentPdfService,
     private readonly modules: ModuleAccessService,
     private readonly finder: DocumentFinderService,
+    private readonly addProductForm: AddProductFormService,
   ) {}
 
   /** Whether the text is one of the menu's ids or a clear request for a document. No lookups. */
@@ -51,7 +53,8 @@ export class MenuService {
     return parseMenuId(text) !== null || parseDocumentRequest(text) !== null;
   }
 
-  async handle(link: UserChannelLink, text: string): Promise<MenuOutcome> {
+  /** `conversationId` is the chat the answer is for: a form opened from the menu finds its way back to it. */
+  async handle(link: UserChannelLink, text: string, conversationId?: string): Promise<MenuOutcome> {
     const id = parseMenuId(text);
     const request = id ? null : parseDocumentRequest(text);
     if (!id && !request) return null;
@@ -62,7 +65,7 @@ export class MenuService {
       if (request) return { reply: await this.find(link, viewer, request) };
       if (id!.type === 'menu') return { reply: await this.open(link, viewer, id!.key) };
       if (id!.type === 'pick') return { reply: await this.pick(link, viewer, id!.kind, id!.id) };
-      return await this.run(link, viewer, id!.row);
+      return await this.run(link, viewer, id!.row, conversationId);
     } catch (err) {
       this.logger.error(`Menu could not answer for link ${link.id}: ${err instanceof Error ? err.message : String(err)}`);
       return { reply: { body: '⚠️ Sorry, I could not do that right now. Please try again in a moment.' } };
@@ -136,7 +139,7 @@ export class MenuService {
 
   // ── Running a row ──────────────────────────────────────────────────────
 
-  private async run(link: UserChannelLink, viewer: Viewer, row: MenuRow): Promise<MenuOutcome> {
+  private async run(link: UserChannelLink, viewer: Viewer, row: MenuRow, conversationId?: string): Promise<MenuOutcome> {
     // The row may have been tapped from an old menu: what it needs is checked now.
     if (!(await this.shows(link, viewer, row))) return { reply: { body: NOTHING_HERE } };
     const action = row.action;
@@ -147,6 +150,11 @@ export class MenuService {
         return { rewrite: action.text };
       case 'tell':
         return { reply: { body: action.text, list: { buttonText: 'Back', rows: [{ ...BACK_ROW }], prompt: 'Type it, or go back to the menu.' } } };
+      case 'form': {
+        // The form when it can be offered; otherwise the assistant asks in chat, as it did before forms existed.
+        const form = conversationId ? await this.addProductForm.open(link, viewer.user, conversationId) : null;
+        return form ? { reply: form } : { rewrite: action.fallback };
+      }
       case 'find':
         return { reply: await this.find(link, viewer, { kind: action.kind, latest: action.mode === 'last', outstanding: action.mode === 'outstanding' }) };
     }

@@ -1,0 +1,62 @@
+/**
+ * Puts the platform's WhatsApp forms (Flows) at Meta, and prints what Meta says is wrong with them.
+ *
+ *   npm run whatsapp:flows --workspace=api                 create or update the drafts, show Meta's validation errors
+ *   npm run whatsapp:flows --workspace=api -- --publish    ... and publish what Meta accepts
+ *   npm run whatsapp:flows --workspace=api -- --check      only check the JSON against Meta's documented limits (no network)
+ *
+ * Needs, in apps/api/.env or the environment: WHATSAPP_PLATFORM_WABA_ID (the platform's WhatsApp Business Account),
+ * WHATSAPP_ACCESS_TOKEN, and optionally WHATSAPP_API_URL. A new Flow is created as a draft and its id is printed: put it in
+ * WHATSAPP_FLOW_ADD_PRODUCT_ID (and so on) for the app to send the form. While it is a draft, set WHATSAPP_FLOWS_MODE=draft to
+ * try it on a phone before publishing. Editing a published Flow is allowed (Meta's lifecycle guide): uploading new JSON returns
+ * it to Draft, and messages already sent keep their old content; run this again with --publish. For a significant change, raise
+ * the `_v1` in the Flow's name in flow-publisher.ts and run this without its id set, which creates a new Flow.
+ */
+import { config as loadEnv } from 'dotenv';
+import { join } from 'path';
+import { checkFlowJson } from '../src/modules/agent-platform/flows/flow-json-limits';
+import { FLOW_CATALOGUE, FlowPublisher, describeValidationError } from '../src/modules/agent-platform/flows/flow-publisher';
+
+async function main() {
+  // Like prisma.config.ts: apps/api/.env, with variables already set taking precedence.
+  loadEnv({ path: join(__dirname, '..', '.env'), quiet: true });
+  const flags = process.argv.slice(2);
+  const publish = flags.includes('--publish');
+
+  if (flags.includes('--check')) {
+    let bad = 0;
+    for (const def of FLOW_CATALOGUE) {
+      const violations = checkFlowJson(def.json);
+      console.log(`${def.key}: ${violations.length ? `${violations.length} problem(s)` : 'within Meta’s documented limits'}`);
+      for (const v of violations) console.log(`  - ${v.path || '(root)'}: ${v.message}`);
+      bad += violations.length;
+    }
+    process.exit(bad ? 1 : 0);
+  }
+
+  const wabaId = process.env.WHATSAPP_PLATFORM_WABA_ID?.trim();
+  const token = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
+  if (!wabaId || !token) throw new Error('Set WHATSAPP_PLATFORM_WABA_ID and WHATSAPP_ACCESS_TOKEN first.');
+  const publisher = new FlowPublisher({ baseUrl: process.env.WHATSAPP_API_URL?.trim() || 'https://graph.facebook.com/v20.0', token, wabaId });
+
+  let failed = false;
+  for (const def of FLOW_CATALOGUE) {
+    const existing = process.env[def.idSetting]?.trim() || undefined;
+    console.log(`\n${def.key} (${def.name}): ${existing ? `updating Flow ${existing}` : 'creating a new draft'}`);
+    const result = await publisher.run(def, existing, publish);
+    if (!existing) console.log(`  Created Flow id ${result.flowId}.  Set ${def.idSetting}=${result.flowId}`);
+    if (result.validationErrors.length) {
+      failed = true;
+      console.log(`  Meta found ${result.validationErrors.length} problem(s):`);
+      for (const e of result.validationErrors) console.log(`  - ${describeValidationError(e)}`);
+    } else console.log('  Meta found no problems.');
+    const now = await publisher.status(result.flowId);
+    console.log(`  Status at Meta: ${now.status ?? 'unknown'}${result.published ? ' (published now)' : publish ? '' : ' (not published: add --publish when ready)'}`);
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err: unknown) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+});

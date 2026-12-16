@@ -106,6 +106,9 @@ import { AnswerPromotionService } from './free-answers/answer-promotion.service'
 import { FreeAnswerControlsService } from './free-answers/free-answer-controls.service';
 import { LinkController } from './link/link.controller';
 import { LinkService } from './link/link.service';
+import { AddProductFormService } from './flows/add-product-form.service';
+import { FlowAnswerService } from './flows/flow-answer.service';
+import { FlowSessionCleanupService, FlowSessionService } from './flows/flow-session.service';
 import { DocumentFinderService } from './menu/document-finder.service';
 import { MenuService } from './menu/menu.service';
 import { LinkTokenCleanupService } from './link/link-token-cleanup.service';
@@ -257,6 +260,10 @@ import { SummarizationService } from './ai/summarization.service';
     ListDraftChatService,
     MenuService,
     DocumentFinderService,
+    FlowSessionService,
+    FlowSessionCleanupService,
+    AddProductFormService,
+    FlowAnswerService,
     PlatformAiAllowanceService,
     PlatformAuditService,
     AiOrchestratorService,

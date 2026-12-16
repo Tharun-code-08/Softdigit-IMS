@@ -38,6 +38,8 @@ type MetaWebhookMessage = {
     button_reply?: { id?: string; title?: string };
     /** A row picked from a list message (the WhatsApp document engine's "What is this?"). */
     list_reply?: { id?: string; title?: string };
+    /** A finished WhatsApp form (Flow): its answer is the JSON string in `response_json`. */
+    nfm_reply?: { name?: string; body?: string; response_json?: string };
   };
   /** A photo (AI-5). */
   image?: { id?: string; mime_type?: string; caption?: string };
@@ -196,6 +198,12 @@ export class WhatsAppWebhookController {
                   text: buttonId,
                   timestamp: ts,
                 });
+              }
+            } else if (message.type === 'interactive' && message.interactive?.type === 'nfm_reply') {
+              // A form the person finished: its token finds the session; the values are checked there, never here.
+              const responseJson = message.interactive.nfm_reply?.response_json;
+              if (typeof responseJson === 'string') {
+                await this.conversations.handleInboundFlow({ waMessageId: message.id ?? '', from: message.from, responseJson, timestamp: ts });
               }
             } else if ((message.type === 'image' && message.image?.id) || (message.type === 'document' && message.document?.id)) {
               // A photo or a file: read it, or import it (AI-5).

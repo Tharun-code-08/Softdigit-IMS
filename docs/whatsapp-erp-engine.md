@@ -2,7 +2,7 @@
 
 Written 2026-12-16. Scope set by the user the same day: Softdigit IMS must be operable end to end from WhatsApp (products, purchase orders, goods receipts, supplier bills, sales orders, invoices, document retrieval, inventory, reports), with no "continue on the website" step for those tasks. This document is the design step that comes before building any single form. It supersedes the phase list in the 2026-12-16 chat; it builds on `docs/whatsapp-flow-plan.md` and `docs/chat-actions.md`.
 
-Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, see section 14. Forms and the Flow framework (Phase 2 on) are not built yet.
+Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, see section 14. Phase 2 (the Flow framework and the Add Product form) is built, see section 15; it has not been run against Meta or on a phone.
 
 ## 1. What exists (checked in the code, not assumed)
 
@@ -119,18 +119,22 @@ These need a decision, not an assumption.
 
 ## 8. Meta's side: what is verified and what is not
 
-The session's network blocks `developers.facebook.com`, so Meta's own pages could not be read. Everything here is from search snippets or from memory and must be confirmed before Phase 2.
+Meta's own documentation was read on 2026-12-16 (the Flows guides: components, Flow JSON, sending a Flow, the Flows API, endpoint implementation, webhooks, best practices, versioning and the change log). Status of each claim:
 
-| Claim | Basis |
+| Claim | Status |
 |---|---|
-| List message: 10 rows in all, 24-character titles, 72-character descriptions | Search snippets quoting Meta's docs |
-| Flow dropdown: 200 options (100 with images); data endpoint must answer in 10 seconds | Third-party and Meta best-practice snippets |
-| 50 components per screen; PhotoPicker and DocumentPicker; Flows on WhatsApp Web from December 2025 | Stated in the user's pasted plan; not independently verified |
-| Flow requests are RSA-OAEP + AES-GCM encrypted; the response uses the flipped IV; a health-check ("ping") action must be answered | From memory of Meta's docs; verify |
-| Media picked in a Flow arrives as encrypted CDN links needing decryption and a hash check | From memory; verify. This is extra work for bill photos |
+| A Flow screen holds at most 50 components; a dropdown 200 options (100 with images); labels of TextInput and Dropdown 20 characters, option titles 30, helper text 80, headings 80, Footer label 35 | **Verified** in Meta's component guide. Enforced by `flows/flow-json-limits.ts` and its spec |
+| Flows work on WhatsApp Web from December 2025 | **Verified** in Meta's change log (11 November 2025 release) |
+| Flow JSON 7.3 is recommended for publishing and sending; 6.0 or later is needed for `update_data` | **Verified** (versioning and change log) |
+| A Flow can be sent without any endpoint: `flow_action: navigate` with the first screen's `data` in the message; the answer comes back as an `nfm_reply` webhook message whose `response_json` holds the `flow_token` and the values | **Verified** (sending a Flow; webhooks guide). Meta itself recommends endpoint-free Flows where live data is not needed while the form is open |
+| A dropdown option can carry an `update_data` action, which repopulates another dropdown on the same screen (Meta's example: country, then state, then pincode) | **Verified** (Flow JSON guide) |
+| `flow_action_payload.data` is a JSON object serialized as a string | **As documented** (table and sample in Meta's guide). Some third-party examples send an object; the documented form is used |
+| A Flow is created as a draft, JSON is uploaded as `flow.json` (`asset_type=FLOW_JSON`), Meta returns validation errors, and `publish` needs none left and a verified business | **Verified** (Flows API) |
+| Endpoint requests are RSA-OAEP + AES-GCM encrypted, with a health check and a 10-second limit; `data_api_version` 4.0 adds security | **Verified**, and **not needed**: the form has no endpoint (section 15) |
+| List message: 10 rows in all, 24-character titles, 72-character descriptions | Search snippets quoting Meta's docs (Phase 1); not read on Meta's own page |
+| Media picked in a Flow (PhotoPicker, DocumentPicker) arrives as encrypted CDN links | Not checked. Matters for bill photos (Phase 5) |
 | Current pricing for Flow and document messages | Not checked |
-
-Action for the user: allow `developers.facebook.com` in the session's network settings so these can be verified, and confirm Flows are enabled for the platform number.
+| How the form behaves on a real phone: an empty `init-value` on a dropdown, a hidden dropdown's value in `complete`, `update_data` timing | **Not verified**: only a phone shows it. See section 15 |
 
 ## 9. Security rules for the whole programme
 
@@ -138,7 +142,7 @@ Action for the user: allow `developers.facebook.com` in the session's network se
 - Every option list and edit runs as the linked user; ids from the form are re-verified; no company id from the client.
 - Permissions, module switches and plan limits are re-checked at approval (existing), including `payload.requires`.
 - Text typed into a form is data. It is validated like any typed field and never passed to the AI as an instruction. Text read from a photo stays content, never instructions (existing rule).
-- The Flow private key lives in the secret vault or environment, never in the repository; its public key is registered with Meta.
+- Forms without an endpoint need no key pair. If a later form needs live data it gets an endpoint, whose private key lives in the secret vault or environment, never in the repository; its public key is registered with Meta.
 - Uploaded bills: type and size checked, stored against the company and the transaction, deleted with the draft or its retention rule.
 - Audit: every approved draft already writes the audit log; forms add a "filled via WhatsApp form" note to the draft, visible in web chat history.
 
@@ -150,7 +154,7 @@ Sizes are relative (S, M, L), not time. Each phase ends with its end-to-end test
 |---|---|---|---|
 | 0 | Tool-call text never sent; storage-location wording. **Done**, `f061be7` | S | no |
 | 1 | Engine core, no forms: adapter `sendList` and `sendDocument`; outbox types; list-pick handling; permission-aware main menu; deterministic report items; **document retrieval as PDF in chat**; 24-hour window tracking. **Done**, section 14 | M | no |
-| 2 | Flow framework: session table and migration; encrypted endpoint and health check; option sources; publish script and CI check of limits; `nfm_reply` handling; **Add Product** form as the first form | L | yes |
+| 2 | Flow framework: session table and migration; option sources; publish script and a check of Meta's limits; `nfm_reply` handling; **Add Product** form as the first form. **Built**, section 15. No endpoint was needed | L | yes |
 | 3 | `DocumentDraftSpec` and the reading-draft adapter; extra line and header fields; edit-existing-product form | M | no |
 | 4 | Purchase order form (items loop) and PDF in chat; supplier send as a later, separate step | M | yes |
 | 5 | Goods receipt form and separate "Post receipt"; supplier bill intake and PO / GR reconciliation | L | yes |
@@ -206,4 +210,44 @@ Where Phase 1 differs from section 10, and what is still open:
 3. **Menu taps are stored in the chat history as their ids** (`m:reports`), as button taps already were. Showing the row's title in the web history is a small follow-up.
 4. **Not exercised against Meta.** The adapter calls are tested with Meta stubbed; a real phone test is still needed (a list with 10 rows, a PDF document message, the document caption). Meta's list and document limits come from search snippets of Meta's docs, not from Meta's own pages (section 8).
 5. **Sending needs the 24-hour window.** It always is open when a person has just asked, but a scheduled or web-triggered send of a list or document would fail clearly (not retried) when it is closed.
+
+## 15. Phase 2 as built (2026-12-16): the Flow framework and the Add Product form
+
+**The main finding: no encrypted endpoint.** Section 3 planned a public endpoint that decrypts Meta's requests and serves option lists. Reading Meta's guides showed it is not needed for this form: the options are put into the message when it is sent, a dropdown option carries the list that depends on it (`update_data`), and the answer arrives as an ordinary webhook message. So there is no public endpoint, no key pair, no 10-second limit to meet, and no crypto to get wrong. A form that needs live data while it is open (for example product search) would add an endpoint later, for that screen only.
+
+What a person experiences, once the Flow is published and its id is set:
+
+1. Menu, Products, **Add a product**: "I'll open a short form..." with an **Add product** button.
+2. The form: product name, category, brand, unit, selling and purchase price, GST rate, HSN code, warehouse, storage location, opening stock. Category, unit, GST rate and warehouse are dropdowns over the company's own records, filled from what that person may use. Choosing a warehouse fills the storage location dropdown with that warehouse's locations: with several it is shown and required; with one it is used without asking; with none it is hidden.
+3. Tapping **Review product** sends the form back. The chat then shows the usual draft with **Approve** and **Cancel**. Nothing is created until Approve, by the same code the assistant's product draft uses.
+4. If a value is wrong, the person is told every problem at once and gets the form again with their other answers kept.
+5. If the Flow is not set up, the person may not add products, or the products module is off, "Add a product" asks in chat as before.
+
+How it is built (`apps/api/src/modules/agent-platform/flows/`):
+
+- `add-product.flow.ts`: the Flow JSON (version 7.3, one terminal screen), and the types of the data sent with it.
+- `flow-json-limits.ts`: checks Meta's documented limits and that every `${data.x}` and `${form.x}` reference is declared. Run by the spec and by `npm run whatsapp:flows -- --check`.
+- `flow-session.service.ts` and table `whatsapp_flow_sessions` (migration `20270625000000`, with row-level security, owned by `admin` in `table-ownership.ts`): a random single-use token, kept as a SHA-256 hash only. A session is answered once (an atomic update), only by the number it was sent to, within 6 hours; opening a second form cancels the first. A timer expires and purges. Proven on a real Postgres: 1 of 20 simultaneous deliveries of the same answer succeeds, and one company cannot see another's rows.
+- `add-product-form.service.ts`: opens the form. Loads the lists as that person (their shops only), builds the data, starts a session, and records the ids it offered.
+- `add-product-answer.ts`, `flow-response.ts`, `flow-answer.service.ts`: the answer. Every dropdown value must be one that was offered; then the database is asked again as that person: the warehouse is one they may act in, the storage location is an active one of that warehouse, their permission and the module are checked now. Nothing from the form is trusted.
+- Sending: `OutboundReply.flow`, `WhatsAppAdapter.sendFlow`, a `send-flow` job. The token is removed from the stored message once it is sent or has failed.
+- Receiving: webhook `nfm_reply` to `ConversationService.handleInboundFlow`, which dedupes on the message id, uses the session up before anything else, and makes the draft inside the person's company. The chat records only that a form was answered, never its values.
+- `catalog-write-tools.service.ts`: the product draft now carries a storage location and opening stock (the plant already supported both), and shows warehouse, storage, brand and HSN in its summary. The assistant's own `create_product` tool behaves as before.
+- `flow-publisher.ts` and `scripts/whatsapp-flows.ts`: creates or updates the draft Flow at Meta, prints Meta's validation errors, and publishes on request.
+
+What the user has to do (Meta side; nothing here can do it):
+
+1. Set `WHATSAPP_PLATFORM_WABA_ID` and `WHATSAPP_ACCESS_TOKEN` for the script (the platform's WhatsApp Business Account). The business must be verified to publish.
+2. `npm run whatsapp:flows --workspace=api` creates the draft and prints its id and any problems Meta finds. Fix those first: this is the first time the JSON meets Meta's own validator.
+3. Set `WHATSAPP_FLOW_ADD_PRODUCT_ID` to that id and `WHATSAPP_FLOWS_MODE=draft`, deploy, and try it on a phone with the unpublished version.
+4. When it behaves, `npm run whatsapp:flows --workspace=api -- --publish`, then remove `WHATSAPP_FLOWS_MODE`.
+5. Run the migration (`20270625000000_whatsapp_flow_sessions`) as part of the normal release.
+
+Open risks, in order:
+
+1. **The Flow JSON has not met Meta's validator.** It follows Meta's documented structure and passes the documented limits, but Meta's validator is stricter than the published limits. Expect a round or two of fixes from step 2.
+2. **Phone behaviour is unverified** (see section 8): an empty starting value on a dropdown, whether a hidden storage dropdown contributes its value (the server does not rely on it: a warehouse's only location is chosen by the server), and how quickly `update_data` repopulates the storage list.
+3. **The `data` format** is sent as Meta documents it (a serialized string). If Meta rejects it, the fix is one line in `WhatsAppAdapter.sendFlow`.
+4. **Editing after publishing** is allowed (Meta's lifecycle guide): uploading new JSON returns the Flow to Draft, messages already sent keep their old content, and `--publish` publishes it again. For a significant change, raise the `_v1` in the Flow's name in `flow-publisher.ts` to create a new Flow.
+5. **Not built yet from section 15's scope:** an Edit button on the product draft that re-opens the form with the draft's values; filling the form from a photo or voice note (the opener already accepts starting values); the web chat history does not show the form step beyond "form answered".
 

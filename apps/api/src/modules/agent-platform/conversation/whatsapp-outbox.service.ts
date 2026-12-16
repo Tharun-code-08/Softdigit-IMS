@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { ChatMessageStatus, MessageDirection, type Conversation, type Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { PrismaService } from '@/prisma/prisma.service';
-import type { DocumentReply, ListChoice, OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
+import type { DocumentReply, FlowReply, ListChoice, OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
 
 export type WhatsAppSendJob = { messageId: string };
 
@@ -55,6 +55,10 @@ export class WhatsAppOutboxService {
 
   async queueReply(conversation: Conversation, reply: OutboundReply): Promise<void> {
     const payload = reply.payload;
+    if (reply.flow) {
+      await this.flow(conversation, reply.body, reply.flow, payload);
+      return;
+    }
     if (reply.document) {
       await this.document(conversation, reply, payload);
       return;
@@ -106,6 +110,31 @@ export class WhatsAppOutboxService {
       },
     });
     await this.queue.add('send-list', { messageId: message.id });
+  }
+
+  /**
+   * A form. The message row holds what is needed to send it, including the token, until the send job finishes: it then
+   * strips the token and the data from the row (the session keeps only the token's hash). A body too long for the message
+   * goes as text first.
+   */
+  private async flow(conversation: Conversation, body: string, flow: FlowReply, payload?: Record<string, unknown>): Promise<void> {
+    let text = body.trim();
+    if (text.length > BUTTON_BODY_LIMIT) {
+      const parts = splitMessage(text);
+      for (const [index, part] of parts.entries()) await this.text(conversation, part, index === 0 ? payload : undefined);
+      text = 'Open the form to continue.';
+    }
+    const message = await this.prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        direction: MessageDirection.OUT,
+        type: 'flow',
+        body: text,
+        payload: { ...(payload ?? {}), flow } as unknown as Prisma.InputJsonValue,
+        status: ChatMessageStatus.QUEUED,
+      },
+    });
+    await this.queue.add('send-flow', { messageId: message.id });
   }
 
   /**

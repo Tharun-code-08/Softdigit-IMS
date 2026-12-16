@@ -53,6 +53,12 @@ describe('ConversationService: the menu', () => {
     expect(h.orchestrator.respond).not.toHaveBeenCalled();
   });
 
+  it('tells the menu which chat the tap is in, so a form can find its way back', async () => {
+    const h = build({ handle: jest.fn().mockResolvedValue({ reply: { body: 'x' } }) });
+    await h.reply('a:products.add');
+    expect(h.menus.handle).toHaveBeenCalledWith(link, 'a:products.add', 'conv-1');
+  });
+
   it('is not asked about ordinary messages', async () => {
     const h = build({ freeAnswer: { body: 'Hi!' } });
     await h.reply('stock of sugar');

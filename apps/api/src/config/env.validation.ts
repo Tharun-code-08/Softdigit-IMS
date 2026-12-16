@@ -234,6 +234,12 @@ export const envValidationSchema = Joi.object({
   WHATSAPP_BUSINESS_GRAPH_URL: Joi.string().uri().optional(),
   // A connected number that also sends documents for workspaces that have none of their own.
   WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  // WhatsApp forms (Flows) the assistant sends: the id Meta gives a Flow once `npm run whatsapp:flows` has created it. Without
+  // it the form is not offered and the assistant asks in chat as before. WHATSAPP_FLOWS_MODE=draft opens the unpublished
+  // version, for trying a form on a phone before it is published. WHATSAPP_PLATFORM_WABA_ID (already used for the sign-in
+  // code template) is also what the script needs to create the Flow.
+  WHATSAPP_FLOW_ADD_PRODUCT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOWS_MODE: Joi.string().trim().lowercase().valid('draft', 'published').optional(),
 
   // Agent Platform — AI layer. Provider-neutral config: switching providers is
   // env-only (AI_PROVIDER selects the implementation behind the DI token).

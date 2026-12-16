@@ -122,7 +122,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'EmailSenderDomain', 'EmailSenderIdentity', 'EmailSenderVerification', 'EmailSuppression', 'EmailDeliveryLog',
     'SystemEmailMessage', 'CompanyEmailSuppression', 'DocumentEmailOutbox', 'WorkspaceMailAddress', 'WorkspaceMailStats', 'MailThread', 'MailMessage', 'MailAttachment',
     'ChannelAccount', 'WhatsAppMessageTemplate', 'DocumentWhatsAppOutbox', 'WhatsAppDocumentSettings',
-    'CustomerContactChannel', 'UserChannelLink', 'WhatsAppLinkToken', 'WhatsAppDevice',
+    'CustomerContactChannel', 'UserChannelLink', 'WhatsAppLinkToken', 'WhatsAppFlowSession', 'WhatsAppDevice',
     'WhatsAppIntakeSettings', 'WhatsAppIntakeSender', 'WhatsAppIntakeSession', 'WhatsAppIntakeMessage',
     'WhatsAppIntakeDocument', 'WhatsAppIntakeEvent', 'WhatsAppIntakeProductAlias',
     // The assistant

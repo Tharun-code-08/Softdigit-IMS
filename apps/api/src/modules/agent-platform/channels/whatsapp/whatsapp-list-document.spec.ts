@@ -88,3 +88,41 @@ describe('safeFilename', () => {
     expect(safeFilename('x'.repeat(500)).length).toBe(200);
   });
 });
+
+describe('WhatsAppAdapter.sendFlow', () => {
+  const fetchMock = jest.fn();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    global.fetch = fetchMock as never;
+  });
+  const flow = { to: '91', body: 'Fill in the product details.', flowKey: 'add_product', flowId: '1234567890', token: 'tok-abc', cta: 'Add product', screen: 'ADD_PRODUCT', data: { init_name: 'Rice', categories: [{ id: 'General', title: 'General' }] } };
+
+  it('opens the form on its first screen with the data we filled in, and no endpoint (navigate)', async () => {
+    fetchMock.mockResolvedValueOnce(json({ messages: [{ id: 'wamid.F' }] }));
+    await expect(new WhatsAppAdapter(config as never).sendFlow(flow)).resolves.toEqual({ providerMessageId: 'wamid.F' });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ to: '91', type: 'interactive', interactive: { type: 'flow', body: { text: 'Fill in the product details.' }, action: { name: 'flow' } } });
+    const params = body.interactive.action.parameters;
+    expect(params).toMatchObject({ flow_message_version: '3', flow_token: 'tok-abc', flow_id: '1234567890', flow_cta: 'Add product', flow_action: 'navigate' });
+    expect(params.flow_action_payload.screen).toBe('ADD_PRODUCT');
+    // As Meta's guide documents it: the data is a JSON object serialized as a string.
+    expect(typeof params.flow_action_payload.data).toBe('string');
+    expect(JSON.parse(params.flow_action_payload.data)).toEqual(flow.data);
+    expect(params).not.toHaveProperty('mode');
+  });
+
+  it('sends the unpublished version for testing when asked', async () => {
+    fetchMock.mockResolvedValueOnce(json({ messages: [{ id: 'w' }] }));
+    await new WhatsAppAdapter(config as never).sendFlow({ ...flow, mode: 'draft' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).interactive.action.parameters.mode).toBe('draft');
+  });
+
+  it('cuts the button text to Meta’s 30 characters, and refuses a form with no data', async () => {
+    fetchMock.mockResolvedValueOnce(json({ messages: [{ id: 'w' }] }));
+    await new WhatsAppAdapter(config as never).sendFlow({ ...flow, cta: 'x'.repeat(50) });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).interactive.action.parameters.flow_cta).toHaveLength(30);
+    fetchMock.mockClear();
+    await expect(new WhatsAppAdapter(config as never).sendFlow({ ...flow, data: {} })).rejects.toThrow(/needs data/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

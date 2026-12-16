@@ -22,7 +22,7 @@ describe('WhatsAppWebhookController.receive', () => {
     const raw = Buffer.from(JSON.stringify(body));
     const signature = `sha256=${createHmac('sha256', 'secret').update(raw).digest('hex')}`;
     const config = { get: (key: string) => ({ WHATSAPP_APP_SECRET: 'secret', WHATSAPP_PHONE_NUMBER_ID: '111' })[key] };
-    const conversations = { handleInboundText: jest.fn() };
+    const conversations = { handleInboundText: jest.fn(), handleInboundFlow: jest.fn() };
     const inbound = { handleChange: jest.fn() };
     const controller = new WhatsAppWebhookController(config as never, conversations as never, inbound as never);
     return { run: () => controller.receive({ rawBody: raw, body } as never, signature), conversations, inbound };
@@ -64,5 +64,21 @@ describe('WhatsAppWebhookController.receive', () => {
     const { run, conversations } = call({ metadata: { phone_number_id: '111' }, messages: [{ from: '91', type: 'interactive', interactive: { type: 'list_reply', list_reply: {} } }] });
     await run();
     expect(conversations.handleInboundText).not.toHaveBeenCalled();
+  });
+  it('hands a finished form to the conversation, with the answer exactly as Meta sent it', async () => {
+    const responseJson = JSON.stringify({ flow_token: 'tok-1', name: 'Rice' });
+    const { run, conversations } = call({
+      metadata: { phone_number_id: '111' },
+      messages: [{ id: 'wamid.F', from: '91', type: 'interactive', interactive: { type: 'nfm_reply', nfm_reply: { name: 'flow', body: 'Sent', response_json: responseJson } } }],
+    });
+    await run();
+    expect(conversations.handleInboundFlow).toHaveBeenCalledWith(expect.objectContaining({ waMessageId: 'wamid.F', from: '91', responseJson }));
+    expect(conversations.handleInboundText).not.toHaveBeenCalled();
+  });
+
+  it('ignores a form reply with no answer in it', async () => {
+    const { run, conversations } = call({ metadata: { phone_number_id: '111' }, messages: [{ from: '91', type: 'interactive', interactive: { type: 'nfm_reply', nfm_reply: { name: 'flow' } } }] });
+    await run();
+    expect(conversations.handleInboundFlow).not.toHaveBeenCalled();
   });
 });

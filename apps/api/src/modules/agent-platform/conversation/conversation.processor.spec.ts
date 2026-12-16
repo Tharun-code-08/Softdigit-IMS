@@ -20,12 +20,13 @@ function build(options: { windowOpen?: boolean; message?: Record<string, unknown
     sendInteractive: jest.fn().mockResolvedValue({ providerMessageId: 'wamid.I' }),
     sendList: jest.fn().mockResolvedValue({ providerMessageId: 'wamid.L' }),
     sendDocument: jest.fn().mockResolvedValue({ providerMessageId: 'wamid.D' }),
+    sendFlow: jest.fn().mockResolvedValue({ providerMessageId: 'wamid.F' }),
   };
   const links = { buildRequestUser: jest.fn().mockResolvedValue(user) };
   const pdfs = { renderPdf: options.render ?? jest.fn().mockResolvedValue({ buffer: Buffer.from('%PDF'), filename: 'INV-42.pdf', contentType: 'application/pdf' }) };
   const processor = new ConversationProcessor(prisma as never, adapter as never, { record: jest.fn() } as never, { bullJobDuration: { labels: () => ({ observe: jest.fn() }) } } as never, links as never, pdfs as never);
   const run = (name: string) => processor.process({ name, data: { messageId: 'm1' } } as Job<{ messageId: string }>);
-  return { run, prisma, adapter, links, pdfs };
+  return { run, prisma, adapter, links, pdfs, processor };
 }
 
 describe('ConversationProcessor: list messages', () => {
@@ -104,5 +105,45 @@ describe('ConversationProcessor: plain messages are unchanged', () => {
     await expect(h.run('send-text')).resolves.toEqual({ sent: true, providerMessageId: 'wamid.T' });
     const sent = build({ message: { status: 'SENT' } });
     await expect(sent.run('send-text')).resolves.toEqual({ sent: false });
+  });
+});
+
+describe('ConversationProcessor: forms', () => {
+  const flow = { flowKey: 'add_product', flowId: '123', token: 'secret-token', cta: 'Add product', screen: 'ADD_PRODUCT', data: { init_name: 'Rice', categories: [{ id: 'a', title: 'A' }] } };
+  const message = { type: 'flow', body: 'Fill in the product details.', payload: { flow } };
+
+  it('sends the form to the person’s number', async () => {
+    const h = build({ message });
+    await expect(h.run('send-flow')).resolves.toEqual({ sent: true, providerMessageId: 'wamid.F' });
+    expect(h.adapter.sendFlow).toHaveBeenCalledWith({ ...flow, to: link.phoneNumber, body: 'Fill in the product details.' });
+  });
+
+  it('keeps no token and no data in the saved message once it is sent: only which form it was', async () => {
+    const h = build({ message });
+    await h.run('send-flow');
+    const update = h.prisma.message.update.mock.calls[0][0];
+    expect(update.data.status).toBe('SENT');
+    expect(update.data.payload).toEqual({ flow: { flowKey: 'add_product', flowId: '123', screen: 'ADD_PRODUCT' } });
+    expect(JSON.stringify(update.data.payload)).not.toContain('secret-token');
+  });
+
+  it('does not retry when Meta’s 24-hour window is closed', async () => {
+    const h = build({ windowOpen: false, message });
+    await expect(h.run('send-flow')).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(h.adapter.sendFlow).not.toHaveBeenCalled();
+  });
+
+  it('a form message with nothing to send is not retried', async () => {
+    const h = build({ message: { ...message, payload: {} } });
+    await expect(h.run('send-flow')).rejects.toBeInstanceOf(UnrecoverableError);
+  });
+
+  it('a form that could not be sent keeps no token either, and is marked failed', async () => {
+    const h = build({ message });
+    await h.processor.onFailed({ name: 'send-flow', data: { messageId: 'm1' }, processedOn: Date.now() } as never, new Error('Meta send failed (400): boom'));
+    const update = h.prisma.message.update.mock.calls[0][0];
+    expect(update.data).toMatchObject({ status: 'FAILED', error: 'Meta send failed (400): boom' });
+    expect(JSON.stringify(update.data.payload)).not.toContain('secret-token');
+    expect(update.data.payload).toEqual({ flow: { flowKey: 'add_product', flowId: '123', screen: 'ADD_PRODUCT' } });
   });
 });

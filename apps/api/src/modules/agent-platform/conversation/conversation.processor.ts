@@ -1,6 +1,6 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
-import { ChatMessageStatus, type UserChannelLink } from '@prisma/client';
+import { ChatMessageStatus, type Prisma, type UserChannelLink } from '@prisma/client';
 import { Job, UnrecoverableError } from 'bullmq';
 import { JobFailureService } from '@/common/queues/job-failure.service';
 import { MetricsService } from '@/common/observability/metrics.service';
@@ -8,7 +8,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { DocumentPdfService } from '@/common/pdf/document-pdf.service';
 import { runJobAsCompany } from '@/common/tenant/job-tenant';
 import { WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
-import type { DocumentReply, ListChoice, QuickReply } from '../channels/channel-adapter.interface';
+import type { DocumentReply, FlowReply, ListChoice, QuickReply } from '../channels/channel-adapter.interface';
 import { LinkService } from '../link/link.service';
 import type { WhatsAppSendJob } from './conversation.service';
 import { TenantContext } from '../../../common/tenant/tenant-context';
@@ -17,6 +17,7 @@ import { isWindowOpen } from './whatsapp-window';
 type InteractivePayload = { buttons: QuickReply[] };
 type ListPayload = { list?: Omit<ListChoice, 'prompt'> };
 type DocumentPayload = { document?: DocumentReply };
+type FlowPayload = { flow?: FlowReply };
 
 /** Why a file could not be made for this person, in words they can act on; null when it is not a refusal to explain. */
 function documentRefusal(err: unknown): string | null {
@@ -95,6 +96,11 @@ export class ConversationProcessor extends WorkerHost {
         if (!(await isWindowOpen(this.prisma, message.conversation.userChannelLink.id))) throw new UnrecoverableError('WhatsApp 24-hour window is closed; a list cannot be sent');
         result = await this.adapter.sendList({ to: phoneNumber, body, buttonText: list.buttonText, rows: list.rows, sectionTitle: list.sectionTitle });
       }
+    } else if (job.name === 'send-flow' && message.type === 'flow') {
+      const flow = (message.payload as FlowPayload | null)?.flow;
+      if (!flow) throw new UnrecoverableError('Form message has nothing to send');
+      if (!(await isWindowOpen(this.prisma, message.conversation.userChannelLink.id))) throw new UnrecoverableError('WhatsApp 24-hour window is closed; a form cannot be sent');
+      result = await this.adapter.sendFlow({ ...flow, to: phoneNumber, body });
     } else if (job.name === 'send-document' && message.type === 'document') {
       const document = (message.payload as DocumentPayload | null)?.document;
       if (!document) throw new UnrecoverableError('Document message has no document to send');
@@ -105,7 +111,13 @@ export class ConversationProcessor extends WorkerHost {
 
     await this.prisma.message.update({
       where: { id: message.id },
-      data: { status: ChatMessageStatus.SENT, waMessageId: result.providerMessageId, error: null },
+      data: {
+        status: ChatMessageStatus.SENT,
+        waMessageId: result.providerMessageId,
+        error: null,
+        // A form's token and data have done their job: only which form it was stays.
+        ...(message.type === 'flow' ? { payload: this.withoutFlowSecrets(message.payload) } : {}),
+      },
     });
     return { sent: true, providerMessageId: result.providerMessageId };
   }
@@ -169,10 +181,23 @@ export class ConversationProcessor extends WorkerHost {
     await this.markFailed(job.data.messageId, err.message).catch(() => undefined);
   }
 
+  /** The saved form message without its token and data (the session keeps only the token's hash). */
+  private withoutFlowSecrets(payload: unknown): Prisma.InputJsonValue {
+    const flow = (payload as FlowPayload | null)?.flow;
+    const { flow: _flow, ...rest } = (payload ?? {}) as Record<string, unknown>;
+    return { ...rest, ...(flow ? { flow: { flowKey: flow.flowKey, flowId: flow.flowId, screen: flow.screen } } : {}) } as Prisma.InputJsonValue;
+  }
+
   private async markFailed(messageId: string, error: string): Promise<void> {
+    const message = await this.prisma.message.findUnique({ where: { id: messageId }, select: { type: true, payload: true } });
     await this.prisma.message.update({
       where: { id: messageId },
-      data: { status: ChatMessageStatus.FAILED, error },
+      data: {
+        status: ChatMessageStatus.FAILED,
+        error,
+        // A form that could not be sent will not be answered: its token is no use, so it is not kept.
+        ...(message?.type === 'flow' ? { payload: this.withoutFlowSecrets(message.payload) } : {}),
+      },
     });
   }
 }

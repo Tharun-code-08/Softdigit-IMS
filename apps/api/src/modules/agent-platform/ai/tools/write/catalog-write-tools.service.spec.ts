@@ -49,8 +49,63 @@ function buildHarness() {
   const runners = Object.fromEntries(
     executor.registerRunner.mock.calls.map((call) => [call[0].name, call[0]]),
   );
-  return { registry, executor, tasks, products, createTool, updateTool, runners };
+  return { service, registry, executor, tasks, products, createTool, updateTool, runners };
 }
+
+describe('CatalogWriteToolsService.draftCreateProduct — from the WhatsApp form', () => {
+  const form = {
+    description: 'Premium Basmati Rice 5kg',
+    category: 'Rice & Grains',
+    uom: 'PKT',
+    selling_price: 450,
+    purchase_price: 380,
+    gst_rate: 5,
+    brand: 'India Gate',
+    hsn_code: '10063010',
+    shop_id: 'shop-1',
+    storage_location_id: 'loc-1',
+    opening_stock: 24,
+    warehouse_label: 'Main warehouse',
+    storage_location_label: 'Rack A',
+  };
+
+  it('carries the storage location and opening stock into the draft, and says them in the summary', async () => {
+    const h = buildHarness();
+    const result = (await h.service.draftCreateProduct(ctx, form)) as { task_number: number; summary: string };
+    const payload = h.tasks.createDraft.mock.calls[0][0].payload as Record<string, unknown>;
+    expect(payload).toMatchObject({ description: 'Premium Basmati Rice 5kg', category: 'Rice & Grains', uom: 'PKT', purchasePrice: 380, sellingPrice: 450, gstRate: 5, brand: 'India Gate', hsnCode: '10063010' });
+    expect(payload.plants).toEqual([{ shopId: 'shop-1', storageLocationId: 'loc-1', openingStock: 24 }]);
+    expect(result.summary).toContain('Warehouse: Main warehouse');
+    expect(result.summary).toContain('Storage location: Rack A');
+    expect(result.summary).toContain('Opening stock: 24 PKT');
+    expect(result.summary).toContain('Brand: India Gate');
+    expect(result.summary).toContain('HSN: 10063010');
+    expect(result.summary).not.toContain('zero stock');
+    // The label is for the summary only: it is never part of what is saved.
+    expect(JSON.stringify(payload)).not.toContain('Rack A');
+    expect(h.products.create).not.toHaveBeenCalled();
+  });
+
+  it('with no opening stock it still says it starts empty, and keeps the location', async () => {
+    const h = buildHarness();
+    const result = (await h.service.draftCreateProduct(ctx, { ...form, opening_stock: 0 })) as { summary: string };
+    expect((h.tasks.createDraft.mock.calls[0][0].payload as { plants: unknown }).plants).toEqual([{ shopId: 'shop-1', storageLocationId: 'loc-1', openingStock: 0 }]);
+    expect(result.summary).toContain('Starts with zero stock');
+  });
+
+  it('a draft made as before (no form fields) is unchanged', async () => {
+    const h = buildHarness();
+    await h.service.draftCreateProduct(ctx, { description: 'Pen', selling_price: 10 });
+    expect((h.tasks.createDraft.mock.calls[0][0].payload as { plants: unknown }).plants).toEqual([{ shopId: 'shop-1', openingStock: 0 }]);
+  });
+
+  it('refuses an opening stock that is negative or not a number', async () => {
+    const h = buildHarness();
+    await expect(h.service.draftCreateProduct(ctx, { ...form, opening_stock: -1 })).rejects.toThrow(/opening_stock must be/);
+    await expect(h.service.draftCreateProduct(ctx, { ...form, opening_stock: 'lots' })).rejects.toThrow(/opening_stock must be/);
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+});
 
 describe('CatalogWriteToolsService — create_product', () => {
   it('drafts a task with code, prices and zero opening stock', async () => {

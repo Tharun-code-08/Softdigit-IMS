@@ -54,6 +54,27 @@ export type OutboundDocument = {
 /** A record's PDF, rendered when it is sent (as the person it is sent to), never stored with the message. */
 export type DocumentReply = { kind: DocumentPdfKind; id: string; filename?: string };
 
+/** A WhatsApp form (a Flow) sent as a message with one button that opens it. */
+export type FlowReply = {
+  /** Which form this is (names it in logs and in the session). */
+  flowKey: string;
+  /** The Flow's id at Meta. */
+  flowId: string;
+  /** Random and single-use: comes back with the answer, and finds the session. Never kept after the message is sent. */
+  token: string;
+  /** The button that opens the form (30 characters at most, no emoji). */
+  cta: string;
+  /** The screen the form opens on. */
+  screen: string;
+  /** What fills the screen: options and starting values. Must be a non-empty object. */
+  data: Record<string, unknown>;
+  /** `draft` opens the unpublished version, for testing. Default: published. */
+  mode?: 'draft' | 'published';
+};
+
+/** A form message: the flow plus the words above its button (to a recipient). */
+export type OutboundFlow = FlowReply & { to: string; body: string };
+
 /** Caller-facing reply shape: plain text or text + quick-reply buttons. */
 export type OutboundReply = (
   | { body: string; buttons?: undefined }
@@ -70,6 +91,8 @@ export type OutboundReply = (
   list?: ListChoice;
   /** Sent as the PDF of this record; `body` is its caption. */
   document?: DocumentReply;
+  /** Sent as a form with one button that opens it; `body` is the text above the button. */
+  flow?: FlowReply;
 };
 
 export type SendResult = {

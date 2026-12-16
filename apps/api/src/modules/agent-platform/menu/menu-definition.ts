@@ -30,7 +30,9 @@ export type MenuAction =
   /** Carries on as if the person had typed this: a report, or the assistant drafting something. */
   | { type: 'say'; text: string }
   /** Says what to send or type next, in a line. No assistant call. */
-  | { type: 'tell'; text: string };
+  | { type: 'tell'; text: string }
+  /** Opens a WhatsApp form (Flow). When it cannot be offered (not set up, not allowed, module off) it carries on as `fallback` typed. */
+  | { type: 'form'; form: 'add_product'; fallback: string };
 
 export type MenuRow = { key: string; title: string; description: string; action: MenuAction; needs?: Need };
 
@@ -74,7 +76,7 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
     button: 'Choose',
     rows: [
       { key: 'stock', title: 'Check stock', description: 'How much of a product is left', action: { type: 'tell', text: CHECK_STOCK }, needs: { tool: 'check_stock' } },
-      { key: 'add', title: 'Add a product', description: 'I’ll ask for the details', action: { type: 'say', text: 'I want to add a new product.' }, needs: { tool: 'create_product' } },
+      { key: 'add', title: 'Add a product', description: 'A short form with lists to pick from', action: { type: 'form', form: 'add_product', fallback: 'I want to add a new product.' }, needs: { tool: 'create_product' } },
       { key: 'addlist', title: 'Add from a list', description: 'Photo of a list, or Excel / CSV', action: { type: 'tell', text: 'Send a photo of the list, or an Excel or CSV file, and I’ll turn it into a draft for you to approve.' }, needs: { tool: 'create_product' } },
       { key: 'low', title: 'Low stock', description: 'Products at or below minimum', action: { type: 'say', text: 'low_stock' }, needs: { tool: 'low_stock' } },
     ],

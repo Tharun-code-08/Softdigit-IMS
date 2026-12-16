@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChatChannel } from '@prisma/client';
-import type { ChannelAdapter, OutboundDocument, OutboundInteractive, OutboundList, OutboundText, SendResult } from '../channel-adapter.interface';
+import type { ChannelAdapter, OutboundDocument, OutboundFlow, OutboundInteractive, OutboundList, OutboundText, SendResult } from '../channel-adapter.interface';
 
 type MetaSendResponse = {
   messages?: Array<{ id?: string }>;
@@ -133,6 +133,38 @@ export class WhatsAppAdapter implements ChannelAdapter {
         type: 'list',
         body: { text: toWhatsAppText(message.body).slice(0, 1024) },
         action: { button: message.buttonText.slice(0, 20), sections: [{ title: (message.sectionTitle ?? 'Choose one').slice(0, 24), rows }] },
+      },
+    });
+  }
+
+  /**
+   * Send a form (a WhatsApp Flow): a message with one button that opens it. `flow_action: navigate` opens the first screen
+   * with `data` filled in by us, so no endpoint is called while the form is open. Per Meta's guide `data` is a JSON object
+   * serialized as a string and must not be empty. The answer comes back as an `nfm_reply` webhook message with the token.
+   * Free-form like any non-template message, so it needs the 24-hour window.
+   */
+  async sendFlow(message: OutboundFlow): Promise<SendResult> {
+    if (!Object.keys(message.data).length) throw new Error('A form needs data to fill its first screen');
+    return this.postMessage({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: message.to,
+      type: 'interactive',
+      interactive: {
+        type: 'flow',
+        body: { text: toWhatsAppText(message.body).slice(0, 1024) },
+        action: {
+          name: 'flow',
+          parameters: {
+            flow_message_version: '3',
+            flow_token: message.token,
+            flow_id: message.flowId,
+            flow_cta: message.cta.slice(0, 30),
+            flow_action: 'navigate',
+            flow_action_payload: { screen: message.screen, data: JSON.stringify(message.data) },
+            ...(message.mode === 'draft' ? { mode: 'draft' } : {}),
+          },
+        },
       },
     });
   }

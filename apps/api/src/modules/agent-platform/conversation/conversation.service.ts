@@ -19,6 +19,9 @@ import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { matchRule } from '../free-answers/rules';
 import { matchShortcut } from '../free-answers/data-shortcuts.service';
 import { MenuService } from '../menu/menu.service';
+import { FlowAnswerService, SESSION_PROBLEM_REPLY } from '../flows/flow-answer.service';
+import { FlowSessionService } from '../flows/flow-session.service';
+import { parseFlowResponse } from '../flows/flow-response';
 import { LinkService } from '../link/link.service';
 import { NotificationCommandService } from '../notifications/notification-command.service';
 import { UsageCommandService } from '../ai/usage/usage-command.service';
@@ -47,6 +50,14 @@ export type InboundMedia = {
   waMessageId: string;
   from: string;
   mediaType: string;
+  timestamp?: Date;
+};
+
+/** A finished WhatsApp form: the `nfm_reply` message's `response_json`, as Meta sent it. */
+export type InboundFlow = {
+  waMessageId: string;
+  from: string;
+  responseJson: string;
   timestamp?: Date;
 };
 
@@ -166,6 +177,8 @@ export class ConversationService {
     private readonly listDrafts: ListDraftChatService,
     @Optional() @Inject(FreeAnswerService) private readonly freeAnswers: FreeAnswerService | null = null,
     @Optional() @Inject(MenuService) private readonly menus: MenuService | null = null,
+    @Optional() @Inject(FlowSessionService) private readonly flowSessions: FlowSessionService | null = null,
+    @Optional() @Inject(FlowAnswerService) private readonly flowAnswers: FlowAnswerService | null = null,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -209,6 +222,45 @@ export class ConversationService {
       .catch((err: Error) =>
         this.logger.error(`Conversation turn failed for link ${link.id}: ${err.message}`),
       );
+  }
+
+  /**
+   * A form the person finished (a WhatsApp Flow). The session is found by the token inside the answer, must be open and meant
+   * for this number, and is used up here, before anything else happens (so a repeated delivery does nothing twice). The answer
+   * is then checked and turned into a draft inside the person's company, as a text turn is.
+   */
+  async handleInboundFlow(inbound: InboundFlow): Promise<void> {
+    if (!this.flowSessions || !this.flowAnswers) return;
+    if (inbound.waMessageId) {
+      const seen = await this.prisma.message.findUnique({ where: { waMessageId: inbound.waMessageId }, select: { id: true } });
+      if (seen) return;
+    }
+    const link = await this.prisma.userChannelLink.findUnique({ where: { channel_phoneNumber: { channel: ChatChannel.WHATSAPP, phoneNumber: inbound.from } } });
+    if (!link || link.status !== ChannelLinkStatus.ACTIVE) return;
+
+    const conversation = await this.getOrCreateActiveConversation(link);
+    // Only that a form came in is kept in the chat, never what was in it.
+    await this.persistInbound(conversation, { waMessageId: inbound.waMessageId, from: inbound.from, text: '[form answered]', timestamp: inbound.timestamp });
+
+    const response = parseFlowResponse(inbound.responseJson);
+    if (!response) {
+      await this.queueReply(conversation, FlowAnswerService.unreadable());
+      return;
+    }
+    const taken = await this.flowSessions.consume(response.token, inbound.from);
+    if (!taken.ok) {
+      const said = SESSION_PROBLEM_REPLY[taken.reason];
+      if (said) await this.queueReply(conversation, { body: said });
+      else this.logger.debug(`Form answer not taken (${taken.reason}) for link ${link.id}`);
+      return;
+    }
+
+    const answers = this.flowAnswers;
+    void this.links
+      .touchLastSeen(link)
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => answers.handle(link, conversation, taken.session, response.answer)))
+      .then((reply) => this.queueReply(conversation, reply))
+      .catch((err: Error) => this.logger.error(`Form turn failed for link ${link.id}: ${err.message}`));
   }
 
   /** Waits (up to BUSY_WAIT_MS) while an earlier question of this person is being answered. */
@@ -360,7 +412,7 @@ export class ConversationService {
     // is waiting, so the menu can always be used to get around.
     let menuTap = false;
     if (this.menus && MenuService.recognises(rawText)) {
-      const outcome = await this.menus.handle(link, rawText);
+      const outcome = await this.menus.handle(link, rawText, conversation.id);
       if (outcome && 'reply' in outcome) return outcome.reply;
       if (outcome && 'rewrite' in outcome) {
         rawText = outcome.rewrite;

@@ -107,4 +107,20 @@ describe('WhatsAppOutboxService', () => {
     expect(created.map((c) => c.type)).toEqual(['text', 'document']);
     expect(created[1]!.body).toBeNull();
   });
+  const flow = { flowKey: 'add_product', flowId: '123', token: 'tok', cta: 'Add product', screen: 'ADD_PRODUCT', data: { init_name: 'Rice' } };
+
+  it('queues a form with what it needs to be sent, as one message', async () => {
+    const { service, created, queue } = build();
+    await service.queueReply(conversation, { body: 'Fill in the product details.', flow });
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ type: 'flow', body: 'Fill in the product details.', payload: { flow } });
+    expect(queue.add).toHaveBeenCalledWith('send-flow', { messageId: 'm1' });
+  });
+
+  it('sends a long body as text first, then the form under a short line', async () => {
+    const { service, created } = build();
+    await service.queueReply(conversation, { body: 'x '.repeat(700), flow });
+    expect(created.map((c) => c.type)).toEqual(['text', 'flow']);
+    expect(created[1]!.body).toBe('Open the form to continue.');
+  });
 });
