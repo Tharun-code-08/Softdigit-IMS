@@ -4,11 +4,11 @@ import type { FoundDocument } from './document-finder.service';
 const link = { id: 'link1', companyId: 'c1', userId: 'u1' } as never;
 const ID = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f';
 
-const ALL_TOOLS = ['check_stock', 'create_product', 'low_stock', 'create_purchase_order', 'reorder_advice', 'create_goods_receipt', 'create_sales_order', 'top_selling', 'create_invoice', 'list_invoices', 'create_stock_transfer', 'write_off_stock', 'sales_overview'];
+const ALL_TOOLS = ['check_stock', 'create_product', 'update_product', 'low_stock', 'create_purchase_order', 'reorder_advice', 'create_goods_receipt', 'create_sales_order', 'top_selling', 'create_invoice', 'list_invoices', 'create_stock_transfer', 'write_off_stock', 'sales_overview'];
 
 const invoiceDoc = (over: Partial<FoundDocument> = {}): FoundDocument => ({ kind: 'invoice', id: ID, number: 'INV-00042', party: 'Kumar Stores', total: 12400, due: 5000, date: new Date('2026-12-10T00:00:00Z'), status: 'ISSUED', ...over });
 
-function build(options: { tools?: string[]; role?: string; permissions?: string[]; canRead?: (kind: string) => boolean; moduleOn?: boolean; user?: unknown; form?: unknown } = {}) {
+function build(options: { tools?: string[]; role?: string; permissions?: string[]; canRead?: (kind: string) => boolean; moduleOn?: boolean; user?: unknown; form?: unknown; edit?: { available?: boolean; mayEdit?: boolean; form?: unknown }; found?: unknown[] } = {}) {
   const user = options.user === undefined ? { id: 'u1', role: options.role ?? 'OWNER', companyId: 'c1', shopId: 's1', permissions: options.permissions ?? [] } : options.user;
   const links = { buildRequestUser: jest.fn().mockResolvedValue(user) };
   const settings = { forCompany: jest.fn().mockResolvedValue({ featureFlags: { stock: true, sales: true, purchase: true } }) };
@@ -17,8 +17,14 @@ function build(options: { tools?: string[]; role?: string; permissions?: string[
   const modules = { isEnabled: jest.fn().mockResolvedValue(options.moduleOn ?? true) };
   const finder = { find: jest.fn().mockResolvedValue({ items: [invoiceDoc()], total: 1 }), byId: jest.fn().mockResolvedValue(invoiceDoc()) };
   const addProductForm = { open: jest.fn().mockResolvedValue(options.form === undefined ? { body: 'form body', flow: { flowKey: 'add_product', flowId: '1', token: 't', cta: 'Add product', screen: 'ADD_PRODUCT', data: { a: 1 } } } : options.form) };
-  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, addProductForm as never);
-  return { service, links, settings, registry, pdfs, modules, finder, addProductForm };
+  const editProductForm = {
+    isAvailable: jest.fn().mockReturnValue(options.edit?.available ?? true),
+    mayEdit: jest.fn().mockResolvedValue(options.edit?.mayEdit ?? true),
+    open: jest.fn().mockResolvedValue(options.edit?.form === undefined ? { body: 'edit form body', flow: { flowKey: 'edit_product', flowId: '2', token: 't2', cta: 'Edit product', screen: 'EDIT_PRODUCT', data: { a: 1 } } } : options.edit.form),
+  };
+  const products = { list: jest.fn().mockResolvedValue({ data: options.found ?? [] }) };
+  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, addProductForm as never, editProductForm as never, products as never);
+  return { service, links, settings, registry, pdfs, modules, finder, addProductForm, editProductForm, products };
 }
 
 const rowsOf = (outcome: Awaited<ReturnType<MenuService['handle']>>) => {
@@ -28,8 +34,8 @@ const rowsOf = (outcome: Awaited<ReturnType<MenuService['handle']>>) => {
 
 describe('MenuService.recognises', () => {
   it('is true for our ids and clear document requests, with no lookups', () => {
-    for (const text of ['m:main', 'a:reports.snapshot', `d:invoice:${ID}`, 'send invoice 42', 'get the last PO']) expect(MenuService.recognises(text)).toBe(true);
-    for (const text of ['hi', 'stock of sugar', 'how many invoices are overdue?', 'approve #3', 'snapshot']) expect(MenuService.recognises(text)).toBe(false);
+    for (const text of ['m:main', 'a:reports.snapshot', `d:invoice:${ID}`, `e:${ID}`, 'send invoice 42', 'get the last PO', 'edit product basmati rice']) expect(MenuService.recognises(text)).toBe(true);
+    for (const text of ['hi', 'stock of sugar', 'how many invoices are overdue?', 'approve #3', 'snapshot', 'change the price of sugar to 50', 'edit #4']) expect(MenuService.recognises(text)).toBe(false);
   });
 });
 
@@ -214,5 +220,90 @@ describe('MenuService: documents', () => {
     const h = build();
     h.finder.find.mockRejectedValue(new Error('database is down'));
     await expect(h.service.handle(link, 'send invoice 42')).resolves.toEqual({ reply: { body: expect.stringContaining('could not do that right now') } });
+  });
+});
+
+describe('MenuService: editing a product', () => {
+  const P1 = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e61';
+  const P2 = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e62';
+  const rice = { id: P1, description: 'Premium Basmati Rice 5kg', productCode: 'RICE0012', sellingPrice: '450.00', category: 'Rice & Grains' };
+  const sona = { id: P2, description: 'Sona Masoori Rice 5kg', productCode: 'RICE0013', sellingPrice: '400.00', category: 'Rice & Grains' };
+
+  it('one match opens its edit form in this chat, as this person', async () => {
+    const h = build({ found: [rice] });
+    const out = await h.service.handle(link, 'edit product basmati', 'conv-9');
+    expect(out).toMatchObject({ reply: { body: 'edit form body', flow: { flowKey: 'edit_product' } } });
+    expect(h.products.list).toHaveBeenCalledWith(expect.objectContaining({ id: 'u1' }), { search: 'basmati', limit: 10 });
+    expect(h.editProductForm.open).toHaveBeenCalledWith(link, expect.objectContaining({ id: 'u1' }), 'conv-9', P1);
+  });
+
+  it('several matches become a list to pick from, with the way back; a code or a name that matches exactly opens straight away', async () => {
+    const h = build({ found: [rice, sona] });
+    const out = await h.service.handle(link, 'edit product rice', 'conv-9');
+    const reply = (out as { reply: { body: string; list: { rows: Array<{ id: string; title: string; description: string }> } } }).reply;
+    expect(reply.body).toContain('Several products match “rice”');
+    expect(reply.list.rows).toEqual([
+      { id: `e:${P1}`, title: 'RICE0012', description: 'Premium Basmati Rice 5kg · ₹450' },
+      { id: `e:${P2}`, title: 'RICE0013', description: 'Sona Masoori Rice 5kg · ₹400' },
+      expect.objectContaining({ id: 'm:main' }),
+    ]);
+    expect(h.editProductForm.open).not.toHaveBeenCalled();
+
+    const exact = build({ found: [rice, sona] });
+    await exact.service.handle(link, 'edit product RICE0013', 'conv-9');
+    expect(exact.editProductForm.open).toHaveBeenCalledWith(link, expect.anything(), 'conv-9', P2);
+  });
+
+  it('says to narrow it down when there are more matches than a list holds, and never goes past 10 rows', async () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({ id: `3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e${String(i).padStart(2, '0')}`, description: `Rice ${i}`, productCode: `R${i}`, sellingPrice: '10' }));
+    const out = await build({ found: many }).service.handle(link, 'edit product rice', 'conv-9');
+    const reply = (out as { reply: { body: string; list: { rows: unknown[] } } }).reply;
+    expect(reply.body).toContain('type more of the name');
+    expect(reply.list.rows).toHaveLength(10);
+  });
+
+  it('no match is left to the assistant, as before', async () => {
+    const h = build({ found: [] });
+    await expect(h.service.handle(link, 'edit product unicorn', 'conv-9')).resolves.toBeNull();
+    expect(h.editProductForm.open).not.toHaveBeenCalled();
+  });
+
+  it('with no edit form set up, or no chat to answer in, the assistant takes the sentence, and nothing is looked up', async () => {
+    const off = build({ edit: { available: false }, found: [rice] });
+    await expect(off.service.handle(link, 'edit product basmati', 'conv-9')).resolves.toBeNull();
+    expect(off.products.list).not.toHaveBeenCalled();
+    expect(off.links.buildRequestUser).not.toHaveBeenCalled();
+    const noChat = build({ found: [rice] });
+    await expect(noChat.service.handle(link, 'edit product basmati')).resolves.toBeNull();
+    expect(noChat.products.list).not.toHaveBeenCalled();
+  });
+
+  it('a person who may not edit products is told, and nothing is searched', async () => {
+    const h = build({ edit: { mayEdit: false }, found: [rice] });
+    await expect(h.service.handle(link, 'edit product basmati', 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('may not edit products') } });
+    expect(h.products.list).not.toHaveBeenCalled();
+  });
+
+  it('a product picked from the list opens its form', async () => {
+    const h = build();
+    await expect(h.service.handle(link, `e:${P2}`, 'conv-9')).resolves.toMatchObject({ reply: { flow: { flowKey: 'edit_product' } } });
+    expect(h.editProductForm.open).toHaveBeenCalledWith(link, expect.anything(), 'conv-9', P2);
+  });
+
+  it('a pick with no chat, or when the form cannot be opened, is said in a line, with what to do instead', async () => {
+    const noChat = await build().service.handle(link, `e:${P2}`);
+    expect(noChat).toEqual({ reply: { body: expect.stringContaining('edit product') } });
+    const closed = await build({ edit: { form: null } }).service.handle(link, `e:${P2}`, 'conv-9');
+    expect(closed).toEqual({ reply: { body: expect.stringContaining('change the selling price') } });
+  });
+
+  it('the Products menu offers it, and only to someone the assistant would let update products', async () => {
+    const yes = build();
+    const rows = rowsOf(await yes.service.handle(link, 'm:products'));
+    expect(rows.map((r) => r.id)).toContain('a:products.edit');
+    const no = build({ role: 'VIEWER', tools: ['check_stock'] });
+    expect(rowsOf(await no.service.handle(link, 'm:products')).map((r) => r.id)).not.toContain('a:products.edit');
+    const tapped = await yes.service.handle(link, 'a:products.edit');
+    expect(tapped).toMatchObject({ reply: { body: expect.stringContaining('edit product basmati rice') } });
   });
 });

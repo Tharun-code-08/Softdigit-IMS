@@ -78,6 +78,7 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
       { key: 'stock', title: 'Check stock', description: 'How much of a product is left', action: { type: 'tell', text: CHECK_STOCK }, needs: { tool: 'check_stock' } },
       { key: 'add', title: 'Add a product', description: 'A short form with lists to pick from', action: { type: 'form', form: 'add_product', fallback: 'I want to add a new product.' }, needs: { tool: 'create_product' } },
       { key: 'addlist', title: 'Add from a list', description: 'Photo of a list, or Excel / CSV', action: { type: 'tell', text: 'Send a photo of the list, or an Excel or CSV file, and I’ll turn it into a draft for you to approve.' }, needs: { tool: 'create_product' } },
+      { key: 'edit', title: 'Edit a product', description: 'Change prices, GST, status', action: { type: 'tell', text: 'Type *edit product* and its name, for example *edit product basmati rice*. I’ll find it and open its details to change.' }, needs: { tool: 'update_product' } },
       { key: 'low', title: 'Low stock', description: 'Products at or below minimum', action: { type: 'say', text: 'low_stock' }, needs: { tool: 'low_stock' } },
     ],
   },
@@ -173,17 +174,20 @@ export const BACK_ROW = { id: 'm:main', title: '⬅ Main menu', description: 'Ba
 export const menuId = (key: MenuKey): string => `m:${key}`;
 export const rowId = (menu: MenuKey, row: string): string => `a:${menu}.${row}`;
 export const pickId = (kind: FindableKind, id: string): string => `d:${kind}:${id}`;
+/** A product picked from a list of matches, to edit. */
+export const editPickId = (productId: string): string => `e:${productId}`;
 
 const MENU_ID = /^m:([a-z]+)$/;
 const ROW_ID = /^a:([a-z]+)\.([a-z]+)$/;
 const PICK_ID = /^d:([a-z-]+):([0-9a-f-]{36})$/i;
+const EDIT_PICK_ID = /^e:([0-9a-f-]{36})$/i;
 
 export function isMenuKey(value: string): value is MenuKey {
   return Object.hasOwn(MENUS, value);
 }
 
 /** What a tapped id is, or null when it is none of ours. */
-export type ParsedId = { type: 'menu'; key: MenuKey } | { type: 'row'; menu: MenuKey; row: MenuRow } | { type: 'pick'; kind: string; id: string };
+export type ParsedId = { type: 'menu'; key: MenuKey } | { type: 'row'; menu: MenuKey; row: MenuRow } | { type: 'pick'; kind: string; id: string } | { type: 'edit'; id: string };
 
 export function parseMenuId(text: string): ParsedId | null {
   const t = text.trim();
@@ -196,5 +200,7 @@ export function parseMenuId(text: string): ParsedId | null {
     return found ? { type: 'row', menu: key as MenuKey, row: found } : null;
   }
   const pick = PICK_ID.exec(t);
-  return pick ? { type: 'pick', kind: pick[1]!, id: pick[2]! } : null;
+  if (pick) return { type: 'pick', kind: pick[1]!, id: pick[2]! };
+  const edit = EDIT_PICK_ID.exec(t);
+  return edit ? { type: 'edit', id: edit[1]! } : null;
 }

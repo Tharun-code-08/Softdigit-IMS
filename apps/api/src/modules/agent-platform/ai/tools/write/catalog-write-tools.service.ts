@@ -60,6 +60,7 @@ const UPDATABLE_FIELDS: Record<string, string> = {
   description: 'description',
   category: 'category',
   gst_rate: 'gstRate',
+  hsn_code: 'hsnCode',
   brand: 'brand',
   is_active: 'isActive',
 };
@@ -134,6 +135,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
           category: { type: 'string' },
           gst_rate: { type: 'number', minimum: 0, maximum: 28 },
           brand: { type: 'string' },
+          hsn_code: { type: 'string', description: 'HSN code (4 to 8 digits)' },
           is_active: { type: 'boolean', description: 'false to deactivate, true to reactivate' },
         },
       },
@@ -327,7 +329,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
     };
   }
 
-  private async draftUpdateProduct(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+  /** Drafts a product update for approval. The assistant's `update_product` tool calls it, and so does the WhatsApp edit form's answer. */
+  async draftUpdateProduct(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
     if (!ctx.conversationId || !ctx.companyId) {
       throw new Error('Product drafting is only available in a chat conversation');
     }

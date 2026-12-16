@@ -107,7 +107,11 @@ import { FreeAnswerControlsService } from './free-answers/free-answer-controls.s
 import { LinkController } from './link/link.controller';
 import { LinkService } from './link/link.service';
 import { AddProductFormService } from './flows/add-product-form.service';
+import { AddProductAnswerHandler } from './flows/add-product-answer.handler';
+import { EditProductAnswerHandler } from './flows/edit-product-answer.handler';
+import { EditProductFormService } from './flows/edit-product-form.service';
 import { FlowAnswerService } from './flows/flow-answer.service';
+import { FlowFormRegistry } from './flows/flow-form';
 import { FlowSessionCleanupService, FlowSessionService } from './flows/flow-session.service';
 import { DocumentFinderService } from './menu/document-finder.service';
 import { MenuService } from './menu/menu.service';
@@ -263,6 +267,10 @@ import { SummarizationService } from './ai/summarization.service';
     FlowSessionService,
     FlowSessionCleanupService,
     AddProductFormService,
+    AddProductAnswerHandler,
+    EditProductFormService,
+    EditProductAnswerHandler,
+    FlowFormRegistry,
     FlowAnswerService,
     PlatformAiAllowanceService,
     PlatformAuditService,

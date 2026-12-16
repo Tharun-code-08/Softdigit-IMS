@@ -1,5 +1,7 @@
 import { AddProductFormService } from './add-product-form.service';
+import { AddProductAnswerHandler } from './add-product-answer.handler';
 import { FlowAnswerService } from './flow-answer.service';
+import { FlowFormRegistry } from './flow-form';
 import { parseFlowResponse } from './flow-response';
 import { FlowSessionService } from './flow-session.service';
 
@@ -48,7 +50,9 @@ function build() {
   const form = new AddProductFormService(prisma as never, categories as never, sessions, modules as never, registry as never, config as never);
   const catalog = { draftCreateProduct: jest.fn().mockResolvedValue({ task_number: 31, summary: 'draft summary' }) };
   const links = { buildRequestUser: jest.fn().mockResolvedValue(user) };
-  const answers = new FlowAnswerService(links as never, prisma as never, modules as never, registry as never, catalog as never, form);
+  const forms = new FlowFormRegistry();
+  new AddProductAnswerHandler(prisma as never, modules as never, registry as never, catalog as never, form, forms).onModuleInit();
+  const answers = new FlowAnswerService(links as never, forms);
   return { form, sessions, answers, rows, catalog };
 }
 

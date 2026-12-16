@@ -1,4 +1,4 @@
-import { BACK_ROW, MENUS, MODULE_OF_KIND, isMenuKey, menuId, parseMenuId, pickId, rowId, type MenuKey } from './menu-definition';
+import { BACK_ROW, MENUS, MODULE_OF_KIND, editPickId, isMenuKey, menuId, parseMenuId, pickId, rowId, type MenuKey } from './menu-definition';
 import { FINDABLE_KINDS } from './document-request';
 
 const keys = Object.keys(MENUS) as MenuKey[];
@@ -57,6 +57,7 @@ describe('the menu definition keeps to Meta’s list limits', () => {
       }
     }
     expect(pickId('invoice', '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f').length).toBeLessThanOrEqual(200);
+    expect(editPickId('3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f').length).toBeLessThanOrEqual(200);
   });
 });
 
@@ -66,10 +67,11 @@ describe('parseMenuId', () => {
     expect(parseMenuId(' m:main ')).toEqual({ type: 'menu', key: 'main' });
     expect(parseMenuId('a:reports.snapshot')).toMatchObject({ type: 'row', menu: 'reports', row: { key: 'snapshot' } });
     expect(parseMenuId('d:invoice:3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f')).toEqual({ type: 'pick', kind: 'invoice', id: '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f' });
+    expect(parseMenuId('e:3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f')).toEqual({ type: 'edit', id: '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f' });
   });
 
   it('is null for anything else, and for ids that name nothing', () => {
-    for (const text of ['hello', 'approve #4', 'snapshot', 'wi:type:invoice', 'm:nothing', 'a:reports.nothing', 'a:nothing.x', 'd:invoice:not-a-uuid', 'm:main extra', '']) {
+    for (const text of ['hello', 'approve #4', 'snapshot', 'wi:type:invoice', 'm:nothing', 'a:reports.nothing', 'a:nothing.x', 'd:invoice:not-a-uuid', 'e:not-a-uuid', 'e:', 'm:main extra', '']) {
       expect(parseMenuId(text)).toBeNull();
     }
   });

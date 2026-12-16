@@ -13,7 +13,11 @@ function publisher(...replies: Response[]) {
 
 describe('the catalogue', () => {
   it('names every form, with the setting that holds its Flow id', () => {
-    expect(FLOW_CATALOGUE.map((d) => [d.key, d.idSetting])).toEqual([['add_product', 'WHATSAPP_FLOW_ADD_PRODUCT_ID']]);
+    expect(FLOW_CATALOGUE.map((d) => [d.key, d.idSetting])).toEqual([
+      ['add_product', 'WHATSAPP_FLOW_ADD_PRODUCT_ID'],
+      ['edit_product', 'WHATSAPP_FLOW_EDIT_PRODUCT_ID'],
+    ]);
+    expect(new Set(FLOW_CATALOGUE.map((d) => d.name)).size).toBe(FLOW_CATALOGUE.length);
     for (const d of FLOW_CATALOGUE) expect(d.name).toMatch(/^softdigit_[a-z_]+_v\d+$/);
   });
 });

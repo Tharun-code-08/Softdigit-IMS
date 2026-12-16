@@ -28,6 +28,10 @@ export const ADD_PRODUCT_SCREEN = 'ADD_PRODUCT';
 export const ADD_PRODUCT_FIELDS = ['name', 'category', 'brand', 'unit', 'selling_price', 'purchase_price', 'gst_rate', 'hsn_code', 'warehouse', 'storage_location', 'opening_stock'] as const;
 export type AddProductField = (typeof ADD_PRODUCT_FIELDS)[number];
 
+import { completeFooter, dropdown, flag, optionList, text, textInput, type FlowOption } from './flow-json-builders';
+
+export type { FlowOption };
+
 /** What is sent with the message to fill the screen. Every key is declared in the screen's `data`. */
 export type AddProductData = {
   categories: FlowOption[];
@@ -51,14 +55,8 @@ export type AddProductData = {
   init_opening: string;
 };
 
-export type FlowOption = { id: string; title: string; description?: string };
-
 /** What choosing a warehouse does to the storage location dropdown. */
 export type StorageUpdate = { storage_locations: FlowOption[]; storage_visible: boolean; storage_required: boolean };
-
-const optionList = (example: FlowOption[]) => ({ type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' } } }, __example__: example });
-const text = (example: string) => ({ type: 'string', __example__: example });
-const flag = (example: boolean) => ({ type: 'boolean', __example__: example });
 
 const noStorage: StorageUpdate = { storage_locations: [{ id: 'none', title: 'No storage location' }], storage_visible: false, storage_required: false };
 
@@ -67,23 +65,6 @@ const EXAMPLE_LOCATIONS: FlowOption[] = [
   { id: 'MAIN', title: 'Main rack' },
   { id: 'COLD', title: 'Cold room' },
 ];
-
-const input = (label: string, name: AddProductField, init: string, extra: Record<string, unknown> = {}) => ({
-  type: 'TextInput',
-  label,
-  name,
-  'init-value': `\${data.${init}}`,
-  ...extra,
-});
-
-const dropdown = (label: string, name: AddProductField, source: string, init: string, extra: Record<string, unknown> = {}) => ({
-  type: 'Dropdown',
-  label,
-  name,
-  'data-source': `\${data.${source}}`,
-  'init-value': `\${data.${init}}`,
-  ...extra,
-});
 
 export const ADD_PRODUCT_FLOW_JSON = {
   version: FLOW_JSON_VERSION,
@@ -125,25 +106,18 @@ export const ADD_PRODUCT_FLOW_JSON = {
         children: [
           { type: 'TextHeading', text: 'Complete product details' },
           { type: 'TextBody', text: 'Review what I filled in and choose the rest. You approve it in the chat next.' },
-          input('Product name', 'name', 'init_name', { required: true, 'input-type': 'text', 'max-chars': '120' }),
+          textInput('Product name', 'name', 'init_name', { required: true, 'input-type': 'text', 'max-chars': '120' }),
           dropdown('Category', 'category', 'categories', 'init_category', { required: true }),
-          input('Brand (optional)', 'brand', 'init_brand', { required: false, 'input-type': 'text', 'max-chars': '60' }),
+          textInput('Brand (optional)', 'brand', 'init_brand', { required: false, 'input-type': 'text', 'max-chars': '60' }),
           dropdown('Unit', 'unit', 'units', 'init_unit', { required: true }),
-          input('Selling price (₹)', 'selling_price', 'init_selling', { required: true, 'input-type': 'number' }),
-          input('Purchase price (₹)', 'purchase_price', 'init_purchase', { required: true, 'input-type': 'number' }),
+          textInput('Selling price (₹)', 'selling_price', 'init_selling', { required: true, 'input-type': 'number' }),
+          textInput('Purchase price (₹)', 'purchase_price', 'init_purchase', { required: true, 'input-type': 'number' }),
           dropdown('GST rate', 'gst_rate', 'gst_rates', 'init_gst', { required: true }),
-          input('HSN code (optional)', 'hsn_code', 'init_hsn', { required: false, 'input-type': 'text', 'max-chars': '8' }),
+          textInput('HSN code (optional)', 'hsn_code', 'init_hsn', { required: false, 'input-type': 'text', 'max-chars': '8' }),
           dropdown('Warehouse', 'warehouse', 'warehouses', 'init_warehouse', { required: true }),
           dropdown('Storage location', 'storage_location', 'storage_locations', 'init_storage', { required: '${data.storage_required}', visible: '${data.storage_visible}' }),
-          input('Opening stock', 'opening_stock', 'init_opening', { required: false, 'input-type': 'number', 'helper-text': 'Leave 0 if none has arrived yet' }),
-          {
-            type: 'Footer',
-            label: 'Review product',
-            'on-click-action': {
-              name: 'complete',
-              payload: Object.fromEntries(ADD_PRODUCT_FIELDS.map((field) => [field, `\${form.${field}}`])),
-            },
-          },
+          textInput('Opening stock', 'opening_stock', 'init_opening', { required: false, 'input-type': 'number', 'helper-text': 'Leave 0 if none has arrived yet' }),
+          completeFooter('Review product', ADD_PRODUCT_FIELDS),
         ],
       },
     },

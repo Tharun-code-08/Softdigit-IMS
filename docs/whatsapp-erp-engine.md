@@ -2,7 +2,7 @@
 
 Written 2026-12-16. Scope set by the user the same day: Softdigit IMS must be operable end to end from WhatsApp (products, purchase orders, goods receipts, supplier bills, sales orders, invoices, document retrieval, inventory, reports), with no "continue on the website" step for those tasks. This document is the design step that comes before building any single form. It supersedes the phase list in the 2026-12-16 chat; it builds on `docs/whatsapp-flow-plan.md` and `docs/chat-actions.md`.
 
-Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, see section 14. Phase 2 (the Flow framework and the Add Product form) is built, see section 15; it has not been run against Meta or on a phone.
+Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework, and the Edit Product form) is built, section 16. None of the forms has been run against Meta or a phone.
 
 ## 1. What exists (checked in the code, not assumed)
 
@@ -80,6 +80,8 @@ Rules:
 
 ## 5. The draft interface
 
+*Revised in section 16: this interface is not built yet. It is designed against the purchase-order form in Phase 4, which is its first real consumer.*
+
 ```ts
 interface DocumentDraftSpec<D> {
   kind: string;                                   // 'goods_receipt', 'invoice', ...
@@ -155,7 +157,7 @@ Sizes are relative (S, M, L), not time. Each phase ends with its end-to-end test
 | 0 | Tool-call text never sent; storage-location wording. **Done**, `f061be7` | S | no |
 | 1 | Engine core, no forms: adapter `sendList` and `sendDocument`; outbox types; list-pick handling; permission-aware main menu; deterministic report items; **document retrieval as PDF in chat**; 24-hour window tracking. **Done**, section 14 | M | no |
 | 2 | Flow framework: session table and migration; option sources; publish script and a check of Meta's limits; `nfm_reply` handling; **Add Product** form as the first form. **Built**, section 15. No endpoint was needed | L | yes |
-| 3 | `DocumentDraftSpec` and the reading-draft adapter; extra line and header fields; edit-existing-product form | M | no |
+| 3 | Form framework extracted from Add Product (registry, handlers); **Edit Product** form with product search. **Built**, section 16. The `DocumentDraftSpec` over reading drafts and the extra line and header fields moved to Phase 4, where the purchase-order form consumes them | M | yes (a second Flow) |
 | 4 | Purchase order form (items loop) and PDF in chat; supplier send as a later, separate step | M | yes |
 | 5 | Goods receipt form and separate "Post receipt"; supplier bill intake and PO / GR reconciliation | L | yes |
 | 6 | Sales order form with live stock | M | yes |
@@ -250,4 +252,36 @@ Open risks, in order:
 3. **The `data` format** is sent as Meta documents it (a serialized string). If Meta rejects it, the fix is one line in `WhatsAppAdapter.sendFlow`.
 4. **Editing after publishing** is allowed (Meta's lifecycle guide): uploading new JSON returns the Flow to Draft, messages already sent keep their old content, and `--publish` publishes it again. For a significant change, raise the `_v1` in the Flow's name in `flow-publisher.ts` to create a new Flow.
 5. **Not built yet from section 15's scope:** an Edit button on the product draft that re-opens the form with the draft's values; filling the form from a photo or voice note (the opener already accepts starting values); the web chat history does not show the form step beyond "form answered".
+
+## 16. Phase 3 as built (2026-12-16): the form framework and Edit Product
+
+**A scoping change, on purpose.** Section 10 listed a `DocumentDraftSpec` over the reading drafts and extra line and header fields (batch, expiry, discount, received and damaged quantities, payment terms, delivery details). Reading the code showed nothing consumes them until the purchase-order form in Phase 4: building them now would be guessing at the shape. What had a concrete consumer was the edit-existing-product form from the original scope ("update selling price, purchase price and GST"), and a second form is also what a framework should be extracted from. So Phase 3 extracts the framework from two real forms, and the draft interface waits for its first real consumer.
+
+What a person experiences, once the Edit Product Flow is published and its id is set:
+
+1. Type **edit product basmati rice** (or Products, **Edit a product**, which says how). The person's own products are searched.
+2. One match (or one exact code or name) opens the form; several become a list to pick from; none is handed to the assistant as before (so "change the price of sugar to 50" still works as a sentence).
+3. The form shows the product's current name, category, brand, selling and purchase price, GST rate, HSN code and status (Active or Inactive). Unit and stock are not editable from here.
+4. **Review changes** returns the form. The chat shows the usual update draft listing only what changed, with Approve and Cancel. Nothing changes until Approve.
+5. Nothing changed says so, with no draft. A wrong value lists every problem and opens the form again for the same product with the other changes kept.
+
+Design points worth knowing:
+
+- **The product is in the session, never in the form.** The form has no product field, and a product id sent anyway is ignored, so a form cannot be pointed at another product. The product is read as that person (their shops and company) both when the form opens and when it is answered.
+- **Changes are measured from what the person saw.** The session keeps the product's values at the moment the form opened (`before`). A form is prefilled, so comparing with the product's values *now* would silently revert any change someone else made while it was open. Instead only fields the person changed from what they saw are drafted, and if one of those fields also moved meanwhile the draft says so. Proven in `edit-product.roundtrip.spec.ts` with the session saved as JSON, as the database does.
+- **A brand or HSN code cannot be emptied from here** (the update draft only sets values). It is said in the reply, not silently ignored.
+
+The framework (`flows/flow-form.ts`):
+
+- `FlowFormHandler` and `FlowFormRegistry`: each kind of form registers a handler by key when the app starts, as tools do in the tool registry. A second handler for one key is refused.
+- `FlowAnswerService` is now a thin dispatcher: the person must be active, the handler of the session's form key is called, and a failing handler is answered in a line, never an error. `AddProductAnswerHandler` (moved, behaviour unchanged: its tests were moved and still pass) and `EditProductAnswerHandler` are the two handlers.
+- Shared pieces: `approvalReply` (a draft with Approve and Cancel), `problemList`, `flow-json-builders.ts` (dropdown, text input and footer builders), the limits checker, the session store and the publisher catalogue. A third form (Phase 4 onward) adds: its Flow JSON and catalogue entry, a form service that opens it, a handler, and a menu action.
+
+Where things are: `edit-product.flow.ts`, `edit-product-form.service.ts`, `edit-product-answer.ts` (the checks and the diff, pure), `edit-product-answer.handler.ts`, `menu/product-request.ts` and the `e:<product id>` pick in `menu/`.
+
+New for the Meta setup (step 2 of section 15 creates both Flows): `WHATSAPP_FLOW_EDIT_PRODUCT_ID`, next to the add-product one. Without it, "edit product ..." goes to the assistant as before.
+
+Same open risks as section 15 (the Flow JSON has not met Meta's validator; phone behaviour is unverified), plus: the Edit Product form starts a dropdown empty when the product has no GST rate or has one the form does not offer, and relies on that working on a phone.
+
+Not built: an **Edit** button on a product draft that reopens the form; editing from a photo or voice note; the web chat history shows only "form answered".
 

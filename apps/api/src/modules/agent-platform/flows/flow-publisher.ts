@@ -1,4 +1,5 @@
 import { ADD_PRODUCT_FLOW, ADD_PRODUCT_FLOW_JSON } from './add-product.flow';
+import { EDIT_PRODUCT_FLOW, EDIT_PRODUCT_FLOW_JSON } from './edit-product.flow';
 import { checkFlowJson } from './flow-json-limits';
 
 /** One form the platform publishes: its Flow JSON, its name at Meta, and the setting that holds its Flow id once it exists. */
@@ -10,6 +11,7 @@ export type FlowDefinition = { key: string; name: string; json: unknown; idSetti
  */
 export const FLOW_CATALOGUE: FlowDefinition[] = [
   { key: ADD_PRODUCT_FLOW, name: 'softdigit_add_product_v1', json: ADD_PRODUCT_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_ADD_PRODUCT_ID', categories: ['OTHER'] },
+  { key: EDIT_PRODUCT_FLOW, name: 'softdigit_edit_product_v1', json: EDIT_PRODUCT_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_EDIT_PRODUCT_ID', categories: ['OTHER'] },
 ];
 
 /** What Meta says is wrong with a Flow JSON, as its API returns it. */

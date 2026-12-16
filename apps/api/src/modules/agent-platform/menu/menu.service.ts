@@ -8,9 +8,12 @@ import { ToolRegistry } from '../ai/tools/tool-registry';
 import { LinkService } from '../link/link.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
 import { AddProductFormService } from '../flows/add-product-form.service';
+import { EditProductFormService } from '../flows/edit-product-form.service';
+import { ProductsService } from '@/modules/products/products.service';
 import { DocumentFinderService, documentCaption, rowDescription, type FoundDocument } from './document-finder.service';
 import { KIND_LABEL, isFindableKind, parseDocumentRequest, type DocumentRequest, type FindableKind } from './document-request';
-import { BACK_ROW, MENUS, MODULE_OF_KIND, menuId, parseMenuId, pickId, rowId, type MenuKey, type MenuRow, type Need } from './menu-definition';
+import { BACK_ROW, MENUS, MODULE_OF_KIND, editPickId, menuId, parseMenuId, pickId, rowId, type MenuKey, type MenuRow, type Need } from './menu-definition';
+import { parseEditProductRequest, type EditProductRequest } from './product-request';
 
 /** What the menu made of a message: a reply to send, text to carry on with as if it had been typed, or nothing (not ours). */
 export type MenuOutcome = { reply: OutboundReply } | { rewrite: string } | null;
@@ -46,22 +49,29 @@ export class MenuService {
     private readonly modules: ModuleAccessService,
     private readonly finder: DocumentFinderService,
     private readonly addProductForm: AddProductFormService,
+    private readonly editProductForm: EditProductFormService,
+    private readonly products: ProductsService,
   ) {}
 
   /** Whether the text is one of the menu's ids or a clear request for a document. No lookups. */
   static recognises(text: string): boolean {
-    return parseMenuId(text) !== null || parseDocumentRequest(text) !== null;
+    return parseMenuId(text) !== null || parseDocumentRequest(text) !== null || parseEditProductRequest(text) !== null;
   }
 
   /** `conversationId` is the chat the answer is for: a form opened from the menu finds its way back to it. */
   async handle(link: UserChannelLink, text: string, conversationId?: string): Promise<MenuOutcome> {
     const id = parseMenuId(text);
     const request = id ? null : parseDocumentRequest(text);
-    if (!id && !request) return null;
+    const edit = id || request ? null : parseEditProductRequest(text);
+    if (!id && !request && !edit) return null;
+    // A typed "edit product ..." is the menu's only when the edit form can be offered; otherwise the assistant takes it, as before.
+    if (edit && (!conversationId || !this.editProductForm.isAvailable())) return null;
 
     const viewer = await this.viewer(link);
     if (!viewer) return { reply: { body: INACTIVE } };
     try {
+      if (edit) return await this.editProduct(link, viewer, edit, conversationId!);
+      if (id?.type === 'edit') return { reply: await this.openEdit(link, viewer, id.id, conversationId) };
       if (request) return { reply: await this.find(link, viewer, request) };
       if (id!.type === 'menu') return { reply: await this.open(link, viewer, id!.key) };
       if (id!.type === 'pick') return { reply: await this.pick(link, viewer, id!.kind, id!.id) };
@@ -158,6 +168,37 @@ export class MenuService {
       case 'find':
         return { reply: await this.find(link, viewer, { kind: action.kind, latest: action.mode === 'last', outstanding: action.mode === 'outstanding' }) };
     }
+  }
+
+  // ── Editing a product ──────────────────────────────────────────────────
+
+  /**
+   * "edit product basmati rice": the person's own products are searched. One match (or one exact code or name) opens the form;
+   * several are offered to pick from; none, or a form that cannot be offered, hands the sentence to the assistant.
+   */
+  private async editProduct(link: UserChannelLink, viewer: Viewer, request: EditProductRequest, conversationId: string): Promise<MenuOutcome> {
+    if (!(await this.editProductForm.mayEdit(viewer.user))) return { reply: { body: 'Your account may not edit products. Ask your administrator if you need access.' } };
+    const found = (await this.products.list(viewer.user, { search: request.query, limit: LIST_ROWS + 1 })).data as unknown as Array<{ id: string; description: string; productCode?: string | null; sellingPrice?: unknown; category?: string | null }>;
+    if (found.length === 0) return null;
+    const wanted = request.query.toLowerCase();
+    const exact = found.filter((p) => p.productCode?.toLowerCase() === wanted || p.description.toLowerCase() === wanted);
+    const only = found.length === 1 ? found[0] : exact.length === 1 ? exact[0] : undefined;
+    if (only) return { reply: await this.openEdit(link, viewer, only.id, conversationId) };
+
+    const rows: ListRow[] = found.slice(0, LIST_ROWS).map((p) => ({
+      id: editPickId(p.id),
+      title: p.productCode || p.description,
+      description: [p.description, p.sellingPrice !== undefined && p.sellingPrice !== null ? rupees(Number(p.sellingPrice)) : null].filter(Boolean).join(' · '),
+    }));
+    const more = found.length > LIST_ROWS ? ' Showing the first few: type more of the name to narrow it down.' : '';
+    return { reply: { body: `Several products match “${request.query}”.${more}\nPick the one to edit.`, list: { buttonText: 'Pick one', rows: [...rows, { ...BACK_ROW }], sectionTitle: 'Products', prompt: 'Which product?' } } };
+  }
+
+  /** The edit form for one product, as this person. A product they cannot see is said in a line by the form itself. */
+  private async openEdit(link: UserChannelLink, viewer: Viewer, productId: string, conversationId?: string): Promise<OutboundReply> {
+    if (!conversationId) return { body: 'I can’t open that form here. Type *edit product* and its name in the chat.' };
+    const form = await this.editProductForm.open(link, viewer.user, conversationId, productId);
+    return form ?? { body: 'I can’t open the edit form right now. You can tell me the change instead, for example *change the selling price of basmati rice to 470*.' };
   }
 
   // ── Documents ──────────────────────────────────────────────────────────
