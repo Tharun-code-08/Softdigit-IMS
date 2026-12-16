@@ -151,9 +151,10 @@ export class AdaequareProvider implements GstPortalProvider {
   }
 
   /**
-   * Gets SoftDigit's token, then checks the GSTIN's API user by looking up a document that does not exist: the portal
-   * answers "not found" only once it has accepted the user. (Taxpayer lookups are answered without checking it, and
-   * Adaequare's sandbox accepts any password, so a wrong one is only refused in production.)
+   * Gets SoftDigit's token, then checks the GSTIN's API user by looking up a document that does not exist: that lookup
+   * goes to the portal under the shop's own user, so "not found" should mean the user was accepted. (A taxpayer lookup
+   * may be answered from Adaequare's own copy, which Adaequare has a separate "sync" call for. Adaequare's sandbox
+   * accepts any password on every call, so whether a wrong one is refused is only known once it runs in production.)
    */
   async authenticate(credentials: GspCredentials): Promise<GspSession> {
     await this.bearer();

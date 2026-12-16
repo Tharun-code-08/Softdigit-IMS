@@ -1,6 +1,6 @@
-// A live run against Adaequare's sandbox, by hand only (CI never matches *.live.ts). The sandbox app keys and test
-// GSTIN users come from Adaequare (never commit them): put them in a JSON file and run
-//   ADQ_SANDBOX_FILE=<file> npx jest --testMatch "**/gsp/adaequare.sandbox.live.ts"
+// A live run against Adaequare's sandbox, by hand only: skipped unless ADQ_SANDBOX_FILE is set, so CI skips it.
+// The sandbox app keys and test GSTIN users come from Adaequare (never commit them): put them in a JSON file and run
+//   ADQ_SANDBOX_FILE=<file> npx jest --testMatch "**/gsp/adaequare.sandbox.live.spec.ts"
 // File shape: { "einvoice": { "appId", "appSecret", "users": [{ "gstin", "username", "password" }] } }.
 // It registers one e-invoice for a 36 (Telangana) test GSTIN, repeats it (same IRN back) and cancels it.
 import { readFileSync } from 'node:fs';
