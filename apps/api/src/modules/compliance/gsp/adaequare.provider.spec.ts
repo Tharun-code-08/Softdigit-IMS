@@ -62,8 +62,9 @@ describe('AdaequareProvider', () => {
     expect(p.configured()).toBe(true);
   });
 
-  it('signs in with SoftDigit’s app keys, then checks the GSTIN’s API user by looking the GSTIN up', async () => {
-    const { p, calls } = provider({ body: APP_TOKEN }, { body: { success: true, message: 'OK', result: gstinResult } });
+  it('signs in with SoftDigit’s app keys, then checks the GSTIN’s API user by looking up a document that does not exist', async () => {
+    // What the sandbox answers (2026-12-16) for a document never registered.
+    const { p, calls } = provider({ body: APP_TOKEN }, { body: { success: false, message: '2154 : IRN details are not found' } });
     const s = await p.authenticate(credentials);
     expect(s).toMatchObject({ gstin: credentials.gstin, credentials });
     expect(s.expiresAt.getTime()).toBeGreaterThan(Date.now());
@@ -73,13 +74,14 @@ describe('AdaequareProvider', () => {
     expect(calls[0].headers).toMatchObject({ gspappid: 'softdigit-app', gspappsecret: 'softdigit-secret' });
     expect(calls[0].headers.user_name).toBeUndefined();
 
-    expect(calls[1].url).toBe('https://gsp.adaequare.com/test/enriched/ei/api/master/gstin?gstin=29AAACW1234K1Z5');
+    expect(calls[1].url).toBe('https://gsp.adaequare.com/test/enriched/ei/api/invoice/irnbydocdetails?doctype=INV&docnum=SDVERIFY000001&docdate=01%2F04%2F2020');
+    expect(s.expiresAt.getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 3600_000);
     expect(calls[1].headers).toMatchObject({ Authorization: 'Bearer app-token', user_name: 'welsolved_api', password: 'api-pass', gstin: '29AAACW1234K1Z5' });
     expect(calls[1].headers.requestid).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it('keeps SoftDigit’s token between GSTINs and sends a fresh request id each time', async () => {
-    const { p, calls } = provider({ body: APP_TOKEN }, { body: { success: true, result: gstinResult } }, { body: { success: 'true', result: gstinResult } });
+    const { p, calls } = provider({ body: APP_TOKEN }, { body: { success: false, message: '2148 : Requested IRN data is not available' } }, { body: { success: 'false', message: '2154 : IRN details are not found' } });
     await p.authenticate(credentials);
     await p.authenticate({ ...credentials, gstin: '33GSPTN1882G1Z3' });
     expect(calls).toHaveLength(3);
@@ -163,7 +165,7 @@ describe('AdaequareProvider', () => {
   it('cancels an IRN with the portal’s reason code', async () => {
     const { p, calls } = provider({ body: APP_TOKEN }, { body: { success: true, result: { Irn: irnResult.Irn, CancelDate: '2026-12-16 11:00:00' } } });
     const result = await p.cancelIrn(session, irnResult.Irn, 'ORDER_CANCELLED', 'Order cancelled by buyer');
-    expect(calls[1]).toMatchObject({ url: 'https://gsp.adaequare.com/test/enriched/ei/api/invoice/cancel', method: 'POST', body: { Irn: irnResult.Irn, CnlRsn: '3', CnlRem: 'Order cancelled by buyer' } });
+    expect(calls[1]).toMatchObject({ url: 'https://gsp.adaequare.com/test/enriched/ei/api/invoice/cancel', method: 'POST', body: { Irn: irnResult.Irn, Cnlrsn: '3', Cnlrem: 'Order cancelled by buyer' } });
     expect(result).toEqual({ irn: irnResult.Irn, cancelledAt: new Date('2026-12-16T11:00:00+05:30') });
   });
 
