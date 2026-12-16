@@ -57,7 +57,7 @@ describe('Exports and SEZ supplies (e2e)', () => {
     const abroad = await customer('Dubai Imports', { country: 'United Arab Emirates' });
     const sez = await customer('Bengaluru SEZ Unit', { taxId: gstin('29AAACS1234E1Z') });
     const local = await customer('Mysore Traders', { taxId: gstin('29AABCT1332L1Z') });
-    const shirts = (quantity: number, unitPrice: number) => ({ description: 'Cotton T-shirts', hsnCode: '6109', quantity, unitPrice, gstRate: 5 });
+    const shirts = (quantity: number, unitPrice: number) => ({ description: 'Cotton T-shirts', hsnCode: '610910', quantity, unitPrice, gstRate: 5 });
     const invoice = (body: object) => api.post('/api/v1/invoices').send({ shopId: ctx.shopId, invoiceDate: today, ...body });
 
     // Under a LUT without one: refused, saying what to do.

@@ -17,7 +17,7 @@ const payload = (number = 'INV-0001'): EinvoicePayload =>
     date: new Date('2026-11-05T00:00:00.000Z'),
     seller: { gstin: SELLER, legalName: 'Welsolved Retail Pvt Ltd', tradeName: null, address: '12 MG Road', location: 'Bengaluru', pincode: '560001' },
     buyer: { gstin: BUYER, name: 'Pune Mart', street: '9 FC Road', city: 'Pune', pincode: '411004', placeOfSupply: null },
-    lines: [{ hsn: '6109', description: 'T-shirt', quantity: D(10), uom: 'PCS', rate: D(5), taxable: D(1000), cgst: D(0), sgst: D(0), igst: D(50), cess: D(0) }],
+    lines: [{ hsn: '610910', description: 'T-shirt', quantity: D(10), uom: 'PCS', rate: D(5), taxable: D(1000), cgst: D(0), sgst: D(0), igst: D(50), cess: D(0) }],
     total: D(1050),
   }).payload!;
 
@@ -54,7 +54,7 @@ describe('MockGstPortalProvider', () => {
     const first = await provider.generateIrn(session, payload());
     expect(first.irn).toMatch(/^[0-9a-f]{64}$/);
     expect(first.ackNumber).toMatch(/^1\d{14}$/);
-    expect(decode(first.signedQrCode)).toMatchObject({ SellerGstin: SELLER, BuyerGstin: BUYER, DocNo: 'INV-0001', DocTyp: 'INV', DocDt: '05/11/2026', TotInvVal: 1050, ItemCnt: 1, MainHsnCode: '6109', Irn: first.irn });
+    expect(decode(first.signedQrCode)).toMatchObject({ SellerGstin: SELLER, BuyerGstin: BUYER, DocNo: 'INV-0001', DocTyp: 'INV', DocDt: '05/11/2026', TotInvVal: 1050, ItemCnt: 1, MainHsnCode: '610910', Irn: first.irn });
     expect(decode(first.signedInvoice)).toMatchObject({ Irn: first.irn, DocDtls: { No: 'INV-0001' } });
     expect(await provider.generateIrn(session, payload())).toEqual(first);
     expect((await provider.generateIrn(session, payload('INV-0002'))).irn).not.toBe(first.irn);
@@ -74,6 +74,7 @@ describe('MockGstPortalProvider', () => {
     expect(await code((p) => (p.BuyerDtls.Pin = 41100))).toBe('2265');
     expect(await code((p) => (p.ItemList = []))).toBe('2172');
     expect(await code((p) => (p.ItemList[0].HsnCd = '610'))).toBe('2176');
+    expect(await code((p) => (p.ItemList[0].HsnCd = '6109'))).toBe('2311');
     expect(await code((p) => (p.ValDtls.TotInvVal = 1100))).toBe('2189');
     const expired = await refused(provider.generateIrn({ ...session, expiresAt: new Date(0) }, payload()));
     expect(expired.retryable).toBe(true);
@@ -90,7 +91,7 @@ describe('MockGstPortalProvider', () => {
         date: new Date('2026-11-05T00:00:00.000Z'),
         seller: { gstin: SELLER, legalName: 'Welsolved Retail Pvt Ltd', tradeName: null, address: '12 MG Road', location: 'Bengaluru', pincode: '560001' },
         buyer: { gstin: null, name: 'Dubai Imports LLC', street: 'Al Quoz 3', city: 'Dubai', pincode: null, placeOfSupply: '96' },
-        lines: [{ hsn: '6109', description: 'T-shirt', quantity: D(10), uom: 'PCS', rate: D(5), taxable: D(1000), cgst: D(0), sgst: D(0), igst: D(0), cess: D(0) }],
+        lines: [{ hsn: '610910', description: 'T-shirt', quantity: D(10), uom: 'PCS', rate: D(5), taxable: D(1000), cgst: D(0), sgst: D(0), igst: D(0), cess: D(0) }],
         total: D(1000),
         invoiceType: 'EXPORT_UNDER_LUT',
         exportDetails: { country: 'AE', portCode: null, shippingBillNumber: null, shippingBillDate: null, currency: null },
@@ -106,7 +107,7 @@ describe('MockGstPortalProvider', () => {
     named.BuyerDtls.Gstin = BUYER;
     expect(await code(named)).toBe('MOCK-EXP');
     // An SEZ supply only to an SEZ unit; a B2B one never to one.
-    const sezLine = [{ hsn: '6109', description: 'T-shirt', quantity: D(10), uom: 'PCS', rate: D(5), taxable: D(1000), cgst: D(0), sgst: D(0), igst: D(50), cess: D(0) }];
+    const sezLine = [{ hsn: '610910', description: 'T-shirt', quantity: D(10), uom: 'PCS', rate: D(5), taxable: D(1000), cgst: D(0), sgst: D(0), igst: D(50), cess: D(0) }];
     const toSez = (gstinOf: string, invoiceType: 'SEZ_WITH_TAX' | 'REGULAR', number: string) =>
       build({ number, invoiceType, buyer: { gstin: gstinOf, name: 'Unit', street: '1 Road', city: 'Pune', pincode: '411004', placeOfSupply: '27' }, lines: sezLine, total: D(1050), exportDetails: null });
     expect((await provider.generateIrn(session, toSez(SEZ, 'SEZ_WITH_TAX', 'SEZ-0001'))).irn).toBeTruthy();

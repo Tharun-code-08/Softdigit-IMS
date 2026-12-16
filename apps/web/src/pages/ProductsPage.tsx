@@ -1785,11 +1785,15 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             {...form.register('hsnCode')}
             placeholder="e.g. 84314900"
           />
-          {form.formState.errors.hsnCode && (
+          {form.formState.errors.hsnCode ? (
             <p className="text-xs text-destructive">
               {form.formState.errors.hsnCode.message}
             </p>
-          )}
+          ) : /^\d{4}$/.test((watchedHsnCode ?? '').trim()) ? (
+            <p className="text-xs text-muted-foreground" data-testid="hsn-short-hint">
+              E-invoices need the 6- or 8-digit code.
+            </p>
+          ) : null}
           {/* Lookups and suggestions need more room than the code: they open under the field, over the page. */}
           <div className="absolute right-0 top-full z-20 mt-1 w-[440px] max-w-[80vw] space-y-2 empty:hidden [&:has(>*)]:rounded-md [&:has(>*)]:bg-card [&:has(>*)]:p-2 [&:has(>*)]:shadow-lg">
           {gstHsnQuery.isFetching && hsnLookupDebounced.length >= 3 ? (
