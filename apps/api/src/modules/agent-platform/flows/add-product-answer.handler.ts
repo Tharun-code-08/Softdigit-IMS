@@ -34,6 +34,7 @@ export class AddProductAnswerHandler implements FlowFormHandler, OnModuleInit {
 
   onModuleInit(): void {
     this.forms.register(this);
+    this.forms.registerOpener(this.key, ({ link, user, conversationId }) => this.form.open(link, user, conversationId));
   }
 
   async handle({ link, conversation, session, answer, user }: FormAnswer): Promise<OutboundReply> {

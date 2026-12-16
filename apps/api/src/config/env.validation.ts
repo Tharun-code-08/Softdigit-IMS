@@ -240,6 +240,7 @@ export const envValidationSchema = Joi.object({
   // code template) is also what the script needs to create the Flow.
   WHATSAPP_FLOW_ADD_PRODUCT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOW_EDIT_PRODUCT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_PURCHASE_ORDER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOWS_MODE: Joi.string().trim().lowercase().valid('draft', 'published').optional(),
 
   // Agent Platform — AI layer. Provider-neutral config: switching providers is

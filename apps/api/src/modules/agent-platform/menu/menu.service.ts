@@ -7,7 +7,7 @@ import type { ListRow, OutboundReply } from '../channels/channel-adapter.interfa
 import { ToolRegistry } from '../ai/tools/tool-registry';
 import { LinkService } from '../link/link.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
-import { AddProductFormService } from '../flows/add-product-form.service';
+import { FlowFormRegistry } from '../flows/flow-form';
 import { EditProductFormService } from '../flows/edit-product-form.service';
 import { ProductsService } from '@/modules/products/products.service';
 import { DocumentFinderService, documentCaption, rowDescription, type FoundDocument } from './document-finder.service';
@@ -48,7 +48,7 @@ export class MenuService {
     private readonly pdfs: DocumentPdfService,
     private readonly modules: ModuleAccessService,
     private readonly finder: DocumentFinderService,
-    private readonly addProductForm: AddProductFormService,
+    private readonly forms: FlowFormRegistry,
     private readonly editProductForm: EditProductFormService,
     private readonly products: ProductsService,
   ) {}
@@ -162,7 +162,7 @@ export class MenuService {
         return { reply: { body: action.text, list: { buttonText: 'Back', rows: [{ ...BACK_ROW }], prompt: 'Type it, or go back to the menu.' } } };
       case 'form': {
         // The form when it can be offered; otherwise the assistant asks in chat, as it did before forms existed.
-        const form = conversationId ? await this.addProductForm.open(link, viewer.user, conversationId) : null;
+        const form = conversationId ? await this.forms.open(action.form, { link, user: viewer.user, conversationId }) : null;
         return form ? { reply: form } : { rewrite: action.fallback };
       }
       case 'find':

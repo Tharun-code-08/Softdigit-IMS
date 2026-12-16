@@ -1,4 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
+import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ToolRegistry, type AgentFeatureFlag, type AgentToolContext } from '../ai/tools/tool-registry';
 import type { DraftAction } from './reading-draft';
@@ -63,7 +64,7 @@ const GROUPS: ReadonlyArray<{ name: string; flag: AgentFeatureFlag; permission: 
   },
 ];
 
-type TypedLine = { name: string; quantity: number | null; unit: string | null; rate: number | null; code: string | null };
+export type TypedLine = { name: string; quantity: number | null; unit: string | null; rate: number | null; code: string | null };
 
 const text = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const figure = (v: unknown): number | null => {
@@ -187,13 +188,22 @@ export class TypedReadingService implements OnModuleInit {
     const lines = typedLines(input.lines);
     if (!lines.length) throw new Error('Give at least one line with the item name');
     const party = text(input.customer, 120) ?? text(input.supplier, 120);
-    const reading = typedReading(action, lines, party, text(input.date, 10));
-    const matched = await this.matcher.match(ctx.companyId, { reading, truncated: false });
-    const conversation = await this.prisma.conversation.findUnique({ where: { id: ctx.conversationId }, select: { userChannelLink: { select: { channel: true } } } });
+    const number = await this.saveTyped({ user: ctx.user, companyId: ctx.companyId, conversationId: ctx.conversationId, action, lines, party, date: text(input.date, 10) });
+    return this.drafts.draftFromTool(ctx, { ...input, reading: number }, action);
+  }
+
+  /**
+   * Keeps a typed list as a reading with no photo, matched to the company's products, and returns its number. The assistant's
+   * tools and the WhatsApp purchase order form both come through here, so a typed list is drafted like a photo of it.
+   */
+  async saveTyped(input: { user: RequestUser; companyId: string; conversationId: string; action: DraftAction; lines: TypedLine[]; party: string | null; date: string | null }): Promise<number> {
+    const reading = typedReading(input.action, input.lines, input.party, input.date);
+    const matched = await this.matcher.match(input.companyId, { reading, truncated: false });
+    const conversation = await this.prisma.conversation.findUnique({ where: { id: input.conversationId }, select: { userChannelLink: { select: { channel: true } } } });
     const saved = await this.store.save({
-      companyId: ctx.companyId,
-      userId: ctx.user.id,
-      conversationId: ctx.conversationId,
+      companyId: input.companyId,
+      userId: input.user.id,
+      conversationId: input.conversationId,
       turnId: null,
       source: conversation?.userChannelLink.channel === 'WHATSAPP' ? 'WHATSAPP' : 'WEB',
       images: [],
@@ -202,6 +212,6 @@ export class TypedReadingService implements OnModuleInit {
       model: 'typed',
       costMicros: 0,
     });
-    return this.drafts.draftFromTool(ctx, { ...input, reading: saved.number }, action);
+    return saved.number;
   }
 }

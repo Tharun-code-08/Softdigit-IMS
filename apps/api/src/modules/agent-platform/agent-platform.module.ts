@@ -112,6 +112,8 @@ import { EditProductAnswerHandler } from './flows/edit-product-answer.handler';
 import { EditProductFormService } from './flows/edit-product-form.service';
 import { FlowAnswerService } from './flows/flow-answer.service';
 import { FlowFormRegistry } from './flows/flow-form';
+import { PurchaseOrderAnswerHandler } from './flows/purchase-order-answer.handler';
+import { PurchaseOrderFormService } from './flows/purchase-order-form.service';
 import { FlowSessionCleanupService, FlowSessionService } from './flows/flow-session.service';
 import { DocumentFinderService } from './menu/document-finder.service';
 import { MenuService } from './menu/menu.service';
@@ -270,6 +272,8 @@ import { SummarizationService } from './ai/summarization.service';
     AddProductAnswerHandler,
     EditProductFormService,
     EditProductAnswerHandler,
+    PurchaseOrderFormService,
+    PurchaseOrderAnswerHandler,
     FlowFormRegistry,
     FlowAnswerService,
     PlatformAiAllowanceService,

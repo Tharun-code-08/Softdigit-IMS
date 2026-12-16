@@ -32,7 +32,7 @@ export type MenuAction =
   /** Says what to send or type next, in a line. No assistant call. */
   | { type: 'tell'; text: string }
   /** Opens a WhatsApp form (Flow). When it cannot be offered (not set up, not allowed, module off) it carries on as `fallback` typed. */
-  | { type: 'form'; form: 'add_product'; fallback: string };
+  | { type: 'form'; form: string; fallback: string };
 
 export type MenuRow = { key: string; title: string; description: string; action: MenuAction; needs?: Need };
 
@@ -87,7 +87,7 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
     body: 'Purchase orders: what would you like to do?',
     button: 'Choose',
     rows: [
-      { key: 'create', title: 'Create a PO', description: 'I’ll ask for the details', action: { type: 'say', text: 'I want to create a purchase order.' }, needs: { tool: 'create_purchase_order' } },
+      { key: 'create', title: 'Create a PO', description: 'A short form with lists to pick from', action: { type: 'form', form: 'purchase_order', fallback: 'I want to create a purchase order.' }, needs: { tool: 'create_purchase_order' } },
       { key: 'last', title: 'Last purchase order', description: 'Get its PDF', action: find('purchase-order', 'last'), needs: read('purchase-order') },
       { key: 'recent', title: 'Recent purchase orders', description: 'Pick one to get its PDF', action: find('purchase-order', 'recent'), needs: read('purchase-order') },
       { key: 'reorder', title: 'What to reorder', description: 'Advice from your stock levels', action: { type: 'say', text: 'What should I reorder?' }, needs: { tool: 'reorder_advice' } },

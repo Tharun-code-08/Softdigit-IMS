@@ -54,6 +54,15 @@ export class WhatsAppOutboxService {
   ) {}
 
   async queueReply(conversation: Conversation, reply: OutboundReply): Promise<void> {
+    await this.queueMain(conversation, reply);
+    // After the reply itself, so a document that cannot be made or sent can never cost the person the message that says it worked.
+    if (reply.attachment) {
+      const { caption, ...document } = reply.attachment;
+      await this.document(conversation, { body: caption ?? '', document: { ...document, optional: true } });
+    }
+  }
+
+  private async queueMain(conversation: Conversation, reply: OutboundReply): Promise<void> {
     const payload = reply.payload;
     if (reply.flow) {
       await this.flow(conversation, reply.body, reply.flow, payload);

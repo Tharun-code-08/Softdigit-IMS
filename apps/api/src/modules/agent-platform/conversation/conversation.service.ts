@@ -32,6 +32,7 @@ import { isSpreadsheet } from '../assistant/attachment-inspection';
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
 import { parseDecision } from '../tasks/approval';
+import { documentOfTask } from '../tasks/task-documents';
 import { parseChoice } from '../reading/photo-intent';
 import { ListDraftChatService } from '../reading/list-draft-chat.service';
 import { WhatsAppOutboxService, type WhatsAppSendJob } from './whatsapp-outbox.service';
@@ -425,8 +426,12 @@ export class ConversationService {
     // 2. Task pending — approve/cancel takes priority.
     const pending = readOnlyTap ? null : await this.tasks.findPending(conversation.id);
     if (pending) {
-      const decision = await this.taskFlow.handleDecision(link, pending, rawText);
-      if (decision) return { body: decision };
+      const decision = await this.taskFlow.decide(link, pending, rawText);
+      if (decision) {
+        // What an approval made may come with its document (a purchase order's PDF), sent after the confirmation.
+        const made = decision.result === undefined ? null : documentOfTask(pending.type, decision.result);
+        return { body: decision.reply, ...(made ? { attachment: { kind: made.kind, id: made.id, filename: made.filename, caption: made.caption } } : {}) };
+      }
     }
     // Choosing products or a PO for a reading, Edit, a correction in plain words, or "retry": answered here, no AI call.
     const listReply = await this.listDrafts.handle(link, conversation, rawText, pending);

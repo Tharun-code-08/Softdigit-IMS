@@ -18,7 +18,7 @@ function build(options: { user?: unknown; accessible?: string[]; shop?: unknown;
   jest.spyOn(require('../ai/tools/tool-registry').ToolRegistry, 'missingPermission').mockReturnValue(options.missing ?? null);
   const catalog = { draftCreateProduct: jest.fn().mockResolvedValue(options.draft ?? { task_number: 18, summary: '🆕 *New product draft*\nName: Premium Basmati Rice 5kg' }) };
   const form = { open: jest.fn().mockResolvedValue(options.reopen === undefined ? { body: 'again', flow: { flowKey: 'add_product', flowId: '1', token: 'tok2', cta: 'Add product', screen: 'ADD_PRODUCT', data: { init_name: 'x' } } } : options.reopen) };
-  const forms = { register: jest.fn() };
+  const forms = { register: jest.fn(), registerOpener: jest.fn() };
   const handler = new AddProductAnswerHandler(prisma as never, modules as never, registry as never, catalog as never, form as never, forms as never);
   // What the dispatcher gives a handler: the person is known to be active.
   const service = { handle: (sess: unknown, answer: Record<string, unknown>) => handler.handle({ link, conversation, session: sess, answer, user } as never) };
@@ -132,11 +132,16 @@ describe('FlowAnswerService: who may, and when', () => {
     await expect(h.service.handle(session(), good)).rejects.toThrow('database is down');
   });
 
-  it('registers itself under its form key when the app starts', () => {
+  it('registers itself under its form key when the app starts', async () => {
     const h = build();
     h.handler.onModuleInit();
     expect(h.forms.register).toHaveBeenCalledWith(h.handler);
     expect(h.handler.key).toBe('add_product');
+    // The menu opens the form by its key, without knowing about it.
+    const [key, opener] = h.forms.registerOpener.mock.calls[0];
+    expect(key).toBe('add_product');
+    await opener({ link, user: { id: 'u1' }, conversationId: 'conv9' });
+    expect(h.form.open).toHaveBeenCalledWith(link, { id: 'u1' }, 'conv9');
   });
 
   it('a draft that could not be made says why', async () => {

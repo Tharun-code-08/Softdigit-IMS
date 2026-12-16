@@ -9,7 +9,7 @@ type Handle = jest.Mock<Promise<unknown>, [unknown, string]>;
 function build(options: { pending?: unknown; freeAnswer?: unknown; handle?: Handle } = {}) {
   const orchestrator = { switchedOff: jest.fn().mockResolvedValue(false), respond: jest.fn().mockResolvedValue('AI answer'), busy: jest.fn().mockResolvedValue(false) };
   const tasks = { findPending: jest.fn().mockResolvedValue(options.pending ?? null) };
-  const taskFlow = { handleDecision: jest.fn().mockResolvedValue(null), pendingReminder: jest.fn().mockReturnValue('Task #5 needs your approval') };
+  const taskFlow = { decide: jest.fn().mockResolvedValue(null), pendingReminder: jest.fn().mockReturnValue('Task #5 needs your approval') };
   const intents = { match: jest.fn().mockReturnValue(null), resolveButtonId: jest.fn((t: string) => t) };
   const freeAnswers = { tryAnswer: jest.fn().mockResolvedValue(options.freeAnswer ?? null) };
   const menus = { handle: options.handle ?? (jest.fn().mockResolvedValue(null) as Handle), mainMenu: jest.fn().mockResolvedValue({ body: 'menu body', list: { buttonText: 'Open menu', rows: [{ id: 'm:products', title: 'Products' }] } }) };
@@ -124,5 +124,37 @@ describe('ConversationService: words after a photo', () => {
     expect(isNote('a:products.add')).toBe(false);
     expect(isNote('send invoice 42')).toBe(false);
     expect(isNote('make a PO')).toBe(true);
+  });
+});
+
+describe('ConversationService: an approval that made a purchase order sends its PDF after the confirmation', () => {
+  const pendingTask = (type: string) => ({ taskNumber: 61, type, payload: {} });
+
+  it('attaches the purchase order, by its id and number', async () => {
+    const h = build({ pending: pendingTask('reading.po') });
+    h.taskFlow.decide.mockResolvedValue({ reply: '✅ Purchase order *PO-00042* created.', result: { id: 'po-1', poNumber: 'PO-00042', totalValue: 5000 } });
+    const reply = await h.reply('approve #61');
+    expect(reply).toEqual({ body: '✅ Purchase order *PO-00042* created.', attachment: { kind: 'purchase-order', id: 'po-1', filename: 'Purchase order PO-00042.pdf', caption: 'Purchase order PO-00042' } });
+    expect(h.taskFlow.decide).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ taskNumber: 61 }), 'approve #61');
+  });
+
+  it('the assistant’s own purchase order task does the same', async () => {
+    const h = build({ pending: pendingTask('purchase.create_po') });
+    h.taskFlow.decide.mockResolvedValue({ reply: '✅ done', result: { id: 'po-2', poNumber: 'PO-7' } });
+    expect(await h.reply('approve')).toMatchObject({ attachment: { kind: 'purchase-order', id: 'po-2' } });
+  });
+
+  it('a task that made nothing to send, a failed approval and a cancel send no document', async () => {
+    const other = build({ pending: pendingTask('catalog.create_product') });
+    other.taskFlow.decide.mockResolvedValue({ reply: '✅ product', result: { id: 'p1' } });
+    expect(await other.reply('approve')).toEqual({ body: '✅ product' });
+
+    const failed = build({ pending: pendingTask('reading.po') });
+    failed.taskFlow.decide.mockResolvedValue({ reply: '❌ failed' });
+    expect(await failed.reply('approve')).toEqual({ body: '❌ failed' });
+
+    const cancelled = build({ pending: pendingTask('reading.po') });
+    cancelled.taskFlow.decide.mockResolvedValue({ reply: '🗑️ cancelled' });
+    expect(await cancelled.reply('cancel')).toEqual({ body: '🗑️ cancelled' });
   });
 });

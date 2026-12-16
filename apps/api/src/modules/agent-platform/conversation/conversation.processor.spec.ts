@@ -78,6 +78,18 @@ describe('ConversationProcessor: documents', () => {
     expect(h.adapter.sendDocument).not.toHaveBeenCalled();
   });
 
+  it('an optional copy the person may not open is dropped without a word: the success was already said', async () => {
+    const h = build({ message: { ...message, payload: { document: { ...document, optional: true } } }, render: jest.fn().mockRejectedValue(new ForbiddenException('Missing permission')) });
+    await expect(h.run('send-document')).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(h.adapter.sendText).not.toHaveBeenCalled();
+    expect(h.adapter.sendDocument).not.toHaveBeenCalled();
+  });
+
+  it('an optional copy is sent like any other when the person may open it', async () => {
+    const h = build({ message: { ...message, payload: { document: { ...document, optional: true } } } });
+    await expect(h.run('send-document')).resolves.toEqual({ sent: true, providerMessageId: 'wamid.D' });
+  });
+
   it('says so when the document is gone', async () => {
     const h = build({ message, render: jest.fn().mockRejectedValue(new NotFoundException()) });
     await expect(h.run('send-document')).rejects.toBeInstanceOf(UnrecoverableError);

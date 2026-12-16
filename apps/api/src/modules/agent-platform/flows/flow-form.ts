@@ -25,10 +25,28 @@ export interface FlowFormHandler {
   handle(form: FormAnswer): Promise<OutboundReply>;
 }
 
-/** Handlers by form key. Each registers itself when the app starts, as tools do in the tool registry. */
+/** Opens a form for a person in a chat: the reply that carries it, or null when it cannot be offered (not set up, not allowed). */
+export type FormOpener = (open: { link: UserChannelLink; user: RequestUser; conversationId: string }) => Promise<OutboundReply | null>;
+
+/**
+ * Handlers by form key, and the openers of the forms that need nothing but the person to open (the menu opens "Add a product" and
+ * "New purchase order" by key, without knowing either). Each registers itself when the app starts, as tools do in the tool registry.
+ */
 @Injectable()
 export class FlowFormRegistry {
   private readonly handlers = new Map<string, FlowFormHandler>();
+  private readonly openers = new Map<string, FormOpener>();
+
+  registerOpener(key: string, opener: FormOpener): void {
+    if (this.openers.has(key)) throw new Error(`An opener for the form "${key}" is already registered`);
+    this.openers.set(key, opener);
+  }
+
+  /** The form's reply, or null when the form is unknown or cannot be offered: the caller carries on in chat. */
+  async open(key: string, open: Parameters<FormOpener>[0]): Promise<OutboundReply | null> {
+    const opener = this.openers.get(key);
+    return opener ? opener(open) : null;
+  }
 
   register(handler: FlowFormHandler): void {
     if (this.handlers.has(handler.key)) throw new Error(`A handler for the form "${handler.key}" is already registered`);

@@ -123,4 +123,21 @@ describe('WhatsAppOutboxService', () => {
     expect(created.map((c) => c.type)).toEqual(['text', 'flow']);
     expect(created[1]!.body).toBe('Open the form to continue.');
   });
+  it('sends an attachment after the reply, never instead of it, as an optional copy with its own caption', async () => {
+    const { service, created, queue } = build();
+    await service.queueReply(conversation, { body: '✅ Purchase order *PO-00042* created.', attachment: { kind: 'purchase-order', id: 'po-1', filename: 'Purchase order PO-00042.pdf', caption: 'Purchase order PO-00042' } });
+    expect(created.map((c) => c.type)).toEqual(['text', 'document']);
+    expect(created[0]!.body).toBe('✅ Purchase order *PO-00042* created.');
+    expect(created[1]).toMatchObject({ body: 'Purchase order PO-00042', payload: { document: { kind: 'purchase-order', id: 'po-1', filename: 'Purchase order PO-00042.pdf', optional: true } } });
+    expect(queue.add.mock.calls.map((c) => c[0])).toEqual(['send-text', 'send-document']);
+  });
+
+  it('an attachment follows whatever kind of reply it is with, and no attachment changes nothing', async () => {
+    const { service, created } = build();
+    await service.queueReply(conversation, { body: 'Done', buttons, attachment: { kind: 'invoice', id: 'i1' } });
+    expect(created.map((c) => c.type)).toEqual(['interactive', 'document']);
+    const plain = build();
+    await plain.service.queueReply(conversation, { body: 'Done' });
+    expect(plain.created.map((c) => c.type)).toEqual(['text']);
+  });
 });

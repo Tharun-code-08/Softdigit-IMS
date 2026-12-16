@@ -16,15 +16,15 @@ function build(options: { tools?: string[]; role?: string; permissions?: string[
   const pdfs = { canRead: jest.fn((_u: unknown, kind: string) => (options.canRead ? options.canRead(kind) : true)) };
   const modules = { isEnabled: jest.fn().mockResolvedValue(options.moduleOn ?? true) };
   const finder = { find: jest.fn().mockResolvedValue({ items: [invoiceDoc()], total: 1 }), byId: jest.fn().mockResolvedValue(invoiceDoc()) };
-  const addProductForm = { open: jest.fn().mockResolvedValue(options.form === undefined ? { body: 'form body', flow: { flowKey: 'add_product', flowId: '1', token: 't', cta: 'Add product', screen: 'ADD_PRODUCT', data: { a: 1 } } } : options.form) };
+  const forms = { open: jest.fn().mockResolvedValue(options.form === undefined ? { body: 'form body', flow: { flowKey: 'add_product', flowId: '1', token: 't', cta: 'Add product', screen: 'ADD_PRODUCT', data: { a: 1 } } } : options.form) };
   const editProductForm = {
     isAvailable: jest.fn().mockReturnValue(options.edit?.available ?? true),
     mayEdit: jest.fn().mockResolvedValue(options.edit?.mayEdit ?? true),
     open: jest.fn().mockResolvedValue(options.edit?.form === undefined ? { body: 'edit form body', flow: { flowKey: 'edit_product', flowId: '2', token: 't2', cta: 'Edit product', screen: 'EDIT_PRODUCT', data: { a: 1 } } } : options.edit.form),
   };
   const products = { list: jest.fn().mockResolvedValue({ data: options.found ?? [] }) };
-  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, addProductForm as never, editProductForm as never, products as never);
-  return { service, links, settings, registry, pdfs, modules, finder, addProductForm, editProductForm, products };
+  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, forms as never, editProductForm as never, products as never);
+  return { service, links, settings, registry, pdfs, modules, finder, forms, editProductForm, products };
 }
 
 const rowsOf = (outcome: Awaited<ReturnType<MenuService['handle']>>) => {
@@ -100,7 +100,15 @@ describe('MenuService: submenus and rows', () => {
     const h = build();
     const out = await h.service.handle(link, 'a:products.add', 'conv-9');
     expect(out).toMatchObject({ reply: { body: 'form body', flow: { flowKey: 'add_product', cta: 'Add product' } } });
-    expect(h.addProductForm.open).toHaveBeenCalledWith(link, expect.objectContaining({ id: 'u1' }), 'conv-9');
+    expect(h.forms.open).toHaveBeenCalledWith('add_product', { link, user: expect.objectContaining({ id: 'u1' }), conversationId: 'conv-9' });
+  });
+
+  it('"Create a PO" opens the purchase order form the same way, and carries on in chat when it cannot', async () => {
+    const h = build();
+    await h.service.handle(link, 'a:purchase.create', 'conv-9');
+    expect(h.forms.open).toHaveBeenCalledWith('purchase_order', { link, user: expect.objectContaining({ id: 'u1' }), conversationId: 'conv-9' });
+    const closed = build({ form: null });
+    await expect(closed.service.handle(link, 'a:purchase.create', 'conv-9')).resolves.toEqual({ rewrite: 'I want to create a purchase order.' });
   });
 
   it('"Add a product" carries on in chat, as before, when the form cannot be offered (not set up, not allowed, module off)', async () => {
@@ -111,13 +119,13 @@ describe('MenuService: submenus and rows', () => {
   it('"Add a product" without a chat to answer in carries on in chat too', async () => {
     const h = build();
     await expect(h.service.handle(link, 'a:products.add')).resolves.toEqual({ rewrite: 'I want to add a new product.' });
-    expect(h.addProductForm.open).not.toHaveBeenCalled();
+    expect(h.forms.open).not.toHaveBeenCalled();
   });
 
   it('"Add a product" is still hidden from someone who may not add products', async () => {
     const h = build({ role: 'VIEWER', tools: ['check_stock'] });
     await expect(h.service.handle(link, 'a:products.add', 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('nothing in this part') } });
-    expect(h.addProductForm.open).not.toHaveBeenCalled();
+    expect(h.forms.open).not.toHaveBeenCalled();
   });
 
   it('a row that only needs words says what to type, with a way back', async () => {

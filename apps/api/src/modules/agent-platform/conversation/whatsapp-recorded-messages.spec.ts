@@ -76,7 +76,7 @@ function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) =
   const config = { get: (k: string) => ({ WHATSAPP_APP_SECRET: 'secret', WHATSAPP_PHONE_NUMBER_ID: '111', PUBLIC_WEB_URL: 'https://app.example.com' })[k] };
   const photos = new WhatsAppPhotoService(prisma as never, config as never, adapter as never, orchestrator as never, { maxPhotos: () => 4 } as never, outbox as never, links as never, queue as never, { readBuffer: jest.fn().mockResolvedValue(jpeg) } as never);
   const tasks = { findPending: jest.fn().mockResolvedValue(opts.pending ?? null) };
-  const taskFlow = { handleDecision: jest.fn().mockResolvedValue(null), pendingReminder: jest.fn() };
+  const taskFlow = { decide: jest.fn().mockResolvedValue(null), pendingReminder: jest.fn() };
   const listDrafts = { handle: jest.fn(async (_l: unknown, _c: unknown, text: string) => opts.listFix?.(text) ?? null) };
   const conversations = new ConversationService(
     prisma as never, links as never, { resolveButtonId: (t: string) => t, match: () => null } as never, orchestrator as never, tasks as never, taskFlow as never,

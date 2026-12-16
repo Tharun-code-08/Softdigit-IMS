@@ -52,7 +52,13 @@ export type OutboundDocument = {
 };
 
 /** A record's PDF, rendered when it is sent (as the person it is sent to), never stored with the message. */
-export type DocumentReply = { kind: DocumentPdfKind; id: string; filename?: string };
+export type DocumentReply = {
+  kind: DocumentPdfKind;
+  id: string;
+  filename?: string;
+  /** A copy offered after something succeeded: when the person may not open it, nothing is said (the success already was). */
+  optional?: boolean;
+};
 
 /** A WhatsApp form (a Flow) sent as a message with one button that opens it. */
 export type FlowReply = {
@@ -93,6 +99,8 @@ export type OutboundReply = (
   document?: DocumentReply;
   /** Sent as a form with one button that opens it; `body` is the text above the button. */
   flow?: FlowReply;
+  /** A document sent after this reply, never instead of it: its own caption, and never a reason to lose the text. */
+  attachment?: DocumentReply & { caption?: string };
 };
 
 export type SendResult = {

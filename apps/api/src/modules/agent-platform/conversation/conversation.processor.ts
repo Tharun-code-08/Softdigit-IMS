@@ -151,7 +151,8 @@ export class ConversationProcessor extends WorkerHost {
       this.logger,
     );
     if ('refusal' in rendered) {
-      await this.adapter.sendText({ to, body: `⚠️ ${rendered.refusal}` });
+      // A copy offered after a success is dropped without a word; one the person asked for is explained.
+      if (!document.optional) await this.adapter.sendText({ to, body: `⚠️ ${rendered.refusal}` });
       throw new UnrecoverableError(`Document not sent: ${rendered.refusal}`);
     }
     return this.adapter.sendDocument({

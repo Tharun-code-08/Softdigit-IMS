@@ -2,7 +2,7 @@
 
 Written 2026-12-16. Scope set by the user the same day: Softdigit IMS must be operable end to end from WhatsApp (products, purchase orders, goods receipts, supplier bills, sales orders, invoices, document retrieval, inventory, reports), with no "continue on the website" step for those tasks. This document is the design step that comes before building any single form. It supersedes the phase list in the 2026-12-16 chat; it builds on `docs/whatsapp-flow-plan.md` and `docs/chat-actions.md`.
 
-Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework, and the Edit Product form) is built, section 16. None of the forms has been run against Meta or a phone.
+Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. None of the forms has been run against Meta or a phone.
 
 ## 1. What exists (checked in the code, not assumed)
 
@@ -80,7 +80,7 @@ Rules:
 
 ## 5. The draft interface
 
-*Revised in section 16: this interface is not built yet. It is designed against the purchase-order form in Phase 4, which is its first real consumer.*
+*Revised in sections 16 and 17: this interface is still not built. Phase 4's purchase order form reused the reading draft as it is, so it did not need one either. The first draft of a genuinely different shape is the goods receipt (Phase 5): it is designed there, against that.*
 
 ```ts
 interface DocumentDraftSpec<D> {
@@ -158,7 +158,7 @@ Sizes are relative (S, M, L), not time. Each phase ends with its end-to-end test
 | 1 | Engine core, no forms: adapter `sendList` and `sendDocument`; outbox types; list-pick handling; permission-aware main menu; deterministic report items; **document retrieval as PDF in chat**; 24-hour window tracking. **Done**, section 14 | M | no |
 | 2 | Flow framework: session table and migration; option sources; publish script and a check of Meta's limits; `nfm_reply` handling; **Add Product** form as the first form. **Built**, section 15. No endpoint was needed | L | yes |
 | 3 | Form framework extracted from Add Product (registry, handlers); **Edit Product** form with product search. **Built**, section 16. The `DocumentDraftSpec` over reading drafts and the extra line and header fields moved to Phase 4, where the purchase-order form consumes them | M | yes (a second Flow) |
-| 4 | Purchase order form (items loop) and PDF in chat; supplier send as a later, separate step | M | yes |
+| 4 | Purchase order form and the PO's PDF in chat after Approve. **Built**, section 17: header as dropdowns, items as one line-per-item text box (a Meta form has no repeating rows, and live product search needs an endpoint). Sending the PO to the supplier stays a later, separate step | M | yes (a third Flow) |
 | 5 | Goods receipt form and separate "Post receipt"; supplier bill intake and PO / GR reconciliation | L | yes |
 | 6 | Sales order form with live stock | M | yes |
 | 7 | Invoice from SO or direct; PDF in chat; payment status and history (read only) | M | yes |
@@ -284,4 +284,32 @@ New for the Meta setup (step 2 of section 15 creates both Flows): `WHATSAPP_FLOW
 Same open risks as section 15 (the Flow JSON has not met Meta's validator; phone behaviour is unverified), plus: the Edit Product form starts a dropdown empty when the product has no GST rate or has one the form does not offer, and relies on that working on a phone.
 
 Not built: an **Edit** button on a product draft that reopens the form; editing from a photo or voice note; the web chat history shows only "form answered".
+
+## 17. Phase 4 as built (2026-12-16): the purchase order form and its PDF
+
+**The tradeoff, said plainly.** The plan asked for "add products through product search and selection", with a repeatable add-item step and a running summary. Meta's forms have no repeating rows, and a live product search while the form is open needs an encrypted data endpoint, which Phase 2 deliberately avoided. So the form takes the header as dropdowns (supplier, warehouse) and the items as one text box, a line per item (`Basmati rice 5kg, 10 bags, 380`). The lines then go through the existing typed-list path: matched to the company's products by name, what is not found is said, quantities that were not given are asked for in the chat, and each line can be fixed there ("3 qty 20", "line 2 is Parle-G 100g"). The running summary is the draft the chat shows next. If this proves too loose in real use, per-item search-and-select can be added later as an endpoint-powered screen for that one step; nothing here would be thrown away.
+
+What a person experiences, once the Flow is published and its id is set:
+
+1. Menu, Purchase Orders, **Create a PO** opens a short form: supplier (a dropdown of the company's suppliers, with "Other" and a box to type one that is not listed), warehouse (the person's own chosen), the items (one per line; the helper text shows the shape), and optional remarks.
+2. **Review order** returns the form. The chat shows the usual purchase order draft with **Approve**, **Edit** and **Cancel**: lines matched to products, new products flagged, anything unclear asked about. Nothing is created until Approve.
+3. After **Approve**, the confirmation arrives first ("Purchase order PO-00042 created..."), then the **PDF of the order as a WhatsApp document**. The PDF is made when it is sent, as that person, with their access checked then. If it cannot be made or the person may not open it, the confirmation has already been sent and nothing is said about the PDF.
+4. A wrong value lists every problem and opens the form again with the other answers kept, **the items exactly as typed**.
+5. If the Flow is not set up, the person may not create purchase orders, the module is off, or there is no warehouse, "Create a PO" asks in chat as before.
+
+What the form never trusts, and what is looked up again:
+
+- The supplier from the list is read again by id in the person's company, and the name on the draft is the stored one, never what the form carried. A supplier typed under "Other" goes on the draft by name and is added on approval by the existing rule (when the person may add suppliers).
+- The warehouse must be one the form offered and one the person may act in, and active.
+- The permission to create purchase orders and the module are checked again when the form is answered.
+
+Items are read by `item-lines.ts`, deliberately strict: `name, quantity, rate`, or `name x quantity @ rate`. Anything else on a line stays whole as the name with **no quantity**, so the draft says "the quantity is missing" and the person fixes it; a trailing number ("Rice 5kg 10") is never taken for a quantity, and an "x" inside a word is not a times sign.
+
+The framework earned its keep: the form added its Flow JSON, a form service, an answer check, a handler and a catalogue entry; the menu opens it by key through an opener registry (`FlowFormRegistry.registerOpener`), without knowing about it. "Add a product" and "Create a PO" both open that way now.
+
+The PDF mechanism is general: `OutboundReply.attachment` sends a document after a reply and never instead of it; `TaskFlowService.decide` returns an approval's result; `tasks/task-documents.ts` maps a finished task type to its document (purchase orders only for now; sales orders and invoices are one line each when their forms land, each with its own test).
+
+New setting `WHATSAPP_FLOW_PURCHASE_ORDER_ID`; `npm run whatsapp:flows` creates all three Flows.
+
+Not done: sending the purchase order to the supplier (a new document kind and a Meta-approved template per workspace, Pro and Plus only: section 7); a delivery date (the order has no such field); a printed summary of totals inside the form (the draft shows the figures). Same open risks as sections 15 and 16 (the Flow JSON has not met Meta's validator; phone behaviour is unverified), plus: a TextArea holds 600 characters by default, so about 15 short lines per form; a longer order goes by photo or spreadsheet, or in two forms. The join between the form and the real product matcher is covered by tests with the matcher stubbed; it has not been exercised against a database in this session.
 

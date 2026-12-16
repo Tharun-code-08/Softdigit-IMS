@@ -15,6 +15,15 @@ export const textInput = (label: string, name: string, init: string, extra: Reco
   ...extra,
 });
 
+/** A multi-line text box (600 characters unless `max-length` says less) with its starting text from the screen's data. */
+export const textArea = (label: string, name: string, init: string, extra: Record<string, unknown> = {}) => ({
+  type: 'TextArea',
+  label,
+  name,
+  'init-value': `\${data.${init}}`,
+  ...extra,
+});
+
 /** A dropdown over a list in the screen's data, with a starting value from the data. */
 export const dropdown = (label: string, name: string, source: string, init: string, extra: Record<string, unknown> = {}) => ({
   type: 'Dropdown',
