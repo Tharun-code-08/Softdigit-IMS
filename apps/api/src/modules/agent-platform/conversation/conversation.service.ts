@@ -430,7 +430,10 @@ export class ConversationService {
       if (decision) {
         // What an approval made may come with its document (a purchase order's PDF), sent after the confirmation.
         const made = decision.result === undefined ? null : documentOfTask(pending.type, decision.result);
-        return { body: decision.reply, ...(made ? { attachment: { kind: made.kind, id: made.id, filename: made.filename, caption: made.caption } } : {}) };
+        const attachment = made ? { attachment: { kind: made.kind, id: made.id, filename: made.filename, caption: made.caption } } : {};
+        // A goods receipt saved as a draft comes with a button to post it to stock (its own approval, not this one).
+        if (made?.followUp) return { body: decision.reply, buttons: [{ id: made.followUp.id, title: made.followUp.title }], prompt: 'Put these goods into stock now?', ...attachment };
+        return { body: decision.reply, ...attachment };
       }
     }
     // Choosing products or a PO for a reading, Edit, a correction in plain words, or "retry": answered here, no AI call.

@@ -2,7 +2,7 @@
 
 Written 2026-12-16. Scope set by the user the same day: Softdigit IMS must be operable end to end from WhatsApp (products, purchase orders, goods receipts, supplier bills, sales orders, invoices, document retrieval, inventory, reports), with no "continue on the website" step for those tasks. This document is the design step that comes before building any single form. It supersedes the phase list in the 2026-12-16 chat; it builds on `docs/whatsapp-flow-plan.md` and `docs/chat-actions.md`.
 
-Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. None of the forms has been run against Meta or a phone.
+Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. Phase 5 (goods receipt form, the receipt's PDF, and posting to stock as a second approval) is built, section 18; supplier bill intake and reconciliation are not. None of the forms has been run against Meta or a phone.
 
 ## 1. What exists (checked in the code, not assumed)
 
@@ -159,7 +159,7 @@ Sizes are relative (S, M, L), not time. Each phase ends with its end-to-end test
 | 2 | Flow framework: session table and migration; option sources; publish script and a check of Meta's limits; `nfm_reply` handling; **Add Product** form as the first form. **Built**, section 15. No endpoint was needed | L | yes |
 | 3 | Form framework extracted from Add Product (registry, handlers); **Edit Product** form with product search. **Built**, section 16. The `DocumentDraftSpec` over reading drafts and the extra line and header fields moved to Phase 4, where the purchase-order form consumes them | M | yes (a second Flow) |
 | 4 | Purchase order form and the PO's PDF in chat after Approve. **Built**, section 17: header as dropdowns, items as one line-per-item text box (a Meta form has no repeating rows, and live product search needs an endpoint). Sending the PO to the supplier stays a later, separate step | M | yes (a third Flow) |
-| 5 | Goods receipt form and separate "Post receipt"; supplier bill intake and PO / GR reconciliation | L | yes |
+| 5 | Goods receipt form, the receipt's PDF after Approve, and a separate "Post to stock" approval. **Built**, section 18. Supplier bill intake and PO / GR reconciliation are **not built** (the existing photo to supplier-bill draft is unchanged) | L | yes (a fourth Flow) |
 | 6 | Sales order form with live stock | M | yes |
 | 7 | Invoice from SO or direct; PDF in chat; payment status and history (read only) | M | yes |
 | 8 | Inventory forms (transfer, write-off, count, returns) | M | yes |
@@ -313,3 +313,38 @@ New setting `WHATSAPP_FLOW_PURCHASE_ORDER_ID`; `npm run whatsapp:flows` creates 
 
 Not done: sending the purchase order to the supplier (a new document kind and a Meta-approved template per workspace, Pro and Plus only: section 7); a delivery date (the order has no such field); a printed summary of totals inside the form (the draft shows the figures). Same open risks as sections 15 and 16 (the Flow JSON has not met Meta's validator; phone behaviour is unverified), plus: a TextArea holds 600 characters by default, so about 15 short lines per form; a longer order goes by photo or spreadsheet, or in two forms. The join between the form and the real product matcher is covered by tests with the matcher stubbed; it has not been exercised against a database in this session.
 
+## 18. Phase 5 as built (2026-12-16): receiving goods, and posting them to stock
+
+**Scope, said plainly.** Built: a goods receipt form, the receipt's PDF after Approve, and posting the receipt to stock as its own second approval. **Not built:** supplier bill intake from the form and the PO / goods receipt / bill reconciliation. A photo or PDF of a supplier bill is still read into a supplier-bill draft by the existing path, exactly as before; matching it against what was ordered and received is a separate piece of work that needs its own look at the bill and payables code. Section 10 listed it in this phase; it is moved out rather than half done.
+
+What a person experiences, once the fourth Flow is published and `WHATSAPP_FLOW_RECEIVE_GOODS_ID` is set:
+
+1. Menu, Goods Receipt, **Receive goods** (or typing *receive PO 42*, *receive goods for PO-00042*, *receive goods*). Purchase orders that are confirmed and still have goods left are listed, newest first, with the supplier and how many lines are left. One order (the only one, or the one named) opens its form at once.
+2. The form shows the order's lines that still have something to receive, numbered, with the quantity left as the quantity to receive (`1) Basmati rice 5kg, 10`). The person changes each quantity to what arrived (0 or deleting the line receives none), and may add `, batch, expiry date` after it (`2) Sugar 50kg, 3, B7, 31/03/2028`). Above it: a storage location dropdown (the order's warehouse), the supplier's bill or challan number, and remarks.
+3. **Review receipt** returns the form. The chat shows the goods receipt draft with **Approve** and **Cancel**. Nothing exists until Approve. A receipt of every line in full is a full receipt; anything less is a partial one, and the rest stays on the order for the next receipt.
+4. After **Approve**, the confirmation arrives, then the receipt's **PDF**, and a **Post to stock** button. The receipt is a draft: stock has not changed.
+5. **Post to stock** drafts the posting, with the lines and the warehouse, and asks for **Approve** again. Only that approval puts the goods into stock. This is deliberate: it is the existing rule (a receipt is created as a draft and posted separately), kept as two approvals so a mistyped quantity can still be cancelled before it counts as stock. If the person never taps it, the draft stays a draft and can be posted in the app.
+6. A wrong value lists every problem and opens the form again with the other answers kept, **the items exactly as typed**.
+
+Why the items are text lines, and how they are matched. Same tradeoff as the purchase order form (section 17): no repeating rows in a Meta form, and live search needs an endpoint. Here it matters less, because the lines are the order's own: each is matched by its **number**, never by name. The name in the text is for the person's eyes; changing it changes nothing. A line number that is not on the order is a problem, not a guess.
+
+What the form never trusts, and what is looked up again:
+
+- The order is the one in the session; the form carries no order id, and an id inside an answer is ignored (tested).
+- The order is read again, as this person, when the form is answered: the quantity per product is limited to what is **left now**, not what was left when the form opened. If the order changed in between (someone else received against it), the person is told and a fresh form opens; the items typed are not carried over, because they were figured against the old order.
+- The storage location must be an active one of the order's warehouse, in a shop the person may act in. A warehouse with one location needs no choice; with several, one must be chosen; with none, the person is told to add one in the app.
+- The permission to create goods receipts and the module are checked when the form is answered, and again at both approvals. Posting needs the same permission as creating, as in the app.
+- Serial-numbered products are refused in the form (each unit needs its number: the Goods receipts page). A product that must have an expiry date (mandatory expiry tracking) is refused without one, with the exact way to write it. A product that tracks expiry optionally, with no date typed, gets the receipt date as its expiry date, which is what the existing supplier-bill path does; the draft summary shows an expiry date only when it differs from the receipt date.
+- A second receive form in the same chat cancels the first, and an answer can be used once (the same machinery as the other forms).
+
+Shared pieces: `GoodsReceiptWriteToolsService` gained `post_goods_receipt` (a confirmation-required tool with its own runner; the task executor and its permission re-check at approval are the existing ones), `draftReceiptFromForm` and `draftPostGoodsReceipt`; `tasks/task-documents.ts` maps the receipt task types to the goods receipt PDF and offers the follow-up button only while the receipt is still a draft; the menu has two new id types (`r:` an order picked to receive, `g:` a receipt to post), parsed strictly as UUIDs.
+
+New setting `WHATSAPP_FLOW_RECEIVE_GOODS_ID`; `npm run whatsapp:flows` now creates four Flows, and `--check` verified all four against Meta's documented limits.
+
+Not done, and known limits:
+
+- Supplier bill intake and reconciliation (above).
+- **Damaged quantities.** The goods receipt has no damaged field; damage is a separate module, so it is not on this form.
+- Receiving without a purchase order from the form: the assistant's free-text path still exists, the form is order-based.
+- Roughly 10 to 12 order lines fit the 400 characters the form opens with (names are cut to 30). Lines that do not fit are not lost: the confirmation says how many stay on the order for the next receipt.
+- The matcher joins (order read, location lookup, task creation) are covered by tests with the database faked, including a round trip through the real session service storing the context as JSON. They have not been exercised against a real database, and the Flow JSON has not met Meta's validator or a phone. Meta setup remains the last step.

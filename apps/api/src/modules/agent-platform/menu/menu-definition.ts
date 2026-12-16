@@ -32,7 +32,9 @@ export type MenuAction =
   /** Says what to send or type next, in a line. No assistant call. */
   | { type: 'tell'; text: string }
   /** Opens a WhatsApp form (Flow). When it cannot be offered (not set up, not allowed, module off) it carries on as `fallback` typed. */
-  | { type: 'form'; form: string; fallback: string };
+  | { type: 'form'; form: string; fallback: string }
+  /** Lists the purchase orders that still have goods to receive (one is opened at once); the pick opens the receive form. Carries on as `fallback` typed when the form cannot be offered. */
+  | { type: 'receive'; fallback: string };
 
 export type MenuRow = { key: string; title: string; description: string; action: MenuAction; needs?: Need };
 
@@ -98,7 +100,7 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
     body: 'Goods receipts: what would you like to do?',
     button: 'Choose',
     rows: [
-      { key: 'receive', title: 'Receive goods', description: 'Against a purchase order', action: { type: 'say', text: 'I want to receive goods against a purchase order.' }, needs: { tool: 'create_goods_receipt' } },
+      { key: 'receive', title: 'Receive goods', description: 'Against a purchase order', action: { type: 'receive', fallback: 'I want to receive goods against a purchase order.' }, needs: { tool: 'create_goods_receipt' } },
       { key: 'last', title: 'Last goods receipt', description: 'Get its PDF', action: find('goods-receipt', 'last'), needs: read('goods-receipt') },
       { key: 'recent', title: 'Recent goods receipts', description: 'Pick one to get its PDF', action: find('goods-receipt', 'recent'), needs: read('goods-receipt') },
     ],
@@ -176,18 +178,24 @@ export const rowId = (menu: MenuKey, row: string): string => `a:${menu}.${row}`;
 export const pickId = (kind: FindableKind, id: string): string => `d:${kind}:${id}`;
 /** A product picked from a list of matches, to edit. */
 export const editPickId = (productId: string): string => `e:${productId}`;
+/** A purchase order picked from the list of orders with goods to receive. */
+export const receivePickId = (poId: string): string => `r:${poId}`;
+/** The "Post to stock" button under an approved goods receipt: the receipt's id, never anything else. */
+export const postReceiptId = (grId: string): string => `g:${grId}`;
 
 const MENU_ID = /^m:([a-z]+)$/;
 const ROW_ID = /^a:([a-z]+)\.([a-z]+)$/;
 const PICK_ID = /^d:([a-z-]+):([0-9a-f-]{36})$/i;
 const EDIT_PICK_ID = /^e:([0-9a-f-]{36})$/i;
+const RECEIVE_PICK_ID = /^r:([0-9a-f-]{36})$/i;
+const POST_ID = /^g:([0-9a-f-]{36})$/i;
 
 export function isMenuKey(value: string): value is MenuKey {
   return Object.hasOwn(MENUS, value);
 }
 
 /** What a tapped id is, or null when it is none of ours. */
-export type ParsedId = { type: 'menu'; key: MenuKey } | { type: 'row'; menu: MenuKey; row: MenuRow } | { type: 'pick'; kind: string; id: string } | { type: 'edit'; id: string };
+export type ParsedId = { type: 'menu'; key: MenuKey } | { type: 'row'; menu: MenuKey; row: MenuRow } | { type: 'pick'; kind: string; id: string } | { type: 'edit'; id: string } | { type: 'receive'; id: string } | { type: 'post'; id: string };
 
 export function parseMenuId(text: string): ParsedId | null {
   const t = text.trim();
@@ -202,5 +210,9 @@ export function parseMenuId(text: string): ParsedId | null {
   const pick = PICK_ID.exec(t);
   if (pick) return { type: 'pick', kind: pick[1]!, id: pick[2]! };
   const edit = EDIT_PICK_ID.exec(t);
-  return edit ? { type: 'edit', id: edit[1]! } : null;
+  if (edit) return { type: 'edit', id: edit[1]! };
+  const receive = RECEIVE_PICK_ID.exec(t);
+  if (receive) return { type: 'receive', id: receive[1]! };
+  const post = POST_ID.exec(t);
+  return post ? { type: 'post', id: post[1]! } : null;
 }

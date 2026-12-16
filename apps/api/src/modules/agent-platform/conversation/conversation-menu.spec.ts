@@ -144,6 +144,28 @@ describe('ConversationService: an approval that made a purchase order sends its 
     expect(await h.reply('approve')).toMatchObject({ attachment: { kind: 'purchase-order', id: 'po-2' } });
   });
 
+  it('a goods receipt just saved as a draft comes with its PDF and a Post to stock button, a separate approval', async () => {
+    const GR = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e81';
+    for (const type of ['purchase.receive_po', 'purchase.create_gr']) {
+      const h = build({ pending: pendingTask(type) });
+      h.taskFlow.decide.mockResolvedValue({ reply: '✅ Goods receipt *GR-00007* created as a draft.', result: { id: GR, grNumber: 'GR-00007', status: 'DRAFT' } });
+      await expect(h.reply('approve #61')).resolves.toEqual({
+        body: '✅ Goods receipt *GR-00007* created as a draft.',
+        buttons: [{ id: `g:${GR}`, title: '📦 Post to stock' }],
+        prompt: 'Put these goods into stock now?',
+        attachment: { kind: 'goods-receipt', id: GR, filename: 'Goods receipt GR-00007.pdf', caption: 'Goods receipt GR-00007' },
+      });
+    }
+  });
+
+  it('a posted receipt sends its PDF again, with no button', async () => {
+    const h = build({ pending: pendingTask('purchase.post_gr') });
+    h.taskFlow.decide.mockResolvedValue({ reply: '✅ posted', result: { id: 'gr-1', grNumber: 'GR-00007', status: 'POSTED' } });
+    const reply = await h.reply('approve');
+    expect(reply).toMatchObject({ body: '✅ posted', attachment: { kind: 'goods-receipt', id: 'gr-1' } });
+    expect(reply).not.toHaveProperty('buttons');
+  });
+
   it('a task that made nothing to send, a failed approval and a cancel send no document', async () => {
     const other = build({ pending: pendingTask('catalog.create_product') });
     other.taskFlow.decide.mockResolvedValue({ reply: '✅ product', result: { id: 'p1' } });

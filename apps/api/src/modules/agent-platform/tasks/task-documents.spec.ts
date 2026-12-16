@@ -20,4 +20,22 @@ describe('documentOfTask', () => {
       expect(documentOfTask('reading.po', result)).toBeNull();
     }
   });
+
+  it('a goods receipt that was just drafted is its PDF with a Post to stock button for that receipt', () => {
+    for (const type of ['purchase.receive_po', 'purchase.create_gr']) {
+      expect(documentOfTask(type, { id: '3f0c2a5e-1111-4222-8333-444455556666', grNumber: 'GR-00007', status: 'DRAFT' })).toEqual({
+        kind: 'goods-receipt',
+        id: '3f0c2a5e-1111-4222-8333-444455556666',
+        filename: 'Goods receipt GR-00007.pdf',
+        caption: 'Goods receipt GR-00007',
+        followUp: { id: 'g:3f0c2a5e-1111-4222-8333-444455556666', title: '📦 Post to stock' },
+      });
+    }
+  });
+
+  it('a receipt that is not a draft, or one that was just posted, offers no button', () => {
+    expect(documentOfTask('purchase.receive_po', { id: 'gr-1', grNumber: 'GR-1', status: 'POSTED' })).not.toHaveProperty('followUp');
+    expect(documentOfTask('purchase.post_gr', { id: 'gr-1', grNumber: 'GR-1', status: 'POSTED' })).toMatchObject({ kind: 'goods-receipt', filename: 'Goods receipt GR-1.pdf' });
+    expect(documentOfTask('purchase.post_gr', { id: 'gr-1', grNumber: 'GR-1', status: 'POSTED' })).not.toHaveProperty('followUp');
+  });
 });

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { RoleName, type UserChannelLink } from '@prisma/client';
 import { ModuleAccessService } from '@/common/config/module-access.service';
 import { DocumentPdfService } from '@/common/pdf/document-pdf.service';
@@ -7,13 +7,16 @@ import type { ListRow, OutboundReply } from '../channels/channel-adapter.interfa
 import { ToolRegistry } from '../ai/tools/tool-registry';
 import { LinkService } from '../link/link.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
-import { FlowFormRegistry } from '../flows/flow-form';
+import { GoodsReceiptWriteToolsService } from '../ai/tools/write/goods-receipt-write-tools.service';
+import { approvalReply, FlowFormRegistry } from '../flows/flow-form';
+import { ReceiveGoodsFormService } from '../flows/receive-goods-form.service';
 import { EditProductFormService } from '../flows/edit-product-form.service';
 import { ProductsService } from '@/modules/products/products.service';
 import { DocumentFinderService, documentCaption, rowDescription, type FoundDocument } from './document-finder.service';
 import { KIND_LABEL, isFindableKind, parseDocumentRequest, type DocumentRequest, type FindableKind } from './document-request';
-import { BACK_ROW, MENUS, MODULE_OF_KIND, editPickId, menuId, parseMenuId, pickId, rowId, type MenuKey, type MenuRow, type Need } from './menu-definition';
+import { BACK_ROW, MENUS, MODULE_OF_KIND, editPickId, menuId, parseMenuId, pickId, receivePickId, rowId, type MenuKey, type MenuRow, type Need } from './menu-definition';
 import { parseEditProductRequest, type EditProductRequest } from './product-request';
+import { parseReceiveRequest, type ReceiveRequest } from './receive-request';
 
 /** What the menu made of a message: a reply to send, text to carry on with as if it had been typed, or nothing (not ours). */
 export type MenuOutcome = { reply: OutboundReply } | { rewrite: string } | null;
@@ -51,11 +54,13 @@ export class MenuService {
     private readonly forms: FlowFormRegistry,
     private readonly editProductForm: EditProductFormService,
     private readonly products: ProductsService,
+    private readonly receiveForm: ReceiveGoodsFormService,
+    private readonly receipts: GoodsReceiptWriteToolsService,
   ) {}
 
   /** Whether the text is one of the menu's ids or a clear request for a document. No lookups. */
   static recognises(text: string): boolean {
-    return parseMenuId(text) !== null || parseDocumentRequest(text) !== null || parseEditProductRequest(text) !== null;
+    return parseMenuId(text) !== null || parseDocumentRequest(text) !== null || parseEditProductRequest(text) !== null || parseReceiveRequest(text) !== null;
   }
 
   /** `conversationId` is the chat the answer is for: a form opened from the menu finds its way back to it. */
@@ -63,14 +68,20 @@ export class MenuService {
     const id = parseMenuId(text);
     const request = id ? null : parseDocumentRequest(text);
     const edit = id || request ? null : parseEditProductRequest(text);
-    if (!id && !request && !edit) return null;
+    const receive = id || request || edit ? null : parseReceiveRequest(text);
+    if (!id && !request && !edit && !receive) return null;
     // A typed "edit product ..." is the menu's only when the edit form can be offered; otherwise the assistant takes it, as before.
     if (edit && (!conversationId || !this.editProductForm.isAvailable())) return null;
+    // Likewise "receive PO 42": the menu's only when the receive form can be offered.
+    if (receive && (!conversationId || !this.receiveForm.isAvailable())) return null;
 
     const viewer = await this.viewer(link);
     if (!viewer) return { reply: { body: INACTIVE } };
     try {
       if (edit) return await this.editProduct(link, viewer, edit, conversationId!);
+      if (receive) return { reply: await this.receiveGoods(link, viewer, receive, conversationId!) };
+      if (id?.type === 'receive') return { reply: await this.openReceive(link, viewer, id.id, conversationId) };
+      if (id?.type === 'post') return { reply: await this.postReceipt(link, viewer, id.id, conversationId) };
       if (id?.type === 'edit') return { reply: await this.openEdit(link, viewer, id.id, conversationId) };
       if (request) return { reply: await this.find(link, viewer, request) };
       if (id!.type === 'menu') return { reply: await this.open(link, viewer, id!.key) };
@@ -165,6 +176,10 @@ export class MenuService {
         const form = conversationId ? await this.forms.open(action.form, { link, user: viewer.user, conversationId }) : null;
         return form ? { reply: form } : { rewrite: action.fallback };
       }
+      case 'receive':
+        // The receive form when it can be offered; otherwise the assistant asks in chat, as it did before forms existed.
+        if (!conversationId || !this.receiveForm.isAvailable() || !(await this.receiveForm.mayReceive(viewer.user))) return { rewrite: action.fallback };
+        return { reply: await this.receiveGoods(link, viewer, {}, conversationId) };
       case 'find':
         return { reply: await this.find(link, viewer, { kind: action.kind, latest: action.mode === 'last', outstanding: action.mode === 'outstanding' }) };
     }
@@ -199,6 +214,51 @@ export class MenuService {
     if (!conversationId) return { body: 'I can’t open that form here. Type *edit product* and its name in the chat.' };
     const form = await this.editProductForm.open(link, viewer.user, conversationId, productId);
     return form ?? { body: 'I can’t open the edit form right now. You can tell me the change instead, for example *change the selling price of basmati rice to 470*.' };
+  }
+
+  // ── Receiving goods ────────────────────────────────────────────────────
+
+  /**
+   * Purchase orders with goods still to receive, as this person sees them. One order (named, or the only one) opens the form at once;
+   * several are listed to pick from; none says so.
+   */
+  private async receiveGoods(link: UserChannelLink, viewer: Viewer, request: ReceiveRequest, conversationId: string): Promise<OutboundReply> {
+    if (!(await this.receiveForm.mayReceive(viewer.user))) return { body: 'Your account may not receive goods. Ask your administrator if you need access.' };
+    const orders = await this.receiveForm.findReceivable(viewer.user, request.number);
+    if (orders.length === 0) {
+      return { body: request.number ? `I couldn’t find a confirmed purchase order ${request.number} with goods left to receive.` : 'No confirmed purchase order has goods left to receive. Create and confirm one first, or check the order’s status.' };
+    }
+    if (orders.length === 1) return this.openReceive(link, viewer, orders[0]!.id, conversationId);
+
+    const rows: ListRow[] = orders.slice(0, LIST_ROWS).map((o) => ({
+      id: receivePickId(o.id),
+      title: o.poNumber.slice(0, 24),
+      description: `${o.supplier} · ${plural(o.linesLeft, 'line')} left`.slice(0, 72),
+    }));
+    const more = orders.length > LIST_ROWS ? ' Showing the newest few: type *receive PO* and its number for another.' : '';
+    return { body: `${plural(orders.length, 'purchase order')} with goods to receive.${more}\nPick the one the goods are for.`, list: { buttonText: 'Pick one', rows: [...rows, { ...BACK_ROW }], sectionTitle: 'Purchase Orders', prompt: 'Which order did the goods come against?' } };
+  }
+
+  /** The receive form for one order, as this person. The form service says in a line what is wrong with an order it cannot open. */
+  private async openReceive(link: UserChannelLink, viewer: Viewer, poId: string, conversationId?: string): Promise<OutboundReply> {
+    if (!conversationId) return { body: 'I can’t open that form here. Type *receive PO* and its number in the chat.' };
+    const form = await this.receiveForm.open(link, viewer.user, conversationId, poId);
+    return form ?? { body: 'I can’t open the receive form right now. You can tell me what arrived instead, for example *receive 10 bags of sugar against PO 42*.' };
+  }
+
+  /** "Post to stock" under a goods receipt: drafts the posting, which is approved like any other task. The receipt is read as this person. */
+  private async postReceipt(link: UserChannelLink, viewer: Viewer, grId: string, conversationId?: string): Promise<OutboundReply> {
+    if (!conversationId) return { body: 'I can’t do that here. Type *post goods receipt* and its number in the chat.' };
+    if (!viewer.tools.has('post_goods_receipt') || !(await this.mayRead(link, viewer, 'goods-receipt'))) return { body: 'Your account may not post goods receipts. Ask your administrator if you need access.' };
+    try {
+      const drafted = (await this.receipts.draftPostGoodsReceipt(Object.freeze({ user: viewer.user, companyId: viewer.user.companyId ?? undefined, conversationId, linkId: link.id }), { gr_id: grId })) as { task_number?: number; summary?: string; clarify?: string };
+      if (drafted.clarify) return { body: drafted.clarify };
+      if (typeof drafted.task_number !== 'number' || !drafted.summary) return { body: 'I couldn’t prepare that posting. Please try again from the menu.' };
+      return approvalReply(drafted.task_number, drafted.summary);
+    } catch (err) {
+      if (err instanceof NotFoundException) return { body: 'I couldn’t find that goods receipt any more.' };
+      throw err;
+    }
   }
 
   // ── Documents ──────────────────────────────────────────────────────────

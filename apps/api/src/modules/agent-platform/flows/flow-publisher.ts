@@ -2,6 +2,7 @@ import { ADD_PRODUCT_FLOW, ADD_PRODUCT_FLOW_JSON } from './add-product.flow';
 import { EDIT_PRODUCT_FLOW, EDIT_PRODUCT_FLOW_JSON } from './edit-product.flow';
 import { checkFlowJson } from './flow-json-limits';
 import { PURCHASE_ORDER_FLOW, PURCHASE_ORDER_FLOW_JSON } from './purchase-order.flow';
+import { RECEIVE_GOODS_FLOW, RECEIVE_GOODS_FLOW_JSON } from './receive-goods.flow';
 
 /** One form the platform publishes: its Flow JSON, its name at Meta, and the setting that holds its Flow id once it exists. */
 export type FlowDefinition = { key: string; name: string; json: unknown; idSetting: string; categories: string[] };
@@ -14,6 +15,7 @@ export const FLOW_CATALOGUE: FlowDefinition[] = [
   { key: ADD_PRODUCT_FLOW, name: 'softdigit_add_product_v1', json: ADD_PRODUCT_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_ADD_PRODUCT_ID', categories: ['OTHER'] },
   { key: EDIT_PRODUCT_FLOW, name: 'softdigit_edit_product_v1', json: EDIT_PRODUCT_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_EDIT_PRODUCT_ID', categories: ['OTHER'] },
   { key: PURCHASE_ORDER_FLOW, name: 'softdigit_purchase_order_v1', json: PURCHASE_ORDER_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_PURCHASE_ORDER_ID', categories: ['OTHER'] },
+  { key: RECEIVE_GOODS_FLOW, name: 'softdigit_receive_goods_v1', json: RECEIVE_GOODS_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_RECEIVE_GOODS_ID', categories: ['OTHER'] },
 ];
 
 /** What Meta says is wrong with a Flow JSON, as its API returns it. */
