@@ -123,6 +123,11 @@ export class InventoryWriteToolsService implements OnModuleInit {
     });
   }
 
+  /** The draft of a write-off, for the WhatsApp form: the same draft the assistant's tool makes. */
+  draftWriteOffFromForm(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+    return this.draftWriteOff(ctx, input);
+  }
+
   private async draftWriteOff(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
     if (!ctx.conversationId || !ctx.companyId) {
       throw new Error('Stock write-off drafting is only available in a chat conversation');

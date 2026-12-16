@@ -17,6 +17,12 @@ import type { OutboundReply, QuickReply } from '../channels/channel-adapter.inte
 import { IntentService, MAIN_BUTTONS } from '../intent/intent.service';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { matchRule } from '../free-answers/rules';
+import { matchShortcut } from '../free-answers/data-shortcuts.service';
+import { parseTextShortcut } from '../free-answers/text-shortcuts';
+import { MenuService } from '../menu/menu.service';
+import { FlowAnswerService, SESSION_PROBLEM_REPLY } from '../flows/flow-answer.service';
+import { FlowSessionService } from '../flows/flow-session.service';
+import { parseFlowResponse } from '../flows/flow-response';
 import { LinkService } from '../link/link.service';
 import { NotificationCommandService } from '../notifications/notification-command.service';
 import { UsageCommandService } from '../ai/usage/usage-command.service';
@@ -27,6 +33,7 @@ import { isSpreadsheet } from '../assistant/attachment-inspection';
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
 import { parseDecision } from '../tasks/approval';
+import { documentOfTask, followUpOfTask } from '../tasks/task-documents';
 import { parseChoice } from '../reading/photo-intent';
 import { ListDraftChatService } from '../reading/list-draft-chat.service';
 import { WhatsAppOutboxService, type WhatsAppSendJob } from './whatsapp-outbox.service';
@@ -45,6 +52,14 @@ export type InboundMedia = {
   waMessageId: string;
   from: string;
   mediaType: string;
+  timestamp?: Date;
+};
+
+/** A finished WhatsApp form: the `nfm_reply` message's `response_json`, as Meta sent it. */
+export type InboundFlow = {
+  waMessageId: string;
+  from: string;
+  responseJson: string;
   timestamp?: Date;
 };
 
@@ -163,6 +178,9 @@ export class ConversationService {
     private readonly photos: WhatsAppPhotoService,
     private readonly listDrafts: ListDraftChatService,
     @Optional() @Inject(FreeAnswerService) private readonly freeAnswers: FreeAnswerService | null = null,
+    @Optional() @Inject(MenuService) private readonly menus: MenuService | null = null,
+    @Optional() @Inject(FlowSessionService) private readonly flowSessions: FlowSessionService | null = null,
+    @Optional() @Inject(FlowAnswerService) private readonly flowAnswers: FlowAnswerService | null = null,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -206,6 +224,45 @@ export class ConversationService {
       .catch((err: Error) =>
         this.logger.error(`Conversation turn failed for link ${link.id}: ${err.message}`),
       );
+  }
+
+  /**
+   * A form the person finished (a WhatsApp Flow). The session is found by the token inside the answer, must be open and meant
+   * for this number, and is used up here, before anything else happens (so a repeated delivery does nothing twice). The answer
+   * is then checked and turned into a draft inside the person's company, as a text turn is.
+   */
+  async handleInboundFlow(inbound: InboundFlow): Promise<void> {
+    if (!this.flowSessions || !this.flowAnswers) return;
+    if (inbound.waMessageId) {
+      const seen = await this.prisma.message.findUnique({ where: { waMessageId: inbound.waMessageId }, select: { id: true } });
+      if (seen) return;
+    }
+    const link = await this.prisma.userChannelLink.findUnique({ where: { channel_phoneNumber: { channel: ChatChannel.WHATSAPP, phoneNumber: inbound.from } } });
+    if (!link || link.status !== ChannelLinkStatus.ACTIVE) return;
+
+    const conversation = await this.getOrCreateActiveConversation(link);
+    // Only that a form came in is kept in the chat, never what was in it.
+    await this.persistInbound(conversation, { waMessageId: inbound.waMessageId, from: inbound.from, text: '[form answered]', timestamp: inbound.timestamp });
+
+    const response = parseFlowResponse(inbound.responseJson);
+    if (!response) {
+      await this.queueReply(conversation, FlowAnswerService.unreadable());
+      return;
+    }
+    const taken = await this.flowSessions.consume(response.token, inbound.from);
+    if (!taken.ok) {
+      const said = SESSION_PROBLEM_REPLY[taken.reason];
+      if (said) await this.queueReply(conversation, { body: said });
+      else this.logger.debug(`Form answer not taken (${taken.reason}) for link ${link.id}`);
+      return;
+    }
+
+    const answers = this.flowAnswers;
+    void this.links
+      .touchLastSeen(link)
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => answers.handle(link, conversation, taken.session, response.answer)))
+      .then((reply) => this.queueReply(conversation, reply))
+      .catch((err: Error) => this.logger.error(`Form turn failed for link ${link.id}: ${err.message}`));
   }
 
   /** Waits (up to BUSY_WAIT_MS) while an earlier question of this person is being answered. */
@@ -340,9 +397,10 @@ export class ConversationService {
   private async buildReply(
     link: UserChannelLink,
     conversation: Conversation,
-    rawText: string,
+    typedText: string,
     inboundMessageId: string,
   ): Promise<OutboundReply> {
+    let rawText = typedText;
     // 1. Notification preference commands — must execute before intent/AI.
     const notifCommand = this.notifCommands.detect(rawText);
     if (notifCommand) return this.notifCommands.execute(link, notifCommand);
@@ -351,11 +409,35 @@ export class ConversationService {
     // 1b. "usage" / "limit": what is left of the month's AI allowance. No AI call, so it answers even at 100%.
     if (this.usageCommand.detect(rawText)) return this.usageCommand.reply(link);
 
+    // 1c. The menu and document retrieval, with no AI call: a tapped menu row or list pick, or "send invoice 42". A row that
+    // is a report or a request to draft carries on below as if the person had typed it. Taps are answered even while a draft
+    // is waiting, so the menu can always be used to get around.
+    let menuTap = false;
+    if (this.menus && MenuService.recognises(rawText)) {
+      const outcome = await this.menus.handle(link, rawText, conversation.id);
+      if (outcome && 'reply' in outcome) return outcome.reply;
+      if (outcome && 'rewrite' in outcome) {
+        rawText = outcome.rewrite;
+        menuTap = true;
+      }
+    }
+    // A read-only report tapped from the menu is not a reply to the waiting draft: it is answered, and the draft keeps waiting.
+    // (Both the fixed report buttons and the typed ones, such as "sales this month" and "top selling this month".)
+    const readOnlyTap = menuTap && (matchShortcut(rawText) !== null || parseTextShortcut(rawText) !== null);
+
     // 2. Task pending — approve/cancel takes priority.
-    const pending = await this.tasks.findPending(conversation.id);
+    const pending = readOnlyTap ? null : await this.tasks.findPending(conversation.id);
     if (pending) {
-      const decision = await this.taskFlow.handleDecision(link, pending, rawText);
-      if (decision) return { body: decision };
+      const decision = await this.taskFlow.decide(link, pending, rawText);
+      if (decision) {
+        // What an approval made may come with its document (a purchase order's PDF), sent after the confirmation.
+        const made = decision.result === undefined ? null : documentOfTask(pending.type, decision.result);
+        const attachment = made ? { attachment: { kind: made.kind, id: made.id, filename: made.filename, caption: made.caption } } : {};
+        // A goods receipt saved as a draft comes with a button to post it to stock (its own approval, not this one).
+        const next = made?.followUp ?? (decision.result === undefined ? null : followUpOfTask(pending.type, decision.result));
+        if (next) return { body: decision.reply, buttons: [{ id: next.id, title: next.title }], prompt: next.prompt, ...attachment };
+        return { body: decision.reply, ...attachment };
+      }
     }
     // Choosing products or a PO for a reading, Edit, a correction in plain words, or "retry": answered here, no AI call.
     const listReply = await this.listDrafts.handle(link, conversation, rawText, pending);
@@ -394,7 +476,15 @@ export class ConversationService {
           lastReply: matchRule(rawText)?.name === 'thanks' ? await this.lastReply(conversation.id) : null,
         })
       : this.intents.match(rawText);
-    if (free) return 'live' in free && free.live ? this.postProcessAiReply(free.body) : free;
+    if (free) {
+      // A greeting or "help" opens the menu: the same words above it, the eight sections to choose from.
+      const rule = matchRule(rawText)?.name;
+      if (this.menus && (rule === 'greeting' || rule === 'help')) {
+        const menu = await this.menus.mainMenu(link, free.body);
+        if (menu) return menu;
+      }
+      return 'live' in free && free.live ? this.postProcessAiReply(free.body) : free;
+    }
 
     // 4. Translate button IDs to natural-language queries for the AI.
     const text = this.intents.resolveButtonId(rawText);
@@ -451,7 +541,7 @@ export class ConversationService {
   /** Words that may be the caption of photos just sent: not an approval, a button, or a command with its own answer. */
   private isNoteText(text: string): boolean {
     const t = text.trim();
-    if (!t || parseDecision(t) !== null || parseChoice(t)) return false;
+    if (!t || parseDecision(t) !== null || parseChoice(t) || MenuService.recognises(t)) return false;
     if (/^(edit|retry)\b/i.test(t)) return false;
     return !this.usageCommand.detect(t) && !this.notifCommands.detect(t);
   }

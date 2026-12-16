@@ -552,6 +552,7 @@ model Company {
   documentWhatsAppOutbox   DocumentWhatsAppOutbox[]
   userChannelLinks         UserChannelLink[]
   whatsAppLinkTokens       WhatsAppLinkToken[]
+  whatsAppFlowSessions     WhatsAppFlowSession[]
   whatsAppDevices          WhatsAppDevice[]
   conversations            Conversation[]
   aiSettings               AiSettings?
@@ -1679,6 +1680,7 @@ model User {
   agentTasksRequested    AgentTask[]         @relation("AgentTasksRequested")
   agentTasksApproved     AgentTask[]         @relation("AgentTasksApproved")
   whatsAppLinkTokens     WhatsAppLinkToken[]
+  whatsAppFlowSessions   WhatsAppFlowSession[]
   whatsAppDevices        WhatsAppDevice[]
   whatsAppDevicesRevoked WhatsAppDevice[]    @relation("WhatsAppDeviceRevoker")
   consents               UserConsent[]
@@ -6193,6 +6195,7 @@ model UserChannelLink {
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   conversations Conversation[]
+  flowSessions  WhatsAppFlowSession[]
 
   @@unique([channel, phoneNumber])
   @@index([userId])
@@ -6307,6 +6310,7 @@ model Conversation {
   userChannelLink UserChannelLink @relation(fields: [userChannelLinkId], references: [id], onDelete: Cascade)
   messages        Message[]
   agentTasks      AgentTask[]
+  flowSessions    WhatsAppFlowSession[]
 
   @@index([companyId, lastMessageAt])
   @@index([userChannelLinkId, status])
@@ -6668,6 +6672,44 @@ model AgentTaskStep {
 
   @@unique([taskId, order])
   @@map("agent_task_steps")
+}
+
+/// A WhatsApp form (a Flow) sent to a linked person, waiting for its answer. The Flow token is random and kept only as a
+/// hash; the form is answered once, by the number it was sent to, before it expires. What the form was opened with is kept in
+/// `context` so an answer can be checked against what was offered (the database stays the authority).
+model WhatsAppFlowSession {
+  id                String                    @id @default(uuid()) @db.Uuid
+  companyId         String                    @map("company_id") @db.Uuid
+  userId            String                    @map("user_id") @db.Uuid
+  userChannelLinkId String                    @map("user_channel_link_id") @db.Uuid
+  conversationId    String                    @map("conversation_id") @db.Uuid
+  /// Which form: "add_product".
+  flowKey           String                    @map("flow_key") @db.VarChar(40)
+  /// SHA-256 of the flow_token sent with the form. The token itself is never stored.
+  tokenHash         String                    @unique @map("token_hash")
+  status            WhatsAppFlowSessionStatus @default(OPEN)
+  /// What was offered: the ids of the warehouses, storage locations, categories and units in the form.
+  context           Json?
+  expiresAt         DateTime                  @map("expires_at") @db.Timestamptz(6)
+  submittedAt       DateTime?                 @map("submitted_at") @db.Timestamptz(6)
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userChannelLink UserChannelLink @relation(fields: [userChannelLinkId], references: [id], onDelete: Cascade)
+  conversation    Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([status, expiresAt])
+  @@index([userChannelLinkId, flowKey, status])
+  @@index([companyId, createdAt])
+  @@map("whatsapp_flow_sessions")
+}
+
+enum WhatsAppFlowSessionStatus {
+  OPEN
+  SUBMITTED
+  EXPIRED
+  CANCELLED
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

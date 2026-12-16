@@ -54,19 +54,27 @@ export class TaskFlowService {
    * then routes it to the AI with the draft in context (the "edit" path).
    */
   async handleDecision(link: UserChannelLink, task: AgentTaskWithSteps, text: string): Promise<string | null> {
+    return (await this.decide(link, task, text))?.reply ?? null;
+  }
+
+  /**
+   * The same, with what an approval made: `result` is set only when the task was approved and ran, so the caller can send what it
+   * made (the purchase order's PDF) after the confirmation.
+   */
+  async decide(link: UserChannelLink, task: AgentTaskWithSteps, text: string): Promise<{ reply: string; result?: unknown } | null> {
     const decision = parseDecision(text);
     // A decision naming another task (an old button, "approve #12") must not
     // act on the current draft.
     const named = decision ? decisionTaskNumber(text) : null;
     if (named !== null && named !== task.taskNumber) {
-      return TASK_REPLIES.staleDecision(named, task.taskNumber);
+      return { reply: TASK_REPLIES.staleDecision(named, task.taskNumber) };
     }
     // Money moves only with a fingerprint in the app: a text reply never approves it (AI-4).
-    if (decision === 'approve' && this.registry.get(task.type)?.stepUp) return TASK_REPLIES.approveInApp(task.taskNumber);
+    if (decision === 'approve' && this.registry.get(task.type)?.stepUp) return { reply: TASK_REPLIES.approveInApp(task.taskNumber) };
     if (decision === 'approve') return this.approve(link, task);
     if (decision === 'reject') {
       const cancelled = await this.tasks.cancel(task.id, 'Rejected by user');
-      return cancelled ? TASK_REPLIES.cancelled(task.taskNumber) : TASK_REPLIES.alreadyDecided(task.taskNumber);
+      return { reply: cancelled ? TASK_REPLIES.cancelled(task.taskNumber) : TASK_REPLIES.alreadyDecided(task.taskNumber) };
     }
     return null;
   }
@@ -80,10 +88,11 @@ export class TaskFlowService {
     );
   }
 
-  private async approve(link: UserChannelLink, task: AgentTaskWithSteps): Promise<string> {
+  private async approve(link: UserChannelLink, task: AgentTaskWithSteps): Promise<{ reply: string; result?: unknown }> {
     const user = await this.links.buildRequestUser(link);
-    if (!user) return TASK_REPLIES.accountInactive;
-    return (await this.approveAs(user, task)).reply;
+    if (!user) return { reply: TASK_REPLIES.accountInactive };
+    const outcome = await this.approveAs(user, task);
+    return { reply: outcome.reply, ...(outcome.ok ? { result: outcome.result } : {}) };
   }
 
   /**

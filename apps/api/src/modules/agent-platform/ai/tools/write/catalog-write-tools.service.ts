@@ -35,7 +35,7 @@ type CreateProductPayload = {
   gstRate?: number;
   brand?: string;
   hsnCode?: string;
-  plants: Array<{ shopId: string; openingStock: number }>;
+  plants: Array<{ shopId: string; storageLocationId?: string; openingStock: number }>;
 };
 
 type UpdateProductPayload = {
@@ -60,6 +60,7 @@ const UPDATABLE_FIELDS: Record<string, string> = {
   description: 'description',
   category: 'category',
   gst_rate: 'gstRate',
+  hsn_code: 'hsnCode',
   brand: 'brand',
   is_active: 'isActive',
 };
@@ -134,6 +135,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
           category: { type: 'string' },
           gst_rate: { type: 'number', minimum: 0, maximum: 28 },
           brand: { type: 'string' },
+          hsn_code: { type: 'string', description: 'HSN code (4 to 8 digits)' },
           is_active: { type: 'boolean', description: 'false to deactivate, true to reactivate' },
         },
       },
@@ -248,7 +250,12 @@ export class CatalogWriteToolsService implements OnModuleInit {
     });
   }
 
-  private async draftCreateProduct(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+  /**
+   * Drafts a new product for approval. The assistant's `create_product` tool calls it, and so does the WhatsApp form's answer,
+   * which also gives `storage_location_id` and `opening_stock` (checked against the database before it gets here) and
+   * `warehouse_label` / `storage_location_label` (shown in the summary only).
+   */
+  async draftCreateProduct(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
     if (!ctx.conversationId || !ctx.companyId) {
       throw new Error('Product drafting is only available in a chat conversation');
     }
@@ -270,6 +277,11 @@ export class CatalogWriteToolsService implements OnModuleInit {
     }
 
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
+    const openingGiven = input.opening_stock !== undefined && input.opening_stock !== null && input.opening_stock !== '';
+    const openingStock = openingGiven ? Number(input.opening_stock) : 0;
+    if (!Number.isFinite(openingStock) || openingStock < 0) throw new Error('opening_stock must be ≥ 0');
+    const storageLocationId = typeof input.storage_location_id === 'string' && input.storage_location_id.trim() ? input.storage_location_id.trim() : undefined;
+    const label = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
     const payload: CreateProductPayload = {
       ...(productCode ? { productCode } : {}),
       description,
@@ -282,7 +294,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
         : {}),
       ...(typeof input.brand === 'string' && input.brand.trim() ? { brand: input.brand.trim() } : {}),
       ...(typeof input.hsn_code === 'string' && input.hsn_code.trim() ? { hsnCode: input.hsn_code.trim() } : {}),
-      plants: [{ shopId, openingStock: 0 }],
+      plants: [{ shopId, ...(storageLocationId ? { storageLocationId } : {}), openingStock }],
     };
 
     const task = await this.tasks.createDraft({
@@ -298,7 +310,11 @@ export class CatalogWriteToolsService implements OnModuleInit {
         `Category: ${category} | UoM: ${payload.uom}`,
         `Buy: ${money(purchasePrice)}${buyGiven ? '' : ' (same as selling: tell me if it’s different)'} | Sell: ${money(sellingPrice)}`,
         ...(payload.gstRate !== undefined ? [`GST: ${payload.gstRate}%`] : []),
-        `Starts with zero stock — add stock via a goods receipt.`,
+        ...(payload.brand ? [`Brand: ${payload.brand}`] : []),
+        ...(payload.hsnCode ? [`HSN: ${payload.hsnCode}`] : []),
+        ...(label(input.warehouse_label) ? [`Warehouse: ${label(input.warehouse_label)}`] : []),
+        ...(label(input.storage_location_label) ? [`Storage location: ${label(input.storage_location_label)}`] : []),
+        openingStock > 0 ? `Opening stock: ${openingStock.toLocaleString('en-IN')} ${payload.uom}` : `Starts with zero stock — add stock via a goods receipt.`,
         '',
         'Reply *approve* to create this product, *cancel* to discard, or tell me what to change.',
       ].join('\n'),
@@ -313,7 +329,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
     };
   }
 
-  private async draftUpdateProduct(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+  /** Drafts a product update for approval. The assistant's `update_product` tool calls it, and so does the WhatsApp edit form's answer. */
+  async draftUpdateProduct(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
     if (!ctx.conversationId || !ctx.companyId) {
       throw new Error('Product drafting is only available in a chat conversation');
     }

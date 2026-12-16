@@ -14,6 +14,6 @@ import { ProductTaxService } from './product-tax.service';
   imports: [StockModule, BillingModule, DocumentSeriesModule],
   controllers: [ProductsController, ProductCategoriesController],
   providers: [ProductsService, ProductTaxService, GstHsnService, ProductImageStorageService, ProductCategoriesService],
-  exports: [ProductsService, ProductTaxService],
+  exports: [ProductsService, ProductTaxService, ProductCategoriesService],
 })
 export class ProductsModule {}

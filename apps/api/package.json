@@ -24,6 +24,7 @@
     "otp:test-send": "ts-node --transpile-only -r tsconfig-paths/register scripts/otp-test-send.ts",
     "mail:preview": "ts-node --transpile-only -r tsconfig-paths/register scripts/mail-preview.ts",
     "push:test-send": "ts-node --transpile-only -r tsconfig-paths/register scripts/push-test-send.ts",
+    "whatsapp:flows": "ts-node --transpile-only -r tsconfig-paths/register scripts/whatsapp-flows.ts",
     "products:tenant-check": "ts-node --transpile-only -r tsconfig-paths/register scripts/products-tenant-check.ts",
     "client:create-trial": "ts-node --transpile-only -r tsconfig-paths/register scripts/create-client-trial.ts",
     "test": "jest --config ./jest.config.js",

@@ -10,6 +10,7 @@ import { callCostMicros, isPriced, microsToCents } from './usage/model-cost';
 import { UserAllowanceService } from './usage/user-allowance.service';
 import { AiGuardrailsService } from './usage/ai-guardrails.service';
 import type { AiCallUsage } from './provider/ai-provider.interface';
+import { hasToolCallMarkup } from './provider/tool-markup';
 
 const SUMMARIZE_AFTER = 14; // trigger when history reaches this many messages
 const SUMMARIZE_SYSTEM = `You are a conversation summarizer for an ERP WhatsApp assistant.
@@ -112,7 +113,8 @@ export class SummarizationService {
         });
       }
 
-      if (result.text?.trim()) {
+      // A summary is put into later prompts: one that wrote a tool call as text is not kept.
+      if (result.text?.trim() && !hasToolCallMarkup(result.text)) {
         await this.prisma.conversation.update({
           where: { id: conversationId },
           data: { summary: result.text.trim() },

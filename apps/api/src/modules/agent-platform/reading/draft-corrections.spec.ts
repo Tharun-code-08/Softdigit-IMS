@@ -43,6 +43,25 @@ describe('parseCorrections: what people write to fix a list', () => {
     expect(po('date 2026-12-13')).toEqual([{ op: 'header', field: 'date', value: '2026-12-13' }]);
   });
 
+  it('storage location, said the ways people say it (the "Update storage to main" message)', () => {
+    const at = (value: string) => [{ op: 'header', field: 'location', value }];
+    expect(po('location Main')).toEqual(at('Main'));
+    expect(po('Update storage to main')).toEqual(at('main'));
+    expect(po('update the storage location to Main Rack')).toEqual(at('Main Rack'));
+    expect(po('change location to Cold Room.')).toEqual(at('Cold Room'));
+    expect(po('storage: Main')).toEqual(at('Main'));
+    expect(po('store it in Main')).toEqual(at('Main'));
+    expect(po('keep them in the Back Store')).toEqual(at('Back Store'));
+    expect(po('move all of them to Main')).toEqual(at('Main'));
+  });
+
+  it('does not take other sentences for a storage location', () => {
+    expect(po('storage')).toBeNull();
+    expect(po('update storage')).toBeNull();
+    expect(po('store')).toBeNull();
+    expect(po('where is the storage located and what is in it, tell me everything you know please')).toBeNull();
+  });
+
   it('several corrections, one per line, in order', () => {
     expect(po('3 qty 20\nremove 5; 4 rate 45')).toEqual([
       { op: 'set', line: 3, field: 'quantity', value: 20 },

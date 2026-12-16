@@ -9,8 +9,11 @@ import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 
 const CREATE_ST = 'inventory.create_stock_transfer';
+const POST_ST = 'inventory.post_stock_transfer';
 
 type StResult = { id?: string; transferNumber?: string; items?: unknown[] };
+
+type StDetail = { id: string; transferNumber?: string; status?: string; fromShop?: { shopName?: string | null } | null; toShop?: { shopName?: string | null } | null; items?: Array<{ quantity: unknown; uom?: string | null; product?: { description?: string | null; productCode?: string | null } | null }> };
 
 type ProductRow = {
   id: string;
@@ -93,6 +96,29 @@ export class StockTransferWriteToolsService implements OnModuleInit {
       handler: (ctx, input) => this.draftStockTransfer(ctx, input),
     });
 
+    this.registry.register({
+      name: 'post_stock_transfer',
+      id: POST_ST,
+      description:
+        'Draft the posting of a stock transfer that is still a DRAFT, for the user to approve. This does NOT move stock: the user must reply "approve". ' +
+        'Approving POSTS the transfer: stock leaves the source warehouse and arrives at the destination right away. Provide transfer_id or an exact transfer_number. Relay the returned summary verbatim.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          transfer_id: { type: 'string', description: 'Stock transfer id, if known' },
+          transfer_number: { type: 'string', description: 'Exact transfer number' },
+        },
+        required: [],
+      },
+      requiredPermission: 'stock_transfer:create',
+      featureFlag: 'stock',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftPostStockTransfer(ctx, input),
+    });
+
     this.executor.registerRunner({
       name: CREATE_ST,
       run: (user, payload, task, step) =>
@@ -115,6 +141,67 @@ export class StockTransferWriteToolsService implements OnModuleInit {
         );
       },
     });
+
+    this.executor.registerRunner({
+      name: POST_ST,
+      run: (user, payload, task, step) => this.stockTransfers.post(user, String((payload as { transferId?: unknown }).transferId ?? ''), `agent-task:${task.id}:${step.order}`),
+      verify: (result) => {
+        const st = result as StResult & { status?: string };
+        if (!st?.id || st.status !== 'POSTED') throw new Error('Posting the stock transfer returned an unexpected result');
+      },
+      describe: (result) => {
+        const number = (result as StResult).transferNumber;
+        return `✅ Stock transfer${number ? ` *${number}*` : ''} posted: the stock has moved.`;
+      },
+    });
+  }
+
+  /** The draft of a transfer, for the WhatsApp form: the same draft the assistant's tool makes. */
+  draftTransferFromForm(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+    return this.draftStockTransfer(ctx, input);
+  }
+
+  /**
+   * The draft of posting a transfer that was saved as a draft: read as this person, must still be a draft with lines; the task keeps
+   * only its id. Approving runs `StockTransfersService.post` (the app's Post button), which checks stock and both warehouses again.
+   */
+  async draftPostStockTransfer(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+    if (!ctx.conversationId || !ctx.companyId) throw new Error('Posting a stock transfer is only available in a chat conversation');
+    let transfer: StDetail | undefined;
+    if (typeof input.transfer_id === 'string' && input.transfer_id.trim()) {
+      transfer = (await this.stockTransfers.get(ctx.user, input.transfer_id.trim())) as unknown as StDetail;
+    } else {
+      const query = String(input.transfer_number ?? '').trim().toLowerCase();
+      if (!query) throw new Error('transfer_id or transfer_number is required');
+      const found = (await this.stockTransfers.list(ctx.user, { take: 50 } as never)) as { data?: Array<{ id: string; transferNumber?: string }> };
+      const match = (found.data ?? []).find((row) => row.transferNumber?.toLowerCase() === query);
+      if (!match) return { clarify: `No recent stock transfer is numbered "${input.transfer_number}". Ask the user for the exact number.` };
+      transfer = (await this.stockTransfers.get(ctx.user, match.id)) as unknown as StDetail;
+    }
+    if (!transfer?.id) throw new Error('Stock transfer could not be resolved');
+    if (transfer.status !== 'DRAFT') return { clarify: `Stock transfer ${transfer.transferNumber ?? transfer.id} is ${String(transfer.status).toLowerCase()}: nothing to post.` };
+    const items = transfer.items ?? [];
+    if (items.length === 0) return { clarify: `Stock transfer ${transfer.transferNumber ?? transfer.id} has no lines to post.` };
+
+    const lines = items.map((i) => `- ${[Number(i.quantity), i.uom].filter(Boolean).join(' ')} × ${i.product?.description ?? 'product'}`);
+    const task = await this.tasks.createDraft({
+      companyId: ctx.companyId,
+      conversationId: ctx.conversationId,
+      requestedById: ctx.user.id,
+      type: POST_ST,
+      payload: { transferId: transfer.id, transferNumber: transfer.transferNumber },
+      summary: [
+        `🔄 *Post stock transfer ${transfer.transferNumber ?? ''}*`.trim(),
+        `From: ${transfer.fromShop?.shopName ?? '—'}`,
+        `To: ${transfer.toShop?.shopName ?? '—'}`,
+        ...lines,
+        '',
+        '⚠️ Approving POSTS this transfer: the stock leaves the source warehouse and arrives at the destination right away.',
+        'Reply *approve* to post it, or *cancel* to leave it as a draft.',
+      ].join('\n'),
+      steps: [POST_ST],
+    });
+    return { task_number: task.taskNumber, status: task.status, summary: task.summary, note: 'Draft created. The user must reply "approve" to post the transfer, or "cancel".' };
   }
 
   private async draftStockTransfer(

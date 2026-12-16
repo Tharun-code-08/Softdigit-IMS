@@ -63,7 +63,7 @@ function buildHarness() {
   );
   service.onModuleInit();
   const tool = registry.get('sales.create_invoice')!;
-  return { registry, executor, tasks, customers, shops, salesOrders, invoices, tool };
+  return { registry, executor, tasks, customers, shops, salesOrders, invoices, tool, service };
 }
 
 describe('InvoiceWriteToolsService — create_invoice tool', () => {
@@ -212,5 +212,25 @@ describe('InvoiceWriteToolsService — create_invoice tool', () => {
     expect(runner.describe(result)).toContain('INV-1');
     expect(runner.describe(result)).toContain('₹450');
     expect(runner.describe(result)).toContain('issued');
+  });
+});
+
+describe('InvoiceWriteToolsService — a customer chosen by id (the WhatsApp form)', () => {
+  it('names the customer in the draft, read as this person, and keeps the chosen warehouse', async () => {
+    const h = buildHarness();
+    (h.customers as Record<string, unknown>).get = jest.fn().mockResolvedValue(acme);
+    const out = (await h.service.draftInvoiceFromForm(ctx, { customer_id: 'cust-1', shop_id: 'shop-1', total_value: 1200, due_date: '2099-01-31', remarks: 'Net 30' })) as { summary: string };
+    expect(((h.customers as unknown) as { get: jest.Mock }).get).toHaveBeenCalledWith(user, 'cust-1');
+    const payload = (h.tasks.createDraft.mock.calls[0][0] as { payload: Record<string, unknown> }).payload;
+    expect(payload).toMatchObject({ shopId: 'shop-1', customerId: 'cust-1', totalValue: 1200, dueDate: '2099-01-31', remarks: 'Net 30' });
+    expect(out.summary).toContain('Acme Traders (CUST01)');
+    expect(out.summary).toContain('ISSUES this invoice immediately');
+  });
+
+  it('a customer that cannot be read still makes the draft, carrying the id (the invoice service decides at approval)', async () => {
+    const h = buildHarness();
+    (h.customers as Record<string, unknown>).get = jest.fn().mockRejectedValue(new Error('not found'));
+    const out = (await h.service.draftInvoiceFromForm(ctx, { customer_id: 'cust-9', total_value: 10 })) as { summary: string };
+    expect(out.summary).toContain('cust-9');
   });
 });

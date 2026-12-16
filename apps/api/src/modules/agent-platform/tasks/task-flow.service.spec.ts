@@ -178,3 +178,38 @@ describe('TaskFlowService: drafts with several steps', () => {
     await expect(h.service.approveAs({ ...requestUser, permissions: ['purchase_order:create', 'product:create'] } as RequestUser, needs)).resolves.toMatchObject({ ok: true });
   });
 });
+
+describe('TaskFlowService.decide: the same decisions, with what an approval made', () => {
+  it('an approval that ran gives its reply and its result, so what it made can be sent', async () => {
+    const h = buildHarness();
+    await expect(h.service.decide(link, pending, 'approve')).resolves.toEqual({ reply: '✅ PO created', result: { id: 'po1' } });
+  });
+
+  it('an approval that failed, was refused or was stale gives a reply and no result', async () => {
+    const failed = buildHarness();
+    failed.executor.execute.mockResolvedValue({ ok: false, error: 'boom', done: [] });
+    const out = await failed.service.decide(link, pending, 'approve');
+    expect(out).toEqual({ reply: TASK_REPLIES.failed(421, 'boom') });
+    expect(out).not.toHaveProperty('result');
+
+    const lost = buildHarness();
+    lost.tasks.approveTransition.mockResolvedValue(false);
+    expect(await lost.service.decide(link, pending, 'approve')).not.toHaveProperty('result');
+
+    const stale = buildHarness();
+    await expect(stale.service.decide(link, pending, 'approve #400')).resolves.toEqual({ reply: TASK_REPLIES.staleDecision(400, 421) });
+  });
+
+  it('a cancel, a money draft and a non-decision give no result', async () => {
+    const h = buildHarness();
+    await expect(h.service.decide(link, pending, 'cancel')).resolves.toEqual({ reply: TASK_REPLIES.cancelled(421) });
+    await expect(h.service.decide(link, pending, 'change qty to 25')).resolves.toBeNull();
+    h.links.buildRequestUser.mockResolvedValue(null);
+    await expect(h.service.decide(link, pending, 'approve')).resolves.toEqual({ reply: TASK_REPLIES.accountInactive });
+  });
+
+  it('handleDecision is the same answer as text', async () => {
+    const h = buildHarness();
+    await expect(h.service.handleDecision(link, pending, 'approve')).resolves.toBe('✅ PO created');
+  });
+});

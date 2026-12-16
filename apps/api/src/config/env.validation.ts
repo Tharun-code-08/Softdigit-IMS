@@ -234,6 +234,25 @@ export const envValidationSchema = Joi.object({
   WHATSAPP_BUSINESS_GRAPH_URL: Joi.string().uri().optional(),
   // A connected number that also sends documents for workspaces that have none of their own.
   WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  // WhatsApp forms (Flows) the assistant sends: the id Meta gives a Flow once `npm run whatsapp:flows` has created it. Without
+  // it the form is not offered and the assistant asks in chat as before. WHATSAPP_FLOWS_MODE=draft opens the unpublished
+  // version, for trying a form on a phone before it is published. WHATSAPP_PLATFORM_WABA_ID (already used for the sign-in
+  // code template) is also what the script needs to create the Flow.
+  WHATSAPP_FLOW_ADD_PRODUCT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_EDIT_PRODUCT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_PURCHASE_ORDER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_SALES_ORDER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_INVOICE_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_STOCK_TRANSFER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_WRITE_OFF_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_STOCK_COUNT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_CUSTOMER_RETURN_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_SUPPLIER_RETURN_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_RECEIVE_GOODS_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOWS_MODE: Joi.string().trim().lowercase().valid('draft', 'published').optional(),
+  // Comma-separated company ids: only these workspaces are offered the forms (for trying them on a server others use).
+  // Unset or empty: every workspace. A value with no id in it is refused, so a slip cannot open the forms to all.
+  WHATSAPP_FLOWS_COMPANY_IDS: Joi.string().trim().empty('').pattern(/^[\w-]+(\s*,\s*[\w-]+)*(\s*,)?$/).optional(),
 
   // Agent Platform — AI layer. Provider-neutral config: switching providers is
   // env-only (AI_PROVIDER selects the implementation behind the DI token).
