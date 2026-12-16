@@ -243,6 +243,8 @@ What the user has to do (Meta side; nothing here can do it):
 2. `npm run whatsapp:flows --workspace=api` creates the draft and prints its id and any problems Meta finds. Fix those first: this is the first time the JSON meets Meta's own validator.
 3. Set `WHATSAPP_FLOW_ADD_PRODUCT_ID` to that id and `WHATSAPP_FLOWS_MODE=draft`, deploy, and try it on a phone with the unpublished version.
 4. When it behaves, `npm run whatsapp:flows --workspace=api -- --publish`, then remove `WHATSAPP_FLOWS_MODE`.
+
+A Flow id switches its form on for **every workspace** on that server, in draft mode too. To try forms on a server that others use, set `WHATSAPP_FLOWS_COMPANY_IDS` to the test company's id (comma-separated for several) before setting any Flow id: everyone else is asked in chat as before. Remove it when the forms are ready for all. It limits the forms only, not the menu.
 5. Run the migration (`20270625000000_whatsapp_flow_sessions`) as part of the normal release.
 
 Open risks, in order:

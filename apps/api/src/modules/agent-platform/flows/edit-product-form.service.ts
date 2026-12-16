@@ -12,6 +12,7 @@ import { EDIT_PRODUCT_FLOW, EDIT_PRODUCT_SCREEN, STATUS_OPTIONS, type EditProduc
 import type { EditBefore, EditContext, EditPrefill } from './edit-product-answer';
 import { FLOW_LIMITS, optionTitle } from './flow-json-limits';
 import { FlowSessionService } from './flow-session.service';
+import { flowsOpenTo } from './flow-access';
 
 const CTA = 'Edit product';
 const INTRO = (label: string) => `I’ll open the details of ${label} to change. Anything you leave alone stays as it is, and you review the change here before it is saved.`;
@@ -40,8 +41,8 @@ export class EditProductFormService {
   ) {}
 
   /** The form is sent only when its Flow has been published and its id is set (WHATSAPP_FLOW_EDIT_PRODUCT_ID). */
-  isAvailable(): boolean {
-    return Boolean(this.flowId());
+  isAvailable(companyId: string): boolean {
+    return Boolean(this.flowId()) && flowsOpenTo(this.config, companyId);
   }
 
   private flowId(): string {
@@ -63,7 +64,7 @@ export class EditProductFormService {
    * (not set up, not allowed, module off), and the caller carries on in chat.
    */
   async open(link: UserChannelLink, user: RequestUser, conversationId: string, productId: string, prefill: EditPrefill = {}): Promise<OutboundReply | null> {
-    if (!this.isAvailable() || !(await this.mayEdit(user))) return null;
+    if (!this.isAvailable(link.companyId) || !(await this.mayEdit(user))) return null;
     let product: ProductView;
     try {
       product = (await this.products.get(user, productId)) as unknown as ProductView;

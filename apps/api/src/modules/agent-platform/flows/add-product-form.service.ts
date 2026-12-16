@@ -20,6 +20,7 @@ import {
 } from './add-product.flow';
 import { FLOW_LIMITS, optionTitle } from './flow-json-limits';
 import { FlowSessionService } from './flow-session.service';
+import { flowsOpenTo } from './flow-access';
 
 /** What the person or the assistant already knows about the product: it fills the form's fields. */
 export type AddProductPrefill = Partial<{
@@ -73,8 +74,8 @@ export class AddProductFormService {
   ) {}
 
   /** The form is sent only when its Flow has been published and its id is set (WHATSAPP_FLOW_ADD_PRODUCT_ID). */
-  isAvailable(): boolean {
-    return Boolean(this.flowId());
+  isAvailable(companyId: string): boolean {
+    return Boolean(this.flowId()) && flowsOpenTo(this.config, companyId);
   }
 
   private flowId(): string {
@@ -91,7 +92,7 @@ export class AddProductFormService {
    * off): the caller then carries on in chat as before.
    */
   async open(link: UserChannelLink, user: RequestUser, conversationId: string, prefill: AddProductPrefill = {}): Promise<OutboundReply | null> {
-    if (!this.isAvailable()) return null;
+    if (!this.isAvailable(link.companyId)) return null;
     if (ToolRegistry.missingPermission(user, this.registry.get('create_product'))) return null;
     if (!user.companyId || !(await this.modules.isEnabled(user.companyId, user.shopId ?? null, 'products'))) return null;
 

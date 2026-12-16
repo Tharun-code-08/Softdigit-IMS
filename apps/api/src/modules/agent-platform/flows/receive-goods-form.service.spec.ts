@@ -50,7 +50,7 @@ describe('ReceiveGoodsFormService.open', () => {
       expect(h.purchaseOrders.get).not.toHaveBeenCalled();
       expect(h.sessions.open).not.toHaveBeenCalled();
     }
-    expect(build({ flowId: null }).service.isAvailable()).toBe(false);
+    expect(build({ flowId: null }).service.isAvailable('c1')).toBe(false);
   });
 
   it('asks the goods receipt permission and the goods receipts module', async () => {

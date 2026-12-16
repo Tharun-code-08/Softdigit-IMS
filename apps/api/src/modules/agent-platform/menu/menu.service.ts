@@ -82,9 +82,9 @@ export class MenuService {
     const activityAsk = id || request || edit || receive || salesAsk ? null : parseActivityRequest(text);
     if (!id && !request && !edit && !receive && !salesAsk && !activityAsk) return null;
     // A typed "edit product ..." is the menu's only when the edit form can be offered; otherwise the assistant takes it, as before.
-    if (edit && (!conversationId || !this.editProductForm.isAvailable())) return null;
+    if (edit && (!conversationId || !this.editProductForm.isAvailable(link.companyId))) return null;
     // Likewise "receive PO 42": the menu's only when the receive form can be offered.
-    if (receive && (!conversationId || !this.receiveForm.isAvailable())) return null;
+    if (receive && (!conversationId || !this.receiveForm.isAvailable(link.companyId))) return null;
     // "invoice SO 42" and "confirm SO 42" make a draft in this chat, so they need one; a payment status only reads.
     if (salesAsk && salesAsk.type !== 'payment-status' && !conversationId) return null;
 
@@ -197,7 +197,7 @@ export class MenuService {
       }
       case 'receive':
         // The receive form when it can be offered; otherwise the assistant asks in chat, as it did before forms existed.
-        if (!conversationId || !this.receiveForm.isAvailable() || !(await this.receiveForm.mayReceive(viewer.user))) return { rewrite: action.fallback };
+        if (!conversationId || !this.receiveForm.isAvailable(link.companyId) || !(await this.receiveForm.mayReceive(viewer.user))) return { rewrite: action.fallback };
         return { reply: await this.receiveGoods(link, viewer, {}, conversationId) };
       case 'sales': {
         if (!conversationId) return { reply: { body: 'I can’t do that here. Type *invoice SO* or *confirm SO* and its number in the chat.' } };
