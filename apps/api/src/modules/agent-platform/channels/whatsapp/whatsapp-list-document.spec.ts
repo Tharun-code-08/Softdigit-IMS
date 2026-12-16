@@ -107,7 +107,8 @@ describe('WhatsAppAdapter.sendFlow', () => {
     expect(params.flow_action_payload.screen).toBe('ADD_PRODUCT');
     // As Meta's guide documents it: the data is a JSON object serialized as a string.
     expect(typeof params.flow_action_payload.data).toBe('string');
-    expect(JSON.parse(params.flow_action_payload.data)).toEqual(flow.data);
+    // Starting values travel in init_values (the published form reads them from its Form), empty ones left out.
+    expect(JSON.parse(params.flow_action_payload.data)).toEqual({ categories: flow.data.categories, init_values: { name: 'Rice' } });
     expect(params).not.toHaveProperty('mode');
   });
 

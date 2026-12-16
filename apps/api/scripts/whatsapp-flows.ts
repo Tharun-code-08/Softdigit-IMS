@@ -15,7 +15,7 @@
 import { config as loadEnv } from 'dotenv';
 import { join } from 'path';
 import { checkFlowJson } from '../src/modules/agent-platform/flows/flow-json-limits';
-import { FLOW_CATALOGUE, FlowPublisher, describeValidationError } from '../src/modules/agent-platform/flows/flow-publisher';
+import { FLOW_CATALOGUE, FlowPublisher, describeValidationError, publishedJson } from '../src/modules/agent-platform/flows/flow-publisher';
 
 async function main() {
   // Like prisma.config.ts: apps/api/.env, with variables already set taking precedence.
@@ -26,7 +26,7 @@ async function main() {
   if (flags.includes('--check')) {
     let bad = 0;
     for (const def of FLOW_CATALOGUE) {
-      const violations = checkFlowJson(def.json);
+      const violations = checkFlowJson(publishedJson(def));
       console.log(`${def.key}: ${violations.length ? `${violations.length} problem(s)` : 'within Meta’s documented limits'}`);
       for (const v of violations) console.log(`  - ${v.path || '(root)'}: ${v.message}`);
       bad += violations.length;

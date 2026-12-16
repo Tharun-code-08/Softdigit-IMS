@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChatChannel } from '@prisma/client';
+import { messageData } from '../../flows/flow-publisher';
 import type { ChannelAdapter, OutboundDocument, OutboundFlow, OutboundInteractive, OutboundList, OutboundText, SendResult } from '../channel-adapter.interface';
 
 type MetaSendResponse = {
@@ -161,7 +162,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
             flow_id: message.flowId,
             flow_cta: message.cta.slice(0, 30),
             flow_action: 'navigate',
-            flow_action_payload: { screen: message.screen, data: JSON.stringify(message.data) },
+            flow_action_payload: { screen: message.screen, data: JSON.stringify(messageData(message.flowKey, message.screen, message.data)) },
             ...(message.mode === 'draft' ? { mode: 'draft' } : {}),
           },
         },

@@ -1,6 +1,7 @@
 import { ADD_PRODUCT_FLOW, ADD_PRODUCT_FLOW_JSON } from './add-product.flow';
 import { EDIT_PRODUCT_FLOW, EDIT_PRODUCT_FLOW_JSON } from './edit-product.flow';
 import { checkFlowJson } from './flow-json-limits';
+import { formInitData, withFormInit } from './form-init';
 import { PURCHASE_ORDER_FLOW, PURCHASE_ORDER_FLOW_JSON } from './purchase-order.flow';
 import { INVOICE_FLOW, INVOICE_FLOW_JSON } from './invoice.flow';
 import { LIST_DOCS, LIST_DOC_FLOW_KEYS, listDocFlowJson } from './list-document';
@@ -27,6 +28,17 @@ export const FLOW_CATALOGUE: FlowDefinition[] = [
   ...LIST_DOC_FLOW_KEYS.map((kind) => ({ key: kind, name: `softdigit_${kind}_v1`, json: listDocFlowJson(kind), idSetting: LIST_DOCS[kind].settingKey, categories: ['OTHER' as const] })),
   { key: RECEIVE_GOODS_FLOW, name: 'softdigit_receive_goods_v1', json: RECEIVE_GOODS_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_RECEIVE_GOODS_ID', categories: ['OTHER'] },
 ];
+
+/** The form's JSON as it goes to Meta: its fields in a Form whose starting values come from `init_values` (form-init.ts). */
+export function publishedJson(def: FlowDefinition): unknown {
+  return withFormInit(def.json);
+}
+
+/** A message's data for a form as published: empty starting values left out, so required fields open without a red warning. */
+export function messageData(flowKey: string, screen: string, data: Record<string, unknown>): Record<string, unknown> {
+  const def = FLOW_CATALOGUE.find((d) => d.key === flowKey);
+  return def ? formInitData(def.json, screen, data) : data;
+}
 
 /** What Meta says is wrong with a Flow JSON, as its API returns it. */
 export type MetaValidationError = { error?: string; error_type?: string; message?: string; line_start?: number; column_start?: number; pointers?: Array<{ path?: string }> };
@@ -87,9 +99,10 @@ export class FlowPublisher {
    * only when asked and Meta found nothing wrong. The JSON is also checked here first, against the limits Meta documents.
    */
   async run(def: FlowDefinition, existingId: string | undefined, publish: boolean): Promise<PublishResult> {
-    const local = checkFlowJson(def.json);
+    const json = publishedJson(def);
+    const local = checkFlowJson(json);
     if (local.length) throw new Error(`${def.key}: the Flow JSON breaks Meta’s documented limits:\n  - ${local.map((v) => `${v.path || '(root)'}: ${v.message}`).join('\n  - ')}`);
-    const done = existingId ? { flowId: existingId, validationErrors: await this.updateJson(existingId, def.json) } : await this.create(def);
+    const done = existingId ? { flowId: existingId, validationErrors: await this.updateJson(existingId, json) } : await this.create({ ...def, json });
     let published = false;
     if (publish && done.validationErrors.length === 0) {
       await this.publish(done.flowId);
