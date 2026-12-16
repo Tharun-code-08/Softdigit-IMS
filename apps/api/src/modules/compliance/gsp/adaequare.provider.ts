@@ -32,9 +32,9 @@ export const ADAEQUARE = 'ADAEQUARE';
 
 type Environment = 'sandbox' | 'production';
 const ORIGIN = 'https://gsp.adaequare.com';
-/** The sandbox is the same host under /test; signing in is the same for both (verify). */
+/** The sandbox is the same host under /test; signing in is the same for both (Adaequare's API details page). */
 const BASES: Record<Environment, string> = { sandbox: `${ORIGIN}/test`, production: ORIGIN };
-const AUTH_URL = `${ORIGIN}/gsp/authenticate?action=GSP&grant_type=token`;
+const AUTH_URL = `${ORIGIN}/gsp/authenticate?grant_type=token`;
 /** The app token is renewed this long before Adaequare says it ends. */
 const TOKEN_MARGIN_MS = 5 * 60 * 1000;
 /** When Adaequare does not say how long its token lasts. */

@@ -68,7 +68,7 @@ describe('AdaequareProvider', () => {
     expect(s).toMatchObject({ gstin: credentials.gstin, credentials });
     expect(s.expiresAt.getTime()).toBeGreaterThan(Date.now());
 
-    expect(calls[0].url).toBe('https://gsp.adaequare.com/gsp/authenticate?action=GSP&grant_type=token');
+    expect(calls[0].url).toBe('https://gsp.adaequare.com/gsp/authenticate?grant_type=token');
     expect(calls[0].method).toBe('POST');
     expect(calls[0].headers).toMatchObject({ gspappid: 'softdigit-app', gspappsecret: 'softdigit-secret' });
     expect(calls[0].headers.user_name).toBeUndefined();
@@ -122,7 +122,7 @@ describe('AdaequareProvider', () => {
     const { p, calls } = provider({ body: APP_TOKEN }, { body: { success: true, result: irnResult } });
     p.env = 'production';
     await p.generateIrn(session, einvoice);
-    expect(calls[0].url).toBe('https://gsp.adaequare.com/gsp/authenticate?action=GSP&grant_type=token');
+    expect(calls[0].url).toBe('https://gsp.adaequare.com/gsp/authenticate?grant_type=token');
     expect(calls[1].url).toBe('https://gsp.adaequare.com/enriched/ei/api/invoice');
   });
 
