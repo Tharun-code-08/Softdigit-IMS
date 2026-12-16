@@ -22,6 +22,8 @@ const warehouse = { id: 'shop-2', shopName: 'Warehouse B' };
 const bulb = { id: 'p1', productCode: 'ELEC0001', description: 'LED Bulb 9W', uom: 'PCS' };
 const tube = { id: 'p2', productCode: 'ELEC0002', description: 'LED Tube 20W', uom: 'PCS' };
 
+const draftTransfer = { id: 'st-1', transferNumber: 'ST-00001', status: 'DRAFT', fromShop: { shopName: 'Headquarters' }, toShop: { shopName: 'Warehouse B' }, items: [{ quantity: 12, uom: 'PCS', product: { description: 'LED Bulb 9W' } }] };
+
 function buildHarness() {
   const registry = new ToolRegistry();
   const executor = { registerRunner: jest.fn() };
@@ -44,6 +46,9 @@ function buildHarness() {
       transferNumber: 'ST-00001',
       items: [{ id: 'line-1' }],
     }),
+    get: jest.fn().mockResolvedValue(draftTransfer),
+    list: jest.fn().mockResolvedValue({ data: [{ id: 'st-1', transferNumber: 'ST-00001' }] }),
+    post: jest.fn().mockResolvedValue({ id: 'st-1', transferNumber: 'ST-00001', status: 'POSTED' }),
   };
 
   const service = new StockTransferWriteToolsService(
@@ -56,7 +61,7 @@ function buildHarness() {
   );
   service.onModuleInit();
   const tool = registry.get('inventory.create_stock_transfer')!;
-  return { registry, executor, tasks, products, shops, stockTransfers, tool };
+  return { registry, executor, tasks, products, shops, stockTransfers, tool, service };
 }
 
 describe('StockTransferWriteToolsService — create_stock_transfer tool', () => {
@@ -218,5 +223,46 @@ describe('StockTransferWriteToolsService — create_stock_transfer tool', () => 
     const desc = runner.describe(result);
     expect(desc).toContain('ST-00001');
     expect(desc).toContain('1 line');
+  });
+});
+
+describe('StockTransferWriteToolsService — post_stock_transfer', () => {
+  it('registers a confirmation-required tool with the same permission as creating', () => {
+    const h = buildHarness();
+    expect(h.registry.get('inventory.post_stock_transfer')).toMatchObject({ name: 'post_stock_transfer', requiredPermission: 'stock_transfer:create', confirmationRequired: true, featureFlag: 'stock' });
+  });
+
+  it('drafts the posting of a draft transfer, read as this person, and moves nothing', async () => {
+    const h = buildHarness();
+    const out = (await h.service.draftPostStockTransfer(ctx, { transfer_id: 'st-1' })) as { summary: string };
+    expect(h.stockTransfers.get).toHaveBeenCalledWith(user, 'st-1');
+    expect(h.stockTransfers.post).not.toHaveBeenCalled();
+    expect(h.tasks.createDraft.mock.calls[0][0]).toMatchObject({ type: 'inventory.post_stock_transfer', payload: { transferId: 'st-1', transferNumber: 'ST-00001' }, steps: ['inventory.post_stock_transfer'] });
+    expect(out.summary).toContain('Post stock transfer ST-00001');
+    expect(out.summary).toContain('12 PCS × LED Bulb 9W');
+    expect(out.summary).toContain('POSTS this transfer');
+  });
+
+  it('finds a transfer by exact number, and only a draft with lines can be posted', async () => {
+    const h = buildHarness();
+    await h.service.draftPostStockTransfer(ctx, { transfer_number: 'st-00001' });
+    expect(h.tasks.createDraft).toHaveBeenCalledTimes(1);
+    expect(await h.service.draftPostStockTransfer(ctx, { transfer_number: 'ST-9' })).toMatchObject({ clarify: expect.stringContaining('ST-9') });
+    h.stockTransfers.get.mockResolvedValue({ ...draftTransfer, status: 'POSTED' });
+    expect(await h.service.draftPostStockTransfer(ctx, { transfer_id: 'st-1' })).toMatchObject({ clarify: expect.stringContaining('nothing to post') });
+    h.stockTransfers.get.mockResolvedValue({ ...draftTransfer, items: [] });
+    expect(await h.service.draftPostStockTransfer(ctx, { transfer_id: 'st-1' })).toMatchObject({ clarify: expect.stringContaining('no lines') });
+    await expect(h.service.draftPostStockTransfer(ctx, {})).rejects.toThrow('transfer_id or transfer_number');
+    await expect(h.service.draftPostStockTransfer({ ...ctx, conversationId: undefined }, { transfer_id: 'st-1' })).rejects.toThrow('chat conversation');
+  });
+
+  it('the runner posts through StockTransfersService with a key derived from the task, and checks the result', async () => {
+    const h = buildHarness();
+    const runner = h.executor.registerRunner.mock.calls.map((c) => c[0] as { name: string; run: (...a: unknown[]) => Promise<unknown>; verify: (r: unknown) => void; describe: (r: unknown) => string }).find((r) => r.name === 'inventory.post_stock_transfer')!;
+    const result = await runner.run(user, { transferId: 'st-1' }, { id: 't1' }, { order: 1 });
+    expect(h.stockTransfers.post).toHaveBeenCalledWith(user, 'st-1', 'agent-task:t1:1');
+    expect(() => runner.verify(result)).not.toThrow();
+    expect(() => runner.verify({ id: 'st-1', status: 'DRAFT' })).toThrow('unexpected');
+    expect(runner.describe(result)).toBe('✅ Stock transfer *ST-00001* posted: the stock has moved.');
   });
 });

@@ -191,6 +191,17 @@ describe('ConversationService: an approval that made a purchase order sends its 
     expect(reply).not.toHaveProperty('buttons');
   });
 
+  it('a stock transfer saved as a draft comes with a Post transfer button and no document; a write-off comes with neither', async () => {
+    const ST = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5ea1';
+    const h = build({ pending: pendingTask('inventory.create_stock_transfer') });
+    h.taskFlow.decide.mockResolvedValue({ reply: '✅ Stock transfer *ST-00001* created as a draft.', result: { id: ST, transferNumber: 'ST-00001', status: 'DRAFT', items: [{}] } });
+    const reply = await h.reply('approve #61');
+    expect(reply).toEqual({ body: '✅ Stock transfer *ST-00001* created as a draft.', buttons: [{ id: `t:${ST}`, title: '🔄 Post transfer' }], prompt: 'Move the stock now?' });
+    const off = build({ pending: pendingTask('inventory.write_off') });
+    off.taskFlow.decide.mockResolvedValue({ reply: '✅ Write-off posted.', result: { id: 'dm-1', status: 'POSTED' } });
+    expect(await off.reply('approve')).toEqual({ body: '✅ Write-off posted.' });
+  });
+
   it('a task that made nothing to send, a failed approval and a cancel send no document', async () => {
     const other = build({ pending: pendingTask('catalog.create_product') });
     other.taskFlow.decide.mockResolvedValue({ reply: '✅ product', result: { id: 'p1' } });

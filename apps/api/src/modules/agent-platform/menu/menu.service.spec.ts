@@ -4,11 +4,11 @@ import type { FoundDocument } from './document-finder.service';
 const link = { id: 'link1', companyId: 'c1', userId: 'u1' } as never;
 const ID = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f';
 
-const ALL_TOOLS = ['confirm_sales_order', 'post_goods_receipt', 'check_stock', 'create_product', 'update_product', 'low_stock', 'create_purchase_order', 'reorder_advice', 'create_goods_receipt', 'create_sales_order', 'top_selling', 'create_invoice', 'list_invoices', 'create_stock_transfer', 'write_off_stock', 'sales_overview'];
+const ALL_TOOLS = ['post_stock_transfer', 'draft_stock_change_from_message', 'draft_sales_document_from_message', 'draft_purchase_document_from_message', 'confirm_sales_order', 'post_goods_receipt', 'check_stock', 'create_product', 'update_product', 'low_stock', 'create_purchase_order', 'reorder_advice', 'create_goods_receipt', 'create_sales_order', 'top_selling', 'create_invoice', 'list_invoices', 'create_stock_transfer', 'write_off_stock', 'sales_overview'];
 
 const invoiceDoc = (over: Partial<FoundDocument> = {}): FoundDocument => ({ kind: 'invoice', id: ID, number: 'INV-00042', party: 'Kumar Stores', total: 12400, due: 5000, date: new Date('2026-12-10T00:00:00Z'), status: 'ISSUED', ...over });
 
-function build(options: { tools?: string[]; role?: string; permissions?: string[]; canRead?: (kind: string) => boolean; moduleOn?: boolean; user?: unknown; form?: unknown; edit?: { available?: boolean; mayEdit?: boolean; form?: unknown }; found?: unknown[]; sales?: Partial<Record<'invoiceOrders' | 'draftInvoice' | 'draftConfirm' | 'confirmOrders' | 'statusOf' | 'paymentStatusByNumber', unknown>>; receive?: { available?: boolean; mayReceive?: boolean; form?: unknown; orders?: unknown[] }; post?: unknown } = {}) {
+function build(options: { tools?: string[]; role?: string; permissions?: string[]; canRead?: (kind: string) => boolean; moduleOn?: boolean; user?: unknown; form?: unknown; edit?: { available?: boolean; mayEdit?: boolean; form?: unknown }; found?: unknown[]; sales?: Partial<Record<'invoiceOrders' | 'draftInvoice' | 'draftConfirm' | 'confirmOrders' | 'statusOf' | 'paymentStatusByNumber', unknown>>; receive?: { available?: boolean; mayReceive?: boolean; form?: unknown; orders?: unknown[] }; post?: unknown; postTransfer?: unknown } = {}) {
   const user = options.user === undefined ? { id: 'u1', role: options.role ?? 'OWNER', companyId: 'c1', shopId: 's1', permissions: options.permissions ?? [] } : options.user;
   const links = { buildRequestUser: jest.fn().mockResolvedValue(user) };
   const settings = { forCompany: jest.fn().mockResolvedValue({ featureFlags: { stock: true, sales: true, purchase: true } }) };
@@ -30,6 +30,7 @@ function build(options: { tools?: string[]; role?: string; permissions?: string[
     findReceivable: jest.fn().mockResolvedValue(options.receive?.orders ?? []),
   };
   const receipts = { draftPostGoodsReceipt: jest.fn().mockResolvedValue(options.post === undefined ? { task_number: 31, summary: '📦 *Post goods receipt GR-00007*' } : options.post) };
+  const transfers = { draftPostStockTransfer: jest.fn().mockResolvedValue(options.postTransfer === undefined ? { task_number: 51, summary: '🔄 *Post stock transfer ST-00001*' } : options.postTransfer) };
   const reply = (body: string) => jest.fn().mockResolvedValue({ body });
   const sales = {
     invoiceOrders: options.sales?.invoiceOrders ?? reply('invoice orders'),
@@ -39,8 +40,8 @@ function build(options: { tools?: string[]; role?: string; permissions?: string[
     statusOf: options.sales?.statusOf ?? reply('status'),
     paymentStatusByNumber: options.sales?.paymentStatusByNumber ?? reply('status by number'),
   };
-  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, forms as never, editProductForm as never, products as never, receiveForm as never, receipts as never, sales as never);
-  return { service, links, settings, registry, pdfs, modules, finder, forms, editProductForm, products, receiveForm, receipts, sales };
+  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, forms as never, editProductForm as never, products as never, receiveForm as never, receipts as never, sales as never, transfers as never);
+  return { service, links, settings, registry, pdfs, modules, finder, forms, editProductForm, products, receiveForm, receipts, sales, transfers };
 }
 
 const rowsOf = (outcome: Awaited<ReturnType<MenuService['handle']>>) => {
@@ -50,7 +51,7 @@ const rowsOf = (outcome: Awaited<ReturnType<MenuService['handle']>>) => {
 
 describe('MenuService.recognises', () => {
   it('is true for our ids and clear document requests, with no lookups', () => {
-    for (const text of ['m:main', 'a:reports.snapshot', `d:invoice:${ID}`, `e:${ID}`, 'send invoice 42', 'get the last PO', 'edit product basmati rice', `r:${ID}`, `g:${ID}`, 'receive PO 42', 'receive goods', `c:${ID}`, `i:${ID}`, `s:${ID}`, 'invoice SO 42', 'confirm SO 42', 'payment status of invoice 42']) expect(MenuService.recognises(text)).toBe(true);
+    for (const text of ['m:main', 'a:reports.snapshot', `d:invoice:${ID}`, `e:${ID}`, 'send invoice 42', 'get the last PO', 'edit product basmati rice', `r:${ID}`, `g:${ID}`, 'receive PO 42', 'receive goods', `c:${ID}`, `i:${ID}`, `s:${ID}`, `t:${ID}`, 'invoice SO 42', 'confirm SO 42', 'payment status of invoice 42']) expect(MenuService.recognises(text)).toBe(true);
     for (const text of ['hi', 'stock of sugar', 'how many invoices are overdue?', 'approve #3', 'snapshot', 'change the price of sugar to 50', 'edit #4', 'I want to receive goods against a purchase order.', 'r:123']) expect(MenuService.recognises(text)).toBe(false);
   });
 });
@@ -529,5 +530,58 @@ describe('MenuService: after a sales order', () => {
     const no = build({ role: 'VIEWER', tools: ['check_stock'], canRead: () => false });
     await expect(no.service.handle(link, 'a:sales.confirm', 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('nothing in this part') } });
     expect(no.sales.confirmOrders).not.toHaveBeenCalled();
+  });
+});
+
+describe('MenuService: inventory and returns', () => {
+  const ST = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5ea1';
+
+  it('Post transfer drafts the posting for that transfer, as this person, with Approve and Cancel', async () => {
+    const h = build();
+    const out = await h.service.handle(link, `t:${ST}`, 'conv-9');
+    expect(h.transfers.draftPostStockTransfer).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-9', linkId: 'link1', companyId: 'c1', user: expect.objectContaining({ id: 'u1' }) }), { transfer_id: ST });
+    expect(out).toMatchObject({ reply: { body: expect.stringContaining('Post stock transfer ST-00001'), buttons: [{ id: 'approve #51' }, { id: 'cancel #51' }] } });
+  });
+
+  it('a person who may not post, a workspace with the module off, no chat, a transfer already posted or gone: each said in a line, nothing drafted', async () => {
+    const no = build({ tools: ['check_stock'] });
+    await expect(no.service.handle(link, `t:${ST}`, 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('may not post stock transfers') } });
+    const off = build({ moduleOn: false });
+    await expect(off.service.handle(link, `t:${ST}`, 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('may not post stock transfers') } });
+    expect(no.transfers.draftPostStockTransfer).not.toHaveBeenCalled();
+    expect(off.transfers.draftPostStockTransfer).not.toHaveBeenCalled();
+    await expect(build().service.handle(link, `t:${ST}`)).resolves.toEqual({ reply: { body: expect.stringContaining('can’t do that here') } });
+    const posted = build({ postTransfer: { clarify: 'Stock transfer ST-00001 is posted: nothing to post.' } });
+    await expect(posted.service.handle(link, `t:${ST}`, 'conv-9')).resolves.toEqual({ reply: { body: 'Stock transfer ST-00001 is posted: nothing to post.' } });
+    const gone = build();
+    const { NotFoundException } = await import('@nestjs/common');
+    gone.transfers.draftPostStockTransfer.mockRejectedValue(new NotFoundException());
+    await expect(gone.service.handle(link, `t:${ST}`, 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('couldn’t find that stock transfer') } });
+    const odd = build({ postTransfer: {} });
+    await expect(odd.service.handle(link, `t:${ST}`, 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('couldn’t prepare') } });
+  });
+
+  it.each([
+    ['a:inventory.transfer', 'stock_transfer', 'I want to transfer stock between warehouses.'],
+    ['a:inventory.writeoff', 'write_off', 'I want to write off damaged stock.'],
+    ['a:inventory.count', 'stock_count', 'I want to do a stock count.'],
+    ['a:sales.return', 'customer_return', 'I want to record a customer return.'],
+    ['a:receipts.return', 'supplier_return', 'I want to return goods to a supplier.'],
+  ])('the row %s opens the %s form by key, and carries on in chat when it cannot', async (row, form, fallback) => {
+    const h = build();
+    await h.service.handle(link, row, 'conv-9');
+    expect(h.forms.open).toHaveBeenCalledWith(form, { link, user: expect.objectContaining({ id: 'u1' }), conversationId: 'conv-9' });
+    await expect(build({ form: null }).service.handle(link, row, 'conv-9')).resolves.toEqual({ rewrite: fallback });
+    await expect(build().service.handle(link, row)).resolves.toEqual({ rewrite: fallback });
+  });
+
+  it('the rows are shown only to those the assistant would let make that draft', async () => {
+    const h = build();
+    expect(rowsOf(await h.service.handle(link, 'm:inventory')).map((r) => r.id)).toEqual(expect.arrayContaining(['a:inventory.transfer', 'a:inventory.writeoff', 'a:inventory.count']));
+    expect(rowsOf(await h.service.handle(link, 'm:sales')).map((r) => r.id)).toContain('a:sales.return');
+    expect(rowsOf(await h.service.handle(link, 'm:receipts')).map((r) => r.id)).toContain('a:receipts.return');
+    const no = build({ tools: ['check_stock'] });
+    expect(rowsOf(await no.service.handle(link, 'm:inventory')).map((r) => r.id)).not.toEqual(expect.arrayContaining(['a:inventory.transfer']));
+    expect(rowsOf(await no.service.handle(link, 'm:receipts')).map((r) => r.id)).not.toContain('a:receipts.return');
   });
 });

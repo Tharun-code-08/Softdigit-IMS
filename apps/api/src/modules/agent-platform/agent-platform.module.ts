@@ -112,6 +112,12 @@ import { EditProductAnswerHandler } from './flows/edit-product-answer.handler';
 import { EditProductFormService } from './flows/edit-product-form.service';
 import { FlowAnswerService } from './flows/flow-answer.service';
 import { FlowFormRegistry } from './flows/flow-form';
+import { CustomerReturnAnswerHandler, StockCountAnswerHandler, SupplierReturnAnswerHandler } from './flows/list-document-handlers';
+import { ListDocumentFormService } from './flows/list-document-form.service';
+import { StockTransferAnswerHandler } from './flows/stock-transfer-answer.handler';
+import { StockTransferFormService } from './flows/stock-transfer-form.service';
+import { WriteOffAnswerHandler } from './flows/write-off-answer.handler';
+import { WriteOffFormService } from './flows/write-off-form.service';
 import { InvoiceAnswerHandler } from './flows/invoice-answer.handler';
 import { InvoiceFormService } from './flows/invoice-form.service';
 import { PurchaseOrderAnswerHandler } from './flows/purchase-order-answer.handler';
@@ -282,6 +288,14 @@ import { SummarizationService } from './ai/summarization.service';
     EditProductAnswerHandler,
     PurchaseOrderFormService,
     PurchaseOrderAnswerHandler,
+    StockTransferFormService,
+    StockTransferAnswerHandler,
+    WriteOffFormService,
+    WriteOffAnswerHandler,
+    ListDocumentFormService,
+    StockCountAnswerHandler,
+    CustomerReturnAnswerHandler,
+    SupplierReturnAnswerHandler,
     InvoiceFormService,
     InvoiceAnswerHandler,
     SalesOrderFormService,

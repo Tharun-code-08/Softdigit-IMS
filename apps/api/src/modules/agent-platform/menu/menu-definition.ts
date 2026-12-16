@@ -104,6 +104,7 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
     button: 'Choose',
     rows: [
       { key: 'receive', title: 'Receive goods', description: 'Against a purchase order', action: { type: 'receive', fallback: 'I want to receive goods against a purchase order.' }, needs: { tool: 'create_goods_receipt' } },
+      { key: 'return', title: 'Return to supplier', description: 'Send goods back', action: { type: 'form', form: 'supplier_return', fallback: 'I want to return goods to a supplier.' }, needs: { tool: 'draft_purchase_document_from_message' } },
       { key: 'last', title: 'Last goods receipt', description: 'Get its PDF', action: find('goods-receipt', 'last'), needs: read('goods-receipt') },
       { key: 'recent', title: 'Recent goods receipts', description: 'Pick one to get its PDF', action: find('goods-receipt', 'recent'), needs: read('goods-receipt') },
     ],
@@ -117,6 +118,7 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
       { key: 'confirm', title: 'Confirm an order', description: 'Make a draft order firm', action: { type: 'sales', step: 'confirm' }, needs: { tool: 'confirm_sales_order' } },
       { key: 'last', title: 'Last sales order', description: 'Get its PDF', action: find('sales-order', 'last'), needs: read('sales-order') },
       { key: 'recent', title: 'Recent sales orders', description: 'Pick one to get its PDF', action: find('sales-order', 'recent'), needs: read('sales-order') },
+      { key: 'return', title: 'Customer return', description: 'Goods a customer sent back', action: { type: 'form', form: 'customer_return', fallback: 'I want to record a customer return.' }, needs: { tool: 'draft_sales_document_from_message' } },
       { key: 'top', title: 'Top sellers', description: 'What sells best', action: { type: 'say', text: 'top selling products' }, needs: { tool: 'top_selling' } },
     ],
   },
@@ -157,9 +159,9 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
     rows: [
       { key: 'stock', title: 'Check stock', description: 'How much of a product is left', action: { type: 'tell', text: CHECK_STOCK }, needs: { tool: 'check_stock' } },
       { key: 'low', title: 'Low stock', description: 'Products at or below minimum', action: { type: 'say', text: 'low_stock' }, needs: { tool: 'low_stock' } },
-      { key: 'transfer', title: 'Transfer stock', description: 'Between warehouses', action: { type: 'say', text: 'I want to transfer stock between warehouses.' }, needs: { tool: 'create_stock_transfer' } },
-      { key: 'writeoff', title: 'Write off stock', description: 'Damaged or lost goods', action: { type: 'say', text: 'I want to write off damaged stock.' }, needs: { tool: 'write_off_stock' } },
-      { key: 'count', title: 'Count stock', description: 'Photo of your count sheet', action: { type: 'tell', text: 'Send a photo of your count sheet and I’ll draft the stock count for approval.' }, needs: { permission: 'shop:write' } },
+      { key: 'transfer', title: 'Transfer stock', description: 'Between warehouses', action: { type: 'form', form: 'stock_transfer', fallback: 'I want to transfer stock between warehouses.' }, needs: { tool: 'create_stock_transfer' } },
+      { key: 'writeoff', title: 'Write off stock', description: 'Damaged or lost goods', action: { type: 'form', form: 'write_off', fallback: 'I want to write off damaged stock.' }, needs: { tool: 'write_off_stock' } },
+      { key: 'count', title: 'Count stock', description: 'A short form, or a photo of the sheet', action: { type: 'form', form: 'stock_count', fallback: 'I want to do a stock count.' }, needs: { permission: 'shop:write' } },
     ],
   },
   reports: {
@@ -188,6 +190,8 @@ export const editPickId = (productId: string): string => `e:${productId}`;
 export const receivePickId = (poId: string): string => `r:${poId}`;
 /** The "Confirm order" button under a sales order saved as a draft: the order's id, never anything else. */
 export const confirmOrderId = (soId: string): string => `c:${soId}`;
+/** The "Post transfer" button under a stock transfer saved as a draft: the transfer's id, never anything else. */
+export const postTransferId = (transferId: string): string => `t:${transferId}`;
 /** A confirmed sales order picked to invoice (from the list, or the button under a confirmed order). */
 export const invoiceOrderId = (soId: string): string => `i:${soId}`;
 /** An invoice picked to see its payment status. */
@@ -201,6 +205,7 @@ const PICK_ID = /^d:([a-z-]+):([0-9a-f-]{36})$/i;
 const EDIT_PICK_ID = /^e:([0-9a-f-]{36})$/i;
 const RECEIVE_PICK_ID = /^r:([0-9a-f-]{36})$/i;
 const POST_ID = /^g:([0-9a-f-]{36})$/i;
+const TRANSFER_ID = /^t:([0-9a-f-]{36})$/i;
 const CONFIRM_ID = /^c:([0-9a-f-]{36})$/i;
 const INVOICE_ID = /^i:([0-9a-f-]{36})$/i;
 const STATUS_ID = /^s:([0-9a-f-]{36})$/i;
@@ -210,7 +215,7 @@ export function isMenuKey(value: string): value is MenuKey {
 }
 
 /** What a tapped id is, or null when it is none of ours. */
-export type ParsedId = { type: 'menu'; key: MenuKey } | { type: 'row'; menu: MenuKey; row: MenuRow } | { type: 'pick'; kind: string; id: string } | { type: 'edit'; id: string } | { type: 'receive'; id: string } | { type: 'post'; id: string } | { type: 'confirm'; id: string } | { type: 'invoice'; id: string } | { type: 'status'; id: string };
+export type ParsedId = { type: 'menu'; key: MenuKey } | { type: 'row'; menu: MenuKey; row: MenuRow } | { type: 'pick'; kind: string; id: string } | { type: 'edit'; id: string } | { type: 'receive'; id: string } | { type: 'post'; id: string } | { type: 'confirm'; id: string } | { type: 'invoice'; id: string } | { type: 'status'; id: string } | { type: 'transfer'; id: string };
 
 export function parseMenuId(text: string): ParsedId | null {
   const t = text.trim();
@@ -235,5 +240,7 @@ export function parseMenuId(text: string): ParsedId | null {
   const invoice = INVOICE_ID.exec(t);
   if (invoice) return { type: 'invoice', id: invoice[1]! };
   const status = STATUS_ID.exec(t);
-  return status ? { type: 'status', id: status[1]! } : null;
+  if (status) return { type: 'status', id: status[1]! };
+  const transfer = TRANSFER_ID.exec(t);
+  return transfer ? { type: 'transfer', id: transfer[1]! } : null;
 }

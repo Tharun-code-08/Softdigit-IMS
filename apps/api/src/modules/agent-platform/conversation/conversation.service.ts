@@ -32,7 +32,7 @@ import { isSpreadsheet } from '../assistant/attachment-inspection';
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
 import { parseDecision } from '../tasks/approval';
-import { documentOfTask } from '../tasks/task-documents';
+import { documentOfTask, followUpOfTask } from '../tasks/task-documents';
 import { parseChoice } from '../reading/photo-intent';
 import { ListDraftChatService } from '../reading/list-draft-chat.service';
 import { WhatsAppOutboxService, type WhatsAppSendJob } from './whatsapp-outbox.service';
@@ -432,7 +432,8 @@ export class ConversationService {
         const made = decision.result === undefined ? null : documentOfTask(pending.type, decision.result);
         const attachment = made ? { attachment: { kind: made.kind, id: made.id, filename: made.filename, caption: made.caption } } : {};
         // A goods receipt saved as a draft comes with a button to post it to stock (its own approval, not this one).
-        if (made?.followUp) return { body: decision.reply, buttons: [{ id: made.followUp.id, title: made.followUp.title }], prompt: made.followUp.prompt, ...attachment };
+        const next = made?.followUp ?? (decision.result === undefined ? null : followUpOfTask(pending.type, decision.result));
+        if (next) return { body: decision.reply, buttons: [{ id: next.id, title: next.title }], prompt: next.prompt, ...attachment };
         return { body: decision.reply, ...attachment };
       }
     }

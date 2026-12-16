@@ -1,4 +1,4 @@
-import { documentOfTask } from './task-documents';
+import { documentOfTask, followUpOfTask } from './task-documents';
 
 describe('documentOfTask', () => {
   it('a purchase order made either way is its PDF, named by its number', () => {
@@ -52,5 +52,21 @@ describe('documentOfTask', () => {
 
   it('an issued invoice is its PDF, named by its number, with no next step', () => {
     expect(documentOfTask('sales.create_invoice', { id: 'inv-1', invoiceNumber: 'INV-00042', totalValue: 450, status: 'ISSUED' })).toEqual({ kind: 'invoice', id: 'inv-1', filename: 'Invoice INV-00042.pdf', caption: 'Invoice INV-00042' });
+  });
+});
+
+describe('followUpOfTask', () => {
+  it('a stock transfer saved as a draft is offered its posting, by its id', () => {
+    expect(followUpOfTask('inventory.create_stock_transfer', { id: 'st-1', transferNumber: 'ST-1', status: 'DRAFT' })).toEqual({ id: 't:st-1', title: '🔄 Post transfer', prompt: 'Move the stock now?' });
+    expect(followUpOfTask('inventory.create_stock_transfer', { id: 'st-1', transferNumber: 'ST-1' })).toMatchObject({ id: 't:st-1' });
+  });
+
+  it('not for a transfer that is not a draft, a result without an id, a task that has no next step, or a name on the prototype', () => {
+    expect(followUpOfTask('inventory.create_stock_transfer', { id: 'st-1', status: 'POSTED' })).toBeNull();
+    expect(followUpOfTask('inventory.create_stock_transfer', { status: 'DRAFT' })).toBeNull();
+    expect(followUpOfTask('inventory.create_stock_transfer', { id: '' })).toBeNull();
+    expect(followUpOfTask('inventory.create_stock_transfer', null)).toBeNull();
+    expect(followUpOfTask('inventory.create_stock_transfer', 'st-1')).toBeNull();
+    for (const type of ['inventory.write_off', 'reading.po', 'constructor', '']) expect(followUpOfTask(type, { id: 'x', status: 'DRAFT' })).toBeNull();
   });
 });

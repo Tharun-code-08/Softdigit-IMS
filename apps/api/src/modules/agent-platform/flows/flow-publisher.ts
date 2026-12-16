@@ -3,6 +3,9 @@ import { EDIT_PRODUCT_FLOW, EDIT_PRODUCT_FLOW_JSON } from './edit-product.flow';
 import { checkFlowJson } from './flow-json-limits';
 import { PURCHASE_ORDER_FLOW, PURCHASE_ORDER_FLOW_JSON } from './purchase-order.flow';
 import { INVOICE_FLOW, INVOICE_FLOW_JSON } from './invoice.flow';
+import { LIST_DOCS, LIST_DOC_FLOW_KEYS, listDocFlowJson } from './list-document';
+import { STOCK_TRANSFER_FLOW, STOCK_TRANSFER_FLOW_JSON } from './stock-transfer.flow';
+import { WRITE_OFF_FLOW, WRITE_OFF_FLOW_JSON } from './write-off.flow';
 import { SALES_ORDER_FLOW, SALES_ORDER_FLOW_JSON } from './sales-order.flow';
 import { RECEIVE_GOODS_FLOW, RECEIVE_GOODS_FLOW_JSON } from './receive-goods.flow';
 
@@ -19,6 +22,9 @@ export const FLOW_CATALOGUE: FlowDefinition[] = [
   { key: PURCHASE_ORDER_FLOW, name: 'softdigit_purchase_order_v1', json: PURCHASE_ORDER_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_PURCHASE_ORDER_ID', categories: ['OTHER'] },
   { key: SALES_ORDER_FLOW, name: 'softdigit_sales_order_v1', json: SALES_ORDER_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_SALES_ORDER_ID', categories: ['OTHER'] },
   { key: INVOICE_FLOW, name: 'softdigit_invoice_v1', json: INVOICE_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_INVOICE_ID', categories: ['OTHER'] },
+  { key: STOCK_TRANSFER_FLOW, name: 'softdigit_stock_transfer_v1', json: STOCK_TRANSFER_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_STOCK_TRANSFER_ID', categories: ['OTHER'] },
+  { key: WRITE_OFF_FLOW, name: 'softdigit_write_off_v1', json: WRITE_OFF_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_WRITE_OFF_ID', categories: ['OTHER'] },
+  ...LIST_DOC_FLOW_KEYS.map((kind) => ({ key: kind, name: `softdigit_${kind}_v1`, json: listDocFlowJson(kind), idSetting: LIST_DOCS[kind].settingKey, categories: ['OTHER' as const] })),
   { key: RECEIVE_GOODS_FLOW, name: 'softdigit_receive_goods_v1', json: RECEIVE_GOODS_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_RECEIVE_GOODS_ID', categories: ['OTHER'] },
 ];
 

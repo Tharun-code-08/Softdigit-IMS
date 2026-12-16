@@ -1,4 +1,4 @@
-import { BACK_ROW, MENUS, MODULE_OF_KIND, editPickId, isMenuKey, menuId, confirmOrderId, invoiceOrderId, paymentStatusId, parseMenuId, pickId, postReceiptId, receivePickId, rowId, type MenuKey } from './menu-definition';
+import { BACK_ROW, MENUS, MODULE_OF_KIND, editPickId, isMenuKey, menuId, confirmOrderId, invoiceOrderId, paymentStatusId, postTransferId, parseMenuId, pickId, postReceiptId, receivePickId, rowId, type MenuKey } from './menu-definition';
 import { FINDABLE_KINDS } from './document-request';
 
 const keys = Object.keys(MENUS) as MenuKey[];
@@ -70,13 +70,14 @@ describe('parseMenuId', () => {
     expect(parseMenuId('e:3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f')).toEqual({ type: 'edit', id: '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f' });
     expect(parseMenuId(receivePickId('3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f'))).toEqual({ type: 'receive', id: '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f' });
     expect(parseMenuId(postReceiptId('3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f'))).toEqual({ type: 'post', id: '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f' });
+    expect(parseMenuId(postTransferId('3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f'))).toEqual({ type: 'transfer', id: '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f' });
     expect(parseMenuId(confirmOrderId('3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f'))).toEqual({ type: 'confirm', id: '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f' });
     expect(parseMenuId(invoiceOrderId('3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f'))).toEqual({ type: 'invoice', id: '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f' });
     expect(parseMenuId(paymentStatusId('3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f'))).toEqual({ type: 'status', id: '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f' });
   });
 
   it('is null for anything else, and for ids that name nothing', () => {
-    for (const text of ['hello', 'approve #4', 'snapshot', 'wi:type:invoice', 'm:nothing', 'a:reports.nothing', 'a:nothing.x', 'd:invoice:not-a-uuid', 'e:not-a-uuid', 'e:', 'r:not-a-uuid', 'g:not-a-uuid', 'c:not-a-uuid', 'i:x', 's:', 'c:3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f;drop', 'g:', 'r:3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f extra', 'm:main extra', '']) {
+    for (const text of ['hello', 'approve #4', 'snapshot', 'wi:type:invoice', 'm:nothing', 'a:reports.nothing', 'a:nothing.x', 'd:invoice:not-a-uuid', 'e:not-a-uuid', 'e:', 'r:not-a-uuid', 'g:not-a-uuid', 'c:not-a-uuid', 't:not-a-uuid', 't:', 'i:x', 's:', 'c:3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f;drop', 'g:', 'r:3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e6f extra', 'm:main extra', '']) {
       expect(parseMenuId(text)).toBeNull();
     }
   });

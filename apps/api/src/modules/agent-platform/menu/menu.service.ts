@@ -8,6 +8,7 @@ import { ToolRegistry } from '../ai/tools/tool-registry';
 import { LinkService } from '../link/link.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
 import { GoodsReceiptWriteToolsService } from '../ai/tools/write/goods-receipt-write-tools.service';
+import { StockTransferWriteToolsService } from '../ai/tools/write/stock-transfer-write-tools.service';
 import { approvalReply, FlowFormRegistry } from '../flows/flow-form';
 import { ReceiveGoodsFormService } from '../flows/receive-goods-form.service';
 import { EditProductFormService } from '../flows/edit-product-form.service';
@@ -59,6 +60,7 @@ export class MenuService {
     private readonly receiveForm: ReceiveGoodsFormService,
     private readonly receipts: GoodsReceiptWriteToolsService,
     private readonly sales: SalesMenuService,
+    private readonly transfers: StockTransferWriteToolsService,
   ) {}
 
   /** Whether the text is one of the menu's ids or a clear request for a document. No lookups. */
@@ -91,6 +93,7 @@ export class MenuService {
       if (id?.type === 'invoice') return { reply: await this.sales.draftInvoice(this.salesViewer(link, viewer, conversationId), id.id) };
       if (id?.type === 'status') return { reply: await this.sales.statusOf(this.salesViewer(link, viewer, conversationId), id.id) };
       if (id?.type === 'receive') return { reply: await this.openReceive(link, viewer, id.id, conversationId) };
+      if (id?.type === 'transfer') return { reply: await this.postTransfer(link, viewer, id.id, conversationId) };
       if (id?.type === 'post') return { reply: await this.postReceipt(link, viewer, id.id, conversationId) };
       if (id?.type === 'edit') return { reply: await this.openEdit(link, viewer, id.id, conversationId) };
       if (request) return { reply: await this.find(link, viewer, request) };
@@ -229,6 +232,23 @@ export class MenuService {
     if (!conversationId) return { body: 'I can’t open that form here. Type *edit product* and its name in the chat.' };
     const form = await this.editProductForm.open(link, viewer.user, conversationId, productId);
     return form ?? { body: 'I can’t open the edit form right now. You can tell me the change instead, for example *change the selling price of basmati rice to 470*.' };
+  }
+
+  // ── Posting a stock transfer ───────────────────────────────────────────
+
+  /** "Post transfer" under a transfer saved as a draft: drafts the posting, approved like any other task. The transfer is read as this person. */
+  private async postTransfer(link: UserChannelLink, viewer: Viewer, transferId: string, conversationId?: string): Promise<OutboundReply> {
+    if (!conversationId) return { body: 'I can’t do that here. Type *post stock transfer* and its number in the chat.' };
+    if (!viewer.tools.has('post_stock_transfer') || !(await this.modules.isEnabled(link.companyId, viewer.user.shopId ?? null, 'stock-transfers'))) return { body: 'Your account may not post stock transfers. Ask your administrator if you need access.' };
+    try {
+      const drafted = (await this.transfers.draftPostStockTransfer(Object.freeze({ user: viewer.user, companyId: viewer.user.companyId ?? undefined, conversationId, linkId: link.id }), { transfer_id: transferId })) as { task_number?: number; summary?: string; clarify?: string };
+      if (drafted.clarify) return { body: drafted.clarify };
+      if (typeof drafted.task_number !== 'number' || !drafted.summary) return { body: 'I couldn’t prepare that posting. Please try again from the menu.' };
+      return approvalReply(drafted.task_number, drafted.summary);
+    } catch (err) {
+      if (err instanceof NotFoundException) return { body: 'I couldn’t find that stock transfer any more.' };
+      throw err;
+    }
   }
 
   // ── After a sales order ────────────────────────────────────────────────

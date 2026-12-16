@@ -243,6 +243,11 @@ export const envValidationSchema = Joi.object({
   WHATSAPP_FLOW_PURCHASE_ORDER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOW_SALES_ORDER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOW_INVOICE_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_STOCK_TRANSFER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_WRITE_OFF_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_STOCK_COUNT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_CUSTOMER_RETURN_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_SUPPLIER_RETURN_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOW_RECEIVE_GOODS_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOWS_MODE: Joi.string().trim().lowercase().valid('draft', 'published').optional(),
 

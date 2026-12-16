@@ -2,7 +2,7 @@
 
 Written 2026-12-16. Scope set by the user the same day: Softdigit IMS must be operable end to end from WhatsApp (products, purchase orders, goods receipts, supplier bills, sales orders, invoices, document retrieval, inventory, reports), with no "continue on the website" step for those tasks. This document is the design step that comes before building any single form. It supersedes the phase list in the 2026-12-16 chat; it builds on `docs/whatsapp-flow-plan.md` and `docs/chat-actions.md`.
 
-Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. Phase 5 (goods receipt form, the receipt's PDF, and posting to stock as a second approval) is built, section 18; supplier bill intake and reconciliation are not. Phase 6 (sales order form, its PDF, stock on the draft) is built, section 19. Phase 7 (confirm an order, invoice it or invoice a customer directly, the invoice's PDF, payment status) is built, section 20. None of the forms has been run against Meta or a phone.
+Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. Phase 5 (goods receipt form, the receipt's PDF, and posting to stock as a second approval) is built, section 18; supplier bill intake and reconciliation are not. Phase 6 (sales order form, its PDF, stock on the draft) is built, section 19. Phase 7 (confirm an order, invoice it or invoice a customer directly, the invoice's PDF, payment status) is built, section 20. Phase 8 (stock transfer and its posting, write-off, stock count, customer and supplier returns) is built, section 21. None of the forms has been run against Meta or a phone.
 
 ## 1. What exists (checked in the code, not assumed)
 
@@ -162,7 +162,7 @@ Sizes are relative (S, M, L), not time. Each phase ends with its end-to-end test
 | 5 | Goods receipt form, the receipt's PDF after Approve, and a separate "Post to stock" approval. **Built**, section 18. Supplier bill intake and PO / GR reconciliation are **not built** (the existing photo to supplier-bill draft is unchanged) | L | yes (a fourth Flow) |
 | 6 | Sales order form, the SO's PDF after Approve, and what is in stock shown on the draft. **Built**, section 19. "Live" means read when the draft is made, not while the form is open (that would need an endpoint) | M | yes (a fifth Flow) |
 | 7 | Confirm a sales order; invoice from a sales order or direct; the invoice's PDF after Approve; payment status and history (read only). **Built**, section 20. Payments are not recorded from WhatsApp | M | yes (a sixth Flow) |
-| 8 | Inventory forms (transfer, write-off, count, returns) | M | yes |
+| 8 | Inventory forms: stock transfer (with a separate Post), write-off, stock count, customer return, supplier return. **Built**, section 21 | M | yes (five more Flows) |
 | 9 | Reports menu polish; usage and failure dashboards for the new paths | S | no |
 
 Why retrieval moved up: the PDF renderers and access checks already exist, so "send me invoice 42" is a small step that gives owners value before any form exists, and it builds the document-send capability the later phases need.
@@ -413,3 +413,37 @@ Not done, and known limits:
 - Sending the invoice to the customer is the system's existing automatic email, when enabled. WhatsApp delivery of the invoice to the customer is not built (the person gets the PDF; section 7 explains the 24-hour window and templates).
 - Payment status shows the latest five payments, for one invoice. A customer-level statement ("what does Kumar owe?") is still the assistant's report.
 - Same open risks as sections 15 to 19: the Flow JSON has not met Meta's validator, phone behaviour is unverified, and the joins (order list, customer lookup, status read) are tested with the database faked, not against a real database. Meta setup remains the last step.
+
+## 21. Phase 8 as built (2026-12-16): transfer, write-off, count, returns
+
+Five forms and one new approval step, all over drafts that already existed: nothing here changes stock, creates a document or touches the books until Approve, and the forms add no new way to write.
+
+| Form | Menu | What the person gives | What Approve does |
+|---|---|---|---|
+| Stock transfer | Inventory, Transfer stock | from and to warehouse (dropdowns), items (`Rice 5kg, 20`), notes | Makes a **draft** transfer. A **Post transfer** button then drafts the posting, with its own Approve: only that moves the stock |
+| Write off stock | Inventory, Write off stock | warehouse, product (name or code), quantity, reason (dropdown), remarks | **Posts at once**: stock goes down. The draft says so in capitals |
+| Stock count | Inventory, Count stock | warehouse, items (`Rice 5kg, 42`; 0 is a real count), remarks | Makes the count and sends it to an approver; stock changes only after that. Photographing the count sheet still works as before |
+| Customer return | Sales Orders, Customer return | customer, items, remarks | Makes the return, as the photo path does |
+| Supplier return | Goods Receipt, Return to supplier | supplier, warehouse, items, remarks | Makes the return, as the photo path does |
+
+**One new approval, for the same reason as posting a goods receipt (section 18).** A transfer made by the assistant or the form is a draft; the app posts it separately. After Approve, a **Post transfer** button drafts `post_stock_transfer` with its own Approve, which says plainly that posting moves the stock out of the source and into the destination now. It runs the app's own post (stock checks for both warehouses, serial numbers, idempotent by task). Typed requests for it are not added: the button is the way.
+
+How each form is made safe:
+
+- **Warehouses** are read again when the form is answered: active, in the company, and ones the person may act in; an id the form did not offer is refused. A customer return goes to the customer's own warehouse (a customer belongs to one shop), so it has no warehouse field.
+- **Parties** (customer, supplier) are read again by id as active records of this person's shops or company. Only the stored name goes on a draft.
+- **Products** are never guessed. The transfer and the write-off use the assistant's own drafts, which match a name or code exactly (or the only candidate) in the source warehouse; anything unclear is said in plain words with the candidates named ("Type the exact name or code: R1 Rice 5kg; R2 Rice 1kg"), and the form opens again with the items as typed. The transfer tool reports the first unclear line only, so several unclear lines are fixed one at a time. A transfer line without a quantity above zero is a problem, said by line number.
+- **Count and returns** use the shared typed-reading path (as the purchase and sales order forms do): matched by the same code as a photo of the same list, reviewed and edited in the chat, and approved the same way. Anything those drafts ask (an approver for a count, the document a return is against) is asked in the chat, as it is for a photo.
+- **Permissions and modules** are the assistant tools' own: `create_stock_transfer` (and `stock-transfers`), `write_off_stock`, the count and the two returns through their typed-draft tools (and the `warehouse` and `returns` modules). They are checked when the menu row is shown, when the form is opened, when it is answered, and at Approve.
+- A second form of the same kind in the same chat cancels the first, and an answer can be used once (the shared session machinery, tested through round trips for all five).
+
+Architecture: `list-document.ts` holds the three same-shaped forms (count, customer return, supplier return) as data, with one form service and one handler base class (three one-line subclasses, since the module registers one handler per form key); the transfer and the write-off have their own, because their drafts differ. `clarify.ts` turns the assistant tools' model-facing questions into lines for a person. `tasks/task-documents.ts` gained `followUpOfTask` for steps with no PDF (the transfer's Post button). New settings: `WHATSAPP_FLOW_STOCK_TRANSFER_ID`, `_WRITE_OFF_ID`, `_STOCK_COUNT_ID`, `_CUSTOMER_RETURN_ID`, `_SUPPLIER_RETURN_ID`. `npm run whatsapp:flows` now creates eleven Flows, all checked against Meta's documented limits.
+
+Not done, and known limits:
+
+- **One product per write-off**, as in the app: several are several forms.
+- **A transfer cannot choose storage locations.** Serial numbers cannot be given on any of these forms: a count draft says a serial-tracked product is counted on the Stocktake page, and **I have not checked what the transfer does with a serial-numbered product** (the app's post accepts serial numbers; the form has no way to give them), so move those in the app until that is tested.
+- **Returns over many lines or against a specific invoice or goods receipt** are completed in the chat after the form (the draft asks), not on the form.
+- **Goods issue and material requests** are not on a form (the assistant's `create_goods_issue` remains available in chat).
+- **No batch or expiry on a count or transfer line.**
+- Same open risks as sections 15 to 20: the Flow JSON has not met Meta's validator, phone behaviour is unverified, and the joins (warehouse and party lookups, drafting) are tested with the database faked, including round trips through the real session service, not against a real database. Meta setup remains the last step.
