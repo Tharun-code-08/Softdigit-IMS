@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { einvoiceReadiness } from './gst-portal.service';
 import { GspProviderRegistry, mockProviderAllowed } from './gsp-providers';
+import { AdaequareProvider } from './adaequare.provider';
 import { MastersIndiaProvider } from './masters-india.provider';
 import { MockGstPortalProvider } from './mock-gst-portal.provider';
 
@@ -42,7 +43,10 @@ describe('GST portal providers', () => {
   });
 
   it('finds a provider by its key and refuses one not on offer', () => {
-    const registry = new GspProviderRegistry(new MockGstPortalProvider(), new MastersIndiaProvider());
+    const adaequare = new AdaequareProvider();
+    adaequare.appId = '';
+    adaequare.appSecret = '';
+    const registry = new GspProviderRegistry(new MockGstPortalProvider(), new MastersIndiaProvider(), adaequare);
     expect(registry.available()).toEqual([
       { name: 'MOCK', label: 'Mock portal (test IRNs, not valid for GST)', testOnly: true },
       { name: 'MASTERS_INDIA', label: 'Masters India', testOnly: false },
@@ -52,5 +56,12 @@ describe('GST portal providers', () => {
     expect(registry.isTestOnly('MOCK')).toBe(true);
     expect(() => registry.get('NIC')).toThrow(BadRequestException);
     expect(() => registry.get(null)).toThrow('No GST portal provider is set for this GSTIN');
+    // Adaequare needs SoftDigit's app ID and secret before it is offered.
+    expect(() => registry.get('ADAEQUARE')).toThrow(BadRequestException);
+    adaequare.appId = 'app';
+    adaequare.appSecret = 'secret';
+    expect(registry.available().map((p) => p.name)).toEqual(['MOCK', 'ADAEQUARE', 'MASTERS_INDIA']);
+    expect(registry.get('ADAEQUARE').name).toBe('ADAEQUARE');
+    expect(registry.isTestOnly('ADAEQUARE')).toBe(false);
   });
 });

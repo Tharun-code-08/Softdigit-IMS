@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { AdaequareProvider } from './adaequare.provider';
 import type { GstPortalProvider } from './gst-portal.provider';
 import { MastersIndiaProvider } from './masters-india.provider';
 import { MockGstPortalProvider } from './mock-gst-portal.provider';
@@ -12,16 +13,17 @@ export function mockProviderAllowed(env: NodeJS.ProcessEnv = process.env): boole
 }
 
 /**
- * The GST portal providers (GSPs) a company can choose: the mock one (test IRNs) and Masters India, a licensed GSP.
- * Another GSP's adapter joins them here.
+ * The GST portal providers (GSPs) a company can choose: the mock one (test IRNs) and the licensed GSPs Adaequare (offered
+ * once SoftDigit's app ID and secret are set) and Masters India. Another GSP's adapter joins them here.
  */
 @Injectable()
 export class GspProviderRegistry {
   private readonly providers: ReadonlyMap<string, { provider: GstPortalProvider; info: GspProviderInfo; offered: () => boolean }>;
 
-  constructor(mock: MockGstPortalProvider, mastersIndia: MastersIndiaProvider) {
+  constructor(mock: MockGstPortalProvider, mastersIndia: MastersIndiaProvider, adaequare: AdaequareProvider) {
     this.providers = new Map([
       [mock.name, { provider: mock, info: { name: mock.name, label: 'Mock portal (test IRNs, not valid for GST)', testOnly: true }, offered: () => mockProviderAllowed() }],
+      [adaequare.name, { provider: adaequare, info: { name: adaequare.name, label: 'Adaequare', testOnly: false }, offered: () => adaequare.configured() }],
       [mastersIndia.name, { provider: mastersIndia, info: { name: mastersIndia.name, label: 'Masters India', testOnly: false }, offered: () => true }],
     ]);
   }

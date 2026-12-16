@@ -92,7 +92,8 @@ describe('E-invoicing (e2e)', () => {
     const secretName = `gsp.${registration.id}`;
 
     const overview = ok<{ providers: { name: string; testOnly: boolean }[]; registrations: PortalRegistration[] }>(await api.get('/api/v1/accounting/gst-portal'));
-    expect(overview.providers).toEqual([expect.objectContaining({ name: 'MOCK', testOnly: true })]);
+    // Other providers may be offered too (Masters India always, Adaequare once configured); the mock one must be there.
+    expect(overview.providers).toContainEqual(expect.objectContaining({ name: 'MOCK', testOnly: true }));
     expect(overview.registrations.find((r) => r.id === registration.id)).toMatchObject({
       gstin: ownGstin,
       einvoiceEnabled: false,
