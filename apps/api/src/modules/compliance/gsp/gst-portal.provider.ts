@@ -7,8 +7,11 @@
 /** A provider's sign-in for one GSTIN. */
 export type GspCredentials = { gstin: string; username: string; password: string };
 
-/** A signed-in session; providers' tokens last a few hours. */
-export type GspSession = { gstin: string; token: string; expiresAt: Date };
+/**
+ * A signed-in session; providers' tokens last a few hours. `credentials` is kept only by providers that send the
+ * GSTIN's API user with every call (Adaequare): it lives in memory with the session and is never logged.
+ */
+export type GspSession = { gstin: string; token: string; expiresAt: Date; credentials?: GspCredentials };
 
 /**
  * The e-invoice's supply type: B2B, a supply to an SEZ with or without payment of IGST, an export with or without it,

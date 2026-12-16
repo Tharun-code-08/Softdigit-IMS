@@ -42,6 +42,11 @@ export const envValidationSchema = Joi.object({
   GSP_ALLOW_MOCK: Joi.boolean().truthy('true', '1', 'yes').falsy('false', '0', 'no').default(false),
   /** Which Masters India environment the GSP adapter calls: its sandbox (default) or production. */
   MASTERSINDIA_ENV: Joi.string().valid('sandbox', 'production').default('sandbox'),
+  /** SoftDigit's Adaequare GSP app ID and secret; Adaequare is offered as a provider only when both are set. */
+  ADAEQUARE_APP_ID: Joi.string().allow('').optional(),
+  ADAEQUARE_APP_SECRET: Joi.string().allow('').optional(),
+  /** Which Adaequare environment the GSP adapter calls: its sandbox (default) or production. */
+  ADAEQUARE_ENV: Joi.string().valid('sandbox', 'production').default('sandbox'),
 
   // SMTP for the product's own mail (password reset, welcome, billing, alerts, invitations
   // from workspaces without a sender). Amazon SES, Zoho or any SMTP provider.
