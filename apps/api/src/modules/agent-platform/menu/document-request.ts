@@ -1,4 +1,5 @@
 import type { DocumentPdfKind } from '@/common/pdf/document-pdf.types';
+import { TYPED_MAX } from './typed-limit';
 
 /** The documents that can be sent as a PDF from WhatsApp. */
 export type FindableKind = Extract<DocumentPdfKind, 'purchase-order' | 'goods-receipt' | 'supplier-bill' | 'sales-order' | 'invoice' | 'payment'>;
@@ -61,6 +62,7 @@ const SHAPES: Array<{ kind: FindableKind; pattern: RegExp }> = KIND_WORDS.map(([
  * that is not clearly one request.
  */
 export function parseDocumentRequest(text: string): DocumentRequest | null {
+  if (text.length > TYPED_MAX) return null;
   let rest = text.trim().replace(/\s+/g, ' ');
   if (!rest || rest.length > 120) return null;
   const hadPdfWord = /\bpdf\b/i.test(rest);
