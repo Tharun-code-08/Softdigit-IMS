@@ -39,8 +39,15 @@ const AUTH_URL = `${ORIGIN}/gsp/authenticate?grant_type=token`;
 const TOKEN_MARGIN_MS = 5 * 60 * 1000;
 /** When Adaequare does not say how long its token lasts. */
 const DEFAULT_TOKEN_MS = 60 * 60 * 1000;
-/** A GSTIN's session lasts at most this long before its API user is checked again. */
-const SESSION_MS = 6 * 60 * 60 * 1000;
+/**
+ * A GSTIN's API user is checked again after this long (or after a restart). Checks may count against the yearly call
+ * allowance, so not often; a user the portal stops accepting fails its next call anyway.
+ */
+const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+/** A document number no shop uses: looking it up proves the API user works without registering anything. */
+const PROBE_DOC = { doctype: 'INV', docnum: 'SDVERIFY000001', docdate: '01/04/2020' };
+/** The portal's "not found" answers to that lookup: the API user was accepted. */
+const NOT_FOUND = new Set(['2148', '2154', '2283']);
 const TIMEOUT_MS = 30_000;
 /** The portal's "duplicate IRN": the document is already registered. */
 const DUPLICATE_IRN = '2150';
@@ -144,20 +151,21 @@ export class AdaequareProvider implements GstPortalProvider {
   }
 
   /**
-   * Gets SoftDigit's token, then checks the GSTIN's API user by looking up the GSTIN itself: the portal refuses a wrong
-   * user name or password there.
+   * Gets SoftDigit's token, then checks the GSTIN's API user by looking up a document that does not exist: the portal
+   * answers "not found" only once it has accepted the user. (Taxpayer lookups are answered without checking it, and
+   * Adaequare's sandbox accepts any password, so a wrong one is only refused in production.)
    */
   async authenticate(credentials: GspCredentials): Promise<GspSession> {
     await this.bearer();
-    const appTokenEnds = this.appToken?.expiresAt ?? Date.now() + SESSION_MS;
     // The token itself is SoftDigit's and is fetched per call; the session only marks when to check the API user again.
-    const session: GspSession = { gstin: credentials.gstin, token: 'adaequare', expiresAt: new Date(Math.min(Date.now() + SESSION_MS, appTokenEnds)), credentials };
+    const session: GspSession = { gstin: credentials.gstin, token: 'adaequare', expiresAt: new Date(Date.now() + SESSION_MS), credentials };
     for (let attempt = 0; ; attempt += 1) {
       try {
-        await this.call(session, '/enriched/ei/api/master/gstin', { method: 'GET', query: { gstin: credentials.gstin } });
+        await this.call(session, '/enriched/ei/api/invoice/irnbydocdetails', { method: 'GET', query: PROBE_DOC });
         return session;
       } catch (error) {
         if (!(error instanceof GspError)) throw error;
+        if (NOT_FOUND.has(error.code)) return session;
         // Refused once: SoftDigit's token may have just ended, so try with a fresh one; refused again, it is the API user.
         if (error.code === 'AUTH-1036') {
           if (attempt === 0) continue;
@@ -181,7 +189,7 @@ export class AdaequareProvider implements GstPortalProvider {
   }
 
   async cancelIrn(session: GspSession, irn: string, reason: IrnCancelReason, remark: string): Promise<{ irn: string; cancelledAt: Date }> {
-    const result = (await this.call(session, '/enriched/ei/api/invoice/cancel', { method: 'POST', body: { Irn: irn, CnlRsn: IRN_CANCEL_REASONS[reason], CnlRem: remark } })) as { Irn?: string; CancelDate?: string } | null;
+    const result = (await this.call(session, '/enriched/ei/api/invoice/cancel', { method: 'POST', body: { Irn: irn, Cnlrsn: IRN_CANCEL_REASONS[reason], Cnlrem: remark } })) as { Irn?: string; CancelDate?: string } | null;
     return { irn: result?.Irn ?? irn, cancelledAt: parseIstTimestamp(result?.CancelDate) ?? new Date() };
   }
 
