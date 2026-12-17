@@ -40,7 +40,8 @@ const MANAGER_ROLES: RoleName[] = [RoleName.OWNER, RoleName.ADMIN, RoleName.INVE
 
 export type CountClash = { productId: string; productCode: string; description: string; sessionId: string; sessionNumber: string; counted: boolean };
 
-const WITH_ITEMS = { items: { include: { product: true } } } satisfies Prisma.StockCountSessionInclude;
+// By name, so lines stay where they are while being saved.
+const WITH_ITEMS = { items: { include: { product: true }, orderBy: [{ product: { description: 'asc' } }, { productId: 'asc' }] } } satisfies Prisma.StockCountSessionInclude;
 
 @Injectable()
 export class StocktakeService {
@@ -86,6 +87,21 @@ export class StocktakeService {
     assertShopScope(user, target);
     const sessions = await this.prisma.stockCountSession.findMany({ where: { shopId: target }, orderBy: { createdAt: 'desc' }, take: 100, include: { items: { include: { product: { select: { productCode: true, description: true, isSerialised: true } } } } } });
     return this.withSerialFigures(target, sessions);
+  }
+
+  /** The web list: each count with its totals, not its lines (a full count has thousands). */
+  async summaries(user: RequestUser, shopId?: string) {
+    const target = shopId ?? user.shopId;
+    if (!target) throw new BadRequestException('shopId is required');
+    assertShopScope(user, target);
+    const sessions = await this.prisma.stockCountSession.findMany({ where: { shopId: target }, orderBy: { createdAt: 'desc' }, take: 100 });
+    const ids = sessions.map((s) => s.id);
+    const [lines, counted] = await Promise.all([
+      this.prisma.stockCountItem.groupBy({ by: ['sessionId'], where: { sessionId: { in: ids } }, _count: { _all: true } }),
+      this.prisma.stockCountItem.groupBy({ by: ['sessionId'], where: { sessionId: { in: ids }, countedAt: { not: null } }, _count: { _all: true } }),
+    ]);
+    const of = (rows: typeof lines, id: string) => rows.find((r) => r.sessionId === id)?._count._all ?? 0;
+    return sessions.map((s) => ({ ...s, lineCount: of(lines, s.id), countedCount: of(counted, s.id) }));
   }
 
   /** B3.7d: for serialised products (serials module on), how many units the shop holds by serial, and in all, now. */

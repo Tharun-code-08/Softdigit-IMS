@@ -148,6 +148,9 @@ const SalesOrderDetailPage = lazyPage(
 const WarehousePage = lazyPage(() => import('@/pages/WarehousePage'), 'WarehousePage');
 const StoreClosingPage = lazyPage(() => import('@/pages/StoreClosingPage'), 'StoreClosingPage');
 const StocktakePage = lazyPage(() => import('@/pages/StocktakePage'), 'StocktakePage');
+const NewStocktakePage = lazyPage(() => import('@/pages/stocktake/NewStocktakePage'), 'NewStocktakePage');
+const StocktakeDetailPage = lazyPage(() => import('@/pages/stocktake/StocktakeDetailPage'), 'StocktakeDetailPage');
+const StocktakeReportPage = lazyPage(() => import('@/pages/stocktake/StocktakeReportPage'), 'StocktakeReportPage');
 const MaterialRequestsPage = lazyPage(() => import('@/pages/MaterialRequestsPage'), 'MaterialRequestsPage');
 const LandedCostsPage = lazyPage(() => import('@/pages/LandedCostsPage'), 'LandedCostsPage');
 const DeliveryNotesPage = lazyPage(() => import('@/pages/DeliveryNotesPage'), 'DeliveryNotesPage');
@@ -700,6 +703,9 @@ export function AppRoutes() {
           <Route path="/warehouse" element={<Protected><WarehousePage /></Protected>} />
           <Route path="/store-closing" element={<Protected><StoreClosingPage /></Protected>} />
           <Route path="/stocktakes" element={<Protected><StocktakePage /></Protected>} />
+          <Route path="/stocktakes/new" element={<Protected><NewStocktakePage /></Protected>} />
+          <Route path="/stocktakes/:id" element={<Protected><StocktakeDetailPage /></Protected>} />
+          <Route path="/stocktakes/:id/report" element={<Protected><StocktakeReportPage /></Protected>} />
           <Route path="/material-requests" element={<Protected><MaterialRequestsPage /></Protected>} />
           <Route path="/landed-costs" element={<Protected><LandedCostsPage /></Protected>} />
           <Route path="/delivery-notes" element={<Protected><DeliveryNotesPage /></Protected>} />
